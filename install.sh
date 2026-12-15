@@ -12,7 +12,7 @@ fail() {
 }
 ask() {
   local prompt="$1" default="$2" answer
-  read -r -p "$prompt [$default]: " answer </dev/tty || true
+  read -r -p "$prompt [$default]: " answer || true
   printf '%s' "${answer:-$default}"
 }
 random() {
