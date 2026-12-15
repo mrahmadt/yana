@@ -27,6 +27,20 @@ Rules for every screen:
 Native operating-system menus, dialogs, pickers, notifications, permission prompts and title bars keep the system's
 own look and button order. Clarity applies to what the app draws.
 
+## Brand assets
+
+The logo, the assistant kites, their motion, the app icons and the brand story live in [`brand/`](../../brand), with
+the [brand book](../../brand/brand-book.html) and a [guide to which file to use where](../../brand/README.md).
+
+- App header: `brand/logo/svg/yana-horizontal-color-light.svg`, or `…-color-dark.svg` on a dark canvas. The kite
+  alone below 32 px: `yana-kite-small-…`, and `yana-kite-micro-…` at 16 px and below.
+- Favicon and app icons: `brand/app-icons/`.
+- An assistant's avatar: `brand/assistants/svg/<shape>-<colour>.svg`, and `brand/assistants/svg-small/` below 48 px.
+  Each assistant gets a default kite from its id, as the brand book's Default kite rule sets.
+- What an assistant is doing: `brand/motion/<state>.svg`, with `<state>-still.svg` when reduced motion is on.
+- Do not recolour, stretch, outline or redraw the logo or the kites. Their colours are the brand's own and are not
+  screen colours; everything else on a screen uses the Clarity names.
+
 ## Visual identity
 
 - White light backgrounds, navy reading text and navy dark surfaces.

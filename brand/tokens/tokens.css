@@ -1,0 +1,21 @@
+/* Generated from src/palette.mjs by scripts/build.mjs. Edit the palette, not this file. */
+/* Brand colours for the logo, the kites and brand materials. Screens use packages/design (Clarity). */
+:root {
+  --yana-core-saffron: #F5A524;
+  --yana-core-deep-sky: #0F2E4D;
+  --yana-core-kite-red: #E23D2E;
+  --yana-core-cloud: #F8F6F1;
+  --yana-core-leaf: #2F8F5B;
+  --yana-saffron-strong: #9A5B00;
+  --yana-kite-tile: #0F2E4D;
+  --yana-kite-eyes: #0F2E4D;
+  --yana-kite-saffron: #F5A524;
+  --yana-kite-red: #E23D2E;
+  --yana-kite-meadow: #4DBF7F;
+  --yana-kite-sky: #7CC0EA;
+  --yana-kite-rose: #F28DA6;
+  --yana-kite-cloud: #F8F6F1;
+  --yana-font-display: "Gabarito", system-ui, sans-serif;
+  --yana-font-text: "Rethink Sans", system-ui, sans-serif;
+  --yana-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}

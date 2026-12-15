@@ -1,0 +1,13 @@
+{
+  "name": "@app/brand",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test 'test/**/*.test.mjs'"
+  },
+  "devDependencies": {
+    "playwright": "1.65.0"
+  }
+}

@@ -11,3 +11,5 @@ Every screen on web, desktop, mobile and Yana Cloud follows Clarity, the Yana de
   mobile). Never write a raw value in a screen.
 - Change the look only in `packages/design/src/tokens.ts`, then regenerate and run its tests
   (`pnpm run build` and `pnpm test` in `packages/design`). Update Yana Cloud's copy of `clarity.css` in the same change.
+- Take the logo, assistant kites, motion and app icons from `brand/` (see its `README.md`). Change them only through
+  `brand/src/` and its build; never edit a generated file there by hand.
