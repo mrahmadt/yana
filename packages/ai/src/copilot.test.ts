@@ -1,0 +1,163 @@
+import { describe, expect, it, vi } from 'vitest';
+import { listModels, testModel } from './ai';
+import { type CopilotAttempt, copilotApi, pollCopilotSignIn, startCopilotSignIn } from './copilot';
+import { type Call, json, stubFetch } from './test-helpers';
+import type { CopilotCredential } from './types';
+
+const COPILOT_TOKEN = 'tid=1;exp=2;proxy-ep=proxy.individual.githubcopilot.com;sig=x';
+
+function attempt(): CopilotAttempt {
+  return { deviceCode: 'dev-1', intervalMs: 5000, expiresAt: new Date(Date.now() + 900_000).toISOString() };
+}
+
+// A GitHub whose answer to a poll is `poll`.
+function fakeGithub(poll: Record<string, unknown>, copilotStatus = 200) {
+  return stubFetch(({ url }: Call) => {
+    if (url === 'https://github.com/login/device/code') {
+      return json({
+        device_code: 'dev-1',
+        user_code: 'ABCD-1234',
+        verification_uri: 'https://github.com/login/device',
+        expires_in: 900,
+        interval: 5,
+      });
+    }
+    if (url === 'https://github.com/login/oauth/access_token') return json(poll);
+    if (url === 'https://api.github.com/copilot_internal/v2/token') {
+      return copilotStatus === 200
+        ? json({ token: COPILOT_TOKEN, expires_at: Math.floor(Date.now() / 1000) + 1800 })
+        : json({ message: 'Not Found' }, copilotStatus);
+    }
+    if (url === 'https://api.github.com/user') return json({ login: 'octocat' });
+    return new Response('unexpected', { status: 500 });
+  });
+}
+
+describe('GitHub Copilot sign-in', () => {
+  it('starts a device flow', async () => {
+    const { fetch, calls } = fakeGithub({});
+    const started = await startCopilotSignIn({ fetch });
+    expect(started).toMatchObject({
+      userCode: 'ABCD-1234',
+      verificationUri: 'https://github.com/login/device',
+      attempt: { deviceCode: 'dev-1', intervalMs: 5000 },
+    });
+    expect(started.attempt.expiresAt).toBe(started.expiresAt);
+    expect(new URLSearchParams(calls[0]?.body).get('client_id')).toBe('Iv1.b507a08c87ecfe98');
+  });
+
+  it('is pending until the person enters the code, and slows down when asked', async () => {
+    expect(await pollCopilotSignIn(attempt(), fakeGithub({ error: 'authorization_pending' }))).toEqual({
+      status: 'pending',
+      intervalMs: 5000,
+    });
+    expect(await pollCopilotSignIn(attempt(), fakeGithub({ error: 'slow_down', interval: 10 }))).toEqual({
+      status: 'pending',
+      intervalMs: 10_000,
+    });
+  });
+
+  it('is approved with a credential once the person entered the code', async () => {
+    const { fetch, calls } = fakeGithub({ access_token: 'gho_token' });
+    const result = await pollCopilotSignIn(attempt(), { fetch });
+    expect(result).toEqual({
+      status: 'approved',
+      credential: {
+        provider: 'github-copilot',
+        tokens: {
+          githubToken: 'gho_token',
+          login: 'octocat',
+          copilotToken: COPILOT_TOKEN,
+          apiUrl: 'https://api.individual.githubcopilot.com',
+          expiresAt: expect.any(Number),
+        },
+      },
+    });
+    const exchange = calls.find(({ url }) => url.endsWith('/copilot_internal/v2/token'));
+    expect(exchange?.headers.get('authorization')).toBe('Bearer gho_token');
+  });
+
+  it('fails for an account without Copilot, a declined sign-in and an expired code', async () => {
+    expect(await pollCopilotSignIn(attempt(), fakeGithub({ access_token: 'gho_token' }, 404))).toEqual({
+      status: 'failed',
+      message: 'This GitHub account has no Copilot subscription.',
+    });
+    expect(await pollCopilotSignIn(attempt(), fakeGithub({ error: 'access_denied' }))).toMatchObject({
+      status: 'failed',
+    });
+    const expired = { ...attempt(), expiresAt: new Date(Date.now() - 1000).toISOString() };
+    expect(await pollCopilotSignIn(expired, fakeGithub({}))).toMatchObject({ status: 'failed' });
+  });
+});
+
+describe('GitHub Copilot connection', () => {
+  const credential: CopilotCredential = {
+    provider: 'github-copilot',
+    tokens: { githubToken: 'gho_token', login: 'octocat', copilotToken: 'expired', apiUrl: 'https://x', expiresAt: 0 },
+  };
+
+  it('renews the Copilot token and lists the models that the picker shows', async () => {
+    const { fetch, calls } = stubFetch(({ url }) => {
+      if (url.endsWith('/copilot_internal/v2/token')) {
+        return json({ token: COPILOT_TOKEN, expires_at: Math.floor(Date.now() / 1000) + 1800 });
+      }
+      const chat = { type: 'chat', supports: { tool_calls: true }, limits: { max_prompt_tokens: 128000 } };
+      return json({
+        data: [
+          { id: 'gpt-5.1', name: 'GPT-5.1', model_picker_enabled: true, capabilities: chat },
+          { id: 'claude-sonnet-5', model_picker_enabled: true, capabilities: chat, policy: { state: 'enabled' } },
+          { id: 'claude-opus-5', model_picker_enabled: true, capabilities: chat, policy: { state: 'unconfigured' } },
+          { id: 'gpt-4o-mini', model_picker_enabled: false, capabilities: chat },
+          { id: 'text-embedding-3', model_picker_enabled: true, capabilities: { type: 'embeddings' } },
+          {
+            id: 'gemini-3-pro',
+            model_picker_enabled: true,
+            capabilities: chat,
+            supported_endpoints: ['/responses'],
+          },
+        ],
+      });
+    });
+    const onCredentialChange = vi.fn();
+    const models = await listModels(credential, 'chat', { fetch, onCredentialChange });
+    expect(models).toEqual([
+      { id: 'gpt-5.1', name: 'GPT-5.1', contextWindow: 128000 },
+      { id: 'claude-sonnet-5', name: 'claude-sonnet-5', contextWindow: 128000 },
+    ]);
+    expect(onCredentialChange).toHaveBeenCalledWith({
+      provider: 'github-copilot',
+      tokens: expect.objectContaining({
+        copilotToken: COPILOT_TOKEN,
+        apiUrl: 'https://api.individual.githubcopilot.com',
+      }),
+    });
+    const list = calls.find(({ url }) => url === 'https://api.individual.githubcopilot.com/models');
+    expect(list?.headers.get('authorization')).toBe(`Bearer ${COPILOT_TOKEN}`);
+    expect(list?.headers.get('copilot-integration-id')).toBe('vscode-chat');
+  });
+
+  it('sends each model family to its API with Copilot headers', async () => {
+    expect(copilotApi('claude-sonnet-4.5')).toBe('messages');
+    expect(copilotApi('gpt-5.1')).toBe('responses');
+    expect(copilotApi('gemini-3-pro')).toBe('chat');
+    const fresh: CopilotCredential = {
+      provider: 'github-copilot',
+      tokens: {
+        ...credential.tokens,
+        copilotToken: 'ct',
+        apiUrl: 'https://api.githubcopilot.com',
+        expiresAt: Date.now() + 1_800_000,
+      },
+    };
+    const { fetch, calls } = stubFetch(() => json({ error: { message: 'stop' } }, 500));
+    await testModel(fresh, 'claude-sonnet-5', { fetch });
+    await testModel(fresh, 'gemini-3-pro', { fetch });
+    expect(calls.map(({ url }) => url)).toEqual([
+      'https://api.githubcopilot.com/v1/messages',
+      'https://api.githubcopilot.com/chat/completions',
+    ]);
+    expect(calls[0]?.headers.get('authorization')).toBe('Bearer ct');
+    expect(calls[0]?.headers.get('x-api-key')).toBeNull();
+    expect(calls[0]?.headers.get('x-initiator')).toBe('user');
+  });
+});

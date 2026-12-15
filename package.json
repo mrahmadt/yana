@@ -6,5 +6,20 @@
   "packageManager": "pnpm@12.16.1",
   "engines": {
     "node": ">=24"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "check": "turbo run check",
+    "lint": "biome check .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.4",
+    "@swc/cli": "0.8.2",
+    "@swc/core": "1.16.21",
+    "@types/node": "24.19.2",
+    "turbo": "2.11.10",
+    "typescript": "6.0.3",
+    "vitest": "4.1.12"
   }
 }

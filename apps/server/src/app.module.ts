@@ -1,0 +1,53 @@
+import { type DynamicModule, Module } from '@nestjs/common';
+import { AiController } from './ai/ai.controller';
+import { AiService } from './ai/ai.service';
+import { createAuth } from './auth';
+import type { Config } from './config';
+import type { Db } from './db';
+import { AdminGuard, SetupTokenOrAdminGuard, SignedInGuard } from './guards';
+import { HomeController } from './home/home.controller';
+import { RemoteAccessController } from './remote/remote.controller';
+import { RemoteAccessService } from './remote/remote.service';
+import { SecretBox } from './secret-box';
+import { ServerSettingsController } from './settings/server-settings.controller';
+import { ServerSettingsService } from './settings/server-settings.service';
+import { SettingsStore } from './settings/settings-store';
+import { SetupController } from './setup/setup.controller';
+import { SetupService } from './setup/setup.service';
+import { AUTH, CONFIG, DB, SECRET_BOX } from './tokens';
+
+@Module({})
+// biome-ignore lint/complexity/noStaticOnlyClass: a Nest module is a class.
+export class AppModule {
+  static forRoot(config: Config, db: Db): DynamicModule {
+    return {
+      module: AppModule,
+      controllers: [SetupController, AiController, ServerSettingsController, RemoteAccessController, HomeController],
+      providers: [
+        { provide: CONFIG, useValue: config },
+        { provide: DB, useValue: db },
+        { provide: SECRET_BOX, useValue: new SecretBox(config.SECRETS_KEY) },
+        {
+          provide: AUTH,
+          inject: [RemoteAccessService],
+          useFactory: (remote: RemoteAccessService) =>
+            createAuth({
+              db,
+              secret: config.AUTH_SECRET,
+              baseUrl: config.PUBLIC_URL,
+              serverName: config.SERVER_NAME,
+              trustedOrigins: () => remote.trustedOrigins(),
+            }),
+        },
+        SettingsStore,
+        SetupService,
+        AiService,
+        ServerSettingsService,
+        RemoteAccessService,
+        SignedInGuard,
+        AdminGuard,
+        SetupTokenOrAdminGuard,
+      ],
+    };
+  }
+}

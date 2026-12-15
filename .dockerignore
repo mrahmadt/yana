@@ -1,0 +1,13 @@
+# Local build output and settings; never copied into an image.
+**/node_modules
+**/dist
+**/.turbo
+**/*.test.ts
+**/test
+.env
+.env.*
+!.env.example
+.git
+docs
+brand/brand-book.pdf
+brand/social

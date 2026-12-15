@@ -1,0 +1,39 @@
+import { z } from 'zod';
+
+const ConfigSchema = z.object({
+  DATABASE_URL: z.string().min(1),
+  // Signs sessions.
+  AUTH_SECRET: z.string().min(32),
+  // Seals API keys and other secrets in the database: 32 bytes, base64.
+  SECRETS_KEY: z.string().refine((value) => Buffer.from(value, 'base64').length === 32, 'must be 32 bytes in base64'),
+  // The address people open, such as http://192.168.1.10:3000. Other addresses that reach this server can be added
+  // to EXTRA_ORIGINS, separated by commas.
+  PUBLIC_URL: z.url().transform((value) => new URL(value).origin),
+  EXTRA_ORIGINS: z
+    .string()
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .map((item) => new URL(item).origin),
+    ),
+  PORT: z.coerce.number().int().positive().default(3000),
+  // The name the installer asked for. Onboarding shows it and the admin can change it there.
+  SERVER_NAME: z.string().trim().max(80).default('Yana'),
+  YANA_CLOUD_URL: z.url().default('https://cloud.yana-assistants.com'),
+  MOBILE_DOWNLOAD_URL: z.url().default('https://yana-assistants.com/download'),
+  WEB_DIR: z.string().optional(),
+});
+
+export type Config = z.output<typeof ConfigSchema>;
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const parsed = ConfigSchema.safeParse(env);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`);
+    throw new Error(`Yana cannot start. Check these settings in .env:\n${problems.join('\n')}`);
+  }
+  return parsed.data;
+}

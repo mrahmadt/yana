@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Installs Yana with Docker Compose: asks a few questions, writes .env, starts Yana and prints the setup link.
+# Run it from the folder that `git clone` made:  ./install.sh
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+say() { printf '%s\n' "$*"; }
+fail() {
+  printf 'Error: %s\n' "$*" >&2
+  exit 1
+}
+ask() {
+  local prompt="$1" default="$2" answer
+  read -r -p "$prompt [$default]: " answer </dev/tty || true
+  printf '%s' "${answer:-$default}"
+}
+random() {
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand "-$1" "$2"
+  elif [ "$1" = hex ]; then
+    head -c "$2" /dev/urandom | od -An -tx1 | tr -d ' \n'
+  else
+    head -c "$2" /dev/urandom | base64 | tr -d '\n'
+  fi
+}
+local_address() {
+  local ip=""
+  if command -v ipconfig >/dev/null 2>&1; then ip="$(ipconfig getifaddr en0 2>/dev/null || true)"; fi
+  if [ -z "$ip" ] && command -v hostname >/dev/null 2>&1; then ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"; fi
+  printf '%s' "${ip:-localhost}"
+}
+
+say "Yana installer"
+say ""
+
+command -v docker >/dev/null 2>&1 || fail "Docker is not installed. Install Docker, then run ./install.sh again."
+docker info >/dev/null 2>&1 || fail "Docker is not running, or this user cannot use it. Start Docker and try again."
+docker compose version >/dev/null 2>&1 || fail "Docker Compose is missing. Install the Docker Compose plugin and try again."
+[ -f compose.yaml ] || fail "Run this script from the Yana folder."
+
+write_env=yes
+if [ -f .env ]; then
+  keep="$(ask "Yana is already set up here. Keep the current settings?" "yes")"
+  case "$keep" in [Nn]*) write_env=yes ;; *) write_env=no ;; esac
+fi
+
+if [ "$write_env" = yes ]; then
+  name="$(ask "Server name" "Yana")"
+  name="${name//\"/\'}"
+  port="$(ask "Port" "3000")"
+  [[ "$port" =~ ^[0-9]+$ ]] || fail "The port must be a number."
+  address="$(ask "Address people open in a browser" "http://$(local_address):$port")"
+  [[ "$address" =~ ^https?:// ]] || fail "The address must start with http:// or https://"
+
+  umask 077
+  cat >.env <<EOF
+# Written by ./install.sh. Keep this file private: it holds the secrets of this server.
+SERVER_NAME="$name"
+PUBLIC_URL=$address
+EXTRA_ORIGINS=
+YANA_PORT=$port
+POSTGRES_PASSWORD=$(random hex 24)
+AUTH_SECRET=$(random base64 48)
+SECRETS_KEY=$(random base64 32)
+EOF
+  say "Saved the settings in .env."
+fi
+
+port="$(grep -E '^YANA_PORT=' .env | cut -d= -f2)"
+port="${port:-3000}"
+
+say ""
+say "Building and starting Yana. The first time takes a few minutes…"
+docker compose up -d --build
+
+say "Waiting for Yana to start…"
+for _ in $(seq 1 120); do
+  if curl -fsS "http://localhost:$port/api/setup/status" >/dev/null 2>&1; then
+    say ""
+    if ! docker compose exec -T server yana setup-link; then
+      say "Open $(grep -E '^PUBLIC_URL=' .env | cut -d= -f2) and sign in."
+    fi
+    say "To get a new setup link later:  docker compose exec server yana setup-link"
+    exit 0
+  fi
+  sleep 2
+done
+
+fail "Yana did not start. See what happened with:  docker compose logs server"

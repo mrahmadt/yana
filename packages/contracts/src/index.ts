@@ -1,0 +1,185 @@
+import { z } from 'zod';
+
+// The API between Yana Server and its apps.
+
+export const SETUP_STEPS = [
+  'welcome',
+  'checks',
+  'account',
+  'server',
+  'ai',
+  'memory',
+  'search',
+  'remote',
+  'assistant',
+  'review',
+] as const;
+export type SetupStep = (typeof SETUP_STEPS)[number];
+
+// The steps whose outcome is kept. The other steps are passed through only.
+export const TRACKED_STEPS = ['server', 'ai', 'memory', 'search', 'remote', 'assistant'] as const;
+export type TrackedStep = (typeof TRACKED_STEPS)[number];
+// Steps that can be left for later.
+export const OPTIONAL_STEPS = ['ai', 'memory', 'search', 'remote', 'assistant'] as const;
+export type OptionalStep = (typeof OPTIONAL_STEPS)[number];
+export type StepState = 'pending' | 'done' | 'later';
+
+export type SetupStatus = {
+  // needs-admin: nobody has an account yet; in-progress: the admin exists and setup is not finished.
+  state: 'needs-admin' | 'in-progress' | 'finished';
+  serverName: string;
+};
+
+export type SetupProgress = {
+  steps: Record<TrackedStep, StepState>;
+  finished: boolean;
+  serverName: string;
+  timeZone: string;
+  mobileDownloadUrl: string;
+};
+
+export type CheckStatus = 'passed' | 'failed' | 'warning';
+export type SystemCheck = { id: string; label: string; status: CheckStatus; required: boolean; detail: string };
+
+export const ServerBasicsSchema = z.object({
+  name: z.string().trim().min(1, 'Enter a name').max(80),
+  timeZone: z.string().refine((value) => {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: value });
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'Choose a time zone'),
+});
+export type ServerBasics = z.output<typeof ServerBasicsSchema>;
+
+export const LaterSchema = z.object({ step: z.enum(OPTIONAL_STEPS) });
+
+// AI connections
+
+export type ProviderKind = 'api_key' | 'server' | 'subscription';
+export type Provider = { id: string; label: string; kind: ProviderKind };
+export type Model = { id: string; name: string; contextWindow: number | null };
+export type Connection = {
+  id: string;
+  provider: string;
+  label: string;
+  baseUrl: string | null;
+  models: Model[];
+  embeddingModels: Model[];
+};
+
+export const AddConnectionSchema = z.object({
+  provider: z.string().min(1),
+  label: z.string().trim().max(80).optional(),
+  apiKey: z.string().trim().max(4000).optional(),
+  baseUrl: z.url().optional(),
+});
+export type AddConnection = z.output<typeof AddConnectionSchema>;
+
+export const ModelRefSchema = z.object({ connectionId: z.uuid(), model: z.string().min(1).max(300) });
+export type ModelRef = z.output<typeof ModelRefSchema>;
+
+export const AiDefaultsSchema = z.object({
+  assistantModel: ModelRefSchema,
+  backgroundModel: ModelRefSchema.nullable(),
+});
+export type AiDefaults = z.output<typeof AiDefaultsSchema>;
+
+export type ModelTestResult =
+  | { ok: true; reply: string; toolUse: boolean; ms: number }
+  | { ok: false; message: string };
+
+export type ChatGptStart = { attemptId: string; authorizeUrl: string; redirectUri: string };
+export const ChatGptFinishSchema = z.object({ attemptId: z.string().min(1), pastedUrl: z.string().min(1).max(4000) });
+export type CopilotStart = { attemptId: string; userCode: string; verificationUri: string; expiresAt: string };
+export type CopilotPoll =
+  | { status: 'pending'; intervalMs: number }
+  | { status: 'approved'; connection: Connection }
+  | { status: 'failed'; message: string };
+
+// Memory
+
+export const MemorySettingsSchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('off') }),
+  z.object({ mode: z.literal('basic') }),
+  z.object({ mode: z.literal('advanced'), memoryModel: ModelRefSchema, embeddingModel: ModelRefSchema }),
+  z.object({
+    mode: z.literal('mem0'),
+    url: z.url(),
+    // Left out to keep the saved key.
+    apiKey: z.string().trim().max(1000).optional(),
+    namespace: z.string().trim().min(1).max(100),
+  }),
+]);
+export type MemorySettingsInput = z.output<typeof MemorySettingsSchema>;
+export type MemorySettings =
+  | { mode: 'off' | 'basic' }
+  | { mode: 'advanced'; memoryModel: ModelRef; embeddingModel: ModelRef }
+  | { mode: 'mem0'; url: string; namespace: string; hasKey: boolean };
+
+// Web search
+
+export type SearchEngine = { id: string; label: string; needsKey: boolean; needsUrl: boolean; keyUrl?: string };
+export const SearchSettingsInputSchema = z.object({
+  engine: z.string().min(1),
+  backupEngine: z.string().min(1).nullable(),
+  searxngUrl: z.url().nullable(),
+  // Keys typed now; an engine left out keeps its saved key.
+  keys: z.record(z.string(), z.string().trim().max(1000)),
+  useModelSearch: z.boolean(),
+});
+export type SearchSettingsInput = z.output<typeof SearchSettingsInputSchema>;
+export type SearchSettingsView = {
+  engines: SearchEngine[];
+  settings: {
+    engine: string;
+    backupEngine: string | null;
+    searxngUrl: string | null;
+    useModelSearch: boolean;
+    savedKeys: string[];
+  } | null;
+};
+export type SearchTestResult =
+  | { ok: true; engine: string; usedBackup: boolean; count: number }
+  | { ok: false; message: string };
+
+// Access from anywhere
+
+export type RemoteState = {
+  mode: 'local' | 'cloud' | 'custom';
+  localUrl: string;
+  customUrl: string | null;
+  cloud:
+    | null
+    | { status: 'linking'; userCode: string; verificationUrl: string; expiresAt: string }
+    | { status: 'connected' | 'connecting'; publicUrl: string };
+};
+export const RemoteModeSchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('local') }),
+  z.object({ mode: z.literal('custom'), customUrl: z.url() }),
+]);
+
+// The first assistant
+
+export const PERSONALITIES = ['warm', 'calm', 'playful', 'direct', 'thoughtful'] as const;
+export type Personality = (typeof PERSONALITIES)[number];
+export const FirstAssistantSchema = z.object({
+  name: z.string().trim().min(1, 'Enter a name').max(60),
+  personality: z.enum(PERSONALITIES).nullable(),
+  about: z.string().trim().max(2000),
+});
+export type FirstAssistant = z.output<typeof FirstAssistantSchema>;
+
+// Home
+
+export type Home = {
+  serverName: string;
+  user: { name: string; email: string; role: 'admin' | 'user' };
+  spaces: {
+    id: string;
+    name: string;
+    mainAssistant: { id: string; name: string; personality: string | null } | null;
+  }[];
+};

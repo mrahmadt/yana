@@ -1,0 +1,26 @@
+{
+  "name": "@app/ai",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "swc src -d dist --delete-dir-on-start --strip-leading-paths --ignore \"**/*.test.ts\"",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "4.0.96",
+    "@ai-sdk/google": "4.0.111",
+    "@ai-sdk/openai": "4.0.108",
+    "@ai-sdk/openai-compatible": "3.0.84",
+    "ai": "7.0.162",
+    "jose": "6.2.15",
+    "zod": "4.6.7"
+  }
+}

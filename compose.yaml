@@ -1,0 +1,36 @@
+# Yana: run `./install.sh`, or copy .env.example to .env and run `docker compose up -d --build`.
+name: yana
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg18-trixie
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: yana
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: yana
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -U yana -d yana
+      interval: 2s
+      retries: 30
+
+  server:
+    build: { context: ., dockerfile: apps/server/Dockerfile }
+    image: yana-server:local
+    restart: unless-stopped
+    depends_on: { postgres: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://yana:${POSTGRES_PASSWORD}@postgres/yana
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+      SECRETS_KEY: ${SECRETS_KEY:?Set SECRETS_KEY in .env}
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
+      EXTRA_ORIGINS: ${EXTRA_ORIGINS:-}
+      SERVER_NAME: ${SERVER_NAME:-Yana}
+      PORT: 3000
+    ports:
+      - "${YANA_PORT:-3000}:3000"
+
+volumes:
+  postgres:
