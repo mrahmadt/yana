@@ -52,7 +52,8 @@ export function renderCss() {
     `  --font-display: ${fontStack(fonts.display)};`,
     ...Object.entries(text).flatMap(([role, style]) => [
       `  --text-${role}-size: ${rem(style.size)};`,
-      `  --text-${role}-line-height: ${rem(style.lineHeight)};`,
+      // A ratio, so that text inheriting it at another size keeps proportional spacing.
+      `  --text-${role}-line-height: ${Number((style.lineHeight / style.size).toFixed(4))};`,
       `  --text-${role}-weight: ${style.weight};`,
     ]),
     '',
