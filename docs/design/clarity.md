@@ -1,0 +1,192 @@
+# Clarity: the Yana design standard
+
+Clarity is the look and behavior of every Yana screen: web, desktop, mobile and Yana Cloud. Build every new screen
+to it from the start.
+
+## Where the standard lives
+
+| What | Where |
+| --- | --- |
+| Values: colors, fonts, text styles, spacing, gutters, widths, corners, control sizes, focus ring, button looks | [`packages/design/src/tokens.ts`](../../packages/design/src/tokens.ts), the only source |
+| Web, desktop and Yana Cloud | [`packages/design/generated/clarity.css`](../../packages/design/generated/clarity.css): CSS variables, light and dark |
+| Mobile (React Native) | [`packages/design/generated/clarity.native.ts`](../../packages/design/generated/clarity.native.ts): the same values, resolved per theme |
+| Fonts | [`packages/design/fonts`](../../packages/design/fonts): Rethink Sans and Gabarito, with their licenses |
+| Rules for using them | This document |
+
+Rules for every screen:
+
+1. Use the shared names only. Never write a raw color, font size, spacing value, corner radius or width in a screen.
+   On the web that means `var(--color-ink)`, `var(--space-16)`, `var(--radius-control)` and so on; on mobile,
+   `clarity.colors[theme].ink`, `clarity.space`, `clarity.radius.control`.
+2. If a screen needs a value the standard does not have, add a named role to `tokens.ts` with a clear use, regenerate,
+   and describe it here. Do not add a local palette or a one-off value.
+3. To change the look, change `tokens.ts`, run `pnpm run build` in `packages/design`, and commit the source with the
+   regenerated files. `pnpm test` there fails if the generated files are stale or a text color loses contrast.
+4. Yana Cloud keeps a copy of `clarity.css` and checks that it matches this one. Update the copy in the same change.
+
+Native operating-system menus, dialogs, pickers, notifications, permission prompts and title bars keep the system's
+own look and button order. Clarity applies to what the app draws.
+
+## Visual identity
+
+- White light backgrounds, navy reading text and navy dark surfaces.
+- Golden yellow `action` for the primary action, with dark navy words on it. Keep most surfaces neutral.
+- User messages sit in a neutral gray rounded bubble. Assistant replies are unboxed readable text; rich results and
+  approvals have their own bounded surfaces.
+- The Yana kite artwork, wordmark and fonts are brand assets. Clarity does not recolor them.
+- English first, for a global audience. Keep localization and right-to-left support: use logical layout properties
+  (start/end, not left/right) and keep the direction of names, chat text, code and mixed-language content.
+- Calm, concrete language. No canned enthusiasm, decorative sparkles, fake activity, generic prompt grids or slogans
+  on task screens.
+
+## Colors
+
+Each role has a light and a dark value in `tokens.ts`. Use a role for its meaning, never for its look: an action color
+is never a link, status or focus color.
+
+| Role | Use |
+| --- | --- |
+| `canvas` | Main app background |
+| `panel` | Dialog, editor or distinct content surface |
+| `subtle` | Quiet secondary surface |
+| `ink` | Main text and meaningful icons |
+| `ink-muted` | Readable supporting text |
+| `separator` | Decorative dividers; never the only boundary of an input |
+| `control-border` | Boundary of an unfilled input or control |
+| `action`, `action-hover`, `action-pressed` | Primary action fill at rest, under the pointer, pressed |
+| `on-action` | Words and icons on `action` |
+| `focus` | The focus ring |
+| `link` | Text links, always with an underline |
+| `selection` | Selected row or tab, with `ink` |
+| `tonal`, `tonal-pressed` | Tonal button fill at rest; under the pointer and pressed |
+| `user-bubble` | User messages only, with `ink` |
+| `danger`, `danger-soft`, `on-danger` | Errors and losses; words on a solid danger button. Never a success message |
+| `success`, `success-soft` | Confirmed success |
+| `warning`, `warning-soft` | Caution that needs attention |
+| `information`, `information-soft` | Context that is not an error |
+
+Accessibility:
+
+- Gold on white is about 1.8:1. Gold never carries small text, links, white words, or the only focus or input
+  boundary on a light surface.
+- Focus: a 2px gap in the surrounding surface color, then a 2px `focus` ring (`--focus-ring-gap`,
+  `--focus-ring-width`). Keep it visible in forced-colors mode. Never remove an outline without a working replacement.
+- Text needs at least 4.5:1 against its actual surface; control boundaries, meaningful icons and the focus ring need
+  3:1. The package test checks the reference pairs; check blends, overlays and images on the real screen.
+- Never show state, selection or status by color alone. Disabled controls stay identifiable and are really disabled.
+
+## Fonts and text
+
+Use Rethink Sans (`--font-sans`) for reading, controls and page titles. Gabarito (`--font-display`) is only for brand and
+display uses set by the brand kit. Serve the font files from `packages/design/fonts` with the app; sign-in and other
+sensitive pages make no third-party font, image or analytics requests.
+
+| Text style | Use |
+| --- | --- |
+| `page-title` | One per page |
+| `section-title` | Sections within a page |
+| `body` | Reading text and editable inputs |
+| `label` | Field labels, button words, dense list row labels |
+| `supporting` | Hints and secondary text |
+| `metadata` | Timestamps and similar small details only |
+
+Honor browser zoom and native text scaling; these are defaults, not fixed heights. Never shrink essential content to
+`metadata` to make it fit. Use tabular numerals for aligned numbers.
+
+## Spacing, widths and corners
+
+- Spacing steps: `--space-4` to `--space-48`. Use 24 between sections, 16 between field groups, 8 between related
+  controls and 4 to 8 between a label and its supporting text.
+- Gutters: `compact` below 360 wide, `narrow` from 360, `wide` on large screens.
+- Content widths: `auth` for sign-in and sign-up, `form` for settings and editors, `reading` for reading and chat,
+  `wide` for wide lists and workspaces. Use a named width; do not invent a max-width per page. Widths exclude the
+  gutters, and controls fill the available width. Native screens use matching adaptive widths.
+- Corners: `control` for controls, `card` for file and data cards, `dialog` for dialogs and approval shells, `bubble`
+  for user messages with `bubble-tail` on the trailing lower corner.
+
+## Controls
+
+- Web and desktop controls are at least `--control-height` high for a mouse and give at least `--control-touch-target`
+  on touch screens. Native controls are at least `clarity.control['native-height']` high. Icons may be smaller than
+  their tap area. Tap areas never overlap.
+- Button looks per variant and state are in `tokens.ts` (`--button-<variant>-<state>-fill|ink|border` in CSS,
+  `clarity.buttons[theme]` on mobile). Touch screens have no hover and use `pressed`.
+- Disabled buttons use `--button-disabled-*`, real disabled semantics and no hover or press response.
+- A busy control keeps its variant, words and width and shows a busy indicator that assistive technology announces.
+
+### Clear controls
+
+Every tappable control looks tappable at rest.
+
+1. Every button has a shape: primary (gold), secondary (outlined) or tonal (soft gray fill). Icon buttons are the
+   exception: the icon is the shape, with a specific accessible name and, on the web, a tooltip with the same words.
+2. A borderless quiet button is only a way out (Cancel, Not now) beside a shaped button. Never alone, never in a list
+   row.
+3. Text links appear only inside sentences or as a single "go to" line, always underlined, with ↗ when leaving the app.
+   A link never performs an action; actions are buttons.
+4. A list row has one obvious tap target, an optional status, and a ⋯ menu for the rest, named "More actions for
+   *name*".
+5. Losses look like losses: red and last in a menu, after a separator; `danger-outline` beside other buttons; solid
+   `danger` only in the final confirmation, which names what is lost. `danger-quiet` for a risky action that stands
+   alone or among text-weight actions.
+6. Show/hide controls carry ▾/▴ and expose their expanded state.
+7. Phone header actions are icons with names (⋯ Options), never a word in the title's color beside the title.
+8. One primary button per task: the one that commits it.
+
+Icons come from one family, Lucide, on every platform.
+
+## Components
+
+| Pattern | Requirements |
+| --- | --- |
+| Button | Named action; rest, hover, pressed, focus, busy and disabled states; variants as in Clear controls. |
+| Icon button | Same states and targets as Button, a specific accessible name and a tooltip on the web that never holds the only explanation. |
+| Link | Real links for navigation, buttons for actions. Visible focus and an underline. |
+| Text field | Visible label, input, optional useful hint and a field error linked to it. Correct input type, autofill and keyboard. |
+| Password and code | Allow password managers and paste. One-time codes support autofill and the number keyboard. |
+| Text area | Visible label, readable size, grows or scrolls within bounds. |
+| Choice | Checkbox for independent choices, radio for one of several, switch only for a setting that applies at once. Label and control share one target. |
+| Tabs and navigation | Visible and announced selected state, clear focus, predictable back. |
+| Menu | Labeled trigger, risky actions grouped last, keyboard and touch support. |
+| Page header | One title, optional useful context, one primary action, clearly lesser secondary actions. |
+| List row | Identity, label, optional detail or status, one main tap target and a ⋯ menu. Long text wraps. |
+| Notice | Information, success, warning or error, each with its own role colors. Says what to do next. |
+| Status and progress | Words plus a non-color sign. A percentage only with real progress data. |
+| Empty, loading, denied | Tell apart no items, unavailable, denied and failed. No fake success or activity. |
+| Dialog and sheet | Title, content, actions, close or back, safe scrolling, focus kept inside and returned on close. |
+| Destructive confirmation | Names the object and the real consequence; the confirm button is solid `danger`, Cancel is distinct. |
+| Table | Stable headings, aligned values, a narrow-screen alternative or contained horizontal scroll. |
+
+## Screen layouts
+
+**Sign-in, sign-up, recovery and verification.** One frame: brand, one task title, brief context, one form or result,
+and secondary account or recovery actions, on the `auth` width. No card inside a card, hero images or marketing copy.
+Each step (password, code, recovery code, result) has its own heading and instructions. Never reveal whether an
+account exists.
+
+**Signed-in pages.** The app frame with a page header and the right width role. Web pages have one main landmark, a
+skip-to-content link, labeled navigation and ordered headings. Native screens keep platform back, focus and heading
+semantics.
+
+**Desktop.** The desktop app shows the web screens. Its own setup and connection screens use the same components; the
+window chrome stays native.
+
+## Words and motion
+
+- Sentence case, concrete verbs and the real action or result: Create, Connect, Save, Pause, Stop. Avoid a generic
+  Continue when the next action can be named.
+- No unsupported praise, filler greetings, decorative gradients, fake numbers or unneeded uppercase.
+- Errors say how to recover without invented certainty.
+- Use motion only to explain a change of state. Avoid layout shifts and endless loops. Honor reduced motion, safe
+  areas, the on-screen keyboard, zoom, large text, screen readers and long names. No action that only works on hover
+  or with a gesture.
+
+## For every screen task
+
+1. Read this document and use the shared names from `packages/design`.
+2. Pick the screen's layout and width role, and reuse the components above. If a shared pattern is missing, add it as a
+   shared component and describe it here; do not build a local button or theme family.
+3. List the states that apply: ready, empty, loading, disabled or busy, invalid, failed or offline, denied, success,
+   unsaved changes, expired and destructive.
+4. Check the screen in light and dark, at narrow and wide sizes, with keyboard and screen reader where they apply,
+   using test data only.

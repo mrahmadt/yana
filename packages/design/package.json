@@ -1,0 +1,19 @@
+{
+  "name": "@app/design",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./clarity.css": "./generated/clarity.css",
+    "./native": "./generated/clarity.native.ts",
+    "./tokens": "./src/tokens.ts",
+    "./fonts/*": "./fonts/*"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "test": "node --test src/tokens.test.ts"
+  }
+}
