@@ -331,6 +331,42 @@ describe('streamReply', () => {
     });
   });
 
+  it('gives earlier tool calls as calls when tools are offered, and leaves them out when not', async () => {
+    const { fetch, calls } = stubFetch(() => textReply('Yes.'));
+    const messages = [
+      { role: 'user' as const, content: 'Remember x' },
+      {
+        role: 'assistant' as const,
+        content: 'Saved.',
+        tools: [{ id: 'c1', name: 'remember', result: 'Saved to memory: x' }],
+      },
+      { role: 'user' as const, content: 'Did you?' },
+    ];
+    const remember = { description: 'Save.', input: z.object({ content: z.string() }), run: async () => ({}) };
+    for await (const _ of streamReply(server, 'test-model', { system: '', messages, tools: { remember } }, { fetch })) {
+    }
+    expect(bodyOf(calls[0]).messages).toEqual([
+      { role: 'system', content: '' },
+      { role: 'user', content: 'Remember x' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [{ id: 'c1', type: 'function', function: { name: 'remember', arguments: '{}' } }],
+      },
+      { role: 'tool', tool_call_id: 'c1', content: 'Saved to memory: x' },
+      { role: 'assistant', content: 'Saved.' },
+      { role: 'user', content: 'Did you?' },
+    ]);
+    for await (const _ of streamReply(server, 'test-model', { system: '', messages }, { fetch })) {
+    }
+    expect(bodyOf(calls[1]).messages).toEqual([
+      { role: 'system', content: '' },
+      { role: 'user', content: 'Remember x' },
+      { role: 'assistant', content: 'Saved.' },
+      { role: 'user', content: 'Did you?' },
+    ]);
+  });
+
   it('ends without an error when it is aborted', async () => {
     const controller = new AbortController();
     const { fetch } = stubFetch(
