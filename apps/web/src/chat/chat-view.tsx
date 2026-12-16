@@ -15,12 +15,16 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   const chat = useChat(assistant.id);
   const [draft, setDraft] = useState('');
   const [behind, setBehind] = useState(false);
+  // A message on its way to the server, shown at once: through a remote address the answer takes a moment. `after`
+  // is the newest message when it was sent; a newer one means that the chat has it.
+  const [sending, setSending] = useState<{ text: string; after: number } | null>(null);
   const scroller = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
   const box = useRef<HTMLTextAreaElement>(null);
 
   const newest = chat.messages.at(-1);
   const writing = newest?.status === 'streaming' ? newest : null;
+  const onItsWay = sending && (newest?.seq ?? 0) <= sending.after ? sending.text : null;
   const canSend = chat.phase === 'ready' && !writing && !chat.busy && draft.trim() !== '';
 
   // Follows the chat as it grows while the person reads its end, and leaves them where they are otherwise.
@@ -28,7 +32,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element && atEnd.current) element.scrollTop = element.scrollHeight;
-  }, [chat.messages.length, newest?.text.length, newest?.status]);
+  }, [chat.messages.length, newest?.text.length, newest?.status, onItsWay]);
 
   // The same when the room for the chat changes, as when the box below it grows or a phone's keyboard opens.
   useEffect(() => {
@@ -58,7 +62,10 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     // The box empties at once, for the next message. A message that was not sent comes back, unless more was written.
     setDraft('');
     box.current?.focus();
-    if (!(await chat.send(text))) setDraft((written) => written || text);
+    setSending({ text, after: newest?.seq ?? 0 });
+    const sent = await chat.send(text);
+    setSending(null);
+    if (!sent) setDraft((written) => written || text);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -86,14 +93,14 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
         >
           {chat.phase === 'loading' && <Loading />}
           {chat.phase === 'failed' && <Notice tone="error">{chat.error}</Notice>}
-          {chat.phase === 'ready' && chat.messages.length === 0 && (
+          {chat.phase === 'ready' && chat.messages.length === 0 && !onItsWay && (
             <div className="chat-empty">
               <Kite kite={assistant.kite} size="large" />
               <h2>{assistant.name}</h2>
               {assistant.about && <p className="supporting">{assistant.about}</p>}
             </div>
           )}
-          {chat.messages.length > 0 && (
+          {(chat.messages.length > 0 || onItsWay) && (
             <ol className="chat-messages">
               {chat.messages.map((message) => (
                 <li key={message.id} className={`message ${message.role}`}>
@@ -110,6 +117,13 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                   )}
                 </li>
               ))}
+              {onItsWay && (
+                <li className="message user">
+                  <div className="bubble">
+                    <p dir={dirOf(onItsWay)}>{onItsWay}</p>
+                  </div>
+                </li>
+              )}
             </ol>
           )}
         </section>
