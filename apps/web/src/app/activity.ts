@@ -4,9 +4,10 @@ import {
   type ChatEvent,
   laterRead,
   laterReply,
+  type ReadMark,
   type ReplyMark,
 } from '@app/contracts';
-import { useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { listenToChats } from '../chat/events';
 import { playDone } from '../components/kite';
@@ -19,46 +20,88 @@ export const ACTIVITY_WORDS: Record<AssistantActivity, string | null> = {
   paused: 'Paused',
 };
 
-// One assistant with an event of its chat: the newest reply and what was seen only move forward, so an event that
-// arrives late or again (learning tells a finished reply again) changes nothing. Done plays only when this page saw
-// the reply being written and then finish.
-function applied(assistant: AssistantView, event: ChatEvent): AssistantView {
-  if (event.type === 'read') return { ...assistant, read: laterRead(assistant.read, event.read) };
-  if (event.type !== 'message') return assistant;
-  const { message } = event;
-  const mark: ReplyMark = { id: message.id, seq: message.seq, attempt: message.attempt, status: message.status };
-  const newest = laterReply(assistant.newest, mark);
-  const was = assistant.newest;
-  if (
-    was?.status === 'streaming' &&
-    newest.status === 'complete' &&
-    was.id === newest.id &&
-    was.attempt === newest.attempt
-  )
-    playDone(assistant.id);
-  return { ...assistant, chatId: assistant.chatId ?? event.chatId, newest };
+// What the events have said of each assistant since the page opened. A list that is loaded is merged with it, so an
+// answer that left the server before an event arrived does not take the event back.
+const known = new Map<string, Pick<AssistantView, 'chatId' | 'newest' | 'read'>>();
+
+// One assistant with what is known of it: the newest reply and what was seen only move forward, so an event that
+// arrives late or again (learning tells a finished reply again) changes nothing.
+function withKnown(assistant: AssistantView): AssistantView {
+  const seen = known.get(assistant.id);
+  if (!seen) return assistant;
+  return {
+    ...assistant,
+    chatId: assistant.chatId ?? seen.chatId,
+    newest: seen.newest ? laterReply(assistant.newest, seen.newest) : assistant.newest,
+    read: laterRead(assistant.read, seen.read),
+  };
 }
 
-// Keeps what each assistant is doing up to date in the assistants lists that pages have loaded, from the events of
-// the person's chats, without loading the lists (and their photos) again; only when the stream starts again, since
-// events may have been missed. Used once, by the app's frame.
-export function useAssistantActivity() {
+// A list of assistants as the server gave it, with what the events have said since. Its members are the server's.
+export const withEvents = (list: AssistantView[]): AssistantView[] => list.map(withKnown);
+
+function learn(assistantId: string, change: Partial<Pick<AssistantView, 'chatId' | 'newest' | 'read'>>) {
+  const seen = known.get(assistantId) ?? { chatId: null, newest: null, read: { seq: 0, attempt: 0 } };
+  known.set(assistantId, {
+    chatId: seen.chatId ?? change.chatId ?? null,
+    newest: change.newest ? laterReply(seen.newest, change.newest) : seen.newest,
+    read: change.read ? laterRead(seen.read, change.read) : seen.read,
+  });
+}
+
+// Puts what is known of an assistant into the lists that pages have loaded, without loading them again.
+function update(queryClient: QueryClient, assistantId: string) {
+  for (const [key, list] of queryClient.getQueriesData<AssistantView[]>({ queryKey: ['assistants'] })) {
+    if (!list?.some((assistant) => assistant.id === assistantId)) continue;
+    queryClient.setQueryData<AssistantView[]>(
+      key,
+      list.map((assistant) => (assistant.id === assistantId ? withKnown(assistant) : assistant)),
+    );
+  }
+}
+
+// The person saw a reply, as the server answered when the chat said so.
+export function sawReply(queryClient: QueryClient, assistantId: string, read: ReadMark) {
+  learn(assistantId, { read });
+  update(queryClient, assistantId);
+}
+
+function heard(queryClient: QueryClient, event: ChatEvent) {
+  if (event.type === 'read') {
+    learn(event.assistantId, { chatId: event.chatId, read: event.read });
+  } else if (event.type === 'message' && event.message.role === 'assistant') {
+    const { message } = event;
+    const mark: ReplyMark = { id: message.id, seq: message.seq, attempt: message.attempt, status: message.status };
+    const was = known.get(event.assistantId)?.newest ?? listed(queryClient, event.assistantId)?.newest ?? null;
+    learn(event.assistantId, { chatId: event.chatId, newest: mark });
+    const now = known.get(event.assistantId)?.newest;
+    // Done plays only when this page saw the reply being written and then finish.
+    if (was?.status === 'streaming' && now?.status === 'complete' && was.id === now.id && was.attempt === now.attempt)
+      playDone(event.assistantId);
+  } else return;
+  update(queryClient, event.assistantId);
+}
+
+function listed(queryClient: QueryClient, assistantId: string): AssistantView | undefined {
+  for (const [, list] of queryClient.getQueriesData<AssistantView[]>({ queryKey: ['assistants'] })) {
+    const found = list?.find((assistant) => assistant.id === assistantId);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+// Keeps what each assistant is doing up to date from the events of the person's chats, without loading the lists
+// (and their photos) again; only when the stream starts again, since events may have been missed. Rendered once, by
+// the app's frame, once the person is let in.
+export function ActivityFeed() {
   const queryClient = useQueryClient();
   useEffect(
     () =>
       listenToChats({
         onOpen: () => void queryClient.invalidateQueries({ queryKey: ['assistants'] }),
-        onEvent: (event) => {
-          if (event.type !== 'read' && !(event.type === 'message' && event.message.role === 'assistant')) return;
-          for (const [key, list] of queryClient.getQueriesData<AssistantView[]>({ queryKey: ['assistants'] })) {
-            if (!list?.some((assistant) => assistant.id === event.assistantId)) continue;
-            queryClient.setQueryData<AssistantView[]>(
-              key,
-              list.map((assistant) => (assistant.id === event.assistantId ? applied(assistant, event) : assistant)),
-            );
-          }
-        },
+        onEvent: (event) => heard(queryClient, event),
       }),
     [queryClient],
   );
+  return null;
 }

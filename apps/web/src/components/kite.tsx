@@ -1,9 +1,9 @@
 import { type AssistantView, activityOf, defaultKite, KITE_COLOURS, KITE_SHAPES, KITES } from '@app/contracts';
 import { Check } from 'lucide-react';
-import { useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import outlineUrl from '../../../../brand/motion/working-outline.svg?url';
 import outlineStillUrl from '../../../../brand/motion/working-outline-still.svg?url';
-import { type MotionState, motionSvg, OUTLINE, TILE_CORNER } from '../../../../brand/src/motion.mjs';
+import { MOTION, type MotionState, motionSvg, OUTLINE, TILE_CORNER } from '../../../../brand/src/motion.mjs';
 import { Button } from './ui';
 
 const IMAGES = import.meta.glob<string>('../../../../brand/assistants/svg/*.svg', {
@@ -45,30 +45,33 @@ export function Kite({ kite, id, size }: { kite: string | null; id?: string; siz
 }
 
 // Whether the person asked their system for less motion: then every state shows as its still.
-const lessMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const lessMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)');
 const useLessMotion = () =>
   useSyncExternalStore(
     (changed) => {
-      lessMotion.addEventListener('change', changed);
-      return () => lessMotion.removeEventListener('change', changed);
+      const query = lessMotion();
+      query.addEventListener('change', changed);
+      return () => query.removeEventListener('change', changed);
     },
-    () => lessMotion.matches,
+    () => lessMotion().matches,
   );
 
 // The assistants whose reply has just finished while a page watched: their kite plays Done once.
-const DONE_MS = 1200;
-const done = new Set<string>();
+const done = new Map<string, ReturnType<typeof setTimeout>>();
 const doneListeners = new Set<() => void>();
 const tellDone = () => {
   for (const listener of doneListeners) listener();
 };
 export function playDone(assistantId: string) {
-  done.add(assistantId);
+  clearTimeout(done.get(assistantId));
+  done.set(
+    assistantId,
+    setTimeout(() => {
+      done.delete(assistantId);
+      tellDone();
+    }, MOTION.done.durationMs),
+  );
   tellDone();
-  setTimeout(() => {
-    done.delete(assistantId);
-    tellDone();
-  }, DONE_MS);
 }
 const useDone = (assistantId: string) =>
   useSyncExternalStore(
@@ -108,6 +111,9 @@ export function AssistantMark({
   const justDone = useDone(assistant.id);
   const activity = activityOf(assistant.newest);
   const state: MotionState = activity === 'ready' && justDone ? 'done' : activity;
+  // Ready sways once when the kite appears, and is still when it comes back after another state.
+  const moved = useRef(false);
+  if (state !== 'ready') moved.current = true;
   return (
     <span className={`assistant-mark ${size}`} data-state={state}>
       {assistant.photo ? (
@@ -119,7 +125,7 @@ export function AssistantMark({
         />
       ) : (
         // A new image for each state, so that a state that plays once plays again.
-        <img key={state} src={motionUrl(assistant.kite, state, still)} alt="" />
+        <img key={state} src={motionUrl(assistant.kite, state, still || (state === 'ready' && moved.current))} alt="" />
       )}
       {activity === 'working' && (
         <img

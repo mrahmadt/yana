@@ -67,12 +67,15 @@ describe('setup', () => {
       mode: 'custom',
       customUrl: 'https://yana.example.com',
     });
-    const assistant = { name: 'Sam', personality: 'warm', kite: 'delta-sky', instructions: '', about: 'Plans' };
+    const photo = `data:image/png;base64,${Buffer.from('a photo').toString('base64')}`;
+    const assistant = { name: 'Sam', personality: 'warm', kite: 'delta-sky', instructions: '', about: 'Plans', photo };
     expect((await admin.put('/api/setup/assistant', assistant)).status).toBe(204);
     expect((await admin.put('/api/setup/assistant', { ...assistant, kite: 'diamond-red' })).status).toBe(400);
     // Saving again changes the same assistant. Without AI, an answer's About is its first sentence.
+    // Saving again without a photo keeps it.
+    const { photo: _kept, ...withoutPhoto } = assistant;
     const again = {
-      ...assistant,
+      ...withoutPhoto,
       name: 'Sami',
       personality: null,
       kite: null,
@@ -83,6 +86,7 @@ describe('setup', () => {
     expect((await admin.get('/api/setup/assistant')).json.assistant).toMatchObject({
       name: 'Sami',
       kite: null,
+      photo,
       instructions: 'Plan trips. Book hotels.',
       about: 'Plan trips.',
     });

@@ -42,8 +42,12 @@ function connect(): () => void {
       return;
     }
     if (closed) return;
-    // Signed out, or two-step sign-in is needed first: the page's own requests say so. Asking again would not help.
-    if (response.status === 401 || response.status === 403) return;
+    // Signed out, or two-step sign-in is needed first: the page's own requests say so. Asking again would not help;
+    // the next listener, as after two-step sign-in has been set up, connects again.
+    if (response.status === 401 || response.status === 403) {
+      if (close === stop) close = null;
+      return;
+    }
     if (!response.ok || !response.body) {
       later(RETRY_MS);
       return;
@@ -73,13 +77,14 @@ function connect(): () => void {
     later(NEXT_MS);
   }
 
-  void read();
-  return () => {
+  const stop = () => {
     closed = true;
     open = false;
     clearTimeout(timer);
     controller?.abort();
   };
+  void read();
+  return stop;
 }
 
 // Listens until the returned function is called. A listener that joins an open stream is told so at once.

@@ -1,6 +1,7 @@
 import type { AssistantView, Me } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
+import { withEvents } from './activity';
 
 export function useMe() {
   return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('GET', '/api/me') });
@@ -9,7 +10,7 @@ export function useMe() {
 export function useAssistants(spaceId: string | undefined) {
   return useQuery({
     queryKey: ['assistants', spaceId],
-    queryFn: () => api<AssistantView[]>('GET', `/api/spaces/${spaceId}/assistants`),
+    queryFn: async () => withEvents(await api<AssistantView[]>('GET', `/api/spaces/${spaceId}/assistants`)),
     enabled: Boolean(spaceId),
   });
 }
