@@ -1266,11 +1266,6 @@ a {
   color: var(--color-danger);
 }
 
-.nav-row.dashed {
-  border: 1px dashed var(--color-separator);
-  color: var(--color-ink-muted);
-}
-
 .nav-name {
   min-inline-size: 0;
   overflow: hidden;
