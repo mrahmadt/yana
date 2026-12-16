@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { AiError, type ChatTool, type ChatTurn } from '@app/ai';
 import type {
   ChatMessage,
-  ChatSummary,
   ChatView,
   MemorySettings,
   ModelRef,
@@ -252,28 +251,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (!reply) throw new ConflictException(NOT_RETRYABLE);
     this.start(run, chat, reply);
     return view(reply);
-  }
-
-  // The summary of the person's chat that ends at `through`, with the days it covers in their time zone.
-  async summary(userId: string, chatId: string, through: number): Promise<ChatSummary> {
-    const chat = await this.own(userId, chatId);
-    const [found] = await this.db
-      .select({ summary: chatSummaries, zone: sql<string | null>`coalesce(${spaces.timeZone}, ${user.timeZone})` })
-      .from(chatSummaries)
-      .innerJoin(chats, eq(chats.id, chatSummaries.chatId))
-      .innerJoin(assistants, eq(assistants.id, chats.assistantId))
-      .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
-      .innerJoin(user, eq(user.id, chats.userId))
-      .where(and(eq(chatSummaries.chatId, chat.id), eq(chatSummaries.throughSeq, through)));
-    if (!found) throw new NotFoundException('This summary is not there any more');
-    const zone = found.zone ?? (await this.settings.get()).timeZone;
-    return {
-      throughSeq: found.summary.throughSeq,
-      createdAt: found.summary.createdAt.toISOString(),
-      text: found.summary.text,
-      from: dayOf(found.summary.periodStart, zone),
-      to: dayOf(found.summary.periodEnd, zone),
-    };
   }
 
   private async summaryMark(chatId: string): Promise<SummaryMark | null> {

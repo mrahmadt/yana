@@ -1309,10 +1309,8 @@ describe('summaries', () => {
     expect(next.system).toContain('Summary of the earlier part of this chat');
     expect(next.messages.join('\n')).not.toContain('Question 0 ');
     expect(next.messages.at(-1)).toContain('And then?');
-    // The person can read it, nobody else.
-    const read = await admin.get(`/api/chats/${chat}/summary?through=${summary?.through_seq}`);
-    expect(read.json).toMatchObject({ text: ai.summary, from: expect.any(String), to: expect.any(String) });
-    expect((await sara.get(`/api/chats/${chat}/summary?through=${summary?.through_seq}`)).status).toBe(404);
+    // The summary's text is for the model only: no route gives it to a page.
+    expect((await admin.get(`/api/chats/${chat}/summary?through=${summary?.through_seq}`)).status).toBe(404);
   });
 
   it('keeps no summary that is empty or not smaller, and tries again only once the chat has grown', async () => {

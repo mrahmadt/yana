@@ -1,7 +1,6 @@
 import {
   type ChatEvent,
   type ChatMessage,
-  type ChatSummary,
   type ChatView,
   type ReadMark,
   ReadSchema,
@@ -55,18 +54,6 @@ export class ChatController {
     const seq = before === undefined ? undefined : Number.parseInt(before, 10);
     if (seq !== undefined && !(seq > 0)) throw new BadRequestException('before is a message’s seq');
     return this.chat.open(userId(request), id, seq);
-  }
-
-  // The summary of the chat that ends at `through`, for the person to read.
-  @Get('chats/:id/summary')
-  summary(
-    @Req() request: AuthedRequest,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Query('through') through: string,
-  ): Promise<ChatSummary> {
-    const seq = Number.parseInt(through ?? '', 10);
-    if (!(seq > 0)) throw new BadRequestException('through is a message’s seq');
-    return this.chat.summary(userId(request), id, seq);
   }
 
   @Post('chats/:id/messages')
