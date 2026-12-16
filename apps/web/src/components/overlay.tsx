@@ -6,11 +6,14 @@ export function Dialog({
   open,
   title,
   onClose,
+  className,
   children,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
+  // `sheet`: a bottom sheet on a phone, a small dialog on wider screens.
+  className?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -22,7 +25,7 @@ export function Dialog({
     if (!open && dialog.open) dialog.close();
   }, [open]);
   return (
-    <dialog ref={ref} className="dialog" aria-labelledby={titleId} onClose={onClose}>
+    <dialog ref={ref} className={`dialog ${className ?? ''}`} aria-labelledby={titleId} onClose={onClose}>
       {open && (
         <div className="stack">
           <div className="dialog-header">

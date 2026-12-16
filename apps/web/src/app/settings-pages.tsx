@@ -17,8 +17,8 @@ import {
   YANA_EFFORT,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Camera, House, Server, UserRound } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useState } from 'react';
+import { Camera, House, Image as ImageIcon, Pencil, Server, Trash2, UserRound } from 'lucide-react';
+import { type ChangeEvent, type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { authClient, authErrorText } from '../auth';
@@ -154,7 +154,23 @@ function SpaceDetailsPage() {
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const saved = useSaved();
-  const photoInput = useId();
+  const [photoSheet, setPhotoSheet] = useState(false);
+  const choosePhoto = useRef<HTMLInputElement>(null);
+  const takePhoto = useRef<HTMLInputElement>(null);
+  // Only a touch screen has a camera to open from the page.
+  const canTakePhoto = useMemo(() => window.matchMedia('(pointer: coarse)').matches, []);
+  const photoInput = {
+    type: 'file',
+    accept: 'image/png,image/jpeg,image/webp',
+    className: 'visually-hidden',
+    tabIndex: -1,
+    'aria-hidden': true,
+    onChange: async (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.target.files?.[0];
+      event.target.value = '';
+      if (file) setPhoto(await squarePhoto(file).catch(() => photo));
+    },
+  } as const;
   if (!space) return <Navigate to="/" replace />;
 
   const save = async (event: FormEvent) => {
@@ -188,32 +204,20 @@ function SpaceDetailsPage() {
     <SettingsPage group="space" groupName={space.name} title="Space details">
       <form className="stack-24" onSubmit={save} noValidate>
         <div className="space-photo">
-          <label htmlFor={photoInput} className="space-photo-mark">
+          <button
+            type="button"
+            className="space-photo-mark"
+            aria-label="Edit photo"
+            title="Edit photo"
+            onClick={() => setPhotoSheet(true)}
+          >
             <SpaceMark space={{ ...space, name, photo }} large />
             <span className="space-photo-badge" aria-hidden="true">
-              <Camera size={18} />
+              <Pencil size={16} />
             </span>
-          </label>
-          <div className="row">
-            <label className="button tonal">
-              {photo ? 'Change photo' : 'Choose a photo'}
-              <input
-                id={photoInput}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="visually-hidden"
-                onChange={async (event) => {
-                  const file = event.target.files?.[0];
-                  if (file) setPhoto(await squarePhoto(file).catch(() => photo));
-                }}
-              />
-            </label>
-            {photo && (
-              <Button variant="quiet" onClick={() => setPhoto(null)}>
-                Remove photo
-              </Button>
-            )}
-          </div>
+          </button>
+          <input ref={choosePhoto} {...photoInput} />
+          <input ref={takePhoto} capture="environment" {...photoInput} />
         </div>
         <Field label="Name" hint="Just for you, to know what the space is about.">
           {(props) => (
@@ -250,11 +254,50 @@ function SpaceDetailsPage() {
             <h2>Delete this space</h2>
             <p className="supporting">Its assistants, their instructions and its vault are deleted.</p>
           </div>
-          <Button variant="danger-outline" onClick={() => setDeleting(true)}>
-            Delete space
+          <Button variant="danger-outline" aria-label="Delete this space" onClick={() => setDeleting(true)}>
+            Delete
           </Button>
         </section>
       )}
+      <Dialog open={photoSheet} title="Space photo" className="sheet" onClose={() => setPhotoSheet(false)}>
+        <div className="sheet-items">
+          {[
+            { label: 'Choose a photo', Icon: ImageIcon, input: choosePhoto, show: true },
+            { label: 'Take a photo', Icon: Camera, input: takePhoto, show: canTakePhoto },
+          ]
+            .filter((item) => item.show)
+            .map(({ label, Icon, input }) => (
+              <button
+                key={label}
+                type="button"
+                className="menu-item"
+                onClick={() => {
+                  setPhotoSheet(false);
+                  input.current?.click();
+                }}
+              >
+                <Icon size={20} aria-hidden="true" />
+                {label}
+              </button>
+            ))}
+          {photo && (
+            <>
+              <hr className="menu-separator" />
+              <button
+                type="button"
+                className="menu-item danger"
+                onClick={() => {
+                  setPhotoSheet(false);
+                  setPhoto(null);
+                }}
+              >
+                <Trash2 size={20} aria-hidden="true" />
+                Remove photo
+              </button>
+            </>
+          )}
+        </div>
+      </Dialog>
       <ConfirmDialog
         open={deleting}
         title={`Delete ${space.name}?`}
