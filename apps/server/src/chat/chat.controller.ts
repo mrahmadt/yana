@@ -1,4 +1,4 @@
-import { type ChatEvent, type ChatMessage, type ChatView, SendMessageSchema } from '@app/contracts';
+import { type ChatEvent, type ChatMessage, type ChatView, ReplyAttemptSchema, SendMessageSchema } from '@app/contracts';
 import {
   Body,
   Controller,
@@ -48,15 +48,17 @@ export class ChatController {
     return this.chat.send(userId(request), id, parseBody(SendMessageSchema, body).text);
   }
 
-  // `message` is null when the reply was not being written any more.
+  // `message` is null when that try of the reply was not being written any more.
   @Post('chats/:id/messages/:messageId/stop')
   @HttpCode(200)
   async stop(
     @Req() request: AuthedRequest,
     @Param('id', ParseUUIDPipe) id: string,
     @Param('messageId', ParseUUIDPipe) messageId: string,
+    @Body() body: unknown,
   ): Promise<{ message: ChatMessage | null }> {
-    return { message: await this.chat.stop(userId(request), id, messageId) };
+    const { attempt } = parseBody(ReplyAttemptSchema, body);
+    return { message: await this.chat.stop(userId(request), id, messageId, attempt) };
   }
 
   @Post('chats/:id/messages/:messageId/retry')
@@ -64,8 +66,10 @@ export class ChatController {
     @Req() request: AuthedRequest,
     @Param('id', ParseUUIDPipe) id: string,
     @Param('messageId', ParseUUIDPipe) messageId: string,
+    @Body() body: unknown,
   ): Promise<{ reply: ChatMessage }> {
-    return { reply: await this.chat.retry(userId(request), id, messageId) };
+    const { attempt } = parseBody(ReplyAttemptSchema, body);
+    return { reply: await this.chat.retry(userId(request), id, messageId, attempt) };
   }
 
   // Everything that happens in the person's chats, for as long as a page listens.

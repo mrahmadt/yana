@@ -170,6 +170,44 @@ describe('streamReply', () => {
     expect(printed).toEqual([]);
   });
 
+  it('throws when the answer breaks off, after the pieces that came', async () => {
+    // Anthropic's stream, ended before the event that says the message is complete.
+    const event = (type: string, data: Record<string, unknown>) =>
+      `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+    const { fetch } = stubFetch(
+      () =>
+        new Response(
+          [
+            event('message_start', {
+              message: {
+                id: 'msg_1',
+                type: 'message',
+                role: 'assistant',
+                model: 'claude-test',
+                content: [],
+                stop_reason: null,
+                stop_sequence: null,
+                usage: { input_tokens: 1, output_tokens: 0 },
+              },
+            }),
+            event('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }),
+            event('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'Half a re' } }),
+          ].join(''),
+          { headers: { 'content-type': 'text/event-stream' } },
+        ),
+    );
+    const pieces: string[] = [];
+    const request = { system: '', messages: [{ role: 'user' as const, content: 'Hi' }] };
+    const run = async () => {
+      for await (const piece of streamReply({ provider: 'anthropic', apiKey: 'key' }, 'claude-test', request, {
+        fetch,
+      }))
+        pieces.push(piece);
+    };
+    await expect(run()).rejects.toThrow('Anthropic stopped before the reply was finished.');
+    expect(pieces).toEqual(['Half a re']);
+  });
+
   it('ends without an error when it is aborted', async () => {
     const controller = new AbortController();
     const { fetch } = stubFetch(

@@ -1,6 +1,7 @@
-import type { ChatEvent, ChatMessage, ChatView } from '@app/contracts';
+import type { ChatMessage, ChatView } from '@app/contracts';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { api, errorText } from '../api';
+import { chatFeed } from './chat-feed';
 import { emptyChat, reduceChat } from './chat-state';
 import { chatsStreamOpen, listenToChats } from './events';
 
@@ -14,35 +15,14 @@ export function useChat(assistantId: string) {
   const reload = useRef<() => void>(() => {});
 
   useEffect(() => {
-    let active = true;
-    let loading = 0;
-    // Events that arrive while the chat loads are applied after it: the answer may be older than they are.
-    const waiting: ChatEvent[] = [];
-    const load = async () => {
-      loading += 1;
-      try {
-        const view = await api<ChatView>('GET', `/api/assistants/${assistantId}/chat`);
-        if (active) dispatch({ type: 'loaded', view });
-      } catch (error) {
-        if (active) dispatch({ type: 'load-failed', error: errorText(error) });
-      } finally {
-        loading -= 1;
-        if (active && loading === 0) for (const event of waiting.splice(0)) dispatch({ type: 'event', event });
-      }
-    };
-    reload.current = () => void load();
-    const stop = listenToChats({
-      // Whatever happened before the stream began is in the chat that is loaded now.
-      onOpen: () => void load(),
-      onEvent: (event) => {
-        if (loading > 0) waiting.push(event);
-        else dispatch({ type: 'event', event });
-      },
-    });
+    const feed = chatFeed({ load: () => api<ChatView>('GET', `/api/assistants/${assistantId}/chat`), dispatch });
+    reload.current = feed.load;
+    // Whatever happened before the stream began is in the chat that is loaded when it begins.
+    const stop = listenToChats({ onOpen: feed.load, onEvent: feed.event });
     // The chat shows without waiting for the stream; when the stream begins, the chat is loaded once more.
-    if (!chatsStreamOpen()) void load();
+    if (!chatsStreamOpen()) feed.load();
     return () => {
-      active = false;
+      feed.close();
       stop();
     };
   }, [assistantId]);
@@ -84,7 +64,10 @@ export function useChat(assistantId: string) {
     (message: ChatMessage) =>
       act(async () => {
         const path = `/api/chats/${chatId}/messages/${message.id}/stop`;
-        return [(await api<{ message: ChatMessage | null }>('POST', path)).message];
+        const stopped = await api<{ message: ChatMessage | null }>('POST', path, { attempt: message.attempt });
+        // The reply was not being written any more: the chat says how it ended.
+        if (!stopped.message) reload.current();
+        return [stopped.message];
       }),
     [act, chatId],
   );
@@ -92,7 +75,7 @@ export function useChat(assistantId: string) {
     (message: ChatMessage) =>
       act(async () => {
         const path = `/api/chats/${chatId}/messages/${message.id}/retry`;
-        return [(await api<{ reply: ChatMessage }>('POST', path)).reply];
+        return [(await api<{ reply: ChatMessage }>('POST', path, { attempt: message.attempt })).reply];
       }),
     [act, chatId],
   );

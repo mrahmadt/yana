@@ -7,6 +7,9 @@ export const SendMessageSchema = z.object({
   text: z.string().trim().min(1, 'Write a message').max(MESSAGE_MAX, 'This message is too long'),
 });
 
+// Stop and Try again name the try of the reply that the person saw, so that a late request cannot act on a later one.
+export const ReplyAttemptSchema = z.object({ attempt: z.number().int().min(1) });
+
 export type ChatMessage = {
   id: string;
   // The order of a chat's messages.
