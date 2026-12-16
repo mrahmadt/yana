@@ -1,4 +1,5 @@
-import { type AssistantView, type ChatMessage, isUnread, type ToolCall } from '@app/contracts';
+import { type AssistantView, type ChatMessage, isUnread, type ReadMark, type ToolCall } from '@app/contracts';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDown,
   BookmarkCheck,
@@ -12,9 +13,11 @@ import {
 } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { sawReply } from '../app/activity';
 import { AssistantMark } from '../components/kite';
 import { Button, Loading, Notice } from '../components/ui';
 import { dirOf } from './direction';
+import { listenToChats } from './events';
 import { Markdown } from './markdown';
 import { replyPieces } from './reply-pieces';
 import { useChat } from './use-chat';
@@ -40,8 +43,9 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   const canSend = chat.phase === 'ready' && !writing && !chat.busy && draft.trim() !== '';
 
   // The newest reply, once it has ended, has been seen while this chat is on screen: the sidebar and the person's
-  // other pages stop showing it as new. A read that did not reach the server is sent again when the page shows again,
-  // or when the assistants are loaded again after the stream started again.
+  // other pages stop showing it as new. A read that did not reach the server is sent again when the page shows again
+  // or the stream starts again.
+  const queryClient = useQueryClient();
   const reply = chat.messages.findLast((message) => message.role === 'assistant');
   const sentRead = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the newest reply or what was seen changes.
@@ -53,13 +57,19 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
       if (document.visibilityState !== 'visible' || sentRead.current === key) return;
       if (!isUnread(mark, assistant.read)) return;
       sentRead.current = key;
-      api('POST', `/api/chats/${chat.chatId}/read`, { messageId: reply.id, attempt: reply.attempt }).catch(() => {
-        sentRead.current = null;
-      });
+      api<ReadMark>('POST', `/api/chats/${chat.chatId}/read`, { messageId: reply.id, attempt: reply.attempt })
+        .then((seen) => sawReply(queryClient, assistant.id, seen))
+        .catch(() => {
+          if (sentRead.current === key) sentRead.current = null;
+        });
     };
     read();
     document.addEventListener('visibilitychange', read);
-    return () => document.removeEventListener('visibilitychange', read);
+    const stop = listenToChats({ onOpen: read, onEvent: () => {} });
+    return () => {
+      document.removeEventListener('visibilitychange', read);
+      stop();
+    };
   }, [chat.chatId, reply?.id, reply?.attempt, reply?.status, assistant.read]);
 
   // Follows the chat as it grows while the person reads its end, and leaves them where they are otherwise.

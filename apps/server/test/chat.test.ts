@@ -954,9 +954,12 @@ describe('assistant states', () => {
     const retried = await listed();
     expect(retried.newest).toMatchObject({ status: 'complete', attempt: 2 });
     expect(isUnread(retried.newest, retried.read)).toBe(true);
-    // Seeing an earlier try again does not take back what was seen.
+    // Seeing an earlier reply after a newer one does not take back what was seen.
     await admin.post(`/api/chats/${chat}/read`, { messageId: reply, attempt: 2 });
-    expect((await admin.post(`/api/chats/${chat}/read`, { messageId: reply, attempt: 2 })).json).toMatchObject({
+    const earlier = (await messagesOf(admin, states)).find((message) => message.role === 'assistant');
+    expect(earlier && earlier.seq < (failed.newest?.seq ?? 0)).toBe(true);
+    expect((await admin.post(`/api/chats/${chat}/read`, { messageId: earlier?.id, attempt: 1 })).json).toEqual({
+      seq: failed.newest?.seq,
       attempt: 2,
     });
     page.close();

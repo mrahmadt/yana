@@ -245,14 +245,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ),
       )
       .returning({ seq: chats.readSeq, attempt: chats.readAttempt });
-    const read = updated ?? { seq: chat.readSeq, attempt: chat.readAttempt };
+    // Another request may have moved it further meanwhile: the answer is what was seen as it is now.
+    const [current] = updated
+      ? [updated]
+      : await this.db
+          .select({ seq: chats.readSeq, attempt: chats.readAttempt })
+          .from(chats)
+          .where(eq(chats.id, chat.id));
+    const read = current ?? { seq: chat.readSeq, attempt: chat.readAttempt };
     if (updated)
       this.events.publish(chat.userId, { type: 'read', chatId: chat.id, assistantId: chat.assistantId, read });
     return read;
   }
 
   // At start, before any request: a reply left `streaming` by a crash or a restart belongs to no run, so it is ended as
-  // failed now, and no assistant shows as working for ever.
+  // failed now, and no assistant shows as working for ever. This holds because one Yana server process owns its
+  // database; a second process on the same database would end the first one's live replies.
   async onApplicationBootstrap(): Promise<void> {
     const rows = await this.db
       .select({ id: messages.id, attempt: messages.attempt, tools: messages.tools })

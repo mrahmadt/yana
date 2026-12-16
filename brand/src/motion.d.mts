@@ -4,4 +4,5 @@ export const STATES: MotionState[];
 export function motionSvg(options: { shape: string; colour: string; state: MotionState; still?: boolean }): string;
 export function outlineSvg(options?: { still?: boolean }): string;
 export const OUTLINE: { box: number };
+export const MOTION: Record<MotionState, { durationMs: number }>;
 export const TILE_CORNER: number;
