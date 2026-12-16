@@ -266,34 +266,91 @@ export async function generateReply(
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 
-// A reply to a conversation, as the pieces of its text in the order they arrive. No tools. It ends early, without an
-// error, when `options.signal` aborts; any other failure is thrown as an AiError, also after some of the text came.
+// A tool that a reply may call: what it does, for the model, what it takes, and what runs. What `run` returns goes back
+// to the model; a tool that throws gives the model a plain failure, never the error itself.
+export type ChatTool = {
+  description: string;
+  input: z.ZodType;
+  run(input: unknown): Promise<unknown>;
+};
+
+// What a reply gives, in the order it comes: pieces of its text, and its tool calls with what each gave back.
+export type ReplyPart =
+  | { type: 'text'; text: string }
+  | { type: 'tool-call'; id: string; name: string; input: unknown }
+  | { type: 'tool-result'; id: string; output: unknown }
+  | { type: 'tool-error'; id: string };
+
+const TOOL_FAILED = 'The tool failed. Say so plainly.';
+
+function sdkTools(tools: Record<string, ChatTool>) {
+  return Object.fromEntries(
+    Object.entries(tools).map(([name, chatTool]) => [
+      name,
+      tool({
+        description: chatTool.description,
+        inputSchema: chatTool.input,
+        execute: async (input: unknown) => {
+          try {
+            return await chatTool.run(input);
+          } catch {
+            throw new Error(TOOL_FAILED);
+          }
+        },
+      }),
+    ]),
+  );
+}
+
+// A reply to a conversation, in the order it comes. With tools, the AI SDK's own loop calls them and goes on, for at
+// most `maxSteps` calls of the model. A model server that refuses tools is asked again without them, before anything
+// came. It ends early, without an error, when `options.signal` aborts; any other failure is thrown as an AiError, also
+// after some of the reply came.
 export async function* streamReply(
   credential: Credential,
   modelId: string,
-  request: { system: string; messages: ChatTurn[] },
+  request: { system: string; messages: ChatTurn[]; tools?: Record<string, ChatTool>; maxSteps?: number },
   options: AiOptions = {},
-): AsyncGenerator<string> {
+): AsyncGenerator<ReplyPart> {
   const label = labelOf(credential);
-  try {
-    const model = await languageModel(credential, modelId, options);
-    const result = streamText({
-      model,
-      system: request.system,
-      messages: request.messages,
-      abortSignal: options.signal,
-      maxRetries: 1,
-      onError: quiet,
-    });
-    for await (const part of result.fullStream) {
-      if (part.type === 'error') throw part.error;
-      if (part.type === 'text-delta') yield part.text;
-      // The provider's answer broke off: what came is not the whole reply.
-      if (part.type === 'finish' && (part.finishReason === 'interrupted' || part.finishReason === 'error'))
-        throw new AiError('provider', `${label} stopped before the reply was finished.`);
+  let tools = request.tools && Object.keys(request.tools).length > 0 ? request.tools : undefined;
+  let gave = false;
+  for (;;) {
+    try {
+      const model = await languageModel(credential, modelId, options);
+      const result = streamText({
+        model,
+        system: request.system,
+        messages: request.messages,
+        abortSignal: options.signal,
+        maxRetries: 1,
+        onError: quiet,
+        ...(tools && { tools: sdkTools(tools), stopWhen: stepCountIs(request.maxSteps ?? 6) }),
+      });
+      for await (const part of result.fullStream) {
+        if (part.type === 'error') throw part.error;
+        if (part.type === 'text-delta' && part.text !== '') {
+          gave = true;
+          yield { type: 'text', text: part.text };
+        }
+        if (part.type === 'tool-call') {
+          gave = true;
+          yield { type: 'tool-call', id: part.toolCallId, name: part.toolName, input: part.input };
+        }
+        if (part.type === 'tool-result') yield { type: 'tool-result', id: part.toolCallId, output: part.output };
+        if (part.type === 'tool-error') yield { type: 'tool-error', id: part.toolCallId };
+        // The provider's answer broke off: what came is not the whole reply.
+        if (part.type === 'finish' && (part.finishReason === 'interrupted' || part.finishReason === 'error'))
+          throw new AiError('provider', `${label} stopped before the reply was finished.`);
+      }
+      return;
+    } catch (error) {
+      if (options.signal?.aborted) return;
+      if (tools && !gave && refusesTools(error)) {
+        tools = undefined;
+        continue;
+      }
+      throw toAiError(error, label);
     }
-  } catch (error) {
-    if (options.signal?.aborted) return;
-    throw toAiError(error, label);
   }
 }

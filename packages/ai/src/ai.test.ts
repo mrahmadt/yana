@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { generateReply, streamReply, testEmbedding, testModel } from './ai';
 import { PROVIDERS } from './providers';
 import { type Call, chunk, json, sse, stubFetch } from './test-helpers';
@@ -159,7 +160,8 @@ describe('streamReply', () => {
         { role: 'user' as const, content: 'Again' },
       ],
     };
-    for await (const piece of streamReply(server, 'test-model', request, { fetch })) pieces.push(piece);
+    for await (const piece of streamReply(server, 'test-model', request, { fetch }))
+      pieces.push(piece.type === 'text' ? piece.text : piece.type);
     expect(pieces).toEqual(['Hel', 'lo']);
     expect(bodyOf(calls[0]).messages).toEqual([
       { role: 'system', content: 'You are Kite.' },
@@ -219,7 +221,7 @@ describe('streamReply', () => {
       for await (const piece of streamReply({ provider: 'anthropic', apiKey: 'key' }, 'claude-test', request, {
         fetch,
       }))
-        pieces.push(piece);
+        pieces.push(piece.type === 'text' ? piece.text : piece.type);
     };
     await expect(run()).rejects.toThrow('Anthropic stopped before the reply was finished.');
     expect(pieces).toEqual(['Half a re']);
@@ -241,6 +243,89 @@ describe('streamReply', () => {
     expect(printed).toEqual([]);
   });
 
+  it('runs the tools that the reply calls, and goes on with what they gave back', async () => {
+    const { fetch, calls } = stubFetch(() =>
+      calls.length === 1
+        ? sse([
+            chunk({
+              role: 'assistant',
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'call_1',
+                  type: 'function',
+                  function: { name: 'remember', arguments: '{"content":"x"}' },
+                },
+              ],
+            }),
+            chunk({}, 'tool_calls'),
+          ])
+        : textReply('Saved.'),
+    );
+    const seen: unknown[] = [];
+    const tools = {
+      remember: {
+        description: 'Save a note.',
+        input: z.object({ content: z.string() }),
+        run: async (input: unknown) => {
+          seen.push(input);
+          return { change: 'added' };
+        },
+      },
+    };
+    const parts = [];
+    const request = { system: '', messages: [{ role: 'user' as const, content: 'Remember x' }], tools };
+    for await (const part of streamReply(server, 'test-model', request, { fetch })) parts.push(part);
+    expect(seen).toEqual([{ content: 'x' }]);
+    expect(parts).toEqual([
+      { type: 'tool-call', id: 'call_1', name: 'remember', input: { content: 'x' } },
+      { type: 'tool-result', id: 'call_1', output: { change: 'added' } },
+      { type: 'text', text: 'Saved.' },
+    ]);
+    expect(bodyOf(calls[0]).tools).toEqual([
+      expect.objectContaining({ function: expect.objectContaining({ name: 'remember' }) }),
+    ]);
+    // What the tool gave back went to the model in the second request.
+    expect(JSON.stringify(bodyOf(calls[1]).messages)).toContain('added');
+  });
+
+  it('gives the model a plain failure when a tool throws, and asks again without tools when they are refused', async () => {
+    const failing = {
+      remember: {
+        description: 'Save a note.',
+        input: z.object({ content: z.string() }),
+        run: async () => {
+          throw new Error('Failed query: insert … params: my secret');
+        },
+      },
+    };
+    const call = sse([
+      chunk({
+        role: 'assistant',
+        tool_calls: [
+          { index: 0, id: 'call_1', type: 'function', function: { name: 'remember', arguments: '{"content":"x"}' } },
+        ],
+      }),
+      chunk({}, 'tool_calls'),
+    ]);
+    const first = stubFetch(() => (first.calls.length === 1 ? call : textReply('It failed.')));
+    const parts = [];
+    const request = { system: '', messages: [{ role: 'user' as const, content: 'Hi' }], tools: failing };
+    for await (const part of streamReply(server, 'test-model', request, { fetch: first.fetch })) parts.push(part.type);
+    expect(parts).toEqual(['tool-call', 'tool-error', 'text']);
+    expect(first.calls[1]?.body).not.toContain('my secret');
+    expect(first.calls[1]?.body).toContain('The tool failed.');
+
+    const refusing = stubFetch(({ body }) =>
+      body.includes('"tools"') ? json({ error: { message: 'model does not support tools' } }, 400) : textReply('Hi.'),
+    );
+    const texts = [];
+    for await (const part of streamReply(server, 'test-model', request, { fetch: refusing.fetch }))
+      if (part.type === 'text') texts.push(part.text);
+    expect(texts).toEqual(['Hi.']);
+    expect(refusing.calls).toHaveLength(2);
+  });
+
   it('ends without an error when it is aborted', async () => {
     const controller = new AbortController();
     const { fetch } = stubFetch(
@@ -260,7 +345,7 @@ describe('streamReply', () => {
     const pieces: string[] = [];
     const request = { system: '', messages: [{ role: 'user' as const, content: 'Hi' }] };
     for await (const piece of streamReply(server, 'test-model', request, { fetch, signal: controller.signal })) {
-      pieces.push(piece);
+      pieces.push(piece.type === 'text' ? piece.text : piece.type);
       controller.abort();
     }
     expect(pieces).toEqual(['One']);

@@ -1,9 +1,11 @@
 export {
+  type ChatTool,
   type ChatTurn,
   embeddingModel,
   generateReply,
   languageModel,
   listModels,
+  type ReplyPart,
   streamReply,
   testEmbedding,
   testModel,
