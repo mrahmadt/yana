@@ -513,6 +513,8 @@ export async function* streamReply(
       return;
     } catch (error) {
       if (options.signal?.aborted) return;
+      // The durable wrappers' own failures, as a saved step that no longer matches the code, are not the provider's.
+      if (isRecord(error) && typeof error.name === 'string' && error.name.startsWith('DBOS')) throw error;
       if (tools && !gave && request.withoutTools !== false && refusesTools(error)) {
         tools = undefined;
         continue;

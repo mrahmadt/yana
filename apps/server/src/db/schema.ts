@@ -366,6 +366,8 @@ export const aiUsage = pgTable(
     model: text('model').notNull(),
     // The model call within its request, from 0.
     step: integer('step').notNull().default(0),
+    // The reply's DBOS workflow: a step that DBOS replays after a restart is counted once.
+    workflowId: text('workflow_id'),
     // Yana's own count of what the first call of a reply sent, before any multiplier: with `input`, it calibrates.
     estimate: integer('estimate'),
     input: integer('input'),
@@ -374,5 +376,10 @@ export const aiUsage = pgTable(
     cacheWrite: integer('cache_write'),
     reasoning: integer('reasoning'),
   },
-  (table) => [index('ai_usage_chat_idx').on(table.chatId, table.createdAt)],
+  (table) => [
+    index('ai_usage_chat_idx').on(table.chatId, table.createdAt),
+    uniqueIndex('ai_usage_workflow_step_idx')
+      .on(table.workflowId, table.step)
+      .where(sql`${table.workflowId} is not null`),
+  ],
 );

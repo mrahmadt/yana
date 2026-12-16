@@ -37,12 +37,13 @@ import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
 import {
   durableReply,
-  forgetWhenDone,
+  isDurableError,
   launchDurable,
   replyWorkflowId,
   setReplyRunner,
   shutdownDurable,
   startReply,
+  sweepEnded,
   workflowState,
 } from './durable';
 import { ChatEvents } from './events';
@@ -102,6 +103,8 @@ type Built = Awaited<ReturnType<ChatService['request']>>;
 // How many of a chat's newest messages a page is given, and how many earlier ones each Show earlier messages adds.
 const SHOWN_MESSAGES = 200;
 const EARLIER_MESSAGES = 100;
+// How often ended replies' workflows are deleted.
+const SWEEP_MS = 30_000;
 // The conversation is read back from the newest message in pages of this many, until its room is full.
 const HISTORY_PAGE = 200;
 // Room kept in the first call for what the reply's tools give back; later calls are fitted again with what they gave.
@@ -113,6 +116,7 @@ const NO_MODEL = 'No AI model is set up yet. An admin can connect one in Setting
 const STILL_REPLYING = 'The assistant is still replying. Stop it, or wait until it has finished.';
 const NOT_RETRYABLE = 'This reply can no longer be tried again.';
 const INTERRUPTED = 'Yana restarted while this reply was being written.';
+const UPDATED = 'Yana was updated while this reply was being written.';
 const EMPTY_REPLY = 'The AI returned an empty reply.';
 const UNEXPECTED = 'Something went wrong while this reply was being written.';
 const CUT_SHORT = 'Stopped before it finished.';
@@ -151,11 +155,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(ServerSettingsService) private readonly serverSettings: ServerSettingsService,
     @Inject(CONFIG) private readonly config: Config,
   ) {
-    setReplyRunner((messageId, workflowId) => this.runWorkflow(messageId, workflowId));
+    setReplyRunner(
+      (messageId, workflowId) => this.runWorkflow(messageId, workflowId),
+      (messageId, workflowId) => this.workflowFailed(messageId, workflowId),
+    );
   }
 
   // Set when the server is closing: replies are left to DBOS, which continues them at the next start.
   private closing = false;
+  private sweeper: ReturnType<typeof setInterval> | undefined;
 
   // The chat of one of the person's assistants, made the first time it is opened, with its newest messages, or the
   // messages before `before`.
@@ -331,6 +339,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   async onApplicationBootstrap(): Promise<void> {
     // DBOS takes back the replies whose workflows were left pending, and continues them.
     await launchDurable(this.config.DATABASE_URL);
+    // Ended replies' workflows, with what they saved, are deleted a little after they end.
+    this.sweeper = setInterval(() => void sweepEnded().catch(() => {}), SWEEP_MS);
+    this.sweeper.unref();
     const rows = await this.db
       .select({ id: messages.id, attempt: messages.attempt, tools: messages.tools, workflowId: messages.workflowId })
       .from(messages)
@@ -348,6 +359,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // the next start continues them from their saved steps.
   async beforeApplicationShutdown(): Promise<void> {
     this.closing = true;
+    clearInterval(this.sweeper);
     await shutdownDurable();
   }
 
@@ -358,10 +370,30 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return state === 'PENDING' || state === 'ENQUEUED';
   }
 
+  // Ends a reply whose workflow cannot go on: a build changed the steps of a reply in progress without a patch.
+  private async workflowFailed(messageId: string, workflowId: string): Promise<void> {
+    const [found] = await this.db
+      .select({ row: messages, chat: chats })
+      .from(messages)
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')));
+    if (!found) return;
+    const run = this.runs.get(messageId);
+    if (run?.workflowId === workflowId) {
+      await this.finish(run, 'failed', UPDATED);
+      return;
+    }
+    const [ended] = await this.db
+      .update(messages)
+      .set({ status: 'failed', error: UPDATED, tools: withEnded(found.row.tools as ToolCall[]) })
+      .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')))
+      .returning();
+    if (ended) this.publish(found.chat, ended);
+  }
+
   // A reply's workflow, as DBOS runs it: the run that started it, or, after a restart, the reply it was writing. A
   // recovered reply starts again on the page (its try goes up and its text is cleared) and its saved steps rebuild it.
   private async runWorkflow(messageId: string, workflowId: string): Promise<void> {
-    forgetWhenDone(workflowId);
     const live = this.runs.get(messageId);
     if (live?.workflowId === workflowId) return this.write(live);
     const [found] = await this.db
@@ -533,6 +565,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const said = run.text.trim() !== '' || run.tools.some((call) => call.status === 'done');
       await (said ? this.finish(run, 'complete') : this.finish(run, 'failed', EMPTY_REPLY));
     } catch (error) {
+      // A saved step that no longer matches this build: the reply cannot go on, and the workflow fails with it.
+      if (isDurableError(error)) {
+        await this.finish(run, 'failed', UPDATED);
+        throw error;
+      }
       const known = error instanceof AiError || error instanceof HttpException;
       if (!known) this.logger.error(`A reply failed: ${kindOf(error)}`);
       if (error instanceof AiError && error.code === 'context') run.tooLong = true;
@@ -550,6 +587,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       chatId: run.chatId,
       messageId: run.id,
       attempt: run.attempt,
+      workflowId: run.workflowId || null,
       estimate: request.estimate,
     };
     for await (const part of this.ai.streamReply(run.model.ref, request, run.controller.signal, meta)) {

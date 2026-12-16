@@ -9,20 +9,31 @@ export const REPLY_WORKFLOW_VERSION = 'yana-replies-1';
 
 type Runner = (messageId: string, workflowId: string) => Promise<void>;
 let runner: Runner | null = null;
+let failed: Runner | null = null;
 
 // Who runs a reply's workflow: the chat service, once it exists. A workflow that DBOS recovers at launch finds it set.
-export function setReplyRunner(run: Runner): void {
+// `fail` ends the reply when its workflow cannot go on, as when a build changed its steps without a patch.
+export function setReplyRunner(run: Runner, fail: Runner): void {
   runner = run;
+  failed = fail;
 }
 
 // The workflow's input is ids only: what the reply needs is read from the database inside it.
 export const replyWorkflow = DBOS.registerWorkflow(
   async (messageId: string, workflowId: string) => {
-    if (!runner) throw new Error('Replies are not ready');
-    await runner(messageId, workflowId);
+    try {
+      if (!runner) throw new Error('Replies are not ready');
+      await runner(messageId, workflowId);
+    } catch (error) {
+      await failed?.(messageId, workflowId).catch(() => {});
+      throw error;
+    }
   },
   { name: 'reply' },
 );
+
+// Whether an error is DBOS's own, as when a saved step no longer matches the code that replays it.
+export const isDurableError = (error: unknown) => error instanceof Error && error.name.startsWith('DBOS');
 
 export const replyWorkflowId = (messageId: string, attempt: number) => `reply:${messageId}:${attempt}`;
 
@@ -56,16 +67,18 @@ export async function workflowState(workflowId: string): Promise<string | null> 
   return (await DBOS.getWorkflowStatus(workflowId))?.status ?? null;
 }
 
-export async function forgetWorkflow(workflowId: string): Promise<void> {
-  await DBOS.deleteWorkflow(workflowId).catch(() => {});
-}
-
-// Deletes a reply's workflow, with its saved model answers and tool results, once DBOS has recorded its end.
-export function forgetWhenDone(workflowId: string): void {
-  void (async () => {
-    await DBOS.retrieveWorkflow(workflowId).getResult();
-    await forgetWorkflow(workflowId);
-  })().catch(() => {});
+// Deletes the workflows of replies that have ended, with their saved model answers and tool results. Run outside any
+// workflow, from a timer. `keep`: workflows whose reply can still go on (Keep going) stay.
+export async function sweepEnded(keep: (workflowId: string) => Promise<boolean> = async () => false): Promise<number> {
+  const ended = await DBOS.listWorkflows({
+    workflowName: 'reply',
+    status: ['SUCCESS', 'ERROR', 'CANCELLED', 'MAX_RECOVERY_ATTEMPTS_EXCEEDED'],
+    limit: 200,
+  });
+  const ids: string[] = [];
+  for (const workflow of ended) if (!(await keep(workflow.workflowID))) ids.push(workflow.workflowID);
+  if (ids.length > 0) await DBOS.deleteWorkflows(ids);
+  return ids.length;
 }
 
 // The wrappers that make a reply's model calls and tool calls durable steps.
