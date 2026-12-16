@@ -1457,8 +1457,11 @@ a {
   list-style: none;
 }
 
+/* Firefox and Safari give a list item the alignment of its list (`match-parent`), which would keep a right-to-left
+   paragraph inside it aligned left. */
 .message {
   min-inline-size: 0;
+  text-align: start;
 }
 
 /* Show earlier messages, and the line under the newest message that a summary covers. */
