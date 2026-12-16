@@ -61,7 +61,7 @@ export class MemoryController {
       const facts = await this.facts.list(id);
       return { mode, facts: facts.map((fact) => ({ ...fact, updatedAt: fact.updatedAt.toISOString() })) };
     }
-    return { mode: 'mem0' };
+    throw new NotFoundException('Memory is Off on this server');
   }
 
   @Put()

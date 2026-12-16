@@ -9,7 +9,7 @@ import { ModelFields, ModelSelect, useConnections } from './step-ai';
 // Embedding models that work well for memory, first choice first.
 const PREFERRED_EMBEDDINGS = ['text-embedding-3-small', 'gemini-embedding-001', 'gemini-embedding-2'];
 
-type Mode = 'off' | 'basic' | 'advanced' | 'mem0';
+type Mode = 'off' | 'basic' | 'advanced';
 
 const OFF = {
   id: 'off' as const,
@@ -28,11 +28,6 @@ const MODES: { id: Mode; title: string; text: string }[] = [
     title: 'Advanced',
     text: 'Assistants remember facts and find them by meaning. Needs a memory model and an embedding model.',
   },
-  {
-    id: 'mem0',
-    title: 'Mem0',
-    text: 'Use a Mem0 server that you run. Its own settings decide how it remembers.',
-  },
 ];
 
 export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
@@ -45,9 +40,6 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const [mode, setMode] = useState<Mode>('basic');
   const [memoryModel, setMemoryModel] = useState<ModelRef | null>(null);
   const [embeddingModel, setEmbeddingModel] = useState<ModelRef | null>(null);
-  const [url, setUrl] = useState('');
-  const [apiKey, setApiKey] = useState('');
-  const [namespace, setNamespace] = useState('yana');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,37 +69,18 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
       setMode('advanced');
       setMemoryModel(memory.memoryModel);
       setEmbeddingModel(memory.embeddingModel);
-    } else if (memory.mode === 'mem0') {
-      setMode('mem0');
-      setUrl(memory.url);
-      setNamespace(memory.namespace);
     }
   }, [memory]);
 
   const list = connections.data ?? [];
   const hasEmbeddings = list.some((connection) => connection.embeddingModels.length > 0);
-  const savedKey = memory?.mode === 'mem0' && memory.hasKey;
-  const ready =
-    mode === 'basic' ||
-    mode === 'off' ||
-    (mode === 'advanced' && memoryModel && embeddingModel) ||
-    (mode === 'mem0' && url.trim() && namespace.trim() && (apiKey.trim() || savedKey));
+  const ready = mode === 'basic' || mode === 'off' || (mode === 'advanced' && memoryModel && embeddingModel);
 
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
-      const body =
-        mode === 'advanced'
-          ? { mode, memoryModel, embeddingModel }
-          : mode === 'mem0'
-            ? {
-                mode,
-                url: url.trim(),
-                namespace: namespace.trim(),
-                ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
-              }
-            : { mode };
+      const body = mode === 'advanced' ? { mode, memoryModel, embeddingModel } : { mode };
       await api('PUT', '/api/settings/memory', body);
       // Whether the assistants' Memory pages show follows the mode.
       await queryClient.invalidateQueries({ queryKey: ['me'] });
@@ -171,44 +144,6 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
             )}
           </div>
         ))}
-
-      {mode === 'mem0' && (
-        <div className="stack">
-          <Field label="Mem0 server address" hint="For example http://mem0:8888">
-            {(props) => (
-              <input
-                {...props}
-                className="input"
-                type="url"
-                value={url}
-                onChange={(event) => setUrl(event.target.value)}
-              />
-            )}
-          </Field>
-          <Field label="API key" hint={savedKey ? 'A key is saved. Leave this empty to keep it.' : undefined}>
-            {(props) => (
-              <input
-                {...props}
-                className="input"
-                type="password"
-                autoComplete="off"
-                value={apiKey}
-                onChange={(event) => setApiKey(event.target.value)}
-              />
-            )}
-          </Field>
-          <Field label="Namespace" hint="Keeps this server’s memories apart from other apps on the same Mem0 server.">
-            {(props) => (
-              <input
-                {...props}
-                className="input"
-                value={namespace}
-                onChange={(event) => setNamespace(event.target.value)}
-              />
-            )}
-          </Field>
-        </div>
-      )}
 
       {error && <Notice tone="error">{error}</Notice>}
       <StepFooter onBack={onBack} later={onLater}>

@@ -142,19 +142,11 @@ export const MemorySettingsSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('off') }),
   z.object({ mode: z.literal('basic') }),
   z.object({ mode: z.literal('advanced'), memoryModel: ModelRefSchema, embeddingModel: ModelRefSchema }),
-  z.object({
-    mode: z.literal('mem0'),
-    url: z.url(),
-    // Left out to keep the saved key.
-    apiKey: z.string().trim().max(1000).optional(),
-    namespace: z.string().trim().min(1).max(100),
-  }),
 ]);
 export type MemorySettingsInput = z.output<typeof MemorySettingsSchema>;
 export type MemorySettings =
   | { mode: 'off' | 'basic' }
-  | { mode: 'advanced'; memoryModel: ModelRef; embeddingModel: ModelRef }
-  | { mode: 'mem0'; url: string; namespace: string; hasKey: boolean };
+  | { mode: 'advanced'; memoryModel: ModelRef; embeddingModel: ModelRef };
 
 // Web search
 
@@ -302,7 +294,7 @@ export type Me = {
   mfaRequired: boolean;
   setupFinished: boolean;
   // The server's memory: with Off, the assistants keep no notes and their Memory pages are hidden.
-  memoryMode: 'off' | 'basic' | 'advanced' | 'mem0';
+  memoryMode: 'off' | 'basic' | 'advanced';
   spaces: SpaceView[];
 };
 
