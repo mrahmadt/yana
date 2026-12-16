@@ -168,6 +168,9 @@ export const aiConnections = pgTable('ai_connections', {
   models: jsonb('models').notNull().default(sql`'[]'::jsonb`),
   embeddingModels: jsonb('embedding_models').notNull().default(sql`'[]'::jsonb`),
   transcriptionModels: jsonb('transcription_models').notNull().default(sql`'[]'::jsonb`),
+  // The context window of each model, in tokens, beyond what the model list says (`ModelLimits` in the contracts): a
+  // limit learned from a refusal for length, and a size the admin entered for a model of their own server.
+  limits: jsonb('limits').notNull().default(sql`'{}'::jsonb`),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -233,6 +236,12 @@ export const chats = pgTable('chats', {
   // failed, was seen and then succeeded on Try again is news again.
   readSeq: bigint('read_seq', { mode: 'number' }).notNull().default(0),
   readAttempt: integer('read_attempt').notNull().default(0),
+  // A summary that could not be written: after the reply with this seq, when the conversation since the summary
+  // measured this many tokens. The next try waits until the chat has grown.
+  summaryFailedSeq: bigint('summary_failed_seq', { mode: 'number' }),
+  summaryFailedTokens: integer('summary_failed_tokens'),
+  // Basic memory's save before a summary has read the messages up to this seq.
+  memorySavedSeq: bigint('memory_saved_seq', { mode: 'number' }).notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -311,4 +320,55 @@ export const memoryFacts = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('memory_facts_assistant_idx').on(table.assistantId, table.updatedAt)],
+);
+
+// The summaries of a chat's older part, newest last. Each takes in the one before it and covers the chat up to
+// `throughSeq`; later requests carry the newest, followed by the messages after it.
+export const chatSummaries = pgTable(
+  'chat_summaries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    chatId: uuid('chat_id')
+      .notNull()
+      .references(() => chats.id, { onDelete: 'cascade' }),
+    throughSeq: bigint('through_seq', { mode: 'number' }).notNull(),
+    text: text('text').notNull(),
+    // The first and the last time of the messages it covers.
+    periodStart: timestamp('period_start', { withTimezone: true }).notNull(),
+    periodEnd: timestamp('period_end', { withTimezone: true }).notNull(),
+    // The writer, as `connectionId:model`.
+    model: text('model').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('chat_summaries_chat_through_idx').on(table.chatId, table.throughSeq)],
+);
+
+// One row for each model call Yana makes: what it was for, and the tokens the provider said it took (null for what it
+// did not say). Never a prompt or what the model wrote.
+export const aiUsage = pgTable(
+  'ai_usage',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
+    assistantId: uuid('assistant_id').references(() => assistants.id, { onDelete: 'set null' }),
+    chatId: uuid('chat_id').references(() => chats.id, { onDelete: 'set null' }),
+    messageId: uuid('message_id'),
+    attempt: integer('attempt'),
+    kind: text('kind', {
+      enum: ['reply', 'learn', 'memory-save', 'summary', 'embed', 'draft', 'about-you'],
+    }).notNull(),
+    connectionId: uuid('connection_id').references(() => aiConnections.id, { onDelete: 'set null' }),
+    model: text('model').notNull(),
+    // The model call within its request, from 0.
+    step: integer('step').notNull().default(0),
+    // Yana's own count of what the first call of a reply sent, before any multiplier: with `input`, it calibrates.
+    estimate: integer('estimate'),
+    input: integer('input'),
+    output: integer('output'),
+    cacheRead: integer('cache_read'),
+    cacheWrite: integer('cache_write'),
+    reasoning: integer('reasoning'),
+  },
+  (table) => [index('ai_usage_chat_idx').on(table.chatId, table.createdAt)],
 );

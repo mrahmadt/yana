@@ -13,10 +13,11 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, desc, eq, inArray, lt, max, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, lt, max, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
-import { assistants, chats, messages, spaces, user } from '../db/schema';
+import { aiUsage, assistants, chatSummaries, chats, messages, spaces, user } from '../db/schema';
 import { FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
@@ -24,12 +25,13 @@ import { kindOf } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
 import { ChatEvents } from './events';
-import { conversationOf, HISTORY_MAX_CHARS, instructionsFor, recallBlock, stampOf } from './instructions';
+import { conversationOf, dayOf, instructionsFor, recallBlock, stampOf } from './instructions';
+import { multiplierOf, newestLines, outputShare, rawMessage, rawTokens, roomOf, summaryBudget } from './size';
 import type { RunTool, ToolOutcome } from './tools';
 
 type ChatRow = typeof chats.$inferSelect;
 type MessageRow = typeof messages.$inferSelect;
-type Model = { ref: ModelRef; contextWindow: number | null };
+type Model = { ref: ModelRef; window: number; maxOutput: number | null };
 
 // A reply that is being written. It is in `runs` before its row says `streaming`, with `attempt` 0 until the row is
 // written. `ended` is set once, by whatever ends it first.
@@ -51,12 +53,19 @@ type Run = {
   ended: Promise<ChatMessage | null> | null;
   // With Advanced memory: what learning after the reply needs.
   learn?: LearnJob;
+  // Whether a tool has begun to run: after that, a refused request is not sent again.
+  toolStarted: boolean;
 };
+
+// What one request of a reply holds, and what it is counted as.
+type Built = Awaited<ReturnType<ChatService['request']>>;
 
 // How many of a chat's newest messages a page is given, until long chats can show earlier ones.
 const SHOWN_MESSAGES = 200;
-// How many of the newest messages are read for the conversation; `conversationOf` then keeps what fits.
-const HISTORY_ROWS = 500;
+// The conversation is read back from the newest message in pages of this many, until its room is full.
+const HISTORY_PAGE = 200;
+// Room kept in the first call for what the reply's tools give back; later calls are fitted again with what they gave.
+const TOOL_ROOM = 1000;
 // The text of a reply in progress is written to its row when a piece arrives this long after the last write.
 const CHECKPOINT_MS = 1000;
 
@@ -67,6 +76,10 @@ const INTERRUPTED = 'Yana restarted while this reply was being written.';
 const EMPTY_REPLY = 'The AI returned an empty reply.';
 const UNEXPECTED = 'Something went wrong while this reply was being written.';
 const CUT_SHORT = 'Stopped before it finished.';
+const tooLong = (model: string) =>
+  `This chat is too long for ${model}. Try again, or choose a model with a larger context window.`;
+const messageTooLong = (model: string) =>
+  `This message is too long for ${model}. Shorten it, or choose a model with a larger context window.`;
 // The most calls of the model in one reply, its tool calls between them.
 const MAX_STEPS = 6;
 
@@ -289,11 +302,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return chat;
   }
 
-  // The model that writes the replies: the server's default assistant model.
+  // The model that writes the replies: the server's default assistant model, with its window.
   private async model(): Promise<Model> {
-    const model = await this.ai.defaultModel();
-    if (!model) throw new BadRequestException(NO_MODEL);
-    return model;
+    const ref = await this.ai.defaultModel();
+    if (!ref) throw new BadRequestException(NO_MODEL);
+    return { ref, ...(await this.ai.windowOf(ref)) };
   }
 
   // Tells the person's pages that a message changed after it ended, as when learning added lines to a reply.
@@ -336,6 +349,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       running: new Set(),
       controller: new AbortController(),
       ended: null,
+      toolStarted: false,
     };
     this.runs.set(id, run);
     return run;
@@ -378,35 +392,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // throws.
   private async write(run: Run): Promise<void> {
     try {
-      const request = await this.request(run);
-      let saved = Date.now();
-      for await (const part of this.ai.streamReply(run.model.ref, request, run.controller.signal)) {
-        if (run.ended) break;
-        if (part.type === 'text') {
-          this.events.publish(run.userId, {
-            type: 'delta',
-            chatId: run.chatId,
-            messageId: run.id,
-            attempt: run.attempt,
-            offset: run.text.length,
-            text: part.text,
-          });
-          run.text += part.text;
-        } else if (part.type === 'tool-call') {
-          const tool = request.runTools[part.name];
-          this.setCall(run, {
-            id: part.id,
-            name: part.name,
-            offset: run.text.length,
-            status: 'running',
-            summary: tool?.pending ?? 'Working…',
-          });
-        } else {
-          this.settleCall(run, part.id);
-        }
-        if (Date.now() - saved >= CHECKPOINT_MS) {
-          saved = Date.now();
-          await this.checkpoint(run);
+      let request = await this.request(run, run.model.window);
+      try {
+        await this.stream(run, request);
+      } catch (error) {
+        // Refused as too long before anything was shown or done: once more, smaller, and the limit is kept.
+        if (!(error instanceof AiError) || error.code !== 'context' || run.ended) throw error;
+        if (run.text !== '' || run.tools.length > 0 || run.toolStarted)
+          throw new AiError('context', tooLong(run.model.ref.model));
+        if (error.limit) await this.ai.learnLimit(run.model.ref, error.limit);
+        const smaller = Math.min(error.limit ?? Number.POSITIVE_INFINITY, Math.floor(request.counted * 0.75));
+        request = await this.request(run, smaller);
+        try {
+          await this.stream(run, request);
+        } catch (again) {
+          if (again instanceof AiError && again.code === 'context')
+            throw new AiError('context', tooLong(run.model.ref.model));
+          throw again;
         }
       }
       // A reply that only called tools has said what it did through them.
@@ -416,6 +418,50 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const known = error instanceof AiError || error instanceof HttpException;
       if (!known) this.logger.error(`A reply failed: ${kindOf(error)}`);
       await this.finish(run, 'failed', known ? error.message : UNEXPECTED);
+    }
+  }
+
+  // One request of the reply: tells the pages each piece and each tool call as it comes.
+  private async stream(run: Run, request: Built): Promise<void> {
+    let saved = Date.now();
+    const meta = {
+      kind: 'reply' as const,
+      userId: run.userId,
+      assistantId: run.assistantId,
+      chatId: run.chatId,
+      messageId: run.id,
+      attempt: run.attempt,
+      estimate: request.estimate,
+    };
+    for await (const part of this.ai.streamReply(run.model.ref, request, run.controller.signal, meta)) {
+      if (run.ended) break;
+      if (part.type === 'usage') continue;
+      if (part.type === 'text') {
+        this.events.publish(run.userId, {
+          type: 'delta',
+          chatId: run.chatId,
+          messageId: run.id,
+          attempt: run.attempt,
+          offset: run.text.length,
+          text: part.text,
+        });
+        run.text += part.text;
+      } else if (part.type === 'tool-call') {
+        const tool = request.runTools[part.name];
+        this.setCall(run, {
+          id: part.id,
+          name: part.name,
+          offset: run.text.length,
+          status: 'running',
+          summary: tool?.pending ?? 'Working…',
+        });
+      } else {
+        this.settleCall(run, part.id);
+      }
+      if (Date.now() - saved >= CHECKPOINT_MS) {
+        saved = Date.now();
+        await this.checkpoint(run);
+      }
     }
   }
 
@@ -457,6 +503,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           input: tool.input,
           run: async (input: unknown, { id }: { id: string }) => {
             if (run.ended) return { error: 'The reply was stopped, so this did not run.' };
+            run.toolStarted = true;
             const running = tool.run(input);
             run.running.add(running);
             try {
@@ -472,8 +519,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     );
   }
 
-  // What the model is sent: the instructions, and the conversation before the reply.
-  private async request(run: Run) {
+  // What the model is sent: the instructions, the chat's summary, and the conversation since it, all within what the
+  // model takes: `window` tokens, less than the model's when a provider refused a larger request.
+  private async request(run: Run, window: number) {
     const [found] = await this.db
       .select({ assistant: assistants, space: spaces, person: user })
       .from(chats)
@@ -485,14 +533,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const { assistant, space, person } = found;
     const zone = space.timeZone ?? person.timeZone ?? (await this.settings.get()).timeZone;
     const firstName = person.name.trim().split(/\s+/)[0] || 'the person';
-    const before = (
-      await this.db
-        .select()
-        .from(messages)
-        .where(and(eq(messages.chatId, run.chatId), lt(messages.seq, run.seq)))
-        .orderBy(desc(messages.seq))
-        .limit(HISTORY_ROWS)
-    ).reverse();
+    const multiplier = multiplierOf(await this.calibration(run));
+    const cost = (text: string) => Math.ceil(rawTokens(text) * multiplier);
+    const room = Math.min(roomOf(run.model.window, run.model.maxOutput), roomOf(window, run.model.maxOutput));
+    const [summary] = await this.db
+      .select()
+      .from(chatSummaries)
+      .where(eq(chatSummaries.chatId, run.chatId))
+      .orderBy(desc(chatSummaries.throughSeq))
+      .limit(1);
+    const before = await this.readBack(run, summary?.throughSeq ?? 0, room, cost);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant');
     const newest = before
@@ -511,7 +561,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         recalled: memory.recalled,
         stamp: (at) => stampOf(at, zone),
       };
-    const instructions = (canSave: boolean) =>
+    const instructions = (canSave: boolean, summaryText: string) =>
       instructionsFor({
         assistant: {
           name: assistant.name,
@@ -524,6 +574,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         spaceAboutYou: space.aboutYou,
         now: new Date(),
         zone,
+        ...(summary &&
+          summaryText && {
+            summary: { text: summaryText, from: dayOf(summary.periodStart, zone), to: dayOf(summary.periodEnd, zone) },
+          }),
         ...(memory && {
           memory:
             memory.kind === 'basic'
@@ -536,26 +590,91 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               : { kind: 'advanced' as const, canSave },
         }),
       });
-    const conversation = conversationOf(
-      before.map((row) => ({ ...row, tools: row.tools as ToolCall[] })),
-      zone,
-      Math.min(HISTORY_MAX_CHARS, run.model.contextWindow ?? HISTORY_MAX_CHARS),
-      new Set(Object.keys(runTools)),
-    );
+    const toolsText = Object.entries(runTools)
+      .map(([name, tool]) =>
+        JSON.stringify({ name, description: tool.description, schema: z.toJSONSchema(tool.input) }),
+      )
+      .join('\n');
     // The facts that fit go with the person's newest message, in this request only: in the instructions they would
     // change the start of every request, and the provider's cache of the conversation would be lost.
-    const last = conversation.at(-1);
     const block = memory?.kind === 'advanced' ? recallBlock(firstName, memory.recalled.map(factLine)) : '';
+    const saved = before.map((row) => ({ ...row, tools: row.tools as ToolCall[] }));
+    const offered = new Set(Object.keys(runTools));
+    const fixed = cost(instructions(true, '')) + cost(toolsText);
+    // The person's newest messages, and what came after the newest reply, are always sent.
+    const mandatory = conversationOf(saved, zone, 0, offered, cost).reduce(
+      (sum, turn) => sum + cost(turn.content) + 4,
+      cost(block),
+    );
+    if (fixed + mandatory > room) throw new AiError('context', messageTooLong(run.model.ref.model));
+    // The summary is optional: it gives way to the newest messages, and takes at most a quarter of the room.
+    const summaryText = summary
+      ? newestLines(summary.text, Math.min(summaryBudget(room), room - fixed - mandatory - TOOL_ROOM), cost)
+      : '';
+    const system = instructions(true, summaryText);
+    const left = room - cost(system) - cost(toolsText) - TOOL_ROOM;
+    const conversation = conversationOf(saved, zone, left, offered, cost);
+    const last = conversation.at(-1);
     if (block && last?.role === 'user') last.content = `${last.content}\n\n${block}`;
+    // Yana's own count of what is sent, before any multiplier, for the usage row and the next multiplier.
+    const raw =
+      rawTokens(system) + rawTokens(toolsText) + conversation.reduce((sum, turn) => sum + rawMessage(turn.content), 0);
     return {
-      system: instructions(true),
-      systemWithoutTools: instructions(false),
+      system,
+      systemWithoutTools: instructions(false, summaryText),
       tools: this.chatTools(run, runTools),
       runTools,
       maxSteps: MAX_STEPS,
-      // A model with a small context window gets less of a long chat: as many characters as its window has tokens.
       messages: conversation,
+      maxOutputTokens: outputShare(run.model.window, run.model.maxOutput),
+      // Each later call of the reply is fitted again with what the tools gave back.
+      fit: { room: room - cost(system) - cost(toolsText), size: cost },
+      estimate: raw,
+      counted: Math.ceil(raw * multiplier),
     };
+  }
+
+  // The provider's count of the newest reply's first call in this chat on this model, with Yana's estimate of it.
+  private async calibration(run: Run) {
+    const [row] = await this.db
+      .select({ estimate: aiUsage.estimate, input: aiUsage.input })
+      .from(aiUsage)
+      .where(
+        and(
+          eq(aiUsage.chatId, run.chatId),
+          eq(aiUsage.connectionId, run.model.ref.connectionId),
+          eq(aiUsage.model, run.model.ref.model),
+          eq(aiUsage.kind, 'reply'),
+          eq(aiUsage.step, 0),
+          isNotNull(aiUsage.estimate),
+          isNotNull(aiUsage.input),
+        ),
+      )
+      .orderBy(desc(aiUsage.createdAt))
+      .limit(1);
+    return row;
+  }
+
+  // The messages before the reply and after the summary's boundary, oldest first, read back in pages until they hold
+  // more than the room.
+  private async readBack(run: Run, after: number, room: number, cost: (text: string) => number) {
+    const rows: MessageRow[] = [];
+    let below = run.seq;
+    let used = 0;
+    while (used <= room) {
+      const page = await this.db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.chatId, run.chatId), lt(messages.seq, below), gt(messages.seq, after)))
+        .orderBy(desc(messages.seq))
+        .limit(HISTORY_PAGE);
+      rows.push(...page);
+      used += page.reduce((sum, row) => sum + cost(row.text), 0);
+      const oldest = page.at(-1);
+      if (!oldest || page.length < HISTORY_PAGE) break;
+      below = oldest.seq;
+    }
+    return rows.reverse();
   }
 
   // Keeps the text so far in the row, so that a crash loses only the newest of it. A row that is gone, as when the

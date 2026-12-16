@@ -6,7 +6,9 @@ import {
   type EmbeddingModel,
   embed,
   embedMany,
+  type FinishReason,
   type LanguageModel,
+  type LanguageModelUsage,
   type ModelMessage,
   stepCountIs,
   streamText,
@@ -239,21 +241,41 @@ export async function testEmbedding(
   }
 }
 
-// The embeddings of texts, in their order. Throws an AiError, also when the provider takes longer than `timeoutMs`.
+// What a provider says a model call took, in tokens; null for what it does not say. Cache reads and writes are inside
+// `input`.
+export type Usage = {
+  input: number | null;
+  output: number | null;
+  cacheRead: number | null;
+  cacheWrite: number | null;
+  reasoning: number | null;
+};
+
+const counted = (value: number | undefined) => (typeof value === 'number' && value > 0 ? value : null);
+const usageOf = (usage: LanguageModelUsage): Usage => ({
+  input: counted(usage.inputTokens),
+  output: counted(usage.outputTokens),
+  cacheRead: counted(usage.inputTokenDetails?.cacheReadTokens),
+  cacheWrite: counted(usage.inputTokenDetails?.cacheWriteTokens),
+  reasoning: counted(usage.outputTokenDetails?.reasoningTokens),
+});
+
+// The embeddings of texts, in their order, and the tokens the provider counted. Throws an AiError, also when the
+// provider takes longer than `timeoutMs`.
 export async function embedTexts(
   credential: Credential,
   modelId: string,
   texts: string[],
   options: AiOptions & { timeoutMs?: number } = {},
-): Promise<number[][]> {
-  if (texts.length === 0) return [];
+): Promise<{ embeddings: number[][]; tokens: number | null }> {
+  if (texts.length === 0) return { embeddings: [], tokens: null };
   const timeout = AbortSignal.timeout(options.timeoutMs ?? 10_000);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   const label = labelOf(credential);
   try {
     const model = await embeddingModel(credential, modelId, options);
-    const { embeddings } = await embedMany({ model, values: texts, abortSignal: signal, maxRetries: 1 });
-    return embeddings;
+    const { embeddings, usage } = await embedMany({ model, values: texts, abortSignal: signal, maxRetries: 1 });
+    return { embeddings, tokens: counted(usage?.tokens) };
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
     if (timeout.aborted) throw new AiError('network', `${label} did not answer in time.`);
@@ -261,13 +283,17 @@ export async function embedTexts(
   }
 }
 
+// A reply collected whole: its text, whether it ended as the model meant it to (`stop`, not cut by the output limit),
+// and what it took.
+export type GeneratedReply = { text: string; finishReason: FinishReason | null; usage: Usage | null };
+
 // One reply as text, streamed (ChatGPT plans answer streamed requests only) and collected. No tools.
 export async function generateReply(
   credential: Credential,
   modelId: string,
   request: { system: string; prompt: string; maxOutputTokens?: number; timeoutMs?: number },
   options: AiOptions = {},
-): Promise<string> {
+): Promise<GeneratedReply> {
   const timeout = AbortSignal.timeout(request.timeoutMs ?? 60_000);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   const label = labelOf(credential);
@@ -283,11 +309,15 @@ export async function generateReply(
       onError: quiet,
     });
     let text = '';
+    let finishReason: FinishReason | null = null;
+    let usage: Usage | null = null;
     for await (const part of result.fullStream) {
       if (part.type === 'error') throw part.error;
       if (part.type === 'text-delta') text += part.text;
+      if (part.type === 'finish-step') usage = usageOf(part.usage);
+      if (part.type === 'finish') finishReason = part.finishReason;
     }
-    return text;
+    return { text, finishReason, usage };
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
     if (timeout.aborted) throw new AiError('network', `${label} did not answer in time.`);
@@ -347,14 +377,31 @@ export type ChatTool = {
   run(input: unknown, call: { id: string }): Promise<unknown>;
 };
 
-// What a reply gives, in the order it comes: pieces of its text, and its tool calls with what each gave back.
+// What a reply gives, in the order it comes: pieces of its text, its tool calls with what each gave back, and after
+// each model call (`step`, from 0) what it took.
 export type ReplyPart =
   | { type: 'text'; text: string }
+  | { type: 'usage'; step: number; usage: Usage }
   | { type: 'tool-call'; id: string; name: string }
   | { type: 'tool-result'; id: string }
   | { type: 'tool-error'; id: string };
 
 const TOOL_FAILED = 'The tool failed. Say so plainly.';
+
+// The messages of a later model call within the room: the oldest leave first, never the newest message of the person
+// or what follows it, and what is left starts with a message of the person.
+export function fitted(
+  messages: ModelMessage[],
+  fit: { room: number; size: (content: string) => number },
+): ModelMessage[] {
+  const sizes = messages.map((message) => fit.size(JSON.stringify(message.content)));
+  const person = messages.findLastIndex((message) => message.role === 'user');
+  let from = 0;
+  let total = sizes.reduce((sum, size) => sum + size, 0);
+  while (total > fit.room && from < person) total -= sizes[from++] ?? 0;
+  while (from < person && messages[from]?.role !== 'user') from += 1;
+  return from === 0 ? messages : messages.slice(from);
+}
 
 function sdkTools(tools: Record<string, ChatTool>) {
   return Object.fromEntries(
@@ -388,6 +435,10 @@ export async function* streamReply(
     tools?: Record<string, ChatTool>;
     systemWithoutTools?: string;
     maxSteps?: number;
+    maxOutputTokens?: number;
+    // How the messages of each later model call are kept within `room` tokens, as `size` counts a message's content
+    // (as JSON): the oldest messages are left out first; the newest message of the person and what came after it stay.
+    fit?: { room: number; size: (content: string) => number };
   },
   options: AiOptions = {},
 ): AsyncGenerator<ReplyPart> {
@@ -404,6 +455,11 @@ export async function* streamReply(
         abortSignal: options.signal,
         maxRetries: 1,
         onError: quiet,
+        maxOutputTokens: request.maxOutputTokens,
+        ...(request.fit && {
+          prepareStep: ({ stepNumber, messages }) =>
+            stepNumber === 0 || !request.fit ? undefined : { messages: fitted(messages, request.fit) },
+        }),
         ...(tools && {
           tools: sdkTools(tools),
           stopWhen: stepCountIs(request.maxSteps ?? 6),
@@ -411,8 +467,10 @@ export async function* streamReply(
           toolCallConcurrency: 1,
         }),
       });
+      let step = 0;
       for await (const part of result.fullStream) {
         if (part.type === 'error') throw part.error;
+        if (part.type === 'finish-step') yield { type: 'usage', step: step++, usage: usageOf(part.usage) };
         if (part.type === 'text-delta' && part.text !== '') {
           gave = true;
           yield { type: 'text', text: part.text };

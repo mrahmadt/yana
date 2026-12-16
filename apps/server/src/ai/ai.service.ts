@@ -6,6 +6,7 @@ import {
   effortLevelsFor,
   embedTexts,
   finishChatGptSignIn,
+  type GeneratedReply,
   generateReply,
   type ListedModel,
   listModels,
@@ -21,6 +22,7 @@ import {
   TRUSTED_JUDGE_MODELS,
   testEmbedding,
   testModel,
+  type Usage,
 } from '@app/ai';
 import type {
   AddConnection,
@@ -32,10 +34,11 @@ import type {
   ModelRef,
   ModelTestResult,
 } from '@app/contracts';
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { asc, eq } from 'drizzle-orm';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { asc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { aiConnections } from '../db/schema';
+import { aiConnections, aiUsage } from '../db/schema';
+import { kindOf } from '../quiet-errors';
 import type { SecretBox } from '../secret-box';
 import { SettingsStore } from '../settings/settings-store';
 import { SetupService } from '../setup/setup.service';
@@ -44,6 +47,23 @@ import { aiErrorMessage } from './errors';
 import { ModelCatalogService } from './model-catalog';
 
 type Row = typeof aiConnections.$inferSelect;
+
+// What a model call is for, and whose, as its usage row records it.
+export type UsageMeta = {
+  kind: (typeof aiUsage.$inferInsert)['kind'];
+  userId?: string | null;
+  assistantId?: string | null;
+  chatId?: string | null;
+  messageId?: string | null;
+  attempt?: number | null;
+};
+
+// The size of a model's context window that Yana counts, in tokens, and the most it may write when the catalog says.
+export type ModelWindow = { window: number; maxOutput: number | null };
+// A window that nothing tells: what a local server holds safely. A refusal for length, or the admin, corrects it.
+export const UNKNOWN_WINDOW = 32_000;
+// A model's limits beyond its list: learned from a refusal for length, and entered by the admin for their own server.
+type Limits = Record<string, { learned?: number; entered?: number }>;
 type Pending<T> = { attempt: T; expiresAt: number };
 
 const ATTEMPT_LIFETIME_MS = 20 * 60 * 1000;
@@ -64,6 +84,8 @@ const plain = (model: ListedModel): Model => ({
 export class AiService {
   private readonly chatgpt = new Map<string, Pending<ChatGptAttempt>>();
   private readonly copilot = new Map<string, Pending<CopilotAttempt>>();
+
+  private readonly logger = new Logger('AI');
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -332,69 +354,138 @@ export class AiService {
   }
 
   // A text reply from the default assistant model, for writing help. Null when no default model is saved.
-  async replyWithDefault(request: {
-    system: string;
-    prompt: string;
-    maxOutputTokens?: number;
-  }): Promise<string | null> {
+  async replyWithDefault(
+    request: { system: string; prompt: string; maxOutputTokens?: number },
+    meta: UsageMeta,
+  ): Promise<string | null> {
     const defaults = (await this.settings.get()).aiDefaults as Partial<AiDefaults>;
     const ref = defaults.assistantModel;
     if (!ref) return null;
-    const { credential, save } = await this.credential(ref.connectionId);
     try {
-      return await generateReply(credential(), ref.model, request, {
-        onCredentialChange: save,
-        reasoningEffort: ref.effort ?? undefined,
-      });
+      return (await this.generate(ref, request, meta)).text;
     } catch (error) {
       throw new BadRequestException(aiErrorMessage(error));
     }
   }
 
-  // The default assistant model, with the size of its context window when its connection tells it. Null when no
-  // default model is saved.
-  async defaultModel(): Promise<{ ref: ModelRef; contextWindow: number | null } | null> {
-    const ref = ((await this.settings.get()).aiDefaults as Partial<AiDefaults>).assistantModel;
-    if (!ref) return null;
-    const [row] = await this.db
-      .select({ models: aiConnections.models })
-      .from(aiConnections)
-      .where(eq(aiConnections.id, ref.connectionId));
-    const model = (row?.models as ListedModel[] | undefined)?.find((item) => item.id === ref.model);
-    return { ref, contextWindow: model?.contextWindow ?? null };
+  // The default assistant model, or null when none is saved. The background model, or the assistant model when none
+  // is set.
+  async defaultModel(): Promise<ModelRef | null> {
+    return ((await this.settings.get()).aiDefaults as Partial<AiDefaults>).assistantModel ?? null;
   }
 
-  // The pieces of a model's reply to a conversation. It ends early when `signal` aborts, and throws an AiError when
-  // the provider fails.
+  async backgroundModel(): Promise<ModelRef | null> {
+    const defaults = (await this.settings.get()).aiDefaults as Partial<AiDefaults>;
+    return defaults.backgroundModel ?? defaults.assistantModel ?? null;
+  }
+
+  // The context window Yana counts for a model: a smaller limit learned from the provider, a size the admin entered,
+  // the size in the connection's model list, the catalog's (never for the person's own server), else UNKNOWN_WINDOW.
+  async windowOf(ref: ModelRef): Promise<ModelWindow> {
+    const [row] = await this.db
+      .select({ provider: aiConnections.provider, models: aiConnections.models, limits: aiConnections.limits })
+      .from(aiConnections)
+      .where(eq(aiConnections.id, ref.connectionId));
+    const listed = (row?.models as ListedModel[] | undefined)?.find((item) => item.id === ref.model);
+    const own = row?.provider === 'openai-compatible';
+    const entry = row && !own ? this.catalog.current()?.lookup(row.provider, ref.model) : undefined;
+    const limits = ((row?.limits as Limits | undefined) ?? {})[ref.model] ?? {};
+    const known = (own ? limits.entered : undefined) ?? listed?.contextWindow ?? entry?.contextWindow ?? UNKNOWN_WINDOW;
+    return {
+      window: limits.learned !== undefined ? Math.min(limits.learned, known) : known,
+      maxOutput: entry?.maxOutputTokens ?? null,
+    };
+  }
+
+  // Keeps a limit that the provider named when it refused a request as too long: the smaller of it and any before.
+  async learnLimit(ref: ModelRef, tokens: number): Promise<void> {
+    const model = ref.model;
+    await this.db
+      .update(aiConnections)
+      .set({
+        limits: sql`${aiConnections.limits} || jsonb_build_object(${model}::text, coalesce(${aiConnections.limits} -> ${model}::text, '{}'::jsonb) || jsonb_build_object('learned', least(coalesce((${aiConnections.limits} -> ${model}::text ->> 'learned')::int, ${tokens}::int), ${tokens}::int)))`,
+      })
+      .where(eq(aiConnections.id, ref.connectionId));
+  }
+
+  // The pieces of a model's reply to a conversation, with what each model call took, which is also recorded. It ends
+  // early when `signal` aborts, and throws an AiError when the provider fails. `estimate`: Yana's count of what the
+  // first call sends.
   async *streamReply(
     ref: ModelRef,
     request: Parameters<typeof streamReply>[2],
     signal: AbortSignal,
+    meta: UsageMeta & { estimate?: number },
   ): AsyncGenerator<ReplyPart> {
     const { credential, save } = await this.credential(ref.connectionId);
-    yield* streamReply(credential(), ref.model, request, {
+    for await (const part of streamReply(credential(), ref.model, request, {
       onCredentialChange: save,
       reasoningEffort: ref.effort ?? undefined,
       signal,
-    });
+    })) {
+      if (part.type === 'usage')
+        this.record(ref, meta, part.step, part.usage, part.step === 0 ? meta.estimate : undefined);
+      yield part;
+    }
   }
 
   // A text reply of a chosen model, such as the memory model. Throws an AiError when the provider fails.
   async replyWith(
     ref: ModelRef,
     request: { system: string; prompt: string; maxOutputTokens?: number },
+    meta: UsageMeta,
   ): Promise<string> {
+    return (await this.generate(ref, request, meta)).text;
+  }
+
+  // The same, with whether it ended as the model meant it to.
+  async generate(
+    ref: ModelRef,
+    request: { system: string; prompt: string; maxOutputTokens?: number; timeoutMs?: number },
+    meta: UsageMeta,
+  ): Promise<GeneratedReply> {
     const { credential, save } = await this.credential(ref.connectionId);
-    return generateReply(credential(), ref.model, request, {
+    const reply = await generateReply(credential(), ref.model, request, {
       onCredentialChange: save,
       reasoningEffort: ref.effort ?? undefined,
     });
+    this.record(ref, meta, 0, reply.usage);
+    return reply;
   }
 
   // The embeddings of texts with a chosen embedding model. Throws an AiError when the provider fails or is slow.
-  async embed(ref: ModelRef, texts: string[], timeoutMs?: number): Promise<number[][]> {
+  async embed(ref: ModelRef, texts: string[], meta: UsageMeta, timeoutMs?: number): Promise<number[][]> {
     const { credential, save } = await this.credential(ref.connectionId);
-    return embedTexts(credential(), ref.model, texts, { onCredentialChange: save, timeoutMs });
+    const { embeddings, tokens } = await embedTexts(credential(), ref.model, texts, {
+      onCredentialChange: save,
+      timeoutMs,
+    });
+    this.record(ref, meta, 0, { input: tokens, output: null, cacheRead: null, cacheWrite: null, reasoning: null });
+    return embeddings;
+  }
+
+  // Records a model call; a row that cannot be written is logged and changes nothing else.
+  private record(ref: ModelRef, meta: UsageMeta, step: number, usage: Usage | null, estimate?: number): void {
+    void this.db
+      .insert(aiUsage)
+      .values({
+        kind: meta.kind,
+        userId: meta.userId ?? null,
+        assistantId: meta.assistantId ?? null,
+        chatId: meta.chatId ?? null,
+        messageId: meta.messageId ?? null,
+        attempt: meta.attempt ?? null,
+        connectionId: ref.connectionId,
+        model: ref.model,
+        step,
+        estimate: estimate ?? null,
+        input: usage?.input ?? null,
+        output: usage?.output ?? null,
+        cacheRead: usage?.cacheRead ?? null,
+        cacheWrite: usage?.cacheWrite ?? null,
+        reasoning: usage?.reasoning ?? null,
+      })
+      .catch((error) => this.logger.warn(`AI use was not recorded: ${kindOf(error)}`));
   }
 
   // The stored credential, and a way to keep a refreshed one.

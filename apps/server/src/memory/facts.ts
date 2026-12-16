@@ -141,7 +141,7 @@ export class FactsService {
       await this.lock(tx, assistantId);
       return this.write(tx, assistantId, userId, write);
     });
-    if ('fact' in result && result.fact && result.change !== 'kept') await this.embedFacts([result.fact]);
+    if ('fact' in result && result.fact && result.change !== 'kept') await this.embedFacts(assistantId, [result.fact]);
     return result;
   }
 
@@ -184,7 +184,12 @@ export class FactsService {
     // A text that looks like a secret is not sent to the embedding model; it is searched by words only.
     if (config && query.trim() && !looksLikeSecret(query)) {
       try {
-        [vector] = await this.ai.embed(config.embeddingModel, [query.slice(-4000)], 5000);
+        [vector] = await this.ai.embed(
+          config.embeddingModel,
+          [query.slice(-4000)],
+          { kind: 'embed', assistantId },
+          5000,
+        );
       } catch (error) {
         this.logger.warn(`Memory searched by words only: ${kindOf(error)}`);
       }
@@ -271,7 +276,7 @@ export class FactsService {
       await tx.update(memoryNotes).set({ convertedAt: new Date() }).where(eq(memoryNotes.assistantId, assistantId));
       return rows;
     });
-    void this.embedFacts(added).catch(() => {});
+    void this.embedFacts(assistantId, added).catch(() => {});
   }
 
   // After a finished reply: learns from the person's new messages, one reply at a time per assistant. It never throws.
@@ -332,7 +337,18 @@ export class FactsService {
         savedFacts: candidates.map((fact) => ({ id: fact.id, content: fact.content, kind: fact.kind })),
       });
       const learned = parseLearned(
-        await this.ai.replyWith(config.memoryModel, { system: LEARN_SYSTEM, prompt, maxOutputTokens: 2000 }),
+        await this.ai.replyWith(
+          config.memoryModel,
+          { system: LEARN_SYSTEM, prompt, maxOutputTokens: 2000 },
+          {
+            kind: 'learn',
+            userId: job.userId,
+            assistantId: job.assistantId,
+            chatId: reply.chatId,
+            messageId: job.replyId,
+            attempt: job.attempt,
+          },
+        ),
       );
       const facts = learned && !learned.doNotSave ? learned.facts : [];
       const lines: ToolCall[] = [];
@@ -380,7 +396,7 @@ export class FactsService {
           embed.length = 0;
         });
       if (lines.length > 0) tell({ chatId: reply.chatId, messageId: reply.id });
-      await this.embedFacts(embed);
+      await this.embedFacts(job.assistantId, embed);
     }
     await this.fillEmbeddings(job.assistantId, config.embeddingModel);
   }
@@ -448,7 +464,7 @@ export class FactsService {
   }
 
   // Embeds facts with the current embedding model, and keeps each embedding only if the fact still says the same.
-  private async embedFacts(facts: Fact[]): Promise<void> {
+  private async embedFacts(assistantId: string, facts: Fact[]): Promise<void> {
     const config = await this.advanced();
     const wanted = facts.filter((fact) => !looksLikeSecret(fact.content));
     if (!config || wanted.length === 0) return;
@@ -457,6 +473,7 @@ export class FactsService {
       vectors = await this.ai.embed(
         config.embeddingModel,
         wanted.map((fact) => fact.content),
+        { kind: 'embed', assistantId },
       );
     } catch (error) {
       this.logger.warn(`Facts were saved without embeddings: ${kindOf(error)}`);
@@ -484,7 +501,10 @@ export class FactsService {
         ),
       )
       .limit(FILL);
-    await this.embedFacts(missing.filter((fact) => !looksLikeSecret(fact.content)));
+    await this.embedFacts(
+      assistantId,
+      missing.filter((fact) => !looksLikeSecret(fact.content)),
+    );
   }
 }
 

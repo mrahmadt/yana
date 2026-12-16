@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { embedTexts, generateReply, streamReply, testEmbedding, testModel } from './ai';
+import { embedTexts, fitted, generateReply, streamReply, testEmbedding, testModel } from './ai';
 import { PROVIDERS } from './providers';
 import { type Call, chunk, json, sse, stubFetch } from './test-helpers';
 
@@ -148,11 +148,14 @@ describe('testEmbedding', () => {
       });
     });
     const key = { provider: 'openai', apiKey: 'k' };
-    expect(await embedTexts(key, 'text-embedding-3-small', ['a', 'b'], { fetch })).toEqual([
-      [0, 1],
-      [1, 1],
-    ]);
-    expect(await embedTexts(key, 'text-embedding-3-small', [], { fetch })).toEqual([]);
+    expect(await embedTexts(key, 'text-embedding-3-small', ['a', 'b'], { fetch })).toEqual({
+      embeddings: [
+        [0, 1],
+        [1, 1],
+      ],
+      tokens: 3,
+    });
+    expect(await embedTexts(key, 'text-embedding-3-small', [], { fetch })).toEqual({ embeddings: [], tokens: null });
     const failing = stubFetch(() => json({ error: { message: 'secret text' } }, 401));
     await expect(embedTexts(key, 'text-embedding-3-small', ['a'], { fetch: failing.fetch })).rejects.toThrow(
       'OpenAI did not accept the credentials',
@@ -183,7 +186,8 @@ describe('streamReply', () => {
     };
     for await (const piece of streamReply(server, 'test-model', request, { fetch }))
       pieces.push(piece.type === 'text' ? piece.text : piece.type);
-    expect(pieces).toEqual(['Hel', 'lo']);
+    // After the model's call, what it took (this server reports nothing).
+    expect(pieces).toEqual(['Hel', 'lo', 'usage']);
     expect(bodyOf(calls[0]).messages).toEqual([
       { role: 'system', content: 'You are Kite.' },
       { role: 'user', content: 'Hi' },
@@ -208,6 +212,31 @@ describe('streamReply', () => {
       console.error = original;
     }
     expect(printed).toEqual([]);
+  });
+
+  it('says what each model call took, and keeps a reply within its output limit', async () => {
+    const { fetch, calls } = stubFetch(() =>
+      sse([
+        chunk({ role: 'assistant', content: 'Hi' }),
+        chunk({}, 'stop'),
+        {
+          ...chunk({}),
+          choices: [],
+          usage: { prompt_tokens: 1200, completion_tokens: 7, prompt_tokens_details: { cached_tokens: 1000 } },
+        },
+      ]),
+    );
+    const parts = [];
+    const request = { system: '', messages: [{ role: 'user' as const, content: 'Hi' }], maxOutputTokens: 500 };
+    for await (const part of streamReply(server, 'test-model', request, { fetch })) parts.push(part);
+    expect(parts.at(-1)).toEqual({
+      type: 'usage',
+      step: 0,
+      usage: { input: 1200, output: 7, cacheRead: 1000, cacheWrite: null, reasoning: null },
+    });
+    expect(bodyOf(calls[0]).max_tokens).toBe(500);
+    const reply = await generateReply(server, 'test-model', { system: '', prompt: 'Hi' }, { fetch });
+    expect(reply).toMatchObject({ text: 'Hi', finishReason: 'stop', usage: { input: 1200 } });
   });
 
   it('throws when the answer breaks off, after the pieces that came', async () => {
@@ -242,7 +271,7 @@ describe('streamReply', () => {
       for await (const piece of streamReply({ provider: 'anthropic', apiKey: 'key' }, 'claude-test', request, {
         fetch,
       }))
-        pieces.push(piece.type === 'text' ? piece.text : piece.type);
+        if (piece.type !== 'usage') pieces.push(piece.type === 'text' ? piece.text : piece.type);
     };
     await expect(run()).rejects.toThrow('Anthropic stopped before the reply was finished.');
     expect(pieces).toEqual(['Half a re']);
@@ -296,7 +325,8 @@ describe('streamReply', () => {
     };
     const parts = [];
     const request = { system: '', messages: [{ role: 'user' as const, content: 'Remember x' }], tools };
-    for await (const part of streamReply(server, 'test-model', request, { fetch })) parts.push(part);
+    for await (const part of streamReply(server, 'test-model', request, { fetch }))
+      if (part.type !== 'usage') parts.push(part);
     expect(seen).toEqual([{ content: 'x' }]);
     expect(parts).toEqual([
       { type: 'tool-call', id: 'call_1', name: 'remember' },
@@ -332,7 +362,8 @@ describe('streamReply', () => {
     const first = stubFetch(() => (first.calls.length === 1 ? call : textReply('It failed.')));
     const parts = [];
     const request = { system: '', messages: [{ role: 'user' as const, content: 'Hi' }], tools: failing };
-    for await (const part of streamReply(server, 'test-model', request, { fetch: first.fetch })) parts.push(part.type);
+    for await (const part of streamReply(server, 'test-model', request, { fetch: first.fetch }))
+      if (part.type !== 'usage') parts.push(part.type);
     expect(parts).toEqual(['tool-call', 'tool-error', 'text']);
     expect(first.calls[1]?.body).not.toContain('my secret');
     expect(first.calls[1]?.body).toContain('The tool failed.');
@@ -411,5 +442,22 @@ describe('streamReply', () => {
       controller.abort();
     }
     expect(pieces).toEqual(['One']);
+  });
+});
+
+describe('fitted', () => {
+  const size = (content: string) => content.length;
+  const user = (text: string) => ({ role: 'user' as const, content: text });
+  const assistant = (text: string) => ({ role: 'assistant' as const, content: text });
+  it('leaves out the oldest messages, never the newest of the person or what follows it, and starts with the person', () => {
+    const messages = [user('aaaa'), assistant('bbbb'), user('cccc'), assistant('dddd'), user('now'), assistant('tool')];
+    expect(fitted(messages, { room: 1000, size })).toBe(messages);
+    expect(fitted(messages, { room: 30, size }).map((message) => message.content)).toEqual([
+      'cccc',
+      'dddd',
+      'now',
+      'tool',
+    ]);
+    expect(fitted(messages, { room: 1, size }).map((message) => message.content)).toEqual(['now', 'tool']);
   });
 });

@@ -3,6 +3,8 @@ export {
   type ChatTurn,
   embeddingModel,
   embedTexts,
+  fitted,
+  type GeneratedReply,
   generateReply,
   languageModel,
   listModels,
@@ -10,6 +12,7 @@ export {
   streamReply,
   testEmbedding,
   testModel,
+  type Usage,
 } from './ai';
 export {
   type CatalogEntry,
