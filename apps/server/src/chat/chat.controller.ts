@@ -106,7 +106,7 @@ export class ChatController {
   ): Promise<ReplySpeech> {
     const { piece } = parseBody(ReplySpeechSchema, body);
     const text = speakable(await this.chat.replyText(userId(request), id, messageId));
-    const spoken = await this.ai.readAloud(text, piece);
+    const spoken = await this.ai.readAloud(messageId, text, piece);
     return { mimeType: spoken.mimeType, data: Buffer.from(spoken.audio).toString('base64'), pieces: spoken.pieces };
   }
 

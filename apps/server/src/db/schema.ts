@@ -374,3 +374,25 @@ export const aiUsage = pgTable(
   },
   (table) => [index('ai_usage_chat_idx').on(table.chatId, table.createdAt)],
 );
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
+
+// What Read aloud made of a piece of a reply, kept for a day so that reading it again calls no voice. `key` is a hash
+// of the connection and the words of the piece: a reply tried again, or another voice, is made again.
+export const speechCache = pgTable(
+  'speech_cache',
+  {
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    piece: integer('piece').notNull(),
+    key: text('key').notNull(),
+    mimeType: text('mime_type').notNull(),
+    audio: bytea('audio').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('speech_cache_message_piece_idx').on(table.messageId, table.piece),
+    index('speech_cache_created_idx').on(table.createdAt),
+  ],
+);
