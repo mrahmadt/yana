@@ -37,7 +37,7 @@ import type {
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { asc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { aiConnections, aiUsage } from '../db/schema';
+import { aiConnections, aiUsage, assistants } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import type { SecretBox } from '../secret-box';
 import { SettingsStore } from '../settings/settings-store';
@@ -175,6 +175,12 @@ export class AiService {
 
   async remove(id: string): Promise<void> {
     await this.db.delete(aiConnections).where(eq(aiConnections.id, id));
+    // Assistants that chose one of its models go back to the server's default.
+    await this.db.update(assistants).set({ model: null }).where(sql`${assistants.model} ->> 'connectionId' = ${id}`);
+    await this.db
+      .update(assistants)
+      .set({ backgroundModel: null })
+      .where(sql`${assistants.backgroundModel} ->> 'connectionId' = ${id}`);
     // Choices that used the connection go back to their defaults; without the assistant model, AI needs setting up.
     const defaults = (await this.settings.get()).aiDefaults as Partial<AiDefaults>;
     if (!defaults.assistantModel) return;
@@ -376,6 +382,19 @@ export class AiService {
   // is set.
   async defaultModel(): Promise<ModelRef | null> {
     return ((await this.settings.get()).aiDefaults as Partial<AiDefaults>).assistantModel ?? null;
+  }
+
+  // A chosen chat model, or null when its connection no longer offers it.
+  async chosenModel(ref: ModelRef): Promise<ModelRef | null> {
+    return (await this.listed(ref)) ? ref : null;
+  }
+
+  private async listed(ref: ModelRef): Promise<ListedModel | undefined> {
+    const [row] = await this.db
+      .select({ models: aiConnections.models })
+      .from(aiConnections)
+      .where(eq(aiConnections.id, ref.connectionId));
+    return (row?.models as ListedModel[] | undefined)?.find((item) => item.id === ref.model);
   }
 
   async backgroundModel(): Promise<ModelRef | null> {

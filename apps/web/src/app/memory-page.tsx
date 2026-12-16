@@ -1,14 +1,12 @@
 import type { AssistantView, MemoryFact, MemoryView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
-import { Link, Navigate, useOutletContext, useParams } from 'react-router';
+import { Navigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
-import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
-import { useAssistants } from './data';
-import { useSaved } from './settings-pages';
+import { SettingsPage, useSaved } from './settings-pages';
 import type { ShellContext } from './shell';
 
 const FACT_MAX = 500;
@@ -25,12 +23,11 @@ const dateOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { da
 // An assistant's memory, as the server keeps it: Basic's notes or Advanced's facts.
 export function MemoryPage() {
   const { assistantId = '' } = useParams();
-  const { me, space } = useOutletContext<ShellContext>();
+  const { me } = useOutletContext<ShellContext>();
   const assistant = useQuery({
     queryKey: ['assistant', assistantId],
     queryFn: () => api<AssistantView>('GET', `/api/assistants/${assistantId}`),
   });
-  const listed = useAssistants(space?.id).data?.find((item) => item.id === assistantId);
   const memory = useQuery({
     enabled: me.memoryMode !== 'off',
     queryKey: ['memory', assistantId],
@@ -40,24 +37,15 @@ export function MemoryPage() {
   });
 
   // With memory Off, the page is hidden.
-  if (me.memoryMode === 'off') return <Navigate to={space ? `/s/${space.id}/a/${assistantId}` : '/'} replace />;
+  if (me.memoryMode === 'off') return <Navigate to={`/settings/assistant/${assistantId}/profile`} replace />;
   if (assistant.isPending || memory.isPending) return <Loading shape="rows" label="Loading memory…" page />;
   if (!assistant.data || !memory.data)
     return <Notice tone="error">{(assistant.error ?? memory.error)?.message ?? 'Not found'}</Notice>;
   const name = assistant.data.name;
   const view = memory.data;
-  const back = space && (
-    <Link className="button quiet" to={`/s/${space.id}/a/${assistantId}`}>
-      Back to the chat
-    </Link>
-  );
 
   return (
-    <div className="page stack-24">
-      <div className="row">
-        <AssistantMark key={assistantId} assistant={listed ?? assistant.data} size="small" />
-        <h1>Memory of {name}</h1>
-      </div>
+    <SettingsPage group="assistant" groupName={name} title="Memory">
       {view.mode === 'basic' && (
         <>
           <p className="supporting">
@@ -69,7 +57,6 @@ export function MemoryPage() {
             assistantId={assistantId}
             name={name}
             notes={view}
-            back={back}
             // The notes as they are now, or null when they could not be read again.
             reload={async () => {
               const fresh = await memory.refetch();
@@ -86,10 +73,9 @@ export function MemoryPage() {
             Only you can see these facts.
           </p>
           <FactsList assistantId={assistantId} name={name} facts={view.facts} />
-          <div className="row">{back}</div>
         </>
       )}
-    </div>
+    </SettingsPage>
   );
 }
 
@@ -97,13 +83,11 @@ function NotesEditor({
   assistantId,
   name,
   notes,
-  back,
   reload,
 }: {
   assistantId: string;
   name: string;
   notes: { notes: string; max: number };
-  back: React.ReactNode;
   reload: () => Promise<string | null>;
 }) {
   const [text, setText] = useState<string | null>(null);
@@ -171,7 +155,6 @@ function NotesEditor({
           Save
         </Button>
         {dirty && <span className="supporting">Unsaved changes</span>}
-        {back}
       </div>
     </form>
   );

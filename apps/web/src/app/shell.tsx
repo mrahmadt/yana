@@ -32,7 +32,7 @@ export function AppShell() {
   const session = useSession();
   const me = useMe();
   const location = useLocation();
-  const { spaceId } = useParams();
+  const { spaceId, assistantId } = useParams();
   const [drawer, setDrawer] = useState<string | null>(null);
   const settingsMode = location.pathname.startsWith('/settings');
   const space = me.data ? currentSpace(me.data, spaceId) : null;
@@ -55,7 +55,12 @@ export function AppShell() {
 
   const open = drawer === location.pathname;
   const side: ReactNode = settingsMode ? (
-    <SettingsNav me={me.data} space={space} />
+    <SettingsNav
+      me={me.data}
+      space={space}
+      // The assistant whose settings are open, or whose chat the settings were opened from.
+      assistantId={assistantId ?? /\/a\/([^/]+)/.exec(settingsReturn.get() ?? '')?.[1]}
+    />
   ) : space ? (
     <Sidebar me={me.data} space={space} />
   ) : (
