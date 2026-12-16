@@ -2,6 +2,7 @@ export {
   type ChatTool,
   type ChatTurn,
   embeddingModel,
+  embedTexts,
   generateReply,
   languageModel,
   listModels,

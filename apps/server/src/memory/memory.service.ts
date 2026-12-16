@@ -7,10 +7,15 @@ import type { Db } from '../db';
 import { memoryNotes } from '../db/schema';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
+import { advancedTools } from './advanced-tools';
+import { type Fact, FactsService } from './facts';
 import { charsOf, editNotes, NOTES_MAX_CHARS, type NotesEdit, notesUsed } from './notes';
 import { looksLikeSecret, SECRET_REFUSED } from './secret-like';
 
 export type MemoryMode = MemorySettings['mode'];
+export type ReplyMemory =
+  | { kind: 'basic'; notes: string; tools: Record<string, RunTool> }
+  | { kind: 'advanced'; recalled: Fact[]; tools: Record<string, RunTool> };
 
 const NOTES_CHANGED =
   'These notes changed while you were editing them, perhaps because the assistant saved one. Nothing was saved. Your text is still in the box: save again to replace the notes with it.';
@@ -55,6 +60,7 @@ export class MemoryService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
+    @Inject(FactsService) private readonly facts: FactsService,
   ) {}
 
   async mode(): Promise<MemoryMode> {
@@ -69,13 +75,20 @@ export class MemoryService {
     return row?.content ?? '';
   }
 
-  // What a reply of the assistant gets: its notes and the remember tool, when the server's memory is Basic.
-  async forReply(
-    assistantId: string,
-    userId: string,
-  ): Promise<{ notes: string; tools: Record<string, RunTool> } | null> {
-    if ((await this.mode()) !== 'basic') return null;
-    return { notes: await this.notes(assistantId), tools: { remember: this.remember(assistantId, userId) } };
+  // What a reply of the assistant gets. Basic: its notes and remember. Advanced: the facts that fit the person's newest
+  // words (`query`), as a block for their newest message, and remember and memory_search. Off and Mem0: nothing.
+  async forReply(assistantId: string, userId: string, query: string): Promise<ReplyMemory | null> {
+    const mode = await this.mode();
+    if (mode === 'basic')
+      return {
+        kind: 'basic',
+        notes: await this.notes(assistantId),
+        tools: { remember: this.remember(assistantId, userId) },
+      };
+    if (mode !== 'advanced') return null;
+    await this.facts.convertNotes(assistantId, userId);
+    const recalled = await this.facts.recall(assistantId, query, { preferences: true });
+    return { kind: 'advanced', recalled, tools: advancedTools(this.facts, assistantId, userId) };
   }
 
   // The person's own edit, from the Memory page. `before`: the notes as the page read them; a save made from notes

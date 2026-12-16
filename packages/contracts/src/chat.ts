@@ -70,6 +70,9 @@ function mergeTools(current: ToolCall[], next: ToolCall[]): ToolCall[] {
 // longer text, with the calls of both.
 function newer(current: ChatMessage, next: ChatMessage): ChatMessage {
   if (next.attempt !== current.attempt) return next.attempt > current.attempt ? next : current;
+  // An ended reply only gains calls afterwards, as when memory learns from it: the copy with more is the later one.
+  if (current.status !== 'streaming' && next.status !== 'streaming')
+    return next.tools.length > current.tools.length ? next : current;
   if (current.status !== 'streaming') return current;
   if (next.status !== 'streaming') return next;
   const longer = next.text.length > current.text.length ? next : current;
@@ -115,3 +118,17 @@ export function applyTool(messages: ChatMessage[], event: ChatToolEvent): { mess
   next[index] = { ...message, tools };
   return { messages: next, gap: false };
 }
+
+// An assistant's memory as its Memory page shows it: Basic's notes, Advanced's facts, or only the mode.
+export type MemoryFact = {
+  id: string;
+  content: string;
+  kind: 'fact' | 'preference';
+  // Who saved it: the assistant in a reply, the assistant learning after one, the person, or Basic's notes.
+  source: 'chat' | 'learned' | 'person' | 'notes';
+  updatedAt: string;
+};
+export type MemoryView =
+  | { mode: 'basic'; notes: string; used: number; max: number }
+  | { mode: 'advanced'; facts: MemoryFact[] }
+  | { mode: 'mem0' };

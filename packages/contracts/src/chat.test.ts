@@ -51,6 +51,19 @@ describe('mergeMessages', () => {
   });
 });
 
+describe('mergeMessages with an ended reply', () => {
+  it('takes the copy of an ended reply that has more calls, in either order', () => {
+    const ended = reply({ text: 'Hi', status: 'complete' });
+    const learned = reply({
+      text: 'Hi',
+      status: 'complete',
+      tools: [{ id: 'l1', name: 'learned', offset: 2, status: 'done', summary: 'Remembered: x' }],
+    });
+    expect(mergeMessages([ended], [learned])[0]).toEqual(learned);
+    expect(mergeMessages([learned], [ended])[0]).toEqual(learned);
+  });
+});
+
 describe('applyDelta', () => {
   it('adds a piece that continues the text', () => {
     const result = applyDelta([question, reply({ text: 'abc' })], delta({ offset: 3, text: 'def' }));

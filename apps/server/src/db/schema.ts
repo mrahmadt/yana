@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  customType,
   index,
   integer,
   jsonb,
@@ -269,4 +270,39 @@ export const memoryNotes = pgTable('memory_notes', {
     .references(() => user.id, { onDelete: 'cascade' }),
   content: text('content').notNull().default(''),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  // When its lines became facts, the first time the assistant worked with Advanced memory. The notes are kept.
+  convertedAt: timestamp('converted_at', { withTimezone: true }),
 });
+
+// A pgvector vector of any size: the size is the embedding model's, which the admin can change.
+const vector = customType<{ data: number[]; driverData: string }>({
+  dataType: () => 'vector',
+  toDriver: (value) => JSON.stringify(value),
+  fromDriver: (value) => JSON.parse(value) as number[],
+});
+
+// An assistant's facts about its person: Advanced memory.
+export const memoryFacts = pgTable(
+  'memory_facts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    content: text('content').notNull(),
+    kind: text('kind', { enum: ['fact', 'preference'] })
+      .notNull()
+      .default('fact'),
+    // Who saved it: the assistant in a reply, the assistant learning after one, the person, or Basic's notes.
+    source: text('source', { enum: ['chat', 'learned', 'person', 'notes'] }).notNull(),
+    embedding: vector('embedding'),
+    // The `connection:model` that made the embedding.
+    embeddingModel: text('embedding_model'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('memory_facts_assistant_idx').on(table.assistantId, table.updatedAt)],
+);

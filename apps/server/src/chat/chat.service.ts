@@ -16,13 +16,14 @@ import { and, desc, eq, lt, max, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { assistants, chats, messages, spaces, user } from '../db/schema';
+import { FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
 import { kindOf } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
 import { ChatEvents } from './events';
-import { conversationOf, HISTORY_MAX_CHARS, instructionsFor } from './instructions';
+import { conversationOf, HISTORY_MAX_CHARS, instructionsFor, recallBlock, stampOf } from './instructions';
 import type { RunTool, ToolOutcome } from './tools';
 
 type ChatRow = typeof chats.$inferSelect;
@@ -46,6 +47,8 @@ type Run = {
   running: Set<Promise<unknown>>;
   controller: AbortController;
   ended: Promise<ChatMessage | null> | null;
+  // With Advanced memory: what learning after the reply needs.
+  learn?: LearnJob;
 };
 
 // How many of a chat's newest messages a page is given, until long chats can show earlier ones.
@@ -98,6 +101,7 @@ export class ChatService implements BeforeApplicationShutdown {
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(MemoryService) private readonly memory: MemoryService,
+    @Inject(FactsService) private readonly facts: FactsService,
   ) {}
 
   // The chat of one of the person's assistants, made the first time it is opened, with its newest messages.
@@ -231,6 +235,16 @@ export class ChatService implements BeforeApplicationShutdown {
     const model = await this.ai.defaultModel();
     if (!model) throw new BadRequestException(NO_MODEL);
     return model;
+  }
+
+  // Tells the person's pages that a message changed after it ended, as when learning added lines to a reply.
+  private async tell({ chatId, messageId }: { chatId: string; messageId: string }): Promise<void> {
+    const [found] = await this.db
+      .select({ message: messages, userId: chats.userId })
+      .from(messages)
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .where(and(eq(messages.id, messageId), eq(messages.chatId, chatId)));
+    if (found) this.events.publish(found.userId, { type: 'message', chatId, message: view(found.message) });
   }
 
   private publish(chat: ChatRow, row: MessageRow): void {
@@ -399,14 +413,33 @@ export class ChatService implements BeforeApplicationShutdown {
     if (!found) throw new NotFoundException('This chat no longer exists');
     const { assistant, space, person } = found;
     const zone = space.timeZone ?? person.timeZone ?? (await this.settings.get()).timeZone;
-    const memory = await this.memory.forReply(assistant.id, person.id);
+    const firstName = person.name.trim().split(/\s+/)[0] || 'the person';
+    const before = (
+      await this.db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.chatId, run.chatId), lt(messages.seq, run.seq)))
+        .orderBy(desc(messages.seq))
+        .limit(HISTORY_ROWS)
+    ).reverse();
+    // What the person wrote since the last reply: what memory looks for.
+    const lastReply = before.findLastIndex((row) => row.role === 'assistant');
+    const newest = before
+      .slice(lastReply + 1)
+      .map((row) => row.text)
+      .join('\n')
+      .slice(-4000);
+    const memory = await this.memory.forReply(assistant.id, person.id, newest);
     const runTools = memory?.tools ?? {};
-    const before = await this.db
-      .select()
-      .from(messages)
-      .where(and(eq(messages.chatId, run.chatId), lt(messages.seq, run.seq)))
-      .orderBy(desc(messages.seq))
-      .limit(HISTORY_ROWS);
+    if (memory?.kind === 'advanced')
+      run.learn = {
+        assistantId: assistant.id,
+        userId: person.id,
+        replyId: run.id,
+        attempt: run.attempt,
+        recalled: memory.recalled,
+        stamp: (at) => stampOf(at, zone),
+      };
     const instructions = (canSave: boolean) =>
       instructionsFor({
         assistant: {
@@ -414,20 +447,35 @@ export class ChatService implements BeforeApplicationShutdown {
           personality: assistant.personality as Personality | null,
           instructions: assistant.instructions,
         },
-        person: person.name.trim().split(/\s+/)[0] || 'the person',
+        person: firstName,
         space: space.name,
         aboutYou: person.aboutYou,
         spaceAboutYou: space.aboutYou,
         now: new Date(),
         zone,
         ...(memory && {
-          memory: {
-            notes: memory.notes,
-            used: `${charsOf(memory.notes.trim())} of ${NOTES_MAX_CHARS} characters`,
-            canSave,
-          },
+          memory:
+            memory.kind === 'basic'
+              ? {
+                  kind: 'basic' as const,
+                  notes: memory.notes,
+                  used: `${charsOf(memory.notes.trim())} of ${NOTES_MAX_CHARS} characters`,
+                  canSave,
+                }
+              : { kind: 'advanced' as const, canSave },
         }),
       });
+    const conversation = conversationOf(
+      before.map((row) => ({ ...row, tools: row.tools as ToolCall[] })),
+      zone,
+      Math.min(HISTORY_MAX_CHARS, run.model.contextWindow ?? HISTORY_MAX_CHARS),
+      new Set(Object.keys(runTools)),
+    );
+    // The facts that fit go with the person's newest message, in this request only: in the instructions they would
+    // change the start of every request, and the provider's cache of the conversation would be lost.
+    const last = conversation.at(-1);
+    const block = memory?.kind === 'advanced' ? recallBlock(firstName, memory.recalled.map(factLine)) : '';
+    if (block && last?.role === 'user') last.content = `${last.content}\n\n${block}`;
     return {
       system: instructions(true),
       systemWithoutTools: instructions(false),
@@ -435,12 +483,7 @@ export class ChatService implements BeforeApplicationShutdown {
       runTools,
       maxSteps: MAX_STEPS,
       // A model with a small context window gets less of a long chat: as many characters as its window has tokens.
-      messages: conversationOf(
-        before.reverse().map((row) => ({ ...row, tools: row.tools as ToolCall[] })),
-        zone,
-        Math.min(HISTORY_MAX_CHARS, run.model.contextWindow ?? HISTORY_MAX_CHARS),
-        new Set(Object.keys(runTools)),
-      ),
+      messages: conversation,
     };
   }
 
@@ -490,6 +533,9 @@ export class ChatService implements BeforeApplicationShutdown {
         if (!row) return null;
         const message = view(row);
         this.events.publish(run.userId, { type: 'message', chatId: run.chatId, message });
+        // With Advanced memory, a finished reply is learned from, after it is saved.
+        if (status === 'complete' && run.learn)
+          this.facts.afterReply(run.learn, (changed) => void this.tell(changed).catch(() => {}));
         return message;
       } catch (failure) {
         this.logger.error(`The end of a reply could not be saved: ${kindOf(failure)}`);

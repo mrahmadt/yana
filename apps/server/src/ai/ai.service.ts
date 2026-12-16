@@ -4,6 +4,7 @@ import {
   type CopilotAttempt,
   type Credential,
   effortLevelsFor,
+  embedTexts,
   finishChatGptSignIn,
   generateReply,
   type ListedModel,
@@ -376,6 +377,24 @@ export class AiService {
       reasoningEffort: ref.effort ?? undefined,
       signal,
     });
+  }
+
+  // A text reply of a chosen model, such as the memory model. Throws an AiError when the provider fails.
+  async replyWith(
+    ref: ModelRef,
+    request: { system: string; prompt: string; maxOutputTokens?: number },
+  ): Promise<string> {
+    const { credential, save } = await this.credential(ref.connectionId);
+    return generateReply(credential(), ref.model, request, {
+      onCredentialChange: save,
+      reasoningEffort: ref.effort ?? undefined,
+    });
+  }
+
+  // The embeddings of texts with a chosen embedding model. Throws an AiError when the provider fails or is slow.
+  async embed(ref: ModelRef, texts: string[], timeoutMs?: number): Promise<number[][]> {
+    const { credential, save } = await this.credential(ref.connectionId);
+    return embedTexts(credential(), ref.model, texts, { onCredentialChange: save, timeoutMs });
   }
 
   // The stored credential, and a way to keep a refreshed one.
