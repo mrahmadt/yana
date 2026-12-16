@@ -1,0 +1,273 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { AssistantDetail, ChatMessage, ModelChoices } from '@app/contracts';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AiService } from '../src/ai/ai.service';
+import { createSetupLink } from '../src/setup/links';
+import { PUBLIC_URL, startYana, type Yana } from './harness';
+
+// A model server that speaks the OpenAI chat API: it offers two models, answers "Hi", and records which model each
+// chat request asked for.
+function startFakeAi() {
+  const asked: string[] = [];
+  const server: Server = createServer((request, response) => {
+    if (request.url === '/v1/models') {
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify({ data: [{ id: 'model-a' }, { id: 'model-b' }] }));
+      return;
+    }
+    let body = '';
+    request.on('data', (part) => {
+      body += part;
+    });
+    request.on('end', () => {
+      asked.push(JSON.parse(body).model);
+      response.setHeader('content-type', 'text/event-stream');
+      for (const [delta, finish] of [
+        [{ role: 'assistant', content: 'Hi' }, null],
+        [{}, 'stop'],
+      ] as const)
+        response.write(
+          `data: ${JSON.stringify({
+            id: 'chatcmpl-1',
+            object: 'chat.completion.chunk',
+            created: 0,
+            model: 'model',
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          })}\n\n`,
+        );
+      response.end('data: [DONE]\n\n');
+    });
+  });
+  return new Promise<{ asked: string[]; url: string; close(): void }>((resolve) =>
+    server.listen(0, '127.0.0.1', () =>
+      resolve({
+        asked,
+        url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
+        close: () => {
+          server.closeAllConnections();
+          server.close();
+        },
+      }),
+    ),
+  );
+}
+
+const ADMIN = { name: 'Ahmad Admin', email: 'admin@example.com', password: 'correct horse 1' };
+const SARA = { name: 'Sara', email: 'sara@example.com', password: 'sara password 1' };
+
+let yana: Yana;
+let ai: Awaited<ReturnType<typeof startFakeAi>>;
+let admin: ReturnType<Yana['browser']>;
+let sara: ReturnType<Yana['browser']>;
+let assistantId: string;
+let first: string;
+let second: string;
+
+beforeAll(async () => {
+  yana = await startYana();
+  ai = await startFakeAi();
+  const link = await createSetupLink(yana.db.db, PUBLIC_URL);
+  const token = new URL(link ?? '').searchParams.get('token') ?? '';
+  admin = yana.browser();
+  await admin.post('/api/auth/sign-up/email', ADMIN, { 'x-setup-token': token });
+  await admin.put('/api/setup/server', { name: 'Home', timeZone: 'Asia/Riyadh' });
+  const space = (await admin.post('/api/spaces', { name: 'Work', assistantName: 'Main' })).json;
+  const assistant = await admin.post(`/api/spaces/${space.id}/assistants`, {
+    name: 'Kite',
+    personality: 'calm',
+    kite: null,
+    instructions: 'Help me plan my week.',
+    about: 'Plans',
+  });
+  assistantId = assistant.json.id;
+
+  await admin.post('/api/people', SARA);
+  sara = yana.browser();
+  await sara.post('/api/auth/sign-in/email', { email: SARA.email, password: SARA.password });
+
+  first = (await admin.post('/api/ai/connections', { provider: 'openai-compatible', baseUrl: ai.url, label: 'First' }))
+    .json.id;
+  second = (
+    await admin.post('/api/ai/connections', { provider: 'openai-compatible', baseUrl: ai.url, label: 'Second' })
+  ).json.id;
+  const saved = await admin.put('/api/ai/defaults', {
+    assistantModel: { connectionId: first, model: 'model-a' },
+    backgroundModel: null,
+    judgeModel: null,
+    dictation: { kind: 'device' },
+    readAloud: { kind: 'automatic' },
+  });
+  expect(saved.status).toBe(204);
+});
+
+afterAll(async () => {
+  ai?.close();
+  await yana?.close();
+});
+
+const detail = async (): Promise<AssistantDetail> => (await admin.get(`/api/assistants/${assistantId}`)).json;
+
+// Sends a message and waits for the reply to end; the model that was asked.
+async function modelThatAnswered(): Promise<string | undefined> {
+  const chatId = (await admin.get(`/api/assistants/${assistantId}/chat`)).json.chatId;
+  const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Hello' });
+  expect(sent.status).toBe(201);
+  for (let waited = 0; waited < 10_000; waited += 50) {
+    const messages: ChatMessage[] = (await admin.get(`/api/assistants/${assistantId}/chat`)).json.messages;
+    const reply = messages.find((message) => message.id === sent.json.reply.id);
+    if (reply && reply.status !== 'streaming') {
+      expect(reply.status).toBe('complete');
+      return ai.asked.at(-1);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('The reply did not end');
+}
+
+describe('assistant settings', () => {
+  it('changes only the settings that are sent, and shows them', async () => {
+    expect(await detail()).toMatchObject({
+      name: 'Kite',
+      about: 'Plans',
+      instructions: 'Help me plan my week.',
+      model: null,
+      backgroundModel: null,
+      effortLevel: null,
+    });
+    const changed = await admin.patch(`/api/assistants/${assistantId}`, { instructions: 'Keep it short.' });
+    expect(changed.status).toBe(200);
+    expect(changed.json).toMatchObject({ name: 'Kite', about: 'Plans' });
+    expect(changed.json).not.toHaveProperty('instructions');
+    expect(await detail()).toMatchObject({ name: 'Kite', about: 'Plans', instructions: 'Keep it short.' });
+
+    const model = { connectionId: second, model: 'model-b' };
+    const backgroundModel = { connectionId: first, model: 'model-a' };
+    expect(
+      (await admin.patch(`/api/assistants/${assistantId}`, { model, backgroundModel, effortLevel: 'quick' })).status,
+    ).toBe(200);
+    expect(await detail()).toMatchObject({
+      name: 'Kite',
+      instructions: 'Keep it short.',
+      model,
+      backgroundModel,
+      effortLevel: 'quick',
+    });
+    expect((await admin.patch(`/api/assistants/${assistantId}`, {})).status).toBe(200);
+    expect((await admin.patch(`/api/assistants/${assistantId}`, { backgroundModel: null })).status).toBe(200);
+    expect(await detail()).toMatchObject({ model, backgroundModel: null, effortLevel: 'quick' });
+    // The list stays without the settings.
+    const space = (await admin.get('/api/me')).json.spaces[0].id;
+    const listed = (await admin.get(`/api/spaces/${space}/assistants`)).json;
+    expect(listed[0]).not.toHaveProperty('instructions');
+  });
+
+  it('refuses a model no connection offers, an effort it does not offer, a level above the highest, and others’ assistants', async () => {
+    const before = await detail();
+    const unknown = await admin.patch(`/api/assistants/${assistantId}`, {
+      model: { connectionId: first, model: 'model-z' },
+    });
+    expect(unknown.status).toBe(400);
+    expect(unknown.json.message).toBe('Choose an available model');
+    const effort = await admin.patch(`/api/assistants/${assistantId}`, {
+      backgroundModel: { connectionId: first, model: 'model-a', effort: 'high' },
+    });
+    expect(effort.status).toBe(400);
+    expect(effort.json.message).toBe('This model does not offer that reasoning effort');
+
+    const settings = (await admin.get('/api/settings/effort')).json;
+    expect(
+      (await admin.put('/api/settings/effort', { ...settings, defaultLevel: 'quick', highestLevel: 'balanced' }))
+        .status,
+    ).toBe(204);
+    const above = await admin.patch(`/api/assistants/${assistantId}`, { effortLevel: 'thorough' });
+    expect(above.status).toBe(400);
+    expect(above.json.message).toBe('Choose an effort level up to Balanced');
+    expect((await admin.patch(`/api/assistants/${assistantId}`, { effortLevel: 'balanced' })).status).toBe(200);
+
+    expect((await sara.patch(`/api/assistants/${assistantId}`, { instructions: 'Mine now' })).status).toBe(404);
+    expect((await sara.get(`/api/assistants/${assistantId}`)).status).toBe(404);
+    expect(await detail()).toMatchObject({ ...before, effortLevel: 'balanced' });
+  });
+
+  it('lists the models for anyone signed in, without the connections’ details', async () => {
+    const choices = await sara.get('/api/models');
+    expect(choices.status).toBe(200);
+    const json = choices.json as ModelChoices;
+    expect(json.connections.map((connection) => connection.label)).toEqual(['First', 'Second']);
+    for (const connection of json.connections) {
+      expect(Object.keys(connection).sort()).toEqual(['id', 'label', 'models']);
+      expect(connection.models.map((model) => model.id)).toEqual(['model-a', 'model-b']);
+    }
+    expect(JSON.stringify(json)).not.toContain('127.0.0.1');
+    expect(json.defaults).toEqual({
+      model: { connectionId: first, model: 'model-a' },
+      backgroundModel: null,
+      effortLevel: 'quick',
+      highestLevel: 'balanced',
+    });
+    expect((await yana.browser().get('/api/models')).status).toBe(401);
+  });
+
+  it('answers with the assistant’s model, and with the default once it is gone', async () => {
+    expect((await detail()).model).toEqual({ connectionId: second, model: 'model-b' });
+    expect(await modelThatAnswered()).toBe('model-b');
+
+    // A model that its connection no longer lists, as after a refresh.
+    await yana.db.pool.query('update assistants set model = $1 where id = $2', [
+      JSON.stringify({ connectionId: second, model: 'model-gone' }),
+      assistantId,
+    ]);
+    expect(await modelThatAnswered()).toBe('model-a');
+  });
+
+  it('gives background work the assistant’s background model, then the server’s, then its reply model', async () => {
+    const ai = yana.app.get(AiService);
+    const mine = { connectionId: second, model: 'model-b' };
+    const own = { connectionId: second, model: 'model-a' };
+    const defaults = (backgroundModel: unknown) => ({
+      assistantModel: { connectionId: first, model: 'model-a' },
+      backgroundModel,
+      judgeModel: null,
+      dictation: { kind: 'device' },
+      readAloud: { kind: 'automatic' },
+    });
+    // No background model anywhere: its reply model, its own.
+    expect((await admin.patch(`/api/assistants/${assistantId}`, { model: mine, backgroundModel: null })).status).toBe(
+      200,
+    );
+    expect(await ai.assistantModels(assistantId)).toEqual({ reply: mine, background: mine });
+    // The server's background model comes before its reply model.
+    const serverBackground = { connectionId: first, model: 'model-b' };
+    expect((await admin.put('/api/ai/defaults', defaults(serverBackground))).status).toBe(204);
+    expect((await ai.assistantModels(assistantId)).background).toEqual(serverBackground);
+    // Its own background model comes first, while a connection offers it.
+    expect((await admin.patch(`/api/assistants/${assistantId}`, { backgroundModel: own })).status).toBe(200);
+    expect((await ai.assistantModels(assistantId)).background).toEqual(own);
+    await yana.db.pool.query('update assistants set background_model = $1 where id = $2', [
+      JSON.stringify({ connectionId: second, model: 'model-gone' }),
+      assistantId,
+    ]);
+    expect((await ai.assistantModels(assistantId)).background).toEqual(serverBackground);
+    expect((await admin.put('/api/ai/defaults', defaults(null))).status).toBe(204);
+  });
+
+  it('clears the assistants’ choices that used a removed connection', async () => {
+    const model = { connectionId: second, model: 'model-b' };
+    const backgroundModel = { connectionId: second, model: 'model-a' };
+    expect((await admin.patch(`/api/assistants/${assistantId}`, { model, backgroundModel })).status).toBe(200);
+    expect((await admin.request('DELETE', `/api/ai/connections/${first}`)).status).toBe(204);
+    // Removing the other connection leaves them.
+    expect(await detail()).toMatchObject({ model, backgroundModel });
+    // The default went with the first connection: set it again on the second.
+    await admin.put('/api/ai/defaults', {
+      assistantModel: { connectionId: second, model: 'model-a' },
+      backgroundModel: null,
+      judgeModel: null,
+      dictation: { kind: 'device' },
+      readAloud: { kind: 'automatic' },
+    });
+    expect((await admin.request('DELETE', `/api/ai/connections/${second}`)).status).toBe(204);
+    expect(await detail()).toMatchObject({ model: null, backgroundModel: null });
+  });
+});

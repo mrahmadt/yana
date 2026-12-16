@@ -257,7 +257,7 @@ export class SummaryService {
     }
   }
 
-  // Writes the summary of `part` on the background model, in pieces when it does not fit its window at once. Null
+  // Writes the summary of `part` on the assistant's background model, in pieces when it does not fit its window at once. Null
   // when a piece did not end as the model meant it to, or wrote nothing.
   private async write(
     job: SummaryJob,
@@ -266,7 +266,7 @@ export class SummaryService {
     later: MessageRow[],
     keep: number,
   ): Promise<{ text: string; ref: ModelRef } | null> {
-    const ref = await this.ai.backgroundModel();
+    const ref = (await this.ai.assistantModels(job.assistantId)).background;
     if (!ref) return null;
     const { window, maxOutput } = await this.ai.windowOf(ref);
     // Another model: counted as carefully as a chat before its first count.
@@ -348,7 +348,8 @@ export class SummaryService {
     boundary: number,
     lastSeen: number,
   ): Promise<'done' | 'overtaken' | 'skipped'> {
-    const ref = await this.ai.defaultModel();
+    // The assistant's reply model, as when it saves a note in the chat.
+    const ref = (await this.ai.assistantModels(job.assistantId)).reply;
     if (!ref) return 'skipped';
     if ((await this.memory.mode()) !== 'basic') return 'skipped';
     const unsaved = part.filter((row) => row.seq > savedThrough);

@@ -252,8 +252,6 @@ export const FirstAssistantSchema = z.object({
   photo: PhotoSchema.nullable().optional(),
 });
 export type FirstAssistant = z.output<typeof FirstAssistantSchema>;
-// An assistant's photo: null removes it, and the kite shows again.
-export const AssistantPhotoSchema = z.object({ photo: PhotoSchema.nullable() });
 
 // Writing help for an assistant's instructions (`write`) and its About (`about`).
 export const AssistantDraftInputSchema = z.object({
@@ -412,6 +410,39 @@ export const EffortSettingsSchema = z
     'Choose a default level that is not above the highest level',
   );
 export type EffortSettings = z.output<typeof EffortSettingsSchema>;
+
+// An assistant's settings. Each field sent is changed; the others stay as they are.
+// photo null: the kite shows again. model, backgroundModel and effortLevel null: the server's default.
+export const AssistantUpdateSchema = FirstAssistantSchema.omit({ photo: true })
+  .extend({
+    photo: PhotoSchema.nullable(),
+    model: ModelRefSchema.nullable(),
+    backgroundModel: ModelRefSchema.nullable(),
+    effortLevel: z.enum(EFFORT_LEVELS).nullable(),
+  })
+  .partial();
+export type AssistantUpdate = z.output<typeof AssistantUpdateSchema>;
+
+// One assistant with what only its settings show.
+export type AssistantDetail = AssistantView & {
+  instructions: string;
+  model: ModelRef | null;
+  backgroundModel: ModelRef | null;
+  effortLevel: EffortLevel | null;
+};
+
+// What a person can choose for an assistant: the connections' models, without the connections' details, and what
+// the server's defaults are now.
+export type ModelChoices = {
+  connections: { id: string; label: string; models: Model[] }[];
+  defaults: {
+    model: ModelRef | null;
+    // null: the assistant model.
+    backgroundModel: ModelRef | null;
+    effortLevel: EffortLevel;
+    highestLevel: EffortLevel;
+  };
+};
 
 // Computer settings for every computer on the server.
 

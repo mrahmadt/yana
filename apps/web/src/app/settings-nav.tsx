@@ -1,12 +1,21 @@
-import type { Me, SpaceView } from '@app/contracts';
+import type { AssistantDetail, Me, SpaceView } from '@app/contracts';
+import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Server } from 'lucide-react';
 import { NavLink } from 'react-router';
+import { api } from '../api';
+import { AssistantMark } from '../components/kite';
 import { settingsReturn } from './data';
 import { AccountMenu, PersonMark, SpaceMark } from './sidebar';
 
-export type SettingsGroup = 'space' | 'account' | 'server';
+export type SettingsGroup = 'assistant' | 'space' | 'account' | 'server';
 type Page = { path: string; label: string };
 
+export const ASSISTANT_PAGES: Page[] = [
+  { path: 'profile', label: 'Profile' },
+  { path: 'instructions', label: 'Instructions' },
+  { path: 'model', label: 'Model and effort' },
+  { path: 'memory', label: 'Memory' },
+];
 export const ACCOUNT_PAGES: Page[] = [
   { path: 'profile', label: 'Profile' },
   { path: 'security', label: 'Sign-in and security' },
@@ -36,6 +45,7 @@ export const SERVER_PAGES: Page[] = [
 ];
 
 export const GROUP_CAPTION: Record<SettingsGroup, string> = {
+  assistant: 'Applies to this assistant',
   space: 'Applies in this space',
   account: 'Applies in every space',
   server: 'Applies to everyone',
@@ -55,9 +65,21 @@ function Pages({ base, pages, label }: { base: string; pages: Page[]; label: str
   );
 }
 
-// Settings mode: the settings menu in the side's place, with the way back to the space at the top.
-export function SettingsNav({ me, space }: { me: Me; space: SpaceView | null }) {
+// One assistant, with what only its settings show.
+export function useAssistantDetail(assistantId: string | undefined) {
+  return useQuery({
+    enabled: Boolean(assistantId),
+    queryKey: ['assistant', assistantId],
+    queryFn: () => api<AssistantDetail>('GET', `/api/assistants/${assistantId}`),
+  });
+}
+
+// Settings mode: the settings menu in the side's place, with the way back to the space at the top. `assistantId`: the
+// assistant whose settings are open, or whose chat settings were opened from.
+export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceView | null; assistantId?: string }) {
   const back = settingsReturn.get() ?? (space ? `/s/${space.id}` : '/');
+  const assistant = useAssistantDetail(assistantId).data;
+  const assistantPages = ASSISTANT_PAGES.filter((page) => page.path !== 'memory' || me.memoryMode !== 'off');
   return (
     <>
       <NavLink to={back} className="nav-row">
@@ -66,6 +88,21 @@ export function SettingsNav({ me, space }: { me: Me; space: SpaceView | null }) 
       </NavLink>
       <p className="section-title">Settings</p>
       <nav className="stack" aria-label="Settings">
+        {assistant && (
+          <>
+            <section className="stack-8">
+              <div className="settings-group-head">
+                <AssistantMark key={assistant.id} assistant={assistant} size="small" />
+                <div className="tight grow">
+                  <span className="label">{assistant.name}</span>
+                  <span className="supporting">{GROUP_CAPTION.assistant}</span>
+                </div>
+              </div>
+              <Pages base={`/settings/assistant/${assistant.id}`} pages={assistantPages} label={assistant.name} />
+            </section>
+            <hr className="nav-rule" />
+          </>
+        )}
         {space && (
           <section className="stack-8">
             <div className="settings-group-head">

@@ -17,7 +17,7 @@ import {
   YANA_EFFORT,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { House, Server, UserRound } from 'lucide-react';
+import { Bot, House, Server, UserRound } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
@@ -59,7 +59,7 @@ export function SettingsPage({
   action?: ReactNode;
   children: ReactNode;
 }) {
-  const Icon = group === 'server' ? Server : group === 'space' ? House : UserRound;
+  const Icon = group === 'server' ? Server : group === 'space' ? House : group === 'assistant' ? Bot : UserRound;
   return (
     <div className="page stack-24">
       <span className="scope">
@@ -1145,7 +1145,7 @@ export function SpaceLaterPage({ title, text }: { title: string; text: string })
   return <LaterPage group="space" groupName={space.name} title={title} text={text} />;
 }
 
-const LEVEL_TEXT: Record<EffortLevel, { name: string; text: string }> = {
+export const LEVEL_TEXT: Record<EffortLevel, { name: string; text: string }> = {
   quick: { name: 'Quick', text: 'Short answers and simple tasks. Lowest cost.' },
   balanced: { name: 'Balanced', text: 'Most everyday work, including research and connected apps.' },
   thorough: { name: 'Thorough', text: 'Long research and computer tasks. Can cost more.' },

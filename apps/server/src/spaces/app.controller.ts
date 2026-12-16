@@ -2,11 +2,15 @@ import {
   AboutYouHelpSchema,
   type AboutYouHelpStep,
   AboutYouSchema,
-  AssistantPhotoSchema,
+  type AssistantDetail,
+  AssistantUpdateSchema,
   type AssistantView,
   defaultKite,
+  EFFORT_LEVELS,
   FirstAssistantSchema,
   type Me,
+  type ModelChoices,
+  type ModelRef,
   NewSpaceSchema,
   type Personality,
   ProfileSchema,
@@ -38,6 +42,7 @@ import type { Db } from '../db';
 import { assistants, chats, messages, spaces, user } from '../db/schema';
 import { type AuthedRequest, SessionGuard, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
 import {
@@ -74,6 +79,17 @@ const assistantView = (row: AssistantRow, mainId: string | null, activity: Activ
   ...activity,
 });
 
+// The view with what only the assistant's settings show.
+const assistantDetail = (row: AssistantRow, view: AssistantView): AssistantDetail => ({
+  ...view,
+  instructions: row.instructions,
+  model: (row.model as ModelRef | null) ?? null,
+  backgroundModel: (row.backgroundModel as ModelRef | null) ?? null,
+  effortLevel: row.effortLevel,
+});
+
+const EFFORT_NAMES = { quick: 'Quick', balanced: 'Balanced', thorough: 'Thorough' } as const;
+
 const userId = (request: AuthedRequest) => request.user?.id ?? '';
 
 // A person's own account, spaces and assistants. Every query is limited to the signed-in person's rows.
@@ -83,7 +99,29 @@ export class AppController {
     @Inject(DB) private readonly db: Db,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(AiService) private readonly ai: AiService,
+    @Inject(ServerSettingsService) private readonly serverSettings: ServerSettingsService,
   ) {}
+
+  // The models a person can choose for an assistant, and the server's defaults. Only each connection's name and chat
+  // models: never its address or credential.
+  @Get('models')
+  @UseGuards(SignedInGuard)
+  async models(): Promise<ModelChoices> {
+    const [connections, { defaults }, effort] = await Promise.all([
+      this.ai.list(),
+      this.ai.defaults(),
+      this.serverSettings.effort(),
+    ]);
+    return {
+      connections: connections.map(({ id, label, models }) => ({ id, label, models })),
+      defaults: {
+        model: defaults?.assistantModel ?? null,
+        backgroundModel: defaults?.backgroundModel ?? null,
+        effortLevel: effort.defaultLevel,
+        highestLevel: effort.highestLevel,
+      },
+    };
+  }
 
   // One step of Help me write About you: the next question, or the draft. Two tries when an answer holds neither.
   @Post('me/about-you/help')
@@ -286,12 +324,13 @@ export class AppController {
 
   @Get('assistants/:id')
   @UseGuards(SignedInGuard)
-  async assistant(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<AssistantView> {
+  async assistant(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<AssistantDetail> {
     const { row, space } = await this.ownAssistant(request, id);
-    return assistantView(row, space.mainAssistantId, (await this.activity([row.id])).get(row.id));
+    return assistantDetail(row, assistantView(row, space.mainAssistantId, (await this.activity([row.id])).get(row.id)));
   }
 
-  // The assistant's photo, shown instead of its kite; null brings the kite back.
+  // Changes the assistant's settings that are sent; the others stay. Null for the models and the effort level: the
+  // server's default. A photo is shown instead of the kite; null brings the kite back.
   @Patch('assistants/:id')
   @UseGuards(SignedInGuard)
   async updateAssistant(
@@ -300,8 +339,18 @@ export class AppController {
     @Body() body: unknown,
   ): Promise<AssistantView> {
     const { row, space } = await this.ownAssistant(request, id);
-    const { photo } = parseBody(AssistantPhotoSchema, body);
-    const [updated] = await this.db.update(assistants).set({ photo }).where(eq(assistants.id, row.id)).returning();
+    const input = parseBody(AssistantUpdateSchema, body);
+    if (input.model) await this.ai.requireModel(input.model, 'models');
+    if (input.backgroundModel) await this.ai.requireModel(input.backgroundModel, 'models');
+    if (input.effortLevel) {
+      const { highestLevel } = await this.serverSettings.effort();
+      if (EFFORT_LEVELS.indexOf(input.effortLevel) > EFFORT_LEVELS.indexOf(highestLevel))
+        throw new BadRequestException(`Choose an effort level up to ${EFFORT_NAMES[highestLevel]}`);
+    }
+    // Nothing sent: nothing to write.
+    const [updated] = Object.values(input).some((value) => value !== undefined)
+      ? await this.db.update(assistants).set(input).where(eq(assistants.id, row.id)).returning()
+      : [row];
     if (!updated) throw new NotFoundException('This assistant no longer exists');
     return assistantView(updated, space.mainAssistantId, (await this.activity([row.id])).get(row.id));
   }
