@@ -38,6 +38,9 @@ function startFakeAi() {
     learnRequests: [] as { messages: { role: string; content: string }[] }[],
     // Embeddings fail, as when the embedding model cannot be reached.
     failEmbed: false,
+    // Wait before the memory model answers, until `releaseLearn` is called.
+    holdLearn: false,
+    releaseLearn: () => {},
     requests: [] as { messages: { role: string; content: string }[]; tools?: unknown[] }[],
     release: () => {},
   };
@@ -82,6 +85,7 @@ function startFakeAi() {
       }
       if (String(parsed.messages?.[0]?.content ?? '').includes('Extract lasting memories')) {
         state.learnRequests.push(parsed);
+        if (state.holdLearn) await new Promise<void>((resolve) => (state.releaseLearn = resolve));
         response.setHeader('content-type', 'text/event-stream');
         send(response, { role: 'assistant', content: state.learn });
         send(response, {}, 'stop');
@@ -676,6 +680,14 @@ describe('Advanced memory', () => {
     expect((await admin.request('DELETE', `${path()}/facts/${tea?.id}`)).status).toBe(204);
     const notes = await yana.db.pool.query('select content from memory_notes where assistant_id = $1', [assistantId]);
     expect(notes.rows[0].content).toBe('My sister is Lina');
+    // So does one that the assistant forgets in the chat.
+    const lina = (await factsOf()).find((fact) => fact.content === 'My sister is Lina');
+    ai.calls.push({ name: 'remember', args: [{ content: '', replaces: lina?.id }] });
+    const forgot = await say('Forget my sister');
+    forgot.page.close();
+    expect(forgot.ended.tools[0]?.summary).toBe('Removed from memory: My sister is Lina');
+    const after = await yana.db.pool.query('select content from memory_notes where assistant_id = $1', [assistantId]);
+    expect(after.rows[0].content).toBe('');
   });
 
   it('recalls the facts that fit with the newest message, never in the instructions', async () => {
@@ -688,6 +700,16 @@ describe('Advanced memory', () => {
     expect(lastSystem()).not.toContain('Likes green tea');
     expect(lastSystem()).toContain('memory_search');
     expect(ai.requests.at(-1)?.tools).toHaveLength(2);
+    // memory_search finds facts that were not recalled.
+    ai.calls.push({ name: 'memory_search', args: [{ query: 'nurse job' }] });
+    const searched = await say('Where do I work?');
+    searched.page.close();
+    expect(searched.ended.tools[0]).toMatchObject({
+      name: 'memory_search',
+      status: 'done',
+      summary: 'Searched memory',
+    });
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('Works as a nurse');
     // Without the embedding model, facts are found by their words.
     ai.failEmbed = true;
     const words = await say('Tell me about tea');
@@ -727,46 +749,95 @@ describe('Advanced memory', () => {
     expect(await factsOf()).toEqual([]);
   });
 
-  it('learns after a reply, shows it under the reply, and honours "don’t save this" and secrets', async () => {
+  // Waits until the memory model has been asked `count` times in all, and the job after it has had time to write.
+  const learnedAfter = async (count: number) => {
+    for (let waited = 0; ai.learnRequests.length < count && waited < 5000; waited += 20)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(ai.learnRequests.length).toBe(count);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  };
+
+  it('learns after a reply and shows it under the reply; never a secret, nor an id it was not shown', async () => {
     await useAdvanced();
     ai.learn = JSON.stringify({
       doNotSave: false,
       facts: [
         { content: 'Works as a nurse', kind: 'fact', replaces: null },
         { content: 'Door code 7781', kind: 'fact', replaces: null },
-        { content: 'Prefers short answers', kind: 'preference', replaces: 'not-one-of-the-ids' },
+        { content: 'Prefers short answers', kind: 'preference', replaces: '00000000-0000-4000-8000-000000000000' },
+        { content: 'Keep answers short', kind: 'preference', replaces: null },
       ],
     });
-    const { page, id } = await say('I work as a nurse; my door code is 7781. Keep answers short from now on.');
+    const { page, id } = await say('I work as a nurse. Keep answers short from now on.');
     const learned = await page.until(
       (event) => event.type === 'message' && event.message.id === id && event.message.tools.length > 0 && event.message,
     );
     page.close();
     expect(learned.tools.map((call) => [call.name, call.summary])).toEqual([
       ['learned', 'Remembered: Works as a nurse'],
-      ['learned', 'Remembered: Prefers short answers'],
+      ['learned', 'Remembered: Keep answers short'],
     ]);
     expect(learned.status).toBe('complete');
-    const facts = await factsOf();
-    expect(facts.map((fact) => [fact.content, fact.source]).sort()).toEqual([
-      ['Prefers short answers', 'learned'],
+    expect((await factsOf()).map((fact) => [fact.content, fact.source]).sort()).toEqual([
+      ['Keep answers short', 'learned'],
       ['Works as a nurse', 'learned'],
     ]);
     // It read the person's words of this turn, without the memory block.
     const asked = ai.learnRequests.at(-1)?.messages.at(-1)?.content ?? '';
     expect(asked).toContain('I work as a nurse');
     expect(asked).not.toContain('<memory>');
-    // A chat opened again shows the learned lines; the next request does not give them to the model as calls.
+    // A chat opened again shows the lines; the next request does not give them to the model as calls.
     expect((await messagesOf()).find((message) => message.id === id)?.tools).toHaveLength(2);
+    const next = await say('Thanks');
+    next.page.close();
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).not.toContain('Remembered:');
+  });
 
+  it('honours "don’t save this", and does not send a turn that looks like a secret to the memory model', async () => {
+    await useAdvanced();
     ai.learn = JSON.stringify({ doNotSave: true, facts: [{ content: 'Has a secret plan', kind: 'fact' }] });
     const before = ai.learnRequests.length;
     const quiet = await say('Don’t save this: I have a secret plan.');
+    quiet.page.close();
+    await learnedAfter(before + 1);
+    expect(await factsOf()).toEqual([]);
+    const pin = await say('My bank PIN is 4321');
+    pin.page.close();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(ai.learnRequests.length).toBe(before + 1);
+  });
+
+  it('writes nothing that the person deleted, or that memory being turned off stopped, while it learned', async () => {
+    await useAdvanced('Likes green tea');
+    await factsOf();
+    ai.learn = JSON.stringify({ doNotSave: false, facts: [{ content: 'Likes coffee', kind: 'fact', replaces: null }] });
+    ai.holdLearn = true;
+    const before = ai.learnRequests.length;
+    const first = await say('I like coffee too');
+    first.page.close();
     for (let waited = 0; ai.learnRequests.length === before && waited < 5000; waited += 20)
       await new Promise((resolve) => setTimeout(resolve, 20));
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    quiet.page.close();
-    expect((await factsOf()).map((fact) => fact.content)).not.toContain('Has a secret plan');
+    // The person deletes a fact while the memory model reads.
+    const [tea] = await factsOf();
+    expect((await admin.request('DELETE', `${path()}/facts/${tea?.id}`)).status).toBe(204);
+    ai.holdLearn = false;
+    ai.releaseLearn();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await factsOf()).toEqual([]);
+
+    ai.holdLearn = true;
+    const second = await say('I like coffee a lot');
+    second.page.close();
+    for (let waited = 0; ai.learnRequests.length === before + 1 && waited < 5000; waited += 20)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
+    ai.holdLearn = false;
+    ai.releaseLearn();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const { rows } = await yana.db.pool.query('select count(*)::int as n from memory_facts where assistant_id = $1', [
+      assistantId,
+    ]);
+    expect(rows[0].n).toBe(0);
   });
 
   it('lets only the person add and delete facts, and refuses a secret', async () => {
