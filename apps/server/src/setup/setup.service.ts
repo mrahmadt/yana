@@ -156,6 +156,8 @@ export class SetupService {
         id: assistants.id,
         name: assistants.name,
         personality: assistants.personality,
+        kite: assistants.kite,
+        instructions: assistants.instructions,
         about: assistants.about,
       })
       .from(spaces)
@@ -169,17 +171,14 @@ export class SetupService {
   async saveFirstAssistant(userId: string, input: FirstAssistant): Promise<void> {
     const existing = await this.firstAssistant(userId);
     if (existing) {
-      await this.db
-        .update(assistants)
-        .set({ name: input.name, personality: input.personality, about: input.about })
-        .where(eq(assistants.id, existing.id));
+      await this.db.update(assistants).set(input).where(eq(assistants.id, existing.id));
     } else {
       await this.db.transaction(async (tx) => {
         const [space] = await tx.insert(spaces).values({ userId, name: 'Personal' }).returning({ id: spaces.id });
         if (!space) throw new Error('The space was not created');
         const [assistant] = await tx
           .insert(assistants)
-          .values({ userId, spaceId: space.id, name: input.name, personality: input.personality, about: input.about })
+          .values({ userId, spaceId: space.id, ...input })
           .returning({ id: assistants.id });
         if (!assistant) throw new Error('The assistant was not created');
         await tx.update(spaces).set({ mainAssistantId: assistant.id }).where(eq(spaces.id, space.id));

@@ -1,4 +1,4 @@
-import type { Home } from '@app/contracts';
+import { defaultKite, type Home } from '@app/contracts';
 import { Controller, Get, Inject, Req, UseGuards } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db';
@@ -26,6 +26,7 @@ export class HomeController {
         assistantId: assistants.id,
         assistantName: assistants.name,
         personality: assistants.personality,
+        kite: assistants.kite,
       })
       .from(spaces)
       .leftJoin(assistants, eq(assistants.id, spaces.mainAssistantId))
@@ -38,7 +39,12 @@ export class HomeController {
         id: row.id,
         name: row.name,
         mainAssistant: row.assistantId
-          ? { id: row.assistantId, name: row.assistantName ?? '', personality: row.personality }
+          ? {
+              id: row.assistantId,
+              name: row.assistantName ?? '',
+              personality: row.personality,
+              kite: row.kite ?? defaultKite(row.assistantId),
+            }
           : null,
       })),
     };

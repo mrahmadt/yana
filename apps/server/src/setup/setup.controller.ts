@@ -1,12 +1,17 @@
 import { FirstAssistantSchema, LaterSchema, ServerBasicsSchema } from '@app/contracts';
 import { Body, Controller, Get, HttpCode, Inject, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { AiService } from '../ai/ai.service';
+import { DRAFT_MAX_OUTPUT_TOKENS, draftPrompt, draftSystem, parseDraft } from '../assistants/drafts';
 import { AdminGuard, type AuthedRequest, SetupTokenOrAdminGuard } from '../guards';
 import { parseBody } from '../http';
 import { SetupService } from './setup.service';
 
 @Controller('api/setup')
 export class SetupController {
-  constructor(@Inject(SetupService) private readonly setup: SetupService) {}
+  constructor(
+    @Inject(SetupService) private readonly setup: SetupService,
+    @Inject(AiService) private readonly ai: AiService,
+  ) {}
 
   @Get('status')
   status() {
@@ -45,11 +50,27 @@ export class SetupController {
     return { assistant: await this.setup.firstAssistant(request.user?.id ?? '') };
   }
 
+  // An answer without an About gets one from the AI when it can write one quickly, else its first sentence.
   @Put('assistant')
   @UseGuards(AdminGuard)
   @HttpCode(204)
   async saveAssistant(@Req() request: AuthedRequest, @Body() body: unknown) {
-    await this.setup.saveFirstAssistant(request.user?.id ?? '', parseBody(FirstAssistantSchema, body));
+    const input = parseBody(FirstAssistantSchema, body);
+    if (!input.about && input.instructions) input.about = await this.writeAbout(input.instructions);
+    await this.setup.saveFirstAssistant(request.user?.id ?? '', input);
+  }
+
+  private async writeAbout(instructions: string): Promise<string> {
+    try {
+      const text = await this.ai.replyWithDefault({
+        system: draftSystem('about'),
+        prompt: draftPrompt({ mode: 'about', goal: instructions }, []),
+        maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS,
+      });
+      const draft = text === null ? null : parseDraft('about', text);
+      if (draft) return draft.about;
+    } catch {}
+    return (instructions.split(/(?<=[.!?])\s|\n/)[0] ?? '').slice(0, 1000);
   }
 
   @Post('finish')

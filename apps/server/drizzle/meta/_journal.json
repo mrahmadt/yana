@@ -15,6 +15,13 @@
       "when": 1797394208756,
       "tag": "0001_model_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797399413372,
+      "tag": "0002_assistant_kite",
+      "breakpoints": true
     }
   ]
 }

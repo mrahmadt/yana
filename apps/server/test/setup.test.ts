@@ -124,11 +124,27 @@ describe('setup', () => {
       mode: 'custom',
       customUrl: 'https://yana.example.com',
     });
-    expect((await admin.put('/api/setup/assistant', { name: 'Sam', personality: 'warm', about: 'Plans' })).status).toBe(
-      204,
-    );
-    // Saving again changes the same assistant.
-    expect((await admin.put('/api/setup/assistant', { name: 'Sami', personality: null, about: '' })).status).toBe(204);
+    const assistant = { name: 'Sam', personality: 'warm', kite: 'delta-sky', instructions: '', about: 'Plans' };
+    expect((await admin.put('/api/setup/assistant', assistant)).status).toBe(204);
+    expect((await admin.put('/api/setup/assistant', { ...assistant, kite: 'diamond-red' })).status).toBe(400);
+    // Saving again changes the same assistant. Without AI, an answer's About is its first sentence.
+    const again = {
+      ...assistant,
+      name: 'Sami',
+      personality: null,
+      kite: null,
+      instructions: 'Plan trips. Book hotels.',
+      about: '',
+    };
+    expect((await admin.put('/api/setup/assistant', again)).status).toBe(204);
+    expect((await admin.get('/api/setup/assistant')).json.assistant).toMatchObject({
+      name: 'Sami',
+      kite: null,
+      instructions: 'Plan trips. Book hotels.',
+      about: 'Plan trips.',
+    });
+    // Writing help needs a default model.
+    expect((await admin.post('/api/assistants/draft', { mode: 'about', goal: 'Plan trips' })).status).toBe(400);
 
     const progress = await admin.get('/api/setup/progress');
     expect(progress.json).toMatchObject({
@@ -143,7 +159,7 @@ describe('setup', () => {
     expect((await admin.get('/api/home')).json).toMatchObject({
       serverName: 'Home',
       user: { email: ADMIN.email, role: 'admin' },
-      spaces: [{ name: 'Personal', mainAssistant: { name: 'Sami', personality: null } }],
+      spaces: [{ name: 'Personal', mainAssistant: { name: 'Sami', personality: null, kite: expect.any(String) } }],
     });
 
     // A custom address is trusted for sign-in.

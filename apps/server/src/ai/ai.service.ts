@@ -5,6 +5,7 @@ import {
   type Credential,
   effortLevelsFor,
   finishChatGptSignIn,
+  generateReply,
   type ListedModel,
   listModels,
   modelKey,
@@ -324,6 +325,26 @@ export class AiService {
       return { status: 'approved', connection: await this.save(result.credential, 'GitHub Copilot', null) };
     } catch (error) {
       return { status: 'failed', message: error instanceof Error ? error.message : 'The connection was not saved.' };
+    }
+  }
+
+  // A text reply from the default assistant model, for writing help. Null when no default model is saved.
+  async replyWithDefault(request: {
+    system: string;
+    prompt: string;
+    maxOutputTokens?: number;
+  }): Promise<string | null> {
+    const defaults = (await this.settings.get()).aiDefaults as Partial<AiDefaults>;
+    const ref = defaults.assistantModel;
+    if (!ref) return null;
+    const { credential, save } = await this.credential(ref.connectionId);
+    try {
+      return await generateReply(credential(), ref.model, request, {
+        onCredentialChange: save,
+        reasoningEffort: ref.effort ?? undefined,
+      });
+    } catch (error) {
+      throw new BadRequestException(aiErrorMessage(error));
     }
   }
 

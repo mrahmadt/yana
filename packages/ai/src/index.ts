@@ -1,4 +1,4 @@
-export { embeddingModel, languageModel, listModels, testEmbedding, testModel } from './ai';
+export { embeddingModel, generateReply, languageModel, listModels, testEmbedding, testModel } from './ai';
 export {
   type CatalogEntry,
   effortLevelsFor,

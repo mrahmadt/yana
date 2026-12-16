@@ -212,12 +212,61 @@ export const RemoteModeSchema = z.discriminatedUnion('mode', [
 
 export const PERSONALITIES = ['warm', 'calm', 'playful', 'direct', 'thoughtful'] as const;
 export type Personality = (typeof PERSONALITIES)[number];
+
+export const KITE_SHAPES = ['diamond', 'delta', 'rokkaku', 'sled', 'round', 'edo'] as const;
+export const KITE_COLOURS = ['saffron', 'red', 'meadow', 'sky', 'rose', 'cloud'] as const;
+// The brand's assistant kites: every shape in every colour, except the saffron and red diamonds of the logo.
+export const KITES = KITE_SHAPES.flatMap((shape) =>
+  KITE_COLOURS.filter((colour) => !(shape === 'diamond' && (colour === 'saffron' || colour === 'red'))).map(
+    (colour) => `${shape}-${colour}`,
+  ),
+);
+
+// The brand book's Default kite rule: 32-bit FNV-1a of the id's UTF-8 bytes, modulo the number of kites.
+export function defaultKite(id: string): string {
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(id)) {
+    hash ^= byte;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return KITES[hash % KITES.length] ?? 'delta-sky';
+}
+
 export const FirstAssistantSchema = z.object({
-  name: z.string().trim().min(1, 'Enter a name').max(60),
+  name: z.string().trim().min(1, 'Enter a name').max(80),
   personality: z.enum(PERSONALITIES).nullable(),
-  about: z.string().trim().max(2000),
+  // null: chosen from the assistant's id.
+  kite: z
+    .string()
+    .refine((value) => KITES.includes(value), 'Choose a kite')
+    .nullable(),
+  instructions: z.string().trim().max(20000),
+  about: z.string().trim().max(1000),
 });
 export type FirstAssistant = z.output<typeof FirstAssistantSchema>;
+
+// Writing help for an assistant's instructions (`write`) and its About (`about`).
+export const AssistantDraftInputSchema = z.object({
+  mode: z.enum(['write', 'about']),
+  goal: z.string().trim().min(1).max(20000),
+  name: z.string().trim().max(80).optional(),
+  personality: z.enum(PERSONALITIES).nullable().optional(),
+  answers: z
+    .array(z.object({ question: z.string().max(300), answer: z.string().max(2000) }))
+    .max(2)
+    .optional(),
+});
+export type AssistantDraftInput = z.output<typeof AssistantDraftInputSchema>;
+export type DraftIdea = { label: string; line: string };
+export type AssistantDraft = {
+  instructions: string;
+  ideas: DraftIdea[];
+  // `suggested`: the option that the instructions are written with, or -1.
+  questions: { question: string; options: DraftIdea[]; suggested: number }[];
+  // `fix.label` empty: no fix. `fix.replaces` empty: the line is added.
+  tips: { text: string; fix: { label: string; line: string; replaces: string } }[];
+  about: string;
+};
 
 // Home
 

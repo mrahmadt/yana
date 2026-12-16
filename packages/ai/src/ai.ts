@@ -222,3 +222,36 @@ export async function testEmbedding(
     return { ok: false, message: toAiError(error, label).message };
   }
 }
+
+// One reply as text, streamed (ChatGPT plans answer streamed requests only) and collected. No tools.
+export async function generateReply(
+  credential: Credential,
+  modelId: string,
+  request: { system: string; prompt: string; maxOutputTokens?: number; timeoutMs?: number },
+  options: AiOptions = {},
+): Promise<string> {
+  const timeout = AbortSignal.timeout(request.timeoutMs ?? 60_000);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  const label = labelOf(credential);
+  try {
+    const model = await languageModel(credential, modelId, options);
+    const result = streamText({
+      model,
+      system: request.system,
+      prompt: request.prompt,
+      maxOutputTokens: request.maxOutputTokens,
+      abortSignal: signal,
+      maxRetries: 1,
+    });
+    let text = '';
+    for await (const part of result.fullStream) {
+      if (part.type === 'error') throw part.error;
+      if (part.type === 'text-delta') text += part.text;
+    }
+    return text;
+  } catch (error) {
+    if (options.signal?.aborted) throw options.signal.reason;
+    if (timeout.aborted) throw new AiError('network', `${label} did not answer in time.`);
+    throw toAiError(error, label);
+  }
+}

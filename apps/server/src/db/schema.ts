@@ -174,6 +174,8 @@ export const assistants = pgTable(
     about: text('about').notNull().default(''),
     instructions: text('instructions').notNull().default(''),
     personality: text('personality'),
+    // A kite id such as delta-sky; null: chosen from the id (the brand book's Default kite rule).
+    kite: text('kite'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [index('assistants_space_id_idx').on(table.spaceId)],
