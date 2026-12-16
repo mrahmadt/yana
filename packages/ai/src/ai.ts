@@ -181,7 +181,9 @@ export function ownSearchTools(
   })();
   if (kind === 'anthropic') return { web_search: anthropic.tools.webSearch_20250305({ maxUses }) };
   if (kind === 'openai') return { web_search: openai.tools.webSearch({}) };
-  if (kind === 'google') return { google_search: google.tools.googleSearch({}) };
+  // Gemini before 3 drops Yana's own tools beside Google's search, without an error: it uses the engines.
+  if (kind === 'google')
+    return /gemini-(1|2)(\.|-|$)/i.test(modelId) ? null : { google_search: google.tools.googleSearch({}) };
   return null;
 }
 
@@ -419,8 +421,9 @@ export type ChatTool = {
 export type ReplyPart =
   | { type: 'text'; text: string }
   | { type: 'usage'; step: number; usage: Usage }
-  | { type: 'tool-call'; id: string; name: string }
-  | { type: 'tool-result'; id: string; output: unknown }
+  // `own`: the provider ran it, as its own search; `query`: what it searched for, when the provider says.
+  | { type: 'tool-call'; id: string; name: string; own?: true; query?: string }
+  | { type: 'tool-result'; id: string; output: unknown; own?: true }
   | { type: 'tool-error'; id: string }
   // A page the AI's own search found.
   | { type: 'source'; url: string; title: string }
@@ -615,9 +618,21 @@ export async function* streamReply(
         }
         if (part.type === 'tool-call') {
           gave = true;
-          yield { type: 'tool-call', id: part.toolCallId, name: part.toolName };
+          const query = isRecord(part.input) && typeof part.input.query === 'string' ? part.input.query : undefined;
+          yield {
+            type: 'tool-call',
+            id: part.toolCallId,
+            name: part.toolName,
+            ...(part.providerExecuted && { own: true as const, ...(query && { query }) }),
+          };
         }
-        if (part.type === 'tool-result') yield { type: 'tool-result', id: part.toolCallId, output: part.output };
+        if (part.type === 'tool-result')
+          yield {
+            type: 'tool-result',
+            id: part.toolCallId,
+            output: part.output,
+            ...(part.providerExecuted && { own: true as const }),
+          };
         if (part.type === 'tool-error') yield { type: 'tool-error', id: part.toolCallId };
         if (part.type === 'source' && part.sourceType === 'url')
           yield { type: 'source', url: part.url, title: part.title ?? '' };

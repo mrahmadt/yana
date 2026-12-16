@@ -190,3 +190,12 @@ describe('assistant activity and unread', () => {
     expect(isUnread(mark(4, 1, 'streaming'), { seq: 2, attempt: 1 })).toBe(false);
   });
 });
+
+describe('mergeMessages and Keep going', () => {
+  it('keeps the copy without Keep going, in either order, within one try', () => {
+    const offered = reply({ status: 'complete', text: 'Part one', continuable: true });
+    const taken = { ...offered, continuable: false };
+    expect(mergeMessages([offered], [taken])[0]?.continuable).toBe(false);
+    expect(mergeMessages([taken], [offered])[0]?.continuable).toBe(false);
+  });
+});

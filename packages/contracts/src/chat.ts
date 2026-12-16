@@ -103,8 +103,11 @@ function mergeTools(current: ToolCall[], next: ToolCall[]): ToolCall[] {
 function newer(current: ChatMessage, next: ChatMessage): ChatMessage {
   if (next.attempt !== current.attempt) return next.attempt > current.attempt ? next : current;
   // An ended reply only gains calls afterwards, as when memory learns from it: the copy with more is the later one.
-  if (current.status !== 'streaming' && next.status !== 'streaming')
-    return next.tools.length > current.tools.length ? next : current;
+  // Keep going is only ever taken away within a try: the copy without it is the later one.
+  if (current.status !== 'streaming' && next.status !== 'streaming') {
+    if (next.tools.length !== current.tools.length) return next.tools.length > current.tools.length ? next : current;
+    return current.continuable && !next.continuable ? next : current;
+  }
   if (current.status !== 'streaming') return current;
   if (next.status !== 'streaming') return next;
   const longer = next.text.length > current.text.length ? next : current;

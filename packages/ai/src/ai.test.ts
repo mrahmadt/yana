@@ -1,3 +1,4 @@
+import { anthropic } from '@ai-sdk/anthropic';
 import { openai } from '@ai-sdk/openai';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -426,6 +427,78 @@ describe('streamReply', () => {
       role: 'system',
       content: 'You cannot save notes now.',
     });
+  });
+
+  it('marks the provider’s own search as its own, with what it searched for, and gives its sources', async () => {
+    const events = [
+      {
+        type: 'message_start',
+        message: {
+          id: 'm1',
+          type: 'message',
+          role: 'assistant',
+          model: 'claude-haiku-5-5',
+          content: [],
+          usage: { input_tokens: 10, output_tokens: 0 },
+        },
+      },
+      {
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'server_tool_use', id: 'srv_1', name: 'web_search', input: {} },
+      },
+      {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'input_json_delta', partial_json: '{"query":"node lts"}' },
+      },
+      { type: 'content_block_stop', index: 0 },
+      {
+        type: 'content_block_start',
+        index: 1,
+        content_block: {
+          type: 'web_search_tool_result',
+          tool_use_id: 'srv_1',
+          content: [
+            {
+              type: 'web_search_result',
+              url: 'https://nodejs.org/en/blog',
+              title: 'Node blog',
+              encrypted_content: 'x',
+              page_age: null,
+            },
+          ],
+        },
+      },
+      { type: 'content_block_stop', index: 1 },
+      { type: 'content_block_start', index: 2, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text: 'Node 26.' } },
+      { type: 'content_block_stop', index: 2 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 5 } },
+      { type: 'message_stop' },
+    ];
+    const body = events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('');
+    const { fetch } = stubFetch(() => new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
+    const tools = {
+      web_search: { description: 'Search the web', input: z.object({ query: z.string() }), run: async () => ({}) },
+    };
+    const request = {
+      system: '',
+      messages: [{ role: 'user' as const, content: 'Newest Node?' }],
+      tools,
+      ownSearch: {
+        tools: { web_search: anthropic.tools.webSearch_20250305({ maxUses: 3 }) },
+        replaces: ['web_search'],
+      },
+    };
+    const parts = [];
+    const credential = { provider: 'anthropic', apiKey: 'k' };
+    for await (const part of streamReply(credential, 'claude-haiku-5-5', request, { fetch }))
+      if (part.type !== 'usage') parts.push(part);
+    expect(parts).toContainEqual({ type: 'tool-call', id: 'srv_1', name: 'web_search', own: true, query: 'node lts' });
+    expect(parts).toContainEqual(expect.objectContaining({ type: 'tool-result', id: 'srv_1', own: true }));
+    expect(parts).toContainEqual({ type: 'source', url: 'https://nodejs.org/en/blog', title: 'Node blog' });
+    expect(parts.at(-1)).toEqual({ type: 'text', text: 'Node 26.' });
   });
 
   it('goes on with the engines’ search in the same reply when the provider refuses its own', async () => {
