@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   type ChatGptAttempt,
   type CopilotAttempt,
@@ -35,10 +35,10 @@ import type {
   ModelTestResult,
 } from '@app/contracts';
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, lt, sql } from 'drizzle-orm';
 import { speechPieces } from '../chat/speech-text';
 import type { Db } from '../db';
-import { aiConnections, aiUsage, assistants } from '../db/schema';
+import { aiConnections, aiUsage, assistants, speechCache } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import type { SecretBox } from '../secret-box';
 import { SettingsStore } from '../settings/settings-store';
@@ -68,6 +68,8 @@ type Limits = Record<string, { learned?: number; entered?: number }>;
 type Pending<T> = { attempt: T; expiresAt: number };
 
 const ATTEMPT_LIFETIME_MS = 20 * 60 * 1000;
+// Read aloud's sound is kept for a day.
+const SPEECH_KEPT_SINCE = sql`now() - interval '1 day'`;
 // A stable ID for this server, which OpenAI's sign-in asks for.
 const HOST_ID = 'chatgpt.hostId';
 
@@ -320,19 +322,45 @@ export class AiService {
 
   // One piece of a text read aloud, and how many pieces it has: the text is cut after sentences to what the voice
   // reads at once. Groq's and Mistral's voices read bracketed words as directions, so brackets are left out for them.
-  async readAloud(text: string, piece: number): Promise<{ audio: Uint8Array; mimeType: string; pieces: number }> {
+  // A piece read in the last day is given again from the speech cache of `messageId`, with no call to the voice.
+  async readAloud(
+    messageId: string,
+    text: string,
+    piece: number,
+  ): Promise<{ audio: Uint8Array; mimeType: string; pieces: number }> {
     const connection = await this.speaker();
     if (!connection) throw new BadRequestException('Read aloud is off, or none of the AI connections can read aloud');
     const plain = ['groq', 'mistral'].includes(connection.provider) ? text.replace(/[[\]]/g, '') : text;
     const pieces = speechPieces(plain, connection.provider === 'groq' ? 200 : 4000);
     const part = pieces[piece];
     if (!part) throw new BadRequestException('There is nothing more to read aloud');
+    const key = createHash('sha256').update(`${connection.id}\n${part}`).digest('hex');
+    const [cached] = await this.db
+      .select({ audio: speechCache.audio, mimeType: speechCache.mimeType })
+      .from(speechCache)
+      .where(
+        and(
+          eq(speechCache.messageId, messageId),
+          eq(speechCache.piece, piece),
+          eq(speechCache.key, key),
+          gt(speechCache.createdAt, SPEECH_KEPT_SINCE),
+        ),
+      );
+    if (cached) return { audio: new Uint8Array(cached.audio), mimeType: cached.mimeType, pieces: pieces.length };
     const { credential, save } = await this.credential(connection.id);
+    let spoken: { audio: Uint8Array; mimeType: string };
     try {
-      return { ...(await speak(credential(), part, { onCredentialChange: save })), pieces: pieces.length };
+      spoken = await speak(credential(), part, { onCredentialChange: save });
     } catch (error) {
       throw new BadRequestException(aiErrorMessage(error));
     }
+    const row = { key, mimeType: spoken.mimeType, audio: Buffer.from(spoken.audio), createdAt: sql`now()` };
+    await this.db
+      .insert(speechCache)
+      .values({ messageId, piece, ...row })
+      .onConflictDoUpdate({ target: [speechCache.messageId, speechCache.piece], set: row });
+    await this.db.delete(speechCache).where(lt(speechCache.createdAt, SPEECH_KEPT_SINCE));
+    return { ...spoken, pieces: pieces.length };
   }
 
   // ChatGPT: the person signs in at OpenAI, then pastes back the address the browser ended on.

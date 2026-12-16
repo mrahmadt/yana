@@ -456,6 +456,53 @@ describe('chat', () => {
     expect((await sara.post(path, { piece: 0 })).status).toBe(404);
   });
 
+  it('keeps a reply read aloud for a day, and reads it again when its words or the day change', async () => {
+    // Groq's voice, answered here: its model list, and a short WAV for each piece read.
+    const wav = Buffer.from('UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==', 'base64');
+    const voiced: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.startsWith('https://api.groq.com/')) return real(input, init);
+      if (url.includes('/models')) return Response.json({ data: [{ id: 'llama-test' }] });
+      voiced.push(JSON.parse(String(init?.body)).input);
+      return new Response(wav, { headers: { 'content-type': 'audio/wav' } });
+    }) as typeof fetch;
+    try {
+      const groq = await admin.post('/api/ai/connections', { provider: 'groq', apiKey: 'test-key' });
+      expect(groq.status).toBe(201);
+      const reply = (await messagesOf()).findLast((message) => message.role === 'assistant' && message.text.trim());
+      const path = `/api/chats/${chatId}/messages/${reply?.id}/speech`;
+
+      const first = await admin.post(path, { piece: 0 });
+      expect(first.status).toBe(200);
+      expect(first.json).toEqual({ mimeType: 'audio/wav', data: wav.toString('base64'), pieces: 1 });
+      // Read again: the same sound, and no call to the voice.
+      expect((await admin.post(path, { piece: 0 })).json).toEqual(first.json);
+      expect(voiced).toHaveLength(1);
+
+      // A day later it is made again.
+      await yana.db.pool.query(`UPDATE speech_cache SET created_at = now() - interval '25 hours'`);
+      expect((await admin.post(path, { piece: 0 })).status).toBe(200);
+      expect(voiced).toHaveLength(2);
+
+      // Other words in the reply, such as a reply tried again, are read afresh.
+      await yana.db.pool.query(`UPDATE messages SET text = text || ' Again.' WHERE id = $1`, [reply?.id]);
+      expect((await admin.post(path, { piece: 0 })).status).toBe(200);
+      expect(voiced).toHaveLength(3);
+      expect(voiced[2]).toContain('Again.');
+      expect((await admin.post(path, { piece: 0 })).status).toBe(200);
+      expect(voiced).toHaveLength(3);
+
+      // Without the voice that read it, Read aloud is off, and nothing kept is given instead.
+      expect((await admin.request('DELETE', `/api/ai/connections/${groq.json.id}`)).status).toBeLessThan(300);
+      expect((await admin.post(path, { piece: 0 })).status).toBe(400);
+      await yana.db.pool.query(`UPDATE messages SET text = left(text, -7) WHERE id = $1`, [reply?.id]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
   it('stops a reply and keeps its text; a chat opened meanwhile has the text so far', async () => {
     const page = await listen(admin);
     ai.hold = true;
