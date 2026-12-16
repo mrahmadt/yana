@@ -54,8 +54,15 @@
     {
       "idx": 7,
       "version": "7",
-      "when": 1797430666263,
-      "tag": "0007_basic_memory",
+      "when": 1797432662009,
+      "tag": "0007_person_photo",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797433204775,
+      "tag": "0008_basic_memory",
       "breakpoints": true
     }
   ]

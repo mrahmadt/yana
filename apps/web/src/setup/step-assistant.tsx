@@ -101,6 +101,7 @@ export function MeetForm({
   save,
   intro,
   submitLabel,
+  suggestName = true,
   onNext,
   onBack,
   onLater,
@@ -110,6 +111,8 @@ export function MeetForm({
   save: (body: FirstAssistant) => Promise<unknown>;
   intro: string;
   submitLabel: string;
+  // false: the name starts empty, so a new assistant does not take the name of one the space already has.
+  suggestName?: boolean;
 }) {
   const [instructions, setInstructions] = useState(saved?.instructions ?? '');
   const [personality, setPersonality] = useState<Personality | null>(saved ? saved.personality : 'warm');
@@ -124,7 +127,7 @@ export function MeetForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const name = typedName ?? (personality ? PERSONALITY[personality].name : '');
+  const name = typedName ?? (suggestName && personality ? PERSONALITY[personality].name : '');
   const about = typedAbout ?? aiAbout?.about ?? null;
 
   // The AI writes the About for the answer once the person leaves the field.

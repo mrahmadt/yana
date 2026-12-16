@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Menu, Plus, X } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation, useParams } from 'react-router';
-import { Loading, Logo, Notice } from '../components/ui';
+import { AppLoading, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 import { NeedsSetupLink } from '../pages/home';
 import { TwoStepStep } from '../setup/step-basics';
@@ -43,11 +43,11 @@ export function AppShell() {
     }
   }, [space, settingsMode, location.pathname]);
 
-  if (status.isPending || session.pending) return <Loading />;
+  if (status.isPending || session.pending) return <AppLoading />;
   if (status.data?.state === 'needs-admin') return <NeedsSetupLink />;
   if (!session.user) return <Navigate to={`/sign-in?next=${encodeURIComponent(location.pathname)}`} replace />;
   if (status.data?.state === 'in-progress' && session.user.role === 'admin') return <Navigate to="/setup" replace />;
-  if (me.isPending) return <Loading />;
+  if (me.isPending) return <AppLoading />;
   if (!me.data) return <Notice tone="error">{me.error?.message ?? 'Yana could not load your account.'}</Notice>;
   if (me.data.mfaRequired && !me.data.user.twoFactorEnabled) return <RequiredTwoStep />;
   if (spaceId && space && space.id !== spaceId) return <Navigate to={`/s/${space.id}`} replace />;
