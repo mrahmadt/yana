@@ -290,6 +290,7 @@ export async function readPage(raw: string, options: ReadOptions = {}): Promise<
     }
     const body = textOf(await bodyOf(answer, signal), charset);
     if (HTML_TYPES.has(type)) return { url: url.href, ...readableText(body) };
-    return { url: url.href, title: '', text: tidy(body) };
+    // Text and JSON as they came: their spaces can mean something, as in code, Markdown or a JSON value.
+    return { url: url.href, title: '', text: body.replace(/\r\n?/g, '\n').trim() };
   }
 }

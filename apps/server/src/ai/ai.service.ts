@@ -511,8 +511,9 @@ export class AiService {
   }
 
   // The provider's own search for a model, or null when its route has none or refused it since the server started.
-  async ownSearchFor(ref: ModelRef, maxUses: number): Promise<Record<string, unknown> | null> {
-    if (this.noOwnSearch.has(`${ref.connectionId}:${ref.model}`)) return null;
+  // `again`: also when the route refused it, for a reply that had it before a restart.
+  async ownSearchFor(ref: ModelRef, maxUses: number, again = false): Promise<Record<string, unknown> | null> {
+    if (!again && this.noOwnSearch.has(`${ref.connectionId}:${ref.model}`)) return null;
     const { credential } = await this.credential(ref.connectionId);
     return ownSearchTools(credential(), ref.model, maxUses);
   }
