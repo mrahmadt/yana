@@ -352,7 +352,7 @@ export class ChatService implements BeforeApplicationShutdown {
   // A tool call that has ended: as its tool said, or failed when the tool did not run to its end.
   private settleCall(run: Run, id: string): void {
     const call = run.tools.find((item) => item.id === id);
-    if (!call || call.status !== 'running') return;
+    if (call?.status !== 'running') return;
     const outcome = run.outcomes.get(id);
     this.setCall(run, {
       ...call,
