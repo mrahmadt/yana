@@ -4,7 +4,7 @@ import { and, asc, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
-import { assistants, memoryFacts, memoryNotes, messages } from '../db/schema';
+import { assistants, memoryFacts, memoryNotes, messages, serverSettings } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
@@ -168,7 +168,7 @@ export class FactsService {
     const [notes] = await tx.select().from(memoryNotes).where(eq(memoryNotes.assistantId, assistantId));
     if (!notes) return;
     const lines = notes.content.split(/\r?\n/);
-    const kept = lines.filter((line) => line.trim() !== fact.content.trim());
+    const kept = lines.filter((line) => !same(line, fact.content));
     if (kept.length !== lines.length)
       await tx
         .update(memoryNotes)
@@ -276,9 +276,11 @@ export class FactsService {
 
   // After a finished reply: learns from the person's new messages, one reply at a time per assistant. It never throws.
   afterReply(job: LearnJob, tell: (changed: { chatId: string; messageId: string }) => void): void {
+    // From now: a change of memory made while this job waits for the one before it counts too.
+    const queued = Date.now();
     const previous = this.learning.get(job.assistantId) ?? Promise.resolve();
     const next = previous
-      .then(() => this.learn(job, tell))
+      .then(() => this.learn(job, tell, queued))
       .catch((error) => this.logger.error(`Learning after a reply failed: ${kindOf(error)}`))
       .finally(() => {
         if (this.learning.get(job.assistantId) === next) this.learning.delete(job.assistantId);
@@ -286,10 +288,14 @@ export class FactsService {
     this.learning.set(job.assistantId, next);
   }
 
-  private async learn(job: LearnJob, tell: (changed: { chatId: string; messageId: string }) => void) {
+  // Whether learning of the assistant is still going on, as a promise that settles when it ends. For tests.
+  settled(assistantId: string): Promise<void> {
+    return this.learning.get(assistantId) ?? Promise.resolve();
+  }
+
+  private async learn(job: LearnJob, tell: (changed: { chatId: string; messageId: string }) => void, started: number) {
     const config = await this.advanced();
-    if (!config) return;
-    const started = Date.now();
+    if (!config || (this.touched.get(job.assistantId) ?? 0) >= started) return;
     const [reply] = await this.db
       .select()
       .from(messages)
@@ -313,9 +319,9 @@ export class FactsService {
         ),
       )
       .orderBy(asc(messages.seq));
-    // A turn that looks like it holds a secret is not sent to the memory model: what the person wanted kept from it
-    // was saved, or refused, by remember in the reply.
-    if (said.length > 0 && !said.some((message) => looksLikeSecret(message.text))) {
+    // A turn that looks like it holds a secret, in the person's words or the reply, is not sent to the memory model:
+    // what the person wanted kept from it was saved, or refused, by remember in the reply.
+    if (said.length > 0 && ![...said.map((message) => message.text), reply.text].some(looksLikeSecret)) {
       const candidates = job.recalled;
       const saved = (reply.tools as ToolCall[]).filter((call) => call.status === 'done').map((call) => call.summary);
       // As data, so that what the person pasted cannot close the parts around it.
@@ -336,7 +342,9 @@ export class FactsService {
           await this.lock(tx, job.assistantId);
           // The admin turned Advanced memory off, or the person or the assistant changed memory, while the memory
           // model read: what it learned from before is not written.
-          if (!(await this.advanced()) || (this.touched.get(job.assistantId) ?? 0) >= started) return;
+          const [settings] = await tx.select({ memory: serverSettings.memory }).from(serverSettings);
+          const mode = (settings?.memory as MemorySettings | null)?.mode;
+          if (mode !== 'advanced' || (this.touched.get(job.assistantId) ?? 0) >= started) return;
           for (const fact of facts) {
             // A fact may replace only one that the memory model was shown; another id is not taken as an addition.
             const replaced = fact.replaces ? candidates.find((candidate) => candidate.id === fact.replaces) : undefined;

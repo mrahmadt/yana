@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { ChatEvent, ChatMessage } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ChatEvents } from '../src/chat/events';
+import { FactsService } from '../src/memory/facts';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -749,13 +750,8 @@ describe('Advanced memory', () => {
     expect(await factsOf()).toEqual([]);
   });
 
-  // Waits until the memory model has been asked `count` times in all, and the job after it has had time to write.
-  const learnedAfter = async (count: number) => {
-    for (let waited = 0; ai.learnRequests.length < count && waited < 5000; waited += 20)
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(ai.learnRequests.length).toBe(count);
-    await new Promise((resolve) => setTimeout(resolve, 300));
-  };
+  // Waits until learning after the replies so far has ended.
+  const learning = () => yana.app.get(FactsService).settled(assistantId);
 
   it('learns after a reply and shows it under the reply; never a secret, nor an id it was not shown', async () => {
     await useAdvanced();
@@ -799,11 +795,12 @@ describe('Advanced memory', () => {
     const before = ai.learnRequests.length;
     const quiet = await say('Don’t save this: I have a secret plan.');
     quiet.page.close();
-    await learnedAfter(before + 1);
+    await learning();
+    expect(ai.learnRequests.length).toBe(before + 1);
     expect(await factsOf()).toEqual([]);
     const pin = await say('My bank PIN is 4321');
     pin.page.close();
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await learning();
     expect(ai.learnRequests.length).toBe(before + 1);
   });
 
@@ -822,18 +819,43 @@ describe('Advanced memory', () => {
     expect((await admin.request('DELETE', `${path()}/facts/${tea?.id}`)).status).toBe(204);
     ai.holdLearn = false;
     ai.releaseLearn();
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await learning();
     expect(await factsOf()).toEqual([]);
+
+    // Learning that waits behind another counts a deletion made while it waited.
+    await yana.db.pool.query(
+      "insert into memory_facts (assistant_id, user_id, content, source) select id, user_id, 'Likes biscuits', 'person' from assistants where id = $1",
+      [assistantId],
+    );
+    ai.holdLearn = true;
+    const held = ai.learnRequests.length;
+    const waiting = await say('I like biscuits');
+    waiting.page.close();
+    for (let waited = 0; ai.learnRequests.length === held && waited < 5000; waited += 20)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    ai.learn = JSON.stringify({
+      doNotSave: false,
+      facts: [{ content: 'Likes biscuits a lot', kind: 'fact', replaces: null }],
+    });
+    const queued = await say('Biscuits are the best');
+    queued.page.close();
+    const [biscuits] = await factsOf();
+    expect((await admin.request('DELETE', `${path()}/facts/${biscuits?.id}`)).status).toBe(204);
+    ai.holdLearn = false;
+    ai.releaseLearn();
+    await learning();
+    expect(await factsOf()).toEqual([]);
+    ai.learn = JSON.stringify({ doNotSave: false, facts: [{ content: 'Likes coffee', kind: 'fact', replaces: null }] });
 
     ai.holdLearn = true;
     const second = await say('I like coffee a lot');
     second.page.close();
-    for (let waited = 0; ai.learnRequests.length === before + 1 && waited < 5000; waited += 20)
+    for (let waited = 0; ai.learnRequests.length === before + 3 && waited < 5000; waited += 20)
       await new Promise((resolve) => setTimeout(resolve, 20));
     expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
     ai.holdLearn = false;
     ai.releaseLearn();
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await learning();
     const { rows } = await yana.db.pool.query('select count(*)::int as n from memory_facts where assistant_id = $1', [
       assistantId,
     ]);
