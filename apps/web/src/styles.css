@@ -1541,18 +1541,13 @@ a {
 }
 
 .reply-time,
-.reply-actions-error,
-.reading-label {
+.reply-actions-error {
   font-size: var(--text-metadata-size);
   line-height: var(--text-metadata-line-height);
 }
 
 .reply-time {
   margin-inline-start: var(--space-8);
-}
-
-.reading-label {
-  color: var(--color-ink);
 }
 
 .reply-actions-error {
