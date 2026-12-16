@@ -268,6 +268,8 @@ export const messages = pgTable(
     error: text('error'),
     // A reply's tool calls as the page shows them (`ToolCall` in the contracts), in the order they were made.
     tools: jsonb('tools').notNull().default(sql`'[]'::jsonb`),
+    // The DBOS workflow that writes this try of the reply; a recovered workflow writes only while it is still this one.
+    workflowId: text('workflow_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

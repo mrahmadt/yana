@@ -375,6 +375,8 @@ export type ChatTool = {
   input: z.ZodType;
   // `id`: the call's id, as the reply's parts name it.
   run(input: unknown, call: { id: string }): Promise<unknown>;
+  // What of `run`'s result the model is given; all of it when absent. The rest is for Yana.
+  forModel?: (result: unknown) => unknown;
 };
 
 // What a reply gives, in the order it comes: pieces of its text, its tool calls with what each gave back, and after
@@ -383,7 +385,7 @@ export type ReplyPart =
   | { type: 'text'; text: string }
   | { type: 'usage'; step: number; usage: Usage }
   | { type: 'tool-call'; id: string; name: string }
-  | { type: 'tool-result'; id: string }
+  | { type: 'tool-result'; id: string; output: unknown }
   | { type: 'tool-error'; id: string };
 
 const TOOL_FAILED = 'The tool failed. Say so plainly.';
@@ -410,6 +412,12 @@ function sdkTools(tools: Record<string, ChatTool>) {
       tool({
         description: chatTool.description,
         inputSchema: chatTool.input,
+        ...(chatTool.forModel && {
+          toModelOutput: ({ output }: { output: unknown }) => ({
+            type: 'json' as const,
+            value: (chatTool.forModel?.(output) ?? null) as never,
+          }),
+        }),
         execute: async (input: unknown, { toolCallId }: { toolCallId: string }) => {
           try {
             return await chatTool.run(input, { id: toolCallId });
@@ -438,6 +446,8 @@ export async function* streamReply(
     maxOutputTokens?: number;
     // false: a server that refuses tools is not asked again without them, as when only the tools matter.
     withoutTools?: boolean;
+    // How the model and the tools are made durable, as DBOS's wrappers do: each call saved as a step.
+    durable?: { model(model: LanguageModel): LanguageModel; tools<T extends Record<string, unknown>>(tools: T): T };
     // How each later model call is kept within `room` tokens (the instructions and the messages), as `size` counts a
     // text: the oldest messages are left out first, then the instructions become `shorter` (without the chat's
     // summary); a call that still does not fit is not sent (`context`).
@@ -450,7 +460,9 @@ export async function* streamReply(
   let gave = false;
   for (;;) {
     try {
-      const model = await languageModel(credential, modelId, options);
+      const plain = await languageModel(credential, modelId, options);
+      const model = request.durable ? request.durable.model(plain) : plain;
+      const offered = tools && sdkTools(tools);
       const result = streamText({
         model,
         system: tools || !request.tools ? request.system : (request.systemWithoutTools ?? request.system),
@@ -473,8 +485,8 @@ export async function* streamReply(
             throw new AiError('context', `${label} says the chat is too long for the model.`);
           },
         }),
-        ...(tools && {
-          tools: sdkTools(tools),
+        ...(offered && {
+          tools: request.durable ? request.durable.tools(offered) : offered,
           stopWhen: stepCountIs(request.maxSteps ?? 6),
           // Calls of one step run one after another: two saves of the same notes must not read them at once.
           toolCallConcurrency: 1,
@@ -492,7 +504,7 @@ export async function* streamReply(
           gave = true;
           yield { type: 'tool-call', id: part.toolCallId, name: part.toolName };
         }
-        if (part.type === 'tool-result') yield { type: 'tool-result', id: part.toolCallId };
+        if (part.type === 'tool-result') yield { type: 'tool-result', id: part.toolCallId, output: part.output };
         if (part.type === 'tool-error') yield { type: 'tool-error', id: part.toolCallId };
         // The provider's answer broke off: what came is not the whole reply.
         if (part.type === 'finish' && (part.finishReason === 'interrupted' || part.finishReason === 'error'))

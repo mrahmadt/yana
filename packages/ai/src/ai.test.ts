@@ -330,7 +330,7 @@ describe('streamReply', () => {
     expect(seen).toEqual([{ content: 'x' }]);
     expect(parts).toEqual([
       { type: 'tool-call', id: 'call_1', name: 'remember' },
-      { type: 'tool-result', id: 'call_1' },
+      { type: 'tool-result', id: 'call_1', output: { change: 'added' } },
       { type: 'text', text: 'Saved.' },
     ]);
     expect(bodyOf(calls[0]).tools).toEqual([
