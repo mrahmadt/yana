@@ -436,8 +436,19 @@ describe('chat', () => {
 describe('Basic memory', () => {
   const lastSystem = () => ai.requests.at(-1)?.messages[0]?.content ?? '';
   const memoryOf = async (person = admin) => (await person.get(`/api/assistants/${assistantId}/memory`)).json;
+  // Each test sets the memory it needs, so that it does not lean on the ones before it.
+  const useMemory = async (mode: 'off' | 'basic', notes = '') => {
+    expect((await admin.put('/api/settings/memory', { mode })).status).toBe(204);
+    await yana.db.pool.query('delete from memory_notes where assistant_id = $1', [assistantId]);
+    if (notes)
+      await yana.db.pool.query(
+        'insert into memory_notes (assistant_id, user_id, content) select id, user_id, $2 from assistants where id = $1',
+        [assistantId, notes],
+      );
+  };
 
   it('offers no tool and keeps no notes while memory is Off', async () => {
+    await useMemory('off');
     const page = await listen(admin);
     const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Hi' });
     await page.ended(sent.json.reply.id);
@@ -448,7 +459,7 @@ describe('Basic memory', () => {
   });
 
   it('saves what remember is given, one call after the other, shows each save and puts the notes in the instructions', async () => {
-    expect((await admin.put('/api/settings/memory', { mode: 'basic' })).status).toBe(204);
+    await useMemory('basic');
     const page = await listen(admin);
     // Two saves in one step of the model.
     ai.calls.push({ name: 'remember', args: [{ content: 'My sister is Lina' }, { content: 'Prefers short answers' }] });
@@ -489,10 +500,16 @@ describe('Basic memory', () => {
   });
 
   it('never keeps a secret, and shows a refused change as failed without what was refused', async () => {
+    await useMemory('basic', 'My sister is Lina\nPrefers short answers\nDoor code 7781');
     const page = await listen(admin);
     ai.calls.push({
       name: 'remember',
-      args: [{ content: 'Bank PIN 4321' }, { content: 'Lives in Jeddah', old_text: 'Lives in Dammam' }],
+      args: [
+        { content: 'Bank PIN 4321' },
+        { content: 'Lives in Jeddah', old_text: 'Lives in Dammam' },
+        // A secret that the person wrote on the Memory page goes, and is not repeated.
+        { content: '', old_text: 'Door code' },
+      ],
     });
     const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'My PIN is 4321, and I moved' });
     const ended = await page.ended(sent.json.reply.id);
@@ -500,15 +517,20 @@ describe('Basic memory', () => {
     expect(ended.tools).toMatchObject([
       { status: 'failed', summary: 'Not saved: it looked like a password or a code.' },
       { status: 'failed', summary: 'Couldn’t find that note in memory.' },
+      { status: 'done', summary: 'Removed a note from memory.' },
     ]);
     expect((await memoryOf()).notes).toBe('My sister is Lina\nPrefers short answers');
     // The person's own message holds it; nothing of the tool calls does.
-    expect(JSON.stringify(page.events.filter((event) => event.type === 'tool'))).not.toContain('4321');
+    const toolEvents = JSON.stringify(page.events.filter((event) => event.type === 'tool'));
+    expect(toolEvents).not.toContain('4321');
+    expect(toolEvents).not.toContain('7781');
     const { rows } = await yana.db.pool.query('select tools::text from messages where id = $1', [sent.json.reply.id]);
     expect(rows[0].tools).not.toContain('4321');
+    expect(rows[0].tools).not.toContain('7781');
   });
 
   it('keeps a save that was made before Stop', async () => {
+    await useMemory('basic');
     const page = await listen(admin);
     ai.holdAfterTool = true;
     ai.calls.push({ name: 'remember', args: [{ content: 'Likes hiking' }] });
@@ -524,6 +546,7 @@ describe('Basic memory', () => {
   });
 
   it('asks again without tools when the model server refuses them, and says the notes cannot change', async () => {
+    await useMemory('basic');
     const page = await listen(admin);
     ai.refuseTools = true;
     const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Remember that I like tea' });
@@ -536,6 +559,7 @@ describe('Basic memory', () => {
   });
 
   it('lets only the person read and edit the notes, and never over changes made meanwhile', async () => {
+    await useMemory('basic', 'Likes hiking');
     const path = `/api/assistants/${assistantId}/memory`;
     expect((await sara.get(path)).status).toBe(404);
     expect((await sara.put(path, { notes: 'x', before: '' })).status).toBe(404);

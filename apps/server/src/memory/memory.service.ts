@@ -44,8 +44,8 @@ const REFUSED: Record<'no_match' | 'many_matches' | 'notes_full', { model: strin
 
 // A line of a note for the page: one line, not too long.
 const shown = (note: string) => {
-  const line = note.replace(/\s+/g, ' ').trim();
-  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+  const line = [...note.replace(/\s+/g, ' ').trim()];
+  return line.length > 200 ? `${line.slice(0, 199).join('')}…` : line.join('');
 };
 
 // Basic memory: each assistant's notes about its person. Advanced and Mem0 come in later steps; until then they keep
@@ -117,7 +117,10 @@ export class MemoryService {
             : change === 'changed'
               ? `Changed in memory: ${shown(note ?? '')}`
               : change === 'removed'
-                ? `Removed from memory: ${shown(before ?? '')}`
+                ? // A note that the person wrote on the Memory page may hold a secret: it is not repeated.
+                  looksLikeSecret(before ?? '')
+                  ? 'Removed a note from memory.'
+                  : `Removed from memory: ${shown(before ?? '')}`
                 : note
                   ? `Already in memory: ${shown(note)}`
                   : 'Nothing to save.';

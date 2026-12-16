@@ -85,7 +85,7 @@ describe('conversationOf', () => {
   });
 
   it('gives a reply the calls of the offered tools that ended, and counts a reply that only called tools', () => {
-    const call = (id: string, status = 'done', name = 'remember') => ({ id, name, status, summary: `Saved ${id}` });
+    const call = (id: string, status = 'done', name = 'remember') => ({ name, status, summary: `Saved ${id}` });
     const reply = {
       ...message('assistant', 'Noted.', '09:00'),
       tools: [call('a'), call('b', 'running'), call('c', 'done', 'web')],
@@ -94,9 +94,9 @@ describe('conversationOf', () => {
     const saved = [message('user', 'Hi', '09:00'), reply, message('user', 'And?', '09:01'), toolsOnly];
     expect(conversationOf(saved, 'UTC', 1000, new Set(['remember']))).toEqual([
       { role: 'user', content: '[Tue 2026-12-08 09:00]\nHi' },
-      { role: 'assistant', content: 'Noted.', tools: [{ id: 'a', name: 'remember', result: 'Saved a' }] },
+      { role: 'assistant', content: 'Noted.', tools: [{ name: 'remember', result: 'Saved a' }] },
       { role: 'user', content: '[Tue 2026-12-08 09:01]\nAnd?' },
-      { role: 'assistant', content: '', tools: [{ id: 'd', name: 'remember', result: 'Saved d' }] },
+      { role: 'assistant', content: '', tools: [{ name: 'remember', result: 'Saved d' }] },
     ]);
     // Without the tool on offer, a reply is its text only.
     expect(conversationOf(saved, 'UTC', 1000).map((turn) => turn.content)).toEqual([
