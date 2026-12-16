@@ -54,7 +54,9 @@ export function MemoryPage() {
     setBusy(true);
     setError(null);
     try {
-      await api('PUT', `/api/assistants/${assistantId}/memory`, { notes: value, before: base ?? stored });
+      // The server keeps the notes trimmed.
+      const sent = value.trim();
+      await api('PUT', `/api/assistants/${assistantId}/memory`, { notes: sent, before: base ?? stored });
       saved.show();
       const fresh = await memory.refetch();
       // The notes as saved, or, when they could not be read again, as the person wrote them.
@@ -62,7 +64,8 @@ export function MemoryPage() {
         setText(null);
         setBase(null);
       } else {
-        setBase(value);
+        setText(sent);
+        setBase(sent);
       }
     } catch (cause) {
       setError(errorText(cause));
@@ -81,8 +84,7 @@ export function MemoryPage() {
       </div>
       <p className="supporting">
         {name} keeps short notes about you, one to a line, and reads them in every reply. It saves a note when you tell
-        it something lasting, or ask it to remember. It does not save passwords or codes, so keep them out of these
-        notes too. Only you can see them.
+        it something lasting, or ask it to remember. Keep passwords and codes out of these notes. Only you can see them.
       </p>
       {memory.data.mode !== 'basic' && (
         <Notice>
