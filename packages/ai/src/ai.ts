@@ -436,6 +436,8 @@ export async function* streamReply(
     systemWithoutTools?: string;
     maxSteps?: number;
     maxOutputTokens?: number;
+    // false: a server that refuses tools is not asked again without them, as when only the tools matter.
+    withoutTools?: boolean;
     // How each later model call is kept within `room` tokens (the instructions and the messages), as `size` counts a
     // text: the oldest messages are left out first, then the instructions become `shorter` (without the chat's
     // summary); a call that still does not fit is not sent (`context`).
@@ -499,7 +501,7 @@ export async function* streamReply(
       return;
     } catch (error) {
       if (options.signal?.aborted) return;
-      if (tools && !gave && refusesTools(error)) {
+      if (tools && !gave && request.withoutTools !== false && refusesTools(error)) {
         tools = undefined;
         continue;
       }

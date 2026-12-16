@@ -1360,10 +1360,11 @@ describe('summaries', () => {
     await fill(30, 300);
     ai.summary = '2026-12-16: earlier.';
     ai.holdSummary = true;
+    const already = ai.summaryRequests.length;
     const page = await listen(admin);
     const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'First' });
     await page.ended(first.json.reply.id);
-    for (let waited = 0; ai.summaryRequests.length === 0 && waited < 5000; waited += 20)
+    for (let waited = 0; ai.summaryRequests.length === already && waited < 5000; waited += 20)
       await new Promise((resolve) => setTimeout(resolve, 20));
     const second = await admin.post(`/api/chats/${chat}/messages`, { text: 'Forget what I said about the questions' });
     await page.ended(second.json.reply.id);
@@ -1406,7 +1407,7 @@ describe('summaries', () => {
     await admin.put('/api/settings/memory', { mode: 'off' });
   });
 
-  it('waits for learning after the reply before it plans', async () => {
+  it('waits for the learning of the newest reply before it plans', async () => {
     await fresh();
     await admin.put('/api/settings/memory', {
       mode: 'advanced',
@@ -1417,18 +1418,31 @@ describe('summaries', () => {
     ai.summary = '2026-12-16: earlier.';
     ai.holdLearn = true;
     const before = ai.summaryRequests.length;
+    const learned = ai.learnRequests.length;
+    const waitFor = async (count: number) => {
+      for (let waited = 0; ai.learnRequests.length < count && waited < 5000; waited += 20)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    };
     const page = await listen(admin);
-    const sent = await admin.post(`/api/chats/${chat}/messages`, { text: 'Learn first' });
-    await page.ended(sent.json.reply.id);
+    // A's learning is held; B ends meanwhile, and its learning waits behind A's.
+    const a = await admin.post(`/api/chats/${chat}/messages`, { text: 'Learn A' });
+    await page.ended(a.json.reply.id);
+    await waitFor(learned + 1);
+    const b = await admin.post(`/api/chats/${chat}/messages`, { text: 'Learn B' });
+    await page.ended(b.json.reply.id);
     page.close();
-    for (let waited = 0; ai.learnRequests.length === 0 && waited < 5000; waited += 20)
-      await new Promise((resolve) => setTimeout(resolve, 20));
+    // A's learning ends; B's is asked and held: no summary yet.
+    ai.releaseLearn();
+    await waitFor(learned + 2);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(ai.summaryRequests.length).toBe(before);
     ai.holdLearn = false;
     ai.releaseLearn();
     await yana.app.get(SummaryService).settled(chat);
     expect(ai.summaryRequests.length).toBeGreaterThan(before);
+    // The summary was written knowing B.
+    const asked = JSON.parse(ai.summaryRequests.at(-1)?.messages.at(-1)?.content ?? '{}');
+    expect(asked.laterMessages).toContain('Learn B');
     await admin.put('/api/settings/memory', { mode: 'off' });
   });
 
