@@ -157,7 +157,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
     <>
       <Logo />
       <SpaceSwitcher me={me} space={space} />
-      <nav className="stack-8" aria-label={`${space.name}: assistants and groups`}>
+      <nav className="stack-8" aria-label={`${space.name}: assistants`}>
         <p className="nav-section">Assistants</p>
         {assistants.isPending && <Loading shape="rows" label="Loading assistants…" />}
         {assistants.data?.map((assistant) => {
@@ -187,26 +187,25 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
             </NavLink>
           );
         })}
-        <NavLink to={`${base}/new-assistant`} className="nav-row dashed">
-          <Plus size={16} aria-hidden="true" />
-          New assistant
-        </NavLink>
-        <p className="nav-section">Groups</p>
-        <NavLink to={`${base}/groups`} className="nav-row">
-          <MessagesSquare size={16} aria-hidden="true" />
-          New group
-        </NavLink>
       </nav>
       <div className="grow" />
       <hr className="nav-rule" />
       <nav className="stack-8" aria-label={`${space.name} navigation`}>
-        <NavLink to={`${base}/plugins`} className="nav-row">
-          <Blocks size={16} aria-hidden="true" />
-          Plugins
+        <NavLink to={`${base}/new-assistant`} className="nav-row">
+          <Plus size={16} aria-hidden="true" />
+          New assistant
+        </NavLink>
+        <NavLink to={`${base}/groups`} className="nav-row">
+          <MessagesSquare size={16} aria-hidden="true" />
+          New group
         </NavLink>
         <NavLink to={`/settings/space/${space.id}/vault`} className="nav-row">
           <KeyRound size={16} aria-hidden="true" />
           Vault
+        </NavLink>
+        <NavLink to={`${base}/plugins`} className="nav-row">
+          <Blocks size={16} aria-hidden="true" />
+          Plugins
         </NavLink>
         <NavLink to={`/settings/space/${space.id}/details`} className="nav-row">
           <Settings size={16} aria-hidden="true" />

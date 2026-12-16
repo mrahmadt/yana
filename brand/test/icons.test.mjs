@@ -55,6 +55,8 @@ test('favicon 16 px uses micro detail', () => {
   const svg = file('web/favicon.svg').toString();
   assert.ok(!svg.includes('class="tail"'), 'favicon.svg has a tail');
   assert.ok(!svg.includes('class="spar"'), 'favicon.svg has spars');
+  assert.ok(!svg.includes('<rect'), 'favicon.svg has a tile');
+  for (const spec of ICON_SPECS.filter((s) => s.file.startsWith('web/favicon'))) assert.equal(spec.detail, 'micro');
 });
 
 test('icns is valid', () => {

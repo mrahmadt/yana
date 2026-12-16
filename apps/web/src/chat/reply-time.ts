@@ -1,0 +1,22 @@
+const DAY_MS = 86_400_000;
+
+// When a reply was written, in the person's time zone: the time today, "Yesterday" and the time, else the date and
+// the time, with the year when it is not this year. `full` is the whole date and time, for a tooltip.
+export function replyTime(iso: string, now: Date, timeZone?: string, locale?: string): { short: string; full: string } {
+  const at = new Date(iso);
+  const day = (date: Date) =>
+    new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+  const time = new Intl.DateTimeFormat(locale, { timeZone, hour: '2-digit', minute: '2-digit' }).format(at);
+  const full = new Intl.DateTimeFormat(locale, { timeZone, dateStyle: 'full', timeStyle: 'short' }).format(at);
+  const written = day(at);
+  if (written === day(now)) return { short: time, full };
+  if (written === day(new Date(now.getTime() - DAY_MS))) return { short: `Yesterday ${time}`, full };
+  const sameYear = written.slice(0, 4) === day(now).slice(0, 4);
+  const date = new Intl.DateTimeFormat(locale, {
+    timeZone,
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  }).format(at);
+  return { short: `${date}, ${time}`, full };
+}

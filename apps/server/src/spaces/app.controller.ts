@@ -180,6 +180,7 @@ export class AppController {
       mfaRequired: settings.mfaRequired,
       setupFinished: Boolean((settings.setup as { finishedAt?: string }).finishedAt),
       memoryMode: (settings.memory as { mode?: Me['memoryMode'] } | null)?.mode ?? 'off',
+      readAloud: await this.ai.canReadAloud(),
       spaces: rows.map(spaceView),
     };
   }

@@ -9,6 +9,10 @@ export const SendMessageSchema = z.object({
 
 // Stop and Try again name the try of the reply that the person saw, so that a late request cannot act on a later one.
 export const ReplyAttemptSchema = z.object({ attempt: z.number().int().min(1) });
+// One piece of a reply read aloud: a long reply is read in pieces, from 0.
+export const ReplySpeechSchema = z.object({ piece: z.number().int().min(0).max(1000) });
+// The piece's sound as base64, and how many pieces the reply has.
+export type ReplySpeech = { mimeType: string; data: string; pieces: number };
 
 // A tool call of a reply, as the page shows it: never what the tool was given or gave back, which can hold what the
 // person asked not to keep, only a line written for them. `offset`: the length of the reply's text when it was made.
