@@ -448,6 +448,8 @@ export const AboutYouHelpSchema = z.object({
     )
     .max(10),
   finish: z.boolean(),
+  // For a space's About you: the space it is for.
+  spaceId: z.uuid().optional(),
 });
 export type AboutYouHelpInput = z.output<typeof AboutYouHelpSchema>;
 export type AboutYouHelpStep = { kind: 'question'; question: string } | { kind: 'draft'; content: string };

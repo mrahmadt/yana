@@ -41,13 +41,22 @@ export const ABOUT_YOU_HELP_SYSTEM = [
 
 const quoted = (text: string) => `"""\n${text}\n"""`;
 
-export function aboutYouHelpPrompt(input: AboutYouHelpInput, person: string): string {
+// `space`: for a space's About you, its name and the account's About you, which every assistant already reads.
+export function aboutYouHelpPrompt(
+  input: AboutYouHelpInput,
+  person: string,
+  space?: { name: string; general: string },
+): string {
   const parts = [
     input.notes.trim()
       ? `Mode: improve. The person’s About you now:\n${quoted(input.notes)}`
       : 'Mode: write. The person’s About you is empty.',
     person ? `The person’s first name: ${[...person].slice(0, 100).join('')}` : 'The person’s first name is not known.',
   ];
+  if (space)
+    parts.push(
+      `This is About you for the person’s space “${space.name}”: only the assistants of that space read it, after the person’s general About you. Ask about this part of their life (for a space such as Work: their job, team and projects), and never ask about what the general About you already says.${space.general.trim() ? `\n\nThe general About you:\n${quoted(space.general.slice(0, 4000))}` : ''}`,
+    );
   if ([...input.notes].length > LONG_NOTES)
     parts.push('The notes are long and nearly fill About you: keep them word for word, and add only after them.');
   parts.push(

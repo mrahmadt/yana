@@ -12,6 +12,7 @@ import {
   ProfilePage,
   SecurityPage,
   ServerDetailsPage,
+  SpaceAboutYouPage,
   SpaceDetailsRoute,
   SpaceLaterPage,
   StepPage,
@@ -65,6 +66,7 @@ createRoot(root).render(
               <Route index element={<Navigate to="account/profile" replace />} />
               <Route path="space/:spaceId">
                 <Route path="details" element={<SpaceDetailsRoute />} />
+                <Route path="about-you" element={<SpaceAboutYouPage />} />
                 <Route
                   path="vault"
                   element={

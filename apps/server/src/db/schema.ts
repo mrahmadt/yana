@@ -168,6 +168,8 @@ export const spaces = pgTable(
     photo: text('photo'),
     timeZone: text('time_zone'),
     mainAssistantId: uuid('main_assistant_id'),
+    // About you for this space: what the space's assistants read after the account's About you.
+    aboutYou: text('about_you').notNull().default(''),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [index('spaces_user_id_idx').on(table.userId)],

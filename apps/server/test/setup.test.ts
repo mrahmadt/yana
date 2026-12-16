@@ -221,6 +221,14 @@ describe('people and spaces', () => {
     // The last space stays.
     expect((await user.request('DELETE', `/api/spaces/${work.json.id}`)).status).toBe(400);
 
+    // A space has its own About you, next to the account's.
+    expect(
+      (await user.put(`/api/spaces/${work.json.id}/about-you`, { aboutYou: 'I lead a team of six.' })).status,
+    ).toBe(204);
+    expect((await user.get(`/api/spaces/${work.json.id}/about-you`)).json.aboutYou).toBe('I lead a team of six.');
+    expect((await user.get('/api/me/about-you')).json.aboutYou).toBe('');
+    expect((await admin.get(`/api/spaces/${work.json.id}/about-you`)).status).toBe(404);
+
     // Nobody else reaches them, the admin neither.
     const adminSpace = (await admin.get('/api/me')).json.spaces[0].id;
     expect((await admin.get(`/api/spaces/${work.json.id}/assistants`)).status).toBe(404);
