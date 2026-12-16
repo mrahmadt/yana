@@ -5,7 +5,9 @@ import {
   BookmarkCheck,
   Check,
   CircleAlert,
+  Globe,
   Loader2,
+  Play,
   RotateCw,
   Search,
   SendHorizontal,
@@ -187,6 +189,11 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                       message={message}
                       name={assistant.name}
                       onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
+                      onKeepGoing={
+                        message === newest && message.continuable && !chat.busy
+                          ? () => void chat.keepGoing(message)
+                          : undefined
+                      }
                     />
                   )}
                 </li>,
@@ -264,7 +271,17 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
 }
 
 // What the assistant wrote, and how it ended. `onRetry`: this reply can be tried again now.
-function Reply({ message, name, onRetry }: { message: ChatMessage; name: string; onRetry?: () => void }) {
+function Reply({
+  message,
+  name,
+  onRetry,
+  onKeepGoing,
+}: {
+  message: ChatMessage;
+  name: string;
+  onRetry?: () => void;
+  onKeepGoing?: () => void;
+}) {
   const pieces = replyPieces(message.text, message.tools);
   // Still writing, with nothing that shows it: no text since the last call, and no call running.
   const waiting =
@@ -293,6 +310,15 @@ function Reply({ message, name, onRetry }: { message: ChatMessage; name: string;
           <span />
         </span>
       )}
+      {message.status !== 'streaming' && message.sources.length > 0 && <Sources sources={message.sources} />}
+      {message.status === 'complete' && onKeepGoing && (
+        <div className="row">
+          <Button onClick={onKeepGoing}>
+            <Play size={16} aria-hidden="true" />
+            Keep going
+          </Button>
+        </div>
+      )}
       {message.status === 'stopped' && (
         <p className="message-note">
           <Square size={12} fill="currentColor" aria-hidden="true" />
@@ -316,22 +342,87 @@ function Reply({ message, name, onRetry }: { message: ChatMessage; name: string;
   );
 }
 
-// One tool call of a reply: what it did, in words, with a sign of how it went.
+// A link from the web, opened in a new tab, with nothing of this page sent along.
+function WebLink({ title, url }: { title: string; url: string }) {
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" dir="auto">
+      {title}
+    </a>
+  );
+}
+
+const siteOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+};
+
+// The pages the AI's own search cited, under the answer: the first few, then the rest on request.
+const SHOWN_SOURCES = 8;
+function Sources({ sources }: { sources: { title: string; url: string }[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? sources : sources.slice(0, SHOWN_SOURCES);
+  return (
+    <div className="reply-sources">
+      <p className="label">Sources</p>
+      <ol>
+        {shown.map((source) => (
+          <li key={source.url}>
+            <WebLink title={source.title || siteOf(source.url)} url={source.url} />
+            <span className="supporting"> · {siteOf(source.url)}</span>
+          </li>
+        ))}
+      </ol>
+      {!all && sources.length > SHOWN_SOURCES && (
+        <Button variant="quiet" onClick={() => setAll(true)}>
+          Show {sources.length - SHOWN_SOURCES} more
+        </Button>
+      )}
+    </div>
+  );
+}
+
+// One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page; a search
+// opens to what it found.
 function ToolLine({ call }: { call: ToolCall }) {
+  const [open, setOpen] = useState(false);
   const Icon =
     call.status === 'running'
       ? Loader2
       : call.status === 'failed'
         ? CircleAlert
-        : call.name === 'memory_search'
-          ? Search
-          : call.name === 'remember' || call.name === 'learned'
-            ? BookmarkCheck
-            : Check;
+        : call.name === 'web_search' || call.name === 'web_fetch' || call.name === 'google_search'
+          ? Globe
+          : call.name === 'memory_search'
+            ? Search
+            : call.name === 'remember' || call.name === 'learned'
+              ? BookmarkCheck
+              : Check;
+  const links = call.links ?? [];
+  const page = call.name === 'web_fetch' && links.length === 1 ? links[0] : undefined;
   return (
     <li className={`tool-line ${call.status}`}>
-      <Icon size={16} className={call.status === 'running' ? 'spinner' : undefined} aria-hidden="true" />
-      <span dir="auto">{call.summary}</span>
+      <span className="tool-line-head">
+        <Icon size={16} className={call.status === 'running' ? 'spinner' : undefined} aria-hidden="true" />
+        {page ? <WebLink title={call.summary} url={page.url} /> : <span dir="auto">{call.summary}</span>}
+        {!page && links.length > 0 && (
+          <button type="button" className="tool-line-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? 'Hide results' : `${links.length} ${links.length === 1 ? 'result' : 'results'}`}
+          </button>
+        )}
+      </span>
+      {open && (
+        <ol className="tool-line-links">
+          {links.map((link) => (
+            <li key={link.url}>
+              <WebLink title={link.title || siteOf(link.url)} url={link.url} />
+              <span className="supporting"> · {siteOf(link.url)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
     </li>
   );
 }

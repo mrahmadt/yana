@@ -1537,16 +1537,62 @@ a {
   line-height: var(--text-supporting-line-height);
 }
 
-.tool-line > svg {
+.tool-line {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.tool-line-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-inline-size: 0;
+}
+
+.tool-line-head > svg {
   flex: none;
 }
 
-.tool-line.done > svg {
+.tool-line.done .tool-line-head > svg {
   color: var(--color-success);
 }
 
-.tool-line.failed > svg {
+.tool-line.failed .tool-line-head > svg {
   color: var(--color-danger);
+}
+
+.tool-line-head a,
+.tool-line-links a,
+.reply-sources a {
+  color: var(--color-link);
+  overflow-wrap: anywhere;
+}
+
+.tool-line-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.tool-line-links,
+.reply-sources ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding-inline-start: calc(var(--space-16) + var(--space-8));
+}
+
+.reply-sources {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
 }
 
 /* The dots of a reply that has no text yet. */
