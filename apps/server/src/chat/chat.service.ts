@@ -25,14 +25,16 @@ import {
 import { and, desc, eq, gt, inArray, isNotNull, lt, max, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AiService } from '../ai/ai.service';
+import type { Config } from '../config';
 import type { Db } from '../db';
 import { aiUsage, assistants, chatSummaries, chats, messages, spaces, user } from '../db/schema';
 import { FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
 import { kindOf } from '../quiet-errors';
+import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
-import { DB } from '../tokens';
+import { CONFIG, DB } from '../tokens';
 import { ChatEvents } from './events';
 import { conversationOf, dayOf, instructionsFor, recallBlock, stampOf } from './instructions';
 import { messageView } from './message-view';
@@ -48,6 +50,7 @@ import {
 } from './size';
 import { type SummaryJob, SummaryService } from './summary';
 import type { RunTool, ToolOutcome } from './tools';
+import { webTools } from './web-tools';
 
 type ChatRow = typeof chats.$inferSelect;
 type MessageRow = typeof messages.$inferSelect;
@@ -133,6 +136,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(MemoryService) private readonly memory: MemoryService,
     @Inject(FactsService) private readonly facts: FactsService,
     @Inject(SummaryService) private readonly summaries: SummaryService,
+    @Inject(ServerSettingsService) private readonly serverSettings: ServerSettingsService,
+    @Inject(CONFIG) private readonly config: Config,
   ) {}
 
   // The chat of one of the person's assistants, made the first time it is opened, with its newest messages, or the
@@ -526,6 +531,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...call,
       status: outcome?.status ?? 'failed',
       summary: outcome?.summary ?? 'Couldn’t finish this.',
+      ...(outcome?.links?.length && { links: outcome.links }),
     });
   }
 
@@ -541,7 +547,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           run: async (input: unknown, { id }: { id: string }) => {
             if (run.ended) return { error: 'The reply was stopped, so this did not run.' };
             run.toolStarted = true;
-            const running = tool.run(input);
+            const running = tool.run(input, { signal: run.controller.signal });
             run.running.add(running);
             try {
               const outcome = await running;
@@ -590,7 +596,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .join('\n')
       .slice(-4000);
     const memory = await this.memory.forReply(assistant.id, person.id, newest);
-    const runTools = memory?.tools ?? {};
+    // The room a page read may fill, set once the request is fitted below.
+    let pageRoom = 8000;
+    const runTools: Record<string, RunTool> = {
+      ...memory?.tools,
+      ...webTools({
+        settings: await this.serverSettings.searchSettings(),
+        ownSearch: false,
+        maxChars: () => pageRoom,
+        allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
+      }),
+    };
     if (memory?.kind === 'advanced')
       run.learn = {
         assistantId: assistant.id,
@@ -613,6 +629,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         spaceAboutYou: space.aboutYou,
         now: new Date(),
         zone,
+        web: true,
         ...(summary &&
           summaryText && {
             summary: { text: summaryText, from: dayOf(summary.periodStart, zone), to: dayOf(summary.periodEnd, zone) },
@@ -678,6 +695,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       memory: mode,
     };
     const conversation = conversationOf(saved, zone, left, offered, cost, PER_MESSAGE);
+    // A page read may take a quarter of what is left once the conversation is in, in characters at this count.
+    const leftAfter = left + TOOL_ROOM - conversation.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
+    pageRoom = Math.max(100, Math.floor(leftAfter / 4 / multiplier) * 4);
     const last = conversation.at(-1);
     if (block && last?.role === 'user') last.content = `${last.content}\n\n${block}`;
     // Yana's own count of what is sent, before any multiplier, for the usage row and the next multiplier.
@@ -776,7 +796,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         const tools = withEnded(
           [...run.tools, ...unseen].map((call) => {
             const outcome = call.status === 'running' ? run.outcomes.get(call.id) : undefined;
-            return outcome ? { ...call, status: outcome.status, summary: outcome.summary } : call;
+            return outcome
+              ? {
+                  ...call,
+                  status: outcome.status,
+                  summary: outcome.summary,
+                  ...(outcome.links?.length && { links: outcome.links }),
+                }
+              : call;
           }),
         );
         const [row] = await this.db

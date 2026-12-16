@@ -14,7 +14,13 @@ const SearchInput = z.object({
 });
 const FetchInput = z.object({
   url: z.string().trim().min(1).max(2048).describe('The http or https address of the page.'),
-  maxChars: z.number().int().min(100).max(50_000).optional().describe('How much of its text, 100 to 50,000. Default 8,000.'),
+  maxChars: z
+    .number()
+    .int()
+    .min(100)
+    .max(50_000)
+    .optional()
+    .describe('How much of its text, 100 to 50,000. Default 8,000.'),
   offset: z.number().int().min(0).max(5_000_000).optional().describe('Where to start in its text, to read more.'),
 });
 
@@ -48,7 +54,11 @@ export function webTools(options: {
         const input = FetchInput.parse(raw);
         const site = siteOf(input.url);
         if (looksLikeSecret(input.url))
-          return { output: { error: PRIVATE }, status: 'failed', summary: 'Didn’t open an address that looked private' };
+          return {
+            output: { error: PRIVATE },
+            status: 'failed',
+            summary: 'Didn’t open an address that looked private',
+          };
         try {
           const page = await readPage(input.url, { signal, allowAddress: options.allowAddress });
           const offset = input.offset ?? 0;
@@ -80,7 +90,11 @@ export function webTools(options: {
         const { query, count } = SearchInput.parse(raw);
         const shown = query.length > 80 ? `${query.slice(0, 79)}…` : query;
         if (looksLikeSecret(query))
-          return { output: { error: PRIVATE }, status: 'failed', summary: 'Didn’t search for something that looked private' };
+          return {
+            output: { error: PRIVATE },
+            status: 'failed',
+            summary: 'Didn’t search for something that looked private',
+          };
         try {
           const found = await search(settings, query, { signal, limit: count ?? 5 });
           const results = found.results.filter((result) => linkable(result.url));
@@ -88,7 +102,9 @@ export function webTools(options: {
             output: { results, note: UNTRUSTED },
             status: 'done',
             summary: `Searched the web: ${shown}`,
-            links: results.slice(0, MAX_LINKS).map((result) => ({ title: result.title || siteOf(result.url), url: result.url })),
+            links: results
+              .slice(0, MAX_LINKS)
+              .map((result) => ({ title: result.title || siteOf(result.url), url: result.url })),
           };
         } catch (error) {
           return {

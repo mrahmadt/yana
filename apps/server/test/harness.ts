@@ -26,6 +26,7 @@ export async function startYana() {
     MOBILE_DOWNLOAD_URL: 'https://yana-assistants.com/download',
     WEB_DIR: '/nonexistent',
     MODEL_CATALOG: 'off',
+    WEB_ALLOW_LOOPBACK: true,
   };
   const app: NestFastifyApplication = await createApp(config, db.db);
   await app.listen({ port: 0, host: '127.0.0.1' });
