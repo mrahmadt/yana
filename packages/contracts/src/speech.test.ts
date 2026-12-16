@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { speakable, speechPieces } from './speech-text';
+import { speakable, speechPieces } from './speech';
 
 describe('speakable', () => {
   it('drops the marks of Markdown and names a block of code', () => {

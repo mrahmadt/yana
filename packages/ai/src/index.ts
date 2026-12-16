@@ -37,7 +37,7 @@ export { AiError, type AiErrorCode, toAiError } from './errors';
 export type { ModelKind } from './list-models';
 export { modelKey, TRUSTED_JUDGE_MODELS } from './model-key';
 export { PROVIDERS } from './providers';
-export { SPEECH_PROVIDERS, speak } from './speech';
+export { listVoices, SPEECH_PROVIDERS, speak, type Voice } from './speech';
 export type {
   AiOptions,
   ChatGptCredential,

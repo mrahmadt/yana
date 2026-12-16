@@ -8,6 +8,7 @@ import {
   type ReplySpeech,
   ReplySpeechSchema,
   SendMessageSchema,
+  speakable,
 } from '@app/contracts';
 import {
   BadRequestException,
@@ -30,7 +31,6 @@ import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { ChatService } from './chat.service';
 import { ChatEvents } from './events';
-import { speakable } from './speech-text';
 
 // A line that carries nothing keeps the stream open through proxies that close a quiet connection.
 const PING_MS = 20_000;
@@ -107,7 +107,7 @@ export class ChatController {
     return { reply: await this.chat.keepGoing(userId(request), id, messageId, attempt) };
   }
 
-  // One piece of a reply read aloud, through the server's Read aloud voice.
+  // One piece of a reply read aloud, through the server's Read aloud voice, in the assistant's voice.
   @Post('chats/:id/messages/:messageId/speech')
   @HttpCode(200)
   async speech(
@@ -117,8 +117,8 @@ export class ChatController {
     @Body() body: unknown,
   ): Promise<ReplySpeech> {
     const { piece } = parseBody(ReplySpeechSchema, body);
-    const text = speakable(await this.chat.replyText(userId(request), id, messageId));
-    const spoken = await this.ai.readAloud(messageId, text, piece);
+    const reply = await this.chat.replyText(userId(request), id, messageId);
+    const spoken = await this.ai.readAloud(messageId, reply.assistantId, speakable(reply.text), piece);
     return { mimeType: spoken.mimeType, data: Buffer.from(spoken.audio).toString('base64'), pieces: spoken.pieces };
   }
 

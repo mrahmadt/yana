@@ -7,16 +7,21 @@ import {
   type ModelChoices,
   type ModelRef,
   type Personality,
+  type ReadAloudView,
+  type Voice,
+  type VoiceList,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
+import { asChoice, asVoice, findDeviceVoice, speakOnDevice, useDeviceVoices } from '../chat/device-voice';
 import { AssistantMark, Kite, KitePicker, kiteName } from '../components/kite';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog } from '../components/overlay';
 import { PhotoPicker } from '../components/photo-picker';
 import { Button, Field, Notice } from '../components/ui';
+import { VoicePicker } from '../components/voice-picker';
 import { ModelFields } from '../setup/step-ai';
 import { PERSONALITY, PersonalityDialog, WritingHelp } from '../setup/step-assistant';
 import { useAssistantDetail } from './settings-nav';
@@ -94,9 +99,14 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
     personality: assistant.personality,
     kite: assistant.kite,
     photo: assistant.photo,
+    voice: assistant.voice,
   };
   const [draft, setDraft] = useState(before);
-  const [picker, setPicker] = useState<'personality' | 'kite' | null>(null);
+  const [picker, setPicker] = useState<'personality' | 'kite' | 'voice' | null>(null);
+  const voices = useVoiceChoices(me.readAloud, picker === 'voice');
+  // A voice of another connection than the one that reads now is not used: Default is.
+  const voice = draft.voice?.provider === voices.provider ? draft.voice : null;
+  const defaultVoice = me.readAloud.voice?.provider === voices.provider ? me.readAloud.voice : null;
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const { save, busy, error, notice } = useSave(assistant);
@@ -167,6 +177,19 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
               Change kite
             </Button>
           </div>
+          {me.readAloud.mode !== 'off' && (
+            <div className="identity-row">
+              <div className="stack-8">
+                <span className="label">Voice</span>
+                <span className="supporting" id="voice-summary">
+                  {voice?.name ?? `Default — ${defaultVoice?.name ?? 'Standard voice'}`}
+                </span>
+              </div>
+              <Button aria-describedby="voice-summary" onClick={() => setPicker('voice')}>
+                Change voice
+              </Button>
+            </div>
+          )}
         </div>
         {error && <Notice tone="error">{error}</Notice>}
         {notice}
@@ -204,6 +227,24 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
         </section>
       )}
 
+      <VoicePicker
+        open={picker === 'voice'}
+        title={`Voice of ${assistant.name}`}
+        voices={voices.list}
+        value={voice?.id ?? null}
+        defaultLabel={`Default — ${defaultVoice?.name ?? 'Standard voice'}`}
+        loading={voices.loading}
+        error={voices.error}
+        onHear={voices.hear}
+        onClose={() => setPicker(null)}
+        onPick={(picked) => {
+          setDraft({
+            ...draft,
+            voice: picked && voices.provider ? { provider: voices.provider, id: picked.id, name: picked.name } : null,
+          });
+          setPicker(null);
+        }}
+      />
       <PersonalityDialog
         open={picker === 'personality'}
         value={draft.personality}
@@ -237,6 +278,51 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
     </Page>
   );
 });
+
+// The voices an assistant can have: the device's own, or the server's voice connection's. `hear` plays a sample.
+function useVoiceChoices(readAloud: ReadAloudView, open: boolean) {
+  const device = readAloud.mode === 'device';
+  const deviceVoices = useDeviceVoices(device);
+  const server = useQuery({
+    enabled: open && readAloud.mode === 'server',
+    queryKey: ['voices'],
+    queryFn: () => api<VoiceList>('GET', '/api/voices'),
+  });
+  const hear = async (voice: Voice | null) => {
+    if (device) {
+      const found = findDeviceVoice(deviceVoices, voice && asChoice(voice), readAloud.voice);
+      await new Promise<void>((resolve, reject) =>
+        speakOnDevice(VOICE_SAMPLE, found, (ok) =>
+          ok ? resolve() : reject(new Error('This device could not read it.')),
+        ),
+      );
+      return;
+    }
+    const choice =
+      voice && readAloud.provider ? { provider: readAloud.provider, id: voice.id, name: voice.name } : null;
+    let sample: { mimeType: string; data: string };
+    try {
+      sample = await api<{ mimeType: string; data: string }>('POST', '/api/voices/sample', { voice: choice });
+    } catch (cause) {
+      throw new Error(errorText(cause));
+    }
+    await new Promise<void>((resolve, reject) => {
+      const audio = new Audio(`data:${sample.mimeType};base64,${sample.data}`);
+      audio.onended = () => resolve();
+      audio.onerror = () => reject(new Error('The sample could not be played.'));
+      audio.play().catch(reject);
+    });
+  };
+  return {
+    provider: device ? 'device' : readAloud.provider,
+    list: device ? deviceVoices.map(asVoice) : (server.data?.voices ?? []),
+    loading: !device && server.isFetching,
+    error: server.error ? errorText(server.error) : null,
+    hear,
+  };
+}
+
+const VOICE_SAMPLE = 'Hello! This is how I sound when I read a reply aloud.';
 
 function useModelChoices() {
   return useQuery({ queryKey: ['models'], queryFn: () => api<ModelChoices>('GET', '/api/models') });
