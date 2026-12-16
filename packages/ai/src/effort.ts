@@ -92,7 +92,8 @@ export function withGoogleEffort(params: CallParams, effort: ReasoningEffort | u
   return withProviderOptions(params, 'google', { thinkingConfig: { thinkingLevel: effort } });
 }
 
-// The body of a chat completion with the effort as each OpenAI-compatible provider takes it. DeepSeek refuses a
+// The body of a chat completion with the effort as each OpenAI-compatible provider takes it, and with caching asked
+// for where a provider caches only when asked. DeepSeek refuses a
 // request with tools unless every earlier turn's reasoning comes back, which a reply does not keep, so with tools, or
 // with `none`, its thinking is turned off.
 export function compatibleBody(
@@ -103,7 +104,14 @@ export function compatibleBody(
   if (provider === 'deepseek' && (body.tools !== undefined || effort === 'none')) {
     return { ...body, thinking: { type: 'disabled' } };
   }
-  if (effort === undefined) return body;
-  if (provider === 'openrouter') return { ...body, reasoning: { effort } };
-  return { ...body, reasoning_effort: effort };
+  if (provider === 'openrouter') {
+    // OpenRouter passes a request for caching on to Anthropic, which caches only when asked (see withAnthropicCache).
+    const claude = typeof body.model === 'string' && /^~?anthropic\//.test(body.model);
+    return {
+      ...body,
+      ...(claude && { cache_control: { type: 'ephemeral' } }),
+      ...(effort !== undefined && { reasoning: { effort } }),
+    };
+  }
+  return effort === undefined ? body : { ...body, reasoning_effort: effort };
 }

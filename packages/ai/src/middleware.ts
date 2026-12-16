@@ -13,3 +13,10 @@ export function withProviderOptions(params: CallParams, key: string, values: Rec
   const current = params.providerOptions?.[key] ?? {};
   return { ...params, providerOptions: { ...params.providerOptions, [key]: { ...current, ...values } as never } };
 }
+
+// Anthropic reads what a request starts with from its cache only when the request asks for caching; OpenAI and most
+// other providers do so by themselves. Every request asks, because a chat sends the same start again with each
+// message. The provider puts the mark at the end of what was sent and moves it on as the conversation grows.
+export function withAnthropicCache(params: CallParams): CallParams {
+  return withProviderOptions(params, 'anthropic', { cacheControl: { type: 'ephemeral' } });
+}
