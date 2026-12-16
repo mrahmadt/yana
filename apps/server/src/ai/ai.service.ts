@@ -106,6 +106,10 @@ export class AiService {
       baseUrl: row.baseUrl,
       models: (row.models as ListedModel[]).map((model) => ({
         ...plain(model),
+        // On the person's own server, the size the admin entered is the one Yana counts.
+        contextWindow:
+          (row.provider === 'openai-compatible' ? (row.limits as Limits)[model.id]?.entered : undefined) ??
+          model.contextWindow,
         efforts: effortLevelsFor(model, row.provider, catalog),
       })),
       embeddingModels: (row.embeddingModels as ListedModel[]).map(plain),
@@ -395,6 +399,21 @@ export class AiService {
       window: limits.learned !== undefined ? Math.min(limits.learned, known) : known,
       maxOutput: entry?.maxOutputTokens ?? null,
     };
+  }
+
+  // A model's context window as the admin entered it, on a connection to their own server only.
+  async enterWindow(id: string, input: { model: string; tokens: number | null }): Promise<Connection> {
+    const { row } = await this.credential(id);
+    if (row.provider !== 'openai-compatible')
+      throw new BadRequestException('A context window can be entered only for your own model server.');
+    if (!(row.models as ListedModel[]).some((model) => model.id === input.model))
+      throw new BadRequestException('This connection has no such model. Refresh its models first.');
+    const limits = { ...((row.limits as Limits) ?? {}) };
+    const { entered: _old, ...rest } = limits[input.model] ?? {};
+    limits[input.model] = input.tokens === null ? rest : { ...rest, entered: input.tokens };
+    const [updated] = await this.db.update(aiConnections).set({ limits }).where(eq(aiConnections.id, id)).returning();
+    if (!updated) throw new NotFoundException('This connection no longer exists');
+    return this.view(updated);
   }
 
   // Keeps a limit that the provider named when it refused a request as too long: the smaller of it and any before.

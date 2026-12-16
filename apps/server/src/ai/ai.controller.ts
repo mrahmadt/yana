@@ -3,6 +3,7 @@ import {
   AiDefaultsSchema,
   ChatGptFinishSchema,
   ModelRefSchema,
+  ModelWindowSchema,
   VoiceSampleSchema,
 } from '@app/contracts';
 import {
@@ -48,6 +49,12 @@ export class AiController {
   @Post('connections/:id/refresh')
   refresh(@Param('id', ParseUUIDPipe) id: string) {
     return this.ai.refresh(id);
+  }
+
+  // The context window of a model of the admin's own server.
+  @Put('connections/:id/window')
+  window(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.ai.enterWindow(id, parseBody(ModelWindowSchema, body));
   }
 
   @Delete('connections/:id')

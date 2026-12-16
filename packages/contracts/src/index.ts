@@ -79,6 +79,13 @@ export type Connection = {
   speech: boolean;
 };
 
+// The context window of a model of the person's own server, as the admin enters it; null goes back to the server's own
+// figure or Yana's default.
+export const ModelWindowSchema = z.object({
+  model: z.string().min(1).max(300),
+  tokens: z.number().int().min(1024, 'Enter at least 1,024 tokens').max(10_000_000).nullable(),
+});
+
 export const AddConnectionSchema = z.object({
   provider: z.string().min(1),
   label: z.string().trim().max(80).optional(),
