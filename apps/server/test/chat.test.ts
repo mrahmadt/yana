@@ -440,6 +440,22 @@ describe('chat', () => {
     saraPage.close();
   });
 
+  it('reads a reply aloud only when a connection can speak, and only in the person’s own chat', async () => {
+    // The test's connection cannot speak, so Read aloud is not offered and a request is refused plainly.
+    expect((await admin.get('/api/me')).json.readAloud).toBe(false);
+    const messages = await messagesOf();
+    const reply = messages.findLast((message) => message.role === 'assistant' && message.status === 'complete');
+    const asked = messages.find((message) => message.role === 'user');
+    const path = `/api/chats/${chatId}/messages/${reply?.id}/speech`;
+    const refused = await admin.post(path, { piece: 0 });
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(refused.json)).toContain('Read aloud is off');
+    expect((await admin.post(path, { piece: -1 })).status).toBe(400);
+    // Only a reply is read, and only in the person's own chat.
+    expect((await admin.post(`/api/chats/${chatId}/messages/${asked?.id}/speech`, { piece: 0 })).status).toBe(404);
+    expect((await sara.post(path, { piece: 0 })).status).toBe(404);
+  });
+
   it('stops a reply and keeps its text; a chat opened meanwhile has the text so far', async () => {
     const page = await listen(admin);
     ai.hold = true;
