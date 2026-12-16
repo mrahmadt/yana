@@ -43,8 +43,14 @@ function startFakeAi() {
     // Wait before the memory model answers, until `releaseLearn` is called.
     holdLearn: false,
     releaseLearn: () => {},
-    requests: [] as { messages: { role: string; content: string }[]; tools?: unknown[] }[],
+    requests: [] as { messages: { role: string; content: string }[]; tools?: unknown[]; max_tokens?: number }[],
     release: () => {},
+    // What the provider reports a reply's request took; null: nothing, as some servers do.
+    promptTokens: null as number | null,
+    // The next requests of replies are refused with these errors (HTTP 400), one each.
+    refuse: [] as string[],
+    // A request that follows a tool call is refused with this error (HTTP 400).
+    refuseAfterTool: null as string | null,
   };
   const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
     response.write(
@@ -56,6 +62,19 @@ function startFakeAi() {
         choices: [{ index: 0, delta, finish_reason: finish }],
       })}\n\n`,
     );
+  const sendUsage = (response: ServerResponse) => {
+    if (state.promptTokens === null) return;
+    response.write(
+      `data: ${JSON.stringify({
+        id: 'chatcmpl-1',
+        object: 'chat.completion.chunk',
+        created: 0,
+        model: 'test-model',
+        choices: [],
+        usage: { prompt_tokens: state.promptTokens, completion_tokens: 3, total_tokens: state.promptTokens + 3 },
+      })}\n\n`,
+    );
+  };
   const server: Server = createServer((request, response) => {
     if (request.url === '/v1/models') {
       response.setHeader('content-type', 'application/json');
@@ -95,6 +114,15 @@ function startFakeAi() {
         return;
       }
       state.requests.push(parsed);
+      const refusal =
+        state.refuse.shift() ??
+        (parsed.messages.some((message: { role: string }) => message.role === 'tool') ? state.refuseAfterTool : null);
+      if (refusal) {
+        response.statusCode = 400;
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify({ error: { message: refusal } }));
+        return;
+      }
       if (state.refuseTools && parsed.tools) {
         response.statusCode = 400;
         response.setHeader('content-type', 'application/json');
@@ -114,6 +142,7 @@ function startFakeAi() {
           })),
         });
         send(response, {}, 'tool_calls');
+        sendUsage(response);
         response.end('data: [DONE]\n\n');
         return;
       }
@@ -135,6 +164,7 @@ function startFakeAi() {
       }
       for (const piece of rest) send(response, { content: piece });
       send(response, {}, 'stop');
+      sendUsage(response);
       response.end('data: [DONE]\n\n');
     });
   });
@@ -986,5 +1016,146 @@ describe('assistant states', () => {
     expect((await sara.patch(`/api/assistants/${states}`, { photo: null })).status).toBe(404);
     expect((await admin.patch(`/api/assistants/${states}`, { photo: null })).json.photo).toBeNull();
     expect((await listed()).photo).toBeNull();
+  });
+});
+
+describe('long chats', () => {
+  let longId: string;
+  let longChat: string;
+  // The context window the test model's list says it has.
+  const windowIs = (tokens: number | null) =>
+    yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb where id = $1`,
+      [connectionId, tokens],
+    );
+  const usageOf = async (message: string) =>
+    (
+      await yana.db.pool.query(
+        'select kind, step, estimate, input, attempt from ai_usage where message_id = $1 order by step, created_at',
+        [message],
+      )
+    ).rows;
+  const say = async (text: string) => {
+    const page = await listen(admin);
+    const sent = await admin.post(`/api/chats/${longChat}/messages`, { text });
+    expect(sent.status).toBe(201);
+    const ended = await page.ended(sent.json.reply.id);
+    page.close();
+    return { id: sent.json.reply.id as string, ended };
+  };
+  // Fills the chat with exchanges of about `chars` characters each, written straight to the database.
+  const fill = async (count: number, chars: number) => {
+    for (let i = 0; i < count; i++)
+      await yana.db.pool.query(
+        "insert into messages (chat_id, role, text) values ($1, 'user', $2), ($1, 'assistant', $3)",
+        [longChat, `Question ${i} ${'q'.repeat(chars)}`, `Answer ${i} ${'a'.repeat(chars)}`],
+      );
+  };
+  const sentMessages = () => ai.requests.at(-1)?.messages.filter((message) => message.role !== 'system') ?? [];
+
+  beforeAll(async () => {
+    const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
+    longId = (
+      await admin.post(`/api/spaces/${spaceId}/assistants`, {
+        name: 'Long',
+        personality: null,
+        kite: null,
+        instructions: '',
+        about: '',
+      })
+    ).json.id;
+    longChat = (await admin.get(`/api/assistants/${longId}/chat`)).json.chatId;
+    await admin.put('/api/settings/memory', { mode: 'off' });
+  });
+  afterAll(async () => {
+    ai.promptTokens = null;
+    ai.refuse = [];
+    await windowIs(null);
+  });
+
+  it('records what each model call took, and keeps Yana’s estimate of a reply’s first call', async () => {
+    ai.promptTokens = 1234;
+    const { id } = await say('Hello');
+    const rows = await usageOf(id);
+    expect(rows).toEqual([{ kind: 'reply', step: 0, estimate: expect.any(Number), input: 1234, attempt: 1 }]);
+    expect(rows[0].estimate).toBeGreaterThan(100);
+    ai.promptTokens = null;
+    const quiet = await say('Again');
+    expect((await usageOf(quiet.id))[0]).toMatchObject({ input: null });
+  });
+
+  it('fits a small window, keeps the newest messages, and uses the chat’s own count once it has one', async () => {
+    await fill(40, 400);
+    await windowIs(16_000);
+    await say('How many do you see?');
+    const before = sentMessages().length;
+    expect(before).toBeGreaterThan(2);
+    expect(before).toBeLessThan(80);
+    expect(sentMessages().at(-1)?.content).toContain('How many do you see?');
+    expect(ai.requests.at(-1)?.max_tokens).toBe(4000);
+    // The provider counts much less than Yana estimates: the next request holds more of the chat.
+    const [row] = (
+      await yana.db.pool.query(
+        "select estimate from ai_usage where chat_id = $1 and kind = 'reply' order by created_at desc limit 1",
+        [longChat],
+      )
+    ).rows;
+    ai.promptTokens = Math.floor(row.estimate * 0.6);
+    await say('And now?');
+    ai.promptTokens = null;
+    await say('And now?');
+    expect(sentMessages().length).toBeGreaterThan(before + 4);
+  });
+
+  it('sends a refused request once more, smaller, and keeps the limit the provider named', async () => {
+    await windowIs(50_000);
+    ai.refuse = [
+      "This model's maximum context length is 12000 tokens. However, your messages resulted in 30000 tokens.",
+    ];
+    const before = ai.requests.length;
+    const { ended } = await say('Still there?');
+    expect(ended.status).toBe('complete');
+    const [refused, retried] = ai.requests.slice(before);
+    expect(retried?.messages.length).toBeLessThan(refused?.messages.length ?? 0);
+    const { rows } = await yana.db.pool.query('select limits from ai_connections where id = $1', [connectionId]);
+    expect(rows[0].limits).toEqual({ 'test-model': { learned: 12000 } });
+    // A larger limit named later does not raise it.
+    ai.refuse = ['maximum context length is 20000 tokens'];
+    await say('Once more');
+    expect(
+      (await yana.db.pool.query('select limits from ai_connections where id = $1', [connectionId])).rows[0].limits,
+    ).toEqual({
+      'test-model': { learned: 12000 },
+    });
+  });
+
+  it('fails plainly when the chat or the message is too long, and never sends again after a tool ran', async () => {
+    await windowIs(50_000);
+    ai.refuse = [
+      'prompt is too long: 60000 tokens > 50000 maximum',
+      'prompt is too long: 30000 tokens > 20000 maximum',
+    ];
+    expect((await say('Hello?')).ended).toMatchObject({
+      status: 'failed',
+      error: 'This chat is too long for test-model. Try again, or choose a model with a larger context window.',
+    });
+    await windowIs(2_000);
+    expect((await say('x'.repeat(20_000))).ended).toMatchObject({
+      status: 'failed',
+      error: 'This message is too long for test-model. Shorten it, or choose a model with a larger context window.',
+    });
+    await windowIs(50_000);
+    await admin.put('/api/settings/memory', { mode: 'basic' });
+    ai.calls.push({ name: 'remember', args: [{ content: 'Likes long chats' }] });
+    ai.refuse = [];
+    ai.refuseAfterTool = 'context_length_exceeded';
+    const before = ai.requests.length;
+    const { ended } = await say('Remember that I like long chats');
+    ai.refuseAfterTool = null;
+    expect(ended).toMatchObject({ status: 'failed', error: expect.stringContaining('This chat is too long') });
+    expect(ended.tools[0]).toMatchObject({ name: 'remember', status: 'done' });
+    // The call with the tool, then the refused one; nothing more.
+    expect(ai.requests.length - before).toBe(2);
+    await admin.put('/api/settings/memory', { mode: 'off' });
   });
 });
