@@ -207,8 +207,24 @@ a {
   --border: var(--button-danger-outline-hover-border);
 }
 
+.button.danger {
+  --fill: var(--button-danger-rest-fill);
+  --ink: var(--button-danger-rest-ink);
+  --border: var(--button-danger-rest-border);
+}
+
+.button.danger:hover {
+  --fill: var(--button-danger-hover-fill);
+  --ink: var(--button-danger-hover-ink);
+  --border: var(--button-danger-hover-border);
+}
+
+/* After every variant, and for the pointer over it too: a disabled button looks disabled whatever it is. */
 .button:disabled,
-.button[aria-disabled="true"] {
+.button:disabled:hover,
+.button[aria-disabled="true"],
+.button[aria-disabled="true"]:hover,
+.button[aria-disabled="true"]:active {
   --fill: var(--button-disabled-fill);
   --ink: var(--button-disabled-ink);
   --border: var(--button-disabled-border);
@@ -398,7 +414,9 @@ a {
   border-block-end: none;
 }
 
-.code {
+.code,
+.markdown code,
+.markdown pre {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   overflow-wrap: anywhere;
 }
@@ -702,18 +720,6 @@ a {
 .tile[aria-pressed="true"] {
   --fill: var(--color-selection);
   --border: var(--color-ink);
-}
-
-.button.danger {
-  --fill: var(--button-danger-rest-fill);
-  --ink: var(--button-danger-rest-ink);
-  --border: var(--button-danger-rest-border);
-}
-
-.button.danger:hover {
-  --fill: var(--button-danger-hover-fill);
-  --ink: var(--button-danger-hover-ink);
-  --border: var(--button-danger-hover-border);
 }
 
 .button.full {
@@ -1257,24 +1263,259 @@ a {
   max-inline-size: var(--width-reading);
 }
 
-.composer {
+/* The chat */
+
+.chat,
+.chat-body {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  inline-size: min(var(--width-reading), calc(100% - 2 * var(--gutter-narrow)));
-  margin: 0 auto var(--space-24);
-  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
-  border: 1px solid var(--color-control-border);
-  border-radius: var(--radius-dialog);
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
 }
 
-.composer input {
+.chat-scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: var(--space-24) var(--gutter-narrow) var(--space-16);
+}
+
+.chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24);
+  inline-size: 100%;
+  max-inline-size: var(--width-reading);
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.message {
+  min-inline-size: 0;
+}
+
+.message.user {
+  align-self: flex-end;
+  max-inline-size: calc(100% - var(--space-48));
+}
+
+/* The tail is on the trailing lower corner of the page, whichever way the words inside read. */
+.bubble {
+  padding: var(--space-8) var(--space-16);
+  border-radius: var(--radius-bubble);
+  border-end-end-radius: var(--radius-bubble-tail);
+  background: var(--color-user-bubble);
+  color: var(--color-ink);
+}
+
+.bubble p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.message-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--color-ink-muted);
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+}
+
+.message > * + * {
+  margin-block-start: var(--space-8);
+}
+
+/* The dots of a reply that has no text yet. */
+.typing {
+  display: inline-flex;
+  gap: var(--space-4);
+  padding-block: var(--space-8);
+}
+
+.typing > span {
+  inline-size: var(--space-8);
+  block-size: var(--space-8);
+  border-radius: 50%;
+  background: var(--color-ink-muted);
+  animation: typing 1.2s ease-in-out infinite;
+}
+
+.typing > span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.typing > span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes typing {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+  }
+
+  40% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .typing > span {
+    animation: none;
+  }
+}
+
+.jump-latest {
+  position: absolute;
+  inset-block-end: var(--space-12);
+  inset-inline-end: var(--gutter-narrow);
+  border: 1px solid var(--color-control-border);
+  border-radius: 50%;
+  background: var(--color-panel);
+}
+
+.composer,
+.composer-problem {
+  inline-size: min(var(--width-reading), calc(100% - 2 * var(--gutter-narrow)));
+  margin: 0 auto var(--space-24);
+}
+
+.composer-problem {
+  margin-block-end: var(--space-8);
+}
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-8);
+  padding-block: var(--space-8);
+  padding-inline: var(--space-16) var(--space-8);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-dialog);
+  background: var(--color-panel);
+}
+
+/* The ring of the box is drawn around the whole composer. */
+.composer:has(textarea:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-gap);
+}
+
+.composer textarea {
   flex: 1;
   min-inline-size: 0;
+  max-block-size: calc(var(--space-48) * 4);
+  padding-block: var(--space-8);
   border: 0;
+  outline: 0;
   background: transparent;
   color: var(--color-ink);
   font: inherit;
+  resize: none;
+}
+
+/* What an assistant writes: Markdown, whose blocks get their spacing and shapes here. */
+/* A long word breaks only where it would run out of its line, so that the columns of a table keep whole words. */
+.markdown {
+  min-inline-size: 0;
+  overflow-wrap: break-word;
+}
+
+.markdown :where(p, ul, ol, pre, blockquote, figure, table, h1, h2, h3, h4, h5, h6, hr) {
+  margin: 0;
+}
+
+.markdown > * + *,
+.markdown li > * + * {
+  margin-block-start: var(--space-12);
+}
+
+.markdown :where(h1, h2, h3, h4, h5, h6) {
+  font-size: var(--text-section-title-size);
+  line-height: var(--text-section-title-line-height);
+  font-weight: var(--text-section-title-weight);
+}
+
+.markdown :where(ul, ol) {
+  padding: 0;
+}
+
+/* The marker of an item sits in a margin on the item's own start side, so that an item that reads the other way
+   than its list keeps its marker beside it. */
+.markdown li {
+  margin-inline-start: var(--space-24);
+}
+
+.markdown li + li,
+.markdown li > :where(ul, ol) {
+  margin-block-start: var(--space-4);
+}
+
+.markdown :not(pre) > code {
+  padding-inline: var(--space-4);
+  border-radius: var(--space-4);
+  background: var(--color-subtle);
+  font-size: var(--text-supporting-size);
+  unicode-bidi: isolate;
+}
+
+.code-block {
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--color-subtle);
+}
+
+.code-block figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding-inline: var(--space-16) var(--space-4);
+  color: var(--color-ink-muted);
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+}
+
+.code-block pre {
+  overflow-x: auto;
+  padding: 0 var(--space-16) var(--space-16);
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+}
+
+.markdown blockquote {
+  padding-inline-start: var(--space-12);
+  border-inline-start: 2px solid var(--color-separator);
+  color: var(--color-ink-muted);
+}
+
+.markdown table {
+  display: block;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.markdown :where(th, td) {
+  padding: var(--space-4) var(--space-8);
+  border: 1px solid var(--color-separator);
+  text-align: start;
+}
+
+.markdown th {
+  background: var(--color-subtle);
+  font-weight: var(--text-label-weight);
+}
+
+.markdown hr {
+  border: 0;
+  border-block-start: 1px solid var(--color-separator);
 }
 
 .kite.xlarge {

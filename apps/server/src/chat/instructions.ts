@@ -6,8 +6,8 @@ import { PERSONALITY_STYLES } from '../assistants/drafts';
 // these words, so they are English, whatever language the person writes in. Ported from the archive
 // (`apps/api/src/replies/build-context.ts`, `personality.ts`, `today.ts`).
 
-// How every assistant works, whatever its personality. The last line holds while the chat has no tools: each tool
-// that a later step adds takes its part out of it.
+// How every assistant works, whatever its personality. The last line says what the chat is and what it cannot do
+// while it has no tools: each tool that a later step adds takes its part out of it.
 const BASE_RULES = [
   'How you work:',
   '- Be warm and considerate, and answer in the language the person writes in.',
@@ -16,7 +16,8 @@ const BASE_RULES = [
   '- When you are not sure, say so.',
   '- Keep what you have finished apart from what you plan to do or only tried.',
   '- When you need a decision, a permission or information that you do not have, ask for it.',
-  '- For now you can only write in this chat. You cannot search the web, open files or links, use apps or a computer, send anything, set reminders, or keep notes beyond this conversation. When asked for one of these, say plainly that you cannot do it yet, and help with what you can.',
+  '- The chat shows Markdown. It does not show LaTeX or HTML, so write math and symbols as plain text.',
+  '- This is your one ongoing chat with the person: it is kept, and you are given its recent messages. For now you can only write in it. You cannot search the web, open files or links, use apps or a computer, send anything, set reminders, or save notes outside this chat. When asked for one of these, say plainly that you cannot do it yet, and help with what you can.',
 ].join('\n');
 
 const INSTRUCTIONS_LEAD = 'What you help with, as whoever set you up wrote it:';

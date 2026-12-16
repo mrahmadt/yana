@@ -1,9 +1,9 @@
 import type { AiDefaultsView, AssistantView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mic, SendHorizontal } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
+import { ChatView } from '../chat/chat-view';
 import { Kite } from '../components/kite';
 import { ConfirmDialog, RowMenu } from '../components/overlay';
 import { Loading, Notice } from '../components/ui';
@@ -72,7 +72,7 @@ export function AssistantPage() {
       <ConfirmDialog
         open={deleting}
         title={`Delete ${view.name}?`}
-        body={<p>Its instructions and About are deleted. This cannot be undone.</p>}
+        body={<p>Its chat, instructions and About are deleted. This cannot be undone.</p>}
         confirmLabel="Delete assistant"
         onClose={() => setDeleting(false)}
         onConfirm={() => {
@@ -81,21 +81,7 @@ export function AssistantPage() {
         }}
       />
       {error && <Notice tone="error">{error}</Notice>}
-      <div className="chat-empty">
-        <Kite kite={view.kite} size="large" />
-        <h2>{view.name}</h2>
-        {view.about && <p className="supporting">{view.about}</p>}
-        <p className="supporting">The chat comes in a later step.</p>
-      </div>
-      <div className="composer" aria-disabled="true">
-        <input aria-label={`Message ${view.name}`} placeholder={`Message ${view.name}…`} disabled />
-        <button type="button" className="icon-button" aria-label="Dictate" title="Dictate" disabled>
-          <Mic size={18} aria-hidden="true" />
-        </button>
-        <button type="button" className="button primary" aria-label="Send" title="Send" disabled>
-          <SendHorizontal size={16} aria-hidden="true" />
-        </button>
-      </div>
+      <ChatView key={view.id} assistant={view} />
     </>
   );
 }

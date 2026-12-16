@@ -1,0 +1,157 @@
+import { Check, CircleAlert, Copy } from 'lucide-react';
+import { Children, type ComponentProps, isValidElement, memo, type ReactNode, useEffect, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { copyText } from './clipboard';
+import { textDirection } from './direction';
+
+// Where a link in a reply may lead: the web and mail. Anything else is shown as the text it was written with.
+function safeAddress(address: string | undefined): string | null {
+  try {
+    const url = new URL(address ?? '');
+    return ['http:', 'https:', 'mailto:'].includes(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+// A link in a reply leaves the app: it opens in a new tab, and says so.
+function ExternalLink({ node: _node, href, children }: ComponentProps<'a'> & { node?: unknown }) {
+  const address = safeAddress(href);
+  if (!address) return <span>{children}</span>;
+  return (
+    <a href={address} target="_blank" rel="noreferrer noopener">
+      {children} ↗
+    </a>
+  );
+}
+
+// An image that a reply names, as a link to it. The browser never loads it by itself: the address of an image can
+// carry what the person wrote to another server, if a page that the assistant read tells it to put it there.
+function ImageLink({ src, alt }: ComponentProps<'img'> & { node?: unknown }) {
+  const address = typeof src === 'string' ? safeAddress(src) : null;
+  if (!address) return alt ? <span>{alt}</span> : null;
+  return (
+    <a href={address} target="_blank" rel="noreferrer noopener">
+      {alt || address} ↗
+    </a>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  useEffect(() => {
+    if (state === 'idle') return;
+    const timer = setTimeout(() => setState('idle'), 2000);
+    return () => clearTimeout(timer);
+  }, [state]);
+  const shown = state === 'copied' ? 'Copied' : state === 'failed' ? 'Could not copy' : 'Copy code';
+  const Icon = state === 'copied' ? Check : state === 'failed' ? CircleAlert : Copy;
+  return (
+    <>
+      <button
+        type="button"
+        className="icon-button"
+        aria-label="Copy code"
+        title={shown}
+        onClick={() => void copyText(text).then((copied) => setState(copied ? 'copied' : 'failed'))}
+      >
+        <Icon size={16} aria-hidden="true" />
+      </button>
+      {/* Beside the button, so that a screen reader hears it. */}
+      <span role="status" className="visually-hidden">
+        {state === 'idle' ? '' : shown}
+      </span>
+    </>
+  );
+}
+
+// A block of code: its language, a button that copies it, and the code, which always reads left to right.
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const [code] = Children.toArray(children);
+  const props = isValidElement<ComponentProps<'code'>>(code) ? code.props : undefined;
+  const language = props?.className?.match(/(?:^|\s)language-(\S+)/)?.[1] ?? '';
+  const text = typeof props?.children === 'string' ? props.children : '';
+  return (
+    <figure className="code-block">
+      <figcaption>
+        <span dir="ltr">{language || 'Code'}</span>
+        <CopyButton text={text.replace(/\n$/, '')} />
+      </figcaption>
+      <pre dir="ltr">
+        <code>{text}</code>
+      </pre>
+    </figure>
+  );
+}
+
+// A node of the syntax tree (hast) that react-markdown renders.
+type TreeNode = {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: TreeNode[];
+};
+
+// The blocks that take the direction of their own words.
+const BLOCKS = new Set(['p', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'table', 'th', 'td']);
+// Blocks that hold blocks of their own, which take their own direction. They count for the block around them only
+// when it has no words of its own.
+const NESTED_BLOCKS = new Set(['ul', 'ol', 'blockquote', 'table']);
+
+// What counts of a block's words. Identifiers in an Arabic sentence do not make it English, so its code counts only
+// when there is nothing else; and nor do the blocks inside it.
+type Counted = { code: boolean; inner: boolean };
+
+function wordsOf(node: TreeNode, counted: Counted, root = true): string {
+  if (node.type === 'text') return node.value ?? '';
+  if (node.type === 'element' && node.tagName !== undefined) {
+    if (!root && !counted.inner && NESTED_BLOCKS.has(node.tagName)) return '';
+    if (!counted.code && (node.tagName === 'code' || node.tagName === 'pre')) return '';
+  }
+  return (node.children ?? []).map((child) => wordsOf(child, counted, false)).join(' ');
+}
+
+// Gives each block of a reply the direction of its own words, so that an Arabic paragraph after an English one, or
+// the other way round, each reads the right way. A block with no words of its own takes those of the blocks inside it;
+// one with no letters at all takes the direction around it. Code reads left to right, set apart from the words around
+// it. Ported from the archive (`apps/web/src/features/chat/markdown.tsx`).
+function directBlocks() {
+  return (tree: TreeNode) => {
+    const mark = (node: TreeNode, around: 'ltr' | 'rtl' | undefined) => {
+      let inside = around;
+      if (node.type === 'element' && node.tagName === 'code') {
+        node.properties = { ...node.properties, dir: 'ltr' };
+      } else if (node.type === 'element' && node.tagName !== undefined && BLOCKS.has(node.tagName)) {
+        const dir =
+          textDirection(wordsOf(node, { code: false, inner: false })) ??
+          textDirection(wordsOf(node, { code: false, inner: true })) ??
+          around ??
+          textDirection(wordsOf(node, { code: true, inner: true }));
+        if (dir) {
+          node.properties = { ...node.properties, dir };
+          inside = dir;
+        }
+      }
+      for (const child of node.children ?? []) mark(child, inside);
+    };
+    mark(tree, textDirection(wordsOf(tree, { code: false, inner: true })));
+  };
+}
+
+const components = { pre: CodeBlock, a: ExternalLink, img: ImageLink };
+const remarkPlugins = [remarkGfm];
+const rehypePlugins = [directBlocks];
+
+// What an assistant writes, as Markdown. Raw HTML in it is shown as text, never run. Parsed again only when its text
+// changes: while one reply streams, the others on the page stay as they are.
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  return (
+    <div className="markdown">
+      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components}>
+        {text}
+      </ReactMarkdown>
+    </div>
+  );
+});
