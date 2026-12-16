@@ -44,7 +44,12 @@ function startFakeAi() {
     // Wait before the memory model answers, until `releaseLearn` is called.
     holdLearn: false,
     releaseLearn: () => {},
-    requests: [] as { messages: { role: string; content: string }[]; tools?: unknown[]; max_tokens?: number }[],
+    requests: [] as {
+      messages: { role: string; content: string }[];
+      tools?: unknown[];
+      tool_choice?: unknown;
+      max_tokens?: number;
+    }[],
     release: () => {},
     // What the provider reports a reply's request took; null: nothing, as some servers do.
     promptTokens: null as number | null,
@@ -170,7 +175,8 @@ function startFakeAi() {
         response.end(JSON.stringify({ error: { message: 'This model does not support tools.' } }));
         return;
       }
-      const next = state.calls.shift();
+      // A request that allows no tool calls gets text, as a model server does.
+      const next = parsed.tool_choice === 'none' ? undefined : state.calls.shift();
       if (next) {
         response.setHeader('content-type', 'text/event-stream');
         send(response, {
@@ -1622,11 +1628,12 @@ describe('effort and Keep going', () => {
     const before = ai.requests.length;
     const ended = await say('Read that page and more');
     expect(ended).toMatchObject({ status: 'complete', continuable: true, text: 'Hello there' });
-    // The last of its two model calls had no tools, and the line that says so.
+    // The last of its two model calls allowed no tool calls, and had the line that says so.
     const last = ai.requests.at(-1);
     expect(ai.requests.length - before).toBe(2);
-    expect(last?.tools).toBeUndefined();
-    expect(last?.messages[0]?.content).toContain('press Keep going');
+    expect(last?.tool_choice).toBe('none');
+    expect(last?.messages[0]?.content).toBe(ai.requests.at(-2)?.messages[0]?.content);
+    expect(JSON.stringify(last?.messages.at(-1))).toContain('press Keep going');
 
     // Keep going: the same message goes on, after what it said, from its steps.
     const page = await listen(admin);

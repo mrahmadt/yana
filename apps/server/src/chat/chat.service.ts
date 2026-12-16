@@ -40,6 +40,7 @@ import {
   isDurableError,
   launchDurable,
   replyWorkflowId,
+  savedOnce,
   setReplyRunner,
   shutdownDurable,
   startReply,
@@ -474,7 +475,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // recovered reply starts again on the page (its try goes up and its text is cleared) and its saved steps rebuild it.
   private async runWorkflow(messageId: string, workflowId: string): Promise<void> {
     const live = this.runs.get(messageId);
-    if (live?.workflowId === workflowId) return this.write(live);
+    // The reply's model is saved as the workflow's first step: a recovered reply goes on with the model it started
+    // with, also when the assistant's model was changed in the meantime.
+    if (live?.workflowId === workflowId) {
+      await savedOnce('model', async () => live.model.ref);
+      return this.write(live);
+    }
     const [found] = await this.db
       .select({ row: messages, chat: chats })
       .from(messages)
@@ -483,8 +489,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (!found || this.runs.has(messageId)) return;
     let model: Model;
     try {
-      model = await this.model(found.chat);
-    } catch {
+      const ref = await savedOnce('model', async () => (await this.model(found.chat)).ref);
+      model = { ref, ...(await this.ai.windowOf(ref)) };
+    } catch (error) {
+      if (isDurableError(error)) throw error;
       await this.db
         .update(messages)
         .set({ status: 'failed', error: INTERRUPTED, tools: withEnded(found.row.tools as ToolCall[]) })
