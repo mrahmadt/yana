@@ -50,6 +50,13 @@
       "when": 1797423804017,
       "tag": "0006_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797432662009,
+      "tag": "0007_person_photo",
+      "breakpoints": true
     }
   ]
 }

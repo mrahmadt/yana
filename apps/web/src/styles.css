@@ -1639,32 +1639,34 @@ a {
   font-weight: var(--text-section-title-weight);
 }
 
-/* Space details: the photo in the middle, Save pinned to the bottom on a phone. */
+/* A photo with a pencil badge (spaces and people), and Space details' Save pinned to the bottom on a phone. */
 
-.space-photo {
+.photo-picker {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-16);
 }
 
-.space-photo-mark {
+.photo-picker-mark {
   position: relative;
   padding: 0;
   border: 0;
   border-radius: var(--radius-card);
+  color: inherit;
+  font: inherit;
   background: none;
   cursor: pointer;
 }
 
-.space-photo .space-mark.large {
+.photo-picker:not(.small) .space-mark.large {
   inline-size: calc(2 * var(--space-48) + var(--space-8));
   block-size: calc(2 * var(--space-48) + var(--space-8));
   border-radius: var(--radius-card);
   font-size: var(--text-page-title-size);
 }
 
-.space-photo-badge {
+.photo-picker-badge {
   position: absolute;
   inset-inline-end: calc(-1 * var(--space-8));
   inset-block-end: calc(-1 * var(--space-8));
@@ -1678,7 +1680,33 @@ a {
   color: var(--color-ink);
 }
 
-.space-photo-mark:hover .space-photo-badge {
+.photo-picker.small .photo-picker-badge {
+  inline-size: var(--space-24);
+  block-size: var(--space-24);
+  inset-inline-end: calc(-1 * var(--space-4));
+  inset-block-end: calc(-1 * var(--space-4));
+}
+
+.photo-picker.small .photo-picker-mark {
+  border-radius: 50%;
+}
+
+.photo-picker.small .person-mark.large {
+  inline-size: calc(var(--space-48) + var(--space-16));
+  block-size: calc(var(--space-48) + var(--space-16));
+}
+
+.person-mark {
+  overflow: hidden;
+}
+
+.person-mark img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.photo-picker-mark:hover .photo-picker-badge {
   background: var(--color-subtle);
 }
 
