@@ -35,7 +35,22 @@ export type ChatMessage = {
   tools: ToolCall[];
   createdAt: string;
 };
-export type ChatView = { chatId: string; messages: ChatMessage[] };
+// Where a chat's newest summary ends: the messages up to `throughSeq` reach the model through it.
+export type SummaryMark = { throughSeq: number; createdAt: string };
+export type ChatView = {
+  chatId: string;
+  messages: ChatMessage[];
+  // Whether the chat has messages older than these.
+  hasEarlier: boolean;
+  summary: SummaryMark | null;
+};
+// The text of a summary, for the person to read.
+export type ChatSummary = SummaryMark & { text: string; from: string; to: string };
+// The later of two summary marks: a page keeps the newest it has heard of.
+export function laterSummary(current: SummaryMark | null, next: SummaryMark | null): SummaryMark | null {
+  if (!next) return current;
+  return !current || next.throughSeq > current.throughSeq ? next : current;
+}
 
 // `offset`: the length of the reply's text before this piece, in UTF-16 units.
 export type ChatDelta = {
@@ -57,6 +72,7 @@ export const ReadSchema = z.object({ messageId: z.uuid(), attempt: z.number().in
 export type ChatEvent =
   | { type: 'message'; chatId: string; assistantId: string; message: ChatMessage }
   | { type: 'read'; chatId: string; assistantId: string; read: ReadMark }
+  | { type: 'summary'; chatId: string; assistantId: string; summary: SummaryMark }
   | ChatDelta
   | ChatToolEvent
   | { type: 'ping' };

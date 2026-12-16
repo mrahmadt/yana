@@ -7,6 +7,7 @@ import { createAuth } from './auth';
 import { ChatController } from './chat/chat.controller';
 import { ChatService } from './chat/chat.service';
 import { ChatEvents } from './chat/events';
+import { SummaryService } from './chat/summary';
 import type { Config } from './config';
 import type { Db } from './db';
 import { AdminGuard, SessionGuard, SetupTokenOrAdminGuard, SignedInGuard } from './guards';
@@ -66,6 +67,7 @@ export class AppModule {
         RemoteAccessService,
         ChatEvents,
         ChatService,
+        SummaryService,
         MemoryService,
         FactsService,
         SessionGuard,

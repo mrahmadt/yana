@@ -1,6 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { AiError, type ChatTool } from '@app/ai';
-import type { ChatMessage, ChatView, ModelRef, Personality, ReadMark, ToolCall } from '@app/contracts';
+import type {
+  ChatMessage,
+  ChatSummary,
+  ChatView,
+  MemorySettings,
+  ModelRef,
+  Personality,
+  ReadMark,
+  SummaryMark,
+  ToolCall,
+} from '@app/contracts';
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
@@ -27,6 +37,7 @@ import { DB } from '../tokens';
 import { ChatEvents } from './events';
 import { conversationOf, dayOf, instructionsFor, recallBlock, stampOf } from './instructions';
 import { multiplierOf, newestLines, outputShare, rawMessage, rawTokens, roomOf, summaryBudget } from './size';
+import { type SummaryJob, SummaryService } from './summary';
 import type { RunTool, ToolOutcome } from './tools';
 
 type ChatRow = typeof chats.$inferSelect;
@@ -55,13 +66,18 @@ type Run = {
   learn?: LearnJob;
   // Whether a tool has begun to run: after that, a refused request is not sent again.
   toolStarted: boolean;
+  // How its request was counted, for the summary of the chat that may follow.
+  summary?: SummaryJob;
+  // It ended because the provider refused it as too long.
+  tooLong?: boolean;
 };
 
 // What one request of a reply holds, and what it is counted as.
 type Built = Awaited<ReturnType<ChatService['request']>>;
 
-// How many of a chat's newest messages a page is given, until long chats can show earlier ones.
+// How many of a chat's newest messages a page is given, and how many earlier ones each Show earlier messages adds.
 const SHOWN_MESSAGES = 200;
+const EARLIER_MESSAGES = 100;
 // The conversation is read back from the newest message in pages of this many, until its room is full.
 const HISTORY_PAGE = 200;
 // Room kept in the first call for what the reply's tools give back; later calls are fitted again with what they gave.
@@ -117,10 +133,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(MemoryService) private readonly memory: MemoryService,
     @Inject(FactsService) private readonly facts: FactsService,
+    @Inject(SummaryService) private readonly summaries: SummaryService,
   ) {}
 
-  // The chat of one of the person's assistants, made the first time it is opened, with its newest messages.
-  async open(userId: string, assistantId: string): Promise<ChatView> {
+  // The chat of one of the person's assistants, made the first time it is opened, with its newest messages, or the
+  // messages before `before`.
+  async open(userId: string, assistantId: string, before?: number): Promise<ChatView> {
     const [assistant] = await this.db
       .select({ id: assistants.id })
       .from(assistants)
@@ -133,14 +151,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .where(and(eq(chats.assistantId, assistantId), eq(chats.userId, userId)));
     if (!chat) throw new NotFoundException('This chat no longer exists');
     await this.settleOrphan(chat);
+    // One more than is shown, to know whether there are earlier ones.
     const rows = await this.db
       .select()
       .from(messages)
-      .where(eq(messages.chatId, chat.id))
+      .where(and(eq(messages.chatId, chat.id), before === undefined ? undefined : lt(messages.seq, before)))
       .orderBy(desc(messages.seq))
-      .limit(SHOWN_MESSAGES);
+      .limit((before === undefined ? SHOWN_MESSAGES : EARLIER_MESSAGES) + 1);
+    const hasEarlier = rows.length > (before === undefined ? SHOWN_MESSAGES : EARLIER_MESSAGES);
+    if (hasEarlier) rows.pop();
     return {
       chatId: chat.id,
+      hasEarlier,
+      summary: await this.summaryMark(chat.id),
       messages: rows.reverse().map((row) => {
         // The row of a reply in progress is behind what its run has.
         const run = this.runs.get(row.id);
@@ -229,6 +252,38 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (!reply) throw new ConflictException(NOT_RETRYABLE);
     this.start(run, chat, reply);
     return view(reply);
+  }
+
+  // The summary of the person's chat that ends at `through`, with the days it covers in their time zone.
+  async summary(userId: string, chatId: string, through: number): Promise<ChatSummary> {
+    const chat = await this.own(userId, chatId);
+    const [found] = await this.db
+      .select({ summary: chatSummaries, zone: sql<string | null>`coalesce(${spaces.timeZone}, ${user.timeZone})` })
+      .from(chatSummaries)
+      .innerJoin(chats, eq(chats.id, chatSummaries.chatId))
+      .innerJoin(assistants, eq(assistants.id, chats.assistantId))
+      .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
+      .innerJoin(user, eq(user.id, chats.userId))
+      .where(and(eq(chatSummaries.chatId, chat.id), eq(chatSummaries.throughSeq, through)));
+    if (!found) throw new NotFoundException('This summary is not there any more');
+    const zone = found.zone ?? (await this.settings.get()).timeZone;
+    return {
+      throughSeq: found.summary.throughSeq,
+      createdAt: found.summary.createdAt.toISOString(),
+      text: found.summary.text,
+      from: dayOf(found.summary.periodStart, zone),
+      to: dayOf(found.summary.periodEnd, zone),
+    };
+  }
+
+  private async summaryMark(chatId: string): Promise<SummaryMark | null> {
+    const [row] = await this.db
+      .select({ throughSeq: chatSummaries.throughSeq, createdAt: chatSummaries.createdAt })
+      .from(chatSummaries)
+      .where(eq(chatSummaries.chatId, chatId))
+      .orderBy(desc(chatSummaries.throughSeq))
+      .limit(1);
+    return row ? { throughSeq: row.throughSeq, createdAt: row.createdAt.toISOString() } : null;
   }
 
   // The person saw this try of a reply: their other pages and the sidebar stop showing it as new. Only an ended reply
@@ -417,6 +472,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     } catch (error) {
       const known = error instanceof AiError || error instanceof HttpException;
       if (!known) this.logger.error(`A reply failed: ${kindOf(error)}`);
+      if (error instanceof AiError && error.code === 'context') run.tooLong = true;
       await this.finish(run, 'failed', known ? error.message : UNEXPECTED);
     }
   }
@@ -613,6 +669,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       : '';
     const system = instructions(true, summaryText);
     const left = room - cost(system) - cost(toolsText) - TOOL_ROOM;
+    const mode = ((await this.settings.get()).memory as MemorySettings | null)?.mode ?? 'off';
+    run.summary = {
+      chatId: run.chatId,
+      userId: person.id,
+      assistantId: assistant.id,
+      assistant: assistant.name,
+      person: firstName,
+      zone,
+      replyId: run.id,
+      replySeq: run.seq,
+      attempt: run.attempt,
+      room: Math.min(room, roomOf(run.model.window, run.model.maxOutput)),
+      fixed: cost(system) + cost(toolsText),
+      multiplier,
+      memory: mode,
+    };
     const conversation = conversationOf(saved, zone, left, offered, cost);
     const last = conversation.at(-1);
     if (block && last?.role === 'user') last.content = `${last.content}\n\n${block}`;
@@ -723,9 +795,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         if (!row) return null;
         const message = view(row);
         this.events.publish(run.userId, { type: 'message', chatId: run.chatId, assistantId: run.assistantId, message });
-        // With Advanced memory, a finished reply is learned from, after it is saved.
-        if (status === 'complete' && run.learn)
-          this.facts.afterReply(run.learn, (changed) => void this.tell(changed).catch(() => {}));
+        // With Advanced memory, a finished reply is learned from, after it is saved; then the chat may be summarized.
+        const learning =
+          status === 'complete' && run.learn
+            ? this.facts.afterReply(run.learn, (changed) => void this.tell(changed).catch(() => {}))
+            : undefined;
+        if (run.summary && (status === 'complete' || run.tooLong)) this.summaries.afterReply(run.summary, learning);
         return message;
       } catch (failure) {
         this.logger.error(`The end of a reply could not be saved: ${kindOf(failure)}`);
