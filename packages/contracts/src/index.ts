@@ -294,6 +294,7 @@ export type Me = {
     email: string;
     role: 'admin' | 'user';
     timeZone: string | null;
+    photo: string | null;
     twoFactorEnabled: boolean;
   };
   serverName: string;
@@ -314,18 +315,20 @@ const timeZoneSchema = z.string().refine((value) => {
   }
 }, 'Choose a time zone');
 
-export const ProfileSchema = z.object({
-  name: z.string().trim().min(1, 'Enter your name').max(80),
-  // null: the server's time zone.
-  timeZone: timeZoneSchema.nullable(),
-});
-export const AboutYouSchema = z.object({ aboutYou: z.string().max(8000) });
-
 // A photo is a small square image, resized in the browser, as a data address.
 const PhotoSchema = z
   .string()
   .max(400_000)
   .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, 'Choose a PNG, JPEG or WebP image');
+
+export const ProfileSchema = z.object({
+  name: z.string().trim().min(1, 'Enter your name').max(80),
+  // null: the server's time zone.
+  timeZone: timeZoneSchema.nullable(),
+  // null removes the photo; left out, it stays as it is.
+  photo: PhotoSchema.nullable().optional(),
+});
+export const AboutYouSchema = z.object({ aboutYou: z.string().max(8000) });
 
 export const NewSpaceSchema = z.object({
   name: z.string().trim().min(1, 'Enter a name').max(60),
@@ -341,6 +344,7 @@ export type Person = {
   id: string;
   name: string;
   email: string;
+  photo: string | null;
   role: 'admin' | 'user';
   twoFactorEnabled: boolean;
   createdAt: string;

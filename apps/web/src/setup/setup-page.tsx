@@ -4,7 +4,7 @@ import { Check } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api, setupToken } from '../api';
-import { Loading, Logo, Notice } from '../components/ui';
+import { AppLoading, Loading, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 import { AiStep } from './step-ai';
 import { AssistantStep } from './step-assistant';
@@ -64,7 +64,7 @@ export function SetupPage() {
     heading.current?.focus();
   }, [requested]);
 
-  if (linkToken || status.isPending || session.pending) return <Loading />;
+  if (linkToken || status.isPending || session.pending) return <AppLoading />;
   if (status.error) return <Frame>{<Notice tone="error">{status.error.message}</Notice>}</Frame>;
   const state = status.data?.state;
   if (state === 'finished') return <Navigate to="/" replace />;

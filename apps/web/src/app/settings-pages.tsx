@@ -23,6 +23,7 @@ import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router
 import { api, errorText } from '../api';
 import { authClient, authErrorText } from '../auth';
 import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
+import { PhotoPicker } from '../components/photo-picker';
 import { Button, Field, Loading, Notice } from '../components/ui';
 import { AiStep } from '../setup/step-ai';
 import { TwoStepStep } from '../setup/step-basics';
@@ -124,19 +125,6 @@ function useSpace(): { me: Me; space: SpaceView | undefined } {
   return { me, space: me.spaces.find((item) => item.id === spaceId) };
 }
 
-// A photo is cut to a square and made 256 pixels wide, so that it stays small.
-async function squarePhoto(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const side = Math.min(bitmap.width, bitmap.height);
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  canvas
-    .getContext('2d')
-    ?.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256);
-  return canvas.toDataURL('image/jpeg', 0.85);
-}
-
 // Each space gets its own form.
 export function SpaceDetailsRoute() {
   const { spaceId } = useParams();
@@ -186,26 +174,12 @@ function SpaceDetailsPage() {
   return (
     <SettingsPage group="space" groupName={space.name} title="Space details">
       <form className="stack-24" onSubmit={save} noValidate>
-        <div className="row">
-          <SpaceMark space={{ ...space, name, photo }} large />
-          <label className="button">
-            Choose a photo
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              className="visually-hidden"
-              onChange={async (event) => {
-                const file = event.target.files?.[0];
-                if (file) setPhoto(await squarePhoto(file).catch(() => photo));
-              }}
-            />
-          </label>
-          {photo && (
-            <Button variant="quiet" onClick={() => setPhoto(null)}>
-              Remove photo
-            </Button>
-          )}
-        </div>
+        <PhotoPicker
+          photo={photo}
+          onChange={setPhoto}
+          title="Space photo"
+          mark={<SpaceMark space={{ ...space, name, photo }} large />}
+        />
         <Field label="Name" hint="Just for you, to know what the space is about.">
           {(props) => (
             <input
@@ -229,21 +203,21 @@ function SpaceDetailsPage() {
         </Field>
         {error && <Notice tone="error">{error}</Notice>}
         {saved.notice}
-        <div>
+        <div className="save-bar">
           <Button type="submit" variant="primary" busy={busy} disabled={!name.trim()}>
             Save
           </Button>
         </div>
       </form>
       {me.spaces.length > 1 && (
-        <section className="stack-8">
-          <h2>Delete this space</h2>
-          <p className="supporting">Its assistants, their instructions and its vault are deleted.</p>
-          <div>
-            <Button variant="danger-outline" onClick={() => setDeleting(true)}>
-              Delete space
-            </Button>
+        <section className="delete-row">
+          <div className="delete-row-text">
+            <h2>Delete this space</h2>
+            <p className="supporting">Its assistants, their instructions and its vault are deleted.</p>
           </div>
+          <Button variant="danger-outline" aria-label="Delete this space" onClick={() => setDeleting(true)}>
+            Delete
+          </Button>
         </section>
       )}
       <ConfirmDialog
@@ -267,17 +241,18 @@ export function ProfilePage() {
   const queryClient = useQueryClient();
   const [name, setName] = useState(me.user.name);
   const [timeZone, setTimeZone] = useState<string | null>(me.user.timeZone);
+  const [photo, setPhoto] = useState<string | null>(me.user.photo);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saved = useSaved();
-  const changed = name.trim() !== me.user.name || timeZone !== me.user.timeZone;
+  const changed = name.trim() !== me.user.name || timeZone !== me.user.timeZone || photo !== me.user.photo;
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await api('PUT', '/api/me/profile', { name: name.trim(), timeZone });
+      await api('PUT', '/api/me/profile', { name: name.trim(), timeZone, photo });
       await queryClient.invalidateQueries({ queryKey: ['me'] });
       saved.show();
     } catch (cause) {
@@ -290,9 +265,13 @@ export function ProfilePage() {
   return (
     <SettingsPage group="account" groupName="Your account" title="Profile">
       <div className="profile-card">
-        <span className="person-mark large" aria-hidden="true">
-          {(name.trim()[0] ?? '?').toUpperCase()}
-        </span>
+        <PhotoPicker
+          photo={photo}
+          onChange={setPhoto}
+          title="Your photo"
+          className="small"
+          mark={<PersonMark name={name.trim() || me.user.name} photo={photo} large />}
+        />
         <div className="tight">
           <span className="profile-name">{name.trim() || me.user.name}</span>
           <span className="supporting">{me.user.email}</span>
@@ -847,7 +826,7 @@ export function PeoplePage() {
         {people.data?.map((person) => (
           <li key={person.id}>
             <div className="row grow">
-              <PersonMark name={person.name} />
+              <PersonMark name={person.name} photo={person.photo} />
               <div className="stack-8">
                 <span className="label">{person.name}</span>
                 <span className="supporting">{person.email}</span>

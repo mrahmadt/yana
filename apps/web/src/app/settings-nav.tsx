@@ -81,7 +81,7 @@ export function SettingsNav({ me, space }: { me: Me; space: SpaceView | null }) 
         <hr className="nav-rule" />
         <section className="stack-8">
           <div className="settings-group-head">
-            <PersonMark name={me.user.name} />
+            <PersonMark name={me.user.name} photo={me.user.photo} />
             <div className="tight grow">
               <span className="label">Your account</span>
               <span className="supporting">{GROUP_CAPTION.account}</span>

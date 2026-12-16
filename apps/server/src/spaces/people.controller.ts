@@ -62,6 +62,7 @@ export class PeopleController {
       id: row.id,
       name: row.name,
       email: row.email,
+      photo: row.photo,
       role: row.role,
       twoFactorEnabled: row.twoFactorEnabled === true,
       createdAt: row.createdAt.toISOString(),
