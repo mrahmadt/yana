@@ -139,6 +139,20 @@ describe('people and spaces', () => {
     ).toBe(200);
     expect((await user.get('/api/me')).json.spaces).toEqual([]);
     expect((await user.get('/api/people')).status).toBe(403);
+
+    // A person's photo: set, kept when left out, shown to the admin, kept out of the session, and removed.
+    const photo = 'data:image/jpeg;base64,/9j/4AAQ';
+    const profile = { name: 'Sara', timeZone: null };
+    expect((await user.put('/api/me/profile', { ...profile, photo })).status).toBe(204);
+    expect((await user.put('/api/me/profile', profile)).status).toBe(204);
+    expect((await user.get('/api/me')).json.user.photo).toBe(photo);
+    expect(
+      (await admin.get('/api/people')).json.find((person: { id: string }) => person.id === saraRow?.id).photo,
+    ).toBe(photo);
+    expect(JSON.stringify((await user.get('/api/auth/get-session')).json)).not.toContain(photo);
+    expect((await user.put('/api/me/profile', { ...profile, photo: 'https://example.com/me.png' })).status).toBe(400);
+    expect((await user.put('/api/me/profile', { ...profile, photo: null })).status).toBe(204);
+    expect((await user.get('/api/me')).json.user.photo).toBeNull();
     const work = await user.post('/api/spaces', { name: 'Work', assistantName: 'Nora' });
     expect(work.json.name).toBe('Work');
     const listed = (await user.get(`/api/spaces/${work.json.id}/assistants`)).json;
