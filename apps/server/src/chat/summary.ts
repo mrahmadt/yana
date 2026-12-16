@@ -12,7 +12,7 @@ import { DB } from '../tokens';
 import { ChatEvents } from './events';
 import { dayOf, stampOf } from './instructions';
 import { messageView } from './message-view';
-import { keepOf, newestLines, outputShare, rawMessage, rawTokens, roomOf, thresholdOf, UNCALIBRATED } from './size';
+import { keepOf, newestLines, outputShare, PER_MESSAGE, rawTokens, roomOf, thresholdOf, UNCALIBRATED } from './size';
 
 type MessageRow = typeof messages.$inferSelect;
 
@@ -109,6 +109,13 @@ export class SummaryService {
       let current: Queued | null = { job, before };
       while (current) {
         await current.before.catch(() => {});
+        // A newer reply ended while this one's learning ran: its learning comes first.
+        const newer: Queued | null = entry.next;
+        if (newer) {
+          entry.next = null;
+          current = newer;
+          continue;
+        }
         let again = false;
         try {
           again = await this.run(current.job);
@@ -150,11 +157,9 @@ export class SummaryService {
       (row) =>
         row.role === 'user' || ((row.status === 'complete' || row.status === 'stopped') && row.text.trim() !== ''),
     );
+    // Counted as a reply's request counts it: the text times the multiplier, and the message around it.
     const costOf = (row: MessageRow) =>
-      Math.ceil(
-        rawMessage(row.role === 'user' ? `${stampOf(row.createdAt, job.zone)}\n${row.text}` : row.text) *
-          job.multiplier,
-      );
+      cost(row.role === 'user' ? `${stampOf(row.createdAt, job.zone)}\n${row.text}` : row.text) + PER_MESSAGE;
     const costs = usable.map(costOf);
     const total = costs.reduce((sum, each) => sum + each, 0);
     const threshold = thresholdOf(job.room, job.fixed);
@@ -386,8 +391,9 @@ export class SummaryService {
               run: async (input) => (await staged.tool.run(input)).output,
             },
           },
-          // One call: its saves run, and nothing more is asked.
+          // One call: its saves run, and nothing more is asked; a server that refuses tools is not asked again.
           maxSteps: 1,
+          withoutTools: false,
           maxOutputTokens: outputShare(window, maxOutput),
         },
         controller.signal,
