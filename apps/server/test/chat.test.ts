@@ -1129,6 +1129,19 @@ describe('long chats', () => {
     });
   });
 
+  it('lets the admin enter the window of a model of their own server, which Yana then counts', async () => {
+    await windowIs(50_000);
+    const path = `/api/ai/connections/${connectionId}/window`;
+    expect((await sara.put(path, { model: 'test-model', tokens: 2000 })).status).toBe(403);
+    expect((await admin.put(path, { model: 'no-such-model', tokens: 2000 })).status).toBe(400);
+    expect((await admin.put(path, { model: 'test-model', tokens: 10 })).status).toBe(400);
+    const entered = await admin.put(path, { model: 'test-model', tokens: 2000 });
+    expect(entered.status).toBe(200);
+    expect(entered.json.models.find((model: { id: string }) => model.id === 'test-model').contextWindow).toBe(2000);
+    expect((await say('y'.repeat(20_000))).ended.error).toContain('This message is too long');
+    expect((await admin.put(path, { model: 'test-model', tokens: null })).json.models[0].contextWindow).toBe(50_000);
+  });
+
   it('fails plainly when the chat or the message is too long, and never sends again after a tool ran', async () => {
     await windowIs(50_000);
     ai.refuse = [

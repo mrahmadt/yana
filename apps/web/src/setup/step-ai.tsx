@@ -298,6 +298,7 @@ function ConnectionRow({ connection, onChanged }: { connection: Connection; onCh
     }
   };
   const count = connection.models.length;
+  const [windows, setWindows] = useState(false);
   return (
     <li>
       <div className="stack-8">
@@ -320,11 +321,95 @@ function ConnectionRow({ connection, onChanged }: { connection: Connection; onCh
           label={`More actions for ${connection.label}`}
           items={[
             { label: 'Refresh models', onSelect: run(`/api/ai/connections/${connection.id}/refresh`, 'POST') },
+            ...(connection.provider === 'openai-compatible' && count > 0
+              ? [{ label: 'Context windows', onSelect: () => setWindows(true) }]
+              : []),
             { label: 'Remove', danger: true, onSelect: run(`/api/ai/connections/${connection.id}`, 'DELETE') },
           ]}
         />
       </div>
+      {windows && <WindowsDialog connection={connection} onClose={() => setWindows(false)} onChanged={onChanged} />}
     </li>
+  );
+}
+
+// The context window of each model of the admin's own server: how much of a chat Yana gives it at once.
+function WindowsDialog({
+  connection,
+  onClose,
+  onChanged,
+}: {
+  connection: Connection;
+  onClose: () => void;
+  onChanged: () => Promise<void>;
+}) {
+  return (
+    <Dialog open title="Context windows" onClose={onClose}>
+      <p className="supporting">
+        How many tokens each model of your server can read at once. Enter it when your server holds less than Yana
+        assumes, so that long chats are summarized in time. Leave it empty for the server's own figure, or 32,000.
+      </p>
+      <div className="stack">
+        {connection.models.map((model) => (
+          <WindowField key={model.id} connectionId={connection.id} model={model} onChanged={onChanged} />
+        ))}
+      </div>
+      <div className="row">
+        <Button onClick={onClose}>Done</Button>
+      </div>
+    </Dialog>
+  );
+}
+
+function WindowField({
+  connectionId,
+  model,
+  onChanged,
+}: {
+  connectionId: string;
+  model: Model;
+  onChanged: () => Promise<void>;
+}) {
+  const [value, setValue] = useState(model.contextWindow ? String(model.contextWindow) : '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const tokens = value.trim() === '' ? null : Number.parseInt(value.replace(/[,\s]/g, ''), 10);
+      if (tokens !== null && !Number.isFinite(tokens)) throw new Error('Enter a number of tokens');
+      await api('PUT', `/api/ai/connections/${connectionId}/window`, { model: model.id, tokens });
+      await onChanged();
+      setSaved(true);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Field label={model.name} hint={saved ? 'Saved' : 'Tokens, such as 32768'} error={error}>
+      {(props) => (
+        <div className="row">
+          <input
+            {...props}
+            className="input grow"
+            inputMode="numeric"
+            value={value}
+            onChange={(event) => {
+              setValue(event.target.value);
+              setSaved(false);
+            }}
+          />
+          <Button busy={busy} onClick={() => void save()}>
+            Save
+          </Button>
+        </div>
+      )}
+    </Field>
   );
 }
 
