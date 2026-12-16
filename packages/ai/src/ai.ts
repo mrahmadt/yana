@@ -15,7 +15,7 @@ import {
   listOpenAiStyleModels,
   type ModelKind,
 } from './list-models';
-import { withParams, withProviderOptions } from './middleware';
+import { withAnthropicCache, withParams, withProviderOptions } from './middleware';
 import { KEY_PROVIDERS, type KeyProvider } from './providers';
 import type { AiOptions, ChatGptCredential, CopilotCredential, Credential, KeyCredential, ListedModel } from './types';
 
@@ -98,7 +98,9 @@ export async function languageModel(
         withOpenAiEffort(withProviderOptions(params, 'openai', { store: false }), effort),
       );
     case 'anthropic':
-      return withParams(createAnthropic(settings)(modelId), (params) => withAnthropicEffort(params, modelId, effort));
+      return withParams(createAnthropic(settings)(modelId), (params) =>
+        withAnthropicEffort(withAnthropicCache(params), modelId, effort),
+      );
     case 'google':
       return withParams(createGoogle(settings)(modelId), (params) => withGoogleEffort(params, effort));
     case 'openai-compatible':

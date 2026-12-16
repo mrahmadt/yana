@@ -5,7 +5,7 @@ import type { LanguageModel } from 'ai';
 import { compatibleBody, explicitLevels, type ReasoningEffort, withAnthropicEffort, withOpenAiEffort } from './effort';
 import { AiError, httpError, isRecord } from './errors';
 import { getModelList, send } from './http';
-import { withParams, withProviderOptions } from './middleware';
+import { withAnthropicCache, withParams, withProviderOptions } from './middleware';
 import type { AiOptions, CopilotCredential, CopilotTokens, ListedModel } from './types';
 
 // The values of Copilot Chat, the VS Code extension, as the archive took them from pi-ai 1.5.0. GitHub may stop
@@ -303,7 +303,7 @@ export async function copilotLanguageModel(
       // The package adds /messages to its address, and Copilot serves the Messages API under /v1.
       return withParams(
         createAnthropic({ baseURL: `${fresh.apiUrl}/v1`, apiKey: '', fetch: send })(modelId),
-        (params) => withAnthropicEffort(params, modelId, effort),
+        (params) => withAnthropicEffort(withAnthropicCache(params), modelId, effort),
       );
     case 'responses':
       return withParams(createOpenAI({ baseURL: fresh.apiUrl, apiKey: '', fetch: send }).responses(modelId), (params) =>

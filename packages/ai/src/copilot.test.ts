@@ -159,5 +159,7 @@ describe('GitHub Copilot connection', () => {
     expect(calls[0]?.headers.get('authorization')).toBe('Bearer ct');
     expect(calls[0]?.headers.get('x-api-key')).toBeNull();
     expect(calls[0]?.headers.get('x-initiator')).toBe('user');
+    // Claude through Copilot caches only when asked, as at Anthropic.
+    expect(JSON.parse(calls[0]?.body ?? '{}').cache_control).toEqual({ type: 'ephemeral' });
   });
 });

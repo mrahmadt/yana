@@ -97,6 +97,23 @@ describe('testModel', () => {
     expect(bodyOf(calls[2]).stream_options).toEqual({ include_usage: true });
   });
 
+  it('asks for caching where a provider caches only when asked', async () => {
+    const { fetch, calls } = stubFetch(() => json({ error: { message: 'stop here' } }, 500));
+    await testModel({ provider: 'anthropic', apiKey: 'k' }, 'claude-sonnet-5', { fetch });
+    expect(calls[0]?.url).toBe('https://api.anthropic.com/v1/messages');
+    expect(bodyOf(calls[0]).cache_control).toEqual({ type: 'ephemeral' });
+    // With an effort too: neither option takes the other's place.
+    await testModel({ provider: 'anthropic', apiKey: 'k' }, 'claude-sonnet-5', { fetch, reasoningEffort: 'high' });
+    expect(bodyOf(calls[1]).cache_control).toEqual({ type: 'ephemeral' });
+    expect(bodyOf(calls[1]).output_config).toEqual({ effort: 'high' });
+    // Through OpenRouter, for Claude models only.
+    await testModel({ provider: 'openrouter', apiKey: 'k' }, 'anthropic/claude-sonnet-5', { fetch });
+    expect(bodyOf(calls[2]).cache_control).toEqual({ type: 'ephemeral' });
+    await testModel({ provider: 'openrouter', apiKey: 'k' }, 'openai/gpt-5.1', { fetch, reasoningEffort: 'low' });
+    expect(bodyOf(calls[3]).cache_control).toBeUndefined();
+    expect(bodyOf(calls[3]).reasoning).toEqual({ effort: 'low' });
+  });
+
   it('asks OpenAI not to store the request', async () => {
     const { fetch, calls } = stubFetch(() => json({ error: { message: 'stop here' } }, 500));
     const result = await testModel({ provider: 'openai', apiKey: 'k' }, 'gpt-5.1', { fetch });
