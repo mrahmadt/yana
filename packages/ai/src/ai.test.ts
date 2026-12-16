@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { streamReply, testEmbedding, testModel } from './ai';
+import { generateReply, streamReply, testEmbedding, testModel } from './ai';
 import { PROVIDERS } from './providers';
 import { type Call, chunk, json, sse, stubFetch } from './test-helpers';
 
@@ -223,6 +223,22 @@ describe('streamReply', () => {
     };
     await expect(run()).rejects.toThrow('Anthropic stopped before the reply was finished.');
     expect(pieces).toEqual(['Half a re']);
+  });
+
+  it('prints nothing when a reply for writing help or a model test fails', async () => {
+    const printed: unknown[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => printed.push(args);
+    try {
+      const { fetch } = stubFetch(() => json({ error: { message: 'the secret request' } }, 500));
+      await expect(generateReply(server, 'test-model', { system: '', prompt: 'my notes' }, { fetch })).rejects.toThrow(
+        'The server returned an error (HTTP 500).',
+      );
+      expect(await testModel(server, 'test-model', { fetch })).toMatchObject({ ok: false });
+    } finally {
+      console.error = original;
+    }
+    expect(printed).toEqual([]);
   });
 
   it('ends without an error when it is aborted', async () => {

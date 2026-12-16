@@ -11,6 +11,7 @@ import { AppModule } from './app.module';
 import type { Auth } from './auth';
 import type { Config } from './config';
 import type { Db } from './db';
+import { QuietExceptionFilter } from './quiet-errors';
 import { RemoteAccessService } from './remote/remote.service';
 import { SettingsStore } from './settings/settings-store';
 import { AUTH } from './tokens';
@@ -56,6 +57,7 @@ export async function createApp(config: Config, db: Db): Promise<NestFastifyAppl
   const app = await NestFactory.create<NestFastifyApplication>(AppModule.forRoot(config, db), adapter, {
     logger: ['warn', 'error', 'fatal'],
   });
+  app.useGlobalFilters(new QuietExceptionFilter(app.getHttpAdapter()));
   const fastify = app.getHttpAdapter().getInstance();
   await mountAuth(fastify, app.get<Auth>(AUTH), config.PUBLIC_URL);
   const webDir = config.WEB_DIR ?? join(import.meta.dirname, '../../web/dist');

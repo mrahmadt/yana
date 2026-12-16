@@ -21,6 +21,10 @@ import type { AiOptions, ChatGptCredential, CopilotCredential, Credential, KeyCr
 
 type Subscription = ChatGptCredential | CopilotCredential;
 
+// Every streamed call reads its error from the stream and turns it into an AiError. Without this, the AI SDK also
+// prints the error to the console, and a provider's error can hold what the person wrote.
+const quiet = () => {};
+
 function subscriptionOf(credential: Credential): Subscription | undefined {
   return 'tokens' in credential && (credential.provider === 'chatgpt' || credential.provider === 'github-copilot')
     ? credential
@@ -158,6 +162,7 @@ async function runTest(model: LanguageModel, withTools: boolean, signal: AbortSi
     prompt: TEST_PROMPT,
     abortSignal: signal,
     maxRetries: 0,
+    onError: quiet,
     ...(withTools && {
       tools: {
         get_time: tool({
@@ -244,6 +249,7 @@ export async function generateReply(
       maxOutputTokens: request.maxOutputTokens,
       abortSignal: signal,
       maxRetries: 1,
+      onError: quiet,
     });
     let text = '';
     for await (const part of result.fullStream) {
@@ -277,8 +283,7 @@ export async function* streamReply(
       messages: request.messages,
       abortSignal: options.signal,
       maxRetries: 1,
-      // The error comes through the stream below. The AI SDK would also print it, and it can hold the conversation.
-      onError: () => {},
+      onError: quiet,
     });
     for await (const part of result.fullStream) {
       if (part.type === 'error') throw part.error;
