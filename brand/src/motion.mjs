@@ -146,3 +146,44 @@ export function motionSvg({ shape, colour, state, still = false }) {
     style: moving ? css(scope, motion, anchor) : undefined,
   });
 }
+
+// The line that runs around an assistant while it works, around its kite tile or its photo alike, the same saffron
+// for every assistant. Units: the avatar is 100 wide and sits in the middle of a box 124 wide, so the outline is
+// drawn 1.24 times the avatar's size, centred on it. Its corners follow the tile's.
+// The corner of an assistant's tile, as a share of its side: a photo is cut to the same rounded square.
+export const TILE_CORNER = 56 / 256;
+
+export const OUTLINE = {
+  box: 124,
+  inset: 3.72,
+  width: 3.72,
+  colour: CORE.saffron,
+  // The running arc, as a share of the outline's length, and the faint full track under it.
+  arc: 26,
+  track: 0.18,
+  durationMs: 1800,
+};
+
+export function outlineSvg({ still = false } = {}) {
+  const { box, inset, width, colour, arc, track, durationMs } = OUTLINE;
+  const avatar = 100;
+  const gap = (box - avatar) / 2 - inset;
+  const r = avatar * TILE_CORNER + gap;
+  const a = inset;
+  const b = box - inset;
+  const d = `M${fmt(a + r)} ${fmt(a)}H${fmt(b - r)}A${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(b)} ${fmt(a + r)}V${fmt(b - r)}A${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(b - r)} ${fmt(b)}H${fmt(a + r)}A${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(a)} ${fmt(b - r)}V${fmt(a + r)}A${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(a + r)} ${fmt(a)}Z`;
+  const scope = `working-outline${still ? '-still' : ''}`;
+  const line = (extra) => `<path d="${d}" fill="none" stroke="${colour}" stroke-width="${fmt(width)}" stroke-linecap="round" ${extra}/>`;
+  // Still, the outline is whole: it says "working" without moving.
+  const body = still
+    ? `<g class="${scope}" data-state="working">${line('')}</g>`
+    : `<g class="${scope}" data-state="working">${line(`stroke-opacity="${track}"`)}${line(`class="arc" pathLength="100" stroke-dasharray="${arc} ${100 - arc}"`)}</g>`;
+  const style = still
+    ? undefined
+    : [
+        `.${scope} .arc { animation: ${scope}-run ${durationMs}ms linear infinite; }`,
+        `@keyframes ${scope}-run { to { stroke-dashoffset: -100; } }`,
+        `@media (prefers-reduced-motion: reduce) { .${scope} .arc { animation: none; stroke-dasharray: none; } }`,
+      ].join('\n');
+  return svgDocument({ width: box, height: box, title: `Assistant working${still ? ' (still)' : ''}`, body, style });
+}

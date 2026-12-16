@@ -1,13 +1,15 @@
-import type { AiDefaultsView, AssistantView } from '@app/contracts';
+import { type AiDefaultsView, type AssistantView, activityOf } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { ChatView } from '../chat/chat-view';
-import { Kite } from '../components/kite';
+import { AssistantMark } from '../components/kite';
 import { ConfirmDialog, RowMenu } from '../components/overlay';
+import { PhotoSheet } from '../components/photo-picker';
 import { Loading, Notice } from '../components/ui';
 import { MeetForm } from '../setup/step-assistant';
+import { ACTIVITY_WORDS } from './activity';
 import { useAssistants } from './data';
 import type { ShellContext } from './shell';
 import { FirstSpace } from './shell';
@@ -32,17 +34,21 @@ export function AssistantPage() {
     queryKey: ['assistant', assistantId],
     queryFn: () => api<AssistantView>('GET', `/api/assistants/${assistantId}`),
   });
+  // What it is doing, and its photo, as the sidebar has them: kept up to date by the chats' events.
+  const listed = useAssistants(space?.id).data?.find((item) => item.id === assistantId);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [photoSheet, setPhotoSheet] = useState(false);
 
   if (assistant.isPending) return <Loading />;
   if (!assistant.data || !space) return <Notice tone="error">{assistant.error?.message ?? 'Not found'}</Notice>;
-  const view = assistant.data;
+  const view = listed ?? assistant.data;
+  const words = ACTIVITY_WORDS[activityOf(view.newest)];
 
-  const run = async (method: string, path: string, after?: () => void) => {
+  const run = async (method: string, path: string, after?: () => void, body?: unknown) => {
     setError(null);
     try {
-      await api(method, path);
+      await api(method, path, body);
       await queryClient.invalidateQueries({ queryKey: ['assistants', space.id] });
       await queryClient.invalidateQueries({ queryKey: ['assistant', view.id] });
       await queryClient.invalidateQueries({ queryKey: ['me'] });
@@ -55,27 +61,34 @@ export function AssistantPage() {
   return (
     <>
       <header className="page-head">
-        <Kite kite={view.kite} size="small" />
+        <AssistantMark assistant={view} size="small" />
         <h1>{view.name}</h1>
         {view.isMain && <span className="badge">Main</span>}
+        {words && <span className="supporting">{words}</span>}
         <span className="grow" />
-        {(me.memoryMode !== 'off' || !view.isMain) && (
-          <RowMenu
-            label={`Options for ${view.name}`}
-            items={[
-              ...(me.memoryMode === 'off'
-                ? []
-                : [{ label: 'Memory', onSelect: () => navigate(`/s/${space.id}/a/${view.id}/memory`) }]),
-              ...(view.isMain
-                ? []
-                : [
-                    { label: 'Make main assistant', onSelect: () => run('POST', `/api/assistants/${view.id}/main`) },
-                    { label: 'Delete assistant', danger: true, onSelect: () => setDeleting(true) },
-                  ]),
-            ]}
-          />
-        )}
+        <RowMenu
+          label={`Options for ${view.name}`}
+          items={[
+            { label: view.photo ? 'Change photo' : 'Add a photo', onSelect: () => setPhotoSheet(true) },
+            ...(me.memoryMode === 'off'
+              ? []
+              : [{ label: 'Memory', onSelect: () => navigate(`/s/${space.id}/a/${view.id}/memory`) }]),
+            ...(view.isMain
+              ? []
+              : [
+                  { label: 'Make main assistant', onSelect: () => run('POST', `/api/assistants/${view.id}/main`) },
+                  { label: 'Delete assistant', danger: true, onSelect: () => setDeleting(true) },
+                ]),
+          ]}
+        />
       </header>
+      <PhotoSheet
+        open={photoSheet}
+        onClose={() => setPhotoSheet(false)}
+        photo={view.photo}
+        title={`Photo of ${view.name}`}
+        onChange={(photo) => void run('PATCH', `/api/assistants/${view.id}`, undefined, { photo })}
+      />
       <ConfirmDialog
         open={deleting}
         title={`Delete ${view.name}?`}

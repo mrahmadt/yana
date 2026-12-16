@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ReadMark, ReplyMark } from './chat';
 
 // The API between Yana Server and its apps.
 
@@ -224,6 +225,12 @@ export function defaultKite(id: string): string {
   return KITES[hash % KITES.length] ?? 'delta-sky';
 }
 
+// A photo is a small square image, resized in the browser, as a data address.
+const PhotoSchema = z
+  .string()
+  .max(400_000)
+  .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, 'Choose a PNG, JPEG or WebP image');
+
 export const FirstAssistantSchema = z.object({
   name: z.string().trim().min(1, 'Enter a name').max(80),
   personality: z.enum(PERSONALITIES).nullable(),
@@ -234,8 +241,12 @@ export const FirstAssistantSchema = z.object({
     .nullable(),
   instructions: z.string().trim().max(20000),
   about: z.string().trim().max(1000),
+  // Shown instead of the kite. Left out: none, or as it is.
+  photo: PhotoSchema.nullable().optional(),
 });
 export type FirstAssistant = z.output<typeof FirstAssistantSchema>;
+// An assistant's photo: null removes it, and the kite shows again.
+export const AssistantPhotoSchema = z.object({ photo: PhotoSchema.nullable() });
 
 // Writing help for an assistant's instructions (`write`) and its About (`about`).
 export const AssistantDraftInputSchema = z.object({
@@ -276,8 +287,14 @@ export type AssistantView = {
   personality: Personality | null;
   // The chosen kite, or the one its id gives.
   kite: string;
+  // Shown instead of the kite when there is one.
+  photo: string | null;
   about: string;
   isMain: boolean;
+  // Its chat, null until it is first opened; the newest reply in it, and the reply the person has seen last.
+  chatId: string | null;
+  newest: ReplyMark | null;
+  read: ReadMark;
 };
 export type Me = {
   user: {
@@ -306,12 +323,6 @@ const timeZoneSchema = z.string().refine((value) => {
     return false;
   }
 }, 'Choose a time zone');
-
-// A photo is a small square image, resized in the browser, as a data address.
-const PhotoSchema = z
-  .string()
-  .max(400_000)
-  .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, 'Choose a PNG, JPEG or WebP image');
 
 export const ProfileSchema = z.object({
   name: z.string().trim().min(1, 'Enter your name').max(80),

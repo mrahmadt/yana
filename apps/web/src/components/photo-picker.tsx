@@ -15,23 +15,21 @@ async function squarePhoto(file: File): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.85);
 }
 
-// A photo with a pencil badge. Tapping it opens a sheet to choose, take or remove the photo.
-export function PhotoPicker({
+// The sheet to choose, take or remove a photo, opened by a photo's pencil badge or from a menu.
+export function PhotoSheet({
+  open,
+  onClose,
   photo,
   onChange,
-  mark,
   title,
-  className,
 }: {
+  open: boolean;
+  onClose: () => void;
   photo: string | null;
   onChange: (photo: string | null) => void;
-  // The photo, or the letter when there is none.
-  mark: ReactNode;
   // The sheet's title, such as "Space photo".
   title: string;
-  className?: string;
 }) {
-  const [open, setOpen] = useState(false);
   const choose = useRef<HTMLInputElement>(null);
   const take = useRef<HTMLInputElement>(null);
   // Only a touch screen has a camera to open from the page.
@@ -50,22 +48,10 @@ export function PhotoPicker({
   } as const;
 
   return (
-    <div className={`photo-picker ${className ?? ''}`}>
-      <button
-        type="button"
-        className="photo-picker-mark"
-        aria-label="Edit photo"
-        title="Edit photo"
-        onClick={() => setOpen(true)}
-      >
-        {mark}
-        <span className="photo-picker-badge" aria-hidden="true">
-          <Pencil size={16} />
-        </span>
-      </button>
+    <>
       <input ref={choose} {...input} />
       <input ref={take} capture="environment" {...input} />
-      <Dialog open={open} title={title} className="sheet" onClose={() => setOpen(false)}>
+      <Dialog open={open} title={title} className="sheet" onClose={onClose}>
         <div className="sheet-items">
           {[
             { label: 'Choose a photo', Icon: ImageIcon, ref: choose, show: true },
@@ -78,7 +64,7 @@ export function PhotoPicker({
                 type="button"
                 className="menu-item"
                 onClick={() => {
-                  setOpen(false);
+                  onClose();
                   ref.current?.click();
                 }}
               >
@@ -93,7 +79,7 @@ export function PhotoPicker({
                 type="button"
                 className="menu-item danger"
                 onClick={() => {
-                  setOpen(false);
+                  onClose();
                   onChange(null);
                 }}
               >
@@ -104,6 +90,42 @@ export function PhotoPicker({
           )}
         </div>
       </Dialog>
+    </>
+  );
+}
+
+// A photo with a pencil badge. Tapping it opens a sheet to choose, take or remove the photo.
+export function PhotoPicker({
+  photo,
+  onChange,
+  mark,
+  title,
+  className,
+}: {
+  photo: string | null;
+  onChange: (photo: string | null) => void;
+  // The photo, or the letter when there is none.
+  mark: ReactNode;
+  // The sheet's title, such as "Space photo".
+  title: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`photo-picker ${className ?? ''}`}>
+      <button
+        type="button"
+        className="photo-picker-mark"
+        aria-label="Edit photo"
+        title="Edit photo"
+        onClick={() => setOpen(true)}
+      >
+        {mark}
+        <span className="photo-picker-badge" aria-hidden="true">
+          <Pencil size={16} />
+        </span>
+      </button>
+      <PhotoSheet open={open} onClose={() => setOpen(false)} photo={photo} onChange={onChange} title={title} />
     </div>
   );
 }

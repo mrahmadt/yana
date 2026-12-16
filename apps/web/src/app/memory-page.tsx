@@ -3,9 +3,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { Link, Navigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
-import { Kite } from '../components/kite';
+import { AssistantMark } from '../components/kite';
 import { ConfirmDialog, RowMenu } from '../components/overlay';
 import { Button, Field, Loading, Notice } from '../components/ui';
+import { useAssistants } from './data';
 import { useSaved } from './settings-pages';
 import type { ShellContext } from './shell';
 
@@ -28,6 +29,7 @@ export function MemoryPage() {
     queryKey: ['assistant', assistantId],
     queryFn: () => api<AssistantView>('GET', `/api/assistants/${assistantId}`),
   });
+  const listed = useAssistants(space?.id).data?.find((item) => item.id === assistantId);
   const memory = useQuery({
     enabled: me.memoryMode !== 'off',
     queryKey: ['memory', assistantId],
@@ -52,7 +54,7 @@ export function MemoryPage() {
   return (
     <div className="page stack-24">
       <div className="row">
-        <Kite kite={assistant.data.kite} size="small" />
+        <AssistantMark assistant={listed ?? assistant.data} size="small" />
         <h1>Memory of {name}</h1>
       </div>
       {view.mode === 'basic' && (

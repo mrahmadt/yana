@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { appIconSvg, ICON_SPECS } from '../src/app-icon.mjs';
 import { allowedKites, assistantSvg, EXPRESSIONS, SAMPLE_KITE } from '../src/assistants.mjs';
 import { LOCKUP_FILES, lockup } from '../src/lockups.mjs';
-import { motionSvg, STATES } from '../src/motion.mjs';
+import { motionSvg, outlineSvg, STATES } from '../src/motion.mjs';
 
 const kit = new URL('../', import.meta.url);
 const read = (rel) => readFileSync(new URL(rel, kit), 'utf8');
@@ -27,6 +27,8 @@ test('generated SVGs are up to date', () => {
   for (const state of STATES) {
     expected.set(`motion/${state}.svg`, motionSvg({ ...SAMPLE_KITE, state }));
     expected.set(`motion/${state}-still.svg`, motionSvg({ ...SAMPLE_KITE, state, still: true }));
+    expected.set('motion/working-outline.svg', outlineSvg());
+    expected.set('motion/working-outline-still.svg', outlineSvg({ still: true }));
   }
   const stale = [...expected].filter(([file, svg]) => read(file) !== svg).map(([file]) => file);
   assert.deepEqual(stale, [], 'out of date: run node brand/scripts/build.mjs');

@@ -157,6 +157,7 @@ export class SetupService {
         name: assistants.name,
         personality: assistants.personality,
         kite: assistants.kite,
+        photo: assistants.photo,
         instructions: assistants.instructions,
         about: assistants.about,
       })

@@ -78,6 +78,13 @@
       "when": 1797436533706,
       "tag": "0010_drop_mem0",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797438321617,
+      "tag": "0011_assistant_states",
+      "breakpoints": true
     }
   ]
 }

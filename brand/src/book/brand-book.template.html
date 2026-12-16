@@ -44,6 +44,8 @@ figcaption{font-size:13px;color:var(--color-ink-muted);margin-top:8px}
 .h-120 svg{height:120px;width:auto}.h-96 svg{height:96px;width:auto}.h-72 svg{height:72px;width:auto}.h-48 svg{height:48px;width:auto}
 .av{display:inline-block;width:var(--s,48px);height:var(--s,48px);flex:none}
 .av svg{display:block;width:100%;height:100%}
+.av.outlined{position:relative}
+.av.outlined>svg:first-child{position:absolute;inset:calc(var(--s,48px)*-0.12);width:124%;height:124%}
 .row{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .stage{border-radius:16px;padding:28px;display:flex;align-items:center;justify-content:center;min-height:180px}
 .stage.light{background:var(--yana-core-cloud)}.stage.white{background:var(--color-panel);border:1px solid var(--color-separator)}
@@ -368,7 +370,7 @@ figcaption{font-size:13px;color:var(--color-ink-muted);margin-top:8px}
   <p class="lede">The kite adds character; the words carry the meaning. Every state has a still, which shows whenever someone has asked their system for less motion.</p>
   <div class="grid cols-3">
     <figure><span class="av" style="--s:120px">{{svg:motion/ready.svg}}</span><figcaption><b>Ready.</b> One sway when it appears, then still.</figcaption></figure>
-    <figure><span class="av" style="--s:120px">{{svg:motion/working.svg}}</span><figcaption><b>Working.</b> Climbs and sways while work runs.</figcaption></figure>
+    <figure><span class="av outlined" style="--s:120px">{{svg:motion/working-outline.svg}}{{svg:motion/working.svg}}</span><figcaption><b>Working.</b> Climbs and sways while work runs, and a saffron line runs around it; around a photo, the line alone.</figcaption></figure>
     <figure><span class="av" style="--s:120px">{{svg:motion/needs-you.svg}}</span><figcaption><b>Needs you.</b> Two tugs on the string, then it waits.</figcaption></figure>
     <figure><span class="av" style="--s:120px">{{svg:motion/done.svg}}</span><figcaption><b>Done.</b> Glides down once and settles.</figcaption></figure>
     <figure><span class="av" style="--s:120px">{{svg:motion/couldnt-finish.svg}}</span><figcaption><b>Couldn't finish.</b> The string goes slack.</figcaption></figure>

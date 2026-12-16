@@ -1,23 +1,26 @@
-import type { Me, SpaceView } from '@app/contracts';
+import { activityOf, isUnread, type Me, type SpaceView } from '@app/contracts';
 import {
   Blocks,
   Check,
   ChevronsUpDown,
+  CircleAlert,
   House,
   KeyRound,
   LogOut,
   MessagesSquare,
+  Pause,
   Plus,
   Server,
   Settings,
   UserRound,
 } from 'lucide-react';
 import { useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { authClient } from '../auth';
-import { Kite } from '../components/kite';
+import { AssistantMark } from '../components/kite';
 import { MenuButton } from '../components/overlay';
 import { Loading, Logo } from '../components/ui';
+import { ACTIVITY_WORDS } from './activity';
 import { spaceTone, useAssistants } from './data';
 import { NewSpaceDialog } from './new-space';
 
@@ -146,6 +149,7 @@ function SpaceSwitcher({ me, space }: { me: Me; space: SpaceView }) {
 
 export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
   const assistants = useAssistants(space.id);
+  const { pathname } = useLocation();
   const base = `/s/${space.id}`;
   const many = (assistants.data?.length ?? 0) > 1;
   return (
@@ -155,22 +159,33 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
       <nav className="stack-8" aria-label={`${space.name}: assistants and groups`}>
         <p className="nav-section">Assistants</p>
         {assistants.isPending && <Loading />}
-        {assistants.data?.map((assistant) => (
-          <NavLink
-            key={assistant.id}
-            to={`${base}/a/${assistant.id}`}
-            className="nav-row"
-            aria-label={assistant.isMain && many ? `${assistant.name}, main assistant` : undefined}
-          >
-            <Kite kite={assistant.kite} size="small" />
-            <span className="nav-name">{assistant.name}</span>
-            {assistant.isMain && many && (
-              <span className="end">
-                <House size={16} aria-hidden="true" />
-              </span>
-            )}
-          </NavLink>
-        ))}
+        {assistants.data?.map((assistant) => {
+          const to = `${base}/a/${assistant.id}`;
+          const activity = activityOf(assistant.newest);
+          // The chat that is open says it has been seen as soon as it is.
+          const unread = pathname !== to && isUnread(assistant.newest, assistant.read);
+          const main = assistant.isMain && many;
+          const words = [
+            assistant.name,
+            main && 'main assistant',
+            ACTIVITY_WORDS[activity]?.replace('…', '').toLowerCase(),
+            unread && 'new reply',
+          ].filter(Boolean);
+          return (
+            <NavLink key={assistant.id} to={to} className="nav-row" aria-label={words.join(', ')}>
+              <AssistantMark assistant={assistant} size="small" />
+              <span className="nav-name">{assistant.name}</span>
+              {(main || unread || activity === 'couldnt-finish' || activity === 'paused') && (
+                <span className="end" aria-hidden="true">
+                  {activity === 'couldnt-finish' && <CircleAlert size={16} className="nav-alert" />}
+                  {activity === 'paused' && <Pause size={16} />}
+                  {unread && <span className="unread-dot" />}
+                  {main && <House size={16} />}
+                </span>
+              )}
+            </NavLink>
+          );
+        })}
         <NavLink to={`${base}/new-assistant`} className="nav-row dashed">
           <Plus size={16} aria-hidden="true" />
           New assistant
