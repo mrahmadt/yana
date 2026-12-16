@@ -84,9 +84,18 @@ export class AppController {
     const input = parseBody(AboutYouHelpSchema, body);
     if (input.finish && !input.notes.trim() && input.answers.every((item) => 'skipped' in item))
       throw new BadRequestException('There’s nothing to write yet. Answer a question first.');
+    let space: { name: string; general: string } | undefined;
+    if (input.spaceId) {
+      const own = await this.ownSpace(request, input.spaceId);
+      const [row] = await this.db
+        .select({ aboutYou: user.aboutYou })
+        .from(user)
+        .where(eq(user.id, userId(request)));
+      space = { name: own.name, general: row?.aboutYou ?? '' };
+    }
     const call = {
       system: ABOUT_YOU_HELP_SYSTEM,
-      prompt: aboutYouHelpPrompt(input, (request.user?.name ?? '').split(' ')[0] ?? ''),
+      prompt: aboutYouHelpPrompt(input, (request.user?.name ?? '').split(' ')[0] ?? '', space),
       maxOutputTokens: ABOUT_YOU_HELP_MAX_OUTPUT_TOKENS,
     };
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -157,6 +166,25 @@ export class AppController {
       .update(user)
       .set({ aboutYou })
       .where(eq(user.id, userId(request)));
+  }
+
+  @Get('spaces/:id/about-you')
+  @UseGuards(SignedInGuard)
+  async spaceAboutYou(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return { aboutYou: (await this.ownSpace(request, id)).aboutYou };
+  }
+
+  @Put('spaces/:id/about-you')
+  @UseGuards(SignedInGuard)
+  @HttpCode(204)
+  async saveSpaceAboutYou(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ) {
+    const { aboutYou } = parseBody(AboutYouSchema, body);
+    const space = await this.ownSpace(request, id);
+    await this.db.update(spaces).set({ aboutYou }).where(eq(spaces.id, space.id));
   }
 
   // A new space comes with its main assistant.

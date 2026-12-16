@@ -17,6 +17,7 @@ export const ACCOUNT_PAGES: Page[] = [
 ];
 export const SPACE_PAGES: Page[] = [
   { path: 'details', label: 'Space details' },
+  { path: 'about-you', label: 'About you' },
   { path: 'vault', label: 'Vault' },
   { path: 'usage', label: 'Usage' },
 ];

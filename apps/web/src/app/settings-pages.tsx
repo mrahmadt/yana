@@ -521,10 +521,49 @@ function TwoStepSection() {
 type HelpAnswer = { question: string; answer: string } | { question: string; skipped: true };
 
 export function AboutYouPage() {
-  const about = useQuery({
-    queryKey: ['about-you'],
-    queryFn: () => api<{ aboutYou: string }>('GET', '/api/me/about-you'),
-  });
+  return (
+    <AboutYouEditor
+      path="/api/me/about-you"
+      group="account"
+      groupName="Your account"
+      intro="Every one of your assistants, in every space, reads these notes when it talks to you, so you don't have to repeat yourself. Only you can see them, and only you can change them."
+      placeholder="For example: I work as a product manager and have two kids. I write in Arabic and English."
+    />
+  );
+}
+
+export function SpaceAboutYouPage() {
+  const { space } = useSpace();
+  if (!space) return <Navigate to="/" replace />;
+  return (
+    <AboutYouEditor
+      key={space.id}
+      path={`/api/spaces/${space.id}/about-you`}
+      spaceId={space.id}
+      group="space"
+      groupName={space.name}
+      intro={`The assistants of ${space.name} read these notes after your general About you. Write here what only matters in ${space.name}, such as your job and team for a Work space.`}
+      placeholder="For example: I lead the product team of six people. Our weekly planning is on Sunday."
+    />
+  );
+}
+
+function AboutYouEditor({
+  path,
+  spaceId,
+  group,
+  groupName,
+  intro,
+  placeholder,
+}: {
+  path: string;
+  spaceId?: string;
+  group: SettingsGroup;
+  groupName: string;
+  intro: string;
+  placeholder: string;
+}) {
+  const about = useQuery({ queryKey: ['about-you', path], queryFn: () => api<{ aboutYou: string }>('GET', path) });
   const defaults = useQuery({
     queryKey: ['ai', 'defaults'],
     queryFn: () => api<AiDefaultsView>('GET', '/api/ai/defaults'),
@@ -544,7 +583,7 @@ export function AboutYouPage() {
     setBusy(true);
     setError(null);
     try {
-      await api('PUT', '/api/me/about-you', { aboutYou: value });
+      await api('PUT', path, { aboutYou: value });
       await about.refetch();
       setText(null);
       setUndo(null);
@@ -557,12 +596,7 @@ export function AboutYouPage() {
   };
 
   return (
-    <SettingsPage
-      group="account"
-      groupName="Your account"
-      title="About you"
-      intro="Every one of your assistants reads these notes when it talks to you, so you don't have to repeat yourself. Only you can see them, and only you can change them."
-    >
+    <SettingsPage group={group} groupName={groupName} title="About you" intro={intro}>
       {about.isPending ? (
         <Loading />
       ) : (
@@ -577,6 +611,7 @@ export function AboutYouPage() {
           {helping && (
             <AboutYouHelp
               notes={value}
+              spaceId={spaceId}
               onCancel={() => setHelping(false)}
               onUse={(draft) => {
                 setUndo(value);
@@ -593,7 +628,7 @@ export function AboutYouPage() {
                 rows={12}
                 maxLength={8000}
                 readOnly={helping}
-                placeholder="For example: I work as a product manager and have two kids. I write in Arabic and English."
+                placeholder={placeholder}
                 value={value}
                 onChange={(event) => {
                   setText(event.target.value);
@@ -633,10 +668,12 @@ export function AboutYouPage() {
 // Help me write About you: up to ten questions, one at a time, then a draft to review.
 function AboutYouHelp({
   notes,
+  spaceId,
   onCancel,
   onUse,
 }: {
   notes: string;
+  spaceId?: string;
   onCancel: () => void;
   onUse: (draft: string) => void;
 }) {
@@ -652,7 +689,12 @@ function AboutYouHelp({
     setBusy(finish ? 'draft' : 'question');
     setError(null);
     try {
-      const next = await api<AboutYouHelpStep>('POST', '/api/me/about-you/help', { notes, answers: given, finish });
+      const next = await api<AboutYouHelpStep>('POST', '/api/me/about-you/help', {
+        notes,
+        answers: given,
+        finish,
+        spaceId,
+      });
       setAnswers(given);
       setAnswer('');
       if (next.kind === 'question') setQuestion(next.question);

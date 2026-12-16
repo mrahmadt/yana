@@ -1,0 +1,1 @@
+ALTER TABLE "spaces" ADD COLUMN "about_you" text DEFAULT '' NOT NULL;
