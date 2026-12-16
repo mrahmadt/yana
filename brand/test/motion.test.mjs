@@ -57,6 +57,19 @@ test('svg markup', () => {
   assert.match(stringPath(read('motion/couldnt-finish.svg')), /[QC]/);
 });
 
+test('working outline', async () => {
+  const svg = read('motion/working-outline.svg');
+  assert.ok(svg.includes('#F5A524'), 'the outline is not saffron');
+  assert.ok(svg.includes('@media (prefers-reduced-motion: reduce)'), 'the outline ignores reduced motion');
+  assert.ok(!read('motion/working-outline-still.svg').includes('@keyframes'), 'the still outline moves');
+  for (const reducedMotion of ['reduce', 'no-preference']) {
+    const page = await raster.page(`<!doctype html><body>${svg}</body>`, { reducedMotion });
+    const running = await page.evaluate(() => document.getAnimations().length);
+    await page.close();
+    assert.equal(running > 0, reducedMotion === 'no-preference', `outline animation with ${reducedMotion}`);
+  }
+});
+
 test('no animation runs under reduced motion', async () => {
   for (const state of animated) {
     const page = await raster.page(`<!doctype html><body>${read(`motion/${state}.svg`)}</body>`, {

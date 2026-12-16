@@ -1,6 +1,9 @@
-import { defaultKite, KITE_COLOURS, KITE_SHAPES, KITES } from '@app/contracts';
+import { type AssistantView, activityOf, defaultKite, KITE_COLOURS, KITE_SHAPES, KITES } from '@app/contracts';
 import { Check } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
+import outlineUrl from '../../../../brand/motion/working-outline.svg?url';
+import outlineStillUrl from '../../../../brand/motion/working-outline-still.svg?url';
+import { type MotionState, motionSvg, OUTLINE, TILE_CORNER } from '../../../../brand/src/motion.mjs';
 import { Button } from './ui';
 
 const IMAGES = import.meta.glob<string>('../../../../brand/assistants/svg/*.svg', {
@@ -39,6 +42,95 @@ export function Kite({ kite, id, size }: { kite: string | null; id?: string; siz
   const shown = kite ?? (id ? defaultKite(id) : null);
   if (!shown) return null;
   return <img className={`kite ${size}`} src={url(shown)} alt="" />;
+}
+
+// Whether the person asked their system for less motion: then every state shows as its still.
+const lessMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+const useLessMotion = () =>
+  useSyncExternalStore(
+    (changed) => {
+      lessMotion.addEventListener('change', changed);
+      return () => lessMotion.removeEventListener('change', changed);
+    },
+    () => lessMotion.matches,
+  );
+
+// The assistants whose reply has just finished while a page watched: their kite plays Done once.
+const DONE_MS = 1200;
+const done = new Set<string>();
+const doneListeners = new Set<() => void>();
+const tellDone = () => {
+  for (const listener of doneListeners) listener();
+};
+export function playDone(assistantId: string) {
+  done.add(assistantId);
+  tellDone();
+  setTimeout(() => {
+    done.delete(assistantId);
+    tellDone();
+  }, DONE_MS);
+}
+const useDone = (assistantId: string) =>
+  useSyncExternalStore(
+    (changed) => {
+      doneListeners.add(changed);
+      return () => doneListeners.delete(changed);
+    },
+    () => done.has(assistantId),
+  );
+
+// Each kite in each state is drawn once, by the brand kit, and kept.
+const drawn = new Map<string, string>();
+function motionUrl(kite: string, state: MotionState, still: boolean): string {
+  const key = `${kite}:${state}:${still}`;
+  let url = drawn.get(key);
+  if (!url) {
+    const [shape = '', colour = ''] = kite.split('-');
+    url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(motionSvg({ shape, colour, state, still }))}`;
+    drawn.set(key, url);
+  }
+  return url;
+}
+
+// Where the outline sits: 1.24 times the avatar, centred on it.
+const outlineSpread = `${-(OUTLINE.box - 100) / 2}%`;
+
+// An assistant as the person sees it: its photo, or its kite moving as the brand kit's state for what it is doing; and
+// while it works, the saffron outline running around it. The words for the state are the page's to say.
+export function AssistantMark({
+  assistant,
+  size,
+}: {
+  assistant: Pick<AssistantView, 'id' | 'kite' | 'photo' | 'newest'>;
+  size: 'small' | 'large';
+}) {
+  const still = useLessMotion();
+  const justDone = useDone(assistant.id);
+  const activity = activityOf(assistant.newest);
+  const state: MotionState = activity === 'ready' && justDone ? 'done' : activity;
+  return (
+    <span className={`assistant-mark ${size}`} data-state={state}>
+      {assistant.photo ? (
+        <img
+          className="assistant-photo"
+          src={assistant.photo}
+          alt=""
+          style={{ borderRadius: `${TILE_CORNER * 100}%` }}
+        />
+      ) : (
+        // A new image for each state, so that a state that plays once plays again.
+        <img key={state} src={motionUrl(assistant.kite, state, still)} alt="" />
+      )}
+      {activity === 'working' && (
+        <img
+          className="working-outline"
+          src={still ? outlineStillUrl : outlineUrl}
+          alt=""
+          style={{ inset: outlineSpread, width: `${OUTLINE.box}%`, height: `${OUTLINE.box}%` }}
+        />
+      )}
+    </span>
+  );
 }
 
 export function KitePicker({ value, onPick }: { value: string | null; onPick: (kite: string | null) => void }) {

@@ -1,7 +1,8 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { ChatEvent, ChatMessage } from '@app/contracts';
+import { type AssistantView, type ChatEvent, type ChatMessage, isUnread } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ChatService } from '../src/chat/chat.service';
 import { ChatEvents } from '../src/chat/events';
 import { FactsService } from '../src/memory/facts';
 import { createSetupLink } from '../src/setup/links';
@@ -874,5 +875,113 @@ describe('Advanced memory', () => {
     expect((await admin.request('DELETE', `${path()}/facts/${cat?.id}`)).status).toBe(204);
     expect((await admin.request('DELETE', `${path()}/facts/${cat?.id}`)).status).toBe(404);
     expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
+  });
+});
+
+describe('assistant states', () => {
+  let spaceId: string;
+  let states: string;
+  const listed = async (): Promise<AssistantView> =>
+    (await admin.get(`/api/spaces/${spaceId}/assistants`)).json.find((item: AssistantView) => item.id === states);
+  const PHOTO = `data:image/png;base64,${Buffer.from('a small photo').toString('base64')}`;
+
+  beforeAll(async () => {
+    spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
+    states = (
+      await admin.post(`/api/spaces/${spaceId}/assistants`, {
+        name: 'States',
+        personality: null,
+        kite: null,
+        instructions: '',
+        about: '',
+        photo: PHOTO,
+      })
+    ).json.id;
+  });
+
+  it('gives each assistant its chat, its newest reply and what was seen, and tells which assistant a reply is of', async () => {
+    expect(await listed()).toMatchObject({ photo: PHOTO, chatId: null, newest: null, read: { seq: 0, attempt: 0 } });
+    const chat = (await admin.get(`/api/assistants/${states}/chat`)).json.chatId;
+    expect(await listed()).toMatchObject({ chatId: chat, newest: null });
+
+    const page = await listen(admin);
+    ai.hold = true;
+    const sent = await admin.post(`/api/chats/${chat}/messages`, { text: 'Hello' });
+    const reply = sent.json.reply;
+    await page.until((event) => event.type === 'delta' && event.messageId === reply.id);
+    expect((await listed()).newest).toEqual({ id: reply.id, seq: reply.seq, attempt: 1, status: 'streaming' });
+    expect(
+      page.events.some(
+        (event) => event.type === 'message' && event.message.id === reply.id && event.assistantId === states,
+      ),
+    ).toBe(true);
+    ai.hold = false;
+    ai.release();
+    await page.ended(reply.id);
+    const done = await listed();
+    expect(done.newest).toMatchObject({ status: 'complete' });
+    expect(isUnread(done.newest, done.read)).toBe(true);
+
+    // Seen: other pages are told, and it is no longer news.
+    const read = await admin.post(`/api/chats/${chat}/read`, { messageId: reply.id, attempt: 1 });
+    expect(read.json).toEqual({ seq: reply.seq, attempt: 1 });
+    await page.until((event) => event.type === 'read' && event.assistantId === states && event.read.seq === reply.seq);
+    const seen = await listed();
+    expect(isUnread(seen.newest, seen.read)).toBe(false);
+    // Not someone else's chat, not the person's own message, not a try that does not exist.
+    expect((await sara.post(`/api/chats/${chat}/read`, { messageId: reply.id, attempt: 1 })).status).toBe(404);
+    expect((await admin.post(`/api/chats/${chat}/read`, { messageId: sent.json.message.id, attempt: 1 })).status).toBe(
+      404,
+    );
+    expect((await admin.post(`/api/chats/${chat}/read`, { messageId: reply.id, attempt: 2 })).status).toBe(404);
+    page.close();
+  });
+
+  it('shows a failed reply as new, and its successful Try again as new again after it was seen', async () => {
+    const chat = (await listed()).chatId ?? '';
+    const page = await listen(admin);
+    ai.fail = 500;
+    const sent = await admin.post(`/api/chats/${chat}/messages`, { text: 'Fail first' });
+    const reply = sent.json.reply.id;
+    await page.ended(reply);
+    const failed = await listed();
+    expect(failed.newest).toMatchObject({ status: 'failed', attempt: 1 });
+    expect(isUnread(failed.newest, failed.read)).toBe(true);
+    await admin.post(`/api/chats/${chat}/read`, { messageId: reply, attempt: 1 });
+    ai.fail = 0;
+    await admin.post(`/api/chats/${chat}/messages/${reply}/retry`, { attempt: 1 });
+    await page.ended(reply, 2);
+    const retried = await listed();
+    expect(retried.newest).toMatchObject({ status: 'complete', attempt: 2 });
+    expect(isUnread(retried.newest, retried.read)).toBe(true);
+    // Seeing an earlier try again does not take back what was seen.
+    await admin.post(`/api/chats/${chat}/read`, { messageId: reply, attempt: 2 });
+    expect((await admin.post(`/api/chats/${chat}/read`, { messageId: reply, attempt: 2 })).json).toMatchObject({
+      attempt: 2,
+    });
+    page.close();
+  });
+
+  it('ends at start a reply that a restart left streaming', async () => {
+    const chat = (await listed()).chatId ?? '';
+    await yana.db.pool.query(
+      "insert into messages (chat_id, role, text, status) values ($1, 'user', 'Lost', 'complete'), ($1, 'assistant', 'Half', 'streaming')",
+      [chat],
+    );
+    expect((await listed()).newest).toMatchObject({ status: 'streaming' });
+    await yana.app.get(ChatService).onApplicationBootstrap();
+    expect((await listed()).newest).toMatchObject({ status: 'failed' });
+  });
+
+  it('changes and removes the photo, only for the person, and only an image', async () => {
+    const other = `data:image/jpeg;base64,${Buffer.from('another photo').toString('base64')}`;
+    const changed = await admin.patch(`/api/assistants/${states}`, { photo: other });
+    expect(changed.status).toBe(200);
+    expect(changed.json.photo).toBe(other);
+    expect((await listed()).photo).toBe(other);
+    expect((await admin.patch(`/api/assistants/${states}`, { photo: 'data:text/html;base64,AAAA' })).status).toBe(400);
+    expect((await sara.patch(`/api/assistants/${states}`, { photo: null })).status).toBe(404);
+    expect((await admin.patch(`/api/assistants/${states}`, { photo: null })).json.photo).toBeNull();
+    expect((await listed()).photo).toBeNull();
   });
 });

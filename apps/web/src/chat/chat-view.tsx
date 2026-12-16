@@ -1,4 +1,4 @@
-import type { AssistantView, ChatMessage, ToolCall } from '@app/contracts';
+import { type AssistantView, type ChatMessage, isUnread, type ToolCall } from '@app/contracts';
 import {
   ArrowDown,
   BookmarkCheck,
@@ -11,7 +11,8 @@ import {
   Square,
 } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Kite } from '../components/kite';
+import { api } from '../api';
+import { AssistantMark } from '../components/kite';
 import { Button, Loading, Notice } from '../components/ui';
 import { dirOf } from './direction';
 import { Markdown } from './markdown';
@@ -37,6 +38,29 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   const writing = newest?.status === 'streaming' ? newest : null;
   const onItsWay = sending && (newest?.seq ?? 0) <= sending.after ? sending.text : null;
   const canSend = chat.phase === 'ready' && !writing && !chat.busy && draft.trim() !== '';
+
+  // The newest reply, once it has ended, has been seen while this chat is on screen: the sidebar and the person's
+  // other pages stop showing it as new. A read that did not reach the server is sent again when the page shows again,
+  // or when the assistants are loaded again after the stream started again.
+  const reply = chat.messages.findLast((message) => message.role === 'assistant');
+  const sentRead = useRef<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the newest reply or what was seen changes.
+  useEffect(() => {
+    if (!chat.chatId || !reply || reply.status === 'streaming') return;
+    const mark = { id: reply.id, seq: reply.seq, attempt: reply.attempt, status: reply.status };
+    const key = `${reply.id}:${reply.attempt}`;
+    const read = () => {
+      if (document.visibilityState !== 'visible' || sentRead.current === key) return;
+      if (!isUnread(mark, assistant.read)) return;
+      sentRead.current = key;
+      api('POST', `/api/chats/${chat.chatId}/read`, { messageId: reply.id, attempt: reply.attempt }).catch(() => {
+        sentRead.current = null;
+      });
+    };
+    read();
+    document.addEventListener('visibilitychange', read);
+    return () => document.removeEventListener('visibilitychange', read);
+  }, [chat.chatId, reply?.id, reply?.attempt, reply?.status, assistant.read]);
 
   // Follows the chat as it grows while the person reads its end, and leaves them where they are otherwise.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the chat grows.
@@ -106,7 +130,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           {chat.phase === 'failed' && <Notice tone="error">{chat.error}</Notice>}
           {chat.phase === 'ready' && chat.messages.length === 0 && !onItsWay && (
             <div className="chat-empty">
-              <Kite kite={assistant.kite} size="large" />
+              <AssistantMark assistant={assistant} size="large" />
               <h2>{assistant.name}</h2>
               {assistant.about && <p className="supporting">{assistant.about}</p>}
             </div>

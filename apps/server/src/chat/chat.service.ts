@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { AiError, type ChatTool } from '@app/ai';
-import type { ChatMessage, ChatView, ModelRef, Personality, ToolCall } from '@app/contracts';
+import type { ChatMessage, ChatView, ModelRef, Personality, ReadMark, ToolCall } from '@app/contracts';
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
@@ -11,8 +11,9 @@ import {
   InternalServerErrorException,
   Logger,
   NotFoundException,
+  type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, desc, eq, lt, max, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, max, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { assistants, chats, messages, spaces, user } from '../db/schema';
@@ -37,6 +38,7 @@ type Run = {
   seq: number;
   attempt: number;
   chatId: string;
+  assistantId: string;
   userId: string;
   model: Model;
   text: string;
@@ -91,7 +93,7 @@ const isUniqueViolation = (error: unknown) => kindOf(error) === '23505';
 // apart from any request, so it goes on when the page closes. A `streaming` row is true only while its run is in
 // `runs`; one without a run was cut off, and is ended as failed the next time its chat is used.
 @Injectable()
-export class ChatService implements BeforeApplicationShutdown {
+export class ChatService implements BeforeApplicationShutdown, OnApplicationBootstrap {
   private readonly logger = new Logger('Chat');
   private readonly runs = new Map<string, Run>();
 
@@ -216,6 +218,55 @@ export class ChatService implements BeforeApplicationShutdown {
     return view(reply);
   }
 
+  // The person saw this try of a reply: their other pages and the sidebar stop showing it as new. Only an ended reply
+  // of the chat counts, and what they saw never goes back.
+  async read(userId: string, chatId: string, messageId: string, attempt: number): Promise<ReadMark> {
+    const chat = await this.own(userId, chatId);
+    const [reply] = await this.db
+      .select({ seq: messages.seq, attempt: messages.attempt })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.id, messageId),
+          eq(messages.chatId, chat.id),
+          eq(messages.role, 'assistant'),
+          eq(messages.attempt, attempt),
+          inArray(messages.status, ['complete', 'failed', 'stopped']),
+        ),
+      );
+    if (!reply) throw new NotFoundException('This reply is not there any more');
+    const [updated] = await this.db
+      .update(chats)
+      .set({ readSeq: reply.seq, readAttempt: reply.attempt })
+      .where(
+        and(
+          eq(chats.id, chat.id),
+          sql`(${chats.readSeq}, ${chats.readAttempt}) < (${reply.seq}::bigint, ${reply.attempt}::integer)`,
+        ),
+      )
+      .returning({ seq: chats.readSeq, attempt: chats.readAttempt });
+    const read = updated ?? { seq: chat.readSeq, attempt: chat.readAttempt };
+    if (updated)
+      this.events.publish(chat.userId, { type: 'read', chatId: chat.id, assistantId: chat.assistantId, read });
+    return read;
+  }
+
+  // At start, before any request: a reply left `streaming` by a crash or a restart belongs to no run, so it is ended as
+  // failed now, and no assistant shows as working for ever.
+  async onApplicationBootstrap(): Promise<void> {
+    const rows = await this.db
+      .select({ id: messages.id, attempt: messages.attempt, tools: messages.tools })
+      .from(messages)
+      .where(eq(messages.status, 'streaming'));
+    for (const row of rows) {
+      if (this.runs.has(row.id)) continue;
+      await this.db
+        .update(messages)
+        .set({ status: 'failed', error: INTERRUPTED, tools: withEnded(row.tools as ToolCall[]) })
+        .where(and(eq(messages.id, row.id), eq(messages.attempt, row.attempt), eq(messages.status, 'streaming')));
+    }
+  }
+
   // A clean shutdown ends the replies in progress, so that they show as cut off and can be tried again.
   async beforeApplicationShutdown(): Promise<void> {
     await Promise.all([...this.runs.values()].map((run) => this.finish(run, 'failed', INTERRUPTED)));
@@ -240,15 +291,26 @@ export class ChatService implements BeforeApplicationShutdown {
   // Tells the person's pages that a message changed after it ended, as when learning added lines to a reply.
   private async tell({ chatId, messageId }: { chatId: string; messageId: string }): Promise<void> {
     const [found] = await this.db
-      .select({ message: messages, userId: chats.userId })
+      .select({ message: messages, userId: chats.userId, assistantId: chats.assistantId })
       .from(messages)
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(messages.id, messageId), eq(messages.chatId, chatId)));
-    if (found) this.events.publish(found.userId, { type: 'message', chatId, message: view(found.message) });
+    if (found)
+      this.events.publish(found.userId, {
+        type: 'message',
+        chatId,
+        assistantId: found.assistantId,
+        message: view(found.message),
+      });
   }
 
   private publish(chat: ChatRow, row: MessageRow): void {
-    this.events.publish(chat.userId, { type: 'message', chatId: chat.id, message: view(row) });
+    this.events.publish(chat.userId, {
+      type: 'message',
+      chatId: chat.id,
+      assistantId: chat.assistantId,
+      message: view(row),
+    });
   }
 
   private register(chat: ChatRow, id: string, model: Model): Run {
@@ -257,6 +319,7 @@ export class ChatService implements BeforeApplicationShutdown {
       seq: 0,
       attempt: 0,
       chatId: chat.id,
+      assistantId: chat.assistantId,
       userId: chat.userId,
       model,
       text: '',
@@ -532,7 +595,7 @@ export class ChatService implements BeforeApplicationShutdown {
           .returning();
         if (!row) return null;
         const message = view(row);
-        this.events.publish(run.userId, { type: 'message', chatId: run.chatId, message });
+        this.events.publish(run.userId, { type: 'message', chatId: run.chatId, assistantId: run.assistantId, message });
         // With Advanced memory, a finished reply is learned from, after it is saved.
         if (status === 'complete' && run.learn)
           this.facts.afterReply(run.learn, (changed) => void this.tell(changed).catch(() => {}));

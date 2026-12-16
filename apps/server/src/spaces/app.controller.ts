@@ -2,6 +2,7 @@ import {
   AboutYouHelpSchema,
   type AboutYouHelpStep,
   AboutYouSchema,
+  AssistantPhotoSchema,
   type AssistantView,
   defaultKite,
   FirstAssistantSchema,
@@ -9,6 +10,7 @@ import {
   NewSpaceSchema,
   type Personality,
   ProfileSchema,
+  type ReplyMark,
   SpaceUpdateSchema,
   type SpaceView,
 } from '@app/contracts';
@@ -30,10 +32,10 @@ import {
   ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, count, eq } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
-import { assistants, spaces, user } from '../db/schema';
+import { assistants, chats, messages, spaces, user } from '../db/schema';
 import { type AuthedRequest, SessionGuard, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { SettingsStore } from '../settings/settings-store';
@@ -56,14 +58,20 @@ const spaceView = (row: SpaceRow): SpaceView => ({
   mainAssistantId: row.mainAssistantId,
 });
 
-const assistantView = (row: AssistantRow, mainId: string | null): AssistantView => ({
+// What each assistant's chat holds for the sidebar: the chat, its newest reply and what the person has seen.
+type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read'>;
+const NO_CHAT: Activity = { chatId: null, newest: null, read: { seq: 0, attempt: 0 } };
+
+const assistantView = (row: AssistantRow, mainId: string | null, activity: Activity = NO_CHAT): AssistantView => ({
   id: row.id,
   spaceId: row.spaceId,
   name: row.name,
   personality: (row.personality as Personality | null) ?? null,
   kite: row.kite ?? defaultKite(row.id),
+  photo: row.photo,
   about: row.about,
   isMain: row.id === mainId,
+  ...activity,
 });
 
 const userId = (request: AuthedRequest) => request.user?.id ?? '';
@@ -253,8 +261,9 @@ export class AppController {
       .from(assistants)
       .where(eq(assistants.spaceId, space.id))
       .orderBy(asc(assistants.createdAt));
+    const activity = await this.activity(rows.map((row) => row.id));
     // The main assistant heads the list.
-    const views = rows.map((row) => assistantView(row, space.mainAssistantId));
+    const views = rows.map((row) => assistantView(row, space.mainAssistantId, activity.get(row.id)));
     return [...views.filter((item) => item.isMain), ...views.filter((item) => !item.isMain)];
   }
 
@@ -279,7 +288,22 @@ export class AppController {
   @UseGuards(SignedInGuard)
   async assistant(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<AssistantView> {
     const { row, space } = await this.ownAssistant(request, id);
-    return assistantView(row, space.mainAssistantId);
+    return assistantView(row, space.mainAssistantId, (await this.activity([row.id])).get(row.id));
+  }
+
+  // The assistant's photo, shown instead of its kite; null brings the kite back.
+  @Patch('assistants/:id')
+  @UseGuards(SignedInGuard)
+  async updateAssistant(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<AssistantView> {
+    const { row, space } = await this.ownAssistant(request, id);
+    const { photo } = parseBody(AssistantPhotoSchema, body);
+    const [updated] = await this.db.update(assistants).set({ photo }).where(eq(assistants.id, row.id)).returning();
+    if (!updated) throw new NotFoundException('This assistant no longer exists');
+    return assistantView(updated, space.mainAssistantId, (await this.activity([row.id])).get(row.id));
   }
 
   @Post('assistants/:id/main')
@@ -299,6 +323,49 @@ export class AppController {
     if (space.mainAssistantId === row.id)
       throw new BadRequestException('Make another assistant the main one before deleting this one');
     await this.db.delete(assistants).where(eq(assistants.id, row.id));
+  }
+
+  // The chat of each assistant, its newest reply and what the person has seen there.
+  private async activity(assistantIds: string[]): Promise<Map<string, Activity>> {
+    const found = new Map<string, Activity>();
+    if (assistantIds.length === 0) return found;
+    const rows = await this.db
+      .select({
+        assistantId: chats.assistantId,
+        chatId: chats.id,
+        readSeq: chats.readSeq,
+        readAttempt: chats.readAttempt,
+      })
+      .from(chats)
+      .where(inArray(chats.assistantId, assistantIds));
+    if (rows.length === 0) return found;
+    const newest = await this.db
+      .selectDistinctOn([messages.chatId], {
+        chatId: messages.chatId,
+        id: messages.id,
+        seq: messages.seq,
+        attempt: messages.attempt,
+        status: messages.status,
+      })
+      .from(messages)
+      .where(
+        and(
+          inArray(
+            messages.chatId,
+            rows.map((row) => row.chatId),
+          ),
+          eq(messages.role, 'assistant'),
+        ),
+      )
+      .orderBy(messages.chatId, desc(messages.seq));
+    const byChat = new Map(newest.map(({ chatId, ...reply }) => [chatId, reply as ReplyMark]));
+    for (const row of rows)
+      found.set(row.assistantId, {
+        chatId: row.chatId,
+        newest: byChat.get(row.chatId) ?? null,
+        read: { seq: row.readSeq, attempt: row.readAttempt },
+      });
+    return found;
   }
 
   private async ownSpace(request: AuthedRequest, id: string): Promise<SpaceRow> {

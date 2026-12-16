@@ -205,6 +205,8 @@ export const assistants = pgTable(
     personality: text('personality'),
     // A kite id such as delta-sky; null: chosen from the id (the brand book's Default kite rule).
     kite: text('kite'),
+    // Shown instead of the kite: a small square image as a data address.
+    photo: text('photo'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [index('assistants_space_id_idx').on(table.spaceId)],
@@ -227,6 +229,10 @@ export const chats = pgTable('chats', {
     .notNull()
     .unique()
     .references(() => assistants.id, { onDelete: 'cascade' }),
+  // The newest try of a reply that the person has seen: its seq and attempt, compared together, so that a reply that
+  // failed, was seen and then succeeded on Try again is news again.
+  readSeq: bigint('read_seq', { mode: 'number' }).notNull().default(0),
+  readAttempt: integer('read_attempt').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 

@@ -7,6 +7,7 @@ import { AppLoading, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 import { NeedsSetupLink } from '../pages/home';
 import { TwoStepStep } from '../setup/step-basics';
+import { useAssistantActivity } from './activity';
 import { lastSpace, settingsReturn, useMe } from './data';
 import { NewSpaceDialog } from './new-space';
 import { SettingsNav } from './settings-nav';
@@ -35,6 +36,7 @@ export function AppShell() {
   const [drawer, setDrawer] = useState<string | null>(null);
   const settingsMode = location.pathname.startsWith('/settings');
   const space = me.data ? currentSpace(me.data, spaceId) : null;
+  useAssistantActivity();
 
   useEffect(() => {
     if (space && !settingsMode) {

@@ -22,7 +22,12 @@ const piece = (offset: number, text: string, chatId = 'c1'): ChatEvent => ({
   offset,
   text,
 });
-const ended: ChatEvent = { type: 'message', chatId: 'c1', message: reply({ text: 'abcdef', status: 'complete' }) };
+const ended: ChatEvent = {
+  type: 'message',
+  chatId: 'c1',
+  assistantId: 'a1',
+  message: reply({ text: 'abcdef', status: 'complete' }),
+};
 
 describe('reduceChat', () => {
   it('ends right when the chat that was loaded first is answered last', () => {

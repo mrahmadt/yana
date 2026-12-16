@@ -9,8 +9,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { api, errorText } from '../api';
-import { Kite, KitePicker, kiteName } from '../components/kite';
+import { AssistantMark, Kite, KitePicker, kiteName } from '../components/kite';
 import { Dialog } from '../components/overlay';
+import { PhotoSheet } from '../components/photo-picker';
 import { Button, Field, Loading, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
@@ -117,6 +118,8 @@ export function MeetForm({
   const [instructions, setInstructions] = useState(saved?.instructions ?? '');
   const [personality, setPersonality] = useState<Personality | null>(saved ? saved.personality : 'warm');
   const [kite, setKite] = useState<string | null>(saved?.kite ?? null);
+  const [photo, setPhoto] = useState<string | null>(saved?.photo ?? null);
+  const [photoSheet, setPhotoSheet] = useState(false);
   // What the person typed as the name, or null while the field holds the personality's name.
   const [typedName, setTypedName] = useState<string | null>(saved?.name ?? null);
   // What the person typed as the About, or null while it follows the AI's.
@@ -159,6 +162,7 @@ export function MeetForm({
         name: name.trim(),
         personality,
         kite,
+        photo,
         instructions: instructions.trim(),
         about: (about ?? '').trim(),
       });
@@ -305,6 +309,20 @@ export function MeetForm({
               {kite ? 'Change kite' : 'Choose kite'}
             </Button>
           </div>
+          <div className="identity-row">
+            <div className="row">
+              {photo && <AssistantMark assistant={{ id: '', kite: kite ?? '', photo, newest: null }} size="small" />}
+              <div className="stack-8">
+                <span className="label">Photo</span>
+                <span className="supporting" id="photo-summary">
+                  {photo ? 'Shown instead of the kite' : 'None: the kite shows'}
+                </span>
+              </div>
+            </div>
+            <Button aria-describedby="photo-summary" onClick={() => setPhotoSheet(true)}>
+              {photo ? 'Change photo' : 'Add a photo'}
+            </Button>
+          </div>
         </div>
         {kite === null && <p className="supporting">A kite will be chosen when you create your assistant.</p>}
       </section>
@@ -335,6 +353,13 @@ export function MeetForm({
           ))}
         </div>
       </Dialog>
+      <PhotoSheet
+        open={photoSheet}
+        onClose={() => setPhotoSheet(false)}
+        photo={photo}
+        onChange={setPhoto}
+        title="Assistant photo"
+      />
       <Dialog open={picker === 'kite'} title="Choose a kite" onClose={() => setPicker(null)}>
         <KitePicker
           value={kite}

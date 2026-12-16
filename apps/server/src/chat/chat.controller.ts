@@ -1,4 +1,12 @@
-import { type ChatEvent, type ChatMessage, type ChatView, ReplyAttemptSchema, SendMessageSchema } from '@app/contracts';
+import {
+  type ChatEvent,
+  type ChatMessage,
+  type ChatView,
+  type ReadMark,
+  ReadSchema,
+  ReplyAttemptSchema,
+  SendMessageSchema,
+} from '@app/contracts';
 import {
   Body,
   Controller,
@@ -46,6 +54,18 @@ export class ChatController {
     @Body() body: unknown,
   ): Promise<{ message: ChatMessage; reply: ChatMessage }> {
     return this.chat.send(userId(request), id, parseBody(SendMessageSchema, body).text);
+  }
+
+  // The person saw this try of a reply. Answers with what they have seen in the chat, which never goes back.
+  @Post('chats/:id/read')
+  @HttpCode(200)
+  read(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<ReadMark> {
+    const { messageId, attempt } = parseBody(ReadSchema, body);
+    return this.chat.read(userId(request), id, messageId, attempt);
   }
 
   // `message` is null when that try of the reply was not being written any more.

@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { applyDelta, applyTool, type ChatDelta, type ChatMessage, mergeMessages, type ToolCall } from './chat';
+import {
+  activityOf,
+  applyDelta,
+  applyTool,
+  type ChatDelta,
+  type ChatMessage,
+  isUnread,
+  laterRead,
+  laterReply,
+  mergeMessages,
+  type ReplyMark,
+  type ToolCall,
+} from './chat';
 
 const reply = (over: Partial<ChatMessage> = {}): ChatMessage => ({
   id: 'r1',
@@ -136,5 +148,43 @@ describe('mergeMessages with tool calls', () => {
     const [merged] = mergeMessages([live], [loaded]);
     expect(merged?.text).toBe('abcdef');
     expect(merged?.tools).toEqual([call({ status: 'done', summary: 'Saved' }), call({ id: 't2', offset: 6 })]);
+  });
+});
+
+describe('assistant activity and unread', () => {
+  const mark = (seq: number, attempt: number, status: ReplyMark['status']): ReplyMark => ({
+    id: `m${seq}`,
+    seq,
+    attempt,
+    status,
+  });
+
+  it('reads the activity from the newest reply', () => {
+    expect(activityOf(null)).toBe('ready');
+    expect(activityOf(mark(2, 1, 'streaming'))).toBe('working');
+    expect(activityOf(mark(2, 1, 'complete'))).toBe('ready');
+    expect(activityOf(mark(2, 1, 'failed'))).toBe('couldnt-finish');
+    expect(activityOf(mark(2, 1, 'stopped'))).toBe('paused');
+  });
+
+  it('never lets an older reply, an older try or a repeated event go back', () => {
+    const done = mark(4, 1, 'complete');
+    expect(laterReply(done, mark(2, 1, 'streaming'))).toBe(done);
+    expect(laterReply(done, mark(4, 1, 'streaming'))).toBe(done);
+    expect(laterReply(mark(4, 1, 'failed'), mark(4, 2, 'streaming'))).toEqual(mark(4, 2, 'streaming'));
+    expect(laterReply(mark(4, 2, 'streaming'), mark(4, 1, 'failed'))).toEqual(mark(4, 2, 'streaming'));
+    expect(laterReply(mark(4, 1, 'streaming'), done)).toBe(done);
+    expect(laterReply(null, done)).toBe(done);
+    expect(laterRead({ seq: 4, attempt: 2 }, { seq: 4, attempt: 1 })).toEqual({ seq: 4, attempt: 2 });
+  });
+
+  it('counts an ended reply after the last one seen, and a later try of a seen one', () => {
+    expect(isUnread(null, { seq: 0, attempt: 0 })).toBe(false);
+    expect(isUnread(mark(4, 1, 'complete'), { seq: 2, attempt: 1 })).toBe(true);
+    expect(isUnread(mark(4, 1, 'complete'), { seq: 4, attempt: 1 })).toBe(false);
+    expect(isUnread(mark(4, 2, 'complete'), { seq: 4, attempt: 1 })).toBe(true);
+    expect(isUnread(mark(4, 1, 'failed'), { seq: 2, attempt: 1 })).toBe(true);
+    expect(isUnread(mark(4, 1, 'stopped'), { seq: 2, attempt: 1 })).toBe(false);
+    expect(isUnread(mark(4, 1, 'streaming'), { seq: 2, attempt: 1 })).toBe(false);
   });
 });

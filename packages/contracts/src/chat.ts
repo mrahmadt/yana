@@ -47,8 +47,16 @@ export type ChatDelta = {
   text: string;
 };
 export type ChatToolEvent = { type: 'tool'; chatId: string; messageId: string; attempt: number; call: ToolCall };
+// Which try of which reply: the newest reply of a chat, with how it stands.
+export type ReplyMark = { id: string; seq: number; attempt: number; status: ChatMessage['status'] };
+// The newest try of a reply that the person has seen in its chat; 0 and 0 before any.
+export type ReadMark = { seq: number; attempt: number };
+// The person saw this try of a reply.
+export const ReadSchema = z.object({ messageId: z.uuid(), attempt: z.number().int().min(1) });
+
 export type ChatEvent =
-  | { type: 'message'; chatId: string; message: ChatMessage }
+  | { type: 'message'; chatId: string; assistantId: string; message: ChatMessage }
+  | { type: 'read'; chatId: string; assistantId: string; read: ReadMark }
   | ChatDelta
   | ChatToolEvent
   | { type: 'ping' };
@@ -117,6 +125,37 @@ export function applyTool(messages: ChatMessage[], event: ChatToolEvent): { mess
   const next = [...messages];
   next[index] = { ...message, tools };
   return { messages: next, gap: false };
+}
+
+// What an assistant is doing, from its newest reply. "Needs you" comes with approvals.
+export type AssistantActivity = 'ready' | 'working' | 'couldnt-finish' | 'paused';
+
+export function activityOf(newest: ReplyMark | null): AssistantActivity {
+  if (newest?.status === 'streaming') return 'working';
+  if (newest?.status === 'failed') return 'couldnt-finish';
+  if (newest?.status === 'stopped') return 'paused';
+  return 'ready';
+}
+
+// Replies in the chat's order, and the tries of one reply in theirs.
+const markOrder = (a: ReadMark, b: ReadMark) => a.seq - b.seq || a.attempt - b.attempt;
+
+// The newest reply as a page knows it, with a reply that arrives: events and answers come in any order, so an older
+// reply or try never takes the place of a newer one, and a try that has ended stays ended.
+export function laterReply(current: ReplyMark | null, next: ReplyMark): ReplyMark {
+  if (!current) return next;
+  const order = markOrder(next, current);
+  if (order !== 0) return order > 0 ? next : current;
+  return current.status !== 'streaming' ? current : next;
+}
+
+export function laterRead(current: ReadMark, next: ReadMark): ReadMark {
+  return markOrder(next, current) > 0 ? next : current;
+}
+
+// A reply that ended, complete or failed, after the person last looked. One they stopped is not news to them.
+export function isUnread(newest: ReplyMark | null, read: ReadMark): boolean {
+  return Boolean(newest && (newest.status === 'complete' || newest.status === 'failed') && markOrder(newest, read) > 0);
 }
 
 // An assistant's memory as its Memory page shows it: Basic's notes or Advanced's facts.

@@ -25,6 +25,7 @@ A4 landscape, for sharing.
 | An app icon | `app-icons/macos/yana.icns`, `app-icons/windows/yana.ico`, `app-icons/android/`, `app-icons/ios/AppIcon-1024.png` |
 | An assistant's avatar | `assistants/svg/<shape>-<colour>.svg`, and `assistants/svg-small/` below 48 px |
 | What an assistant is doing | `motion/<state>.svg`, and `motion/<state>-still.svg` when someone asked for less motion; both show one sample kite, the saffron rokkaku |
+| The line around an assistant while it works | `motion/working-outline.svg`, and `motion/working-outline-still.svg` for less motion: drawn 1.24 times the avatar's size, centred on its kite tile or photo |
 | A link preview | `social/og-image.png` (1200 × 630), and `social/social-preview.png` (1280 × 640) for GitHub |
 | A README | `social/readme-banner-light.png` and `social/readme-banner-dark.png` (1280 × 320) |
 | Docs and talks | `social/docs-header.png` (1600 × 400) and `social/slide-title.png` (1920 × 1080) |
@@ -45,7 +46,9 @@ The brand book has the rules for each: clear space, minimum sizes, what never to
   `svg/` with tails, `svg-small/` without, `png/` at 24, 32, 48, 64, 128 and 256 px, `expressions/` and
   `overview.png`.
 - `motion/`: the six states (ready, working, needs you, done, couldn't finish, paused) as animated SVG, each with a
-  still, drawn on one sample kite: the saffron rokkaku. `src/motion.mjs` draws them for any assistant's kite.
+  still, drawn on one sample kite: the saffron rokkaku. `src/motion.mjs` draws them for any assistant's kite. The
+  working outline, a saffron line that runs around the kite tile or the assistant's photo while it works, with its
+  still.
 - `social/`: the images above, each with the HTML it is drawn from.
 - `tokens/`: brand colour, type and kite tokens as CSS custom properties and as JSON.
 - `fonts/`: Gabarito and Rethink Sans, as variable fonts, with their licences.

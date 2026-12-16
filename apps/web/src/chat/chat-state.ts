@@ -40,7 +40,7 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
     case 'event': {
       const { event } = action;
       // The stream carries every chat of the person.
-      if (event.type === 'ping' || event.chatId !== state.chatId) return state;
+      if (event.type === 'ping' || event.type === 'read' || event.chatId !== state.chatId) return state;
       if (event.type === 'message') return { ...state, messages: mergeMessages(state.messages, [event.message]) };
       const { messages, gap } =
         event.type === 'tool' ? applyTool(state.messages, event) : applyDelta(state.messages, event);
