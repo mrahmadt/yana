@@ -49,7 +49,7 @@ function termsOf(text: string): string {
 
 // What the memory model is told when it learns from a finished reply. The archive's instructions
 // (`apps/api/src/memory/capture-advanced.ts`), without expiry dates, history and shared facts.
-const LEARN_SYSTEM = [
+export const LEARN_SYSTEM = [
   'Extract lasting memories about the person from their new messages in this exchange. Return only JSON: {"doNotSave":false,"facts":[{"content":"...","kind":"fact","replaces":null}]}. kind is "fact" or "preference"; replaces is the id of a saved fact, or null.',
   'First decide doNotSave. When a new message of the person asks, in any language and however casually, not to remember, save, store, keep or note something ("do not save this", "off the record", "just between us", "only for this chat", "forget I said that"), or when the assistant reply promises not to save or remember something, doNotSave is true and facts is []. Otherwise doNotSave is false.',
   'Save useful facts that the person stated or confirmed about themselves: personal facts, preferences, lasting projects and decisions. One concise fact per entry, one line of at most 300 characters, written so that it is clear later on its own. Keep names, negation, intentions and conditions. Write dates as calendar dates, from the time each message was sent, never as "tomorrow" or "next week".',
@@ -75,7 +75,7 @@ const LearnedSchema = z.object({
 });
 
 // The JSON object in a model's answer, which may come inside a code fence or after a sentence.
-function parseLearned(text: string): z.output<typeof LearnedSchema> | null {
+export function parseLearned(text: string): z.output<typeof LearnedSchema> | null {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
   if (start < 0 || end < start) return null;
