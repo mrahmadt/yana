@@ -334,15 +334,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return chat;
   }
 
-  // The model that writes the chat's replies, with its window: the assistant's own model while a connection still
-  // offers it, else the server's default assistant model.
+  // The model that writes the chat's replies, with its window: the assistant's reply model.
   private async model(chat: ChatRow): Promise<Model> {
-    const [assistant] = await this.db
-      .select({ model: assistants.model })
-      .from(assistants)
-      .where(eq(assistants.id, chat.assistantId));
-    const own = assistant?.model ? await this.ai.chosenModel(assistant.model as ModelRef) : null;
-    const ref = own ?? (await this.ai.defaultModel());
+    const ref = (await this.ai.assistantModels(chat.assistantId)).reply;
     if (!ref) throw new BadRequestException(NO_MODEL);
     return { ref, ...(await this.ai.windowOf(ref)) };
   }

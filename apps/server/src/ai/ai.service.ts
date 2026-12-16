@@ -378,12 +378,6 @@ export class AiService {
     }
   }
 
-  // The default assistant model, or null when none is saved. The background model, or the assistant model when none
-  // is set.
-  async defaultModel(): Promise<ModelRef | null> {
-    return ((await this.settings.get()).aiDefaults as Partial<AiDefaults>).assistantModel ?? null;
-  }
-
   // A chosen chat model, or null when its connection no longer offers it.
   async chosenModel(ref: ModelRef): Promise<ModelRef | null> {
     return (await this.listed(ref)) ? ref : null;
@@ -397,9 +391,18 @@ export class AiService {
     return (row?.models as ListedModel[] | undefined)?.find((item) => item.id === ref.model);
   }
 
-  async backgroundModel(): Promise<ModelRef | null> {
+  // An assistant's models. Its reply model: its own while a connection offers it, else the server's assistant model.
+  // Its background model: its own while offered, else the server's background model, else its reply model.
+  async assistantModels(assistantId: string): Promise<{ reply: ModelRef | null; background: ModelRef | null }> {
+    const [row] = await this.db
+      .select({ model: assistants.model, backgroundModel: assistants.backgroundModel })
+      .from(assistants)
+      .where(eq(assistants.id, assistantId));
     const defaults = (await this.settings.get()).aiDefaults as Partial<AiDefaults>;
-    return defaults.backgroundModel ?? defaults.assistantModel ?? null;
+    const own = async (ref: unknown) => (ref ? this.chosenModel(ref as ModelRef) : null);
+    const reply = (await own(row?.model)) ?? defaults.assistantModel ?? null;
+    const background = (await own(row?.backgroundModel)) ?? defaults.backgroundModel ?? reply;
+    return { reply, background };
   }
 
   // The context window Yana counts for a model: a smaller limit learned from the provider, a size the admin entered,
