@@ -300,6 +300,8 @@ export type Me = {
   serverTimeZone: string;
   mfaRequired: boolean;
   setupFinished: boolean;
+  // The server's memory: with Off, the assistants keep no notes and their Memory pages are hidden.
+  memoryMode: 'off' | 'basic' | 'advanced' | 'mem0';
   spaces: SpaceView[];
 };
 

@@ -1,7 +1,7 @@
 import type { AssistantView } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
-import { Link, useOutletContext, useParams } from 'react-router';
+import { Link, Navigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { Kite } from '../components/kite';
 import { Button, Field, Loading, Notice } from '../components/ui';
@@ -11,8 +11,7 @@ import type { ShellContext } from './shell';
 type Memory = { notes: string; used: number; max: number; mode: 'off' | 'basic' | 'advanced' | 'mem0' };
 
 // What the person sees when the server's memory is not Basic, the only kind built so far.
-const NOT_BASIC: Record<Exclude<Memory['mode'], 'basic'>, string> = {
-  off: 'Memory is Off on this server, so {name} saves no notes and does not read these.',
+const NOT_BASIC: Record<'advanced' | 'mem0', string> = {
   advanced:
     'This server uses Advanced memory, which comes in a later step. Until then {name} saves no notes and does not read these.',
   mem0: 'This server uses Mem0, which comes in a later step. Until then {name} saves no notes and does not read these.',
@@ -27,6 +26,7 @@ export function MemoryPage() {
     queryFn: () => api<AssistantView>('GET', `/api/assistants/${assistantId}`),
   });
   const memory = useQuery({
+    enabled: me.memoryMode !== 'off',
     queryKey: ['memory', assistantId],
     queryFn: () => api<Memory>('GET', `/api/assistants/${assistantId}/memory`),
     // The assistant may save a note while the page is open.
@@ -40,6 +40,8 @@ export function MemoryPage() {
   const [error, setError] = useState<string | null>(null);
   const saved = useSaved();
 
+  // With memory Off, the page is hidden.
+  if (me.memoryMode === 'off') return <Navigate to={space ? `/s/${space.id}/a/${assistantId}` : '/'} replace />;
   if (assistant.isPending || memory.isPending) return <Loading />;
   if (!assistant.data || !memory.data)
     return <Notice tone="error">{(assistant.error ?? memory.error)?.message ?? 'Not found'}</Notice>;
@@ -86,7 +88,7 @@ export function MemoryPage() {
         {name} keeps short notes about you, one to a line, and reads them in every reply. It saves a note when you tell
         it something lasting, or ask it to remember. Keep passwords and codes out of these notes. Only you can see them.
       </p>
-      {memory.data.mode !== 'basic' && (
+      {(memory.data.mode === 'advanced' || memory.data.mode === 'mem0') && (
         <Notice>
           <p>{NOT_BASIC[memory.data.mode].replace('{name}', name)}</p>
           {me.user.role === 'admin' && (

@@ -455,7 +455,9 @@ describe('Basic memory', () => {
     page.close();
     expect(ai.requests.at(-1)?.tools).toBeUndefined();
     expect(lastSystem()).toContain('or save notes outside this chat');
-    expect(await memoryOf()).toEqual({ notes: '', used: 0, max: 4096, mode: 'off' });
+    // The notes are hidden, and /api/me says so.
+    expect((await admin.get(`/api/assistants/${assistantId}/memory`)).status).toBe(404);
+    expect((await admin.get('/api/me')).json.memoryMode).toBe('off');
   });
 
   it('saves what remember is given, one call after the other, shows each save and puts the notes in the instructions', async () => {

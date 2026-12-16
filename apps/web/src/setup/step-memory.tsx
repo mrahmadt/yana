@@ -1,5 +1,5 @@
 import type { AiDefaultsView, MemorySettings, ModelRef } from '@app/contracts';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api, errorText } from '../api';
 import { Button, Field, Loading, Notice } from '../components/ui';
@@ -36,6 +36,7 @@ const MODES: { id: Mode; title: string; text: string }[] = [
 ];
 
 export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
+  const queryClient = useQueryClient();
   const connections = useConnections();
   const saved = useQuery({
     queryKey: ['settings', 'memory'],
@@ -108,6 +109,8 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
               }
             : { mode };
       await api('PUT', '/api/settings/memory', body);
+      // Whether the assistants' Memory pages show follows the mode.
+      await queryClient.invalidateQueries({ queryKey: ['me'] });
       onNext();
     } catch (cause) {
       setError(errorText(cause));

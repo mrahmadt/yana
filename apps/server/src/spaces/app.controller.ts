@@ -132,6 +132,7 @@ export class AppController {
       serverTimeZone: settings.timeZone,
       mfaRequired: settings.mfaRequired,
       setupFinished: Boolean((settings.setup as { finishedAt?: string }).finishedAt),
+      memoryMode: (settings.memory as { mode?: Me['memoryMode'] } | null)?.mode ?? 'off',
       spaces: rows.map(spaceView),
     };
   }
