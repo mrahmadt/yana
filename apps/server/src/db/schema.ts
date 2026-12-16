@@ -146,7 +146,7 @@ export const serverSettings = pgTable('server_settings', {
     .notNull(),
 });
 
-// Secrets of the server's settings (search keys, the Mem0 key, the Yana Cloud credential), sealed with SECRETS_KEY.
+// Secrets of the server's settings (search keys, the Yana Cloud credential), sealed with SECRETS_KEY.
 export const serverSecrets = pgTable('server_secrets', {
   name: text('name').primaryKey(),
   sealed: text('sealed').notNull(),

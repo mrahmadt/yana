@@ -45,6 +45,10 @@ describe('setup', () => {
     expect((await admin.put('/api/setup/server', { name: 'Home', timeZone: 'Not/AZone' })).status).toBe(400);
     expect((await admin.put('/api/setup/server', { name: 'Home', timeZone: 'Asia/Riyadh' })).status).toBe(204);
     expect((await admin.post('/api/setup/later', { step: 'ai' })).status).toBe(204);
+    // Mem0 is not one of the options.
+    expect(
+      (await admin.put('/api/settings/memory', { mode: 'mem0', url: 'http://mem0.test', namespace: 'yana' })).status,
+    ).toBe(400);
     expect((await admin.put('/api/settings/memory', { mode: 'basic' })).status).toBe(204);
     expect(
       (

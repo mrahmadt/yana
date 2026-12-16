@@ -24,7 +24,6 @@ import { AiService } from '../ai/ai.service';
 import { SetupService } from '../setup/setup.service';
 import { SettingsStore } from './settings-store';
 
-const MEM0_KEY = 'memory.mem0.apiKey';
 const searchKey = (engine: string) => `search.key.${engine}`;
 
 type StoredSearch = Omit<SearchSettings, 'keys'>;
@@ -39,9 +38,7 @@ export class ServerSettingsService {
   ) {}
 
   async memory(): Promise<MemorySettings | null> {
-    const stored = (await this.settings.get()).memory as MemorySettings | null;
-    if (stored?.mode === 'mem0') return { ...stored, hasKey: (await this.settings.secret(MEM0_KEY)) !== null };
-    return stored;
+    return (await this.settings.get()).memory as MemorySettings | null;
   }
 
   async saveMemory(input: MemorySettingsInput): Promise<void> {
@@ -51,12 +48,6 @@ export class ServerSettingsService {
       const test = await this.ai.testEmbedding(input.embeddingModel);
       if (!test.ok) throw new BadRequestException(`The embedding model did not work: ${test.message}`);
       await this.settings.update({ memory: input });
-    } else if (input.mode === 'mem0') {
-      const apiKey = input.apiKey || (await this.settings.secret(MEM0_KEY));
-      if (!apiKey) throw new BadRequestException('Enter the Mem0 API key');
-      await checkMem0(input.url, apiKey, input.namespace);
-      await this.settings.setSecret(MEM0_KEY, apiKey);
-      await this.settings.update({ memory: { mode: 'mem0', url: input.url, namespace: input.namespace } });
     } else {
       await this.settings.update({ memory: { mode: input.mode } });
     }
@@ -160,24 +151,4 @@ export function sizeOf(settings: ComputerSettings) {
   return settings.size === 'custom' && settings.custom
     ? settings.custom
     : COMPUTER_SIZES[settings.size === 'custom' ? 'standard' : settings.size];
-}
-
-// Lists the memories of a check scope: it proves the address, the key and the server's answer, and writes nothing.
-async function checkMem0(url: string, apiKey: string, namespace: string): Promise<void> {
-  const target = new URL('memories', `${url.replace(/\/$/, '')}/`);
-  target.searchParams.set('user_id', `${namespace}-connection-check`);
-  target.searchParams.set('top_k', '1');
-  let response: Response;
-  try {
-    response = await fetch(target, {
-      headers: { 'X-API-Key': apiKey },
-      signal: AbortSignal.timeout(15_000),
-      redirect: 'error',
-    });
-  } catch {
-    throw new BadRequestException('Yana could not reach the Mem0 server. Check the address.');
-  }
-  await response.body?.cancel();
-  if (response.status === 401 || response.status === 403) throw new BadRequestException('Mem0 refused the API key.');
-  if (!response.ok) throw new BadRequestException(`The Mem0 server answered with an error (HTTP ${response.status}).`);
 }

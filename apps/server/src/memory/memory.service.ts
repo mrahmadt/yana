@@ -53,7 +53,7 @@ const shown = (note: string) => {
   return line.length > 200 ? `${line.slice(0, 199).join('')}…` : line.join('');
 };
 
-// Basic memory: each assistant's notes about its person. Advanced and Mem0 come in later steps; until then they keep
+// Basic memory: each assistant's notes about its person. Advanced memory is in FactsService; until then they keep
 // no notes, as Off does.
 @Injectable()
 export class MemoryService {
@@ -76,7 +76,7 @@ export class MemoryService {
   }
 
   // What a reply of the assistant gets. Basic: its notes and remember. Advanced: the facts that fit the person's newest
-  // words (`query`), as a block for their newest message, and remember and memory_search. Off and Mem0: nothing.
+  // words (`query`), as a block for their newest message, and remember and memory_search. Off: nothing.
   async forReply(assistantId: string, userId: string, query: string): Promise<ReplyMemory | null> {
     const mode = await this.mode();
     if (mode === 'basic')

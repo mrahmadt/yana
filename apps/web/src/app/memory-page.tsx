@@ -20,7 +20,7 @@ const SOURCE: Record<MemoryFact['source'], string> = {
 
 const dateOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
-// An assistant's memory, as the server keeps it: Basic's notes, Advanced's facts, or a notice for Mem0.
+// An assistant's memory, as the server keeps it: Basic's notes or Advanced's facts.
 export function MemoryPage() {
   const { assistantId = '' } = useParams();
   const { me, space } = useOutletContext<ShellContext>();
@@ -83,19 +83,6 @@ export function MemoryPage() {
             Only you can see these facts.
           </p>
           <FactsList assistantId={assistantId} name={name} facts={view.facts} />
-          <div className="row">{back}</div>
-        </>
-      )}
-      {view.mode === 'mem0' && (
-        <>
-          <Notice>
-            <p>This server uses Mem0, which comes in a later step. Until then {name} keeps no memory.</p>
-            {me.user.role === 'admin' && (
-              <p>
-                <Link to="/settings/server/memory">Change memory in Settings</Link>
-              </p>
-            )}
-          </Notice>
           <div className="row">{back}</div>
         </>
       )}

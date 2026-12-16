@@ -71,6 +71,13 @@
       "when": 1797433981441,
       "tag": "0009_advanced_memory",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797436533706,
+      "tag": "0010_drop_mem0",
+      "breakpoints": true
     }
   ]
 }

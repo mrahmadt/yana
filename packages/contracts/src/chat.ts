@@ -119,7 +119,7 @@ export function applyTool(messages: ChatMessage[], event: ChatToolEvent): { mess
   return { messages: next, gap: false };
 }
 
-// An assistant's memory as its Memory page shows it: Basic's notes, Advanced's facts, or only the mode.
+// An assistant's memory as its Memory page shows it: Basic's notes or Advanced's facts.
 export type MemoryFact = {
   id: string;
   content: string;
@@ -130,5 +130,4 @@ export type MemoryFact = {
 };
 export type MemoryView =
   | { mode: 'basic'; notes: string; used: number; max: number }
-  | { mode: 'advanced'; facts: MemoryFact[] }
-  | { mode: 'mem0' };
+  | { mode: 'advanced'; facts: MemoryFact[] };
