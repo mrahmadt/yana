@@ -1,4 +1,4 @@
-export type AiErrorCode = 'auth' | 'not_found' | 'rate_limited' | 'network' | 'provider' | 'unsupported';
+export type AiErrorCode = 'auth' | 'not_found' | 'rate_limited' | 'network' | 'provider' | 'unsupported' | 'context';
 
 // A failure of a provider. Its message is a short sentence that is safe to show a person: it never holds a key, a
 // token or anything that the provider sent back.
@@ -6,10 +6,36 @@ export class AiError extends Error {
   constructor(
     readonly code: AiErrorCode,
     message: string,
+    // With `context`: the most input the model takes, in tokens, when the provider named it.
+    readonly limit?: number,
   ) {
     super(message);
     this.name = 'AiError';
   }
+}
+
+// A refusal of a request because what was sent is more than the model takes. A rate, a quota or an output limit is not
+// one, even when it speaks of tokens; a refusal that names the context and also counts the output is.
+const RATE_OR_QUOTA = /per minute|per day|rate.?limit|quota|\bTPM\b|\bRPM\b|too many requests/i;
+const CONTEXT_WORDS =
+  /context.?length|context.?window|maximum context|max(imum)?_?context|context_length_exceeded|exceeds? the context|prompt is too long|input is too long|input.{0,20}too (long|large)|prompt.{0,20}too (long|large)|too many input tokens|request too large for model|maximum (input|prompt) (length|tokens)|reduce the length of the (messages|prompt)|input token count.{0,40}exceeds/i;
+// A number tied to the context or the input: "maximum context length is 32768", "context window of 40960", "supports
+// up to 40960 tokens of context", or the second number of "35000 tokens > 32768 maximum".
+const LIMIT_PATTERNS = [
+  /(?:maximum|max)\s*(?:context|input|prompt)[\s\w]{0,20}?(?:is|of|:)\s*(\d[\d,]{3,})/i,
+  /context(?:\s+window|\s+length|\s+size)?\s*(?:is|of|:|=)\s*(\d[\d,]{3,})/i,
+  /\d[\d,]{3,}\s*tokens?\s*>\s*(\d[\d,]{3,})\s*(?:maximum|max)/i,
+  /(?:context|input|prompt)[^.]{0,40}?(?:supports?|allows?|limit(?:ed)? (?:of|to)|up to)\s+(\d[\d,]{3,})/i,
+];
+
+export function contextRefusal(text: string): { limit?: number } | null {
+  if (RATE_OR_QUOTA.test(text) || !CONTEXT_WORDS.test(text)) return null;
+  for (const pattern of LIMIT_PATTERNS) {
+    const match = pattern.exec(text);
+    const limit = match?.[1] ? Number.parseInt(match[1].replace(/,/g, ''), 10) : Number.NaN;
+    if (limit >= 1024 && limit <= 10_000_000) return { limit };
+  }
+  return {};
 }
 
 // Google answers an unknown key with 400, and Anthropic an account without credit with 400.
@@ -65,6 +91,8 @@ function isTimeout(error: unknown): boolean {
 // The error for an HTTP answer that is not a success. `text` is what the provider said; it is read only to tell kinds
 // of failure apart and is never copied into the message.
 export function httpError(status: number, text: string, label: string): AiError {
+  const context = status !== 429 ? contextRefusal(text) : null;
+  if (context) return new AiError('context', `${label} says the chat is too long for the model.`, context.limit);
   if (status === 401 || status === 403 || (status === 400 && UNKNOWN_KEY.test(text))) {
     return new AiError('auth', `${label} did not accept the credentials. Check the API key, or sign in again.`);
   }
@@ -89,6 +117,12 @@ export function toAiError(error: unknown, label: string): AiError {
       const text = [current.message, current.responseBody].filter((part) => typeof part === 'string').join('\n');
       return httpError(current.statusCode, text, label);
     }
+  }
+  // A streamed failure has no status; its message may still say that the request was too long.
+  for (const current of chain(error)) {
+    const text = [current.message, current.responseBody].filter((part) => typeof part === 'string').join('\n');
+    const context = text ? contextRefusal(text) : null;
+    if (context) return new AiError('context', `${label} says the chat is too long for the model.`, context.limit);
   }
   if (isTimeout(error)) return new AiError('network', `${label} did not answer in time.`);
   if (isConnectionFailure(error)) return new AiError('network', `${label} could not be reached.`);

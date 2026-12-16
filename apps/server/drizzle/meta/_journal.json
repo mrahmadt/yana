@@ -85,6 +85,13 @@
       "when": 1797438321617,
       "tag": "0011_assistant_states",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797445473948,
+      "tag": "0012_long_chats",
+      "breakpoints": true
     }
   ]
 }

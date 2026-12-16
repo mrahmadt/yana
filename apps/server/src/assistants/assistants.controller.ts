@@ -42,7 +42,7 @@ export class AssistantsController {
       maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS,
     };
     for (let attempt = 0; attempt < 2; attempt++) {
-      const text = await this.ai.replyWithDefault(call);
+      const text = await this.ai.replyWithDefault(call, { kind: 'draft', userId: request.user?.id });
       if (text === null) throw new BadRequestException('Connect an AI and choose a default model first.');
       const draft = parseDraft(input.mode, text);
       if (draft) return draft;

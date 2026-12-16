@@ -1,0 +1,56 @@
+// How Yana counts what a model call sends, and how much of a model's window a chat may use. Every count is in tokens
+// as the provider counts them, estimated: UTF-8 bytes ÷ 4, times the chat's own multiplier (see `multiplierOf`).
+
+// Measured on 16 December 2026, full first requests: Anthropic counts up to 1.69 times bytes ÷ 4, OpenAI as little as
+// 0.68. Before a chat has a provider's count, the estimate is taken this many times.
+export const UNCALIBRATED = 2;
+// A chat's own multiplier, from its newest reply on the same model, stays within these.
+const LOWEST = 0.6;
+const HIGHEST = 3;
+// What each message adds beyond its text.
+const PER_MESSAGE = 4;
+// What a reply may write: a quarter of the window, at most this, and at most the model's own output limit.
+const MAX_OUTPUT = 8192;
+const MARGIN = 64;
+// A summary takes at most this share of the room, and the history since it is summarized past half of the rest.
+const SUMMARY_SHARE = 0.25;
+const MAX_THRESHOLD = 100_000;
+const MAX_KEEP = 40_000;
+
+// Bytes ÷ 4, before any multiplier: what the usage rows keep as the estimate.
+export const rawTokens = (text: string) => Math.ceil(Buffer.byteLength(text, 'utf8') / 4);
+export const rawMessage = (text: string) => rawTokens(text) + PER_MESSAGE;
+
+// The multiplier of a chat on a model: the provider's count of the newest reply's first call over Yana's estimate of
+// it, or UNCALIBRATED when there is none.
+export function multiplierOf(pair: { estimate: number | null; input: number | null } | undefined): number {
+  if (!pair?.estimate || !pair.input) return UNCALIBRATED;
+  return Math.min(HIGHEST, Math.max(LOWEST, pair.input / pair.estimate));
+}
+
+export function outputShare(window: number, maxOutput: number | null): number {
+  return Math.max(256, Math.min(MAX_OUTPUT, Math.floor(window / 4), maxOutput ?? MAX_OUTPUT));
+}
+
+// What a model call may send: the window less what the reply may write.
+export function roomOf(window: number, maxOutput: number | null): number {
+  return Math.max(0, window - outputShare(window, maxOutput) - MARGIN);
+}
+
+export const summaryBudget = (room: number) => Math.floor(room * SUMMARY_SHARE);
+
+// Past how many tokens the conversation since the newest summary is summarized, given what the instructions, the
+// tools and the summary take; and how much of its newest part stays word for word.
+export function thresholdOf(room: number, fixed: number): number {
+  return Math.max(0, Math.min(MAX_THRESHOLD, Math.floor((room - fixed) / 2)));
+}
+export const keepOf = (threshold: number) => Math.min(MAX_KEEP, Math.floor((threshold * 2) / 5));
+
+// A summary, a dated log oldest first, cut to its newest lines that fit `budget` (counted by `cost`).
+export function newestLines(text: string, budget: number, cost: (text: string) => number): string {
+  if (cost(text) <= budget) return text;
+  const lines = text.split('\n');
+  let from = lines.length;
+  while (from > 0 && cost(lines.slice(from - 1).join('\n')) <= budget) from -= 1;
+  return lines.slice(from).join('\n');
+}

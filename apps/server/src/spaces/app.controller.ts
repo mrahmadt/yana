@@ -107,7 +107,7 @@ export class AppController {
       maxOutputTokens: ABOUT_YOU_HELP_MAX_OUTPUT_TOKENS,
     };
     for (let attempt = 0; attempt < 2; attempt++) {
-      const text = await this.ai.replyWithDefault(call);
+      const text = await this.ai.replyWithDefault(call, { kind: 'about-you', userId: userId(request) });
       if (text === null) throw new BadRequestException('Writing help needs an AI connection and a default model.');
       const step = parseAboutYouHelp(text, input);
       if (step === 'too_long')

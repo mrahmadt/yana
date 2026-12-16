@@ -114,10 +114,16 @@ describe('conversationOf', () => {
       message('assistant', 'd'.repeat(40), '09:01'),
       message('user', 'e'.repeat(40), '09:02'),
     ];
-    expect(conversationOf(saved, 'UTC', 120).map((turn) => turn.content.at(-1))).toEqual(['c', 'd', 'e']);
+    // A message of the person counts with its time stamp (23 characters).
+    expect(conversationOf(saved, 'UTC', 170).map((turn) => turn.content.at(-1))).toEqual(['c', 'd', 'e']);
     // Room for two: the older of them is a reply, which cannot start the conversation.
     expect(conversationOf(saved, 'UTC', 80).map((turn) => turn.content.at(-1))).toEqual(['e']);
     // The newest is given even when it alone is over the limit.
     expect(conversationOf(saved, 'UTC', 10)).toHaveLength(1);
+    // So is everything after the newest reply, as the person's messages after a reply that failed.
+    const after = [...saved, message('assistant', 'x', '09:03', 'failed'), message('user', 'f'.repeat(40), '09:04')];
+    expect(conversationOf(after, 'UTC', 10).map((turn) => turn.content)).toEqual([
+      `[Tue 2026-12-08 09:02]\n${'e'.repeat(40)}\n\n[Tue 2026-12-08 09:04]\n${'f'.repeat(40)}`,
+    ]);
   });
 });
