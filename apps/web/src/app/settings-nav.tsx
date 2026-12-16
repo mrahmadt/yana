@@ -8,8 +8,8 @@ export type SettingsGroup = 'space' | 'account' | 'server';
 type Page = { path: string; label: string };
 
 export const ACCOUNT_PAGES: Page[] = [
-  { path: 'profile', label: 'Profile and password' },
-  { path: 'two-step', label: 'Two-step sign-in' },
+  { path: 'profile', label: 'Profile' },
+  { path: 'security', label: 'Sign-in and security' },
   { path: 'about-you', label: 'About you' },
   { path: 'approvals', label: 'Approvals' },
   { path: 'notifications', label: 'Notifications' },

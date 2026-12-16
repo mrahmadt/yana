@@ -1,4 +1,6 @@
 import {
+  AboutYouHelpSchema,
+  type AboutYouHelpStep,
   AboutYouSchema,
   type AssistantView,
   defaultKite,
@@ -25,15 +27,23 @@ import {
   Post,
   Put,
   Req,
+  ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
 import { and, asc, count, eq } from 'drizzle-orm';
+import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { assistants, spaces, user } from '../db/schema';
 import { type AuthedRequest, SessionGuard, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
+import {
+  ABOUT_YOU_HELP_MAX_OUTPUT_TOKENS,
+  ABOUT_YOU_HELP_SYSTEM,
+  aboutYouHelpPrompt,
+  parseAboutYouHelp,
+} from './about-you-help';
 
 type SpaceRow = typeof spaces.$inferSelect;
 type AssistantRow = typeof assistants.$inferSelect;
@@ -64,7 +74,31 @@ export class AppController {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
+    @Inject(AiService) private readonly ai: AiService,
   ) {}
+
+  // One step of Help me write About you: the next question, or the draft. Two tries when an answer holds neither.
+  @Post('me/about-you/help')
+  @UseGuards(SignedInGuard)
+  async aboutYouHelp(@Req() request: AuthedRequest, @Body() body: unknown): Promise<AboutYouHelpStep> {
+    const input = parseBody(AboutYouHelpSchema, body);
+    if (input.finish && !input.notes.trim() && input.answers.every((item) => 'skipped' in item))
+      throw new BadRequestException('There’s nothing to write yet. Answer a question first.');
+    const call = {
+      system: ABOUT_YOU_HELP_SYSTEM,
+      prompt: aboutYouHelpPrompt(input, (request.user?.name ?? '').split(' ')[0] ?? ''),
+      maxOutputTokens: ABOUT_YOU_HELP_MAX_OUTPUT_TOKENS,
+    };
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const text = await this.ai.replyWithDefault(call);
+      if (text === null) throw new BadRequestException('Writing help needs an AI connection and a default model.');
+      const step = parseAboutYouHelp(text, input);
+      if (step === 'too_long')
+        throw new BadRequestException('Your notes are nearly full. Shorten them first, then try again.');
+      if (step) return step;
+    }
+    throw new ServiceUnavailableException('The AI couldn’t answer. Your answers are kept; try again.');
+  }
 
   @Get('me')
   @UseGuards(SessionGuard)

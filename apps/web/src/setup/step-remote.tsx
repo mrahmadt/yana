@@ -34,10 +34,10 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
 
   useEffect(() => {
     if (state && choice === null) {
-      setChoice(state.mode === 'local' && !state.cloud && !state.customUrl ? 'cloud' : state.mode);
+      setChoice(!inSettings && state.mode === 'local' && !state.cloud && !state.customUrl ? 'cloud' : state.mode);
       setCustomUrl(state.customUrl ?? '');
     }
-  }, [state, choice]);
+  }, [state, choice, inSettings]);
 
   // While the admin approves the link on Yana Cloud, ask every few seconds; a connecting tunnel is asked about too.
   const waiting = Boolean(state?.link) || (state?.mode === 'cloud' && state.cloud?.status === 'connecting');
@@ -91,7 +91,10 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const save = async () => {
     if (choice === 'cloud') {
       if (usingCloud) return onNext();
-      if (linked && (await call('save', 'POST', '/api/remote/cloud'))) onNext();
+      if (linked && (await call('save', 'POST', '/api/remote/cloud'))) {
+        setChanging(false);
+        onNext();
+      }
       return;
     }
     const next =
@@ -106,6 +109,9 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
 
   const ready =
     (choice === 'cloud' && Boolean(linked)) || choice === 'local' || (choice === 'custom' && customUrl.trim() !== '');
+  // In Settings, Save shows once the choice differs from the way in use.
+  const unsaved =
+    choice !== state.mode || (choice === 'custom' && customUrl.trim().replace(/\/$/, '') !== (state.customUrl ?? ''));
 
   return (
     <div className="stack-24">
@@ -113,7 +119,25 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
         <Connected state={state} busy={busy} call={call} onChange={() => setChanging(true)} />
       ) : (
         <>
-          <p className="supporting">Reach this server from your phone and other computers, wherever you are.</p>
+          {inSettings ? (
+            <div className="current-way">
+              <span className="supporting">Now</span>
+              <span className="label">
+                {state.mode === 'cloud'
+                  ? 'Yana Cloud'
+                  : state.mode === 'custom'
+                    ? `My own address: ${state.customUrl}`
+                    : 'Only on this network'}
+              </span>
+              {changing && (
+                <Button variant="quiet" onClick={() => setChanging(false)}>
+                  Cancel
+                </Button>
+              )}
+            </div>
+          ) : (
+            <p className="supporting">Reach this server from your phone and other computers, wherever you are.</p>
+          )}
           <fieldset className="plain-fieldset stack">
             <legend className="visually-hidden">How to reach this server</legend>
             <div className={`option-card ${choice === 'cloud' ? 'selected' : ''}`}>
@@ -133,7 +157,17 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
                 (state.link ? (
                   <Approval state={state} opened={opened} busy={busy} call={call} />
                 ) : linked ? (
-                  <p>This server is already linked to Yana Cloud. Save to use it again.</p>
+                  <div className="stack-8">
+                    <p>
+                      This server is linked to Yana Cloud at <span className="code">{linked.publicUrl}</span>. Switch
+                      back to use that address again.
+                    </p>
+                    <div>
+                      <Button variant="primary" busy={busy === 'save'} onClick={save}>
+                        Use Yana Cloud again
+                      </Button>
+                    </div>
+                  </div>
                 ) : (
                   <div className="stack">
                     <ul className="list-plain stack-8">
@@ -212,11 +246,30 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
       )}
 
       {error && <Notice tone="error">{error}</Notice>}
-      <StepFooter onBack={onBack} later={usingCloud ? undefined : onLater}>
-        <Button variant="primary" onClick={save} busy={busy === 'save'} disabled={!showConnected && !ready}>
-          {inSettings ? 'Save' : 'Save and continue'}
-        </Button>
-      </StepFooter>
+      {inSettings ? (
+        <>
+          {!showConnected && choice !== 'cloud' && unsaved && (
+            <div>
+              <Button variant="primary" onClick={save} busy={busy === 'save'} disabled={!ready}>
+                Save access method
+              </Button>
+            </div>
+          )}
+          <section className="stack-8" aria-labelledby="local-title">
+            <h2 id="local-title">Local address</h2>
+            <p>
+              <a href={state.localUrl}>{state.localUrl}</a>
+            </p>
+            <p className="supporting">Always works on the same network as this server.</p>
+          </section>
+        </>
+      ) : (
+        <StepFooter onBack={onBack} later={usingCloud ? undefined : onLater}>
+          <Button variant="primary" onClick={save} busy={busy === 'save'} disabled={!showConnected && !ready}>
+            Save and continue
+          </Button>
+        </StepFooter>
+      )}
     </div>
   );
 }

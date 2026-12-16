@@ -5,14 +5,16 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AssistantPage, ComingLater, NewAssistantPage, SpaceHome } from './app/pages';
 import {
   AboutYouPage,
+  ComputerSettingsPage,
+  EffortPage,
   LaterPage,
   PeoplePage,
   ProfilePage,
+  SecurityPage,
   ServerDetailsPage,
   SpaceDetailsRoute,
   SpaceLaterPage,
   StepPage,
-  TwoStepPage,
 } from './app/settings-pages';
 import { AppShell } from './app/shell';
 import { SignInPage } from './pages/sign-in';
@@ -79,7 +81,8 @@ createRoot(root).render(
               </Route>
               <Route path="account">
                 <Route path="profile" element={<ProfilePage />} />
-                <Route path="two-step" element={<TwoStepPage />} />
+                <Route path="security" element={<SecurityPage />} />
+                <Route path="two-step" element={<Navigate to="../security" replace />} />
                 <Route path="about-you" element={<AboutYouPage />} />
                 <Route
                   path="approvals"
@@ -122,28 +125,8 @@ createRoot(root).render(
                 <Route path="memory" element={<StepPage step="memory" />} />
                 <Route path="search" element={<StepPage step="search" />} />
                 <Route path="remote" element={<StepPage step="remote" />} />
-                <Route
-                  path="effort"
-                  element={
-                    <LaterPage
-                      group="server"
-                      groupName={server}
-                      title="Assistant effort"
-                      text="The default and highest effort (Quick, Balanced, Thorough), with limits for each level."
-                    />
-                  }
-                />
-                <Route
-                  path="computers"
-                  element={
-                    <LaterPage
-                      group="server"
-                      groupName={server}
-                      title="Computer settings"
-                      text="The size of new computers, when idle computers sleep, and other servers that run computers."
-                    />
-                  }
-                />
+                <Route path="effort" element={<EffortPage />} />
+                <Route path="computers" element={<ComputerSettingsPage />} />
                 <Route
                   path="backups"
                   element={

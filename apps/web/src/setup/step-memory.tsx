@@ -9,7 +9,13 @@ import { ModelFields, ModelSelect, useConnections } from './step-ai';
 // Embedding models that work well for memory, first choice first.
 const PREFERRED_EMBEDDINGS = ['text-embedding-3-small', 'gemini-embedding-001', 'gemini-embedding-2'];
 
-type Mode = 'basic' | 'advanced' | 'mem0';
+type Mode = 'off' | 'basic' | 'advanced' | 'mem0';
+
+const OFF = {
+  id: 'off' as const,
+  title: 'Off',
+  text: 'Assistants remember nothing between conversations, apart from their instructions and About you.',
+};
 
 const MODES: { id: Mode; title: string; text: string }[] = [
   {
@@ -65,7 +71,8 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   }, [memory, connections.data, defaults.data]);
   useEffect(() => {
     if (!memory) return;
-    if (memory.mode === 'advanced') {
+    if (memory.mode === 'off') setMode('off');
+    else if (memory.mode === 'advanced') {
       setMode('advanced');
       setMemoryModel(memory.memoryModel);
       setEmbeddingModel(memory.embeddingModel);
@@ -81,6 +88,7 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const savedKey = memory?.mode === 'mem0' && memory.hasKey;
   const ready =
     mode === 'basic' ||
+    mode === 'off' ||
     (mode === 'advanced' && memoryModel && embeddingModel) ||
     (mode === 'mem0' && url.trim() && namespace.trim() && (apiKey.trim() || savedKey));
 
@@ -115,7 +123,7 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
       <p className="supporting">How assistants remember what matters across conversations. You can change it later.</p>
       <fieldset className="plain-fieldset stack-8">
         <legend className="visually-hidden">Memory</legend>
-        {MODES.map((item) => (
+        {(inSettings ? [...MODES, OFF] : MODES).map((item) => (
           <label key={item.id} className="choice">
             <input type="radio" name="memory" checked={mode === item.id} onChange={() => setMode(item.id)} />
             <span className="stack-8">

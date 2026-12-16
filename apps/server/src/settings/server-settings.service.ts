@@ -1,9 +1,22 @@
+import { availableParallelism, totalmem } from 'node:os';
 import type {
   MemorySettings,
   MemorySettingsInput,
   SearchSettingsInput,
   SearchSettingsView,
   SearchTestResult,
+} from '@app/contracts';
+import {
+  COMPUTER_SIZES,
+  type ComputerSettings,
+  type ComputerSettingsView,
+  DEFAULT_COMPUTER_SETTINGS,
+  EFFORT_FIELDS,
+  EFFORT_LEVELS,
+  type EffortField,
+  type EffortLevel,
+  type EffortSettings,
+  YANA_EFFORT,
 } from '@app/contracts';
 import { SEARCH_ENGINES, type SearchSettings, SearchSettingsSchema, testSearch } from '@app/search';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
@@ -50,6 +63,44 @@ export class ServerSettingsService {
     await this.setup.mark('memory', 'done');
   }
 
+  async effort(): Promise<EffortSettings> {
+    const stored = (await this.settings.get()).effort as StoredEffort | null;
+    const levels = Object.fromEntries(
+      EFFORT_LEVELS.map((level) => [level, { ...YANA_EFFORT[level], ...stored?.overrides[level] }]),
+    ) as EffortSettings['levels'];
+    return {
+      defaultLevel: stored?.defaultLevel ?? 'balanced',
+      highestLevel: stored?.highestLevel ?? 'thorough',
+      levels,
+    };
+  }
+
+  async saveEffort(input: EffortSettings): Promise<void> {
+    const overrides: StoredEffort['overrides'] = {};
+    for (const level of EFFORT_LEVELS)
+      for (const field of Object.keys(EFFORT_FIELDS) as EffortField[])
+        if (input.levels[level][field] !== YANA_EFFORT[level][field])
+          overrides[level] = { ...overrides[level], [field]: input.levels[level][field] };
+    const stored: StoredEffort = { defaultLevel: input.defaultLevel, highestLevel: input.highestLevel, overrides };
+    await this.settings.update({ effort: stored });
+  }
+
+  async computers(): Promise<ComputerSettingsView> {
+    const stored = (await this.settings.get()).computers as Partial<ComputerSettings> | null;
+    return { ...DEFAULT_COMPUTER_SETTINGS, ...stored, machine: machineLimits() };
+  }
+
+  async saveComputers(input: ComputerSettings): Promise<void> {
+    if (input.size === 'custom' && !input.custom) throw new BadRequestException('Choose the CPUs, memory and disk');
+    const machine = machineLimits();
+    const size = sizeOf(input);
+    if (size.cpus > machine.cpus || size.memoryGb > machine.memoryGb)
+      throw new BadRequestException(
+        `This server has ${machine.cpus} CPUs and ${machine.memoryGb} GB of memory for computers. Choose a smaller size.`,
+      );
+    await this.settings.update({ computers: { ...input, custom: input.size === 'custom' ? input.custom : null } });
+  }
+
   async search(): Promise<SearchSettingsView> {
     const stored = (await this.settings.get()).search as StoredSearch | null;
     const savedKeys: string[] = [];
@@ -87,6 +138,28 @@ export class ServerSettingsService {
     await this.settings.update({ search: stored });
     await this.setup.mark('search', 'done');
   }
+}
+
+type StoredEffort = {
+  defaultLevel: EffortLevel;
+  highestLevel: EffortLevel;
+  // Only the numbers that differ from Yana's, so that a later release that improves a default reaches the numbers
+  // nobody changed.
+  overrides: Partial<Record<EffortLevel, Partial<Record<EffortField, number>>>>;
+};
+
+// Memory kept back for Yana itself and the system, out of what computers may use.
+const RESERVED_MEMORY_GB = 2;
+
+export function machineLimits() {
+  const memory = totalmem() / 1024 ** 3 - RESERVED_MEMORY_GB;
+  return { cpus: availableParallelism(), memoryGb: Math.max(0, Math.floor(memory * 2) / 2) };
+}
+
+export function sizeOf(settings: ComputerSettings) {
+  return settings.size === 'custom' && settings.custom
+    ? settings.custom
+    : COMPUTER_SIZES[settings.size === 'custom' ? 'standard' : settings.size];
 }
 
 // Lists the memories of a check scope: it proves the address, the key and the server's answer, and writes nothing.

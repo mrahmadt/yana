@@ -1,4 +1,9 @@
-import { MemorySettingsSchema, SearchSettingsInputSchema } from '@app/contracts';
+import {
+  ComputerSettingsSchema,
+  EffortSettingsSchema,
+  MemorySettingsSchema,
+  SearchSettingsInputSchema,
+} from '@app/contracts';
 import { Body, Controller, Get, HttpCode, Inject, Post, Put, UseGuards } from '@nestjs/common';
 import { AdminGuard } from '../guards';
 import { parseBody } from '../http';
@@ -18,6 +23,28 @@ export class ServerSettingsController {
   @HttpCode(204)
   async saveMemory(@Body() body: unknown) {
     await this.service.saveMemory(parseBody(MemorySettingsSchema, body));
+  }
+
+  @Get('effort')
+  effort() {
+    return this.service.effort();
+  }
+
+  @Put('effort')
+  @HttpCode(204)
+  async saveEffort(@Body() body: unknown) {
+    await this.service.saveEffort(parseBody(EffortSettingsSchema, body));
+  }
+
+  @Get('computers')
+  computers() {
+    return this.service.computers();
+  }
+
+  @Put('computers')
+  @HttpCode(204)
+  async saveComputers(@Body() body: unknown) {
+    await this.service.saveComputers(parseBody(ComputerSettingsSchema, body));
   }
 
   @Get('search')

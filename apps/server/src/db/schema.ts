@@ -122,6 +122,10 @@ export const serverSettings = pgTable('server_settings', {
   memory: jsonb('memory'),
   search: jsonb('search'),
   remote: jsonb('remote'),
+  // Assistant effort: the default and highest level, and the numbers changed from Yana's.
+  effort: jsonb('effort'),
+  // Computer settings: the size of new computers, sleep after idle, browser protection.
+  computers: jsonb('computers'),
   updatedAt: timestamp('updated_at')
     .defaultNow()
     .$onUpdate(() => new Date())

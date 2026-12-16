@@ -158,7 +158,7 @@ export function AccountStep({ onNext, onBack }: StepProps) {
 
 // Two-step sign-in with an authenticator app, offered once the account exists.
 // `required`: the server requires it, so there is no way to skip.
-export function TwoStepStep({ onNext, required = false }: StepProps & { required?: boolean }) {
+export function TwoStepStep({ onNext, required = false, inSettings = false }: StepProps & { required?: boolean }) {
   const [stage, setStage] = useState<'offer' | 'password' | 'scan' | 'done'>(required ? 'password' : 'offer');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -185,7 +185,8 @@ export function TwoStepStep({ onNext, required = false }: StepProps & { required
     const result = await authClient.twoFactor.verifyTotp({ code: code.trim() });
     setBusy(false);
     if (result.error) return setError(authErrorText(result.error));
-    setStage('done');
+    if (inSettings) onNext();
+    else setStage('done');
   };
 
   if (stage === 'offer')
@@ -193,16 +194,24 @@ export function TwoStepStep({ onNext, required = false }: StepProps & { required
       <div className="stack-24">
         <p>
           Two-step sign-in asks for a code from an authenticator app each time you sign in, so a stolen password is not
-          enough. You can also set it up later.
+          enough.{inSettings ? '' : ' You can also set it up later.'}
         </p>
-        <StepFooter>
-          <Button variant="quiet" onClick={onNext}>
-            Skip for now
-          </Button>
-          <Button variant="primary" onClick={() => setStage('password')}>
-            Set up two-step sign-in
-          </Button>
-        </StepFooter>
+        {inSettings ? (
+          <div>
+            <Button variant="primary" onClick={() => setStage('password')}>
+              Set up two-step sign-in
+            </Button>
+          </div>
+        ) : (
+          <StepFooter>
+            <Button variant="quiet" onClick={onNext}>
+              Skip for now
+            </Button>
+            <Button variant="primary" onClick={() => setStage('password')}>
+              Set up two-step sign-in
+            </Button>
+          </StepFooter>
+        )}
       </div>
     );
 
@@ -269,8 +278,8 @@ export function TwoStepStep({ onNext, required = false }: StepProps & { required
         </div>
         <StepFooter>
           {!required && (
-            <Button variant="quiet" onClick={onNext}>
-              Skip for now
+            <Button variant="quiet" onClick={inSettings ? () => setStage('offer') : onNext}>
+              {inSettings ? 'Cancel' : 'Skip for now'}
             </Button>
           )}
           <Button type="submit" variant="primary" busy={busy} disabled={code.trim().length < 6}>

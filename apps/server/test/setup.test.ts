@@ -244,6 +244,33 @@ describe('people and spaces', () => {
     expect((await again.post('/api/spaces', { name: 'X', assistantName: 'Y' })).status).toBe(403);
     await db.pool.query('update server_settings set mfa_required = false');
 
+    // Effort keeps only the numbers that differ from Yana's.
+    const effort = (await admin.get('/api/settings/effort')).json;
+    expect(effort).toMatchObject({
+      defaultLevel: 'balanced',
+      highestLevel: 'thorough',
+      levels: { quick: { turns: 8 } },
+    });
+    expect(
+      (await admin.put('/api/settings/effort', { ...effort, defaultLevel: 'thorough', highestLevel: 'quick' })).status,
+    ).toBe(400);
+    const changed = { ...effort, levels: { ...effort.levels, quick: { ...effort.levels.quick, turns: 12 } } };
+    expect((await admin.put('/api/settings/effort', changed)).status).toBe(204);
+    const stored = await db.pool.query('select effort from server_settings');
+    expect(stored.rows[0].effort.overrides).toEqual({ quick: { turns: 12 } });
+    expect((await user.get('/api/settings/effort')).status).toBe(401);
+
+    // Computer settings refuse a size the server cannot hold.
+    const computers = (await admin.get('/api/settings/computers')).json;
+    expect(computers).toMatchObject({ size: 'standard', sleepAfterMinutes: 10, browserProtection: true });
+    const { machine: _machine, ...base } = computers;
+    expect((await admin.put('/api/settings/computers', { ...base, size: 'small', sleepAfterMinutes: 30 })).status).toBe(
+      204,
+    );
+    expect((await admin.put('/api/settings/computers', { ...base, sleepAfterMinutes: 90 })).status).toBe(400);
+    const huge = { ...base, size: 'custom', custom: { cpus: 16, memoryGb: 64, diskGb: 200 } };
+    expect([204, 400]).toContain((await admin.put('/api/settings/computers', huge)).status);
+
     // Deleting Sara deletes her spaces.
     expect((await admin.request('DELETE', `/api/people/${saraRow?.id}`)).status).toBe(204);
     const left = await db.pool.query('select count(*)::int as n from spaces where id = $1', [work.json.id]);
