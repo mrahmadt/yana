@@ -257,12 +257,12 @@ describe('chat', () => {
   });
 
   it('keeps each person’s chats to themselves, the admin included', async () => {
-    const reply = (await messagesOf()).at(-1);
-    // Sara cannot reach the admin's chat.
+    // Sara cannot reach the admin's chat, whatever message she names.
+    const reply = '00000000-0000-4000-8000-000000000000';
     expect((await sara.get(`/api/assistants/${assistantId}/chat`)).status).toBe(404);
     expect((await sara.post(`/api/chats/${chatId}/messages`, { text: 'Hi' })).status).toBe(404);
-    expect((await sara.post(`/api/chats/${chatId}/messages/${reply?.id}/stop`, { attempt: 1 })).status).toBe(404);
-    expect((await sara.post(`/api/chats/${chatId}/messages/${reply?.id}/retry`, { attempt: 1 })).status).toBe(404);
+    expect((await sara.post(`/api/chats/${chatId}/messages/${reply}/stop`, { attempt: 1 })).status).toBe(404);
+    expect((await sara.post(`/api/chats/${chatId}/messages/${reply}/retry`, { attempt: 1 })).status).toBe(404);
     expect((await yana.browser().get(`/api/assistants/${assistantId}/chat`)).status).toBe(401);
     expect((await fetch(`${yana.url}/api/events`)).status).toBe(401);
     const made = await yana.db.pool.query('select count(*)::int as n from chats');
@@ -325,6 +325,8 @@ describe('chat', () => {
   it('shows why a reply failed and writes it again in the same message, once', async () => {
     const page = await listen(admin);
     ai.fail = 500;
+    const first = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Try that' });
+    await page.ended(first.json.reply.id);
     const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Try this' });
     const reply = sent.json.reply.id;
     expect(await page.ended(reply)).toMatchObject({
@@ -332,9 +334,10 @@ describe('chat', () => {
       text: '',
       error: 'The server returned an error (HTTP 500).',
     });
-    // Only the newest message can be tried again, and only a failed one.
-    const earlier = (await messagesOf()).find((message) => message.status === 'stopped');
-    expect((await admin.post(`/api/chats/${chatId}/messages/${earlier?.id}/retry`, { attempt: 1 })).status).toBe(409);
+    // Only the newest message can be tried again, and only a reply.
+    const retry = (id: string) => admin.post(`/api/chats/${chatId}/messages/${id}/retry`, { attempt: 1 });
+    expect((await retry(first.json.reply.id)).status).toBe(409);
+    expect((await retry(sent.json.message.id)).status).toBe(409);
     // Nor a try that the person did not see.
     expect((await admin.post(`/api/chats/${chatId}/messages/${reply}/retry`, { attempt: 2 })).status).toBe(409);
 

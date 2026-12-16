@@ -51,20 +51,27 @@ describe('chatFeed', () => {
     expect(kinds()).toEqual(['loaded', 'a', 'b', 'c']);
   });
 
-  it('waits for every load that is under way, and goes on when one fails', async () => {
+  it('runs a load that is asked for meanwhile after the one under way, and goes on when one fails', async () => {
     const { feed, answers, kinds } = setUp();
+    feed.load();
+    // As when the stream begins while the chat loads: what was read may be older than the stream.
     feed.load();
     feed.load();
     feed.event(piece('a'));
+    expect(answers).toHaveLength(1);
     answers[0]?.reject(new Error('No connection'));
     await settled();
-    expect(kinds()).toEqual(['load-failed']);
+    // The events do not wait for the next load; it starts, once, and the events after it wait for it.
+    expect(kinds()).toEqual(['load-failed', 'a']);
+    expect(answers).toHaveLength(2);
+    feed.event(piece('b'));
     answers[1]?.resolve(view);
     await settled();
-    expect(kinds()).toEqual(['load-failed', 'loaded', 'a']);
+    expect(kinds()).toEqual(['load-failed', 'a', 'loaded', 'b']);
+    expect(answers).toHaveLength(2);
   });
 
-  it('gives up a load that does not answer, so that the events do not wait for ever', async () => {
+  it('gives up a load that does not answer, so that no event waits longer than that', async () => {
     vi.useFakeTimers();
     const { feed, kinds } = setUp(1000);
     feed.load();

@@ -7,15 +7,20 @@ const LOAD_MS = 20_000;
 
 // Keeps what a page knows of a chat in step with the server: it loads the chat and applies the events of the stream.
 // Events that arrive while the chat loads wait for the answer and are applied after it: the answer may be older than
-// they are, and applied before it they would leave gaps. A load that does not answer is given up, so that the events
-// never wait for long.
+// they are, and applied before it they would leave gaps. One load runs at a time; a load that is asked for meanwhile
+// runs after it. A load that does not answer is given up, so no event waits longer than that.
 export function chatFeed(options: { load(): Promise<ChatView>; dispatch(action: ChatAction): void; loadMs?: number }) {
   let open = true;
-  let loading = 0;
+  let loading = false;
+  let again = false;
   const waiting: ChatEvent[] = [];
 
   async function load(): Promise<void> {
-    loading += 1;
+    if (loading) {
+      again = true;
+      return;
+    }
+    loading = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const slow = new Promise<never>((_, reject) => {
       timer = setTimeout(
@@ -30,15 +35,21 @@ export function chatFeed(options: { load(): Promise<ChatView>; dispatch(action: 
       if (open) options.dispatch({ type: 'load-failed', error: errorText(error) });
     } finally {
       clearTimeout(timer);
-      loading -= 1;
-      if (open && loading === 0) for (const event of waiting.splice(0)) options.dispatch({ type: 'event', event });
+      loading = false;
+      if (open) {
+        for (const event of waiting.splice(0)) options.dispatch({ type: 'event', event });
+        if (again) {
+          again = false;
+          void load();
+        }
+      }
     }
   }
 
   return {
     load: () => void load(),
     event(event: ChatEvent) {
-      if (loading > 0) waiting.push(event);
+      if (loading) waiting.push(event);
       else options.dispatch({ type: 'event', event });
     },
     close() {
