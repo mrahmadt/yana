@@ -1,0 +1,295 @@
+import { lookup as dnsLookup } from 'node:dns';
+import http from 'node:http';
+import https from 'node:https';
+import { BlockList, isIP, type LookupFunction } from 'node:net';
+import type { Readable } from 'node:stream';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
+import { Readability } from '@mozilla/readability';
+import { parseHTML } from 'linkedom';
+import { USER_AGENT } from './http';
+
+// What reading a page gives: the address it ended at (after redirects), its title and its text.
+export type Page = { url: string; title: string; text: string };
+
+// Why a page could not be read, as a short sentence for the model and a kind for the page's line.
+export class PageError extends Error {
+  constructor(
+    readonly kind: 'address' | 'blocked' | 'timeout' | 'too-large' | 'status' | 'type' | 'network',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'PageError';
+  }
+}
+
+export type ReadOptions = {
+  signal?: AbortSignal;
+  // For tests only: addresses that the guard lets through although they are not public, as a fake web on 127.0.0.1.
+  allowAddress?: (address: string) => boolean;
+  timeoutMs?: number;
+};
+
+const MAX_URL = 2048;
+const TIMEOUT_MS = 20_000;
+const MAX_REDIRECTS = 5;
+// On the wire, after decoding, and the HTML that is parsed.
+const MAX_WIRE_BYTES = 5 * 1024 * 1024;
+const MAX_DECODED_BYTES = 10 * 1024 * 1024;
+const MAX_HTML_CHARS = 2 * 1024 * 1024;
+const ACCEPT = 'text/html,application/xhtml+xml,text/plain,text/markdown,application/json;q=0.9,*/*;q=0.1';
+const HTML_TYPES = new Set(['text/html', 'application/xhtml+xml']);
+const TEXT_TYPES = new Set(['text/plain', 'text/markdown', 'text/x-markdown', 'application/json']);
+
+// The addresses a page may never be read from: this server, the person's own network, and what no public site has.
+const BLOCKED = new BlockList();
+for (const [network, prefix] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
+] as const)
+  BLOCKED.addSubnet(network, prefix, 'ipv4');
+for (const [network, prefix] of [
+  ['::', 128],
+  ['::1', 128],
+  ['fc00::', 7],
+  ['fe80::', 10],
+  ['fec0::', 10],
+  ['ff00::', 8],
+  ['2001:db8::', 32],
+  ['100::', 64],
+] as const)
+  BLOCKED.addSubnet(network, prefix, 'ipv6');
+
+// The IPv4 address inside an IPv6 one that carries it (IPv4-mapped, IPv4-compatible, NAT64, 6to4), or null.
+function embeddedIpv4(address: string): string | null {
+  const lower = address.toLowerCase();
+  const dotted = /^(?:::ffff:|::|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/.exec(lower);
+  if (dotted?.[1]) return dotted[1];
+  const groups = expandIpv6(lower);
+  if (!groups) return null;
+  const asIpv4 = (high: number, low: number) => `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
+  const zero = (from: number, to: number) => groups.slice(from, to).every((group) => group === 0);
+  // ::ffff:a.b.c.d and ::a.b.c.d in hex form.
+  if (zero(0, 5) && (groups[5] === 0xffff || groups[5] === 0)) return asIpv4(groups[6] ?? 0, groups[7] ?? 0);
+  // 64:ff9b::/96
+  if (groups[0] === 0x64 && groups[1] === 0xff9b && zero(2, 6)) return asIpv4(groups[6] ?? 0, groups[7] ?? 0);
+  // 2002:aabb:ccdd::/48
+  if (groups[0] === 0x2002) return asIpv4(groups[1] ?? 0, groups[2] ?? 0);
+  return null;
+}
+
+function expandIpv6(address: string): number[] | null {
+  if (address.includes('.')) return null;
+  const [head = '', tail] = address.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const fill = tail === undefined ? 0 : 8 - left.length - right.length;
+  const groups = [...left, ...Array.from({ length: fill }, () => '0'), ...right].map((group) =>
+    Number.parseInt(group, 16),
+  );
+  return groups.length === 8 && groups.every((group) => Number.isInteger(group) && group >= 0 && group <= 0xffff)
+    ? groups
+    : null;
+}
+
+// Whether a page may be read from this address: a public address, IPv4 or IPv6, also when one is inside the other.
+export function isPublicAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return !BLOCKED.check(address, 'ipv4');
+  if (family !== 6) return false;
+  const inner = embeddedIpv4(address);
+  if (inner) return isPublicAddress(inner);
+  return !BLOCKED.check(address, 'ipv6');
+}
+
+// The address a connection is made to, checked when it is made: a name that resolves to a blocked address is refused,
+// so that it cannot change between a check and the connection.
+function guardedLookup(allow: ReadOptions['allowAddress']): LookupFunction {
+  return (hostname, options, callback) => {
+    dnsLookup(hostname, { ...options, all: true }, (error, found) => {
+      if (error) return callback(error, '', 4);
+      const addresses = (Array.isArray(found) ? found : []).filter(
+        (entry) => isPublicAddress(entry.address) || allow?.(entry.address),
+      );
+      if (addresses.length === 0) {
+        const refused = new Error('blocked address') as NodeJS.ErrnoException;
+        refused.code = 'EBLOCKED';
+        return callback(refused, '', 4);
+      }
+      if (options.all) return (callback as unknown as (e: null, a: typeof addresses) => void)(null, addresses);
+      const [first] = addresses;
+      callback(null, first?.address ?? '', first?.family ?? 4);
+    });
+  };
+}
+
+// The address as the guard reads it: http or https, no name and password, not too long.
+function checkedUrl(raw: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new PageError('address', 'This is not a web address.');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:')
+    throw new PageError('address', 'Only http and https pages can be read.');
+  if (url.username || url.password) throw new PageError('address', 'Addresses with a name or password are not read.');
+  if (url.href.length > MAX_URL) throw new PageError('address', 'This address is too long.');
+  url.hash = '';
+  return url;
+}
+
+type Answer = { status: number; headers: http.IncomingHttpHeaders; body: Readable };
+
+function get(url: URL, options: ReadOptions, signal: AbortSignal): Promise<Answer> {
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  // A literal address is checked here: no name is looked up for it.
+  if (isIP(host) && !isPublicAddress(host) && !options.allowAddress?.(host))
+    return Promise.reject(new PageError('blocked', 'This address is on a private network, so it is not read.'));
+  const client = url.protocol === 'https:' ? https : http;
+  return new Promise((resolve, reject) => {
+    const request = client.request(
+      url,
+      {
+        method: 'GET',
+        // A fresh agent of its own: never a proxy from the environment, never a connection kept from another read.
+        agent: url.protocol === 'https:' ? new https.Agent({ keepAlive: false }) : new http.Agent({ keepAlive: false }),
+        lookup: guardedLookup(options.allowAddress),
+        headers: { 'user-agent': USER_AGENT, accept: ACCEPT, 'accept-encoding': 'gzip, deflate, br' },
+        signal,
+      },
+      (response) => resolve({ status: response.statusCode ?? 0, headers: response.headers, body: response }),
+    );
+    request.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'EBLOCKED' || (error.cause as NodeJS.ErrnoException | undefined)?.code === 'EBLOCKED')
+        reject(new PageError('blocked', 'This address is on a private network, so it is not read.'));
+      else if (signal.aborted) reject(new PageError('timeout', 'The page took too long to answer.'));
+      else reject(new PageError('network', 'The page could not be reached.'));
+    });
+    request.end();
+  });
+}
+
+// The body, decoded, within the limits on the wire and after decoding.
+async function bodyOf(answer: Answer, signal: AbortSignal): Promise<Buffer> {
+  const encoding = String(answer.headers['content-encoding'] ?? '').toLowerCase();
+  const decoder =
+    encoding === 'gzip' || encoding === 'x-gzip'
+      ? createGunzip()
+      : encoding === 'deflate'
+        ? createInflate()
+        : encoding === 'br'
+          ? createBrotliDecompress()
+          : null;
+  let wire = 0;
+  answer.body.on('data', (chunk: Buffer) => {
+    wire += chunk.length;
+    if (wire > MAX_WIRE_BYTES) answer.body.destroy(new PageError('too-large', 'This page is too large to read.'));
+  });
+  const stream: Readable = decoder ? answer.body.pipe(decoder) : answer.body;
+  if (decoder) answer.body.on('error', (error) => decoder.destroy(error));
+  const chunks: Buffer[] = [];
+  let decoded = 0;
+  try {
+    for await (const chunk of stream) {
+      decoded += (chunk as Buffer).length;
+      if (decoded > MAX_DECODED_BYTES) throw new PageError('too-large', 'This page is too large to read.');
+      chunks.push(chunk as Buffer);
+    }
+  } catch (error) {
+    answer.body.destroy();
+    if (error instanceof PageError) throw error;
+    if (signal.aborted) throw new PageError('timeout', 'The page took too long to answer.');
+    throw new PageError('network', 'The page could not be read to its end.');
+  }
+  return Buffer.concat(chunks);
+}
+
+function textOf(bytes: Buffer, charset: string | undefined): string {
+  try {
+    return new TextDecoder(charset || 'utf-8').decode(bytes);
+  } catch {
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+}
+
+// A page's main text, as Firefox's Reader View finds it; the body's text when it finds none.
+export function readableText(html: string): { title: string; text: string } {
+  const { document } = parseHTML(html.slice(0, MAX_HTML_CHARS));
+  const title = (document.querySelector('title')?.textContent ?? '').trim();
+  let article: { title?: string | null; textContent?: string | null } | null = null;
+  try {
+    article = new Readability(document as never, { charThreshold: 200 }).parse();
+  } catch {
+    article = null;
+  }
+  const text = (article?.textContent?.trim() ? article.textContent : (document.body?.textContent ?? '')) ?? '';
+  return { title: (article?.title ?? '').trim() || title, text: tidy(text) };
+}
+
+// Spaces and blank lines as a reader expects them.
+const tidy = (text: string) =>
+  text
+    .replace(/\r/g, '')
+    .replace(/[ \t\f\v\u00a0]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+// Reads a public web page as text. It follows at most a few redirects, each checked as the first address was, and
+// throws a PageError with a sentence for the model when it cannot.
+export async function readPage(raw: string, options: ReadOptions = {}): Promise<Page> {
+  const deadline = AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  let url = checkedUrl(raw);
+  for (let redirects = 0; ; redirects++) {
+    let answer: Answer;
+    try {
+      answer = await get(url, options, signal);
+    } catch (error) {
+      if (error instanceof PageError) throw error;
+      throw new PageError(signal.aborted ? 'timeout' : 'network', 'The page could not be reached.');
+    }
+    const location = answer.headers.location;
+    if (answer.status >= 300 && answer.status < 400 && location) {
+      answer.body.resume();
+      if (redirects >= MAX_REDIRECTS) throw new PageError('network', 'The page moved too many times.');
+      url = checkedUrl(new URL(location, url).href);
+      continue;
+    }
+    if (answer.status < 200 || answer.status >= 300) {
+      answer.body.resume();
+      throw new PageError(
+        'status',
+        answer.status === 404
+          ? 'The page was not found (404).'
+          : `The site answered with an error (HTTP ${answer.status}).`,
+      );
+    }
+    const contentType = String(answer.headers['content-type'] ?? '');
+    const type = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+    const charset = /charset="?([\w-]+)/i.exec(contentType)?.[1];
+    if (!HTML_TYPES.has(type) && !TEXT_TYPES.has(type) && !/^application\/[\w.-]+\+json$/.test(type)) {
+      answer.body.resume();
+      throw new PageError(
+        'type',
+        `This page is ${type ? `a ${type} file` : 'of an unknown type'}, which can't be read yet.`,
+      );
+    }
+    const body = textOf(await bodyOf(answer, signal), charset);
+    if (HTML_TYPES.has(type)) return { url: url.href, ...readableText(body) };
+    return { url: url.href, title: '', text: tidy(body) };
+  }
+}

@@ -18,6 +18,8 @@ export type ToolCall = {
   offset: number;
   status: 'running' | 'done' | 'failed';
   summary: string;
+  // Pages the call found or read, for the page to link: http and https only.
+  links?: { title: string; url: string }[];
 };
 
 export type ChatMessage = {

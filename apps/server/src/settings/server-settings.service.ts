@@ -100,6 +100,19 @@ export class ServerSettingsService {
     return { engines: [...SEARCH_ENGINES], settings: stored ? { ...stored, savedKeys } : null };
   }
 
+  // The saved search settings with their keys, as the web tools use them; null when search is not set up.
+  async searchSettings(): Promise<SearchSettings | null> {
+    const stored = (await this.settings.get()).search as StoredSearch | null;
+    if (!stored) return null;
+    const keys: Record<string, string> = {};
+    for (const engine of SEARCH_ENGINES) {
+      const key = engine.needsKey ? await this.settings.secret(searchKey(engine.id)) : null;
+      if (key) keys[engine.id] = key;
+    }
+    const parsed = SearchSettingsSchema.safeParse({ ...stored, keys });
+    return parsed.success ? parsed.data : null;
+  }
+
   // The settings as the search package reads them, with the typed keys over the saved ones.
   private async resolve(input: SearchSettingsInput): Promise<SearchSettings> {
     const keys: Record<string, string> = {};
