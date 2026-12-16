@@ -29,10 +29,10 @@ export function SpaceMark({ space, large }: { space: Pick<SpaceView, 'id' | 'nam
   );
 }
 
-export function PersonMark({ name }: { name: string }) {
+export function PersonMark({ name, photo, large }: { name: string; photo?: string | null; large?: boolean }) {
   return (
-    <span className="person-mark" aria-hidden="true">
-      {(name.trim()[0] ?? '?').toUpperCase()}
+    <span className={`person-mark ${large ? 'large' : ''}`} aria-hidden="true">
+      {photo ? <img src={photo} alt="" /> : (name.trim()[0] ?? '?').toUpperCase()}
     </span>
   );
 }
@@ -52,7 +52,7 @@ export function AccountMenu({ me }: { me: Me }) {
       placement="up"
       trigger={
         <>
-          <PersonMark name={me.user.name} />
+          <PersonMark name={me.user.name} photo={me.user.photo} />
           <span className="nav-name">{me.user.name}</span>
         </>
       }

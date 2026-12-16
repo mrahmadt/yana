@@ -34,6 +34,8 @@ export const user = pgTable('user', {
   banReason: text('ban_reason'),
   banExpires: timestamp('ban_expires'),
   timeZone: text('time_zone'),
+  // The person's own photo, kept apart from Better Auth's `image` so that it stays out of every session check.
+  photo: text('photo'),
   // About you: what every assistant of the person reads.
   aboutYou: text('about_you').notNull().default(''),
 });
