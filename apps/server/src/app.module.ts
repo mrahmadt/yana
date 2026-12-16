@@ -10,6 +10,7 @@ import { ChatEvents } from './chat/events';
 import type { Config } from './config';
 import type { Db } from './db';
 import { AdminGuard, SessionGuard, SetupTokenOrAdminGuard, SignedInGuard } from './guards';
+import { FactsService } from './memory/facts';
 import { MemoryController } from './memory/memory.controller';
 import { MemoryService } from './memory/memory.service';
 import { RemoteAccessController } from './remote/remote.controller';
@@ -66,6 +67,7 @@ export class AppModule {
         ChatEvents,
         ChatService,
         MemoryService,
+        FactsService,
         SessionGuard,
         SignedInGuard,
         AdminGuard,

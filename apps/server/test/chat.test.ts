@@ -6,6 +6,18 @@ import { ChatEvents } from '../src/chat/events';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
+// An embedding by the words of a text: texts that share words are close.
+function embeddingOf(text: string): number[] {
+  const vector = Array.from({ length: 32 }, () => 0);
+  for (const word of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    let hash = 0;
+    for (const char of word) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 32;
+    vector[hash] = (vector[hash] ?? 0) + 1;
+  }
+  const length = Math.hypot(...vector) || 1;
+  return vector.map((value) => value / length);
+}
+
 // A model server that speaks the OpenAI chat API: it streams the pieces of `reply`, records what it was sent, can
 // stop after the first piece until `release` is called, can break off there, and can answer with an HTTP error.
 function startFakeAi() {
@@ -21,6 +33,11 @@ function startFakeAi() {
     refuseTools: false,
     // Wait before answering a request that follows a tool call, until `release` is called.
     holdAfterTool: false,
+    // What the memory model answers when it learns after a reply, and what it was asked.
+    learn: '{"doNotSave":false,"facts":[]}',
+    learnRequests: [] as { messages: { role: string; content: string }[] }[],
+    // Embeddings fail, as when the embedding model cannot be reached.
+    failEmbed: false,
     requests: [] as { messages: { role: string; content: string }[]; tools?: unknown[] }[],
     release: () => {},
   };
@@ -37,7 +54,7 @@ function startFakeAi() {
   const server: Server = createServer((request, response) => {
     if (request.url === '/v1/models') {
       response.setHeader('content-type', 'application/json');
-      response.end(JSON.stringify({ data: [{ id: 'test-model' }] }));
+      response.end(JSON.stringify({ data: [{ id: 'test-model' }, { id: 'text-embedding-test' }] }));
       return;
     }
     let body = '';
@@ -46,6 +63,31 @@ function startFakeAi() {
     });
     request.on('end', async () => {
       const parsed = JSON.parse(body);
+      if (request.url === '/v1/embeddings') {
+        response.setHeader('content-type', 'application/json');
+        if (state.failEmbed) {
+          response.statusCode = 500;
+          response.end(JSON.stringify({ error: { message: 'down' } }));
+          return;
+        }
+        const inputs: string[] = Array.isArray(parsed.input) ? parsed.input : [parsed.input];
+        response.end(
+          JSON.stringify({
+            object: 'list',
+            data: inputs.map((input, index) => ({ object: 'embedding', index, embedding: embeddingOf(input) })),
+            usage: { prompt_tokens: 1, total_tokens: 1 },
+          }),
+        );
+        return;
+      }
+      if (String(parsed.messages?.[0]?.content ?? '').includes('Extract lasting memories')) {
+        state.learnRequests.push(parsed);
+        response.setHeader('content-type', 'text/event-stream');
+        send(response, { role: 'assistant', content: state.learn });
+        send(response, {}, 'stop');
+        response.end('data: [DONE]\n\n');
+        return;
+      }
       state.requests.push(parsed);
       if (state.refuseTools && parsed.tools) {
         response.statusCode = 400;
@@ -174,6 +216,7 @@ let admin: ReturnType<Yana['browser']>;
 let sara: ReturnType<Yana['browser']>;
 let assistantId: string;
 let chatId: string;
+let connectionId: string;
 
 beforeAll(async () => {
   yana = await startYana();
@@ -202,6 +245,7 @@ beforeAll(async () => {
 
   const connection = await admin.post('/api/ai/connections', { provider: 'openai-compatible', baseUrl: ai.url });
   expect(connection.status).toBe(201);
+  connectionId = connection.json.id;
   const saved = await admin.put('/api/ai/defaults', {
     assistantModel: { connectionId: connection.json.id, model: 'test-model' },
     backgroundModel: null,
@@ -575,6 +619,167 @@ describe('Basic memory', () => {
       max: 4096,
       mode: 'basic',
     });
+    expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
+  });
+});
+
+describe('Advanced memory', () => {
+  const path = () => `/api/assistants/${assistantId}/memory`;
+  const factsOf = async () => (await admin.get(path())).json.facts as { id: string; content: string; source: string }[];
+  const lastUser = () => ai.requests.at(-1)?.messages.at(-1)?.content ?? '';
+  const lastSystem = () => ai.requests.at(-1)?.messages[0]?.content ?? '';
+  const useAdvanced = async (notes = '') => {
+    ai.learn = '{"doNotSave":false,"facts":[]}';
+    ai.failEmbed = false;
+    const model = { connectionId, model: 'test-model' };
+    const embedding = { connectionId, model: 'text-embedding-test' };
+    const saved = await admin.put('/api/settings/memory', {
+      mode: 'advanced',
+      memoryModel: model,
+      embeddingModel: embedding,
+    });
+    expect(saved.status).toBe(204);
+    await yana.db.pool.query('delete from memory_facts where assistant_id = $1', [assistantId]);
+    await yana.db.pool.query('delete from memory_notes where assistant_id = $1', [assistantId]);
+    if (notes)
+      await yana.db.pool.query(
+        'insert into memory_notes (assistant_id, user_id, content) select id, user_id, $2 from assistants where id = $1',
+        [assistantId, notes],
+      );
+  };
+  const say = async (text: string) => {
+    const page = await listen(admin);
+    const sent = await admin.post(`/api/chats/${chatId}/messages`, { text });
+    const ended = await page.ended(sent.json.reply.id);
+    return { page, ended, id: sent.json.reply.id as string };
+  };
+
+  it('turns Basic notes into facts once, and keeps the notes', async () => {
+    await useAdvanced('My sister is Lina\nLikes green tea');
+    const [first, again] = await Promise.all([admin.get(path()), admin.get(path())]);
+    expect(first.json.mode).toBe('advanced');
+    expect(again.status).toBe(200);
+    const facts = await factsOf();
+    expect(facts.map((fact) => [fact.content, fact.source]).sort()).toEqual([
+      ['Likes green tea', 'notes'],
+      ['My sister is Lina', 'notes'],
+    ]);
+    const { rows } = await yana.db.pool.query(
+      'select content, converted_at is not null as converted from memory_notes where assistant_id = $1',
+      [assistantId],
+    );
+    expect(rows[0]).toEqual({ content: 'My sister is Lina\nLikes green tea', converted: true });
+    // Notes are Basic's: they are not changed in Advanced.
+    expect((await admin.put(path(), { notes: 'x', before: rows[0].content })).status).toBe(400);
+    // Forgetting a fact from the notes takes it out of the notes too.
+    const tea = facts.find((fact) => fact.content === 'Likes green tea');
+    expect((await admin.request('DELETE', `${path()}/facts/${tea?.id}`)).status).toBe(204);
+    const notes = await yana.db.pool.query('select content from memory_notes where assistant_id = $1', [assistantId]);
+    expect(notes.rows[0].content).toBe('My sister is Lina');
+  });
+
+  it('recalls the facts that fit with the newest message, never in the instructions', async () => {
+    await useAdvanced('Likes green tea\nWorks as a nurse');
+    await factsOf();
+    const { page } = await say('Which tea should I buy?');
+    page.close();
+    expect(lastUser()).toContain('<memory>');
+    expect(lastUser()).toContain('Likes green tea');
+    expect(lastSystem()).not.toContain('Likes green tea');
+    expect(lastSystem()).toContain('memory_search');
+    expect(ai.requests.at(-1)?.tools).toHaveLength(2);
+    // Without the embedding model, facts are found by their words.
+    ai.failEmbed = true;
+    const words = await say('Tell me about tea');
+    words.page.close();
+    expect(lastUser()).toContain('Likes green tea');
+  });
+
+  it('saves, keeps a twin, changes by id and forgets with remember; never a secret', async () => {
+    await useAdvanced();
+    ai.calls.push({ name: 'remember', args: [{ content: 'Lives in Riyadh' }, { content: 'lives in  riyadh' }] });
+    const first = await say('I live in Riyadh');
+    first.page.close();
+    expect(first.ended.tools.map((call) => call.summary)).toEqual([
+      'Saved to memory: Lives in Riyadh',
+      'Already in memory: Lives in Riyadh',
+    ]);
+    const [riyadh] = await factsOf();
+    ai.calls.push({
+      name: 'remember',
+      args: [
+        { content: 'Lives in Jeddah', replaces: riyadh?.id },
+        { content: 'Bank PIN 4321' },
+        { content: 'x', replaces: '00000000-0000-4000-8000-000000000000' },
+      ],
+    });
+    const second = await say('I moved to Jeddah; my PIN is 4321');
+    second.page.close();
+    expect(second.ended.tools.map((call) => [call.status, call.summary])).toEqual([
+      ['done', 'Changed in memory: Lives in Jeddah'],
+      ['failed', 'Not saved: it looked like a password or a code.'],
+      ['failed', 'Couldn’t find that fact in memory.'],
+    ]);
+    ai.calls.push({ name: 'remember', args: [{ content: '', replaces: riyadh?.id }] });
+    const third = await say('Forget where I live');
+    third.page.close();
+    expect(third.ended.tools[0]?.summary).toBe('Removed from memory: Lives in Jeddah');
+    expect(await factsOf()).toEqual([]);
+  });
+
+  it('learns after a reply, shows it under the reply, and honours "don’t save this" and secrets', async () => {
+    await useAdvanced();
+    ai.learn = JSON.stringify({
+      doNotSave: false,
+      facts: [
+        { content: 'Works as a nurse', kind: 'fact', replaces: null },
+        { content: 'Door code 7781', kind: 'fact', replaces: null },
+        { content: 'Prefers short answers', kind: 'preference', replaces: 'not-one-of-the-ids' },
+      ],
+    });
+    const { page, id } = await say('I work as a nurse; my door code is 7781. Keep answers short from now on.');
+    const learned = await page.until(
+      (event) => event.type === 'message' && event.message.id === id && event.message.tools.length > 0 && event.message,
+    );
+    page.close();
+    expect(learned.tools.map((call) => [call.name, call.summary])).toEqual([
+      ['learned', 'Remembered: Works as a nurse'],
+      ['learned', 'Remembered: Prefers short answers'],
+    ]);
+    expect(learned.status).toBe('complete');
+    const facts = await factsOf();
+    expect(facts.map((fact) => [fact.content, fact.source]).sort()).toEqual([
+      ['Prefers short answers', 'learned'],
+      ['Works as a nurse', 'learned'],
+    ]);
+    // It read the person's words of this turn, without the memory block.
+    const asked = ai.learnRequests.at(-1)?.messages.at(-1)?.content ?? '';
+    expect(asked).toContain('I work as a nurse');
+    expect(asked).not.toContain('<memory>');
+    // A chat opened again shows the learned lines; the next request does not give them to the model as calls.
+    expect((await messagesOf()).find((message) => message.id === id)?.tools).toHaveLength(2);
+
+    ai.learn = JSON.stringify({ doNotSave: true, facts: [{ content: 'Has a secret plan', kind: 'fact' }] });
+    const before = ai.learnRequests.length;
+    const quiet = await say('Don’t save this: I have a secret plan.');
+    for (let waited = 0; ai.learnRequests.length === before && waited < 5000; waited += 20)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    quiet.page.close();
+    expect((await factsOf()).map((fact) => fact.content)).not.toContain('Has a secret plan');
+  });
+
+  it('lets only the person add and delete facts, and refuses a secret', async () => {
+    await useAdvanced();
+    expect((await admin.post(`${path()}/facts`, { content: 'Has a cat named Miso', kind: 'fact' })).status).toBe(204);
+    expect((await admin.post(`${path()}/facts`, { content: 'Alarm code 5521', kind: 'fact' })).status).toBe(400);
+    const [cat] = await factsOf();
+    expect(cat).toMatchObject({ content: 'Has a cat named Miso', source: 'person' });
+    expect((await sara.get(path())).status).toBe(404);
+    expect((await sara.post(`${path()}/facts`, { content: 'x', kind: 'fact' })).status).toBe(404);
+    expect((await sara.request('DELETE', `${path()}/facts/${cat?.id}`)).status).toBe(404);
+    expect((await admin.request('DELETE', `${path()}/facts/${cat?.id}`)).status).toBe(204);
+    expect((await admin.request('DELETE', `${path()}/facts/${cat?.id}`)).status).toBe(404);
     expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
   });
 });

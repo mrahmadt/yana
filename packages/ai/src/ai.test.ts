@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { generateReply, streamReply, testEmbedding, testModel } from './ai';
+import { embedTexts, generateReply, streamReply, testEmbedding, testModel } from './ai';
 import { PROVIDERS } from './providers';
 import { type Call, chunk, json, sse, stubFetch } from './test-helpers';
 
@@ -136,6 +136,27 @@ describe('testEmbedding', () => {
     const result = await testEmbedding({ provider: 'openai', apiKey: 'k' }, 'text-embedding-3-small', { fetch });
     expect(result).toEqual({ ok: true, dimensions: 3 });
     expect(calls[0]?.url).toBe('https://api.openai.com/v1/embeddings');
+  });
+
+  it('embeds texts in their order, and says plainly when it cannot', async () => {
+    const { fetch } = stubFetch(({ body }) => {
+      const inputs = JSON.parse(body).input as string[];
+      return json({
+        object: 'list',
+        data: inputs.map((_, index) => ({ object: 'embedding', index, embedding: [index, 1] })),
+        usage: { prompt_tokens: 3, total_tokens: 3 },
+      });
+    });
+    const key = { provider: 'openai', apiKey: 'k' };
+    expect(await embedTexts(key, 'text-embedding-3-small', ['a', 'b'], { fetch })).toEqual([
+      [0, 1],
+      [1, 1],
+    ]);
+    expect(await embedTexts(key, 'text-embedding-3-small', [], { fetch })).toEqual([]);
+    const failing = stubFetch(() => json({ error: { message: 'secret text' } }, 401));
+    await expect(embedTexts(key, 'text-embedding-3-small', ['a'], { fetch: failing.fetch })).rejects.toThrow(
+      'OpenAI did not accept the credentials',
+    );
   });
 
   it('says when a provider has no embeddings', async () => {

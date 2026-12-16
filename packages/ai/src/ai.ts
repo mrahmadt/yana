@@ -2,7 +2,16 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogle } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { type EmbeddingModel, embed, type LanguageModel, type ModelMessage, stepCountIs, streamText, tool } from 'ai';
+import {
+  type EmbeddingModel,
+  embed,
+  embedMany,
+  type LanguageModel,
+  type ModelMessage,
+  stepCountIs,
+  streamText,
+  tool,
+} from 'ai';
 import { z } from 'zod';
 import { chatGptLanguageModel, listChatGptModels } from './chatgpt';
 import { copilotLanguageModel, listCopilotModels } from './copilot';
@@ -227,6 +236,28 @@ export async function testEmbedding(
     if (options.signal?.aborted) throw options.signal.reason;
     if (timeout.aborted) return { ok: false, message: `${label} did not answer within 60 seconds.` };
     return { ok: false, message: toAiError(error, label).message };
+  }
+}
+
+// The embeddings of texts, in their order. Throws an AiError, also when the provider takes longer than `timeoutMs`.
+export async function embedTexts(
+  credential: Credential,
+  modelId: string,
+  texts: string[],
+  options: AiOptions & { timeoutMs?: number } = {},
+): Promise<number[][]> {
+  if (texts.length === 0) return [];
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 10_000);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  const label = labelOf(credential);
+  try {
+    const model = await embeddingModel(credential, modelId, options);
+    const { embeddings } = await embedMany({ model, values: texts, abortSignal: signal, maxRetries: 1 });
+    return embeddings;
+  } catch (error) {
+    if (options.signal?.aborted) throw options.signal.reason;
+    if (timeout.aborted) throw new AiError('network', `${label} did not answer in time.`);
+    throw toAiError(error, label);
   }
 }
 
