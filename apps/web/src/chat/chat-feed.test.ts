@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chatFeed } from './chat-feed';
 import type { ChatAction } from './chat-state';
 
-const view: ChatView = { chatId: 'c1', messages: [] };
+const view: ChatView = { chatId: 'c1', messages: [], hasEarlier: false, summary: null };
 const piece = (text: string): ChatEvent => ({
   type: 'delta',
   chatId: 'c1',

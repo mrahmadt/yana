@@ -80,5 +80,24 @@ export function useChat(assistantId: string) {
     [act, chatId],
   );
 
-  return { ...state, busy, problem, send, stop, retry };
+  // The messages before the oldest the page has.
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const oldest = state.messages[0]?.seq;
+  const earlier = useCallback(async () => {
+    if (oldest === undefined) return;
+    setLoadingEarlier(true);
+    setProblem(null);
+    try {
+      dispatch({
+        type: 'earlier',
+        view: await api<ChatView>('GET', `/api/assistants/${assistantId}/chat?before=${oldest}`),
+      });
+    } catch (error) {
+      setProblem(errorText(error));
+    } finally {
+      setLoadingEarlier(false);
+    }
+  }, [assistantId, oldest]);
+
+  return { ...state, busy, problem, send, stop, retry, earlier, loadingEarlier };
 }

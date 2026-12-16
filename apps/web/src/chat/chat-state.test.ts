@@ -1,4 +1,4 @@
-import type { ChatEvent, ChatMessage } from '@app/contracts';
+import type { ChatEvent, ChatMessage, SummaryMark } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
 import { emptyChat, reduceChat } from './chat-state';
 
@@ -32,21 +32,33 @@ const ended: ChatEvent = {
 describe('reduceChat', () => {
   it('ends right when the chat that was loaded first is answered last', () => {
     // The chat was read when the reply had "abc"; its pieces and its end overtook the answer.
-    let state = reduceChat(emptyChat, { type: 'loaded', view: { chatId: 'c1', messages: [reply()] } });
+    let state = reduceChat(emptyChat, {
+      type: 'loaded',
+      view: { chatId: 'c1', messages: [reply()], hasEarlier: false, summary: null },
+    });
     state = reduceChat(state, { type: 'event', event: piece(0, 'abc') });
     state = reduceChat(state, { type: 'event', event: piece(3, 'def') });
     state = reduceChat(state, { type: 'event', event: ended });
-    state = reduceChat(state, { type: 'loaded', view: { chatId: 'c1', messages: [reply({ text: 'abc' })] } });
+    state = reduceChat(state, {
+      type: 'loaded',
+      view: { chatId: 'c1', messages: [reply({ text: 'abc' })], hasEarlier: false, summary: null },
+    });
     expect(state.messages).toEqual([reply({ text: 'abcdef', status: 'complete' })]);
     expect(state.stale).toBe(false);
   });
 
   it('asks for the chat again when a piece is ahead of what it has, and takes the pieces from there', () => {
-    let state = reduceChat(emptyChat, { type: 'loaded', view: { chatId: 'c1', messages: [reply({ text: 'ab' })] } });
+    let state = reduceChat(emptyChat, {
+      type: 'loaded',
+      view: { chatId: 'c1', messages: [reply({ text: 'ab' })], hasEarlier: false, summary: null },
+    });
     state = reduceChat(state, { type: 'event', event: piece(4, 'ef') });
     expect(state).toMatchObject({ stale: true, messages: [{ text: 'ab' }] });
     state = reduceChat(state, { type: 'reloading' });
-    state = reduceChat(state, { type: 'loaded', view: { chatId: 'c1', messages: [reply({ text: 'abcd' })] } });
+    state = reduceChat(state, {
+      type: 'loaded',
+      view: { chatId: 'c1', messages: [reply({ text: 'abcd' })], hasEarlier: false, summary: null },
+    });
     // The piece that waited while the chat loaded, then the next.
     state = reduceChat(state, { type: 'event', event: piece(4, 'ef') });
     state = reduceChat(state, { type: 'event', event: piece(6, 'gh') });
@@ -54,16 +66,62 @@ describe('reduceChat', () => {
   });
 
   it('leaves the events of the person’s other chats alone', () => {
-    const state = reduceChat(emptyChat, { type: 'loaded', view: { chatId: 'c1', messages: [reply()] } });
+    const state = reduceChat(emptyChat, {
+      type: 'loaded',
+      view: { chatId: 'c1', messages: [reply()], hasEarlier: false, summary: null },
+    });
     expect(reduceChat(state, { type: 'event', event: piece(0, 'abc', 'c2') })).toBe(state);
   });
 
   it('keeps the chat on screen when loading it again fails', () => {
-    const state = reduceChat(emptyChat, { type: 'loaded', view: { chatId: 'c1', messages: [reply()] } });
+    const state = reduceChat(emptyChat, {
+      type: 'loaded',
+      view: { chatId: 'c1', messages: [reply()], hasEarlier: false, summary: null },
+    });
     expect(reduceChat(state, { type: 'load-failed', error: 'No connection' })).toBe(state);
     expect(reduceChat(emptyChat, { type: 'load-failed', error: 'No connection' })).toMatchObject({
       phase: 'failed',
       error: 'No connection',
     });
+  });
+
+  it('adds earlier messages before those it has, and keeps them and whether there are more when the chat loads again', () => {
+    const view = (messages: ChatMessage[], hasEarlier: boolean, summary: SummaryMark | null = null) => ({
+      chatId: 'c1',
+      messages,
+      hasEarlier,
+      summary,
+    });
+    const old = reply({ id: 'r0', seq: 1, status: 'complete' });
+    const newest = reply({ seq: 9, status: 'complete' });
+    let state = reduceChat(emptyChat, { type: 'loaded', view: view([newest], true) });
+    state = reduceChat(state, { type: 'earlier', view: view([old], false) });
+    expect(state.messages.map((message) => message.seq)).toEqual([1, 9]);
+    expect(state.hasEarlier).toBe(false);
+    state = reduceChat(state, { type: 'loaded', view: view([newest], true) });
+    expect(state).toMatchObject({ hasEarlier: false, messages: [{ seq: 1 }, { seq: 9 }] });
+  });
+
+  it('keeps the newest summary it has heard of, from loads and events, in any order', () => {
+    const mark = (throughSeq: number) => ({ throughSeq, createdAt: '2026-12-16T10:00:00.000Z' });
+    let state = reduceChat(emptyChat, {
+      type: 'loaded',
+      view: { chatId: 'c1', messages: [reply()], hasEarlier: false, summary: mark(4) },
+    });
+    state = reduceChat(state, {
+      type: 'event',
+      event: { type: 'summary', chatId: 'c1', assistantId: 'a1', summary: mark(8) },
+    });
+    state = reduceChat(state, {
+      type: 'loaded',
+      view: { chatId: 'c1', messages: [], hasEarlier: false, summary: mark(4) },
+    });
+    expect(state.summary?.throughSeq).toBe(8);
+    expect(
+      reduceChat(state, {
+        type: 'event',
+        event: { type: 'summary', chatId: 'c2', assistantId: 'a2', summary: mark(20) },
+      }),
+    ).toBe(state);
   });
 });
