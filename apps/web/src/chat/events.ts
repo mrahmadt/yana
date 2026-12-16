@@ -56,11 +56,10 @@ function connect(): () => void {
       for (;;) {
         const { value, done } = await reader.read();
         if (done || closed) break;
-        for (const block of parser.push(value)) {
-          if (block.data === undefined) continue;
+        for (const data of parser.push(value)) {
           let event: ChatEvent;
           try {
-            event = JSON.parse(block.data) as ChatEvent;
+            event = JSON.parse(data) as ChatEvent;
           } catch {
             continue;
           }

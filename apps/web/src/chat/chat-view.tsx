@@ -15,7 +15,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   const chat = useChat(assistant.id);
   const [draft, setDraft] = useState('');
   const [behind, setBehind] = useState(false);
-  const scroller = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -71,10 +71,13 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   return (
     <div className="chat">
       <div className="chat-body">
-        <div
+        <section
           ref={scroller}
           className="chat-scroll"
-          tabIndex={-1}
+          // The chat scrolls by itself, so the keyboard can reach it, and it has a name.
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable by keyboard.
+          tabIndex={0}
+          aria-label={`Chat with ${assistant.name}`}
           onScroll={(event) => {
             const element = event.currentTarget;
             atEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_END;
@@ -109,7 +112,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
               ))}
             </ol>
           )}
-        </div>
+        </section>
         {behind && (
           <button
             type="button"

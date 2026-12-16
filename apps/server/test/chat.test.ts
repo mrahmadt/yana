@@ -7,12 +7,14 @@ import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 // A model server that speaks the OpenAI chat API: it streams the pieces of `reply`, records what it was sent, can
-// stop after the first piece until `release` is called, and can answer with an HTTP error.
+// stop after the first piece until `release` is called, can break off there, and can answer with an HTTP error.
 function startFakeAi() {
   const state = {
     reply: ['Hel', 'lo ', 'there'],
     fail: 0,
     hold: false,
+    // The answer ends after its first piece, as when a connection is cut.
+    cut: false,
     requests: [] as { messages: { role: string; content: string }[] }[],
     release: () => {},
   };
@@ -48,6 +50,10 @@ function startFakeAi() {
       const [first = '', ...rest] = state.reply;
       send(response, { role: 'assistant', content: first });
       if (state.hold) await new Promise<void>((resolve) => (state.release = resolve));
+      if (state.cut) {
+        response.end();
+        return;
+      }
       for (const piece of rest) send(response, { content: piece });
       send(response, {}, 'stop');
       response.end('data: [DONE]\n\n');
@@ -162,15 +168,7 @@ beforeAll(async () => {
   await admin.post('/api/people', SARA);
   sara = yana.browser();
   await sara.post('/api/auth/sign-in/email', { email: SARA.email, password: SARA.password });
-});
 
-afterAll(async () => {
-  for (const stream of streams) stream.close();
-  ai?.close();
-  await yana?.close();
-});
-
-async function useFakeAi() {
   const connection = await admin.post('/api/ai/connections', { provider: 'openai-compatible', baseUrl: ai.url });
   expect(connection.status).toBe(201);
   const saved = await admin.put('/api/ai/defaults', {
@@ -181,18 +179,27 @@ async function useFakeAi() {
     readAloud: { kind: 'automatic' },
   });
   expect(saved.status).toBe(204);
-}
+});
+
+afterAll(async () => {
+  for (const stream of streams) stream.close();
+  ai?.close();
+  await yana?.close();
+});
 
 const messagesOf = async (person = admin, id = assistantId): Promise<ChatMessage[]> =>
   (await person.get(`/api/assistants/${id}/chat`)).json.messages;
 
 describe('chat', () => {
   it('needs a default model', async () => {
+    const { rows } = await yana.db.pool.query('select ai_defaults from server_settings');
+    await yana.db.pool.query("update server_settings set ai_defaults = '{}'");
+    const before = await messagesOf();
     const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Hi' });
     expect(sent.status).toBe(400);
     expect(sent.json.message).toContain('No AI model is set up yet');
-    expect(await messagesOf()).toEqual([]);
-    await useFakeAi();
+    expect(await messagesOf()).toEqual(before);
+    await yana.db.pool.query('update server_settings set ai_defaults = $1', [rows[0].ai_defaults]);
   });
 
   it('streams the reply to the person’s pages and keeps the chat', async () => {
@@ -254,8 +261,8 @@ describe('chat', () => {
     // Sara cannot reach the admin's chat.
     expect((await sara.get(`/api/assistants/${assistantId}/chat`)).status).toBe(404);
     expect((await sara.post(`/api/chats/${chatId}/messages`, { text: 'Hi' })).status).toBe(404);
-    expect((await sara.post(`/api/chats/${chatId}/messages/${reply?.id}/stop`)).status).toBe(404);
-    expect((await sara.post(`/api/chats/${chatId}/messages/${reply?.id}/retry`)).status).toBe(404);
+    expect((await sara.post(`/api/chats/${chatId}/messages/${reply?.id}/stop`, { attempt: 1 })).status).toBe(404);
+    expect((await sara.post(`/api/chats/${chatId}/messages/${reply?.id}/retry`, { attempt: 1 })).status).toBe(404);
     expect((await yana.browser().get(`/api/assistants/${assistantId}/chat`)).status).toBe(401);
     expect((await fetch(`${yana.url}/api/events`)).status).toBe(401);
     const made = await yana.db.pool.query('select count(*)::int as n from chats');
@@ -270,7 +277,13 @@ describe('chat', () => {
     const saraPage = await listen(sara);
     const sent = await sara.post(`/api/chats/${saras.chatId}/messages`, { text: 'Hello' });
     await saraPage.ended(sent.json.reply.id);
-    expect(adminPage.events.filter((event) => event.type !== 'ping')).toEqual([]);
+    // Once the admin's page has heard a reply of the admin's own, anything of Sara's would have reached it too.
+    const own = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Mine' });
+    await adminPage.ended(own.json.reply.id);
+    const heard = (page: typeof adminPage) =>
+      new Set(page.events.flatMap((event) => (event.type === 'ping' ? [] : [event.chatId])));
+    expect([...heard(adminPage)]).toEqual([chatId]);
+    expect([...heard(saraPage)]).toEqual([saras.chatId]);
     adminPage.close();
     saraPage.close();
   });
@@ -287,14 +300,23 @@ describe('chat', () => {
     const second = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Another' });
     expect(second.status).toBe(409);
 
-    const stopped = await admin.post(`/api/chats/${chatId}/messages/${reply}/stop`);
+    // A Stop that was meant for another try of the reply does nothing.
+    expect((await admin.post(`/api/chats/${chatId}/messages/${reply}/stop`)).status).toBe(400);
+    expect((await admin.post(`/api/chats/${chatId}/messages/${reply}/stop`, { attempt: 2 })).json).toEqual({
+      message: null,
+    });
+    expect((await messagesOf()).at(-1)).toMatchObject({ id: reply, status: 'streaming' });
+
+    const stopped = await admin.post(`/api/chats/${chatId}/messages/${reply}/stop`, { attempt: 1 });
     expect(stopped.status).toBe(200);
     expect(stopped.json.message).toMatchObject({ id: reply, status: 'stopped', text: 'Hel' });
     expect(await page.ended(reply)).toMatchObject({ status: 'stopped', text: 'Hel' });
     ai.hold = false;
     ai.release();
     // Stopping again, or stopping a reply that has ended, changes nothing.
-    expect((await admin.post(`/api/chats/${chatId}/messages/${reply}/stop`)).json).toEqual({ message: null });
+    expect((await admin.post(`/api/chats/${chatId}/messages/${reply}/stop`, { attempt: 1 })).json).toEqual({
+      message: null,
+    });
     expect((await messagesOf()).at(-1)).toMatchObject({ status: 'stopped', text: 'Hel' });
     expect((await messagesOf()).map((message) => message.text)).not.toContain('Another');
     page.close();
@@ -312,12 +334,14 @@ describe('chat', () => {
     });
     // Only the newest message can be tried again, and only a failed one.
     const earlier = (await messagesOf()).find((message) => message.status === 'stopped');
-    expect((await admin.post(`/api/chats/${chatId}/messages/${earlier?.id}/retry`)).status).toBe(409);
+    expect((await admin.post(`/api/chats/${chatId}/messages/${earlier?.id}/retry`, { attempt: 1 })).status).toBe(409);
+    // Nor a try that the person did not see.
+    expect((await admin.post(`/api/chats/${chatId}/messages/${reply}/retry`, { attempt: 2 })).status).toBe(409);
 
     ai.fail = 0;
     const tries = await Promise.all([
-      admin.post(`/api/chats/${chatId}/messages/${reply}/retry`),
-      admin.post(`/api/chats/${chatId}/messages/${reply}/retry`),
+      admin.post(`/api/chats/${chatId}/messages/${reply}/retry`, { attempt: 1 }),
+      admin.post(`/api/chats/${chatId}/messages/${reply}/retry`, { attempt: 1 }),
     ]);
     expect(tries.map((answer) => answer.status).sort()).toEqual([201, 409]);
     expect(tries.find((answer) => answer.status === 201)?.json.reply).toMatchObject({
@@ -330,8 +354,19 @@ describe('chat', () => {
     expect(await page.ended(reply, 2)).toMatchObject({ status: 'complete', text: 'Hello there' });
     // The reply that failed is not part of what the model reads; the message it answers is.
     expect(ai.requests.at(-1)?.messages.at(-1)?.content).toMatch(/Try this$/);
-    expect((await admin.post(`/api/chats/${chatId}/messages/${reply}/retry`)).status).toBe(409);
+    expect((await admin.post(`/api/chats/${chatId}/messages/${reply}/retry`, { attempt: 2 })).status).toBe(409);
     page.close();
+  });
+
+  it('keeps the text of a reply that broke off, as failed', async () => {
+    const page = await listen(admin);
+    ai.cut = true;
+    const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Cut this' });
+    const ended = await page.ended(sent.json.reply.id);
+    ai.cut = false;
+    page.close();
+    // What came is kept, and the reply can be tried again.
+    expect(ended).toMatchObject({ status: 'failed', text: 'Hel', error: 'The server failed unexpectedly.' });
   });
 
   it('ends a reply that was cut off when its chat is used again', async () => {

@@ -259,7 +259,7 @@ export async function generateReply(
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 
 // A reply to a conversation, as the pieces of its text in the order they arrive. No tools. It ends early, without an
-// error, when `options.signal` aborts; any other failure is thrown as an AiError.
+// error, when `options.signal` aborts; any other failure is thrown as an AiError, also after some of the text came.
 export async function* streamReply(
   credential: Credential,
   modelId: string,
@@ -281,6 +281,9 @@ export async function* streamReply(
     for await (const part of result.fullStream) {
       if (part.type === 'error') throw part.error;
       if (part.type === 'text-delta') yield part.text;
+      // The provider's answer broke off: what came is not the whole reply.
+      if (part.type === 'finish' && (part.finishReason === 'interrupted' || part.finishReason === 'error'))
+        throw new AiError('provider', `${label} stopped before the reply was finished.`);
     }
   } catch (error) {
     if (options.signal?.aborted) return;
