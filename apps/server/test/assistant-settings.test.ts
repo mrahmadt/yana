@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { AssistantDetail, ChatMessage, ModelChoices } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AiService } from '../src/ai/ai.service';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -218,6 +219,37 @@ describe('assistant settings', () => {
       assistantId,
     ]);
     expect(await modelThatAnswered()).toBe('model-a');
+  });
+
+  it('gives background work the assistant’s background model, then the server’s, then its reply model', async () => {
+    const ai = yana.app.get(AiService);
+    const mine = { connectionId: second, model: 'model-b' };
+    const own = { connectionId: second, model: 'model-a' };
+    const defaults = (backgroundModel: unknown) => ({
+      assistantModel: { connectionId: first, model: 'model-a' },
+      backgroundModel,
+      judgeModel: null,
+      dictation: { kind: 'device' },
+      readAloud: { kind: 'automatic' },
+    });
+    // No background model anywhere: its reply model, its own.
+    expect((await admin.patch(`/api/assistants/${assistantId}`, { model: mine, backgroundModel: null })).status).toBe(
+      200,
+    );
+    expect(await ai.assistantModels(assistantId)).toEqual({ reply: mine, background: mine });
+    // The server's background model comes before its reply model.
+    const serverBackground = { connectionId: first, model: 'model-b' };
+    expect((await admin.put('/api/ai/defaults', defaults(serverBackground))).status).toBe(204);
+    expect((await ai.assistantModels(assistantId)).background).toEqual(serverBackground);
+    // Its own background model comes first, while a connection offers it.
+    expect((await admin.patch(`/api/assistants/${assistantId}`, { backgroundModel: own })).status).toBe(200);
+    expect((await ai.assistantModels(assistantId)).background).toEqual(own);
+    await yana.db.pool.query('update assistants set background_model = $1 where id = $2', [
+      JSON.stringify({ connectionId: second, model: 'model-gone' }),
+      assistantId,
+    ]);
+    expect((await ai.assistantModels(assistantId)).background).toEqual(serverBackground);
+    expect((await admin.put('/api/ai/defaults', defaults(null))).status).toBe(204);
   });
 
   it('clears the assistants’ choices that used a removed connection', async () => {
