@@ -5,6 +5,7 @@ import {
   BookmarkCheck,
   Check,
   CircleAlert,
+  Copy,
   Globe,
   Loader2,
   Play,
@@ -12,18 +13,24 @@ import {
   Search,
   SendHorizontal,
   Square,
+  Volume2,
 } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useOutletContext } from 'react-router';
 import { api } from '../api';
 import { sawReply } from '../app/activity';
+import type { ShellContext } from '../app/shell';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { Button, Notice } from '../components/ui';
+import { copyText } from './clipboard';
 import { dirOf } from './direction';
 import { listenToChats } from './events';
 import { Markdown } from './markdown';
 import { replyPieces } from './reply-pieces';
+import { replyTime } from './reply-time';
 import { useChat } from './use-chat';
+import { type ReadAloud, useReadAloud } from './use-read-aloud';
 
 // How near the end of the chat still counts as reading its end, in pixels.
 const NEAR_END = 80;
@@ -38,6 +45,15 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   const [sending, setSending] = useState<{ text: string; after: number } | null>(null);
   const scroller = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
+  const { me } = useOutletContext<ShellContext>();
+  const readAloud = useReadAloud(chat.chatId);
+  // What a screen reader is told after an action under a reply, such as Copied.
+  const [announce, setAnnounce] = useState('');
+  useEffect(() => {
+    if (!announce) return;
+    const timer = setTimeout(() => setAnnounce(''), 2000);
+    return () => clearTimeout(timer);
+  }, [announce]);
   const box = useRef<HTMLTextAreaElement>(null);
 
   const newest = chat.messages.at(-1);
@@ -185,16 +201,24 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                       <p dir={dirOf(message.text)}>{message.text}</p>
                     </div>
                   ) : (
-                    <Reply
-                      message={message}
-                      name={assistant.name}
-                      onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
-                      onKeepGoing={
-                        message === newest && message.continuable && !chat.busy
-                          ? () => void chat.keepGoing(message)
-                          : undefined
-                      }
-                    />
+                    <>
+                      <Reply
+                        message={message}
+                        name={assistant.name}
+                        onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
+                        onKeepGoing={
+                          message === newest && message.continuable && !chat.busy
+                            ? () => void chat.keepGoing(message)
+                            : undefined
+                        }
+                      />
+                      <ReplyActions
+                        message={message}
+                        timeZone={me.user.timeZone ?? undefined}
+                        readAloud={me.readAloud ? readAloud : null}
+                        onCopied={() => setAnnounce('Copied')}
+                      />
+                    </>
                   )}
                 </li>,
                 ...(chat.summary?.throughSeq === message.seq
@@ -236,6 +260,9 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
       {/* Always there, so that a screen reader hears the words when they come. */}
       <p role="status" className="visually-hidden">
         {writing ? `${assistant.name} is replying` : ''}
+      </p>
+      <p role="status" className="visually-hidden">
+        {announce}
       </p>
       {chat.problem && (
         <p className="field-error composer-problem" role="alert">
@@ -380,6 +407,85 @@ function Sources({ sources }: { sources: { title: string; url: string }[] }) {
           Show {sources.length - SHOWN_SOURCES} more
         </Button>
       )}
+    </div>
+  );
+}
+
+// Under a reply that has ended: copy it, read it aloud, and when it was written. A failed reply shows only the time.
+function ReplyActions({
+  message,
+  timeZone,
+  readAloud,
+  onCopied,
+}: {
+  message: ChatMessage;
+  timeZone?: string;
+  // null: replies cannot be read aloud here.
+  readAloud: ReadAloud | null;
+  onCopied: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  if (message.status === 'streaming') return null;
+  const when = replyTime(message.createdAt, new Date(), timeZone);
+  const time = (
+    <time className="reply-time" dateTime={message.createdAt} title={when.full}>
+      {when.short}
+    </time>
+  );
+  if (message.status === 'failed' || !message.text.trim()) return <div className="reply-actions">{time}</div>;
+  const reading = readAloud?.reading?.id === message.id;
+  return (
+    <div className="reply-actions">
+      <button
+        type="button"
+        className={`icon-button ${copied ? 'on' : ''}`}
+        aria-label={copied ? 'Copied' : 'Copy reply'}
+        title={copied ? 'Copied' : 'Copy reply'}
+        onClick={async () => {
+          if (!(await copyText(message.text))) return;
+          setCopied(true);
+          onCopied();
+        }}
+      >
+        {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
+      </button>
+      {readAloud &&
+        (reading ? (
+          <>
+            <button
+              type="button"
+              className="icon-button on"
+              aria-label="Stop reading"
+              title="Stop reading"
+              onClick={readAloud.stop}
+            >
+              <Square size={14} fill="currentColor" aria-hidden="true" />
+            </button>
+            <span className={`reading-bars ${readAloud.reading?.phase}`} aria-hidden="true">
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Read aloud"
+            title="Read aloud"
+            onClick={() => readAloud.start(message.id)}
+          >
+            <Volume2 size={18} aria-hidden="true" />
+          </button>
+        ))}
+      {readAloud?.failed === message.id && <span className="reply-actions-error">Couldn’t read aloud</span>}
+      {time}
     </div>
   );
 }

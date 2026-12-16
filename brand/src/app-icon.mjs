@@ -19,6 +19,9 @@ const KINDS = {
   'android-foreground': { box: { small: 0.6 }, detail: 'small' },
   'android-background': { tile: { x: 0, y: 0, size: CANVAS, radius: 0 } },
   'android-monochrome': { box: { small: 0.6 }, detail: 'small', variant: 'mono-white' },
+  // Browser tabs: the micro kite alone on transparency. A dark tile reads as too dark on a dark tab bar, and Safari
+  // then puts a white plate behind it.
+  favicon: { box: { small: 1 }, detail: 'micro' },
 };
 
 export function appIconSvg({ kind, size, detail }) {
@@ -62,8 +65,8 @@ const spec = (file, kind, size, extra = {}) => ({ file, kind, size, detail: deta
 export const OPAQUE_KINDS = ['full-bleed', 'maskable', 'android-background'];
 
 export const ICON_SPECS = [
-  spec('web/favicon.svg', 'rounded', 16),
-  ...[16, 32, 48].map((size) => spec('web/favicon.ico', 'rounded', size)),
+  spec('web/favicon.svg', 'favicon', 16, { detail: 'micro' }),
+  ...[16, 32, 48].map((size) => spec('web/favicon.ico', 'favicon', size, { detail: 'micro' })),
   spec('web/apple-touch-icon.png', 'full-bleed', 180),
   spec('web/icon-192.png', 'rounded', 192),
   spec('web/icon-512.png', 'rounded', 512),

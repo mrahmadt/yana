@@ -317,6 +317,8 @@ export type Me = {
   setupFinished: boolean;
   // The server's memory: with Off, the assistants keep no notes and their Memory pages are hidden.
   memoryMode: 'off' | 'basic' | 'advanced';
+  // Whether replies can be read aloud: Read aloud is on and an AI connection can speak.
+  readAloud: boolean;
   spaces: SpaceView[];
 };
 
