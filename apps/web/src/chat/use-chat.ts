@@ -71,6 +71,14 @@ export function useChat(assistantId: string) {
       }),
     [act, chatId],
   );
+  const keepGoing = useCallback(
+    (message: ChatMessage) =>
+      act(async () => {
+        const path = `/api/chats/${chatId}/messages/${message.id}/continue`;
+        return [(await api<{ reply: ChatMessage }>('POST', path, { attempt: message.attempt })).reply];
+      }),
+    [act, chatId],
+  );
   const retry = useCallback(
     (message: ChatMessage) =>
       act(async () => {
@@ -99,5 +107,5 @@ export function useChat(assistantId: string) {
     }
   }, [assistantId, oldest]);
 
-  return { ...state, busy, problem, send, stop, retry, earlier, loadingEarlier };
+  return { ...state, busy, problem, send, stop, retry, keepGoing, earlier, loadingEarlier };
 }
