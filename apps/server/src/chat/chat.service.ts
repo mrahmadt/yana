@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { AiError } from '@app/ai';
-import type { ChatMessage, ChatView, ModelRef, Personality } from '@app/contracts';
+import { AiError, type ChatTool } from '@app/ai';
+import type { ChatMessage, ChatView, ModelRef, Personality, ToolCall } from '@app/contracts';
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
@@ -16,11 +16,14 @@ import { and, desc, eq, lt, max, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { assistants, chats, messages, spaces, user } from '../db/schema';
+import { MemoryService } from '../memory/memory.service';
+import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
 import { kindOf } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
 import { ChatEvents } from './events';
 import { conversationOf, HISTORY_MAX_CHARS, instructionsFor } from './instructions';
+import type { RunTool, ToolOutcome } from './tools';
 
 type ChatRow = typeof chats.$inferSelect;
 type MessageRow = typeof messages.$inferSelect;
@@ -36,6 +39,11 @@ type Run = {
   userId: string;
   model: Model;
   text: string;
+  // Its tool calls as the page shows them, and what each tool did once it has run.
+  tools: ToolCall[];
+  outcomes: Map<string, ToolOutcome>;
+  // The tools that are running, which the end of the reply waits for.
+  running: Set<Promise<unknown>>;
   controller: AbortController;
   ended: Promise<ChatMessage | null> | null;
 };
@@ -53,6 +61,9 @@ const NOT_RETRYABLE = 'This reply can no longer be tried again.';
 const INTERRUPTED = 'Yana restarted while this reply was being written.';
 const EMPTY_REPLY = 'The AI returned an empty reply.';
 const UNEXPECTED = 'Something went wrong while this reply was being written.';
+const CUT_SHORT = 'Stopped before it finished.';
+// The most calls of the model in one reply, its tool calls between them.
+const MAX_STEPS = 6;
 
 const view = (row: MessageRow): ChatMessage => ({
   id: row.id,
@@ -62,8 +73,13 @@ const view = (row: MessageRow): ChatMessage => ({
   status: row.status,
   attempt: row.attempt,
   error: row.error,
+  tools: row.tools as ToolCall[],
   createdAt: row.createdAt.toISOString(),
 });
+
+// The calls that had not ended when their reply did, as failed.
+const withEnded = (tools: ToolCall[]): ToolCall[] =>
+  tools.map((call) => (call.status === 'running' ? { ...call, status: 'failed', summary: CUT_SHORT } : call));
 
 // PostgreSQL's code for a row that breaks a unique index, here the one reply in progress of a chat.
 const isUniqueViolation = (error: unknown) => kindOf(error) === '23505';
@@ -81,6 +97,7 @@ export class ChatService implements BeforeApplicationShutdown {
     @Inject(AiService) private readonly ai: AiService,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(ChatEvents) private readonly events: ChatEvents,
+    @Inject(MemoryService) private readonly memory: MemoryService,
   ) {}
 
   // The chat of one of the person's assistants, made the first time it is opened, with its newest messages.
@@ -109,7 +126,7 @@ export class ChatService implements BeforeApplicationShutdown {
         // The row of a reply in progress is behind what its run has.
         const run = this.runs.get(row.id);
         return run && row.status === 'streaming' && run.attempt === row.attempt
-          ? { ...view(row), text: run.text }
+          ? { ...view(row), text: run.text, tools: run.tools }
           : view(row);
       }),
     };
@@ -172,7 +189,7 @@ export class ChatService implements BeforeApplicationShutdown {
     try {
       [reply] = await this.db
         .update(messages)
-        .set({ status: 'streaming', text: '', error: null, attempt: sql`${messages.attempt} + 1` })
+        .set({ status: 'streaming', text: '', error: null, tools: [], attempt: sql`${messages.attempt} + 1` })
         .where(
           and(
             eq(messages.id, messageId),
@@ -229,6 +246,9 @@ export class ChatService implements BeforeApplicationShutdown {
       userId: chat.userId,
       model,
       text: '',
+      tools: [],
+      outcomes: new Map(),
+      running: new Set(),
       controller: new AbortController(),
       ended: null,
     };
@@ -257,45 +277,114 @@ export class ChatService implements BeforeApplicationShutdown {
   // run after that belongs to no one.
   private async settleOrphan(chat: ChatRow): Promise<void> {
     const [row] = await this.db
-      .select({ id: messages.id, attempt: messages.attempt })
+      .select({ id: messages.id, attempt: messages.attempt, tools: messages.tools })
       .from(messages)
       .where(and(eq(messages.chatId, chat.id), eq(messages.status, 'streaming')));
     if (!row || this.runs.has(row.id)) return;
     const [ended] = await this.db
       .update(messages)
-      .set({ status: 'failed', error: INTERRUPTED })
+      .set({ status: 'failed', error: INTERRUPTED, tools: withEnded(row.tools as ToolCall[]) })
       .where(and(eq(messages.id, row.id), eq(messages.attempt, row.attempt), eq(messages.status, 'streaming')))
       .returning();
     if (ended) this.publish(chat, ended);
   }
 
-  // Writes the reply: asks the model, tells the pages each piece, and ends the reply. It never throws.
+  // Writes the reply: asks the model, tells the pages each piece and each tool call, and ends the reply. It never
+  // throws.
   private async write(run: Run): Promise<void> {
     try {
       const request = await this.request(run);
       let saved = Date.now();
-      for await (const piece of this.ai.streamReply(run.model.ref, request, run.controller.signal)) {
+      for await (const part of this.ai.streamReply(run.model.ref, request, run.controller.signal)) {
         if (run.ended) break;
-        this.events.publish(run.userId, {
-          type: 'delta',
-          chatId: run.chatId,
-          messageId: run.id,
-          attempt: run.attempt,
-          offset: run.text.length,
-          text: piece,
-        });
-        run.text += piece;
+        if (part.type === 'text') {
+          this.events.publish(run.userId, {
+            type: 'delta',
+            chatId: run.chatId,
+            messageId: run.id,
+            attempt: run.attempt,
+            offset: run.text.length,
+            text: part.text,
+          });
+          run.text += part.text;
+        } else if (part.type === 'tool-call') {
+          const tool = request.runTools[part.name];
+          this.setCall(run, {
+            id: part.id,
+            name: part.name,
+            offset: run.text.length,
+            status: 'running',
+            summary: tool?.pending ?? 'Working…',
+          });
+        } else {
+          this.settleCall(run, part.id);
+        }
         if (Date.now() - saved >= CHECKPOINT_MS) {
           saved = Date.now();
           await this.checkpoint(run);
         }
       }
-      await (run.text.trim() === '' ? this.finish(run, 'failed', EMPTY_REPLY) : this.finish(run, 'complete'));
+      // A reply that only called tools has said what it did through them.
+      const said = run.text.trim() !== '' || run.tools.some((call) => call.status === 'done');
+      await (said ? this.finish(run, 'complete') : this.finish(run, 'failed', EMPTY_REPLY));
     } catch (error) {
       const known = error instanceof AiError || error instanceof HttpException;
       if (!known) this.logger.error(`A reply failed: ${kindOf(error)}`);
       await this.finish(run, 'failed', known ? error.message : UNEXPECTED);
     }
+  }
+
+  // Adds a tool call of the reply, or brings it up to date, and tells the pages.
+  private setCall(run: Run, call: ToolCall): void {
+    const index = run.tools.findIndex((item) => item.id === call.id);
+    if (index === -1) run.tools.push(call);
+    else run.tools[index] = { ...call, offset: run.tools[index]?.offset ?? call.offset };
+    const current = run.tools.find((item) => item.id === call.id) ?? call;
+    this.events.publish(run.userId, {
+      type: 'tool',
+      chatId: run.chatId,
+      messageId: run.id,
+      attempt: run.attempt,
+      call: current,
+    });
+  }
+
+  // A tool call that has ended: as its tool said, or failed when the tool did not run to its end.
+  private settleCall(run: Run, id: string): void {
+    const call = run.tools.find((item) => item.id === id);
+    if (!call || call.status !== 'running') return;
+    const outcome = run.outcomes.get(id);
+    this.setCall(run, {
+      ...call,
+      status: outcome?.status ?? 'failed',
+      summary: outcome?.summary ?? 'Couldn’t finish this.',
+    });
+  }
+
+  // The tools of a reply as the model calls them. A tool runs only while its reply is being written, and what it did
+  // is kept for the page.
+  private chatTools(run: Run, tools: Record<string, RunTool>): Record<string, ChatTool> {
+    return Object.fromEntries(
+      Object.entries(tools).map(([name, tool]) => [
+        name,
+        {
+          description: tool.description,
+          input: tool.input,
+          run: async (input: unknown, { id }: { id: string }) => {
+            if (run.ended) return { error: 'The reply was stopped, so this did not run.' };
+            const running = tool.run(input);
+            run.running.add(running);
+            try {
+              const outcome = await running;
+              run.outcomes.set(id, outcome);
+              return outcome.output;
+            } finally {
+              run.running.delete(running);
+            }
+          },
+        },
+      ]),
+    );
   }
 
   // What the model is sent: the instructions, and the conversation before the reply.
@@ -310,14 +399,16 @@ export class ChatService implements BeforeApplicationShutdown {
     if (!found) throw new NotFoundException('This chat no longer exists');
     const { assistant, space, person } = found;
     const zone = space.timeZone ?? person.timeZone ?? (await this.settings.get()).timeZone;
+    const memory = await this.memory.forReply(assistant.id, person.id);
+    const runTools = memory?.tools ?? {};
     const before = await this.db
       .select()
       .from(messages)
       .where(and(eq(messages.chatId, run.chatId), lt(messages.seq, run.seq)))
       .orderBy(desc(messages.seq))
       .limit(HISTORY_ROWS);
-    return {
-      system: instructionsFor({
+    const instructions = (canSave: boolean) =>
+      instructionsFor({
         assistant: {
           name: assistant.name,
           personality: assistant.personality as Personality | null,
@@ -329,7 +420,20 @@ export class ChatService implements BeforeApplicationShutdown {
         spaceAboutYou: space.aboutYou,
         now: new Date(),
         zone,
-      }),
+        ...(memory && {
+          memory: {
+            notes: memory.notes,
+            used: `${charsOf(memory.notes.trim())} of ${NOTES_MAX_CHARS} characters`,
+            canSave,
+          },
+        }),
+      });
+    return {
+      system: instructions(true),
+      systemWithoutTools: instructions(false),
+      tools: this.chatTools(run, runTools),
+      runTools,
+      maxSteps: MAX_STEPS,
       // A model with a small context window gets less of a long chat: as many characters as its window has tokens.
       messages: conversationOf(
         before.reverse(),
@@ -344,7 +448,7 @@ export class ChatService implements BeforeApplicationShutdown {
   private async checkpoint(run: Run): Promise<void> {
     const rows = await this.db
       .update(messages)
-      .set({ text: run.text })
+      .set({ text: run.text, tools: run.tools })
       .where(this.mine(run))
       .returning({ id: messages.id });
     if (rows.length === 0 && !run.ended) {
@@ -354,7 +458,8 @@ export class ChatService implements BeforeApplicationShutdown {
     }
   }
 
-  // Ends a reply, once: the first caller decides how. It stops the model, writes the row and tells the pages. Null
+  // Ends a reply, once: the first caller decides how. It stops the model, waits for a tool that is running, writes the
+  // row and tells the pages. Null
   // when the row was gone, or could not be written; `settleOrphan` then ends it later.
   private finish(
     run: Run,
@@ -364,9 +469,17 @@ export class ChatService implements BeforeApplicationShutdown {
     run.ended ??= (async () => {
       run.controller.abort();
       try {
+        // A tool that is writing ends first, so that what it did is in the reply.
+        await Promise.allSettled([...run.running]);
+        const tools = withEnded(
+          run.tools.map((call) => {
+            const outcome = call.status === 'running' ? run.outcomes.get(call.id) : undefined;
+            return outcome ? { ...call, status: outcome.status, summary: outcome.summary } : call;
+          }),
+        );
         const [row] = await this.db
           .update(messages)
-          .set({ status, text: run.text, error })
+          .set({ status, text: run.text, error, tools })
           .where(this.mine(run))
           .returning();
         if (!row) return null;

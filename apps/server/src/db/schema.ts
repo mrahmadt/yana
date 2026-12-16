@@ -246,6 +246,8 @@ export const messages = pgTable(
     attempt: integer('attempt').notNull().default(1),
     // Why a reply failed, as a sentence for the person.
     error: text('error'),
+    // A reply's tool calls as the page shows them (`ToolCall` in the contracts), in the order they were made.
+    tools: jsonb('tools').notNull().default(sql`'[]'::jsonb`),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -254,3 +256,15 @@ export const messages = pgTable(
     uniqueIndex('messages_one_streaming_idx').on(table.chatId).where(sql`${table.status} = 'streaming'`),
   ],
 );
+
+// An assistant's notes about its person, one note to a line: Basic memory.
+export const memoryNotes = pgTable('memory_notes', {
+  assistantId: uuid('assistant_id')
+    .primaryKey()
+    .references(() => assistants.id, { onDelete: 'cascade' }),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  content: text('content').notNull().default(''),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});

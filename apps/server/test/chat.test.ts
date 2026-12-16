@@ -15,7 +15,13 @@ function startFakeAi() {
     hold: false,
     // The answer ends after its first piece, as when a connection is cut.
     cut: false,
-    requests: [] as { messages: { role: string; content: string }[] }[],
+    // Tool calls that the next answers make, one answer each, before the answers with text.
+    calls: [] as { name: string; args: Record<string, unknown>[] }[],
+    // Refuse a request that offers tools, as a model server without tool support does.
+    refuseTools: false,
+    // Wait before answering a request that follows a tool call, until `release` is called.
+    holdAfterTool: false,
+    requests: [] as { messages: { role: string; content: string }[]; tools?: unknown[] }[],
     release: () => {},
   };
   const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
@@ -39,7 +45,32 @@ function startFakeAi() {
       body += part;
     });
     request.on('end', async () => {
-      state.requests.push(JSON.parse(body));
+      const parsed = JSON.parse(body);
+      state.requests.push(parsed);
+      if (state.refuseTools && parsed.tools) {
+        response.statusCode = 400;
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify({ error: { message: 'This model does not support tools.' } }));
+        return;
+      }
+      const next = state.calls.shift();
+      if (next) {
+        response.setHeader('content-type', 'text/event-stream');
+        send(response, {
+          role: 'assistant',
+          tool_calls: next.args.map((args, index) => ({
+            index,
+            id: `call_${state.requests.length}_${index}`,
+            type: 'function',
+            function: { name: next.name, arguments: JSON.stringify(args) },
+          })),
+        });
+        send(response, {}, 'tool_calls');
+        response.end('data: [DONE]\n\n');
+        return;
+      }
+      const afterTool = parsed.messages.some((message: { role: string }) => message.role === 'tool');
+      if (state.holdAfterTool && afterTool) await new Promise<void>((resolve) => (state.release = resolve));
       if (state.fail) {
         response.statusCode = state.fail;
         response.setHeader('content-type', 'application/json');
@@ -399,5 +430,117 @@ describe('chat', () => {
     for (let waited = 0; listeners.size > 0 && waited < 5000; waited += 20)
       await new Promise((resolve) => setTimeout(resolve, 20));
     expect(listeners.size).toBe(0);
+  });
+});
+
+describe('Basic memory', () => {
+  const lastSystem = () => ai.requests.at(-1)?.messages[0]?.content ?? '';
+  const memoryOf = async (person = admin) => (await person.get(`/api/assistants/${assistantId}/memory`)).json;
+
+  it('offers no tool and keeps no notes while memory is Off', async () => {
+    const page = await listen(admin);
+    const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Hi' });
+    await page.ended(sent.json.reply.id);
+    page.close();
+    expect(ai.requests.at(-1)?.tools).toBeUndefined();
+    expect(lastSystem()).toContain('or save notes outside this chat');
+    expect(await memoryOf()).toEqual({ notes: '', used: 0, max: 4096, mode: 'off' });
+  });
+
+  it('saves what remember is given, one call after the other, shows each save and puts the notes in the instructions', async () => {
+    expect((await admin.put('/api/settings/memory', { mode: 'basic' })).status).toBe(204);
+    const page = await listen(admin);
+    // Two saves in one step of the model.
+    ai.calls.push({ name: 'remember', args: [{ content: 'My sister is Lina' }, { content: 'Prefers short answers' }] });
+    const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Remember my sister Lina; keep it short' });
+    const ended = await page.ended(sent.json.reply.id);
+    page.close();
+    expect(ended).toMatchObject({ status: 'complete', text: 'Hello there' });
+    expect(ended.tools).toMatchObject([
+      { name: 'remember', status: 'done', summary: 'Saved to memory: My sister is Lina', offset: 0 },
+      { name: 'remember', status: 'done', summary: 'Saved to memory: Prefers short answers', offset: 0 },
+    ]);
+    // The page heard each call while it ran and when it ended.
+    const told = page.events.flatMap((event) => (event.type === 'tool' ? [event.call.status] : []));
+    expect(told).toEqual(['running', 'running', 'done', 'done']);
+    expect((await memoryOf()).notes).toBe('My sister is Lina\nPrefers short answers');
+    // The first request offered the tool and the guide; the next gave the model what remember did.
+    expect(ai.requests.at(-2)?.tools).toHaveLength(1);
+    expect(lastSystem()).toContain('Keep stable facts about the person');
+    expect(lastSystem()).not.toContain('or save notes outside this chat');
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('added');
+
+    // The next reply has the notes in its instructions, at the end.
+    const next = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Who is Lina?' });
+    await (await listen(admin)).ended(next.json.reply.id).catch(() => {});
+    const system = lastSystem();
+    expect(system.endsWith('<notes>\nMy sister is Lina\nPrefers short answers\n</notes>')).toBe(true);
+    // A chat opened again shows the saves in the reply.
+    const reply = (await messagesOf()).find((message) => message.id === sent.json.reply.id);
+    expect(reply?.tools.map((call) => call.status)).toEqual(['done', 'done']);
+  });
+
+  it('never keeps a secret, and shows a refused change as failed without what was refused', async () => {
+    const page = await listen(admin);
+    ai.calls.push({
+      name: 'remember',
+      args: [{ content: 'Bank PIN 4321' }, { content: 'Lives in Jeddah', old_text: 'Lives in Dammam' }],
+    });
+    const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'My PIN is 4321, and I moved' });
+    const ended = await page.ended(sent.json.reply.id);
+    page.close();
+    expect(ended.tools).toMatchObject([
+      { status: 'failed', summary: 'Not saved: it looked like a password or a code.' },
+      { status: 'failed', summary: 'Couldn’t find that note in memory.' },
+    ]);
+    expect((await memoryOf()).notes).toBe('My sister is Lina\nPrefers short answers');
+    // The person's own message holds it; nothing of the tool calls does.
+    expect(JSON.stringify(page.events.filter((event) => event.type === 'tool'))).not.toContain('4321');
+    const { rows } = await yana.db.pool.query('select tools::text from messages where id = $1', [sent.json.reply.id]);
+    expect(rows[0].tools).not.toContain('4321');
+  });
+
+  it('keeps a save that was made before Stop', async () => {
+    const page = await listen(admin);
+    ai.holdAfterTool = true;
+    ai.calls.push({ name: 'remember', args: [{ content: 'Likes hiking' }] });
+    const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'I like hiking' });
+    const reply = sent.json.reply.id;
+    await page.until((event) => event.type === 'tool' && event.call.status === 'done');
+    const stopped = await admin.post(`/api/chats/${chatId}/messages/${reply}/stop`, { attempt: 1 });
+    ai.holdAfterTool = false;
+    ai.release();
+    page.close();
+    expect(stopped.json.message).toMatchObject({ status: 'stopped', tools: [{ status: 'done' }] });
+    expect((await memoryOf()).notes).toContain('Likes hiking');
+  });
+
+  it('asks again without tools when the model server refuses them, and says the notes cannot change', async () => {
+    const page = await listen(admin);
+    ai.refuseTools = true;
+    const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Remember that I like tea' });
+    const ended = await page.ended(sent.json.reply.id);
+    ai.refuseTools = false;
+    page.close();
+    expect(ended).toMatchObject({ status: 'complete', text: 'Hello there', tools: [] });
+    expect(ai.requests.at(-1)?.tools).toBeUndefined();
+    expect(lastSystem()).toContain('You cannot change your notes in this reply.');
+  });
+
+  it('lets only the person read and edit the notes, and never over changes made meanwhile', async () => {
+    const path = `/api/assistants/${assistantId}/memory`;
+    expect((await sara.get(path)).status).toBe(404);
+    expect((await sara.put(path, { notes: 'x', before: '' })).status).toBe(404);
+    const { notes } = await memoryOf();
+    expect((await admin.put(path, { notes: 'Old page text', before: 'not what is there' })).status).toBe(409);
+    expect((await admin.put(path, { notes: 'x'.repeat(4097), before: notes })).status).toBe(400);
+    expect((await admin.put(path, { notes: 'Sister: Lina\nWalks every Friday', before: notes })).status).toBe(204);
+    expect(await memoryOf()).toEqual({
+      notes: 'Sister: Lina\nWalks every Friday',
+      used: 31,
+      max: 4096,
+      mode: 'basic',
+    });
+    expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
   });
 });

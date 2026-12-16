@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyDelta, type ChatDelta, type ChatMessage, mergeMessages } from './chat';
+import { applyDelta, applyTool, type ChatDelta, type ChatMessage, mergeMessages, type ToolCall } from './chat';
 
 const reply = (over: Partial<ChatMessage> = {}): ChatMessage => ({
   id: 'r1',
@@ -9,6 +9,7 @@ const reply = (over: Partial<ChatMessage> = {}): ChatMessage => ({
   status: 'streaming',
   attempt: 1,
   error: null,
+  tools: [],
   createdAt: '2026-12-16T10:00:00.000Z',
   ...over,
 });
@@ -77,5 +78,50 @@ describe('applyDelta', () => {
     expect(applyDelta(again, delta({ text: 'old' }))).toEqual({ messages: again, gap: false });
     const ended = [reply({ text: 'abc', status: 'stopped' })];
     expect(applyDelta(ended, delta({ offset: 3, text: 'def' }))).toEqual({ messages: ended, gap: false });
+  });
+});
+
+const call = (over: Partial<ToolCall> = {}): ToolCall => ({
+  id: 't1',
+  name: 'remember',
+  offset: 0,
+  status: 'running',
+  summary: 'Saving to memory…',
+  ...over,
+});
+const toolEvent = (over: Partial<ToolCall> = {}, attempt = 1) =>
+  ({ type: 'tool', chatId: 'c1', messageId: 'r1', attempt, call: call(over) }) as const;
+
+describe('applyTool', () => {
+  it('adds a call, and brings it up to date, but never back to running', () => {
+    let messages = applyTool([reply({ text: 'abc' })], toolEvent({ offset: 3 })).messages;
+    expect(messages[0]?.tools).toEqual([call({ offset: 3 })]);
+    const done = call({ offset: 3, status: 'done', summary: 'Saved to memory: x' });
+    messages = applyTool(messages, toolEvent(done)).messages;
+    messages = applyTool(messages, toolEvent({ offset: 3 })).messages;
+    expect(messages[0]?.tools).toEqual([done]);
+  });
+
+  it('keeps two calls at the same place in the order they were made', () => {
+    let messages = applyTool([reply()], toolEvent({ id: 't1' })).messages;
+    messages = applyTool(messages, toolEvent({ id: 't2' })).messages;
+    expect(messages[0]?.tools.map((item) => item.id)).toEqual(['t1', 't2']);
+  });
+
+  it('reports a gap for a call past the text, or of a try the page does not know, and ignores an earlier try', () => {
+    expect(applyTool([reply({ text: 'ab' })], toolEvent({ offset: 3 })).gap).toBe(true);
+    expect(applyTool([reply()], toolEvent({}, 2)).gap).toBe(true);
+    const again = [reply({ attempt: 2 })];
+    expect(applyTool(again, toolEvent({}, 1))).toEqual({ messages: again, gap: false });
+  });
+});
+
+describe('mergeMessages with tool calls', () => {
+  it('keeps the calls of both copies of a reply that is still being written, whichever has more text', () => {
+    const loaded = reply({ text: 'abc', tools: [call({ status: 'done', summary: 'Saved' })] });
+    const live = reply({ text: 'abcdef', tools: [call(), call({ id: 't2', offset: 6 })] });
+    const [merged] = mergeMessages([live], [loaded]);
+    expect(merged?.text).toBe('abcdef');
+    expect(merged?.tools).toEqual([call({ status: 'done', summary: 'Saved' }), call({ id: 't2', offset: 6 })]);
   });
 });

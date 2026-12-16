@@ -320,10 +320,15 @@ describe('streamReply', () => {
       body.includes('"tools"') ? json({ error: { message: 'model does not support tools' } }, 400) : textReply('Hi.'),
     );
     const texts = [];
-    for await (const part of streamReply(server, 'test-model', request, { fetch: refusing.fetch }))
+    const fallback = { ...request, system: 'Use remember.', systemWithoutTools: 'You cannot save notes now.' };
+    for await (const part of streamReply(server, 'test-model', fallback, { fetch: refusing.fetch }))
       if (part.type === 'text') texts.push(part.text);
     expect(texts).toEqual(['Hi.']);
     expect(refusing.calls).toHaveLength(2);
+    expect(bodyOf(refusing.calls[1]).messages).toContainEqual({
+      role: 'system',
+      content: 'You cannot save notes now.',
+    });
   });
 
   it('ends without an error when it is aborted', async () => {
