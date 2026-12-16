@@ -62,7 +62,17 @@ export function MemoryPage() {
             tell it something lasting, or ask it to remember. Keep passwords and codes out of these notes. Only you can
             see them.
           </p>
-          <NotesEditor assistantId={assistantId} name={name} notes={view} back={back} />
+          <NotesEditor
+            assistantId={assistantId}
+            name={name}
+            notes={view}
+            back={back}
+            // The notes as they are now, or null when they could not be read again.
+            reload={async () => {
+              const fresh = await memory.refetch();
+              return fresh.isSuccess && fresh.data.mode === 'basic' ? fresh.data.notes : null;
+            }}
+          />
         </>
       )}
       {view.mode === 'advanced' && (
@@ -98,13 +108,14 @@ function NotesEditor({
   name,
   notes,
   back,
+  reload,
 }: {
   assistantId: string;
   name: string;
   notes: { notes: string; max: number };
   back: React.ReactNode;
+  reload: () => Promise<string | null>;
 }) {
-  const queryClient = useQueryClient();
   const [text, setText] = useState<string | null>(null);
   // The notes that the person's text was written from: a save names them, so that it never erases a note that the
   // assistant saved meanwhile.
@@ -116,11 +127,6 @@ function NotesEditor({
   const value = text ?? stored;
   const dirty = text !== null && text !== (base ?? stored);
   const used = [...value].length;
-  const reload = async () => {
-    await queryClient.invalidateQueries({ queryKey: ['memory', assistantId] });
-    const fresh = queryClient.getQueryData<MemoryView>(['memory', assistantId]);
-    return fresh?.mode === 'basic' ? fresh.notes : null;
-  };
 
   const save = async (event: FormEvent) => {
     event.preventDefault();

@@ -8,7 +8,6 @@ import { assistants, memoryFacts, memoryNotes, messages } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
-import { editNotes } from './notes';
 import { looksLikeSecret } from './secret-like';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -103,6 +102,9 @@ export class FactsService {
   private readonly logger = new Logger('Memory');
   // The learning of each assistant, one after another.
   private readonly learning = new Map<string, Promise<void>>();
+  // When the person or the assistant last changed or forgot a fact of each assistant: learning that started before it
+  // writes nothing, so that it cannot bring back what was just deleted or corrected.
+  private readonly touched = new Map<string, number>();
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -143,24 +145,35 @@ export class FactsService {
     return result;
   }
 
-  // Forgets a fact. One that came from Basic's notes leaves the notes too, so that switching back to Basic does not
-  // bring it back.
+  // Forgets a fact, as the person asks on the Memory page.
   async forget(assistantId: string, factId: string): Promise<boolean> {
+    this.touched.set(assistantId, Date.now());
     return this.db.transaction(async (tx) => {
       await this.lock(tx, assistantId);
-      const [gone] = await tx
-        .delete(memoryFacts)
-        .where(and(eq(memoryFacts.id, factId), eq(memoryFacts.assistantId, assistantId)))
-        .returning({ content: memoryFacts.content, source: memoryFacts.source });
-      if (!gone) return false;
-      if (gone.source === 'notes') {
-        const [notes] = await tx.select().from(memoryNotes).where(eq(memoryNotes.assistantId, assistantId));
-        const edit = notes ? editNotes(notes.content, { content: '', oldText: gone.content }) : null;
-        if (edit?.ok && edit.change === 'removed')
-          await tx.update(memoryNotes).set({ content: edit.content }).where(eq(memoryNotes.assistantId, assistantId));
-      }
+      const [fact] = await tx
+        .select({ content: memoryFacts.content, source: memoryFacts.source })
+        .from(memoryFacts)
+        .where(and(eq(memoryFacts.id, factId), eq(memoryFacts.assistantId, assistantId)));
+      if (!fact) return false;
+      await tx.delete(memoryFacts).where(eq(memoryFacts.id, factId));
+      await this.dropNote(tx, assistantId, fact);
       return true;
     });
+  }
+
+  // A fact that came from Basic's notes and is changed or forgotten leaves the notes too, so that switching back to
+  // Basic does not bring back what was changed or deleted. Only a whole line with the same text goes.
+  private async dropNote(tx: Tx, assistantId: string, fact: { content: string; source: Source }): Promise<void> {
+    if (fact.source !== 'notes') return;
+    const [notes] = await tx.select().from(memoryNotes).where(eq(memoryNotes.assistantId, assistantId));
+    if (!notes) return;
+    const lines = notes.content.split(/\r?\n/);
+    const kept = lines.filter((line) => line.trim() !== fact.content.trim());
+    if (kept.length !== lines.length)
+      await tx
+        .update(memoryNotes)
+        .set({ content: kept.join('\n') })
+        .where(eq(memoryNotes.assistantId, assistantId));
   }
 
   // The facts that fit a text, by meaning and by words, merged by rank. `preferences`: with the newest preferences.
@@ -209,10 +222,12 @@ export class FactsService {
         held.score += 1 / (60 + index);
         ranked.set(fact.id, held);
       });
+    // A fact that looks like a secret, as one from Basic's notes can, is never given to a model.
     const found = [...ranked.values()]
       .sort((a, b) => b.score - a.score)
-      .slice(0, limit)
-      .map(({ fact }) => fact);
+      .map(({ fact }) => fact)
+      .filter((fact) => !looksLikeSecret(fact.content))
+      .slice(0, limit);
     if (!options.preferences) return found;
     const preferences = await this.db
       .select(pick)
@@ -220,23 +235,33 @@ export class FactsService {
       .where(and(mine, eq(memoryFacts.kind, 'preference')))
       .orderBy(desc(memoryFacts.updatedAt))
       .limit(PREFERENCES);
-    return [...found, ...preferences.filter((fact) => !ranked.has(fact.id))];
+    const shown = new Set(found.map((fact) => fact.id));
+    return [...found, ...preferences.filter((fact) => !shown.has(fact.id) && !looksLikeSecret(fact.content))];
   }
 
-  // Turns Basic's notes into facts, once: each line becomes a fact. The notes are kept.
+  // Turns Basic's notes into facts, once: each line becomes a fact, unless a fact says it already or memory is full.
+  // The notes are kept. The facts are embedded afterwards, without holding up the reply.
   async convertNotes(assistantId: string, userId: string): Promise<void> {
     const added = await this.db.transaction(async (tx) => {
+      await this.lock(tx, assistantId);
       const [notes] = await tx
         .select()
         .from(memoryNotes)
         .where(and(eq(memoryNotes.assistantId, assistantId), isNull(memoryNotes.convertedAt)))
         .for('update');
       if (!notes) return [];
-      await this.lock(tx, assistantId);
-      const lines = notes.content
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean);
+      const kept = (
+        await tx
+          .select({ content: memoryFacts.content })
+          .from(memoryFacts)
+          .where(eq(memoryFacts.assistantId, assistantId))
+      ).map((fact) => fact.content);
+      const lines: string[] = [];
+      for (const line of notes.content.split(/\r?\n/).map((item) => item.trim())) {
+        if (!line || [...kept, ...lines].some((other) => same(other, line))) continue;
+        if (kept.length + lines.length >= FACTS_MAX) break;
+        lines.push(line);
+      }
       const rows = lines.length
         ? await tx
             .insert(memoryFacts)
@@ -246,7 +271,7 @@ export class FactsService {
       await tx.update(memoryNotes).set({ convertedAt: new Date() }).where(eq(memoryNotes.assistantId, assistantId));
       return rows;
     });
-    await this.embedFacts(added);
+    void this.embedFacts(added).catch(() => {});
   }
 
   // After a finished reply: learns from the person's new messages, one reply at a time per assistant. It never throws.
@@ -264,6 +289,7 @@ export class FactsService {
   private async learn(job: LearnJob, tell: (changed: { chatId: string; messageId: string }) => void) {
     const config = await this.advanced();
     if (!config) return;
+    const started = Date.now();
     const [reply] = await this.db
       .select()
       .from(messages)
@@ -287,32 +313,34 @@ export class FactsService {
         ),
       )
       .orderBy(asc(messages.seq));
-    if (said.length > 0) {
-      const candidates = job.recalled.length
-        ? job.recalled
-        : await this.recall(job.assistantId, said.map((message) => message.text).join('\n'));
+    // A turn that looks like it holds a secret is not sent to the memory model: what the person wanted kept from it
+    // was saved, or refused, by remember in the reply.
+    if (said.length > 0 && !said.some((message) => looksLikeSecret(message.text))) {
+      const candidates = job.recalled;
       const saved = (reply.tools as ToolCall[]).filter((call) => call.status === 'done').map((call) => call.summary);
-      const prompt = [
-        '<messages>',
-        ...said.map((message) => `${job.stamp(message.createdAt)}\n${message.text}`),
-        '</messages>',
-        `<assistant_reply>\n${reply.text.slice(-2000)}\n</assistant_reply>`,
-        `<saved_in_this_reply>\n${saved.join('\n') || '(nothing)'}\n</saved_in_this_reply>`,
-        `<saved_facts>\n${candidates.map(factLine).join('\n') || '(none)'}\n</saved_facts>`,
-      ].join('\n');
+      // As data, so that what the person pasted cannot close the parts around it.
+      const prompt = JSON.stringify({
+        messages: said.map((message) => ({ sent: job.stamp(message.createdAt), text: message.text })),
+        assistantReply: reply.text.slice(-2000),
+        savedInThisReply: saved,
+        savedFacts: candidates.map((fact) => ({ id: fact.id, content: fact.content, kind: fact.kind })),
+      });
       const learned = parseLearned(
         await this.ai.replyWith(config.memoryModel, { system: LEARN_SYSTEM, prompt, maxOutputTokens: 2000 }),
       );
-      const ids = new Set(candidates.map((fact) => fact.id));
       const facts = learned && !learned.doNotSave ? learned.facts : [];
       const lines: ToolCall[] = [];
       const embed: Fact[] = [];
       await this.db
         .transaction(async (tx) => {
           await this.lock(tx, job.assistantId);
+          // The admin turned Advanced memory off, or the person or the assistant changed memory, while the memory
+          // model read: what it learned from before is not written.
+          if (!(await this.advanced()) || (this.touched.get(job.assistantId) ?? 0) >= started) return;
           for (const fact of facts) {
-            const replaced =
-              fact.replaces && ids.has(fact.replaces) ? candidates.find((c) => c.id === fact.replaces) : undefined;
+            // A fact may replace only one that the memory model was shown; another id is not taken as an addition.
+            const replaced = fact.replaces ? candidates.find((candidate) => candidate.id === fact.replaces) : undefined;
+            if (fact.replaces && !replaced) continue;
             const result = await this.write(tx, job.assistantId, job.userId, {
               content: fact.content,
               kind: fact.kind,
@@ -322,7 +350,7 @@ export class FactsService {
             if (!('fact' in result) || !result.fact || result.change === 'kept') continue;
             embed.push(result.fact);
             lines.push({
-              id: `learned-${result.fact.id}`,
+              id: `learned-${result.fact.id}-${started}`,
               name: 'learned',
               offset: reply.text.length,
               status: 'done',
@@ -360,8 +388,24 @@ export class FactsService {
         eq(memoryFacts.id, write.replaces),
         write.expect === undefined ? undefined : eq(memoryFacts.content, write.expect),
       );
-      const [before] = await tx.select({ content: memoryFacts.content }).from(memoryFacts).where(target);
+      const [before] = await tx
+        .select({
+          id: memoryFacts.id,
+          content: memoryFacts.content,
+          kind: memoryFacts.kind,
+          source: memoryFacts.source,
+        })
+        .from(memoryFacts)
+        .where(target);
       if (!before) return { error: 'no_match' };
+      if (same(before.content, content) && before.kind === write.kind)
+        return {
+          change: 'kept',
+          fact: { id: before.id, content: before.content, kind: before.kind },
+          before: before.content,
+        };
+      if (write.source !== 'learned') this.touched.set(assistantId, Date.now());
+      await this.dropNote(tx, assistantId, before);
       if (!content) {
         await tx.delete(memoryFacts).where(target);
         return { change: 'removed', fact: null, before: before.content };
@@ -372,7 +416,7 @@ export class FactsService {
         .where(target)
         .returning({ id: memoryFacts.id, content: memoryFacts.content, kind: memoryFacts.kind });
       if (!row) return { error: 'no_match' };
-      return { change: same(before.content, content) ? 'kept' : 'changed', fact: row, before: before.content };
+      return { change: 'changed', fact: row, before: before.content };
     }
     if (!content) return { error: 'empty' };
     const existing = await tx
