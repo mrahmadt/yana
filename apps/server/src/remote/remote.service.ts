@@ -1,12 +1,13 @@
 import {
   type ConnectorStatus,
+  InstallationViewSchema,
   installationOrigin,
   LinkPollSchema,
   type LinkStart,
   LinkStartSchema,
   startTunnelConnector,
 } from '@app/cloud-protocol';
-import type { RemoteState } from '@app/contracts';
+import type { CloudUsage, RemoteState } from '@app/contracts';
 import { BadRequestException, Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import type { Config } from '../config';
 import { SettingsStore } from '../settings/settings-store';
@@ -21,12 +22,20 @@ type StoredRemote = {
   cloud?: { installationId: string; publicUrl: string; tunnelUrl: string } | null;
 };
 
+type CloudView = { enabled: boolean; usage: CloudUsage } | null;
+
+class CloudError extends Error {
+  constructor(readonly status: number) {
+    super(`Yana Cloud answered with an error (HTTP ${status}).`);
+  }
+}
+
 // How people reach this server from other networks: through Yana Cloud's tunnel, through an address the admin runs
-// themselves, or only on the local network.
+// themselves, or only on the local network. A Yana Cloud link is kept while another way is in use.
 @Injectable()
 export class RemoteAccessService implements OnApplicationShutdown {
   private readonly logger = new Logger('RemoteAccess');
-  private link: (LinkStart & { startedAt: number }) | null = null;
+  private link: LinkStart | null = null;
   private connector: { close(): Promise<void> } | null = null;
   private status: ConnectorStatus = { state: 'offline' };
   // The extra addresses that sign-in accepts, kept in step with the settings.
@@ -59,35 +68,62 @@ export class RemoteAccessService implements OnApplicationShutdown {
 
   async state(): Promise<RemoteState> {
     const stored = await this.stored();
+    if (this.link && Date.parse(this.link.expiresAt) <= Date.now()) this.link = null;
     let cloud: RemoteState['cloud'] = null;
-    if (this.link && Date.parse(this.link.expiresAt) > Date.now()) {
+    if (stored.cloud) {
+      const view = await this.cloudView();
+      // The link was removed on Yana Cloud's side.
+      if (view === 'unlinked') return this.forget();
+      const usage = view?.usage ?? null;
       cloud = {
-        status: 'linking',
+        publicUrl: stored.cloud.publicUrl,
+        usage,
+        status:
+          view && !view.enabled
+            ? 'off'
+            : usage?.paused
+              ? 'paused'
+              : this.status.state === 'connected'
+                ? 'connected'
+                : 'connecting',
+      };
+    }
+    return {
+      mode: stored.mode,
+      localUrl: this.config.PUBLIC_URL,
+      customUrl: stored.customUrl ?? null,
+      serverName: (await this.settings.get()).name,
+      manageUrl: new URL('/account', this.config.YANA_CLOUD_URL).href,
+      link: this.link && {
         userCode: this.link.userCode,
         verificationUrl: this.link.verificationUrl,
         expiresAt: this.link.expiresAt,
-      };
-    } else if (stored.mode === 'cloud' && stored.cloud) {
-      cloud = {
-        status: this.status.state === 'connected' ? 'connected' : 'connecting',
-        publicUrl: stored.cloud.publicUrl,
-      };
+      },
+      cloud,
+    };
+  }
+
+  // What Yana Cloud says of this server's link, null when Cloud cannot be reached.
+  private async cloudView(): Promise<CloudView | 'unlinked'> {
+    try {
+      const view = InstallationViewSchema.parse(await this.cloud('GET', '/api/installation', undefined, 5_000));
+      return { enabled: view.installation.enabled, usage: view.usage };
+    } catch (error) {
+      if (error instanceof CloudError && error.status === 401) return 'unlinked';
+      return null;
     }
-    return { mode: stored.mode, localUrl: this.config.PUBLIC_URL, customUrl: stored.customUrl ?? null, cloud };
   }
 
   async startCloudLink(): Promise<RemoteState> {
     const name = (await this.settings.get()).name;
-    const response = await this.cloud('/api/installation-links', { name });
-    this.link = { ...LinkStartSchema.parse(response), startedAt: Date.now() };
+    this.link = LinkStartSchema.parse(await this.call('POST', '/api/installation-links', { name }, false));
     return this.state();
   }
 
   async pollCloudLink(): Promise<RemoteState> {
     if (!this.link) return this.state();
-    const result = LinkPollSchema.parse(
-      await this.cloud('/api/installation-links/poll', { deviceCode: this.link.deviceCode }),
-    );
+    const answer = await this.call('POST', '/api/installation-links/poll', { deviceCode: this.link.deviceCode }, false);
+    const result = LinkPollSchema.parse(answer);
     if (result.status === 'approved') {
       this.link = null;
       const cloud = {
@@ -109,24 +145,58 @@ export class RemoteAccessService implements OnApplicationShutdown {
 
   async useLocal(): Promise<RemoteState> {
     await this.disconnect();
-    const stored = await this.stored();
-    await this.save({ ...stored, mode: 'local' });
+    await this.save({ ...(await this.stored()), mode: 'local' });
     return this.state();
   }
 
   async useCustom(customUrl: string): Promise<RemoteState> {
+    const url = new URL(customUrl);
+    if (url.protocol !== 'https:') throw new BadRequestException('Enter an address that starts with https://');
     await this.disconnect();
-    const stored = await this.stored();
-    await this.save({ ...stored, mode: 'custom', customUrl: new URL(customUrl).origin });
+    await this.save({ ...(await this.stored()), mode: 'custom', customUrl: url.origin });
     return this.state();
   }
 
   // Back to the Yana Cloud link that this server already has.
   async useCloud(): Promise<RemoteState> {
     const stored = await this.stored();
-    if (!stored.cloud || !(await this.settings.secret(CREDENTIAL))) return this.startCloudLink();
+    if (!stored.cloud || !(await this.settings.secret(CREDENTIAL)))
+      throw new BadRequestException('Connect to Yana Cloud first');
     await this.save({ ...stored, mode: 'cloud' });
     await this.connect(stored.cloud.tunnelUrl);
+    return this.state();
+  }
+
+  // Turns remote access through Yana Cloud on or off, on Cloud's side, which keeps the link.
+  async setCloudEnabled(enabled: boolean): Promise<RemoteState> {
+    await this.call('PATCH', '/api/installation', { enabled });
+    return this.state();
+  }
+
+  // Removes this server from the Yana Cloud account. The local address keeps working.
+  async disconnectCloud(): Promise<RemoteState> {
+    try {
+      await this.call('DELETE', '/api/installation');
+    } catch (error) {
+      // Already removed on Cloud's side.
+      if (!(error instanceof BadRequestException && (error.getResponse() as { status?: number }).status === 401))
+        throw error;
+    }
+    return this.forget();
+  }
+
+  private async forget(): Promise<RemoteState> {
+    await this.disconnect();
+    await this.settings.setSecret(CREDENTIAL, null);
+    const stored = await this.stored();
+    await this.settings.update({
+      remote: {
+        mode: stored.mode === 'cloud' ? 'local' : stored.mode,
+        customUrl: stored.customUrl ?? null,
+        cloud: null,
+      },
+    });
+    this.remember({ ...stored, cloud: null });
     return this.state();
   }
 
@@ -162,23 +232,45 @@ export class RemoteAccessService implements OnApplicationShutdown {
     await this.disconnect();
   }
 
-  private async cloud(path: string, body: unknown): Promise<unknown> {
-    let response: Response;
+  // A call to Yana Cloud, with this server's credential unless `signed` is false. Errors are sentences for the admin.
+  private async call(method: string, path: string, body?: unknown, signed = true): Promise<unknown> {
     try {
-      response = await fetch(new URL(path, this.config.YANA_CLOUD_URL), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(15_000),
-      });
-    } catch {
+      return await this.cloud(method, path, body, 15_000, signed);
+    } catch (error) {
+      if (error instanceof CloudError) {
+        if (error.status === 404 || error.status === 410) {
+          this.link = null;
+          throw new BadRequestException('This approval has expired. Start again.');
+        }
+        if (error.status === 401)
+          throw new BadRequestException({ status: 401, message: 'Yana Cloud no longer recognizes this server.' });
+        if (error.status === 409)
+          throw new BadRequestException('A Yana Cloud account can connect up to three servers. Remove one first.');
+        if (error.status === 429) throw new BadRequestException('Too many requests to Yana Cloud. Wait a moment.');
+        throw new BadRequestException(error.message);
+      }
       throw new BadRequestException('Yana could not reach Yana Cloud. Check this server’s internet connection.');
     }
-    if (response.status === 404 || response.status === 410) {
-      this.link = null;
-      throw new BadRequestException('This link request has expired. Start again.');
+  }
+
+  private async cloud(method: string, path: string, body: unknown, timeoutMs: number, signed = true): Promise<unknown> {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    if (signed) {
+      const credential = await this.settings.secret(CREDENTIAL);
+      if (!credential) throw new CloudError(401);
+      headers.authorization = `Bearer ${credential}`;
     }
-    if (!response.ok) throw new BadRequestException(`Yana Cloud answered with an error (HTTP ${response.status}).`);
+    const response = await fetch(new URL(path, this.config.YANA_CLOUD_URL), {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new CloudError(response.status);
+    }
     return response.json();
   }
 }

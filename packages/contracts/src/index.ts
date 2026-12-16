@@ -184,15 +184,25 @@ export type SearchTestResult =
 
 // Access from anywhere
 
+export type CloudUsage = { usedBytes: number; limitBytes: number; resetAt: string; paused: boolean };
 export type RemoteState = {
   mode: 'local' | 'cloud' | 'custom';
   localUrl: string;
   customUrl: string | null;
-  cloud:
-    | null
-    | { status: 'linking'; userCode: string; verificationUrl: string; expiresAt: string }
-    | { status: 'connected' | 'connecting'; publicUrl: string };
+  serverName: string;
+  // The Yana Cloud account page.
+  manageUrl: string;
+  // A link waiting for approval on Yana Cloud.
+  link: null | { userCode: string; verificationUrl: string; expiresAt: string };
+  // This server's Yana Cloud link, kept while another way is in use.
+  cloud: null | {
+    publicUrl: string;
+    // connected: the tunnel is up; off: remote access is turned off; paused: the month's allowance is used up.
+    status: 'connected' | 'connecting' | 'off' | 'paused';
+    usage: CloudUsage | null;
+  };
 };
+export const CloudEnabledSchema = z.object({ enabled: z.boolean() });
 export const RemoteModeSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('local') }),
   z.object({ mode: z.literal('custom'), customUrl: z.url() }),

@@ -3,7 +3,7 @@ import { type ButtonHTMLAttributes, type ReactNode, useId } from 'react';
 import logoDark from '../../../../brand/logo/svg/yana-horizontal-color-dark.svg';
 import logoLight from '../../../../brand/logo/svg/yana-horizontal-color-light.svg';
 
-type Variant = 'primary' | 'secondary' | 'tonal' | 'quiet' | 'danger-outline';
+type Variant = 'primary' | 'secondary' | 'tonal' | 'quiet' | 'danger-outline' | 'danger';
 
 export function Button({
   variant = 'secondary',
