@@ -17,8 +17,8 @@ import {
   YANA_EFFORT,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { House, Server, UserRound } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { Camera, House, Server, UserRound } from 'lucide-react';
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useState } from 'react';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { authClient, authErrorText } from '../auth';
@@ -154,6 +154,7 @@ function SpaceDetailsPage() {
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const saved = useSaved();
+  const photoInput = useId();
   if (!space) return <Navigate to="/" replace />;
 
   const save = async (event: FormEvent) => {
@@ -186,25 +187,33 @@ function SpaceDetailsPage() {
   return (
     <SettingsPage group="space" groupName={space.name} title="Space details">
       <form className="stack-24" onSubmit={save} noValidate>
-        <div className="row">
-          <SpaceMark space={{ ...space, name, photo }} large />
-          <label className="button">
-            Choose a photo
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              className="visually-hidden"
-              onChange={async (event) => {
-                const file = event.target.files?.[0];
-                if (file) setPhoto(await squarePhoto(file).catch(() => photo));
-              }}
-            />
+        <div className="space-photo">
+          <label htmlFor={photoInput} className="space-photo-mark">
+            <SpaceMark space={{ ...space, name, photo }} large />
+            <span className="space-photo-badge" aria-hidden="true">
+              <Camera size={18} />
+            </span>
           </label>
-          {photo && (
-            <Button variant="quiet" onClick={() => setPhoto(null)}>
-              Remove photo
-            </Button>
-          )}
+          <div className="row">
+            <label className="button tonal">
+              {photo ? 'Change photo' : 'Choose a photo'}
+              <input
+                id={photoInput}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="visually-hidden"
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  if (file) setPhoto(await squarePhoto(file).catch(() => photo));
+                }}
+              />
+            </label>
+            {photo && (
+              <Button variant="quiet" onClick={() => setPhoto(null)}>
+                Remove photo
+              </Button>
+            )}
+          </div>
         </div>
         <Field label="Name" hint="Just for you, to know what the space is about.">
           {(props) => (
@@ -229,21 +238,21 @@ function SpaceDetailsPage() {
         </Field>
         {error && <Notice tone="error">{error}</Notice>}
         {saved.notice}
-        <div>
+        <div className="save-bar">
           <Button type="submit" variant="primary" busy={busy} disabled={!name.trim()}>
             Save
           </Button>
         </div>
       </form>
       {me.spaces.length > 1 && (
-        <section className="stack-8">
-          <h2>Delete this space</h2>
-          <p className="supporting">Its assistants, their instructions and its vault are deleted.</p>
-          <div>
-            <Button variant="danger-outline" onClick={() => setDeleting(true)}>
-              Delete space
-            </Button>
+        <section className="delete-row">
+          <div className="delete-row-text">
+            <h2>Delete this space</h2>
+            <p className="supporting">Its assistants, their instructions and its vault are deleted.</p>
           </div>
+          <Button variant="danger-outline" onClick={() => setDeleting(true)}>
+            Delete space
+          </Button>
         </section>
       )}
       <ConfirmDialog

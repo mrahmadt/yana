@@ -1174,6 +1174,83 @@ a {
   background: var(--color-danger-soft);
 }
 
+/* Space details: the photo in the middle, Save pinned to the bottom on a phone. */
+
+.space-photo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-16);
+}
+
+.space-photo-mark {
+  position: relative;
+  cursor: pointer;
+}
+
+.space-photo .space-mark.large {
+  inline-size: calc(2 * var(--space-48) + var(--space-8));
+  block-size: calc(2 * var(--space-48) + var(--space-8));
+  border-radius: var(--radius-card);
+  font-size: var(--text-page-title-size);
+}
+
+.space-photo-badge {
+  position: absolute;
+  inset-inline-end: calc(-1 * var(--space-8));
+  inset-block-end: calc(-1 * var(--space-8));
+  display: grid;
+  place-items: center;
+  inline-size: calc(var(--space-32) + var(--space-4));
+  block-size: calc(var(--space-32) + var(--space-4));
+  border: 1px solid var(--color-control-border);
+  border-radius: 50%;
+  background: var(--color-panel);
+  color: var(--color-ink);
+}
+
+.button:has(input:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-gap);
+}
+
+.delete-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+  padding-block-start: var(--space-24);
+  border-block-start: 1px solid var(--color-separator);
+}
+
+.delete-row-text {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+@media (max-width: 47.99rem) {
+  .page:has(.save-bar) {
+    padding-block-end: calc(2 * var(--space-48) + env(safe-area-inset-bottom));
+  }
+
+  .save-bar {
+    position: fixed;
+    inset-inline: 0;
+    inset-block-end: 0;
+    z-index: 20;
+    padding: var(--space-12) var(--gutter-narrow) calc(var(--space-12) + env(safe-area-inset-bottom));
+    border-block-start: 1px solid var(--color-separator);
+    background: var(--color-canvas);
+  }
+
+  .save-bar .button {
+    inline-size: 100%;
+  }
+}
+
 .person-mark {
   display: grid;
   flex: none;
