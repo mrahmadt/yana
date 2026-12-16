@@ -1440,6 +1440,9 @@ a {
 }
 
 .chat-scroll {
+  /* Holds what is placed inside the messages, such as text for screen readers, so that it scrolls with them and
+     never makes the page scroll too. */
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
