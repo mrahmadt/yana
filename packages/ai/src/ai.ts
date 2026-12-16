@@ -363,7 +363,7 @@ export async function generateReply(
 // the tool calls they were, so that it knows what it did and does not copy them into its words.
 export type ChatTurn =
   | { role: 'user'; content: string }
-  | { role: 'assistant'; content: string; tools?: { name: string; result: string }[] };
+  | { role: 'assistant'; content: string; tools?: { name: string; result: string; input?: unknown }[] };
 
 // The conversation as the AI SDK takes it. `withTools`: earlier tool calls are given only when the request offers
 // tools; a provider may refuse tool calls in a request without them.
@@ -385,7 +385,7 @@ function modelMessages(turns: ChatTurn[], withTools: boolean): ModelMessage[] {
           type: 'tool-call',
           toolCallId: ids[index] ?? '',
           toolName: call.name,
-          input: {},
+          input: call.input ?? {},
         })),
       },
       {

@@ -1660,4 +1660,79 @@ describe('effort and Keep going', () => {
     ).rows[0];
     expect(earlier).toEqual({ continuable: false, continuation: null });
   });
+
+  // Keep going on the newest reply, as the page asks.
+  const goOn = async (reply: { id: string; attempt: number }) => {
+    const page = await listen(admin);
+    const going = await admin.post(`/api/chats/${chat}/messages/${reply.id}/continue`, { attempt: reply.attempt });
+    expect(going.status).toBe(201);
+    const ended = await page.ended(reply.id, reply.attempt + 1);
+    page.close();
+    return ended;
+  };
+
+  it('goes on twice in a row, each time after what it said', async () => {
+    await effortOf(2);
+    ai.calls.push({ name: 'web_fetch', args: [{ url: 'http://127.0.0.1:1/one' }] });
+    const first = await say('A long task');
+    ai.calls.push({ name: 'web_fetch', args: [{ url: 'http://127.0.0.1:1/two' }] });
+    const second = await goOn(first);
+    expect(second).toMatchObject({ status: 'complete', continuable: true, text: 'Hello there\n\nHello there' });
+    const third = await goOn(second);
+    expect(third).toMatchObject({
+      status: 'complete',
+      continuable: false,
+      text: 'Hello there\n\nHello there\n\nHello there',
+    });
+    expect(third.tools.map((call: { name: string }) => call.name)).toEqual(['web_fetch', 'web_fetch']);
+    // The second Keep going sent both earlier steps.
+    const asked = JSON.stringify(ai.requests.at(-1)?.messages);
+    expect(asked).toContain('/one');
+    expect(asked).toContain('/two');
+  });
+
+  it('lets only one of Keep going and a new message win when both come at once', async () => {
+    await effortOf(2);
+    ai.calls.push({ name: 'web_fetch', args: [{ url: 'http://127.0.0.1:1/race' }] });
+    const paused = await say('Race');
+    const page = await listen(admin);
+    const [going, sent] = await Promise.all([
+      admin.post(`/api/chats/${chat}/messages/${paused.id}/continue`, { attempt: paused.attempt }),
+      admin.post(`/api/chats/${chat}/messages`, { text: 'Something else' }),
+    ]);
+    expect([going.status, sent.status].sort()).toEqual([201, 409]);
+    if (going.status === 201) {
+      // The reply going on kept what it goes on from.
+      const row = (await yana.db.pool.query('select continuation from messages where id = $1', [paused.id])).rows[0];
+      expect(row.continuation).not.toBeNull();
+      await page.ended(paused.id, paused.attempt + 1);
+    } else await page.ended(sent.json.reply.id);
+    page.close();
+  });
+
+  it('fits what Keep going sends into a small window, leaving out what the oldest calls gave', async () => {
+    await effortOf(2);
+    ai.calls.push({ name: 'web_fetch', args: [{ url: 'http://127.0.0.1:1/big' }] });
+    const paused = await say('Big');
+    const huge = 'word '.repeat(40_000);
+    await yana.db.pool.query(
+      `update messages set continuation = jsonb_set(continuation, '{steps,0,calls,0,output}', to_jsonb($2::text)) where id = $1`,
+      [paused.id, huge],
+    );
+    const windowIs = (tokens: number | null) =>
+      yana.db.pool.query(
+        `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb where id = $1`,
+        [connectionId, tokens],
+      );
+    await windowIs(16_000);
+    try {
+      const ended = await goOn(paused);
+      expect(ended.status).toBe('complete');
+      const asked = JSON.stringify(ai.requests.at(-1)?.messages);
+      expect(asked).toContain('(left out to fit the window)');
+      expect(asked).not.toContain('word word word');
+    } finally {
+      await windowIs(null);
+    }
+  });
 });

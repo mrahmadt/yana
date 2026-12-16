@@ -112,6 +112,7 @@ const KEEP_GOING = 'Go on with the task from where you stopped.';
 const LAST_LINE =
   'This is your last step for now: answer with what you have found, say what is left to do, and that the person can press Keep going.';
 const MAX_SOURCES = 20;
+const LEFT_OUT = '(left out to fit the window)';
 
 // What one request of a reply holds, and what it is counted as.
 type Built = Awaited<ReturnType<ChatService['request']>>;
@@ -226,20 +227,24 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const model = await this.model(chat);
     await this.settleOrphan(chat);
     const run = this.register(chat, randomUUID(), model);
-    // A new message: an earlier reply that stopped at its effort limit no longer goes on.
-    await this.db
-      .update(messages)
-      .set({ continuable: false, continuation: null })
-      .where(and(eq(messages.chatId, chat.id), eq(messages.continuable, true)));
     let rows: MessageRow[];
     try {
-      rows = await this.db
-        .insert(messages)
-        .values([
-          { chatId: chat.id, role: 'user', text },
-          { id: run.id, chatId: chat.id, role: 'assistant', status: 'streaming' },
-        ])
-        .returning();
+      rows = await this.db.transaction(async (tx) => {
+        const saved = await tx
+          .insert(messages)
+          .values([
+            { chatId: chat.id, role: 'user', text },
+            { id: run.id, chatId: chat.id, role: 'assistant', status: 'streaming' },
+          ])
+          .returning();
+        // A new message: an earlier reply that stopped at its effort limit no longer goes on. Only once the message
+        // is saved, so a Send that loses to Keep going leaves the reply going on as it is.
+        await tx
+          .update(messages)
+          .set({ continuable: false, continuation: null })
+          .where(and(eq(messages.chatId, chat.id), eq(messages.continuable, true)));
+        return saved;
+      });
     } catch (error) {
       this.forget(run);
       if (isUniqueViolation(error)) throw new ConflictException(STILL_REPLYING);
@@ -929,7 +934,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       of(turn.content) +
       PER_MESSAGE +
       (turn.role === 'assistant' ? (turn.tools ?? []) : []).reduce(
-        (sum, call) => sum + of(`${call.name}${call.result}`),
+        (sum, call) =>
+          sum + of(`${call.name}${call.result}${call.input === undefined ? '' : JSON.stringify(call.input)}`),
         0,
       );
     // The person's newest message is always sent, with its memory block.
@@ -960,16 +966,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       multiplier,
       memory: mode,
     };
-    const conversation = conversationOf(saved, zone, left, offered, cost, PER_MESSAGE);
-    // Keep going: the reply's own steps so far, then the line that asks it to go on.
+    // Keep going: the reply's own steps so far, then the line that asks it to go on. They take at most half of what is
+    // left: what the oldest calls gave is left out first, then the oldest steps.
+    const going: ChatTurn[] = [];
     if (run.from) {
       for (const step of run.from.steps)
-        conversation.push({
+        going.push({
           role: 'assistant',
           content: step.text,
           ...(step.calls.length > 0 && {
             tools: step.calls.map((call) => ({
               name: call.name,
+              input: call.input,
               result: JSON.stringify(
                 call.output && typeof call.output === 'object' && 'output' in call.output
                   ? (call.output as ToolOutcome).output
@@ -978,8 +986,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             })),
           }),
         });
-      conversation.push({ role: 'user', content: KEEP_GOING });
+      going.push({ role: 'user', content: KEEP_GOING });
+      const goingCost = () => going.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
+      for (const turn of going) {
+        if (goingCost() <= left / 2) break;
+        if (turn.role === 'assistant') for (const call of turn.tools ?? []) call.result = LEFT_OUT;
+      }
+      while (going.length > 1 && goingCost() > left / 2) going.shift();
     }
+    const conversation = conversationOf(
+      saved,
+      zone,
+      left - going.reduce((sum, turn) => sum + turnCost(turn, cost), 0),
+      offered,
+      cost,
+      PER_MESSAGE,
+    );
+    conversation.push(...going);
     // A page read may take a quarter of what is left once the conversation is in, in characters at this count.
     const leftAfter = left + TOOL_ROOM - conversation.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
     pageRoom = Math.max(100, Math.floor(leftAfter / 4 / multiplier) * 4);
