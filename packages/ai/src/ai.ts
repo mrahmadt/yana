@@ -271,7 +271,8 @@ export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 export type ChatTool = {
   description: string;
   input: z.ZodType;
-  run(input: unknown): Promise<unknown>;
+  // `id`: the call's id, as the reply's parts name it.
+  run(input: unknown, call: { id: string }): Promise<unknown>;
 };
 
 // What a reply gives, in the order it comes: pieces of its text, and its tool calls with what each gave back.
@@ -290,9 +291,9 @@ function sdkTools(tools: Record<string, ChatTool>) {
       tool({
         description: chatTool.description,
         inputSchema: chatTool.input,
-        execute: async (input: unknown) => {
+        execute: async (input: unknown, { toolCallId }: { toolCallId: string }) => {
           try {
-            return await chatTool.run(input);
+            return await chatTool.run(input, { id: toolCallId });
           } catch {
             throw new Error(TOOL_FAILED);
           }
@@ -302,14 +303,20 @@ function sdkTools(tools: Record<string, ChatTool>) {
   );
 }
 
-// A reply to a conversation, in the order it comes. With tools, the AI SDK's own loop calls them and goes on, for at
-// most `maxSteps` calls of the model. A model server that refuses tools is asked again without them, before anything
-// came. It ends early, without an error, when `options.signal` aborts; any other failure is thrown as an AiError, also
+// A reply to a conversation, in the order it comes. With tools, the AI SDK's own loop calls them, one at a time, and
+// goes on, for at most `maxSteps` calls of the model. A model server that refuses tools is asked again without them,
+// with `systemWithoutTools`, before anything came. It ends early, without an error, when `options.signal` aborts; any other failure is thrown as an AiError, also
 // after some of the reply came.
 export async function* streamReply(
   credential: Credential,
   modelId: string,
-  request: { system: string; messages: ChatTurn[]; tools?: Record<string, ChatTool>; maxSteps?: number },
+  request: {
+    system: string;
+    messages: ChatTurn[];
+    tools?: Record<string, ChatTool>;
+    systemWithoutTools?: string;
+    maxSteps?: number;
+  },
   options: AiOptions = {},
 ): AsyncGenerator<ReplyPart> {
   const label = labelOf(credential);
@@ -320,12 +327,17 @@ export async function* streamReply(
       const model = await languageModel(credential, modelId, options);
       const result = streamText({
         model,
-        system: request.system,
+        system: tools || !request.tools ? request.system : (request.systemWithoutTools ?? request.system),
         messages: request.messages,
         abortSignal: options.signal,
         maxRetries: 1,
         onError: quiet,
-        ...(tools && { tools: sdkTools(tools), stopWhen: stepCountIs(request.maxSteps ?? 6) }),
+        ...(tools && {
+          tools: sdkTools(tools),
+          stopWhen: stepCountIs(request.maxSteps ?? 6),
+          // Calls of one step run one after another: two saves of the same notes must not read them at once.
+          toolCallConcurrency: 1,
+        }),
       });
       for await (const part of result.fullStream) {
         if (part.type === 'error') throw part.error;

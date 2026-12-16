@@ -1,0 +1,162 @@
+import type { MemorySettings } from '@app/contracts';
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import type { RunTool, ToolOutcome } from '../chat/tools';
+import type { Db } from '../db';
+import { memoryNotes } from '../db/schema';
+import { SettingsStore } from '../settings/settings-store';
+import { DB } from '../tokens';
+import { charsOf, editNotes, NOTES_MAX_CHARS, type NotesEdit, notesUsed } from './notes';
+import { looksLikeSecret, SECRET_REFUSED } from './secret-like';
+
+export type MemoryMode = MemorySettings['mode'];
+
+const NOTES_CHANGED =
+  'These notes changed since you opened them. Your text is kept; load the notes again to see what changed.';
+
+// The archive's description of remember (`apps/api/src/memory/memory-tools.ts`).
+const REMEMBER = `Save one short fact about the person to your notes, one fact per call. Your notes come back to you in every later conversation with this person. To change a note, give old_text copied from it and the new content; to remove a note, give old_text and empty content. A fact that is a note already is kept as it is. Your notes hold ${NOTES_MAX_CHARS} characters. Never call it for something the person asked you not to remember, or for a password, PIN, code or key.`;
+
+const RememberInput = z.object({
+  content: z
+    .string()
+    .max(2000)
+    .describe('The fact, in one short line. With old_text: what replaces that note, or empty to remove it.'),
+  old_text: z.string().max(2000).optional().describe('Text copied exactly from the one note to change or remove.'),
+});
+
+// What the model is told when an edit is refused.
+const REFUSED: Record<'no_match' | 'many_matches' | 'notes_full', { model: string; page: string }> = {
+  no_match: {
+    model: 'old_text matches none of your notes, so nothing changed. Copy old_text exactly from one of these notes.',
+    page: 'Couldn’t find that note in memory.',
+  },
+  many_matches: {
+    model: 'old_text matches more than one note, so nothing changed. Copy more of the one note you mean.',
+    page: 'Couldn’t tell which note to change.',
+  },
+  notes_full: {
+    model: `your notes would grow past ${NOTES_MAX_CHARS} characters, so nothing was saved. Shorten or remove notes that matter less, then save again.`,
+    page: 'Memory is full, so nothing was saved.',
+  },
+};
+
+// A line of a note for the page: one line, not too long.
+const shown = (note: string) => {
+  const line = note.replace(/\s+/g, ' ').trim();
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+};
+
+// Basic memory: each assistant's notes about its person. Advanced and Mem0 come in later steps; until then they keep
+// no notes, as Off does.
+@Injectable()
+export class MemoryService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(SettingsStore) private readonly settings: SettingsStore,
+  ) {}
+
+  async mode(): Promise<MemoryMode> {
+    return ((await this.settings.get()).memory as MemorySettings | null)?.mode ?? 'off';
+  }
+
+  async notes(assistantId: string): Promise<string> {
+    const [row] = await this.db
+      .select({ content: memoryNotes.content })
+      .from(memoryNotes)
+      .where(eq(memoryNotes.assistantId, assistantId));
+    return row?.content ?? '';
+  }
+
+  // What a reply of the assistant gets: its notes and the remember tool, when the server's memory is Basic.
+  async forReply(
+    assistantId: string,
+    userId: string,
+  ): Promise<{ notes: string; tools: Record<string, RunTool> } | null> {
+    if ((await this.mode()) !== 'basic') return null;
+    return { notes: await this.notes(assistantId), tools: { remember: this.remember(assistantId, userId) } };
+  }
+
+  // The person's own edit, from the Memory page. `before`: the notes as the page read them; a save made from notes
+  // that changed since is refused, so that it never erases what the assistant saved meanwhile.
+  async save(assistantId: string, userId: string, notes: string, before: string): Promise<void> {
+    const changed = await this.change(assistantId, userId, (current) =>
+      current === before ? { ok: true, content: notes } : null,
+    );
+    if (!changed) throw new ConflictException(NOTES_CHANGED);
+  }
+
+  private remember(assistantId: string, userId: string): RunTool {
+    return {
+      description: REMEMBER,
+      input: RememberInput,
+      pending: 'Saving to memory…',
+      run: async (raw): Promise<ToolOutcome> => {
+        const input = RememberInput.parse(raw);
+        if (looksLikeSecret(input.content))
+          return {
+            output: { error: SECRET_REFUSED },
+            status: 'failed',
+            summary: 'Not saved: it looked like a password or a code.',
+          };
+        let edit: NotesEdit | undefined;
+        await this.change(assistantId, userId, (current) => {
+          edit = editNotes(current, { content: input.content, oldText: input.old_text });
+          return edit.ok ? { ok: true, content: edit.content } : null;
+        });
+        if (!edit) throw new Error('The notes were not read');
+        if (!edit.ok) {
+          const refused = REFUSED[edit.code];
+          return { output: { error: refused.model, notes: edit.entries }, status: 'failed', summary: refused.page };
+        }
+        const { change, note, before, content } = edit;
+        const summary =
+          change === 'added'
+            ? `Saved to memory: ${shown(note ?? '')}`
+            : change === 'changed'
+              ? `Changed in memory: ${shown(note ?? '')}`
+              : change === 'removed'
+                ? `Removed from memory: ${shown(before ?? '')}`
+                : note
+                  ? `Already in memory: ${shown(note)}`
+                  : 'Nothing to save.';
+        return { output: { change, note, before, used: notesUsed(content) }, status: 'done', summary };
+      },
+    };
+  }
+
+  // Changes the notes as `edit` says, from what they are now. A change that lands on notes that changed meanwhile
+  // (the person's page and the assistant at the same moment) reads them again and tries again. False when `edit`
+  // declines.
+  private async change(
+    assistantId: string,
+    userId: string,
+    edit: (current: string) => { ok: true; content: string } | null,
+  ): Promise<boolean> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const [row] = await this.db
+        .select({ content: memoryNotes.content })
+        .from(memoryNotes)
+        .where(eq(memoryNotes.assistantId, assistantId));
+      const next = edit(row?.content ?? '');
+      if (!next) return false;
+      if (next.content === (row?.content ?? '')) return true;
+      const written = row
+        ? await this.db
+            .update(memoryNotes)
+            .set({ content: next.content, updatedAt: new Date() })
+            .where(and(eq(memoryNotes.assistantId, assistantId), eq(memoryNotes.content, row.content)))
+            .returning({ id: memoryNotes.assistantId })
+        : await this.db
+            .insert(memoryNotes)
+            .values({ assistantId, userId, content: next.content })
+            .onConflictDoNothing()
+            .returning({ id: memoryNotes.assistantId });
+      if (written.length > 0) return true;
+    }
+    throw new ConflictException('Memory is being changed by something else. Try again.');
+  }
+}
+
+export { charsOf, NOTES_MAX_CHARS };

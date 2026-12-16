@@ -10,6 +10,16 @@ export const SendMessageSchema = z.object({
 // Stop and Try again name the try of the reply that the person saw, so that a late request cannot act on a later one.
 export const ReplyAttemptSchema = z.object({ attempt: z.number().int().min(1) });
 
+// A tool call of a reply, as the page shows it: never what the tool was given or gave back, which can hold what the
+// person asked not to keep, only a line written for them. `offset`: the length of the reply's text when it was made.
+export type ToolCall = {
+  id: string;
+  name: string;
+  offset: number;
+  status: 'running' | 'done' | 'failed';
+  summary: string;
+};
+
 export type ChatMessage = {
   id: string;
   // The order of a chat's messages.
@@ -21,6 +31,8 @@ export type ChatMessage = {
   attempt: number;
   // Why a reply failed, as a sentence for the person.
   error: string | null;
+  // The reply's tool calls, in the order they were made.
+  tools: ToolCall[];
   createdAt: string;
 };
 export type ChatView = { chatId: string; messages: ChatMessage[] };
@@ -34,16 +46,34 @@ export type ChatDelta = {
   offset: number;
   text: string;
 };
-export type ChatEvent = { type: 'message'; chatId: string; message: ChatMessage } | ChatDelta | { type: 'ping' };
+export type ChatToolEvent = { type: 'tool'; chatId: string; messageId: string; attempt: number; call: ToolCall };
+export type ChatEvent =
+  | { type: 'message'; chatId: string; message: ChatMessage }
+  | ChatDelta
+  | ChatToolEvent
+  | { type: 'ping' };
+
+// The calls of two copies of the same reply, together: each once, in the order they were made. A call that has ended
+// stays ended.
+function mergeTools(current: ToolCall[], next: ToolCall[]): ToolCall[] {
+  const merged = [...current];
+  for (const call of next) {
+    const index = merged.findIndex((item) => item.id === call.id);
+    if (index === -1) merged.push(call);
+    else if (merged[index]?.status === 'running') merged[index] = call;
+  }
+  return merged;
+}
 
 // Answers and events reach a page in any order, so a page never replaces what it has with what arrives: it keeps the
 // one that says more. A later try wins; within a try an ended reply wins, and of two that are still being written the
-// longer one.
+// longer text, with the calls of both.
 function newer(current: ChatMessage, next: ChatMessage): ChatMessage {
   if (next.attempt !== current.attempt) return next.attempt > current.attempt ? next : current;
   if (current.status !== 'streaming') return current;
   if (next.status !== 'streaming') return next;
-  return next.text.length > current.text.length ? next : current;
+  const longer = next.text.length > current.text.length ? next : current;
+  return { ...longer, tools: mergeTools(current.tools, next.tools) };
 }
 
 // The messages with `incoming` added, each merged with the one the page already has, in the chat's order.
@@ -68,5 +98,20 @@ export function applyDelta(messages: ChatMessage[], delta: ChatDelta): { message
   if (fresh === '') return { messages, gap: false };
   const next = [...messages];
   next[index] = { ...message, text: message.text + fresh };
+  return { messages: next, gap: false };
+}
+
+// The messages with a tool call of a reply added or brought up to date. `gap`: the page missed something, as for a
+// piece of text.
+export function applyTool(messages: ChatMessage[], event: ChatToolEvent): { messages: ChatMessage[]; gap: boolean } {
+  const index = messages.findIndex((message) => message.id === event.messageId);
+  const message = messages[index];
+  if (!message || event.attempt > message.attempt) return { messages, gap: true };
+  if (event.attempt < message.attempt || message.status !== 'streaming') return { messages, gap: false };
+  // The text before a call comes before the call: a call past the text means that pieces were missed.
+  if (event.call.offset > message.text.length) return { messages, gap: true };
+  const tools = mergeTools(message.tools, [event.call]);
+  const next = [...messages];
+  next[index] = { ...message, tools };
   return { messages: next, gap: false };
 }

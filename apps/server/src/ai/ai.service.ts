@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
   type ChatGptAttempt,
-  type ChatTurn,
   type CopilotAttempt,
   type Credential,
   effortLevelsFor,
@@ -12,6 +11,7 @@ import {
   modelKey,
   PROVIDERS,
   pollCopilotSignIn,
+  type ReplyPart,
   SPEECH_PROVIDERS,
   speak,
   startChatGptSignIn,
@@ -367,9 +367,9 @@ export class AiService {
   // the provider fails.
   async *streamReply(
     ref: ModelRef,
-    request: { system: string; messages: ChatTurn[] },
+    request: Parameters<typeof streamReply>[2],
     signal: AbortSignal,
-  ): AsyncGenerator<string> {
+  ): AsyncGenerator<ReplyPart> {
     const { credential, save } = await this.credential(ref.connectionId);
     yield* streamReply(credential(), ref.model, request, {
       onCredentialChange: save,
