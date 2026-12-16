@@ -1,5 +1,15 @@
 import type { AssistantView, ChatMessage, ToolCall } from '@app/contracts';
-import { ArrowDown, BookmarkCheck, Check, CircleAlert, Loader2, RotateCw, SendHorizontal, Square } from 'lucide-react';
+import {
+  ArrowDown,
+  BookmarkCheck,
+  Check,
+  CircleAlert,
+  Loader2,
+  RotateCw,
+  Search,
+  SendHorizontal,
+  Square,
+} from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Kite } from '../components/kite';
 import { Button, Loading, Notice } from '../components/ui';
@@ -243,9 +253,11 @@ function ToolLine({ call }: { call: ToolCall }) {
       ? Loader2
       : call.status === 'failed'
         ? CircleAlert
-        : call.name === 'remember'
-          ? BookmarkCheck
-          : Check;
+        : call.name === 'memory_search'
+          ? Search
+          : call.name === 'remember' || call.name === 'learned'
+            ? BookmarkCheck
+            : Check;
   return (
     <li className={`tool-line ${call.status}`}>
       <Icon size={16} className={call.status === 'running' ? 'spinner' : undefined} aria-hidden="true" />
