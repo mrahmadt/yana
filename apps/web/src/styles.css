@@ -1330,6 +1330,37 @@ a {
   margin-block-start: var(--space-8);
 }
 
+/* What a reply's tools did, between its text: words carry the meaning, the icon only adds a sign. */
+.tool-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tool-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--color-ink-muted);
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+}
+
+.tool-line > svg {
+  flex: none;
+}
+
+.tool-line.done > svg {
+  color: var(--color-success);
+}
+
+.tool-line.failed > svg {
+  color: var(--color-danger);
+}
+
 /* The dots of a reply that has no text yet. */
 .typing {
   display: inline-flex;

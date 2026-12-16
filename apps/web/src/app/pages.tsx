@@ -59,20 +59,23 @@ export function AssistantPage() {
         <h1>{view.name}</h1>
         {view.isMain && <span className="badge">Main</span>}
         <span className="grow" />
-        {!view.isMain && (
-          <RowMenu
-            label={`Options for ${view.name}`}
-            items={[
-              { label: 'Make main assistant', onSelect: () => run('POST', `/api/assistants/${view.id}/main`) },
-              { label: 'Delete assistant', danger: true, onSelect: () => setDeleting(true) },
-            ]}
-          />
-        )}
+        <RowMenu
+          label={`Options for ${view.name}`}
+          items={[
+            { label: 'Memory', onSelect: () => navigate(`/s/${space.id}/a/${view.id}/memory`) },
+            ...(view.isMain
+              ? []
+              : [
+                  { label: 'Make main assistant', onSelect: () => run('POST', `/api/assistants/${view.id}/main`) },
+                  { label: 'Delete assistant', danger: true, onSelect: () => setDeleting(true) },
+                ]),
+          ]}
+        />
       </header>
       <ConfirmDialog
         open={deleting}
         title={`Delete ${view.name}?`}
-        body={<p>Its chat, instructions and About are deleted. This cannot be undone.</p>}
+        body={<p>Its chat, memory, instructions and About are deleted. This cannot be undone.</p>}
         confirmLabel="Delete assistant"
         onClose={() => setDeleting(false)}
         onConfirm={() => {

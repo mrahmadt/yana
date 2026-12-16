@@ -1,4 +1,4 @@
-import { applyDelta, type ChatEvent, type ChatMessage, type ChatView, mergeMessages } from '@app/contracts';
+import { applyDelta, applyTool, type ChatEvent, type ChatMessage, type ChatView, mergeMessages } from '@app/contracts';
 
 // What a page knows of one chat. Answers and events are merged into it, never put in its place (see `mergeMessages`).
 export type ChatState = {
@@ -42,7 +42,8 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       // The stream carries every chat of the person.
       if (event.type === 'ping' || event.chatId !== state.chatId) return state;
       if (event.type === 'message') return { ...state, messages: mergeMessages(state.messages, [event.message]) };
-      const { messages, gap } = applyDelta(state.messages, event);
+      const { messages, gap } =
+        event.type === 'tool' ? applyTool(state.messages, event) : applyDelta(state.messages, event);
       if (gap) return { ...state, stale: true };
       return messages === state.messages ? state : { ...state, messages };
     }
