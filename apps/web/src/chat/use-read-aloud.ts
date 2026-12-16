@@ -1,6 +1,7 @@
-import type { ReplySpeech } from '@app/contracts';
+import { type ReadAloudView, type ReplySpeech, speakable, type VoiceChoice } from '@app/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { findDeviceVoice, speakOnDevice, stopDevice, useDeviceVoices } from './device-voice';
 
 // A silent sound. Played during the tap, it lets the page play the reply's sound later: Safari on the iPhone plays
 // sound only when a tap starts it, and the reply's sound arrives after the server has made it.
@@ -11,29 +12,42 @@ export type ReadAloud = {
   reading: { id: string; phase: 'loading' | 'reading' } | null;
   // The reply that could not be read.
   failed: string | null;
-  start: (messageId: string) => void;
+  start: (message: { id: string; text: string }) => void;
   stop: () => void;
 };
 
-// Reads one reply of a chat aloud at a time, piece after piece; the next piece is asked for while one plays.
-export function useReadAloud(chatId: string | null): ReadAloud {
+// Reads one reply of a chat aloud at a time, piece after piece. With the server's voice, the next piece is asked for
+// while one plays; with the device's, the browser reads it, in the assistant's voice when this device has it.
+export function useReadAloud(chatId: string | null, mode: ReadAloudView, voice: VoiceChoice | null): ReadAloud {
   const [reading, setReading] = useState<ReadAloud['reading']>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const run = useRef(0);
   const player = useRef<HTMLAudioElement | null>(null);
+  const device = mode.mode === 'device';
+  const deviceVoices = useDeviceVoices(device);
 
   const stop = useCallback(() => {
     run.current += 1;
     player.current?.pause();
+    if (device) stopDevice();
     setReading(null);
-  }, []);
+  }, [device]);
 
   const start = useCallback(
-    (messageId: string) => {
+    ({ id: messageId, text }: { id: string; text: string }) => {
       if (!chatId) return;
       stop();
       const mine = run.current;
       setFailed(null);
+      if (device) {
+        setReading({ id: messageId, phase: 'reading' });
+        speakOnDevice(speakable(text), findDeviceVoice(deviceVoices, voice, mode.voice), (ok) => {
+          if (run.current !== mine) return;
+          setReading(null);
+          if (!ok) setFailed(messageId);
+        });
+        return;
+      }
       setReading({ id: messageId, phase: 'loading' });
       const audio = player.current ?? new Audio();
       player.current = audio;
@@ -72,7 +86,7 @@ export function useReadAloud(chatId: string | null): ReadAloud {
         }
       })();
     },
-    [chatId, stop],
+    [chatId, stop, device, deviceVoices, voice, mode.voice],
   );
 
   // Leaving the chat stops the reading.

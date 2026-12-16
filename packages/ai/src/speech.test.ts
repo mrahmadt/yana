@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { listModels } from './ai';
-import { checkWav, speak } from './speech';
+import { checkWav, listVoices, speak } from './speech';
 import { json, stubFetch } from './test-helpers';
 
 // A tiny valid WAV file: RIFF header, a 16-byte fmt chunk and a data chunk of `samples` bytes.
@@ -110,5 +110,133 @@ describe('speak', () => {
     const { fetch } = stubFetch(() => json({ error: 'bad key' }, 401));
     await expect(speak({ provider: 'xai', apiKey: 'k' }, 'Hi.', { fetch })).rejects.toMatchObject({ code: 'auth' });
     await expect(speak({ provider: 'openai', apiKey: 'k' }, 'Hi.')).rejects.toMatchObject({ code: 'unsupported' });
+  });
+});
+
+describe('voices', () => {
+  const body = (call: { body: string }) => JSON.parse(call.body);
+  const voiced = (provider: string, voice?: string) => {
+    const { fetch, calls } = stubFetch(() =>
+      provider === 'google'
+        ? json({
+            status: 'completed',
+            steps: [{ type: 'model_output', content: [{ type: 'audio', data: wav().toString('base64') }] }],
+          })
+        : provider === 'mistral'
+          ? json({ audio_data: wav().toString('base64') })
+          : provider === 'xai'
+            ? json({ content_type: 'audio/wav', audio: wav().toString('base64') })
+            : new Response(wav(), { headers: { 'content-type': 'audio/wav' } }),
+    );
+    return { run: () => speak({ provider, apiKey: 'k' }, 'Hi.', { fetch, voice }), calls };
+  };
+
+  it("puts the chosen voice in each provider's own field", async () => {
+    const google = voiced('google', 'achernar');
+    await google.run();
+    expect(body(google.calls[0] ?? { body: '' }).generation_config).toEqual({ speech_config: [{ voice: 'achernar' }] });
+    const openrouter = voiced('openrouter', 'Puck');
+    await openrouter.run();
+    expect(body(openrouter.calls[0] ?? { body: '' }).voice).toBe('Puck');
+    const xai = voiced('xai', 'leo');
+    await xai.run();
+    expect(body(xai.calls[0] ?? { body: '' }).voice_id).toBe('leo');
+    const mistral = voiced('mistral', 'voice_478');
+    await mistral.run();
+    expect(body(mistral.calls[0] ?? { body: '' }).voice_id).toBe('voice_478');
+  });
+
+  it('speaks a Groq voice with the model that has it', async () => {
+    const saudi = voiced('groq', 'noura');
+    await saudi.run();
+    expect(body(saudi.calls[0] ?? { body: '' })).toMatchObject({
+      model: 'canopylabs/orpheus-arabic-saudi',
+      voice: 'noura',
+    });
+    const english = voiced('groq', 'hannah');
+    await english.run();
+    expect(body(english.calls[0] ?? { body: '' })).toMatchObject({
+      model: 'canopylabs/orpheus-v1-english',
+      voice: 'hannah',
+    });
+  });
+
+  it("lists Groq's written voices without a call", async () => {
+    const { fetch, calls } = stubFetch(() => json({}));
+    const voices = await listVoices({ provider: 'groq', apiKey: 'k' }, { fetch });
+    expect(calls).toHaveLength(0);
+    expect(voices).toHaveLength(12);
+    expect(voices[0]).toEqual({ id: 'abdullah', name: 'Abdullah', description: 'Male' });
+    expect(voices.find((voice) => voice.id === 'troy')).toEqual({ id: 'troy', name: 'Troy', description: 'Male' });
+  });
+
+  it("follows Google's pages, sorted by name, with gender and the persona's first words", async () => {
+    const { fetch, calls } = stubFetch((call) =>
+      call.url.includes('page_token=next')
+        ? json({ voices: [{ id: 'ar-001-tutor-1', display_name: 'Tutor 1', gender: 'female' }] })
+        : json({
+            voices: [
+              {
+                id: 'achernar',
+                display_name: 'Achernar',
+                gender: 'female',
+                persona: 'High-Trust Advisor / Authoritative Advisor (Lawyer)',
+              },
+              { id: 'plain' },
+            ],
+            next_page_token: 'next',
+          }),
+    );
+    const voices = await listVoices({ provider: 'google', apiKey: 'g' }, { fetch });
+    expect(calls.map((call) => call.url)).toEqual([
+      'https://generativelanguage.googleapis.com/v1beta/voices?page_size=1000',
+      'https://generativelanguage.googleapis.com/v1beta/voices?page_size=1000&page_token=next',
+    ]);
+    expect(calls[0]?.headers.get('x-goog-api-key')).toBe('g');
+    expect(voices).toEqual([
+      { id: 'achernar', name: 'Achernar', description: 'Female, High-Trust Advisor' },
+      { id: 'plain', name: 'plain', description: '' },
+      { id: 'ar-001-tutor-1', name: 'Tutor 1', description: 'Female' },
+    ]);
+  });
+
+  it("follows Mistral's pages and speaks a preset by its slug", async () => {
+    const { fetch, calls } = stubFetch((call) =>
+      call.url.includes('page_token=')
+        ? json({ data: [{ id: 'f3a1', slug: null, name: 'My voice', gender: null }], next_page_token: null })
+        : json({
+            data: [{ id: 'uuid-1', slug: 'voice_478', name: 'Sheila', gender: 'female' }],
+            next_page_token: 'c2',
+          }),
+    );
+    const voices = await listVoices({ provider: 'mistral', apiKey: 'm' }, { fetch });
+    expect(calls[0]?.url).toBe('https://api.mistral.ai/v2/audio/voices?page_size=100&type=all');
+    expect(calls[1]?.url).toBe('https://api.mistral.ai/v2/audio/voices?page_size=100&type=all&page_token=c2');
+    expect(calls[0]?.headers.get('authorization')).toBe('Bearer m');
+    expect(voices).toEqual([
+      { id: 'f3a1', name: 'My voice', description: '' },
+      { id: 'voice_478', name: 'Sheila', description: 'Female' },
+    ]);
+  });
+
+  it("reads xAI's and OpenRouter's lists, and reports a failed one", async () => {
+    const xai = stubFetch(() => json({ voices: [{ voice_id: 'eve', name: 'Eve', language: 'en' }] }));
+    expect(await listVoices({ provider: 'xai', apiKey: 'x' }, xai)).toEqual([
+      { id: 'eve', name: 'Eve', description: '' },
+    ]);
+    expect(xai.calls[0]?.url).toBe('https://api.x.ai/v1/tts/voices');
+    const openrouter = stubFetch(() =>
+      json({ supported_parameters: { voice: { type: 'string', enum: ['Puck', 'Kore'] } } }),
+    );
+    expect((await listVoices({ provider: 'openrouter', apiKey: 'o' }, openrouter)).map((voice) => voice.id)).toEqual([
+      'Kore',
+      'Puck',
+    ]);
+    expect(openrouter.calls[0]?.url).toBe(
+      'https://openrouter.ai/api/v1/audio/speech/models/google/gemini-3.8-flash-lite-tts',
+    );
+    const failed = stubFetch(() => json({ error: 'bad key' }, 401));
+    await expect(listVoices({ provider: 'xai', apiKey: 'x' }, failed)).rejects.toMatchObject({ code: 'auth' });
+    await expect(listVoices({ provider: 'openai', apiKey: 'k' })).rejects.toMatchObject({ code: 'unsupported' });
   });
 });

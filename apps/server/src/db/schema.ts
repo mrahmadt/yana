@@ -214,6 +214,8 @@ export const assistants = pgTable(
     model: jsonb('model'),
     backgroundModel: jsonb('background_model'),
     effortLevel: text('effort_level', { enum: ['quick', 'balanced', 'thorough'] }),
+    // The voice that reads its replies (a VoiceChoice); null: the default voice.
+    voice: jsonb('voice'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [index('assistants_space_id_idx').on(table.spaceId)],

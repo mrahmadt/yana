@@ -107,11 +107,25 @@ export const DictationSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('device') }),
   z.object({ kind: z.literal('model'), model: ModelRefSchema }),
 ]);
+// A voice that reads replies aloud. `provider`: the provider of the connection it belongs to, or `device` for a voice
+// of the phone or computer, which `id` names (its voiceURI). `name` is what the pickers show.
+export const VoiceChoiceSchema = z.object({
+  provider: z.string().min(1).max(50),
+  id: z.string().min(1).max(300),
+  name: z.string().max(300),
+});
+export type VoiceChoice = z.output<typeof VoiceChoiceSchema>;
+// A voice in a list to choose from. `description`: a few words of the provider's about the voice, or ''.
+export type Voice = { id: string; name: string; description: string };
+
+// `voice`: the default voice; null or left out: the voice's own standard one.
 export const ReadAloudSchema = z.discriminatedUnion('kind', [
   // The first connection that can read aloud.
-  z.object({ kind: z.literal('automatic') }),
+  z.object({ kind: z.literal('automatic'), voice: VoiceChoiceSchema.nullable().optional() }),
   z.object({ kind: z.literal('off') }),
-  z.object({ kind: z.literal('connection'), connectionId: z.uuid() }),
+  z.object({ kind: z.literal('connection'), connectionId: z.uuid(), voice: VoiceChoiceSchema.nullable().optional() }),
+  // The phone's or the computer's own voices, read by the browser.
+  z.object({ kind: z.literal('device'), voice: VoiceChoiceSchema.nullable().optional() }),
 ]);
 
 export const AiDefaultsSchema = z.object({
@@ -130,7 +144,11 @@ export type AiDefaultsView = {
   recommendedJudge: ModelRef | null;
 };
 
-export const VoiceSampleSchema = z.object({ connectionId: z.uuid().nullable() });
+// The admin's sample of a connection's voice. `voice`: a voice id of that connection; null or left out: its standard one.
+export const VoiceSampleSchema = z.object({
+  connectionId: z.uuid().nullable(),
+  voice: z.string().min(1).max(300).nullable().optional(),
+});
 
 export type ModelTestResult =
   | { ok: true; reply: string; toolUse: boolean; ms: number }
@@ -285,6 +303,18 @@ export type SpaceView = {
   timeZone: string | null;
   mainAssistantId: string | null;
 };
+export type ReadAloudView = {
+  mode: 'off' | 'device' | 'server';
+  // The provider of the server's voice connection; null for off and device.
+  provider: string | null;
+  voice: VoiceChoice | null;
+};
+// The voices a person can choose for an assistant, from the server's voice connection. Empty for off and device: the
+// page lists the device's own voices.
+export type VoiceList = ReadAloudView & { voices: Voice[] };
+// A short sample: `voice` null is the default voice.
+export const VoiceSampleRequestSchema = z.object({ voice: VoiceChoiceSchema.nullable() });
+
 export type AssistantView = {
   id: string;
   spaceId: string;
@@ -294,6 +324,8 @@ export type AssistantView = {
   kite: string;
   // Shown instead of the kite when there is one.
   photo: string | null;
+  // The voice that reads its replies; null: the default voice.
+  voice: VoiceChoice | null;
   about: string;
   isMain: boolean;
   // Its chat, null until it is first opened; the newest reply in it, and the reply the person has seen last.
@@ -317,8 +349,8 @@ export type Me = {
   setupFinished: boolean;
   // The server's memory: with Off, the assistants keep no notes and their Memory pages are hidden.
   memoryMode: 'off' | 'basic' | 'advanced';
-  // Whether replies can be read aloud: Read aloud is on and an AI connection can speak.
-  readAloud: boolean;
+  // How replies are read aloud: not at all, by the device, or by the server's voice connection; with the default voice.
+  readAloud: ReadAloudView;
   spaces: SpaceView[];
 };
 
@@ -421,6 +453,8 @@ export const AssistantUpdateSchema = FirstAssistantSchema.omit({ photo: true })
     model: ModelRefSchema.nullable(),
     backgroundModel: ModelRefSchema.nullable(),
     effortLevel: z.enum(EFFORT_LEVELS).nullable(),
+    // null: the default voice.
+    voice: VoiceChoiceSchema.nullable(),
   })
   .partial();
 export type AssistantUpdate = z.output<typeof AssistantUpdateSchema>;
@@ -501,3 +535,4 @@ export type AboutYouHelpStep = { kind: 'question'; question: string } | { kind: 
 
 // The assistant chat
 export * from './chat';
+export * from './speech';

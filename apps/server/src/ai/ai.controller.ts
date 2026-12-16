@@ -51,6 +51,12 @@ export class AiController {
     return this.ai.refresh(id);
   }
 
+  // The voices that a connection can read aloud with.
+  @Get('connections/:id/voices')
+  voices(@Param('id', ParseUUIDPipe) id: string) {
+    return this.ai.voicesOf(id);
+  }
+
   // The context window of a model of the admin's own server.
   @Put('connections/:id/window')
   window(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
@@ -76,7 +82,8 @@ export class AiController {
   // The sample as base64, which the browser plays from a data address.
   @Post('voice/sample')
   async voiceSample(@Body() body: unknown) {
-    const { audio, mimeType } = await this.ai.voiceSample(parseBody(VoiceSampleSchema, body).connectionId);
+    const { connectionId, voice } = parseBody(VoiceSampleSchema, body);
+    const { audio, mimeType } = await this.ai.voiceSample(connectionId, voice);
     return { mimeType, data: Buffer.from(audio).toString('base64') };
   }
 

@@ -17,6 +17,9 @@ import {
   type ReplyMark,
   SpaceUpdateSchema,
   type SpaceView,
+  type VoiceChoice,
+  type VoiceList,
+  VoiceSampleRequestSchema,
 } from '@app/contracts';
 import {
   BadRequestException,
@@ -74,6 +77,7 @@ const assistantView = (row: AssistantRow, mainId: string | null, activity: Activ
   personality: (row.personality as Personality | null) ?? null,
   kite: row.kite ?? defaultKite(row.id),
   photo: row.photo,
+  voice: (row.voice as VoiceChoice | null) ?? null,
   about: row.about,
   isMain: row.id === mainId,
   ...activity,
@@ -121,6 +125,22 @@ export class AppController {
         highestLevel: effort.highestLevel,
       },
     };
+  }
+
+  // The voices a person can choose for an assistant, from the server's voice connection.
+  @Get('voices')
+  @UseGuards(SignedInGuard)
+  voices(): Promise<VoiceList> {
+    return this.ai.voiceList();
+  }
+
+  // A short sample of a voice, or of the default voice, as base64.
+  @Post('voices/sample')
+  @UseGuards(SignedInGuard)
+  @HttpCode(200)
+  async voiceSample(@Body() body: unknown) {
+    const { audio, mimeType } = await this.ai.personSample(parseBody(VoiceSampleRequestSchema, body).voice);
+    return { mimeType, data: Buffer.from(audio).toString('base64') };
   }
 
   // One step of Help me write About you: the next question, or the draft. Two tries when an answer holds neither.
@@ -180,7 +200,7 @@ export class AppController {
       mfaRequired: settings.mfaRequired,
       setupFinished: Boolean((settings.setup as { finishedAt?: string }).finishedAt),
       memoryMode: (settings.memory as { mode?: Me['memoryMode'] } | null)?.mode ?? 'off',
-      readAloud: await this.ai.canReadAloud(),
+      readAloud: await this.ai.readAloudView(),
       spaces: rows.map(spaceView),
     };
   }
@@ -330,8 +350,8 @@ export class AppController {
     return assistantDetail(row, assistantView(row, space.mainAssistantId, (await this.activity([row.id])).get(row.id)));
   }
 
-  // Changes the assistant's settings that are sent; the others stay. Null for the models and the effort level: the
-  // server's default. A photo is shown instead of the kite; null brings the kite back.
+  // Changes the assistant's settings that are sent; the others stay. Null for the models, the effort level and the
+  // voice: the server's default. A photo is shown instead of the kite; null brings the kite back.
   @Patch('assistants/:id')
   @UseGuards(SignedInGuard)
   async updateAssistant(
@@ -343,6 +363,7 @@ export class AppController {
     const input = parseBody(AssistantUpdateSchema, body);
     if (input.model) await this.ai.requireModel(input.model, 'models');
     if (input.backgroundModel) await this.ai.requireModel(input.backgroundModel, 'models');
+    if (input.voice) await this.ai.requireVoice(input.voice);
     if (input.effortLevel) {
       const { highestLevel } = await this.serverSettings.effort();
       if (EFFORT_LEVELS.indexOf(input.effortLevel) > EFFORT_LEVELS.indexOf(highestLevel))

@@ -10,6 +10,7 @@ const assistant = (over: Partial<AssistantView> = {}): AssistantView => ({
   personality: null,
   kite: 'delta-sky',
   photo: null,
+  voice: null,
   about: '',
   isMain: true,
   chatId: 'c1',
