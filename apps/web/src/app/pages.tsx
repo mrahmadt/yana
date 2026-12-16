@@ -105,6 +105,7 @@ export function NewAssistantPage() {
         aiReady={Boolean(defaults.data?.defaults)}
         intro={`A new assistant in ${space.name}. Your main assistant can hand it work that fits what it does.`}
         submitLabel="Create assistant"
+        suggestName={false}
         save={async (body) => {
           created.current = await api<AssistantView>('POST', `/api/spaces/${space.id}/assistants`, body);
           await queryClient.invalidateQueries({ queryKey: ['assistants', space.id] });
