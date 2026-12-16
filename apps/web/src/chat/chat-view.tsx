@@ -1,10 +1,11 @@
-import type { AssistantView, ChatMessage } from '@app/contracts';
-import { ArrowDown, RotateCw, SendHorizontal, Square } from 'lucide-react';
+import type { AssistantView, ChatMessage, ToolCall } from '@app/contracts';
+import { ArrowDown, BookmarkCheck, Check, CircleAlert, Loader2, RotateCw, SendHorizontal, Square } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Kite } from '../components/kite';
 import { Button, Loading, Notice } from '../components/ui';
 import { dirOf } from './direction';
 import { Markdown } from './markdown';
+import { replyPieces } from './reply-pieces';
 import { useChat } from './use-chat';
 
 // How near the end of the chat still counts as reading its end, in pixels.
@@ -32,7 +33,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element && atEnd.current) element.scrollTop = element.scrollHeight;
-  }, [chat.messages.length, newest?.text.length, newest?.status, onItsWay]);
+  }, [chat.messages.length, newest?.text.length, newest?.status, newest?.tools.length, onItsWay]);
 
   // The same when the room for the chat changes, as when the box below it grows or a phone's keyboard opens.
   useEffect(() => {
@@ -184,10 +185,28 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
 
 // What the assistant wrote, and how it ended. `onRetry`: this reply can be tried again now.
 function Reply({ message, name, onRetry }: { message: ChatMessage; name: string; onRetry?: () => void }) {
+  const pieces = replyPieces(message.text, message.tools);
+  // Still writing, with nothing that shows it: no text since the last call, and no call running.
+  const waiting =
+    message.status === 'streaming' &&
+    pieces.at(-1)?.kind !== 'text' &&
+    !message.tools.some((call) => call.status === 'running');
   return (
     <>
-      {message.text !== '' && <Markdown text={message.text} />}
-      {message.status === 'streaming' && message.text === '' && (
+      {pieces.map((piece, index) =>
+        piece.kind === 'text' ? (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of a reply only grow at the end.
+          <Markdown key={index} text={piece.text} />
+        ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: as above.
+          <ul key={index} className="tool-lines">
+            {piece.calls.map((call) => (
+              <ToolLine key={call.id} call={call} />
+            ))}
+          </ul>
+        ),
+      )}
+      {waiting && (
         <span className="typing" role="img" aria-label={`${name} is replying`}>
           <span />
           <span />
@@ -214,5 +233,23 @@ function Reply({ message, name, onRetry }: { message: ChatMessage; name: string;
         </Notice>
       )}
     </>
+  );
+}
+
+// One tool call of a reply: what it did, in words, with a sign of how it went.
+function ToolLine({ call }: { call: ToolCall }) {
+  const Icon =
+    call.status === 'running'
+      ? Loader2
+      : call.status === 'failed'
+        ? CircleAlert
+        : call.name === 'remember'
+          ? BookmarkCheck
+          : Check;
+  return (
+    <li className={`tool-line ${call.status}`}>
+      <Icon size={16} className={call.status === 'running' ? 'spinner' : undefined} aria-hidden="true" />
+      <span dir="auto">{call.summary}</span>
+    </li>
   );
 }

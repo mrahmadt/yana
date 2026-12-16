@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { MemoryPage } from './app/memory-page';
 import { AssistantPage, ComingLater, NewAssistantPage, SpaceHome } from './app/pages';
 import {
   AboutYouPage,
@@ -42,6 +43,7 @@ createRoot(root).render(
             <Route path="s/:spaceId">
               <Route index element={<SpaceHome />} />
               <Route path="a/:assistantId" element={<AssistantPage />} />
+              <Route path="a/:assistantId/memory" element={<MemoryPage />} />
               <Route path="new-assistant" element={<NewAssistantPage />} />
               <Route
                 path="groups"

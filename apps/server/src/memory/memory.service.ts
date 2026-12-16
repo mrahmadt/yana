@@ -13,7 +13,7 @@ import { looksLikeSecret, SECRET_REFUSED } from './secret-like';
 export type MemoryMode = MemorySettings['mode'];
 
 const NOTES_CHANGED =
-  'These notes changed since you opened them. Your text is kept; load the notes again to see what changed.';
+  'These notes changed while you were editing them, perhaps because the assistant saved one. Nothing was saved. Your text is still in the box: save again to replace the notes with it.';
 
 // The archive's description of remember (`apps/api/src/memory/memory-tools.ts`).
 const REMEMBER = `Save one short fact about the person to your notes, one fact per call. Your notes come back to you in every later conversation with this person. To change a note, give old_text copied from it and the new content; to remove a note, give old_text and empty content. A fact that is a note already is kept as it is. Your notes hold ${NOTES_MAX_CHARS} characters. Never call it for something the person asked you not to remember, or for a password, PIN, code or key.`;

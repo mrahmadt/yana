@@ -10,6 +10,7 @@ const reply = (over: Partial<ChatMessage> = {}): ChatMessage => ({
   status: 'streaming',
   attempt: 1,
   error: null,
+  tools: [],
   createdAt: '2026-12-16T10:00:00.000Z',
   ...over,
 });
