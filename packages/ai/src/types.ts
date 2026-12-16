@@ -1,7 +1,16 @@
+import type { ReasoningEffort } from './effort';
+
 export type ProviderKind = 'api_key' | 'server' | 'subscription';
 export type ProviderInfo = { id: string; label: string; kind: ProviderKind };
 
-export type ListedModel = { id: string; name: string; contextWindow: number | null };
+export type ListedModel = {
+  id: string;
+  name: string;
+  contextWindow: number | null;
+  // The effort levels that the provider's own model list reports: [] when it says the model has none, absent when
+  // it says nothing.
+  reasoningEffortLevels?: ReasoningEffort[];
+};
 
 // What a ChatGPT connection keeps: the client id that OpenAI issued to Yana for the account, who the account is, and its
 // tokens. `expiresAt` is when the access token runs out, in milliseconds since the epoch.
@@ -33,4 +42,6 @@ export type AiOptions = {
   fetch?: typeof fetch;
   signal?: AbortSignal;
   onCredentialChange?: (credential: Credential) => void | Promise<void>;
+  // Sent with every call of a language model; undefined leaves the provider's default.
+  reasoningEffort?: ReasoningEffort;
 };

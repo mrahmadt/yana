@@ -6,8 +6,15 @@ import { type EmbeddingModel, embed, type LanguageModel, stepCountIs, streamText
 import { z } from 'zod';
 import { chatGptLanguageModel, listChatGptModels } from './chatgpt';
 import { copilotLanguageModel, listCopilotModels } from './copilot';
+import { compatibleBody, withAnthropicEffort, withGoogleEffort, withOpenAiEffort } from './effort';
 import { AiError, isRecord, toAiError } from './errors';
-import { listAnthropicModels, listGoogleModels, listOpenAiStyleModels } from './list-models';
+import {
+  hasTranscription,
+  listAnthropicModels,
+  listGoogleModels,
+  listOpenAiStyleModels,
+  type ModelKind,
+} from './list-models';
 import { withParams, withProviderOptions } from './middleware';
 import { KEY_PROVIDERS, type KeyProvider } from './providers';
 import type { AiOptions, ChatGptCredential, CopilotCredential, Credential, KeyCredential, ListedModel } from './types';
@@ -45,22 +52,23 @@ function labelOf(credential: Credential): string {
 
 export async function listModels(
   credential: Credential,
-  kind: 'chat' | 'embedding',
+  kind: ModelKind,
   options: AiOptions = {},
 ): Promise<ListedModel[]> {
   const subscription = subscriptionOf(credential);
   if (subscription !== undefined) {
-    if (kind === 'embedding') return [];
+    if (kind !== 'chat') return [];
     return subscription.provider === 'chatgpt'
       ? listChatGptModels(subscription.tokens, options)
       : listCopilotModels(subscription.tokens, options);
   }
   const { provider, baseUrl, apiKey } = resolve(credential);
   if (kind === 'embedding' && !provider.embeddings) return [];
-  const request = { baseUrl, apiKey, label: labelOf(credential), options };
+  if (kind === 'transcription' && !hasTranscription(provider.id)) return [];
+  const request = { provider: provider.id, baseUrl, apiKey, label: labelOf(credential), options };
   switch (provider.sdk) {
     case 'anthropic':
-      return listAnthropicModels(request);
+      return kind === 'chat' ? listAnthropicModels(request) : [];
     case 'google':
       return listGoogleModels(request, kind);
     default:
@@ -82,16 +90,17 @@ export async function languageModel(
   const { provider, baseUrl, apiKey } = resolve(credential);
   // The packages of the three vendors read a missing key from the server's environment, so they always get a string.
   const settings = { baseURL: baseUrl, apiKey: apiKey ?? '', fetch: options.fetch };
+  const effort = options.reasoningEffort;
   switch (provider.sdk) {
     case 'openai':
       // OpenAI keeps what its Responses API is sent for 30 days unless told not to.
       return withParams(createOpenAI(settings)(modelId), (params) =>
-        withProviderOptions(params, 'openai', { store: false }),
+        withOpenAiEffort(withProviderOptions(params, 'openai', { store: false }), effort),
       );
     case 'anthropic':
-      return createAnthropic(settings)(modelId);
+      return withParams(createAnthropic(settings)(modelId), (params) => withAnthropicEffort(params, modelId, effort));
     case 'google':
-      return createGoogle(settings)(modelId);
+      return withParams(createGoogle(settings)(modelId), (params) => withGoogleEffort(params, effort));
     case 'openai-compatible':
       return createOpenAICompatible({
         name: provider.id,
@@ -99,10 +108,7 @@ export async function languageModel(
         apiKey,
         fetch: options.fetch,
         includeUsage: provider.includeUsage ?? true,
-        ...(provider.thinkingOffWithTools && {
-          transformRequestBody: (body: Record<string, unknown>) =>
-            body.tools === undefined ? body : { ...body, thinking: { type: 'disabled' } },
-        }),
+        transformRequestBody: (body) => compatibleBody(provider.id, effort, body),
       })(modelId);
   }
 }

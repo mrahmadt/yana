@@ -1,5 +1,6 @@
 import type {
   AiDefaults,
+  AiDefaultsView,
   ChatGptStart,
   Connection,
   CopilotPoll,
@@ -8,19 +9,44 @@ import type {
   ModelRef,
   ModelTestResult,
   Provider,
+  ReasoningEffort,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2, Play } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, errorText } from '../api';
+import { Dialog, Disclosure, RowMenu } from '../components/overlay';
 import { Button, Field, Loading, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
-const key = (ref: ModelRef | null) => (ref ? `${ref.connectionId}::${ref.model}` : '');
-const ref = (value: string): ModelRef | null => {
-  const [connectionId, ...rest] = value.split('::');
-  return connectionId && rest.length ? { connectionId, model: rest.join('::') } : null;
+const EFFORT_NAMES: Record<ReasoningEffort, string> = {
+  none: 'None',
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  max: 'Maximum',
 };
 
+type List = 'models' | 'embeddingModels' | 'transcriptionModels';
+
+const key = (ref: { connectionId: string; model: string } | null) => (ref ? `${ref.connectionId}::${ref.model}` : '');
+
+function parseKey(value: string): ModelRef | null {
+  const [connectionId, ...rest] = value.split('::');
+  return connectionId && rest.length ? { connectionId, model: rest.join('::') } : null;
+}
+
+function findModel(connections: Connection[], ref: ModelRef | null, list: List = 'models'): Model | undefined {
+  return connections.find((item) => item.id === ref?.connectionId)?.[list].find((model) => model.id === ref?.model);
+}
+
+export function useConnections() {
+  return useQuery({ queryKey: ['ai', 'connections'], queryFn: () => api<Connection[]>('GET', '/api/ai/connections') });
+}
+
+// A model picker: each model is shown with its connection, "gpt-5.4 · OpenAI".
 export function ModelSelect({
   connections,
   value,
@@ -32,20 +58,28 @@ export function ModelSelect({
   connections: Connection[];
   value: ModelRef | null;
   onChange: (value: ModelRef | null) => void;
-  list?: 'models' | 'embeddingModels';
+  list?: List;
   empty: string;
   id?: string;
 }) {
   return (
-    <select {...props} className="select" value={key(value)} onChange={(event) => onChange(ref(event.target.value))}>
+    <select
+      {...props}
+      className="select"
+      value={key(value)}
+      onChange={(event) => {
+        const next = parseKey(event.target.value);
+        onChange(next && { ...next, effort: null });
+      }}
+    >
       <option value="">{empty}</option>
       {connections
         .filter((connection) => connection[list].length > 0)
         .map((connection) => (
           <optgroup key={connection.id} label={connection.label}>
-            {connection[list].map((model: Model) => (
+            {connection[list].map((model) => (
               <option key={model.id} value={key({ connectionId: connection.id, model: model.id })}>
-                {model.name}
+                {model.name} · {connection.label}
               </option>
             ))}
           </optgroup>
@@ -54,8 +88,55 @@ export function ModelSelect({
   );
 }
 
-export function useConnections() {
-  return useQuery({ queryKey: ['ai', 'connections'], queryFn: () => api<Connection[]>('GET', '/api/ai/connections') });
+// A model with its reasoning effort. The effort box is off for a model without effort levels.
+export function ModelFields({
+  label,
+  hint,
+  empty,
+  connections,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  empty: string;
+  connections: Connection[];
+  value: ModelRef | null;
+  onChange: (value: ModelRef | null) => void;
+}) {
+  const efforts = findModel(connections, value)?.efforts ?? [];
+  return (
+    <div className="stack">
+      <Field label={label} hint={hint}>
+        {(props) => (
+          <ModelSelect {...props} connections={connections} value={value} empty={empty} onChange={onChange} />
+        )}
+      </Field>
+      <Field
+        label="Reasoning effort"
+        hint={value && efforts.length === 0 ? 'This model has no effort setting.' : undefined}
+      >
+        {(props) => (
+          <select
+            {...props}
+            className="select"
+            value={value?.effort ?? ''}
+            disabled={!value || efforts.length === 0}
+            onChange={(event) =>
+              value && onChange({ ...value, effort: (event.target.value || null) as ReasoningEffort | null })
+            }
+          >
+            <option value="">Provider default</option>
+            {efforts.map((effort) => (
+              <option key={effort} value={effort}>
+                {EFFORT_NAMES[effort]}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+    </div>
+  );
 }
 
 export function AiStep({ onNext, onBack, onLater }: StepProps) {
@@ -63,39 +144,41 @@ export function AiStep({ onNext, onBack, onLater }: StepProps) {
   const connections = useConnections();
   const saved = useQuery({
     queryKey: ['ai', 'defaults'],
-    queryFn: () => api<{ defaults: AiDefaults | null }>('GET', '/api/ai/defaults'),
+    queryFn: () => api<AiDefaultsView>('GET', '/api/ai/defaults'),
   });
-  const [assistantModel, setAssistantModel] = useState<ModelRef | null>(null);
-  const [backgroundModel, setBackgroundModel] = useState<ModelRef | null>(null);
-  const [touched, setTouched] = useState(false);
+  const [draft, setDraft] = useState<Partial<AiDefaults>>({});
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!touched && saved.data?.defaults) {
-      setAssistantModel(saved.data.defaults.assistantModel);
-      setBackgroundModel(saved.data.defaults.backgroundModel);
-    }
-  }, [saved.data, touched]);
-
   const list = connections.data ?? [];
-  // A first connection suggests its first model, so that one connection is enough to continue.
-  useEffect(() => {
-    const first = list[0]?.models[0];
-    if (!touched && !saved.data?.defaults && !assistantModel && list[0] && first)
-      setAssistantModel({ connectionId: list[0].id, model: first.id });
-  }, [list, touched, saved.data, assistantModel]);
+  const stored = saved.data?.defaults;
+  const firstModel = list[0]?.models[0];
+  const current: Omit<AiDefaults, 'assistantModel'> & { assistantModel: ModelRef | null } = {
+    // One connection is enough to continue: its first model is suggested.
+    assistantModel:
+      draft.assistantModel ??
+      stored?.assistantModel ??
+      (list[0] && firstModel ? { connectionId: list[0].id, model: firstModel.id, effort: null } : null),
+    backgroundModel: draft.backgroundModel !== undefined ? draft.backgroundModel : (stored?.backgroundModel ?? null),
+    judgeModel: draft.judgeModel !== undefined ? draft.judgeModel : (stored?.judgeModel ?? null),
+    dictation: draft.dictation ?? stored?.dictation ?? { kind: 'device' },
+    readAloud: draft.readAloud ?? stored?.readAloud ?? { kind: 'automatic' },
+  };
+  const edit = (change: Partial<AiDefaults>) => {
+    setDraft({ ...draft, ...change });
+    setError(null);
+  };
 
   const changed = async () => {
     await queryClient.invalidateQueries({ queryKey: ['ai'] });
   };
 
   const save = async () => {
-    if (!assistantModel) return;
     setBusy(true);
     setError(null);
     try {
-      await api('PUT', '/api/ai/defaults', { assistantModel, backgroundModel });
+      await api('PUT', '/api/ai/defaults', current);
       onNext();
     } catch (cause) {
       setError(errorText(cause));
@@ -105,6 +188,8 @@ export function AiStep({ onNext, onBack, onLater }: StepProps) {
   };
 
   if (connections.isPending || saved.isPending) return <Loading />;
+  const recommended = saved.data?.recommendedJudge;
+  const recommendedName = recommended && findModel(list, recommended)?.name;
 
   return (
     <div className="stack-24">
@@ -115,142 +200,179 @@ export function AiStep({ onNext, onBack, onLater }: StepProps) {
 
       <section className="stack" aria-labelledby="connections-title">
         <h2 id="connections-title">AI connections</h2>
-        {list.length === 0 ? (
-          <p className="supporting">No AI connections yet.</p>
-        ) : (
-          <ul className="list">
-            {list.map((connection) => (
-              <ConnectionRow key={connection.id} connection={connection} onChanged={changed} />
-            ))}
-          </ul>
-        )}
-        <AddConnection onAdded={changed} first={list.length === 0} />
+        <div className="panel">
+          {list.length === 0 ? (
+            <p className="supporting">No AI connections yet.</p>
+          ) : (
+            <ul className="list">
+              {list.map((connection) => (
+                <ConnectionRow key={connection.id} connection={connection} onChanged={changed} />
+              ))}
+            </ul>
+          )}
+          <Button variant={list.length === 0 ? 'primary' : 'secondary'} onClick={() => setAdding(true)}>
+            Add a connection
+          </Button>
+        </div>
       </section>
+      <AddConnectionDialog
+        open={adding}
+        onClose={() => setAdding(false)}
+        onAdded={async () => {
+          setAdding(false);
+          await changed();
+        }}
+      />
 
-      {list.length > 0 && (
+      {list.length === 0 ? (
+        <p className="supporting">Choose your models after adding a connection.</p>
+      ) : (
         <>
-          <ModelTest connections={list} />
-          <section className="stack" aria-labelledby="models-title">
+          <section className="stack-24" aria-labelledby="models-title">
             <h2 id="models-title">Your models</h2>
-            <Field
-              label="Default assistant model"
-              hint="New assistants use this model. You can change it per assistant."
-            >
-              {(props) => (
-                <ModelSelect
-                  {...props}
-                  connections={list}
-                  value={assistantModel}
-                  empty="Choose a model"
-                  onChange={(value) => {
-                    setTouched(true);
-                    setAssistantModel(value);
-                  }}
-                />
-              )}
-            </Field>
-            <Field
-              label="Background work"
-              hint="Used for memory and conversation summaries. A small, fast model keeps costs down."
-            >
-              {(props) => (
-                <ModelSelect
-                  {...props}
-                  connections={list}
-                  value={backgroundModel}
-                  empty="Same as the assistant model"
-                  onChange={(value) => {
-                    setTouched(true);
-                    setBackgroundModel(value);
-                  }}
-                />
-              )}
-            </Field>
+            <div className="grid-2">
+              <ModelFields
+                label="Default assistant model"
+                hint="New assistants and their routines use this model."
+                empty="Choose a model"
+                connections={list}
+                value={current.assistantModel}
+                onChange={(value) => value && edit({ assistantModel: value })}
+              />
+              <ModelFields
+                label="Background work"
+                hint="Memory and conversation summaries. A small, fast model keeps costs down."
+                empty="Same as the assistant model"
+                connections={list}
+                value={current.backgroundModel}
+                onChange={(value) => edit({ backgroundModel: value })}
+              />
+            </div>
+            <ModelFields
+              label="Safety check"
+              hint="When someone lets assistants act on their own (Auto), this model checks which actions are safe."
+              empty={
+                recommendedName
+                  ? `Recommended (${recommendedName})`
+                  : 'Recommended (none of your connections offers a trusted model yet)'
+              }
+              connections={list}
+              value={current.judgeModel}
+              onChange={(value) => edit({ judgeModel: value })}
+            />
           </section>
+
+          <VoiceSection connections={list} value={current} onChange={edit} />
+
+          <Disclosure label="Test a model">
+            <ModelTest connections={list} />
+          </Disclosure>
         </>
       )}
 
       {error && <Notice tone="error">{error}</Notice>}
       <StepFooter onBack={onBack} later={onLater}>
-        <Button variant="primary" onClick={save} busy={busy} disabled={!assistantModel}>
-          Save and continue
-        </Button>
+        {list.length > 0 && (
+          <Button variant="primary" onClick={save} busy={busy} disabled={!current.assistantModel}>
+            Save and continue
+          </Button>
+        )}
       </StepFooter>
     </div>
   );
 }
 
 function ConnectionRow({ connection, onChanged }: { connection: Connection; onChanged: () => Promise<void> }) {
-  const [busy, setBusy] = useState<'refresh' | 'remove' | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = (kind: 'refresh' | 'remove') => async () => {
-    setBusy(kind);
+  const run = (path: string, method: string) => async () => {
+    setBusy(true);
     setError(null);
     try {
-      if (kind === 'remove') await api('DELETE', `/api/ai/connections/${connection.id}`);
-      else await api('POST', `/api/ai/connections/${connection.id}/refresh`);
+      await api(method, path);
       await onChanged();
     } catch (cause) {
       setError(errorText(cause));
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
+  const count = connection.models.length;
   return (
     <li>
       <div className="stack-8">
         <span className="label">{connection.label}</span>
-        <span className="supporting">
-          {connection.models.length} {connection.models.length === 1 ? 'model' : 'models'}
-        </span>
+        {connection.providerLabel !== connection.label && (
+          <span className="supporting">{connection.providerLabel}</span>
+        )}
         {error && <span className="field-error">{error}</span>}
       </div>
       <div className="row">
-        <Button variant="tonal" onClick={run('refresh')} busy={busy === 'refresh'}>
-          Refresh models
-        </Button>
-        <Button variant="danger-outline" onClick={run('remove')} busy={busy === 'remove'}>
-          Remove
-        </Button>
+        {busy ? (
+          <Loading label="Updating…" />
+        ) : (
+          <span className="status passed">
+            <CheckCircle2 size={16} aria-hidden="true" />
+            Connected · {count} {count === 1 ? 'model' : 'models'}
+          </span>
+        )}
+        <RowMenu
+          label={`More actions for ${connection.label}`}
+          items={[
+            { label: 'Refresh models', onSelect: run(`/api/ai/connections/${connection.id}/refresh`, 'POST') },
+            { label: 'Remove', danger: true, onSelect: run(`/api/ai/connections/${connection.id}`, 'DELETE') },
+          ]}
+        />
       </div>
     </li>
   );
 }
 
-function AddConnection({ onAdded, first }: { onAdded: () => Promise<void>; first: boolean }) {
+const GROUPS: { title: string; kind: Provider['kind'] }[] = [
+  { title: 'Use a plan you pay for', kind: 'subscription' },
+  { title: 'API key', kind: 'api_key' },
+  { title: 'Your own model server', kind: 'server' },
+];
+
+function AddConnectionDialog({
+  open,
+  onClose,
+  onAdded,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onAdded: () => Promise<void>;
+}) {
   const providers = useQuery({
     queryKey: ['ai', 'providers'],
     queryFn: () => api<Provider[]>('GET', '/api/ai/providers'),
   });
-  const [open, setOpen] = useState(first);
-  const [providerId, setProviderId] = useState('');
+  const [provider, setProvider] = useState<Provider | null>(null);
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const provider = providers.data?.find((item) => item.id === providerId);
 
-  useEffect(() => setOpen(first), [first]);
+  useEffect(() => {
+    if (!open) {
+      setProvider(null);
+      setApiKey('');
+      setBaseUrl('');
+      setError(null);
+    }
+  }, [open]);
 
-  const reset = async () => {
-    setProviderId('');
-    setApiKey('');
-    setBaseUrl('');
-    setError(null);
-    setOpen(false);
-    await onAdded();
-  };
-
-  const add = async () => {
+  const connect = async () => {
+    if (!provider) return;
     setBusy(true);
     setError(null);
     try {
       await api('POST', '/api/ai/connections', {
-        provider: providerId,
+        provider: provider.id,
         ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
         ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
       });
-      await reset();
+      await onAdded();
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -258,110 +380,76 @@ function AddConnection({ onAdded, first }: { onAdded: () => Promise<void>; first
     }
   };
 
-  if (!open)
-    return (
-      <div>
-        <Button variant="tonal" onClick={() => setOpen(true)}>
-          Add a connection
-        </Button>
-      </div>
-    );
-
   return (
-    <div className="card stack">
-      <Field label="Provider">
-        {(props) => (
-          <select
-            {...props}
-            className="select"
-            value={providerId}
-            onChange={(event) => {
-              setProviderId(event.target.value);
-              setError(null);
-            }}
-          >
-            <option value="">Choose a provider</option>
-            <optgroup label="Sign in with a plan you pay for">
-              {providers.data
-                ?.filter((item) => item.kind === 'subscription')
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-            </optgroup>
-            <optgroup label="API key">
-              {providers.data
-                ?.filter((item) => item.kind === 'api_key')
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-            </optgroup>
-            <optgroup label="Your own model server">
-              {providers.data
-                ?.filter((item) => item.kind === 'server')
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-            </optgroup>
-          </select>
-        )}
-      </Field>
-
-      {provider?.kind === 'server' && (
-        <Field label="Server address" hint="An OpenAI-compatible address, such as http://192.168.1.20:11434/v1.">
-          {(props) => (
-            <input
-              {...props}
-              className="input"
-              type="url"
-              value={baseUrl}
-              onChange={(event) => setBaseUrl(event.target.value)}
-            />
+    <Dialog open={open} title={provider ? `Connect ${provider.label}` : 'Add a connection'} onClose={onClose}>
+      {!provider ? (
+        <div className="stack-24">
+          {GROUPS.map((group) => (
+            <div key={group.kind} className="stack-8">
+              <h3 className="label">{group.title}</h3>
+              <div className="tiles">
+                {providers.data
+                  ?.filter((item) => item.kind === group.kind)
+                  .map((item) => (
+                    <Button key={item.id} className="tile" onClick={() => setProvider(item)}>
+                      {item.label}
+                    </Button>
+                  ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="stack">
+          {provider.kind === 'server' && (
+            <Field label="Server address" hint="An OpenAI-compatible address, such as http://192.168.1.20:11434/v1.">
+              {(props) => (
+                <input
+                  {...props}
+                  className="input"
+                  type="url"
+                  value={baseUrl}
+                  onChange={(event) => setBaseUrl(event.target.value)}
+                />
+              )}
+            </Field>
           )}
-        </Field>
-      )}
-      {(provider?.kind === 'api_key' || provider?.kind === 'server') && (
-        <Field label={provider.kind === 'server' ? 'API key (if the server needs one)' : 'API key'}>
-          {(props) => (
-            <input
-              {...props}
-              className="input"
-              type="password"
-              autoComplete="off"
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-            />
+          {provider.kind !== 'subscription' && (
+            <Field label={provider.kind === 'server' ? 'API key (if the server needs one)' : 'API key'}>
+              {(props) => (
+                <input
+                  {...props}
+                  className="input"
+                  type="password"
+                  autoComplete="off"
+                  value={apiKey}
+                  onChange={(event) => setApiKey(event.target.value)}
+                />
+              )}
+            </Field>
           )}
-        </Field>
+          {provider.id === 'chatgpt' && <ChatGptSignIn onAdded={onAdded} />}
+          {provider.id === 'github-copilot' && <CopilotSignIn onAdded={onAdded} />}
+          {busy && <p className="supporting">Checking the connection and reading its models…</p>}
+          {error && <Notice tone="error">{error}</Notice>}
+          <div className="setup-footer">
+            <Button onClick={() => setProvider(null)}>Back</Button>
+            {provider.kind !== 'subscription' && (
+              <div className="end">
+                <Button
+                  variant="primary"
+                  onClick={connect}
+                  busy={busy}
+                  disabled={provider.kind === 'api_key' ? !apiKey.trim() : !baseUrl.trim()}
+                >
+                  Connect
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
-      {provider?.id === 'chatgpt' && <ChatGptSignIn onAdded={reset} />}
-      {provider?.id === 'github-copilot' && <CopilotSignIn onAdded={reset} />}
-
-      {error && <Notice tone="error">{error}</Notice>}
-      <div className="row">
-        {(provider?.kind === 'api_key' || provider?.kind === 'server') && (
-          <Button
-            variant="primary"
-            onClick={add}
-            busy={busy}
-            disabled={provider.kind === 'api_key' ? !apiKey.trim() : !baseUrl.trim()}
-          >
-            Connect
-          </Button>
-        )}
-        {!first && (
-          <Button variant="quiet" onClick={() => setOpen(false)}>
-            Cancel
-          </Button>
-        )}
-      </div>
-      {busy && <p className="supporting">Checking the connection and reading its models…</p>}
-    </div>
+    </Dialog>
   );
 }
 
@@ -505,6 +593,114 @@ function CopilotSignIn({ onAdded }: { onAdded: () => Promise<void> }) {
   );
 }
 
+function VoiceSection({
+  connections,
+  value,
+  onChange,
+}: {
+  connections: Connection[];
+  value: Pick<AiDefaults, 'dictation' | 'readAloud'>;
+  onChange: (change: Partial<AiDefaults>) => void;
+}) {
+  const speakers = connections.filter((connection) => connection.speech);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const dictation = value.dictation.kind === 'model' ? key(value.dictation.model) : 'device';
+  const readAloud = value.readAloud.kind === 'connection' ? value.readAloud.connectionId : value.readAloud.kind;
+
+  const sample = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const connectionId = value.readAloud.kind === 'connection' ? value.readAloud.connectionId : null;
+      const result = await api<{ mimeType: string; data: string }>('POST', '/api/ai/voice/sample', { connectionId });
+      await new Audio(`data:${result.mimeType};base64,${result.data}`).play();
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="stack" aria-labelledby="voice-title">
+      <h2 id="voice-title">Voice</h2>
+      <div className="grid-2">
+        <Field label="Dictation" hint="Turns what people say into text in the chat.">
+          {(props) => (
+            <select
+              {...props}
+              className="select"
+              value={dictation}
+              onChange={(event) => {
+                const model = parseKey(event.target.value);
+                onChange({ dictation: model ? { kind: 'model', model } : { kind: 'device' } });
+              }}
+            >
+              <option value="device">The phone’s or browser’s own</option>
+              {connections
+                .filter((connection) => connection.transcriptionModels.length > 0)
+                .map((connection) => (
+                  <optgroup key={connection.id} label={connection.label}>
+                    {connection.transcriptionModels.map((model) => (
+                      <option key={model.id} value={key({ connectionId: connection.id, model: model.id })}>
+                        {model.name} · {connection.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+            </select>
+          )}
+        </Field>
+        <div className="stack-8">
+          <Field
+            label="Read aloud"
+            hint={
+              speakers.length === 0
+                ? 'None of your connections can read aloud yet. Google, xAI, Groq, Mistral and OpenRouter can.'
+                : 'Reads replies out loud.'
+            }
+          >
+            {(props) => (
+              <select
+                {...props}
+                className="select"
+                value={readAloud}
+                onChange={(event) => {
+                  const choice = event.target.value;
+                  onChange({
+                    readAloud:
+                      choice === 'automatic' || choice === 'off'
+                        ? { kind: choice }
+                        : { kind: 'connection', connectionId: choice },
+                  });
+                }}
+              >
+                <option value="automatic">Automatic</option>
+                {speakers.map((connection) => (
+                  <option key={connection.id} value={connection.id}>
+                    {connection.label}
+                  </option>
+                ))}
+                <option value="off">Off</option>
+              </select>
+            )}
+          </Field>
+          {value.readAloud.kind !== 'off' && speakers.length > 0 && (
+            <div>
+              <Button variant="tonal" onClick={sample} busy={busy}>
+                <Play size={16} aria-hidden="true" />
+                Play a sample
+              </Button>
+            </div>
+          )}
+          {error && <Notice tone="error">{error}</Notice>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function ModelTest({ connections }: { connections: Connection[] }) {
   const [model, setModel] = useState<ModelRef | null>(null);
   const [busy, setBusy] = useState(false);
@@ -526,25 +722,20 @@ function ModelTest({ connections }: { connections: Connection[] }) {
   };
 
   return (
-    <section className="stack" aria-labelledby="test-title">
-      <h2 id="test-title">Test a model</h2>
+    <>
       <p className="supporting">
         Sends one short test message to the provider, which may charge for it. No chat is saved.
       </p>
-      <Field label="Model to test">
-        {(props) => (
-          <ModelSelect
-            {...props}
-            connections={connections}
-            value={model}
-            empty="Choose a model"
-            onChange={(value) => {
-              setModel(value);
-              setResult(null);
-            }}
-          />
-        )}
-      </Field>
+      <ModelFields
+        label="Model to test"
+        empty="Choose a model"
+        connections={connections}
+        value={model}
+        onChange={(value) => {
+          setModel(value);
+          setResult(null);
+        }}
+      />
       <div>
         <Button onClick={run} busy={busy} disabled={!model}>
           {busy ? 'Running test…' : 'Run test'}
@@ -562,6 +753,6 @@ function ModelTest({ connections }: { connections: Connection[] }) {
         </Notice>
       )}
       {result && !result.ok && <Notice tone="error">{result.message}</Notice>}
-    </section>
+    </>
   );
 }

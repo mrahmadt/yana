@@ -60,14 +60,22 @@ export const LaterSchema = z.object({ step: z.enum(OPTIONAL_STEPS) });
 
 export type ProviderKind = 'api_key' | 'server' | 'subscription';
 export type Provider = { id: string; label: string; kind: ProviderKind };
-export type Model = { id: string; name: string; contextWindow: number | null };
+export const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+// `efforts`: the reasoning effort levels the model accepts; empty when it has no effort setting.
+export type Model = { id: string; name: string; contextWindow: number | null; efforts: ReasoningEffort[] };
 export type Connection = {
   id: string;
   provider: string;
+  providerLabel: string;
   label: string;
   baseUrl: string | null;
   models: Model[];
   embeddingModels: Model[];
+  transcriptionModels: Model[];
+  // Whether the provider can read text aloud.
+  speech: boolean;
 };
 
 export const AddConnectionSchema = z.object({
@@ -78,14 +86,43 @@ export const AddConnectionSchema = z.object({
 });
 export type AddConnection = z.output<typeof AddConnectionSchema>;
 
-export const ModelRefSchema = z.object({ connectionId: z.uuid(), model: z.string().min(1).max(300) });
+// A model of a connection. `effort` left out or null: the provider's default.
+export const ModelRefSchema = z.object({
+  connectionId: z.uuid(),
+  model: z.string().min(1).max(300),
+  effort: z.enum(REASONING_EFFORTS).nullable().optional(),
+});
 export type ModelRef = z.output<typeof ModelRefSchema>;
+
+export const DictationSchema = z.discriminatedUnion('kind', [
+  // The phone's or the browser's own speech recognition.
+  z.object({ kind: z.literal('device') }),
+  z.object({ kind: z.literal('model'), model: ModelRefSchema }),
+]);
+export const ReadAloudSchema = z.discriminatedUnion('kind', [
+  // The first connection that can read aloud.
+  z.object({ kind: z.literal('automatic') }),
+  z.object({ kind: z.literal('off') }),
+  z.object({ kind: z.literal('connection'), connectionId: z.uuid() }),
+]);
 
 export const AiDefaultsSchema = z.object({
   assistantModel: ModelRefSchema,
+  // null: the assistant model.
   backgroundModel: ModelRefSchema.nullable(),
+  // null: Recommended, the first trusted model that the server's connections offer.
+  judgeModel: ModelRefSchema.nullable(),
+  dictation: DictationSchema,
+  readAloud: ReadAloudSchema,
 });
 export type AiDefaults = z.output<typeof AiDefaultsSchema>;
+export type AiDefaultsView = {
+  defaults: AiDefaults | null;
+  // What Recommended means now, or null when no trusted model is offered.
+  recommendedJudge: ModelRef | null;
+};
+
+export const VoiceSampleSchema = z.object({ connectionId: z.uuid().nullable() });
 
 export type ModelTestResult =
   | { ok: true; reply: string; toolUse: boolean; ms: number }

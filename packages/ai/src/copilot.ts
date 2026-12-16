@@ -2,6 +2,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import type { LanguageModel } from 'ai';
+import { compatibleBody, explicitLevels, type ReasoningEffort, withAnthropicEffort, withOpenAiEffort } from './effort';
 import { AiError, httpError, isRecord } from './errors';
 import { getModelList, send } from './http';
 import { withParams, withProviderOptions } from './middleware';
@@ -216,6 +217,15 @@ function copilotHeaders(token: string): Record<string, string> {
   };
 }
 
+// The effort levels that Copilot reports for a model. The Messages API takes neither none nor minimal, and a Claude
+// model without thinking takes no effort there.
+function copilotEfforts(modelId: string, supports: Record<string, unknown>): ReasoningEffort[] | undefined {
+  const messages = copilotApi(modelId) === 'messages';
+  if (supports.reasoning_effort === false || (messages && supports.thinking === false)) return [];
+  const levels = explicitLevels(supports.reasoning_effort);
+  return messages ? levels?.filter((level) => level !== 'none' && level !== 'minimal') : levels;
+}
+
 // The chat models that the account can pick: those that Copilot's own model picker shows, that call tools, that a policy
 // does not hold back, and that the API of their family serves when the list names the APIs that serve them.
 export async function listCopilotModels(tokens: CopilotTokens, options: AiOptions): Promise<ListedModel[]> {
@@ -239,11 +249,13 @@ export async function listCopilotModels(tokens: CopilotTokens, options: AiOption
     }
     // Copilot's prompt limit can be lower than its context window, and a prompt over it is refused.
     const window = isRecord(limits) ? (limits.max_prompt_tokens ?? limits.max_context_window_tokens) : undefined;
+    const levels = copilotEfforts(entry.id, isRecord(supports) ? supports : {});
     return [
       {
         id: entry.id,
         name: typeof entry.name === 'string' && entry.name ? entry.name : entry.id,
         contextWindow: typeof window === 'number' && Number.isInteger(window) && window > 0 ? window : null,
+        ...(levels && { reasoningEffortLevels: levels }),
       },
     ];
   });
@@ -285,13 +297,17 @@ export async function copilotLanguageModel(
 ): Promise<LanguageModel> {
   const fresh = await freshCopilotTokens(tokens, options);
   const send = copilotFetch(fresh.copilotToken, options.fetch);
+  const effort = options.reasoningEffort;
   switch (copilotApi(modelId)) {
     case 'messages':
       // The package adds /messages to its address, and Copilot serves the Messages API under /v1.
-      return createAnthropic({ baseURL: `${fresh.apiUrl}/v1`, apiKey: '', fetch: send })(modelId);
+      return withParams(
+        createAnthropic({ baseURL: `${fresh.apiUrl}/v1`, apiKey: '', fetch: send })(modelId),
+        (params) => withAnthropicEffort(params, modelId, effort),
+      );
     case 'responses':
       return withParams(createOpenAI({ baseURL: fresh.apiUrl, apiKey: '', fetch: send }).responses(modelId), (params) =>
-        withProviderOptions(params, 'openai', { store: false }),
+        withOpenAiEffort(withProviderOptions(params, 'openai', { store: false }), effort),
       );
     case 'chat':
       return createOpenAICompatible({
@@ -301,7 +317,11 @@ export async function copilotLanguageModel(
         fetch: send,
         // Copilot's reasoning models take the reply limit as max_completion_tokens.
         transformRequestBody: ({ max_tokens: maxTokens, ...body }) =>
-          maxTokens === undefined ? body : { ...body, max_completion_tokens: maxTokens },
+          compatibleBody(
+            'github-copilot',
+            effort,
+            maxTokens === undefined ? body : { ...body, max_completion_tokens: maxTokens },
+          ),
       })(modelId);
   }
 }

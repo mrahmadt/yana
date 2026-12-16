@@ -1,0 +1,137 @@
+import { ChevronDown, ChevronUp, MoreHorizontal, X } from 'lucide-react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+
+// A modal dialog on the browser's own <dialog>: it keeps focus inside, closes on Escape and returns focus on close.
+export function Dialog({
+  open,
+  title,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+  return (
+    <dialog ref={ref} className="dialog" aria-labelledby={titleId} onClose={onClose}>
+      {open && (
+        <div className="stack">
+          <div className="dialog-header">
+            <h2 id={titleId}>{title}</h2>
+            <button type="button" className="icon-button" aria-label="Close" title="Close" onClick={onClose}>
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+          {children}
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+export type MenuItem = { label: string; onSelect: () => void; danger?: boolean };
+
+// The ⋯ menu of a list row. Risky items come last, after a separator.
+export function RowMenu({ label, items }: { label: string; items: MenuItem[] }) {
+  const [open, setOpen] = useState(false);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => {
+      if (!wrapper.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    wrapper.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
+  const safe = items.filter((item) => !item.danger);
+  const risky = items.filter((item) => item.danger);
+  const render = (item: MenuItem) => (
+    <button
+      key={item.label}
+      type="button"
+      role="menuitem"
+      className={`menu-item ${item.danger ? 'danger' : ''}`}
+      onClick={() => {
+        close();
+        item.onSelect();
+      }}
+    >
+      {item.label}
+    </button>
+  );
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the menu from any item inside it.
+    <div
+      ref={wrapper}
+      className="menu-wrapper"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') close();
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          const all = [...(wrapper.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+          const index = all.indexOf(document.activeElement as HTMLButtonElement);
+          all[(index + (event.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
+          event.preventDefault();
+        }
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className="icon-button"
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen(!open)}
+      >
+        <MoreHorizontal size={18} aria-hidden="true" />
+      </button>
+      {open && (
+        <div id={menuId} role="menu" className="menu">
+          {safe.map(render)}
+          {safe.length > 0 && risky.length > 0 && <hr className="menu-separator" />}
+          {risky.map(render)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Disclosure({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="stack">
+      <button
+        type="button"
+        className="button tonal disclosure"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
+        {label}
+        {open ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+      </button>
+      <div id={id} hidden={!open} className="stack">
+        {children}
+      </div>
+    </div>
+  );
+}

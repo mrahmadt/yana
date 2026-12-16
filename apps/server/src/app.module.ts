@@ -1,6 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { AiController } from './ai/ai.controller';
 import { AiService } from './ai/ai.service';
+import { ModelCatalogService } from './ai/model-catalog';
 import { createAuth } from './auth';
 import type { Config } from './config';
 import type { Db } from './db';
@@ -42,6 +43,7 @@ export class AppModule {
         SettingsStore,
         SetupService,
         AiService,
+        ModelCatalogService,
         ServerSettingsService,
         RemoteAccessService,
         SignedInGuard,

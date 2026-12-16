@@ -140,6 +140,7 @@ export const aiConnections = pgTable('ai_connections', {
   credential: text('credential').notNull(),
   models: jsonb('models').notNull().default(sql`'[]'::jsonb`),
   embeddingModels: jsonb('embedding_models').notNull().default(sql`'[]'::jsonb`),
+  transcriptionModels: jsonb('transcription_models').notNull().default(sql`'[]'::jsonb`),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -177,3 +178,10 @@ export const assistants = pgTable(
   },
   (table) => [index('assistants_space_id_idx').on(table.spaceId)],
 );
+
+// LiteLLM's model file: what each model supports and costs. One row, id 1, refreshed every day.
+export const modelCatalog = pgTable('model_catalog', {
+  id: integer('id').primaryKey().default(1),
+  data: jsonb('data').notNull(),
+  fetchedAt: timestamp('fetched_at').notNull(),
+});

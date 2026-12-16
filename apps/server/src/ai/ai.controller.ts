@@ -1,4 +1,10 @@
-import { AddConnectionSchema, AiDefaultsSchema, ChatGptFinishSchema, ModelRefSchema } from '@app/contracts';
+import {
+  AddConnectionSchema,
+  AiDefaultsSchema,
+  ChatGptFinishSchema,
+  ModelRefSchema,
+  VoiceSampleSchema,
+} from '@app/contracts';
 import {
   Body,
   Controller,
@@ -56,8 +62,15 @@ export class AiController {
   }
 
   @Get('defaults')
-  async defaults() {
-    return { defaults: await this.ai.defaults() };
+  defaults() {
+    return this.ai.defaults();
+  }
+
+  // The sample as base64, which the browser plays from a data address.
+  @Post('voice/sample')
+  async voiceSample(@Body() body: unknown) {
+    const { audio, mimeType } = await this.ai.voiceSample(parseBody(VoiceSampleSchema, body).connectionId);
+    return { mimeType, data: Buffer.from(audio).toString('base64') };
   }
 
   @Put('defaults')

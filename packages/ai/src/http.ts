@@ -7,22 +7,23 @@ const TIMEOUT_MS = 20_000;
 // A server that a person names could send an endless answer, so at most 5 MiB of one is read.
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
-async function readText(response: Response, label: string): Promise<string> {
+// The body of an answer, at most `maxBytes` of it.
+export async function readBytes(response: Response, label: string, maxBytes = MAX_BODY_BYTES): Promise<Buffer> {
   const reader = response.body?.getReader();
-  if (reader === undefined) return '';
+  if (reader === undefined) return Buffer.alloc(0);
   const tooLarge = async () => {
     await reader.cancel().catch(() => undefined);
     return new AiError('provider', `${label} sent an answer that was too large.`);
   };
-  if (Number(response.headers.get('content-length')) > MAX_BODY_BYTES) throw await tooLarge();
+  if (Number(response.headers.get('content-length')) > maxBytes) throw await tooLarge();
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
     size += chunk.value.byteLength;
-    if (size > MAX_BODY_BYTES) throw await tooLarge();
+    if (size > maxBytes) throw await tooLarge();
     chunks.push(chunk.value);
   }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return Buffer.concat(chunks);
 }
 
 function parseJson(text: string): unknown {
@@ -39,7 +40,7 @@ export async function send(url: string, init: RequestInit, label: string, option
   const signals = [AbortSignal.timeout(TIMEOUT_MS), ...(options.signal ? [options.signal] : [])];
   try {
     const response = await (options.fetch ?? fetch)(url, { ...init, signal: AbortSignal.any(signals) });
-    const text = await readText(response, label);
+    const text = new TextDecoder().decode(await readBytes(response, label));
     return { status: response.status, ok: response.ok, text, json: parseJson(text) };
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;

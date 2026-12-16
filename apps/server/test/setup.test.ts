@@ -27,6 +27,7 @@ beforeAll(async () => {
     YANA_CLOUD_URL: 'http://cloud.invalid',
     MOBILE_DOWNLOAD_URL: 'https://yana-assistants.com/download',
     WEB_DIR: '/nonexistent',
+    MODEL_CATALOG: 'off',
   };
   app = await createApp(config, db.db);
   await app.getHttpAdapter().getInstance().ready();

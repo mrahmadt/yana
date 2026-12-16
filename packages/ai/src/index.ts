@@ -1,13 +1,24 @@
 export { embeddingModel, languageModel, listModels, testEmbedding, testModel } from './ai';
 export {
+  type CatalogEntry,
+  effortLevelsFor,
+  LITELLM_CATALOG_URL,
+  type ModelCatalog,
+  parseModelCatalog,
+} from './catalog';
+export {
   type ChatGptAttempt,
   type ChatGptSignInOptions,
   finishChatGptSignIn,
   startChatGptSignIn,
 } from './chatgpt';
 export { type CopilotAttempt, type CopilotPoll, pollCopilotSignIn, startCopilotSignIn } from './copilot';
+export { REASONING_EFFORT_LEVELS, type ReasoningEffort } from './effort';
 export { AiError, type AiErrorCode, toAiError } from './errors';
+export type { ModelKind } from './list-models';
+export { modelKey, TRUSTED_JUDGE_MODELS } from './model-key';
 export { PROVIDERS } from './providers';
+export { SPEECH_PROVIDERS, speak } from './speech';
 export type {
   AiOptions,
   ChatGptCredential,

@@ -25,6 +25,8 @@ const ConfigSchema = z.object({
   YANA_CLOUD_URL: z.url().default('https://cloud.yana-assistants.com'),
   MOBILE_DOWNLOAD_URL: z.url().default('https://yana-assistants.com/download'),
   WEB_DIR: z.string().optional(),
+  // 'off' stops the daily download of LiteLLM's model information (tests, offline servers).
+  MODEL_CATALOG: z.enum(['on', 'off']).default('on'),
 });
 
 export type Config = z.output<typeof ConfigSchema>;

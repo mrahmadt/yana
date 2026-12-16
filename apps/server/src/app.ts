@@ -6,6 +6,7 @@ import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyInstance } from 'fastify';
+import { ModelCatalogService } from './ai/model-catalog';
 import { AppModule } from './app.module';
 import type { Auth } from './auth';
 import type { Config } from './config';
@@ -58,6 +59,7 @@ export async function createApp(config: Config, db: Db): Promise<NestFastifyAppl
   if (existsSync(join(webDir, 'index.html'))) await serveWeb(fastify, webDir);
   await app.get(SettingsStore).ensure(config.SERVER_NAME);
   await app.get(RemoteAccessService).start();
+  if (config.MODEL_CATALOG !== 'off') await app.get(ModelCatalogService).start();
   app.enableShutdownHooks();
   await app.init();
   return app;

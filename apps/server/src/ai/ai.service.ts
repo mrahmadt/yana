@@ -3,18 +3,25 @@ import {
   type ChatGptAttempt,
   type CopilotAttempt,
   type Credential,
+  effortLevelsFor,
   finishChatGptSignIn,
+  type ListedModel,
   listModels,
+  modelKey,
   PROVIDERS,
   pollCopilotSignIn,
+  SPEECH_PROVIDERS,
+  speak,
   startChatGptSignIn,
   startCopilotSignIn,
+  TRUSTED_JUDGE_MODELS,
   testEmbedding,
   testModel,
 } from '@app/ai';
 import type {
   AddConnection,
   AiDefaults,
+  AiDefaultsView,
   Connection,
   CopilotPoll,
   Model,
@@ -30,6 +37,7 @@ import { SettingsStore } from '../settings/settings-store';
 import { SetupService } from '../setup/setup.service';
 import { DB, SECRET_BOX } from '../tokens';
 import { aiErrorMessage } from './errors';
+import { ModelCatalogService } from './model-catalog';
 
 type Row = typeof aiConnections.$inferSelect;
 type Pending<T> = { attempt: T; expiresAt: number };
@@ -38,16 +46,14 @@ const ATTEMPT_LIFETIME_MS = 20 * 60 * 1000;
 // A stable ID for this server, which OpenAI's sign-in asks for.
 const HOST_ID = 'chatgpt.hostId';
 
-function view(row: Row): Connection {
-  return {
-    id: row.id,
-    provider: row.provider,
-    label: row.label,
-    baseUrl: row.baseUrl,
-    models: row.models as Model[],
-    embeddingModels: row.embeddingModels as Model[],
-  };
-}
+type ModelList = 'models' | 'embeddingModels' | 'transcriptionModels';
+
+const plain = (model: ListedModel): Model => ({
+  id: model.id,
+  name: model.name,
+  contextWindow: model.contextWindow,
+  efforts: [],
+});
 
 // The server's AI connections. Only the admin adds them, and every user's assistants use them.
 @Injectable()
@@ -60,7 +66,27 @@ export class AiService {
     @Inject(SECRET_BOX) private readonly box: SecretBox,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(SetupService) private readonly setup: SetupService,
+    @Inject(ModelCatalogService) private readonly catalog: ModelCatalogService,
   ) {}
+
+  // A connection as the apps see it: its chat models with the effort levels that each accepts.
+  private view(row: Row): Connection {
+    const catalog = this.catalog.current();
+    return {
+      id: row.id,
+      provider: row.provider,
+      providerLabel: PROVIDERS.find((item) => item.id === row.provider)?.label ?? row.provider,
+      label: row.label,
+      baseUrl: row.baseUrl,
+      models: (row.models as ListedModel[]).map((model) => ({
+        ...plain(model),
+        efforts: effortLevelsFor(model, row.provider, catalog),
+      })),
+      embeddingModels: (row.embeddingModels as ListedModel[]).map(plain),
+      transcriptionModels: (row.transcriptionModels as ListedModel[]).map(plain),
+      speech: SPEECH_PROVIDERS.includes(row.provider),
+    };
+  }
 
   providers() {
     return PROVIDERS;
@@ -68,7 +94,7 @@ export class AiService {
 
   async list(): Promise<Connection[]> {
     const rows = await this.db.select().from(aiConnections).orderBy(asc(aiConnections.createdAt));
-    return rows.map(view);
+    return rows.map((row) => this.view(row));
   }
 
   async add(input: AddConnection): Promise<Connection> {
@@ -92,7 +118,7 @@ export class AiService {
     const onCredentialChange = (next: Credential) => {
       current = next;
     };
-    let models: Model[];
+    let models: ListedModel[];
     try {
       models = await listModels(current, 'chat', { onCredentialChange });
     } catch (error) {
@@ -100,6 +126,7 @@ export class AiService {
     }
     if (models.length === 0) throw new BadRequestException('This connection works, but it offers no chat models.');
     const embeddingModels = await listModels(current, 'embedding', { onCredentialChange }).catch(() => []);
+    const transcriptionModels = await listModels(current, 'transcription', { onCredentialChange }).catch(() => []);
     const [row] = await this.db
       .insert(aiConnections)
       .values({
@@ -109,19 +136,39 @@ export class AiService {
         credential: this.box.sealJson(current),
         models,
         embeddingModels,
+        transcriptionModels,
       })
       .returning();
     if (!row) throw new Error('The connection was not saved');
-    return view(row);
+    return this.view(row);
   }
 
   async remove(id: string): Promise<void> {
     await this.db.delete(aiConnections).where(eq(aiConnections.id, id));
+    // Choices that used the connection go back to their defaults; without the assistant model, AI needs setting up.
     const defaults = (await this.settings.get()).aiDefaults as Partial<AiDefaults>;
-    if (defaults.assistantModel?.connectionId === id || defaults.backgroundModel?.connectionId === id) {
+    if (!defaults.assistantModel) return;
+    if (defaults.assistantModel.connectionId === id) {
       await this.settings.update({ aiDefaults: {} });
       await this.setup.mark('ai', 'pending');
+      return;
     }
+    const uses = (ref: ModelRef | null | undefined) => ref?.connectionId === id;
+    await this.settings.update({
+      aiDefaults: {
+        ...defaults,
+        backgroundModel: uses(defaults.backgroundModel) ? null : (defaults.backgroundModel ?? null),
+        judgeModel: uses(defaults.judgeModel) ? null : (defaults.judgeModel ?? null),
+        dictation:
+          defaults.dictation?.kind === 'model' && uses(defaults.dictation.model)
+            ? { kind: 'device' }
+            : defaults.dictation,
+        readAloud:
+          defaults.readAloud?.kind === 'connection' && defaults.readAloud.connectionId === id
+            ? { kind: 'automatic' }
+            : defaults.readAloud,
+      },
+    });
   }
 
   async refresh(id: string): Promise<Connection> {
@@ -129,20 +176,24 @@ export class AiService {
     try {
       const models = await listModels(credential(), 'chat', { onCredentialChange: save });
       const embeddingModels = await listModels(credential(), 'embedding', { onCredentialChange: save }).catch(() => []);
+      const transcriptionModels = await listModels(credential(), 'transcription', { onCredentialChange: save }).catch(
+        () => [],
+      );
       const [updated] = await this.db
         .update(aiConnections)
-        .set({ models, embeddingModels })
+        .set({ models, embeddingModels, transcriptionModels })
         .where(eq(aiConnections.id, row.id))
         .returning();
-      return view(updated ?? row);
+      return this.view(updated ?? row);
     } catch (error) {
       throw new BadRequestException(aiErrorMessage(error));
     }
   }
 
   async test(ref: ModelRef): Promise<ModelTestResult> {
+    await this.requireModel(ref, 'models');
     const { credential, save } = await this.credential(ref.connectionId);
-    return testModel(credential(), ref.model, { onCredentialChange: save });
+    return testModel(credential(), ref.model, { onCredentialChange: save, reasoningEffort: ref.effort ?? undefined });
   }
 
   async testEmbedding(ref: ModelRef) {
@@ -150,24 +201,69 @@ export class AiService {
     return testEmbedding(credential(), ref.model, { onCredentialChange: save });
   }
 
-  async defaults(): Promise<AiDefaults | null> {
+  async defaults(): Promise<AiDefaultsView> {
     const value = (await this.settings.get()).aiDefaults as Partial<AiDefaults>;
-    return value.assistantModel
-      ? { assistantModel: value.assistantModel, backgroundModel: value.backgroundModel ?? null }
-      : null;
+    return {
+      defaults: value.assistantModel
+        ? {
+            assistantModel: value.assistantModel,
+            backgroundModel: value.backgroundModel ?? null,
+            judgeModel: value.judgeModel ?? null,
+            dictation: value.dictation ?? { kind: 'device' },
+            readAloud: value.readAloud ?? { kind: 'automatic' },
+          }
+        : null,
+      recommendedJudge: await this.recommendedJudge(),
+    };
+  }
+
+  // The first trusted model, in the list's order, that a connection of the server offers.
+  async recommendedJudge(): Promise<ModelRef | null> {
+    const connections = await this.list();
+    for (const key of TRUSTED_JUDGE_MODELS)
+      for (const connection of connections) {
+        const model = connection.models.find((item) => modelKey(item.id) === key);
+        if (model) return { connectionId: connection.id, model: model.id };
+      }
+    return null;
   }
 
   async saveDefaults(input: AiDefaults): Promise<void> {
     await this.requireModel(input.assistantModel, 'models');
     if (input.backgroundModel) await this.requireModel(input.backgroundModel, 'models');
+    if (input.judgeModel) await this.requireModel(input.judgeModel, 'models');
+    if (input.dictation.kind === 'model') await this.requireModel(input.dictation.model, 'transcriptionModels');
+    const { readAloud } = input;
+    if (readAloud.kind === 'connection') {
+      const connection = (await this.list()).find((item) => item.id === readAloud.connectionId);
+      if (!connection?.speech) throw new BadRequestException('This connection cannot read text aloud');
+    }
     await this.settings.update({ aiDefaults: input });
     await this.setup.mark('ai', 'done');
   }
 
-  async requireModel(ref: ModelRef, list: 'models' | 'embeddingModels'): Promise<void> {
-    const [row] = await this.db.select().from(aiConnections).where(eq(aiConnections.id, ref.connectionId));
-    const models = (row?.[list] ?? []) as Model[];
-    if (!models.some((model) => model.id === ref.model)) throw new BadRequestException('Choose an available model');
+  // Checks that a connection offers the model, and the effort level when one is chosen.
+  async requireModel(ref: ModelRef, list: ModelList): Promise<void> {
+    const connection = (await this.list()).find((item) => item.id === ref.connectionId);
+    const model = connection?.[list].find((item) => item.id === ref.model);
+    if (!model) throw new BadRequestException('Choose an available model');
+    if (ref.effort && !model.efforts.includes(ref.effort))
+      throw new BadRequestException('This model does not offer that reasoning effort');
+  }
+
+  // A short sample of reading aloud, through a chosen connection or the first one that can.
+  async voiceSample(connectionId: string | null): Promise<{ audio: Uint8Array; mimeType: string }> {
+    const connections = (await this.list()).filter((item) => item.speech);
+    const connection = connectionId ? connections.find((item) => item.id === connectionId) : connections[0];
+    if (!connection) throw new BadRequestException('None of your AI connections can read text aloud');
+    const { credential, save } = await this.credential(connection.id);
+    try {
+      return await speak(credential(), 'Hello! This is how I sound when I read a reply aloud.', {
+        onCredentialChange: save,
+      });
+    } catch (error) {
+      throw new BadRequestException(aiErrorMessage(error));
+    }
   }
 
   // ChatGPT: the person signs in at OpenAI, then pastes back the address the browser ended on.

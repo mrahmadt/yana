@@ -1,15 +1,25 @@
+import { anthropicEfforts, listedEfforts, type ReasoningEffort } from './effort';
 import { AiError, isRecord } from './errors';
 import { getModelList } from './http';
 import type { AiOptions, ListedModel } from './types';
 
-export type ListRequest = { baseUrl: string; apiKey: string | undefined; label: string; options: AiOptions };
+export type ModelKind = 'chat' | 'embedding' | 'transcription';
 
-function listed(id: string, name: unknown, contextWindow: unknown): ListedModel {
+export type ListRequest = {
+  provider: string;
+  baseUrl: string;
+  apiKey: string | undefined;
+  label: string;
+  options: AiOptions;
+};
+
+function listed(id: string, name: unknown, contextWindow: unknown, efforts?: ReasoningEffort[]): ListedModel {
   return {
     id,
     name: typeof name === 'string' && name !== '' ? name : id,
     contextWindow:
       typeof contextWindow === 'number' && Number.isInteger(contextWindow) && contextWindow > 0 ? contextWindow : null,
+    ...(efforts !== undefined && { reasoningEffortLevels: efforts }),
   };
 }
 
@@ -62,17 +72,60 @@ function isEmbedding(item: Record<string, unknown>, id: string): boolean {
   return ['embedding', 'embeddings'].includes(String(item.type).toLowerCase()) || EMBEDDING_NAME.test(id);
 }
 
+// The speech-to-text models that hosted providers serve through an OpenAI-style transcription route. A provider's own
+// list also names models that this route does not take, so only these are kept.
+const HOSTED_TRANSCRIPTION: Readonly<Record<string, readonly string[]>> = {
+  openai: ['gpt-transcribe'],
+  xai: ['grok-voice-transcribe-2.0'],
+  groq: ['whisper-large-v3', 'whisper-large-v3-turbo'],
+  openrouter: ['mistralai/voxtral-mini-transcribe-3-0'],
+  mistral: [
+    'voxtral-mini-transcribe-3-0',
+    'voxtral-mini-transcribe-3',
+    'voxtral-small-transcribe-3-0',
+    'voxtral-small-transcribe-3',
+    'voxtral-mini-transcribe-latest',
+    'voxtral-small-transcribe-latest',
+  ],
+};
+
+const TRANSCRIPTION_TYPES = ['transcription', 'transcribe', 'audio_transcription', 'speech-to-text'];
+
+// On the person's own server: a model whose type or name says that it transcribes, and that is not a live voice model.
+function isTranscription(item: Record<string, unknown>, id: string): boolean {
+  return (
+    id.length <= 200 &&
+    (TRANSCRIPTION_TYPES.includes(String(item.type).toLowerCase()) ||
+      (/(?:^|[-_/.:])(?:whisper|transcribe)(?=[-_/.:]|$)/i.test(id) &&
+        !/(?:^|[-_/.:])(?:realtime|live)(?=[-_/.:]|$)/i.test(id)))
+  );
+}
+
+// Whether a provider has speech-to-text models that Yana can list.
+export function hasTranscription(provider: string): boolean {
+  return provider === 'google' || provider === 'openai-compatible' || Object.hasOwn(HOSTED_TRANSCRIPTION, provider);
+}
+
 // OpenAI and every provider that copies its API: GET {base}/models. Together AI answers with a bare array. Context
 // windows come as OpenRouter's `context_length`, Groq's `context_window` or Mistral's `max_context_length`.
-export async function listOpenAiStyleModels(request: ListRequest, kind: 'chat' | 'embedding'): Promise<ListedModel[]> {
+export async function listOpenAiStyleModels(request: ListRequest, kind: ModelKind): Promise<ListedModel[]> {
   const headers: Record<string, string> = request.apiKey ? { authorization: `Bearer ${request.apiKey}` } : {};
-  const body = await getModelList(modelsUrl(request.baseUrl), headers, request.label, request.options);
+  // OpenRouter lists its speech-to-text models only when asked for them.
+  const query: Record<string, string> =
+    kind === 'transcription' && request.provider === 'openrouter' ? { output_modalities: 'transcription' } : {};
+  const body = await getModelList(modelsUrl(request.baseUrl, query), headers, request.label, request.options);
   const items = Array.isArray(body) ? body : isRecord(body) ? body.data : undefined;
   if (!Array.isArray(items)) throw unreadable(request.label);
+  const hosted = HOSTED_TRANSCRIPTION[request.provider];
+  const wanted = (item: Record<string, unknown>, id: string) => {
+    if (kind === 'chat') return canChat(item, id);
+    if (kind === 'embedding') return isEmbedding(item, id);
+    return hosted ? hosted.includes(id) : isTranscription(item, id);
+  };
   return items.flatMap((item) => {
-    if (!isRecord(item) || typeof item.id !== 'string' || item.id === '') return [];
-    if (!(kind === 'chat' ? canChat(item, item.id) : isEmbedding(item, item.id))) return [];
-    return [listed(item.id, item.name, item.context_length ?? item.context_window ?? item.max_context_length)];
+    if (!isRecord(item) || typeof item.id !== 'string' || item.id === '' || !wanted(item, item.id)) return [];
+    const window = item.context_length ?? item.context_window ?? item.max_context_length;
+    return [listed(item.id, item.name, window, kind === 'chat' ? listedEfforts(request.provider, item) : undefined)];
   });
 }
 
@@ -90,14 +143,14 @@ export async function listAnthropicModels(request: ListRequest): Promise<ListedM
   if (!Array.isArray(items)) throw unreadable(request.label);
   return items.flatMap((item) =>
     isRecord(item) && typeof item.id === 'string' && item.id !== ''
-      ? [listed(item.id, item.display_name, item.max_input_tokens)]
+      ? [listed(item.id, item.display_name, item.max_input_tokens, anthropicEfforts(item))]
       : [],
   );
 }
 
 // Google returns 50 models unless told otherwise. The key goes in a header, not in the address, where proxies log it.
 // Chat models generate content; embedding models embed it. Google names them models/<id>; its API takes the id alone.
-export async function listGoogleModels(request: ListRequest, kind: 'chat' | 'embedding'): Promise<ListedModel[]> {
+export async function listGoogleModels(request: ListRequest, kind: ModelKind): Promise<ListedModel[]> {
   const headers: Record<string, string> = request.apiKey ? { 'x-goog-api-key': request.apiKey } : {};
   const body = await getModelList(
     modelsUrl(request.baseUrl, { pageSize: '1000' }),
@@ -108,14 +161,17 @@ export async function listGoogleModels(request: ListRequest, kind: 'chat' | 'emb
   // A list with no models has no `models` at all.
   const items = isRecord(body) ? (body.models ?? []) : undefined;
   if (!Array.isArray(items)) throw unreadable(request.label);
-  const method = kind === 'chat' ? 'generateContent' : 'embedContent';
+  const method = kind === 'embedding' ? 'embedContent' : 'generateContent';
   return items.flatMap((item) => {
     if (!isRecord(item) || typeof item.name !== 'string') return [];
     const id = item.name.replace(/^models\//, '');
+    // Gemini's one file transcription model.
+    if (kind === 'transcription') return id === 'gemini-3.5-transcribe' ? [listed(id, item.displayName, null)] : [];
     const methods = item.supportedGenerationMethods;
     if (id === '' || !Array.isArray(methods) || !methods.includes(method)) return [];
     // Google's speech and picture models also generate content, but they cannot chat.
     if (kind === 'chat' && NOT_CHAT_NAME.test(id)) return [];
-    return [listed(id, item.displayName, item.inputTokenLimit)];
+    const efforts = kind === 'chat' && item.thinking === false ? [] : undefined;
+    return [listed(id, item.displayName, item.inputTokenLimit, efforts)];
   });
 }

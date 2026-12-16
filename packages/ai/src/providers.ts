@@ -11,8 +11,6 @@ export type KeyProvider = ProviderInfo & {
   embeddings: boolean;
   // Whether a streamed OpenAI-compatible request asks for token usage with stream_options. It does when absent.
   includeUsage?: boolean;
-  // Whether a request with tools turns the model's thinking off.
-  thinkingOffWithTools?: boolean;
 };
 
 export const KEY_PROVIDERS: readonly KeyProvider[] = [
@@ -81,8 +79,6 @@ export const KEY_PROVIDERS: readonly KeyProvider[] = [
     sdk: 'openai-compatible',
     baseUrl: 'https://api.deepseek.com/v1',
     embeddings: false,
-    // DeepSeek thinks by default and then refuses a request with tools unless every earlier turn's reasoning comes back.
-    thinkingOffWithTools: true,
   },
   {
     id: 'together',

@@ -1,10 +1,13 @@
-import type { MemorySettings, ModelRef } from '@app/contracts';
+import type { AiDefaultsView, MemorySettings, ModelRef } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api, errorText } from '../api';
 import { Button, Field, Loading, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
-import { ModelSelect, useConnections } from './step-ai';
+import { ModelFields, ModelSelect, useConnections } from './step-ai';
+
+// Embedding models that work well for memory, first choice first.
+const PREFERRED_EMBEDDINGS = ['text-embedding-3-small', 'gemini-embedding-001', 'gemini-embedding-2'];
 
 type Mode = 'basic' | 'advanced' | 'mem0';
 
@@ -41,7 +44,25 @@ export function MemoryStep({ onNext, onBack, onLater }: StepProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const defaults = useQuery({
+    queryKey: ['ai', 'defaults'],
+    queryFn: () => api<AiDefaultsView>('GET', '/api/ai/defaults'),
+  });
   const memory = saved.data?.memory;
+  // Nothing saved yet: Advanced is suggested when a connection offers an embedding model.
+  useEffect(() => {
+    if (memory || !connections.data || !defaults.data) return;
+    const offers = connections.data.flatMap((connection) =>
+      connection.embeddingModels.map((model) => ({ connectionId: connection.id, model: model.id })),
+    );
+    const embedding =
+      PREFERRED_EMBEDDINGS.map((id) => offers.find((offer) => offer.model === id)).find(Boolean) ?? offers[0];
+    if (!embedding) return;
+    setMode('advanced');
+    setEmbeddingModel(embedding);
+    const chat = defaults.data.defaults;
+    setMemoryModel(chat?.backgroundModel ?? chat?.assistantModel ?? null);
+  }, [memory, connections.data, defaults.data]);
   useEffect(() => {
     if (!memory) return;
     if (memory.mode === 'advanced') {
@@ -87,7 +108,7 @@ export function MemoryStep({ onNext, onBack, onLater }: StepProps) {
     }
   };
 
-  if (saved.isPending || connections.isPending) return <Loading />;
+  if (saved.isPending || connections.isPending || defaults.isPending) return <Loading />;
 
   return (
     <div className="stack-24">
@@ -110,17 +131,14 @@ export function MemoryStep({ onNext, onBack, onLater }: StepProps) {
           <Notice tone="warning">Connect an AI first. Advanced memory uses models from your AI connections.</Notice>
         ) : (
           <div className="stack">
-            <Field label="Memory model" hint="Picks out the facts worth keeping. A small, fast model is enough.">
-              {(props) => (
-                <ModelSelect
-                  {...props}
-                  connections={list}
-                  value={memoryModel}
-                  empty="Choose a model"
-                  onChange={setMemoryModel}
-                />
-              )}
-            </Field>
+            <ModelFields
+              label="Memory model"
+              hint="Picks out the facts worth keeping. A small, fast model is enough."
+              empty="Choose a model"
+              connections={list}
+              value={memoryModel}
+              onChange={setMemoryModel}
+            />
             {hasEmbeddings ? (
               <Field label="Embedding model" hint="Finds remembered facts by meaning. Tested when you save.">
                 {(props) => (

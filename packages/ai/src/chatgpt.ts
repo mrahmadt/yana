@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createOpenAI } from '@ai-sdk/openai';
 import type { LanguageModel } from 'ai';
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
+import { REASONING_EFFORT_LEVELS, withOpenAiEffort } from './effort';
 import { AiError, httpError, isRecord } from './errors';
 import { getModelList, send } from './http';
 import { type CallParams, withParams, withProviderOptions } from './middleware';
@@ -305,7 +306,12 @@ export async function listChatGptModels(tokens: ChatGptTokens, options: AiOption
       return [];
     }
     const name = typeof entry.display_name === 'string' && entry.display_name ? entry.display_name : entry.slug;
-    return [{ id: entry.slug, name, contextWindow: null }];
+    // The plan names the effort presets of each model.
+    const presets = entry.supported_reasoning_levels;
+    const levels = Array.isArray(presets)
+      ? REASONING_EFFORT_LEVELS.filter((level) => presets.some((preset) => isRecord(preset) && preset.effort === level))
+      : undefined;
+    return [{ id: entry.slug, name, contextWindow: null, ...(levels && { reasoningEffortLevels: levels }) }];
   });
 }
 
@@ -354,5 +360,7 @@ export async function chatGptLanguageModel(
 ): Promise<LanguageModel> {
   const fresh = await freshChatGptTokens(tokens, options);
   const provider = createOpenAI({ baseURL: API_URL, apiKey: fresh.accessToken, fetch: options.fetch });
-  return withParams(provider.responses(modelId), planParams);
+  return withParams(provider.responses(modelId), (params) =>
+    withOpenAiEffort(planParams(params), options.reasoningEffort),
+  );
 }
