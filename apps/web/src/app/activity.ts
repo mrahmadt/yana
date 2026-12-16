@@ -37,8 +37,15 @@ function withKnown(assistant: AssistantView): AssistantView {
   };
 }
 
-// A list of assistants as the server gave it, with what the events have said since. Its members are the server's.
-export const withEvents = (list: AssistantView[]): AssistantView[] => list.map(withKnown);
+// A list of assistants as the server gave it, with what the events have said since; what the list has that is newer
+// is kept as known too, so that a later event is compared with it. Its members are the server's.
+export function withEvents(list: AssistantView[]): AssistantView[] {
+  return list.map((assistant) => {
+    const merged = withKnown(assistant);
+    learn(merged.id, { chatId: merged.chatId, newest: merged.newest ?? undefined, read: merged.read });
+    return merged;
+  });
+}
 
 function learn(assistantId: string, change: Partial<Pick<AssistantView, 'chatId' | 'newest' | 'read'>>) {
   const seen = known.get(assistantId) ?? { chatId: null, newest: null, read: { seq: 0, attempt: 0 } };

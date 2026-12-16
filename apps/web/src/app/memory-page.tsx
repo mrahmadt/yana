@@ -54,7 +54,7 @@ export function MemoryPage() {
   return (
     <div className="page stack-24">
       <div className="row">
-        <AssistantMark assistant={listed ?? assistant.data} size="small" />
+        <AssistantMark key={assistantId} assistant={listed ?? assistant.data} size="small" />
         <h1>Memory of {name}</h1>
       </div>
       {view.mode === 'basic' && (

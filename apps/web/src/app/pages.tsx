@@ -61,7 +61,7 @@ export function AssistantPage() {
   return (
     <>
       <header className="page-head">
-        <AssistantMark assistant={view} size="small" />
+        <AssistantMark key={view.id} assistant={view} size="small" />
         <h1>{view.name}</h1>
         {view.isMain && <span className="badge">Main</span>}
         {words && <span className="supporting">{words}</span>}
