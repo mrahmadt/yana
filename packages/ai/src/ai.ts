@@ -268,26 +268,36 @@ export async function generateReply(
 // the tool calls they were, so that it knows what it did and does not copy them into its words.
 export type ChatTurn =
   | { role: 'user'; content: string }
-  | { role: 'assistant'; content: string; tools?: { id: string; name: string; result: string }[] };
+  | { role: 'assistant'; content: string; tools?: { name: string; result: string }[] };
 
 // The conversation as the AI SDK takes it. `withTools`: earlier tool calls are given only when the request offers
 // tools; a provider may refuse tool calls in a request without them.
+// Each earlier call gets an id of its own here, nine letters and digits: a call's id is the provider's, and another
+// provider may refuse it (Mistral takes nine letters and digits only).
 function modelMessages(turns: ChatTurn[], withTools: boolean): ModelMessage[] {
+  let n = 0;
+  const idOf = () => `y${(n++).toString(36).padStart(8, '0')}`;
   return turns.flatMap((turn): ModelMessage[] => {
     if (turn.role === 'user') return [{ role: 'user', content: turn.content }];
     const calls = withTools ? (turn.tools ?? []) : [];
     const text: ModelMessage[] = turn.content.trim() ? [{ role: 'assistant', content: turn.content }] : [];
     if (calls.length === 0) return text;
+    const ids = calls.map(idOf);
     return [
       {
         role: 'assistant',
-        content: calls.map((call) => ({ type: 'tool-call', toolCallId: call.id, toolName: call.name, input: {} })),
+        content: calls.map((call, index) => ({
+          type: 'tool-call',
+          toolCallId: ids[index] ?? '',
+          toolName: call.name,
+          input: {},
+        })),
       },
       {
         role: 'tool',
-        content: calls.map((call) => ({
+        content: calls.map((call, index) => ({
           type: 'tool-result',
-          toolCallId: call.id,
+          toolCallId: ids[index] ?? '',
           toolName: call.name,
           output: { type: 'text', value: call.result },
         })),
@@ -309,8 +319,8 @@ export type ChatTool = {
 // What a reply gives, in the order it comes: pieces of its text, and its tool calls with what each gave back.
 export type ReplyPart =
   | { type: 'text'; text: string }
-  | { type: 'tool-call'; id: string; name: string; input: unknown }
-  | { type: 'tool-result'; id: string; output: unknown }
+  | { type: 'tool-call'; id: string; name: string }
+  | { type: 'tool-result'; id: string }
   | { type: 'tool-error'; id: string };
 
 const TOOL_FAILED = 'The tool failed. Say so plainly.';
@@ -378,9 +388,9 @@ export async function* streamReply(
         }
         if (part.type === 'tool-call') {
           gave = true;
-          yield { type: 'tool-call', id: part.toolCallId, name: part.toolName, input: part.input };
+          yield { type: 'tool-call', id: part.toolCallId, name: part.toolName };
         }
-        if (part.type === 'tool-result') yield { type: 'tool-result', id: part.toolCallId, output: part.output };
+        if (part.type === 'tool-result') yield { type: 'tool-result', id: part.toolCallId };
         if (part.type === 'tool-error') yield { type: 'tool-error', id: part.toolCallId };
         // The provider's answer broke off: what came is not the whole reply.
         if (part.type === 'finish' && (part.finishReason === 'interrupted' || part.finishReason === 'error'))

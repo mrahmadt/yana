@@ -41,7 +41,7 @@ type Run = {
   text: string;
   // Its tool calls as the page shows them, and what each tool did once it has run.
   tools: ToolCall[];
-  outcomes: Map<string, ToolOutcome>;
+  outcomes: Map<string, ToolOutcome & { name: string }>;
   // The tools that are running, which the end of the reply waits for.
   running: Set<Promise<unknown>>;
   controller: AbortController;
@@ -376,7 +376,7 @@ export class ChatService implements BeforeApplicationShutdown {
             run.running.add(running);
             try {
               const outcome = await running;
-              run.outcomes.set(id, outcome);
+              run.outcomes.set(id, { ...outcome, name });
               return outcome.output;
             } finally {
               run.running.delete(running);
@@ -472,8 +472,12 @@ export class ChatService implements BeforeApplicationShutdown {
       try {
         // A tool that is writing ends first, so that what it did is in the reply.
         await Promise.allSettled([...run.running]);
+        // A tool can run before the reply has read its call from the stream: its call is added here.
+        const unseen = [...run.outcomes]
+          .filter(([id]) => !run.tools.some((call) => call.id === id))
+          .map(([id, { name }]): ToolCall => ({ id, name, offset: run.text.length, status: 'running', summary: '' }));
         const tools = withEnded(
-          run.tools.map((call) => {
+          [...run.tools, ...unseen].map((call) => {
             const outcome = call.status === 'running' ? run.outcomes.get(call.id) : undefined;
             return outcome ? { ...call, status: outcome.status, summary: outcome.summary } : call;
           }),

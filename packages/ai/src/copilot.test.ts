@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { listModels, testModel } from './ai';
+import { z } from 'zod';
+import { listModels, streamReply, testModel } from './ai';
 import { type CopilotAttempt, copilotApi, pollCopilotSignIn, startCopilotSignIn } from './copilot';
 import { type Call, json, stubFetch } from './test-helpers';
 import type { CopilotCredential } from './types';
@@ -161,5 +162,30 @@ describe('GitHub Copilot connection', () => {
     expect(calls[0]?.headers.get('x-initiator')).toBe('user');
     // Claude through Copilot caches only when asked, as at Anthropic.
     expect(JSON.parse(calls[0]?.body ?? '{}').cache_control).toEqual({ type: 'ephemeral' });
+
+    // The person's new message after a reply that only called a tool is the person's, though Anthropic's package puts
+    // the earlier tool result in the same message.
+    const request = {
+      system: '',
+      messages: [
+        { role: 'user' as const, content: 'Remember x' },
+        { role: 'assistant' as const, content: '', tools: [{ name: 'remember', result: 'Saved to memory: x' }] },
+        { role: 'user' as const, content: 'Thanks' },
+      ],
+      tools: { remember: { description: 'Save.', input: z.object({ content: z.string() }), run: async () => ({}) } },
+    };
+    await expect(
+      (async () => {
+        for await (const _ of streamReply(fresh, 'claude-sonnet-5', request, { fetch })) {
+        }
+      })(),
+    ).rejects.toThrow();
+    const last = calls.at(-1);
+    expect(
+      JSON.parse(last?.body ?? '{}')
+        .messages.at(-1)
+        .content.map((part: { type: string }) => part.type),
+    ).toEqual(['tool_result', 'text']);
+    expect(last?.headers.get('x-initiator')).toBe('user');
   });
 });

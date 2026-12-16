@@ -278,8 +278,8 @@ describe('streamReply', () => {
     for await (const part of streamReply(server, 'test-model', request, { fetch })) parts.push(part);
     expect(seen).toEqual([{ content: 'x' }]);
     expect(parts).toEqual([
-      { type: 'tool-call', id: 'call_1', name: 'remember', input: { content: 'x' } },
-      { type: 'tool-result', id: 'call_1', output: { change: 'added' } },
+      { type: 'tool-call', id: 'call_1', name: 'remember' },
+      { type: 'tool-result', id: 'call_1' },
       { type: 'text', text: 'Saved.' },
     ]);
     expect(bodyOf(calls[0]).tools).toEqual([
@@ -351,9 +351,9 @@ describe('streamReply', () => {
       {
         role: 'assistant',
         content: null,
-        tool_calls: [{ id: 'c1', type: 'function', function: { name: 'remember', arguments: '{}' } }],
+        tool_calls: [{ id: 'y00000000', type: 'function', function: { name: 'remember', arguments: '{}' } }],
       },
-      { role: 'tool', tool_call_id: 'c1', content: 'Saved to memory: x' },
+      { role: 'tool', tool_call_id: 'y00000000', content: 'Saved to memory: x' },
       { role: 'assistant', content: 'Saved.' },
       { role: 'user', content: 'Did you?' },
     ]);

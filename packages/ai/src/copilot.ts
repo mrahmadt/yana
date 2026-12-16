@@ -274,7 +274,9 @@ function initiatorOf(body: unknown): 'user' | 'agent' {
   const messages = isRecord(parsed) ? (parsed.messages ?? parsed.input) : undefined;
   const last = Array.isArray(messages) ? messages.at(-1) : undefined;
   if (!isRecord(last) || last.role !== 'user') return 'agent';
-  const toolResult = Array.isArray(last.content) && last.content.some((part) => part?.type === 'tool_result');
+  // Anthropic's package puts the results of earlier tool calls and the person's new words in one message: the last
+  // part says who asks.
+  const toolResult = Array.isArray(last.content) && last.content.at(-1)?.type === 'tool_result';
   return toolResult ? 'agent' : 'user';
 }
 

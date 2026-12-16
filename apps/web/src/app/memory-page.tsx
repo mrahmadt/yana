@@ -55,10 +55,15 @@ export function MemoryPage() {
     setError(null);
     try {
       await api('PUT', `/api/assistants/${assistantId}/memory`, { notes: value, before: base ?? stored });
-      await memory.refetch();
-      setText(null);
-      setBase(null);
       saved.show();
+      const fresh = await memory.refetch();
+      // The notes as saved, or, when they could not be read again, as the person wrote them.
+      if (fresh.isSuccess) {
+        setText(null);
+        setBase(null);
+      } else {
+        setBase(value);
+      }
     } catch (cause) {
       setError(errorText(cause));
       // The notes changed meanwhile. The person's text stays in the box, and a second Save replaces what is there now.
@@ -76,7 +81,8 @@ export function MemoryPage() {
       </div>
       <p className="supporting">
         {name} keeps short notes about you, one to a line, and reads them in every reply. It saves a note when you tell
-        it something lasting, or ask it to remember. It never saves passwords or codes. Only you can see these notes.
+        it something lasting, or ask it to remember. It does not save passwords or codes, so keep them out of these
+        notes too. Only you can see them.
       </p>
       {memory.data.mode !== 'basic' && (
         <Notice>
@@ -98,6 +104,7 @@ export function MemoryPage() {
               dir="auto"
               placeholder={`No notes yet. ${name} adds them as you chat.`}
               value={value}
+              readOnly={busy}
               aria-invalid={used > memory.data.max || undefined}
               onChange={(event) => {
                 if (text === null) setBase(stored);
