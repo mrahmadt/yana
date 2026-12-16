@@ -1,12 +1,5 @@
-import {
-  type AssistantView,
-  type ChatMessage,
-  type ChatSummary,
-  isUnread,
-  type ReadMark,
-  type ToolCall,
-} from '@app/contracts';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { type AssistantView, type ChatMessage, isUnread, type ReadMark, type ToolCall } from '@app/contracts';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDown,
   BookmarkCheck,
@@ -22,7 +15,6 @@ import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef,
 import { api } from '../api';
 import { sawReply } from '../app/activity';
 import { AssistantMark } from '../components/kite';
-import { Dialog } from '../components/overlay';
 import { Button, Loading, Notice } from '../components/ui';
 import { dirOf } from './direction';
 import { listenToChats } from './events';
@@ -32,33 +24,6 @@ import { useChat } from './use-chat';
 
 // How near the end of the chat still counts as reading its end, in pixels.
 const NEAR_END = 80;
-
-// The summary of a chat that ends at `through`, as the person reads it.
-function SummaryDialog({ chatId, through, onClose }: { chatId: string; through: number; onClose: () => void }) {
-  const summary = useQuery({
-    queryKey: ['summary', chatId, through],
-    queryFn: () => api<ChatSummary>('GET', `/api/chats/${chatId}/summary?through=${through}`),
-  });
-  return (
-    <Dialog open title="Summary of earlier messages" onClose={onClose}>
-      {summary.isPending && <Loading />}
-      {summary.isError && <Notice tone="error">{summary.error.message}</Notice>}
-      {summary.data && (
-        <div className="stack">
-          <p className="supporting">
-            From {summary.data.from} to {summary.data.to}. Written by Yana from the messages. It may leave out details.
-          </p>
-          <p className="summary-text" dir={dirOf(summary.data.text)}>
-            {summary.data.text}
-          </p>
-        </div>
-      )}
-      <div className="row">
-        <Button onClick={onClose}>Close</Button>
-      </div>
-    </Dialog>
-  );
-}
 
 // The chat with an assistant: its messages, and the box that the person writes in.
 export function ChatView({ assistant }: { assistant: AssistantView }) {
@@ -125,7 +90,6 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     const same = element.querySelector<HTMLElement>(`.chat-messages > li[data-id="${held.id}"]`);
     if (same) element.scrollTop += same.getBoundingClientRect().top - held.top;
   }, [oldest]);
-  const [reading, setReading] = useState<number | null>(null);
 
   // Follows the chat as it grows while the person reads its end, and leaves them where they are otherwise.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the chat grows.
@@ -226,10 +190,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                 ...(chat.summary?.throughSeq === message.seq
                   ? [
                       <li key="summary" className="chat-divider">
-                        <span>Earlier messages are summarized for {assistant.name}.</span>
-                        <Button variant="quiet" onClick={() => setReading(chat.summary?.throughSeq ?? null)}>
-                          Read summary
-                        </Button>
+                        Earlier messages are summarized for {assistant.name}.
                       </li>,
                     ]
                   : []),
@@ -244,9 +205,6 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
             </ol>
           )}
         </section>
-        {reading !== null && chat.chatId && (
-          <SummaryDialog chatId={chat.chatId} through={reading} onClose={() => setReading(null)} />
-        )}
         {behind && (
           <button
             type="button"

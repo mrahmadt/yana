@@ -1363,13 +1363,6 @@ a {
   line-height: var(--text-supporting-line-height);
 }
 
-.summary-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-block-size: 60vh;
-  overflow-y: auto;
-}
-
 .message.user {
   align-self: flex-end;
   max-inline-size: calc(100% - var(--space-48));

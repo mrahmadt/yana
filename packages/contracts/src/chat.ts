@@ -44,8 +44,6 @@ export type ChatView = {
   hasEarlier: boolean;
   summary: SummaryMark | null;
 };
-// The text of a summary, for the person to read.
-export type ChatSummary = SummaryMark & { text: string; from: string; to: string };
 // The later of two summary marks: a page keeps the newest it has heard of.
 export function laterSummary(current: SummaryMark | null, next: SummaryMark | null): SummaryMark | null {
   if (!next) return current;
