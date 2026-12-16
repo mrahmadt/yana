@@ -356,3 +356,98 @@ export const PasswordSchema = z.object({ password: z.string().min(8, 'Use at lea
 
 export const ServerDetailsSchema = ServerBasicsSchema.extend({ mfaRequired: z.boolean() });
 export type ServerDetails = z.output<typeof ServerDetailsSchema>;
+
+// Assistant effort: how much work an assistant may do for one reply before it stops and offers Keep going.
+
+export const EFFORT_LEVELS = ['quick', 'balanced', 'thorough'] as const;
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
+export const EFFORT_FIELDS = {
+  turns: { label: 'Turns per reply', min: 2, max: 100 },
+  computerTurns: { label: 'Turns when using the computer', min: 2, max: 300 },
+  callsPerTurn: { label: 'Tool calls per turn', min: 1, max: 10 },
+  routineTurns: { label: 'Turns per routine run', min: 2, max: 100 },
+  stuckRepeats: { label: 'Stop after the same action repeats', min: 2, max: 20 },
+  stuckFailedTurns: { label: 'Stop after failed turns in a row', min: 2, max: 20 },
+} as const;
+export type EffortField = keyof typeof EFFORT_FIELDS;
+export type EffortLimits = Record<EffortField, number>;
+export const YANA_EFFORT: Record<EffortLevel, EffortLimits> = {
+  quick: { turns: 8, computerTurns: 40, callsPerTurn: 5, routineTurns: 8, stuckRepeats: 3, stuckFailedTurns: 3 },
+  balanced: { turns: 16, computerTurns: 80, callsPerTurn: 5, routineTurns: 12, stuckRepeats: 3, stuckFailedTurns: 3 },
+  thorough: { turns: 30, computerTurns: 150, callsPerTurn: 8, routineTurns: 16, stuckRepeats: 4, stuckFailedTurns: 4 },
+};
+
+const limitSchema = (field: EffortField) =>
+  z
+    .number()
+    .int()
+    .min(EFFORT_FIELDS[field].min)
+    .max(EFFORT_FIELDS[field].max);
+const LimitsSchema = z.object(
+  Object.fromEntries(Object.keys(EFFORT_FIELDS).map((field) => [field, limitSchema(field as EffortField)])) as Record<
+    EffortField,
+    z.ZodNumber
+  >,
+);
+export const EffortSettingsSchema = z
+  .object({
+    defaultLevel: z.enum(EFFORT_LEVELS),
+    highestLevel: z.enum(EFFORT_LEVELS),
+    levels: z.object({ quick: LimitsSchema, balanced: LimitsSchema, thorough: LimitsSchema }),
+  })
+  .refine(
+    (value) => EFFORT_LEVELS.indexOf(value.defaultLevel) <= EFFORT_LEVELS.indexOf(value.highestLevel),
+    'Choose a default level that is not above the highest level',
+  );
+export type EffortSettings = z.output<typeof EffortSettingsSchema>;
+
+// Computer settings for every computer on the server.
+
+export const COMPUTER_SIZES = {
+  small: { cpus: 1, memoryGb: 2, diskGb: 20 },
+  standard: { cpus: 2, memoryGb: 4, diskGb: 20 },
+  large: { cpus: 4, memoryGb: 8, diskGb: 20 },
+} as const;
+export type ComputerSize = keyof typeof COMPUTER_SIZES | 'custom';
+export const ComputerSettingsSchema = z.object({
+  size: z.enum(['small', 'standard', 'large', 'custom']),
+  custom: z
+    .object({
+      cpus: z.number().int().min(1).max(16),
+      memoryGb: z.number().min(2).max(64).multipleOf(0.5),
+      diskGb: z.number().int().min(10).max(200),
+    })
+    .nullable(),
+  sleepAfterMinutes: z.number().int().min(5).max(60),
+  // On: each computer's browser runs in its own sandbox, and a computer whose sandbox cannot start does not start.
+  browserProtection: z.boolean(),
+});
+export type ComputerSettings = z.output<typeof ComputerSettingsSchema>;
+export type ComputerSettingsView = ComputerSettings & {
+  // What this server has, so that a size that does not fit can be refused.
+  machine: { cpus: number; memoryGb: number };
+};
+export const DEFAULT_COMPUTER_SETTINGS: ComputerSettings = {
+  size: 'standard',
+  custom: null,
+  sleepAfterMinutes: 10,
+  browserProtection: true,
+};
+
+// Help me write About you: up to ten questions, then a draft.
+
+export const ABOUT_YOU_MAX = 8000;
+export const AboutYouHelpSchema = z.object({
+  notes: z.string().max(ABOUT_YOU_MAX),
+  answers: z
+    .array(
+      z.union([
+        z.object({ question: z.string().min(1).max(500), answer: z.string().trim().min(1).max(2000) }),
+        z.object({ question: z.string().min(1).max(500), skipped: z.literal(true) }),
+      ]),
+    )
+    .max(10),
+  finish: z.boolean(),
+});
+export type AboutYouHelpInput = z.output<typeof AboutYouHelpSchema>;
+export type AboutYouHelpStep = { kind: 'question'; question: string } | { kind: 'draft'; content: string };

@@ -29,6 +29,13 @@
       "when": 1797401774518,
       "tag": "0003_people_and_account",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797404783902,
+      "tag": "0004_effort_and_computers",
+      "breakpoints": true
     }
   ]
 }

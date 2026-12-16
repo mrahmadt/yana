@@ -1,11 +1,28 @@
-import type { Me, Person, ServerDetails, SpaceView } from '@app/contracts';
+import {
+  type AboutYouHelpStep,
+  type AiDefaultsView,
+  COMPUTER_SIZES,
+  type ComputerSettings,
+  type ComputerSettingsView,
+  type ComputerSize,
+  EFFORT_FIELDS,
+  EFFORT_LEVELS,
+  type EffortField,
+  type EffortLevel,
+  type EffortSettings,
+  type Me,
+  type Person,
+  type ServerDetails,
+  type SpaceView,
+  YANA_EFFORT,
+} from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { House, Server, UserRound } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { authClient, authErrorText } from '../auth';
-import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
+import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
 import { Button, Field, Loading, Notice } from '../components/ui';
 import { AiStep } from '../setup/step-ai';
 import { TwoStepStep } from '../setup/step-basics';
@@ -251,6 +268,7 @@ export function ProfilePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saved = useSaved();
+  const changed = name.trim() !== me.user.name || timeZone !== me.user.timeZone;
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -268,23 +286,43 @@ export function ProfilePage() {
   };
 
   return (
-    <SettingsPage group="account" groupName="Your account" title="Profile and password">
-      <form className="stack" onSubmit={save} noValidate>
-        <Field label="Your name">
+    <SettingsPage group="account" groupName="Your account" title="Profile">
+      <div className="profile-card">
+        <span className="person-mark large" aria-hidden="true">
+          {(name.trim()[0] ?? '?').toUpperCase()}
+        </span>
+        <div className="tight">
+          <span className="profile-name">{name.trim() || me.user.name}</span>
+          <span className="supporting">{me.user.email}</span>
+          <span className="supporting">
+            {me.user.role === 'admin' ? 'Admin of this server' : 'Member of this server'}
+          </span>
+        </div>
+      </div>
+      <form className="stack-24" onSubmit={save} noValidate>
+        <Field label="Your name" hint="Your assistants call you by it.">
           {(props) => (
             <input
               {...props}
               className="input"
               maxLength={80}
+              autoComplete="name"
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
           )}
         </Field>
-        <Field label="Email address" hint="Only the admin can change it.">
+        <Field
+          label="Email address"
+          hint={
+            me.user.role === 'admin'
+              ? 'You sign in with it. Change it in People.'
+              : 'You sign in with it. Ask the admin to change it.'
+          }
+        >
           {(props) => <input {...props} className="input" value={me.user.email} readOnly />}
         </Field>
-        <Field label="Time zone">
+        <Field label="Time zone" hint="Used for times and routines, unless a space chooses another.">
           {(props) => (
             <TimeZoneSelect
               {...props}
@@ -297,12 +335,22 @@ export function ProfilePage() {
         {error && <Notice tone="error">{error}</Notice>}
         {saved.notice}
         <div>
-          <Button type="submit" variant="primary" busy={busy} disabled={!name.trim()}>
-            Save
+          <Button type="submit" variant="primary" busy={busy} disabled={!name.trim() || !changed}>
+            Save profile
           </Button>
         </div>
       </form>
+    </SettingsPage>
+  );
+}
+
+// The password and two-step sign-in together.
+export function SecurityPage() {
+  return (
+    <SettingsPage group="account" groupName="Your account" title="Sign-in and security">
       <ChangePassword />
+      <hr className="nav-rule" />
+      <TwoStepSection />
     </SettingsPage>
   );
 }
@@ -310,31 +358,35 @@ export function ProfilePage() {
 function ChangePassword() {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [signOutOthers, setSignOutOthers] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saved = useSaved();
+  const mismatch = repeat !== '' && repeat !== next;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (next.length < 8) return setError('Use at least 8 characters for the new password.');
+    if (next !== repeat) return setError('The new passwords do not match.');
     setBusy(true);
     setError(null);
     const result = await authClient.changePassword({
       currentPassword: current,
       newPassword: next,
-      revokeOtherSessions: true,
+      revokeOtherSessions: signOutOthers,
     });
     setBusy(false);
     if (result.error) return setError(authErrorText(result.error));
     setCurrent('');
     setNext('');
+    setRepeat('');
     saved.show();
   };
 
   return (
-    <form className="stack" onSubmit={submit} noValidate>
-      <h2>Change password</h2>
-      <p className="supporting">Your other devices are signed out.</p>
+    <form className="stack" onSubmit={submit} noValidate aria-labelledby="password-title">
+      <h2 id="password-title">Password</h2>
       <Field label="Current password">
         {(props) => (
           <input
@@ -347,22 +399,45 @@ function ChangePassword() {
           />
         )}
       </Field>
-      <Field label="New password" hint="At least 8 characters.">
-        {(props) => (
-          <input
-            {...props}
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            value={next}
-            onChange={(event) => setNext(event.target.value)}
-          />
-        )}
-      </Field>
+      <div className="grid-2">
+        <Field label="New password" hint="At least 8 characters.">
+          {(props) => (
+            <input
+              {...props}
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={next}
+              onChange={(event) => setNext(event.target.value)}
+            />
+          )}
+        </Field>
+        <Field label="Repeat new password" error={mismatch ? 'The passwords do not match.' : null}>
+          {(props) => (
+            <input
+              {...props}
+              className="input"
+              type="password"
+              autoComplete="new-password"
+              value={repeat}
+              onChange={(event) => setRepeat(event.target.value)}
+            />
+          )}
+        </Field>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={signOutOthers} onChange={(event) => setSignOutOthers(event.target.checked)} />
+        <span className="tight">
+          <span>Sign out of other devices</span>
+          <span className="supporting">
+            Other browsers and phones signed in to your account will need the new password.
+          </span>
+        </span>
+      </label>
       {error && <Notice tone="error">{error}</Notice>}
-      {saved.notice}
+      {saved.notice && <Notice tone="success">Password changed.</Notice>}
       <div>
-        <Button type="submit" busy={busy} disabled={!current || !next}>
+        <Button type="submit" variant="primary" busy={busy} disabled={!current || !next || !repeat}>
           Change password
         </Button>
       </div>
@@ -370,7 +445,7 @@ function ChangePassword() {
   );
 }
 
-export function TwoStepPage() {
+function TwoStepSection() {
   const { me } = useOutletContext<ShellContext>();
   const queryClient = useQueryClient();
   const [turningOff, setTurningOff] = useState(false);
@@ -392,12 +467,16 @@ export function TwoStepPage() {
   };
 
   return (
-    <SettingsPage group="account" groupName="Your account" title="Two-step sign-in">
+    <section className="stack" aria-labelledby="two-step-title">
+      <div className="row spread">
+        <h2 id="two-step-title">Two-step sign-in</h2>
+        <span className={`status ${me.user.twoFactorEnabled ? 'passed' : 'muted'}`}>
+          {me.user.twoFactorEnabled ? 'On' : 'Off'}
+        </span>
+      </div>
       {me.user.twoFactorEnabled ? (
-        <div className="stack">
-          <Notice tone="success">
-            <p>Two-step sign-in is on. You enter a code from your authenticator app when you sign in.</p>
-          </Notice>
+        <>
+          <p className="supporting">You enter a code from your authenticator app when you sign in.</p>
           {me.mfaRequired ? (
             <p className="supporting">This server requires two-step sign-in, so it cannot be turned off.</p>
           ) : turningOff ? (
@@ -431,24 +510,34 @@ export function TwoStepPage() {
               </Button>
             </div>
           )}
-        </div>
+        </>
       ) : (
-        <TwoStepStep onNext={refresh} />
+        <TwoStepStep inSettings onNext={refresh} />
       )}
-    </SettingsPage>
+    </section>
   );
 }
+
+type HelpAnswer = { question: string; answer: string } | { question: string; skipped: true };
 
 export function AboutYouPage() {
   const about = useQuery({
     queryKey: ['about-you'],
     queryFn: () => api<{ aboutYou: string }>('GET', '/api/me/about-you'),
   });
+  const defaults = useQuery({
+    queryKey: ['ai', 'defaults'],
+    queryFn: () => api<AiDefaultsView>('GET', '/api/ai/defaults'),
+  });
   const [text, setText] = useState<string | null>(null);
+  const [undo, setUndo] = useState<string | null>(null);
+  const [helping, setHelping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saved = useSaved();
-  const value = text ?? about.data?.aboutYou ?? '';
+  const savedText = about.data?.aboutYou ?? '';
+  const value = text ?? savedText;
+  const dirty = value !== savedText;
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -456,6 +545,9 @@ export function AboutYouPage() {
     setError(null);
     try {
       await api('PUT', '/api/me/about-you', { aboutYou: value });
+      await about.refetch();
+      setText(null);
+      setUndo(null);
       saved.show();
     } catch (cause) {
       setError(errorText(cause));
@@ -469,35 +561,215 @@ export function AboutYouPage() {
       group="account"
       groupName="Your account"
       title="About you"
-      intro="What every one of your assistants should know about you: how to address you, your work, your family, what you like. Assistants read it; only you write it."
+      intro="Every one of your assistants reads these notes when it talks to you, so you don't have to repeat yourself. Only you can see them, and only you can change them."
     >
       {about.isPending ? (
         <Loading />
       ) : (
         <form className="stack" onSubmit={save} noValidate>
-          <Field label="About you">
+          {defaults.data?.defaults && !helping && (
+            <div>
+              <Button variant="tonal" onClick={() => setHelping(true)}>
+                {value.trim() ? 'Help me improve this' : 'Help me write this'}
+              </Button>
+            </div>
+          )}
+          {helping && (
+            <AboutYouHelp
+              notes={value}
+              onCancel={() => setHelping(false)}
+              onUse={(draft) => {
+                setUndo(value);
+                setText(draft);
+                setHelping(false);
+              }}
+            />
+          )}
+          <Field label="Notes about you" hint={`${[...value].length} of 8000 characters`}>
             {(props) => (
               <textarea
                 {...props}
                 className="textarea"
-                rows={10}
+                rows={12}
                 maxLength={8000}
+                readOnly={helping}
                 placeholder="For example: Call me Sam. I like short answers with examples."
                 value={value}
-                onChange={(event) => setText(event.target.value)}
+                onChange={(event) => {
+                  setText(event.target.value);
+                  setUndo(null);
+                }}
               />
             )}
           </Field>
+          {undo !== null && (
+            <div className="row">
+              <span className="supporting">The draft is in the box. Save to keep it.</span>
+              <Button
+                variant="quiet"
+                onClick={() => {
+                  setText(undo);
+                  setUndo(null);
+                }}
+              >
+                Undo
+              </Button>
+            </div>
+          )}
           {error && <Notice tone="error">{error}</Notice>}
           {saved.notice}
-          <div>
-            <Button type="submit" variant="primary" busy={busy}>
+          <div className="row">
+            <Button type="submit" variant="primary" busy={busy} disabled={!dirty || helping}>
               Save
             </Button>
+            {dirty && <span className="supporting">Unsaved changes</span>}
           </div>
         </form>
       )}
     </SettingsPage>
+  );
+}
+
+// Help me write About you: up to ten questions, one at a time, then a draft to review.
+function AboutYouHelp({
+  notes,
+  onCancel,
+  onUse,
+}: {
+  notes: string;
+  onCancel: () => void;
+  onUse: (draft: string) => void;
+}) {
+  const [started, setStarted] = useState(false);
+  const [answers, setAnswers] = useState<HelpAnswer[]>([]);
+  const [question, setQuestion] = useState<string | null>(null);
+  const [answer, setAnswer] = useState('');
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState<'question' | 'draft' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const step = async (given: HelpAnswer[], finish: boolean) => {
+    setBusy(finish ? 'draft' : 'question');
+    setError(null);
+    try {
+      const next = await api<AboutYouHelpStep>('POST', '/api/me/about-you/help', { notes, answers: given, finish });
+      setAnswers(given);
+      setAnswer('');
+      if (next.kind === 'question') setQuestion(next.question);
+      else {
+        setQuestion(null);
+        setDraft(next.content);
+      }
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const withCurrent = (skipped: boolean): HelpAnswer[] =>
+    question ? [...answers, skipped ? { question, skipped: true } : { question, answer: answer.trim() }] : answers;
+
+  return (
+    <div className="help-card stack">
+      {!started ? (
+        <>
+          <h2>A few questions about you</h2>
+          <p>
+            I'll ask up to 10 short questions and write a draft of your notes. Skip any question, or finish whenever you
+            like.
+          </p>
+          <p className="supporting">
+            Your notes and answers are sent to the AI this server uses. Nothing changes until you save.
+          </p>
+          <div className="row">
+            <Button variant="quiet" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              busy={busy !== null}
+              onClick={() => {
+                setStarted(true);
+                void step([], false);
+              }}
+            >
+              Start
+            </Button>
+          </div>
+        </>
+      ) : draft !== null ? (
+        <>
+          <h2>Your draft</h2>
+          <div className={notes.trim() ? 'grid-2' : ''}>
+            {notes.trim() && (
+              <div className="stack-8">
+                <span className="label">Before</span>
+                <p className="draft-text">{notes}</p>
+              </div>
+            )}
+            <div className="stack-8">
+              <span className="label">{notes.trim() ? 'After' : 'New text'}</span>
+              <p className="draft-text">{draft}</p>
+            </div>
+          </div>
+          <div className="row">
+            <Button variant="quiet" onClick={onCancel}>
+              Discard
+            </Button>
+            <Button variant="primary" onClick={() => onUse(draft)}>
+              Use this draft
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          {busy === null && <span className="supporting">Question {answers.length + 1} of up to 10</span>}
+          {question && busy === null && (
+            <Field label={question}>
+              {(props) => (
+                <textarea
+                  {...props}
+                  className="textarea"
+                  rows={3}
+                  maxLength={2000}
+                  value={answer}
+                  onChange={(event) => setAnswer(event.target.value)}
+                />
+              )}
+            </Field>
+          )}
+          {busy !== null && (
+            <Loading label={busy === 'draft' ? 'Writing your draft…' : 'Thinking of the next question…'} />
+          )}
+          {error && <Notice tone="error">{error}</Notice>}
+          <div className="row">
+            <Button variant="quiet" onClick={onCancel}>
+              Stop
+            </Button>
+            <Button
+              disabled={busy !== null || (answers.length === 0 && !answer.trim())}
+              onClick={() => step(answer.trim() ? withCurrent(false) : answers, true)}
+            >
+              Finish now
+            </Button>
+            <Button
+              disabled={busy !== null || !question}
+              onClick={() => step(withCurrent(true), answers.length + 1 >= 10)}
+            >
+              Skip
+            </Button>
+            <Button
+              variant="primary"
+              disabled={busy !== null || !answer.trim()}
+              onClick={() => step(withCurrent(false), answers.length + 1 >= 10)}
+            >
+              Next
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -847,4 +1119,393 @@ export function SpaceLaterPage({ title, text }: { title: string; text: string })
   const { space } = useSpace();
   if (!space) return <Navigate to="/" replace />;
   return <LaterPage group="space" groupName={space.name} title={title} text={text} />;
+}
+
+const LEVEL_TEXT: Record<EffortLevel, { name: string; text: string }> = {
+  quick: { name: 'Quick', text: 'Short answers and simple tasks. Lowest cost.' },
+  balanced: { name: 'Balanced', text: 'Most everyday work, including research and connected apps.' },
+  thorough: { name: 'Thorough', text: 'Long research and computer tasks. Can cost more.' },
+};
+
+export function EffortPage() {
+  const saved = useQuery({
+    queryKey: ['settings', 'effort'],
+    queryFn: () => api<EffortSettings>('GET', '/api/settings/effort'),
+  });
+  const [draft, setDraft] = useState<EffortSettings | null>(null);
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const done = useSaved();
+  const value = draft ?? saved.data;
+  if (!value)
+    return (
+      <SettingsPage group="server" groupName="This server" title="Assistant effort">
+        {<Loading />}
+      </SettingsPage>
+    );
+
+  const tooHigh = EFFORT_LEVELS.indexOf(value.defaultLevel) > EFFORT_LEVELS.indexOf(value.highestLevel);
+  const invalid = Object.entries(typed).filter(([key, text]) => {
+    const [, field] = key.split('.') as [EffortLevel, EffortField];
+    const number = Number(text);
+    return !Number.isInteger(number) || number < EFFORT_FIELDS[field].min || number > EFFORT_FIELDS[field].max;
+  });
+  const setLimit = (level: EffortLevel, field: EffortField, text: string) => {
+    setTyped({ ...typed, [`${level}.${field}`]: text });
+    const number = Number(text);
+    if (Number.isInteger(number))
+      setDraft({ ...value, levels: { ...value.levels, [level]: { ...value.levels[level], [field]: number } } });
+  };
+  const reset = (level: EffortLevel) => {
+    setTyped(Object.fromEntries(Object.entries(typed).filter(([key]) => !key.startsWith(`${level}.`))));
+    setDraft({ ...value, levels: { ...value.levels, [level]: { ...YANA_EFFORT[level] } } });
+  };
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api('PUT', '/api/settings/effort', value);
+      await saved.refetch();
+      setDraft(null);
+      setTyped({});
+      done.show();
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const levelSelect = (
+    label: string,
+    hint: string,
+    key: 'defaultLevel' | 'highestLevel',
+    fieldError?: string | null,
+  ) => (
+    <Field label={label} hint={hint} error={fieldError}>
+      {(props) => (
+        <select
+          {...props}
+          className="select"
+          value={value[key]}
+          onChange={(event) => setDraft({ ...value, [key]: event.target.value as EffortLevel })}
+        >
+          {EFFORT_LEVELS.map((level) => (
+            <option key={level} value={level}>
+              {LEVEL_TEXT[level].name}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
+  );
+
+  return (
+    <SettingsPage
+      group="server"
+      groupName="This server"
+      title="Assistant effort"
+      intro="Effort sets how much work an assistant may do for one reply before it stops and offers Keep going. Yana's defaults suit most people, so you don't need to change anything here."
+    >
+      <ul className="list">
+        {EFFORT_LEVELS.map((level) => (
+          <li key={level}>
+            <div className="stack-8">
+              <span className="label">{LEVEL_TEXT[level].name}</span>
+              <span className="supporting">{LEVEL_TEXT[level].text}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <form className="stack-24" onSubmit={save} noValidate>
+        <div className="grid-2">
+          {levelSelect(
+            'Default level',
+            'Assistants use this level unless their own settings choose another.',
+            'defaultLevel',
+            tooHigh ? 'Choose a default level that is not above the highest level.' : null,
+          )}
+          {levelSelect(
+            'Highest level assistants may use',
+            'An assistant set above this level uses this level instead.',
+            'highestLevel',
+          )}
+        </div>
+        <Disclosure label="Advanced: adjust the numbers of each level">
+          <p className="supporting">
+            Changes apply to new replies only. The stuck guard always stays on: it ends a reply that keeps repeating the
+            same action or failing.
+          </p>
+          {EFFORT_LEVELS.map((level) => {
+            const edited = (Object.keys(EFFORT_FIELDS) as EffortField[]).some(
+              (field) => value.levels[level][field] !== YANA_EFFORT[level][field],
+            );
+            return (
+              <section key={level} className="card stack" aria-labelledby={`effort-${level}`}>
+                <div className="row spread">
+                  <h3 id={`effort-${level}`} className="label">
+                    {LEVEL_TEXT[level].name}
+                    {edited && <span className="supporting"> · Edited</span>}
+                  </h3>
+                  <Button variant="quiet" onClick={() => reset(level)} disabled={!edited}>
+                    Reset to Yana defaults
+                  </Button>
+                </div>
+                <div className="grid-2">
+                  {(Object.keys(EFFORT_FIELDS) as EffortField[]).map((field) => {
+                    const key = `${level}.${field}`;
+                    const { label, min, max } = EFFORT_FIELDS[field];
+                    const bad = invalid.some(([item]) => item === key);
+                    return (
+                      <Field
+                        key={field}
+                        label={label}
+                        hint={`Yana default: ${YANA_EFFORT[level][field]}`}
+                        error={bad ? `Enter a whole number from ${min} to ${max}.` : null}
+                      >
+                        {(props) => (
+                          <input
+                            {...props}
+                            className="input"
+                            inputMode="numeric"
+                            value={typed[key] ?? String(value.levels[level][field])}
+                            onChange={(event) => setLimit(level, field, event.target.value)}
+                          />
+                        )}
+                      </Field>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </Disclosure>
+        {error && <Notice tone="error">{error}</Notice>}
+        {done.notice}
+        <div>
+          <Button type="submit" variant="primary" busy={busy} disabled={tooHigh || invalid.length > 0 || !draft}>
+            Save effort settings
+          </Button>
+        </div>
+      </form>
+    </SettingsPage>
+  );
+}
+
+const SIZE_TEXT: Record<ComputerSize, string> = {
+  small: 'Small',
+  standard: 'Standard',
+  large: 'Large',
+  custom: 'Custom',
+};
+
+export function ComputerSettingsPage() {
+  const saved = useQuery({
+    queryKey: ['settings', 'computers'],
+    queryFn: () => api<ComputerSettingsView>('GET', '/api/settings/computers'),
+  });
+  const [draft, setDraft] = useState<ComputerSettings | null>(null);
+  const [sleepText, setSleepText] = useState<string | null>(null);
+  const [protecting, setProtecting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const done = useSaved();
+  const view = saved.data;
+  if (!view)
+    return (
+      <SettingsPage group="server" groupName="This server" title="Computer settings">
+        {<Loading />}
+      </SettingsPage>
+    );
+  const value: ComputerSettings = draft ?? view;
+  const machine = view.machine;
+  const fits = (cpus: number, memoryGb: number) => cpus <= machine.cpus && memoryGb <= machine.memoryGb;
+  const custom = value.custom ?? { cpus: 2, memoryGb: 4, diskGb: 20 };
+  const sleep = sleepText === null ? value.sleepAfterMinutes : Number(sleepText);
+  const sleepBad = !Number.isInteger(sleep) || sleep < 5 || sleep > 60;
+  const customBad =
+    value.size === 'custom' &&
+    (!fits(custom.cpus, custom.memoryGb) ||
+      custom.cpus < 1 ||
+      custom.memoryGb < 2 ||
+      custom.diskGb < 10 ||
+      custom.diskGb > 200);
+
+  const store = async (next: ComputerSettings) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api('PUT', '/api/settings/computers', next);
+      await saved.refetch();
+      setDraft(null);
+      setSleepText(null);
+      done.show();
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const numberField = (label: string, hint: string, key: 'cpus' | 'memoryGb' | 'diskGb', step = 1) => (
+    <Field label={label} hint={hint}>
+      {(props) => (
+        <input
+          {...props}
+          className="input"
+          type="number"
+          step={step}
+          value={custom[key]}
+          onChange={(event) => setDraft({ ...value, custom: { ...custom, [key]: Number(event.target.value) } })}
+        />
+      )}
+    </Field>
+  );
+
+  return (
+    <SettingsPage
+      group="server"
+      groupName="This server"
+      title="Computer settings"
+      intro="These settings apply to every computer on this server. Computers that already exist keep their size."
+    >
+      <form
+        className="stack-24"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void store({ ...value, sleepAfterMinutes: sleep, custom: value.size === 'custom' ? custom : null });
+        }}
+        noValidate
+      >
+        <fieldset className="plain-fieldset stack-8">
+          <legend className="section-title">Size of new computers</legend>
+          <p className="supporting">
+            This server has {machine.cpus} CPUs and {machine.memoryGb} GB of memory for computers.
+          </p>
+          <div className="size-grid">
+            {(['small', 'standard', 'large', 'custom'] as const).map((size) => {
+              const spec = size === 'custom' ? null : COMPUTER_SIZES[size];
+              const disabled = spec ? !fits(spec.cpus, spec.memoryGb) : false;
+              return (
+                <label key={size} className={`choice ${disabled ? 'disabled' : ''}`}>
+                  <input
+                    type="radio"
+                    name="size"
+                    checked={value.size === size}
+                    disabled={disabled}
+                    onChange={() => setDraft({ ...value, size, custom: size === 'custom' ? custom : value.custom })}
+                  />
+                  <span className="stack-8">
+                    <span className="label">{SIZE_TEXT[size]}</span>
+                    <span className="supporting">
+                      {spec
+                        ? `${spec.cpus} CPU${spec.cpus > 1 ? 's' : ''} · ${spec.memoryGb} GB of memory`
+                        : 'Choose CPUs, memory and disk'}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          {value.size === 'custom' && (
+            <div className="grid-3">
+              {numberField('CPUs', `1 to ${Math.min(16, machine.cpus)}`, 'cpus')}
+              {numberField('Memory (GB)', `2 to ${Math.min(64, machine.memoryGb)}, in steps of 0.5`, 'memoryGb', 0.5)}
+              {numberField('Disk (GB)', '10 to 200', 'diskGb')}
+            </div>
+          )}
+          {customBad && (
+            <Notice tone="error">This size does not fit this server. Choose fewer CPUs or less memory.</Notice>
+          )}
+          <p className="supporting">
+            Small, Standard and Large have 20 GB of disk. The disk size is a guide, not a hard limit: you're warned when
+            a computer nears it.
+          </p>
+        </fieldset>
+        <Field
+          label="Sleep after this many minutes without use"
+          hint="Between 5 and 60. Sleeping computers keep their files and wake in a few seconds."
+          error={sleepBad ? 'Enter a whole number from 5 to 60.' : null}
+        >
+          {(props) => (
+            <input
+              {...props}
+              className="input narrow"
+              inputMode="numeric"
+              value={sleepText ?? String(value.sleepAfterMinutes)}
+              onChange={(event) => setSleepText(event.target.value)}
+            />
+          )}
+        </Field>
+        {error && <Notice tone="error">{error}</Notice>}
+        {done.notice}
+        <div>
+          <Button
+            type="submit"
+            variant="primary"
+            busy={busy}
+            disabled={sleepBad || customBad || (draft === null && sleepText === null)}
+          >
+            Save settings
+          </Button>
+        </div>
+      </form>
+
+      <section className="stack-8" aria-labelledby="protection-title">
+        <div className="row spread">
+          <h2 id="protection-title">Browser protection</h2>
+          <span className={`status ${view.browserProtection ? 'passed' : 'warning'}`}>
+            {view.browserProtection ? 'On' : 'Off'}
+          </span>
+        </div>
+        {view.browserProtection ? (
+          <>
+            <p className="supporting">Each computer's browser runs in its own sandbox.</p>
+            <div>
+              <Button variant="danger-outline" onClick={() => setProtecting(true)}>
+                Turn off…
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="supporting">
+              Computers may run without the browser's sandbox when it can't start. A page that broke into the browser
+              could read a computer's sign-ins.
+            </p>
+            <div>
+              <Button busy={busy} onClick={() => store({ ...view, browserProtection: true })}>
+                Turn on
+              </Button>
+            </div>
+          </>
+        )}
+      </section>
+      <section className="stack-8">
+        <h2>Machines</h2>
+        <p className="supporting">
+          Other servers that run computers for this one can be added once computers are built.
+        </p>
+      </section>
+      <ConfirmDialog
+        open={protecting}
+        title="Turn off browser protection?"
+        body={
+          <p>
+            Any computer on this server could run without the browser's sandbox when the sandbox can't start, so a page
+            that broke into the browser could read that computer's sign-ins.
+          </p>
+        }
+        confirmLabel="Turn off protection"
+        onClose={() => setProtecting(false)}
+        onConfirm={() => {
+          setProtecting(false);
+          void store({ ...view, browserProtection: false });
+        }}
+      />
+    </SettingsPage>
+  );
 }
