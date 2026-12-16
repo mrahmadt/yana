@@ -279,8 +279,9 @@ export class FactsService {
     void this.embedFacts(assistantId, added).catch(() => {});
   }
 
-  // After a finished reply: learns from the person's new messages, one reply at a time per assistant. It never throws.
-  afterReply(job: LearnJob, tell: (changed: { chatId: string; messageId: string }) => void): void {
+  // After a finished reply: learns from the person's new messages, one reply at a time per assistant. It never throws;
+  // the promise settles when this reply's learning has ended.
+  afterReply(job: LearnJob, tell: (changed: { chatId: string; messageId: string }) => void): Promise<void> {
     // From now: a change of memory made while this job waits for the one before it counts too.
     const queued = Date.now();
     const previous = this.learning.get(job.assistantId) ?? Promise.resolve();
@@ -291,6 +292,7 @@ export class FactsService {
         if (this.learning.get(job.assistantId) === next) this.learning.delete(job.assistantId);
       });
     this.learning.set(job.assistantId, next);
+    return next;
   }
 
   // Whether learning of the assistant is still going on, as a promise that settles when it ends. For tests.

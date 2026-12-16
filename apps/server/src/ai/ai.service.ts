@@ -393,7 +393,7 @@ export class AiService {
     const listed = (row?.models as ListedModel[] | undefined)?.find((item) => item.id === ref.model);
     const own = row?.provider === 'openai-compatible';
     const entry = row && !own ? this.catalog.current()?.lookup(row.provider, ref.model) : undefined;
-    const limits = ((row?.limits as Limits | undefined) ?? {})[ref.model] ?? {};
+    const limits = (row?.limits as Limits | undefined)?.[ref.model] ?? {};
     const known = (own ? limits.entered : undefined) ?? listed?.contextWindow ?? entry?.contextWindow ?? UNKNOWN_WINDOW;
     return {
       window: limits.learned !== undefined ? Math.min(limits.learned, known) : known,

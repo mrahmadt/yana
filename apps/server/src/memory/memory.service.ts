@@ -9,7 +9,7 @@ import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
 import { advancedTools } from './advanced-tools';
 import { type Fact, FactsService } from './facts';
-import { charsOf, editNotes, NOTES_MAX_CHARS, type NotesEdit, notesUsed } from './notes';
+import { charsOf, editNotes, NOTES_MAX_CHARS, notesUsed } from './notes';
 import { looksLikeSecret, SECRET_REFUSED } from './secret-like';
 
 export type MemoryMode = MemorySettings['mode'];
@@ -106,39 +106,38 @@ export class MemoryService {
       input: RememberInput,
       pending: 'Saving to memory…',
       run: async (raw): Promise<ToolOutcome> => {
-        const input = RememberInput.parse(raw);
-        if (looksLikeSecret(input.content))
-          return {
-            output: { error: SECRET_REFUSED },
-            status: 'failed',
-            summary: 'Not saved: it looked like a password or a code.',
-          };
-        let edit: NotesEdit | undefined;
+        let outcome: ToolOutcome | undefined;
         await this.change(assistantId, userId, (current) => {
-          edit = editNotes(current, { content: input.content, oldText: input.old_text });
-          return edit.ok ? { ok: true, content: edit.content } : null;
+          const applied = applyRemember(current, raw);
+          outcome = applied.outcome;
+          return applied.content === null ? null : { ok: true, content: applied.content };
         });
-        if (!edit) throw new Error('The notes were not read');
-        if (!edit.ok) {
-          const refused = REFUSED[edit.code];
-          return { output: { error: refused.model, notes: edit.entries }, status: 'failed', summary: refused.page };
-        }
-        const { change, note, before, content } = edit;
-        const summary =
-          change === 'added'
-            ? `Saved to memory: ${shown(note ?? '')}`
-            : change === 'changed'
-              ? `Changed in memory: ${shown(note ?? '')}`
-              : change === 'removed'
-                ? // A note that the person wrote on the Memory page may hold a secret: it is not repeated.
-                  looksLikeSecret(before ?? '')
-                  ? 'Removed a note from memory.'
-                  : `Removed from memory: ${shown(before ?? '')}`
-                : note
-                  ? `Already in memory: ${shown(note)}`
-                  : 'Nothing to save.';
-        return { output: { change, note, before, used: notesUsed(content) }, status: 'done', summary };
+        if (!outcome) throw new Error('The notes were not read');
+        return outcome;
       },
+    };
+  }
+
+  // remember on a copy of the notes, which `commit` writes later in one go: the save before a long chat's summary.
+  staged(notes: string): { tool: RunTool; notes(): string; saved(): string[] } {
+    let draft = notes;
+    const saved: string[] = [];
+    return {
+      tool: {
+        description: REMEMBER,
+        input: RememberInput,
+        pending: 'Saving to memory…',
+        run: async (raw) => {
+          const { content, outcome } = applyRemember(draft, raw);
+          if (content !== null && content !== draft) {
+            draft = content;
+            saved.push(outcome.summary);
+          }
+          return outcome;
+        },
+      },
+      notes: () => draft,
+      saved: () => saved,
     };
   }
 
@@ -173,6 +172,44 @@ export class MemoryService {
     }
     throw new ConflictException('Memory is being changed by something else. Try again.');
   }
+}
+
+// One call of remember on notes as text: what the model and the page are told, and the notes after it (null when the
+// call was refused and nothing changes).
+function applyRemember(current: string, raw: unknown): { content: string | null; outcome: ToolOutcome } {
+  const input = RememberInput.parse(raw);
+  if (looksLikeSecret(input.content))
+    return {
+      content: null,
+      outcome: {
+        output: { error: SECRET_REFUSED },
+        status: 'failed',
+        summary: 'Not saved: it looked like a password or a code.',
+      },
+    };
+  const edit = editNotes(current, { content: input.content, oldText: input.old_text });
+  if (!edit.ok) {
+    const refused = REFUSED[edit.code];
+    return {
+      content: null,
+      outcome: { output: { error: refused.model, notes: edit.entries }, status: 'failed', summary: refused.page },
+    };
+  }
+  const { change, note, before, content } = edit;
+  const summary =
+    change === 'added'
+      ? `Saved to memory: ${shown(note ?? '')}`
+      : change === 'changed'
+        ? `Changed in memory: ${shown(note ?? '')}`
+        : change === 'removed'
+          ? // A note that the person wrote on the Memory page may hold a secret: it is not repeated.
+            looksLikeSecret(before ?? '')
+            ? 'Removed a note from memory.'
+            : `Removed from memory: ${shown(before ?? '')}`
+          : note
+            ? `Already in memory: ${shown(note)}`
+            : 'Nothing to save.';
+  return { content, outcome: { output: { change, note, before, used: notesUsed(content) }, status: 'done', summary } };
 }
 
 export { charsOf, NOTES_MAX_CHARS };

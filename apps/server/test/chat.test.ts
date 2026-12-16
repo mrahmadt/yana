@@ -4,6 +4,7 @@ import { type AssistantView, type ChatEvent, type ChatMessage, isUnread } from '
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ChatService } from '../src/chat/chat.service';
 import { ChatEvents } from '../src/chat/events';
+import { SummaryService } from '../src/chat/summary';
 import { FactsService } from '../src/memory/facts';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -51,6 +52,15 @@ function startFakeAi() {
     refuse: [] as string[],
     // A request that follows a tool call is refused with this error (HTTP 400).
     refuseAfterTool: null as string | null,
+    // What the writer of a chat's summary answers ('' fails it, as an empty summary does), and what it was asked.
+    summary: '',
+    summaryRequests: [] as { messages: { role: string; content: string }[] }[],
+    // Wait before the writer answers, until `releaseSummary` is called.
+    holdSummary: false,
+    releaseSummary: () => {},
+    // The tool calls of Basic memory's save before a summary, and what it was asked.
+    saveCalls: [] as Record<string, unknown>[],
+    saveRequests: [] as { messages: { role: string; content: string }[] }[],
   };
   const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
     response.write(
@@ -104,7 +114,38 @@ function startFakeAi() {
         );
         return;
       }
-      if (String(parsed.messages?.[0]?.content ?? '').includes('Extract lasting memories')) {
+      const system = String(parsed.messages?.[0]?.content ?? '');
+      if (system.includes('You write the summary of the earlier part')) {
+        state.summaryRequests.push(parsed);
+        if (state.holdSummary) await new Promise<void>((resolve) => (state.releaseSummary = resolve));
+        response.setHeader('content-type', 'text/event-stream');
+        send(response, { role: 'assistant', content: state.summary });
+        send(response, {}, 'stop');
+        response.end('data: [DONE]\n\n');
+        return;
+      }
+      if (system.includes('are about to be replaced by a short summary')) {
+        state.saveRequests.push(parsed);
+        const afterTool = parsed.messages.some((message: { role: string }) => message.role === 'tool');
+        response.setHeader('content-type', 'text/event-stream');
+        if (!afterTool && state.saveCalls.length > 0) {
+          send(response, {
+            role: 'assistant',
+            tool_calls: state.saveCalls.splice(0).map((args, index) => ({
+              index,
+              id: `save_${index}`,
+              type: 'function',
+              function: { name: 'remember', arguments: JSON.stringify(args) },
+            })),
+          });
+          send(response, {}, 'tool_calls');
+        } else {
+          send(response, {}, 'stop');
+        }
+        response.end('data: [DONE]\n\n');
+        return;
+      }
+      if (system.includes('Extract lasting memories')) {
         state.learnRequests.push(parsed);
         if (state.holdLearn) await new Promise<void>((resolve) => (state.releaseLearn = resolve));
         response.setHeader('content-type', 'text/event-stream');
@@ -1170,5 +1211,193 @@ describe('long chats', () => {
     // The call with the tool, then the refused one; nothing more.
     expect(ai.requests.length - before).toBe(2);
     await admin.put('/api/settings/memory', { mode: 'off' });
+  });
+});
+
+describe('summaries', () => {
+  let spaceId: string;
+  let chat: string;
+  let assistant: string;
+  const windowIs = (tokens: number | null) =>
+    yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb where id = $1`,
+      [connectionId, tokens],
+    );
+  const fresh = async () => {
+    assistant = (
+      await admin.post(`/api/spaces/${spaceId}/assistants`, {
+        name: 'Summer',
+        personality: null,
+        kite: null,
+        instructions: '',
+        about: '',
+      })
+    ).json.id;
+    chat = (await admin.get(`/api/assistants/${assistant}/chat`)).json.chatId;
+  };
+  const fill = async (count: number, chars: number, from = 0) => {
+    for (let i = from; i < from + count; i++)
+      await yana.db.pool.query(
+        "insert into messages (chat_id, role, text) values ($1, 'user', $2), ($1, 'assistant', $3)",
+        [chat, `Question ${i} ${'q'.repeat(chars)}`, `Answer ${i} ${'a'.repeat(chars)}`],
+      );
+  };
+  const say = async (text: string) => {
+    const page = await listen(admin);
+    const sent = await admin.post(`/api/chats/${chat}/messages`, { text });
+    const ended = await page.ended(sent.json.reply.id);
+    await yana.app.get(SummaryService).settled(chat);
+    return { page, ended, id: sent.json.reply.id as string };
+  };
+  const summaries = async () =>
+    (
+      await yana.db.pool.query('select through_seq, text from chat_summaries where chat_id = $1 order by through_seq', [
+        chat,
+      ])
+    ).rows;
+  const lastReplyRequest = () => {
+    const request = ai.requests.at(-1);
+    return {
+      system: request?.messages[0]?.content ?? '',
+      messages: request?.messages.slice(1).map((message) => message.content) ?? [],
+    };
+  };
+
+  beforeAll(async () => {
+    spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
+    await admin.put('/api/settings/memory', { mode: 'off' });
+    await windowIs(16_000);
+  });
+  afterAll(async () => {
+    ai.summary = '';
+    await windowIs(null);
+  });
+
+  it('writes a summary after a reply, without a wait, and gives it with the messages after its boundary', async () => {
+    await fresh();
+    await fill(30, 300);
+    ai.summary = '2026-12-16: Ahmad asked thirty questions and got thirty answers.';
+    const before = ai.summaryRequests.length;
+    const { page, ended } = await say('What did I ask first?');
+    expect(ended.status).toBe('complete');
+    expect(ai.summaryRequests.length).toBeGreaterThan(before);
+    const [summary] = await summaries();
+    expect(summary?.text).toBe(ai.summary);
+    // The page is told; the chat says where it ends.
+    const told = await page.until((event) => event.type === 'summary' && event.chatId === chat && event.summary);
+    page.close();
+    expect(told.throughSeq).toBe(Number(summary?.through_seq));
+    const view = (await admin.get(`/api/assistants/${assistant}/chat`)).json;
+    expect(view.summary).toMatchObject({ throughSeq: Number(summary?.through_seq) });
+    // The writer read the messages as data, dated, and the person's later words for corrections only.
+    const asked = JSON.parse(ai.summaryRequests[before]?.messages.at(-1)?.content ?? '{}');
+    expect(asked.messages[0]).toMatchObject({ who: 'Ahmad', text: expect.stringContaining('Question 0') });
+    expect(asked.laterMessages).toContain('What did I ask first?');
+    // The next request carries the summary in the instructions, and only the messages after its boundary.
+    await say('And then?');
+    const next = lastReplyRequest();
+    expect(next.system).toContain(ai.summary);
+    expect(next.system).toContain('Summary of the earlier part of this chat');
+    expect(next.messages.join('\n')).not.toContain('Question 0 ');
+    expect(next.messages.at(-1)).toContain('And then?');
+    // The person can read it, nobody else.
+    const read = await admin.get(`/api/chats/${chat}/summary?through=${summary?.through_seq}`);
+    expect(read.json).toMatchObject({ text: ai.summary, from: expect.any(String), to: expect.any(String) });
+    expect((await sara.get(`/api/chats/${chat}/summary?through=${summary?.through_seq}`)).status).toBe(404);
+  });
+
+  it('keeps no summary that is empty or not smaller, and tries again only once the chat has grown', async () => {
+    await fresh();
+    await fill(30, 300);
+    ai.summary = '';
+    const before = ai.summaryRequests.length;
+    await say('One');
+    expect(ai.summaryRequests.length).toBe(before + 1);
+    expect(await summaries()).toEqual([]);
+    // Not again at once.
+    await say('Two');
+    expect(ai.summaryRequests.length).toBe(before + 1);
+    // Once the chat has grown by a quarter of its threshold, again; a summary longer than what it replaces is not kept.
+    await fill(10, 300, 100);
+    ai.summary = 'x'.repeat(100_000);
+    await say('Three');
+    expect(ai.summaryRequests.length).toBeGreaterThan(before + 1);
+    expect(await summaries()).toEqual([]);
+  });
+
+  it('writes a long part in pieces, each taking in the summary so far', async () => {
+    await fresh();
+    await fill(40, 1500);
+    ai.summary = '2026-12-16: a part.';
+    const before = ai.summaryRequests.length;
+    await say('Summarize me');
+    expect(ai.summaryRequests.length - before).toBeGreaterThan(1);
+    const second = JSON.parse(ai.summaryRequests[before + 1]?.messages.at(-1)?.content ?? '{}');
+    expect(second.previousSummary).toBe('2026-12-16: a part.');
+    expect((await summaries()).length).toBe(1);
+  });
+
+  it('drops the work when the person writes meanwhile, and plans again', async () => {
+    await fresh();
+    await fill(30, 300);
+    ai.summary = '2026-12-16: earlier.';
+    ai.holdSummary = true;
+    const page = await listen(admin);
+    const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'First' });
+    await page.ended(first.json.reply.id);
+    for (let waited = 0; ai.summaryRequests.length === 0 && waited < 5000; waited += 20)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    const second = await admin.post(`/api/chats/${chat}/messages`, { text: 'Forget what I said about the questions' });
+    await page.ended(second.json.reply.id);
+    page.close();
+    ai.holdSummary = false;
+    ai.releaseSummary();
+    for (let i = 0; i < 3; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      ai.releaseSummary();
+    }
+    await yana.app.get(SummaryService).settled(chat);
+    const kept = await summaries();
+    expect(kept.length).toBe(1);
+    // The summary that was kept was written knowing the newer message.
+    const asked = JSON.parse(ai.summaryRequests.at(-1)?.messages.at(-1)?.content ?? '{}');
+    expect(asked.laterMessages).toContain('Forget what I said about the questions');
+  });
+
+  it('with Basic memory, saves what matters first, once, and shows it under the reply', async () => {
+    await fresh();
+    await admin.put('/api/settings/memory', { mode: 'basic' });
+    await fill(30, 300);
+    ai.summary = '2026-12-16: earlier.';
+    ai.saveCalls = [{ content: 'Asked thirty questions' }];
+    const saves = ai.saveRequests.length;
+    const { ended, id } = await say('Keep going');
+    expect(ended.status).toBe('complete');
+    expect(ai.saveRequests.length).toBeGreaterThan(saves);
+    const notes = (await admin.get(`/api/assistants/${assistant}/memory`)).json.notes;
+    expect(notes).toContain('Asked thirty questions');
+    const reply = (await admin.get(`/api/assistants/${assistant}/chat`)).json.messages.find(
+      (message: { id: string }) => message.id === id,
+    );
+    expect(reply.tools.map((call: { name: string; summary: string }) => [call.name, call.summary])).toEqual([
+      ['learned', 'Saved to memory: Asked thirty questions'],
+    ]);
+    // What it read is not read again.
+    const { rows } = await yana.db.pool.query('select memory_saved_seq from chats where id = $1', [chat]);
+    expect(Number(rows[0].memory_saved_seq)).toBe(Number((await summaries())[0]?.through_seq));
+    await admin.put('/api/settings/memory', { mode: 'off' });
+  });
+
+  it('shows earlier messages a page at a time', async () => {
+    await fresh();
+    await fill(130, 10);
+    const view = (await admin.get(`/api/assistants/${assistant}/chat`)).json;
+    expect(view.messages).toHaveLength(200);
+    expect(view.hasEarlier).toBe(true);
+    const earlier = (await admin.get(`/api/assistants/${assistant}/chat?before=${view.messages[0].seq}`)).json;
+    expect(earlier.messages).toHaveLength(60);
+    expect(earlier.hasEarlier).toBe(false);
+    expect(earlier.messages.at(-1).seq).toBeLessThan(view.messages[0].seq);
+    expect((await admin.get(`/api/assistants/${assistant}/chat?before=0`)).status).toBe(400);
   });
 });
