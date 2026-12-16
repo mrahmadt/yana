@@ -1,82 +1,19 @@
-import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createApp } from '../src/app';
-import type { Config } from '../src/config';
-import { createDb, migrateDb } from '../src/db';
 import { createSetupLink } from '../src/setup/links';
+import { PUBLIC_URL, startYana, type Yana } from './harness';
 
-const PUBLIC_URL = 'http://yana.test';
-
-let container: StartedPostgreSqlContainer;
-let app: NestFastifyApplication;
-let db: ReturnType<typeof createDb>;
+let yana: Yana;
+let db: Yana['db'];
+const browser = () => yana.browser();
 
 beforeAll(async () => {
-  container = await new PostgreSqlContainer('pgvector/pgvector:0.8.7-pg18-trixie').start();
-  db = createDb(container.getConnectionUri());
-  await migrateDb(db.db);
-  const config: Config = {
-    DATABASE_URL: container.getConnectionUri(),
-    AUTH_SECRET: 'a-development-secret-that-is-long-enough-for-tests',
-    SECRETS_KEY: Buffer.alloc(32, 7).toString('base64'),
-    PUBLIC_URL,
-    EXTRA_ORIGINS: [],
-    PORT: 3999,
-    SERVER_NAME: 'Test Yana',
-    YANA_CLOUD_URL: 'http://cloud.invalid',
-    MOBILE_DOWNLOAD_URL: 'https://yana-assistants.com/download',
-    WEB_DIR: '/nonexistent',
-    MODEL_CATALOG: 'off',
-  };
-  app = await createApp(config, db.db);
-  await app.getHttpAdapter().getInstance().ready();
+  yana = await startYana();
+  db = yana.db;
 });
 
 afterAll(async () => {
-  await app?.close();
-  await db?.pool.end();
-  await container?.stop();
+  await yana?.close();
 });
-
-// A browser: keeps cookies and sends the Origin header that Better Auth checks.
-function browser() {
-  const cookies = new Map<string, string>();
-  const request = async (
-    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
-    url: string,
-    body?: unknown,
-    headers: Record<string, string> = {},
-  ) => {
-    const response = await app
-      .getHttpAdapter()
-      .getInstance()
-      .inject({
-        method,
-        url,
-        headers: {
-          origin: PUBLIC_URL,
-          cookie: [...cookies].map(([name, value]) => `${name}=${value}`).join('; '),
-          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-          ...headers,
-        },
-        payload: body === undefined ? undefined : JSON.stringify(body),
-      });
-    for (const cookie of [response.headers['set-cookie'] ?? []].flat()) {
-      const [pair] = cookie.split(';');
-      const [name, value] = (pair ?? '').split('=');
-      if (name) cookies.set(name, value ?? '');
-    }
-    return { status: response.statusCode, json: response.body ? JSON.parse(response.body) : undefined };
-  };
-  return {
-    get: (url: string, headers?: Record<string, string>) => request('GET', url, undefined, headers),
-    post: (url: string, body?: unknown, headers?: Record<string, string>) => request('POST', url, body ?? {}, headers),
-    put: (url: string, body: unknown) => request('PUT', url, body),
-    patch: (url: string, body: unknown) => request('PATCH', url, body),
-    request: (method: 'DELETE', url: string) => request(method, url),
-  };
-}
 
 const ADMIN = { name: 'Admin', email: 'admin@example.com', password: 'correct horse 1' };
 

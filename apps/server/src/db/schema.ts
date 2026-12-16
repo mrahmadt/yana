@@ -1,5 +1,16 @@
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, index, integer, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 // Better Auth's tables, with Yana's own fields on the user.
 
@@ -202,3 +213,44 @@ export const modelCatalog = pgTable('model_catalog', {
   data: jsonb('data').notNull(),
   fetchedAt: timestamp('fetched_at').notNull(),
 });
+
+// A conversation. The private chat of an assistant: one per assistant.
+export const chats = pgTable('chats', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  assistantId: uuid('assistant_id')
+    .notNull()
+    .unique()
+    .references(() => assistants.id, { onDelete: 'cascade' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const messages = pgTable(
+  'messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // The order of a chat's messages. A message and its reply are written together, so their times are equal.
+    seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity().notNull(),
+    chatId: uuid('chat_id')
+      .notNull()
+      .references(() => chats.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['user', 'assistant'] }).notNull(),
+    text: text('text').notNull().default(''),
+    // A reply is `streaming` while it is written. It ends as complete, stopped (by the person) or failed.
+    status: text('status', { enum: ['complete', 'streaming', 'stopped', 'failed'] })
+      .notNull()
+      .default('complete'),
+    // Which try of a reply this is: 1, and one more for each Try again.
+    attempt: integer('attempt').notNull().default(1),
+    // Why a reply failed, as a sentence for the person.
+    error: text('error'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('messages_chat_seq_idx').on(table.chatId, table.seq),
+    // A chat has one reply in progress at most.
+    uniqueIndex('messages_one_streaming_idx').on(table.chatId).where(sql`${table.status} = 'streaming'`),
+  ],
+);

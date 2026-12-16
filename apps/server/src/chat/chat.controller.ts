@@ -1,0 +1,89 @@
+import { type ChatEvent, type ChatMessage, type ChatView, SendMessageSchema } from '@app/contracts';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+  Sse,
+  UseGuards,
+} from '@nestjs/common';
+import { Observable } from 'rxjs';
+import { type AuthedRequest, SignedInGuard } from '../guards';
+import { parseBody } from '../http';
+import { ChatService } from './chat.service';
+import { ChatEvents } from './events';
+
+// A line that carries nothing keeps the stream open through proxies that close a quiet connection.
+const PING_MS = 20_000;
+// A stream ends after this long. The page connects again, which checks that the person is still signed in.
+const STREAM_MS = 5 * 60_000;
+
+const userId = (request: AuthedRequest) => request.user?.id ?? '';
+
+// The signed-in person's chats with their assistants.
+@Controller('api')
+@UseGuards(SignedInGuard)
+export class ChatController {
+  constructor(
+    @Inject(ChatService) private readonly chat: ChatService,
+    @Inject(ChatEvents) private readonly chatEvents: ChatEvents,
+  ) {}
+
+  @Get('assistants/:id/chat')
+  open(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<ChatView> {
+    return this.chat.open(userId(request), id);
+  }
+
+  @Post('chats/:id/messages')
+  send(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<{ message: ChatMessage; reply: ChatMessage }> {
+    return this.chat.send(userId(request), id, parseBody(SendMessageSchema, body).text);
+  }
+
+  // `message` is null when the reply was not being written any more.
+  @Post('chats/:id/messages/:messageId/stop')
+  @HttpCode(200)
+  async stop(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+  ): Promise<{ message: ChatMessage | null }> {
+    return { message: await this.chat.stop(userId(request), id, messageId) };
+  }
+
+  @Post('chats/:id/messages/:messageId/retry')
+  async retry(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+  ): Promise<{ reply: ChatMessage }> {
+    return { reply: await this.chat.retry(userId(request), id, messageId) };
+  }
+
+  // Everything that happens in the person's chats, for as long as a page listens.
+  @Sse('events')
+  events(@Req() request: AuthedRequest): Observable<{ data: ChatEvent }> {
+    const id = userId(request);
+    return new Observable((subscriber) => {
+      const stop = this.chatEvents.subscribe(id, {
+        next: (event) => subscriber.next({ data: event }),
+        end: () => subscriber.complete(),
+      });
+      const ping = setInterval(() => subscriber.next({ data: { type: 'ping' } }), PING_MS);
+      const end = setTimeout(() => subscriber.complete(), STREAM_MS);
+      return () => {
+        stop();
+        clearInterval(ping);
+        clearTimeout(end);
+      };
+    });
+  }
+}

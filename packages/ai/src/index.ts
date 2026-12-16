@@ -1,4 +1,13 @@
-export { embeddingModel, generateReply, languageModel, listModels, testEmbedding, testModel } from './ai';
+export {
+  type ChatTurn,
+  embeddingModel,
+  generateReply,
+  languageModel,
+  listModels,
+  streamReply,
+  testEmbedding,
+  testModel,
+} from './ai';
 export {
   type CatalogEntry,
   effortLevelsFor,

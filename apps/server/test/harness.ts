@@ -1,0 +1,84 @@
+import type { AddressInfo } from 'node:net';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { createApp } from '../src/app';
+import type { Config } from '../src/config';
+import { createDb, migrateDb } from '../src/db';
+
+export const PUBLIC_URL = 'http://yana.test';
+
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+// A Yana server on a disposable PostgreSQL. `url` is where it listens, for requests that must stream.
+export async function startYana() {
+  const container = await new PostgreSqlContainer('pgvector/pgvector:0.8.7-pg18-trixie').start();
+  const db = createDb(container.getConnectionUri());
+  await migrateDb(db.db);
+  const config: Config = {
+    DATABASE_URL: container.getConnectionUri(),
+    AUTH_SECRET: 'a-development-secret-that-is-long-enough-for-tests',
+    SECRETS_KEY: Buffer.alloc(32, 7).toString('base64'),
+    PUBLIC_URL,
+    EXTRA_ORIGINS: [],
+    PORT: 3999,
+    SERVER_NAME: 'Test Yana',
+    YANA_CLOUD_URL: 'http://cloud.invalid',
+    MOBILE_DOWNLOAD_URL: 'https://yana-assistants.com/download',
+    WEB_DIR: '/nonexistent',
+    MODEL_CATALOG: 'off',
+  };
+  const app: NestFastifyApplication = await createApp(config, db.db);
+  await app.listen({ port: 0, host: '127.0.0.1' });
+  const { port } = app.getHttpServer().address() as AddressInfo;
+
+  // A browser: keeps cookies and sends the Origin header that Better Auth checks.
+  function browser() {
+    const cookies = new Map<string, string>();
+    const cookie = () => [...cookies].map(([name, value]) => `${name}=${value}`).join('; ');
+    const request = async (method: Method, url: string, body?: unknown, headers: Record<string, string> = {}) => {
+      const response = await app
+        .getHttpAdapter()
+        .getInstance()
+        .inject({
+          method,
+          url,
+          headers: {
+            origin: PUBLIC_URL,
+            cookie: cookie(),
+            ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+            ...headers,
+          },
+          payload: body === undefined ? undefined : JSON.stringify(body),
+        });
+      for (const item of [response.headers['set-cookie'] ?? []].flat()) {
+        const [pair] = item.split(';');
+        const [name, value] = (pair ?? '').split('=');
+        if (name) cookies.set(name, value ?? '');
+      }
+      return { status: response.statusCode, json: response.body ? JSON.parse(response.body) : undefined };
+    };
+    return {
+      cookie,
+      get: (url: string, headers?: Record<string, string>) => request('GET', url, undefined, headers),
+      post: (url: string, body?: unknown, headers?: Record<string, string>) =>
+        request('POST', url, body ?? {}, headers),
+      put: (url: string, body: unknown) => request('PUT', url, body),
+      patch: (url: string, body: unknown) => request('PATCH', url, body),
+      request: (method: 'DELETE', url: string) => request(method, url),
+    };
+  }
+
+  return {
+    app,
+    db,
+    url: `http://127.0.0.1:${port}`,
+    browser,
+    async close() {
+      await app.close();
+      await db.pool.end();
+      await container.stop();
+    },
+  };
+}
+
+export type Yana = Awaited<ReturnType<typeof startYana>>;

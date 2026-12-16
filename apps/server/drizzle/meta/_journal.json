@@ -43,6 +43,13 @@
       "when": 1797412182239,
       "tag": "0005_space_about_you",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797423804017,
+      "tag": "0006_chat",
+      "breakpoints": true
     }
   ]
 }
