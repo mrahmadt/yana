@@ -436,9 +436,10 @@ export class ChatService implements BeforeApplicationShutdown {
       maxSteps: MAX_STEPS,
       // A model with a small context window gets less of a long chat: as many characters as its window has tokens.
       messages: conversationOf(
-        before.reverse(),
+        before.reverse().map((row) => ({ ...row, tools: row.tools as ToolCall[] })),
         zone,
         Math.min(HISTORY_MAX_CHARS, run.model.contextWindow ?? HISTORY_MAX_CHARS),
+        new Set(Object.keys(runTools)),
       ),
     };
   }

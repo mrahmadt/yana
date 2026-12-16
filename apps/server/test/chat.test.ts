@@ -471,10 +471,18 @@ describe('Basic memory', () => {
     expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('added');
 
     // The next reply has the notes in its instructions, at the end.
+    const nextPage = await listen(admin);
     const next = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Who is Lina?' });
-    await (await listen(admin)).ended(next.json.reply.id).catch(() => {});
+    await nextPage.ended(next.json.reply.id);
+    nextPage.close();
     const system = lastSystem();
     expect(system.endsWith('<notes>\nMy sister is Lina\nPrefers short answers\n</notes>')).toBe(true);
+    // The earlier saves come back to the model as the calls they were, with what each did.
+    const results = (ai.requests.at(-1)?.messages ?? []).filter((message) => message.role === 'tool');
+    expect(results.map((message) => message.content)).toEqual([
+      'Saved to memory: My sister is Lina',
+      'Saved to memory: Prefers short answers',
+    ]);
     // A chat opened again shows the saves in the reply.
     const reply = (await messagesOf()).find((message) => message.id === sent.json.reply.id);
     expect(reply?.tools.map((call) => call.status)).toEqual(['done', 'done']);

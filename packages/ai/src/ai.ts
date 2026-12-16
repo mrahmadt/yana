@@ -2,7 +2,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogle } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { type EmbeddingModel, embed, type LanguageModel, stepCountIs, streamText, tool } from 'ai';
+import { type EmbeddingModel, embed, type LanguageModel, type ModelMessage, stepCountIs, streamText, tool } from 'ai';
 import { z } from 'zod';
 import { chatGptLanguageModel, listChatGptModels } from './chatgpt';
 import { copilotLanguageModel, listCopilotModels } from './copilot';
@@ -264,7 +264,38 @@ export async function generateReply(
   }
 }
 
-export type ChatTurn = { role: 'user' | 'assistant'; content: string };
+// A message of the conversation. An earlier reply may carry what its tools did, as a line each; the model gets them as
+// the tool calls they were, so that it knows what it did and does not copy them into its words.
+export type ChatTurn =
+  | { role: 'user'; content: string }
+  | { role: 'assistant'; content: string; tools?: { id: string; name: string; result: string }[] };
+
+// The conversation as the AI SDK takes it. `withTools`: earlier tool calls are given only when the request offers
+// tools; a provider may refuse tool calls in a request without them.
+function modelMessages(turns: ChatTurn[], withTools: boolean): ModelMessage[] {
+  return turns.flatMap((turn): ModelMessage[] => {
+    if (turn.role === 'user') return [{ role: 'user', content: turn.content }];
+    const calls = withTools ? (turn.tools ?? []) : [];
+    const text: ModelMessage[] = turn.content.trim() ? [{ role: 'assistant', content: turn.content }] : [];
+    if (calls.length === 0) return text;
+    return [
+      {
+        role: 'assistant',
+        content: calls.map((call) => ({ type: 'tool-call', toolCallId: call.id, toolName: call.name, input: {} })),
+      },
+      {
+        role: 'tool',
+        content: calls.map((call) => ({
+          type: 'tool-result',
+          toolCallId: call.id,
+          toolName: call.name,
+          output: { type: 'text', value: call.result },
+        })),
+      },
+      ...text,
+    ];
+  });
+}
 
 // A tool that a reply may call: what it does, for the model, what it takes, and what runs. What `run` returns goes back
 // to the model; a tool that throws gives the model a plain failure, never the error itself.
@@ -328,7 +359,7 @@ export async function* streamReply(
       const result = streamText({
         model,
         system: tools || !request.tools ? request.system : (request.systemWithoutTools ?? request.system),
-        messages: request.messages,
+        messages: modelMessages(request.messages, Boolean(tools)),
         abortSignal: options.signal,
         maxRetries: 1,
         onError: quiet,
