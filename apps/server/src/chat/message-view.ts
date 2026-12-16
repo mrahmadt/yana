@@ -11,5 +11,7 @@ export const messageView = (row: typeof messages.$inferSelect): ChatMessage => (
   attempt: row.attempt,
   error: row.error,
   tools: row.tools as ToolCall[],
+  sources: row.sources as ChatMessage['sources'],
+  continuable: row.continuable,
   createdAt: row.createdAt.toISOString(),
 });

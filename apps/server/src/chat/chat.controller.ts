@@ -90,6 +90,18 @@ export class ChatController {
     return { message: await this.chat.stop(userId(request), id, messageId, attempt) };
   }
 
+  // Keep going: the newest reply, stopped at its effort limit, goes on.
+  @Post('chats/:id/messages/:messageId/continue')
+  async keepGoing(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+    @Body() body: unknown,
+  ): Promise<{ reply: ChatMessage }> {
+    const { attempt } = parseBody(ReplyAttemptSchema, body);
+    return { reply: await this.chat.keepGoing(userId(request), id, messageId, attempt) };
+  }
+
   @Post('chats/:id/messages/:messageId/retry')
   async retry(
     @Req() request: AuthedRequest,

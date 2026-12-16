@@ -35,6 +35,10 @@ export type ChatMessage = {
   error: string | null;
   // The reply's tool calls, in the order they were made.
   tools: ToolCall[];
+  // The pages the AI's own search cited, for the page to list under the answer.
+  sources: { title: string; url: string }[];
+  // The reply stopped at its effort limit, and Keep going can take it on.
+  continuable: boolean;
   createdAt: string;
 };
 // Where a chat's newest summary ends: the messages up to `throughSeq` reach the model through it.

@@ -22,6 +22,8 @@ const reply = (over: Partial<ChatMessage> = {}): ChatMessage => ({
   attempt: 1,
   error: null,
   tools: [],
+  sources: [],
+  continuable: false,
   createdAt: '2026-12-16T10:00:00.000Z',
   ...over,
 });

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AiError, type ChatTool, type ChatTurn } from '@app/ai';
+import { AiError, type ChatTool, type ChatTurn, type SavedStep } from '@app/ai';
 import type {
   ChatMessage,
   ChatView,
@@ -91,11 +91,27 @@ type Run = {
   toolStarted: boolean;
   // The DBOS workflow that writes this try.
   workflowId: string;
+  // The pages the AI's own search cited; whether the effort limits ended it, and the steps to go on from.
+  sources: { title: string; url: string }[];
+  paused: SavedStep[] | null;
+  // Keep going: the text and steps the reply goes on from.
+  from: Continuation | null;
+  // The limits of the assistant's effort level.
+  effort?: { turns: number; callsPerTurn: number; stuckRepeats: number; stuckFailedTurns: number };
+  // Tool calls that ran in each model call, for the limit of calls in one.
+  callsInStep: Map<number, number>;
   // How its request was counted, for the summary of the chat that may follow.
   summary?: SummaryJob;
   // It ended because the provider refused it as too long.
   tooLong?: boolean;
 };
+
+// What a reply that stopped at its effort limit goes on from: its text and its finished steps.
+type Continuation = { text: string; steps: SavedStep[]; tools: ToolCall[]; sources: { title: string; url: string }[] };
+const KEEP_GOING = 'Go on with the task from where you stopped.';
+const LAST_LINE =
+  'This is your last step for now: answer with what you have found, say what is left to do, and that the person can press Keep going.';
+const MAX_SOURCES = 20;
 
 // What one request of a reply holds, and what it is counted as.
 type Built = Awaited<ReturnType<ChatService['request']>>;
@@ -115,6 +131,7 @@ const CHECKPOINT_MS = 1000;
 const NO_MODEL = 'No AI model is set up yet. An admin can connect one in Settings, under AI and voice.';
 const STILL_REPLYING = 'The assistant is still replying. Stop it, or wait until it has finished.';
 const NOT_RETRYABLE = 'This reply can no longer be tried again.';
+const NOT_CONTINUABLE = 'This reply can no longer go on.';
 const INTERRUPTED = 'Yana restarted while this reply was being written.';
 const UPDATED = 'Yana was updated while this reply was being written.';
 const EMPTY_REPLY = 'The AI returned an empty reply.';
@@ -209,6 +226,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const model = await this.model(chat);
     await this.settleOrphan(chat);
     const run = this.register(chat, randomUUID(), model);
+    // A new message: an earlier reply that stopped at its effort limit no longer goes on.
+    await this.db
+      .update(messages)
+      .set({ continuable: false, continuation: null })
+      .where(and(eq(messages.chatId, chat.id), eq(messages.continuable, true)));
     let rows: MessageRow[];
     try {
       rows = await this.db
@@ -245,6 +267,49 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return null;
   }
 
+  // Keep going: the newest reply, stopped at its effort limit, goes on from its text and steps, in the same message.
+  // Only the try that the person saw, and only one request wins.
+  async keepGoing(userId: string, chatId: string, messageId: string, attempt: number): Promise<ChatMessage> {
+    const chat = await this.own(userId, chatId);
+    const model = await this.model(chat);
+    if (this.runs.has(messageId)) throw new ConflictException(STILL_REPLYING);
+    const run = this.register(chat, messageId, model);
+    const newest = this.db
+      .select({ seq: max(messages.seq) })
+      .from(messages)
+      .where(eq(messages.chatId, chat.id));
+    let reply: MessageRow | undefined;
+    try {
+      [reply] = await this.db
+        .update(messages)
+        .set({ status: 'streaming', continuable: false, error: null, attempt: sql`${messages.attempt} + 1` })
+        .where(
+          and(
+            eq(messages.id, messageId),
+            eq(messages.chatId, chat.id),
+            eq(messages.role, 'assistant'),
+            eq(messages.status, 'complete'),
+            eq(messages.continuable, true),
+            eq(messages.attempt, attempt),
+            eq(messages.seq, sql`(${newest})`),
+          ),
+        )
+        .returning();
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+    } finally {
+      if (!reply) this.forget(run);
+    }
+    if (!reply) throw new ConflictException(NOT_CONTINUABLE);
+    run.from = reply.continuation as Continuation;
+    // The answer goes on after what it said.
+    run.text = run.from.text ? `${run.from.text}\n\n` : '';
+    run.tools = [...run.from.tools];
+    run.sources = [...run.from.sources];
+    this.start(run, chat, { ...reply, text: run.text });
+    return view({ ...reply, text: run.text });
+  }
+
   // Writes a failed reply again, in the same message. Only the chat's newest message can be tried again, only the
   // try that the person saw, and only one request wins when several ask at once.
   async retry(userId: string, chatId: string, messageId: string, attempt: number): Promise<ChatMessage> {
@@ -260,7 +325,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     try {
       [reply] = await this.db
         .update(messages)
-        .set({ status: 'streaming', text: '', error: null, tools: [], attempt: sql`${messages.attempt} + 1` })
+        .set({
+          status: 'streaming',
+          text: '',
+          error: null,
+          tools: [],
+          sources: [],
+          continuable: false,
+          continuation: null,
+          attempt: sql`${messages.attempt} + 1`,
+        })
         .where(
           and(
             eq(messages.id, messageId),
@@ -413,9 +487,21 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       return;
     }
     const run = this.register(found.chat, messageId, model, workflowId);
+    // A reply that was going on (Keep going) starts again from what it went on from.
+    const from = found.row.continuation as Continuation | null;
+    run.from = from;
+    run.text = from?.text ? `${from.text}\n\n` : '';
+    run.tools = [...(from?.tools ?? [])];
+    run.sources = [...(from?.sources ?? [])];
     const [row] = await this.db
       .update(messages)
-      .set({ attempt: sql`${messages.attempt} + 1`, text: '', tools: [], error: null })
+      .set({
+        attempt: sql`${messages.attempt} + 1`,
+        text: run.text,
+        tools: run.tools,
+        sources: run.sources,
+        error: null,
+      })
       .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')))
       .returning();
     if (!row) {
@@ -486,6 +572,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ended: null,
       toolStarted: false,
       workflowId,
+      sources: [],
+      paused: null,
+      from: null,
+      callsInStep: new Map(),
     };
     this.runs.set(id, run);
     return run;
@@ -593,6 +683,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     for await (const part of this.ai.streamReply(run.model.ref, request, run.controller.signal, meta)) {
       if (run.ended) break;
       if (part.type === 'usage') continue;
+      if (part.type === 'source') {
+        if (
+          /^https?:\/\//i.test(part.url) &&
+          !run.sources.some((source) => source.url === part.url) &&
+          run.sources.length < MAX_SOURCES
+        )
+          run.sources.push({ title: part.title || part.url, url: part.url });
+        continue;
+      }
+      if (part.type === 'own-search-refused') {
+        this.ai.ownSearchRefused(run.model.ref);
+        continue;
+      }
+      if (part.type === 'paused') {
+        run.paused = [...(run.from?.steps ?? []), ...part.steps];
+        continue;
+      }
       if (part.type === 'text') {
         this.events.publish(run.userId, {
           type: 'delta',
@@ -613,12 +720,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           summary: tool?.pending ?? 'Working…',
         });
       } else {
-        // A tool's whole outcome comes with its result, also when DBOS replays a saved step without running it.
+        // A tool's whole outcome comes with its result, also when DBOS replays a saved step without running it. The
+        // AI's own search has no outcome of Yana's: its result means it searched.
         if (part.type === 'tool-result' && !run.outcomes.has(part.id)) {
           const outcome = part.output as (ToolOutcome & { name?: string }) | undefined;
           const name = run.tools.find((call) => call.id === part.id)?.name ?? '';
-          if (outcome && typeof outcome === 'object' && 'status' in outcome)
+          if (outcome && typeof outcome === 'object' && 'status' in outcome && 'summary' in outcome)
             run.outcomes.set(part.id, { ...outcome, name });
+          else if (!request.runTools[name])
+            run.outcomes.set(part.id, { output: null, status: 'done', summary: 'Searched the web', name });
         }
         this.settleCall(run, part.id);
       }
@@ -668,7 +778,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           input: tool.input,
           forModel: (result: unknown) =>
             result && typeof result === 'object' && 'output' in result ? (result as ToolOutcome).output : result,
-          run: async (input: unknown, { id }: { id: string }) => {
+          run: async (input: unknown, { id, step }: { id: string; step: number }) => {
+            // Calls past the limit of one model call do not run.
+            const calls = (run.callsInStep.get(step) ?? 0) + 1;
+            run.callsInStep.set(step, calls);
+            if (run.effort && calls > run.effort.callsPerTurn) {
+              const outcome: ToolOutcome = {
+                output: { error: `Only ${run.effort.callsPerTurn} tool calls run in one step; this one did not run.` },
+                status: 'failed',
+                summary: 'Not run: too many calls at once',
+              };
+              run.outcomes.set(id, { ...outcome, name });
+              return outcome;
+            }
             if (run.ended)
               return {
                 output: { error: 'The reply was stopped, so this did not run.' },
@@ -726,13 +848,27 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .join('\n')
       .slice(-4000);
     const memory = await this.memory.forReply(assistant.id, person.id, newest);
+    // The assistant's effort level, or the server's default.
+    const effortSettings = await this.serverSettings.effort();
+    const limits = effortSettings.levels[assistant.effortLevel ?? effortSettings.defaultLevel];
+    run.effort = {
+      turns: limits.turns,
+      callsPerTurn: limits.callsPerTurn,
+      stuckRepeats: limits.stuckRepeats,
+      stuckFailedTurns: limits.stuckFailedTurns,
+    };
+    // The AI's own search, when the admin turned it on and the model's route offers it.
+    const searchSettings = await this.serverSettings.searchSettings();
+    const ownSearch = searchSettings?.useModelSearch
+      ? await this.ai.ownSearchFor(run.model.ref, limits.callsPerTurn).catch(() => null)
+      : null;
     // The room a page read may fill, set once the request is fitted below.
     let pageRoom = 8000;
     const runTools: Record<string, RunTool> = {
       ...memory?.tools,
       ...webTools({
-        settings: await this.serverSettings.searchSettings(),
-        ownSearch: false,
+        settings: searchSettings,
+        ownSearch: Boolean(ownSearch),
         maxChars: () => pageRoom,
         allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
       }),
@@ -825,6 +961,25 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       memory: mode,
     };
     const conversation = conversationOf(saved, zone, left, offered, cost, PER_MESSAGE);
+    // Keep going: the reply's own steps so far, then the line that asks it to go on.
+    if (run.from) {
+      for (const step of run.from.steps)
+        conversation.push({
+          role: 'assistant',
+          content: step.text,
+          ...(step.calls.length > 0 && {
+            tools: step.calls.map((call) => ({
+              name: call.name,
+              result: JSON.stringify(
+                call.output && typeof call.output === 'object' && 'output' in call.output
+                  ? (call.output as ToolOutcome).output
+                  : call.output,
+              ),
+            })),
+          }),
+        });
+      conversation.push({ role: 'user', content: KEEP_GOING });
+    }
     // A page read may take a quarter of what is left once the conversation is in, in characters at this count.
     const leftAfter = left + TOOL_ROOM - conversation.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
     pageRoom = Math.max(100, Math.floor(leftAfter / 4 / multiplier) * 4);
@@ -841,6 +996,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       maxSteps: MAX_STEPS,
       messages: conversation,
       durable: durableReply,
+      ...(ownSearch && { ownSearch }),
+      effort: {
+        ...run.effort,
+        lastLine: LAST_LINE,
+        failed: (output: unknown) =>
+          Boolean(output && typeof output === 'object' && (output as { status?: unknown }).status === 'failed'),
+      },
       maxOutputTokens: outputShare(effective, run.model.maxOutput),
       // Each later call of the reply is fitted again with what the tools gave back.
       fit: { room: room - cost(toolsText), size: cost, shorter: instructions(true, '') },
@@ -941,7 +1103,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         );
         const [row] = await this.db
           .update(messages)
-          .set({ status, text: run.text, error, tools })
+          .set({
+            status,
+            text: run.text,
+            error,
+            tools,
+            sources: run.sources,
+            // Stopped at its effort limit: Keep going takes it on from its text and steps.
+            continuable: status === 'complete' && run.paused !== null,
+            continuation:
+              status === 'complete' && run.paused
+                ? { text: run.text, steps: run.paused, tools, sources: run.sources }
+                : null,
+          })
           .where(this.mine(run))
           .returning();
         if (!row) return null;

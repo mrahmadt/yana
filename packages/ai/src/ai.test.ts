@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { embedTexts, fitted, generateReply, streamReply, testEmbedding, testModel } from './ai';
+import { embedTexts, fitted, generateReply, isStuck, streamReply, testEmbedding, testModel } from './ai';
 import { PROVIDERS } from './providers';
 import { type Call, chunk, json, sse, stubFetch } from './test-helpers';
 
@@ -293,6 +293,48 @@ describe('streamReply', () => {
     expect(printed).toEqual([]);
   });
 
+  it('keeps the last turn for an answer without tools, and gives back the steps to go on from', async () => {
+    const { fetch, calls } = stubFetch(() =>
+      calls.length === 1
+        ? sse([
+            chunk({
+              role: 'assistant',
+              tool_calls: [
+                { index: 0, id: 'call_1', type: 'function', function: { name: 'look', arguments: '{"q":"a"}' } },
+              ],
+            }),
+            chunk({}, 'tool_calls'),
+          ])
+        : textReply('Here is what I found; press Keep going for more.'),
+    );
+    const tools = {
+      look: { description: 'Look', input: z.object({ q: z.string() }), run: async () => ({ found: 'something' }) },
+    };
+    const effort = {
+      turns: 2,
+      callsPerTurn: 5,
+      stuckRepeats: 3,
+      stuckFailedTurns: 3,
+      lastLine: 'LAST STEP.',
+      failed: () => false,
+    };
+    const parts = [];
+    const request = { system: 'Base.', messages: [{ role: 'user' as const, content: 'Find it' }], tools, effort };
+    for await (const part of streamReply(server, 'test-model', request, { fetch }))
+      if (part.type !== 'usage') parts.push(part);
+    // The second call is the last: no tools, and the line that says so.
+    const second = bodyOf(calls[1]);
+    expect(second.tools).toBeUndefined();
+    expect(JSON.stringify(second.messages)).toContain('LAST STEP.');
+    expect(parts.at(-1)).toEqual({
+      type: 'paused',
+      steps: [
+        { text: '', calls: [{ id: 'call_1', name: 'look', input: { q: 'a' }, output: { found: 'something' } }] },
+        { text: 'Here is what I found; press Keep going for more.', calls: [] },
+      ],
+    });
+  });
+
   it('runs the tools that the reply calls, and goes on with what they gave back', async () => {
     const { fetch, calls } = stubFetch(() =>
       calls.length === 1
@@ -459,5 +501,23 @@ describe('fitted', () => {
       'tool',
     ]);
     expect(fitted(messages, { room: 1, size }).map((message) => message.content)).toEqual(['now', 'tool']);
+  });
+});
+
+describe('isStuck', () => {
+  const effort = {
+    stuckRepeats: 3,
+    stuckFailedTurns: 2,
+    failed: (output: unknown) => (output as { ok?: boolean })?.ok === false,
+  };
+  const step = (input: unknown, output: unknown) => ({
+    toolCalls: [{ toolName: 'look', input }],
+    content: [{ type: 'tool-result', output }],
+  });
+  it('sees the same call made again and again, and failed steps in a row', () => {
+    expect(isStuck([step({ q: 1 }, {}), step({ q: 2 }, {})], effort)).toBe(false);
+    expect(isStuck([step({ q: 1 }, {}), step({ q: 1 }, {}), step({ q: 1 }, {})], effort)).toBe(true);
+    expect(isStuck([step({ q: 1 }, { ok: false }), step({ q: 2 }, { ok: false })], effort)).toBe(true);
+    expect(isStuck([step({ q: 1 }, { ok: false }), step({ q: 2 }, {})], effort)).toBe(false);
   });
 });
