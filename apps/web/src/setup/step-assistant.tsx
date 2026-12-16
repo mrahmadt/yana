@@ -16,7 +16,7 @@ import { PhotoSheet } from '../components/photo-picker';
 import { Button, Field, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
-const PERSONALITY: Record<Personality, { name: string; about: string; example: string }> = {
+export const PERSONALITY: Record<Personality, { name: string; about: string; example: string }> = {
   warm: {
     name: 'Nora',
     about: 'Warm and encouraging',
@@ -328,32 +328,16 @@ export function MeetForm({
         {kite === null && <p className="supporting">A kite will be chosen when you create your assistant.</p>}
       </section>
 
-      <Dialog open={picker === 'personality'} title="Choose a personality" onClose={() => setPicker(null)}>
-        <p className="supporting">How would it tell you about this week’s bills?</p>
-        <div className="stack-8">
-          {[...PERSONALITIES, null].map((id) => (
-            <button
-              key={id ?? 'none'}
-              type="button"
-              className="pick-option"
-              aria-current={id === personality || undefined}
-              onClick={() => {
-                setPersonality(id);
-                if (typedName?.trim() === '') setTypedName(null);
-                setPicker(null);
-              }}
-            >
-              <span className="pick-check">{id === personality && <Check size={16} aria-hidden="true" />}</span>
-              <span className="stack-8">
-                <span className="label">{id ? PERSONALITY[id].about : 'None'}</span>
-                <span className="supporting">
-                  {id ? PERSONALITY[id].example : 'No set personality. It still keeps a warm, honest tone.'}
-                </span>
-              </span>
-            </button>
-          ))}
-        </div>
-      </Dialog>
+      <PersonalityDialog
+        open={picker === 'personality'}
+        value={personality}
+        onClose={() => setPicker(null)}
+        onPick={(id) => {
+          setPersonality(id);
+          if (typedName?.trim() === '') setTypedName(null);
+          setPicker(null);
+        }}
+      />
       <PhotoSheet
         open={photoSheet}
         onClose={() => setPhotoSheet(false)}
@@ -381,6 +365,44 @@ export function MeetForm({
   );
 }
 
+// The list of personalities with an example of each, and None.
+export function PersonalityDialog({
+  open,
+  value,
+  onPick,
+  onClose,
+}: {
+  open: boolean;
+  value: Personality | null;
+  onPick: (value: Personality | null) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open={open} title="Choose a personality" onClose={onClose}>
+      <p className="supporting">How would it tell you about this week’s bills?</p>
+      <div className="stack-8">
+        {[...PERSONALITIES, null].map((id) => (
+          <button
+            key={id ?? 'none'}
+            type="button"
+            className="pick-option"
+            aria-current={id === value || undefined}
+            onClick={() => onPick(id)}
+          >
+            <span className="pick-check">{id === value && <Check size={16} aria-hidden="true" />}</span>
+            <span className="stack-8">
+              <span className="label">{id ? PERSONALITY[id].about : 'None'}</span>
+              <span className="supporting">
+                {id ? PERSONALITY[id].example : 'No set personality. It still keeps a warm, honest tone.'}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
 type Item =
   | { kind: 'question'; question: AssistantDraft['questions'][number] }
   | { kind: 'idea'; idea: AssistantDraft['ideas'][number] }
@@ -389,18 +411,21 @@ type Item =
 const addLine = (text: string, line: string) => `${text.trimEnd()}\n${line}`;
 
 // "Help me write this": the AI rewrites the answer, then its questions, ideas and tips come one at a time.
-function WritingHelp({
+export function WritingHelp({
   text,
   name,
   personality,
   onText,
   onAbout,
+  improving = false,
 }: {
   text: string;
   name: string;
   personality: Personality | null;
   onText: (text: string) => void;
   onAbout: (about: string, instructions: string) => void;
+  // true: the text is already the assistant's instructions, so the button offers to improve them from the start.
+  improving?: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -596,7 +621,7 @@ function WritingHelp({
       )}
       <div>
         <Button variant="tonal" busy={busy} onClick={write}>
-          {before === null ? 'Help me write this' : 'Help me improve this'}
+          {before === null && !improving ? 'Help me write this' : 'Help me improve this'}
         </Button>
       </div>
       {error && <Notice tone="error">{error}</Notice>}

@@ -1882,6 +1882,11 @@ a {
   font-size: var(--text-page-title-size);
 }
 
+.photo-picker:not(.small) .assistant-mark.large {
+  inline-size: calc(2 * var(--space-48) + var(--space-8));
+  block-size: calc(2 * var(--space-48) + var(--space-8));
+}
+
 .photo-picker-badge {
   position: absolute;
   inset-inline-end: calc(-1 * var(--space-8));

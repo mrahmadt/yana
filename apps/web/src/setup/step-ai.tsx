@@ -39,8 +39,11 @@ function parseKey(value: string): ModelRef | null {
   return connectionId && rest.length ? { connectionId, model: rest.join('::') } : null;
 }
 
-function findModel(connections: Connection[], ref: ModelRef | null, list: List = 'models'): Model | undefined {
-  return connections.find((item) => item.id === ref?.connectionId)?.[list].find((model) => model.id === ref?.model);
+// A connection as a model picker needs it: the admin's full connection, or a person's list of models.
+type ModelSource = { id: string; label: string } & Partial<Record<List, Model[]>>;
+
+function findModel(connections: ModelSource[], ref: ModelRef | null, list: List = 'models'): Model | undefined {
+  return connections.find((item) => item.id === ref?.connectionId)?.[list]?.find((model) => model.id === ref?.model);
 }
 
 export function useConnections() {
@@ -56,7 +59,7 @@ export function ModelSelect({
   empty,
   ...props
 }: {
-  connections: Connection[];
+  connections: ModelSource[];
   value: ModelRef | null;
   onChange: (value: ModelRef | null) => void;
   list?: List;
@@ -75,10 +78,10 @@ export function ModelSelect({
     >
       <option value="">{empty}</option>
       {connections
-        .filter((connection) => connection[list].length > 0)
+        .filter((connection) => (connection[list]?.length ?? 0) > 0)
         .map((connection) => (
           <optgroup key={connection.id} label={connection.label}>
-            {connection[list].map((model) => (
+            {(connection[list] ?? []).map((model) => (
               <option key={model.id} value={key({ connectionId: connection.id, model: model.id })}>
                 {model.name} · {connection.label}
               </option>
@@ -97,13 +100,16 @@ export function ModelFields({
   connections,
   value,
   onChange,
+  emptyEffort,
 }: {
   label: string;
   hint?: string;
   empty: string;
-  connections: Connection[];
+  connections: ModelSource[];
   value: ModelRef | null;
   onChange: (value: ModelRef | null) => void;
+  // What the effort follows while no model is chosen.
+  emptyEffort?: string;
 }) {
   const efforts = findModel(connections, value)?.efforts ?? [];
   return (
@@ -115,7 +121,7 @@ export function ModelFields({
       </Field>
       <Field
         label="Reasoning effort"
-        hint={value && efforts.length === 0 ? 'This model has no effort setting.' : undefined}
+        hint={value ? (efforts.length === 0 ? 'This model has no effort setting.' : undefined) : emptyEffort}
       >
         {(props) => (
           <select
