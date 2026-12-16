@@ -31,7 +31,6 @@ CREATE TABLE "chat_summaries" (
 --> statement-breakpoint
 ALTER TABLE "ai_connections" ADD COLUMN "limits" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
 ALTER TABLE "chats" ADD COLUMN "summary_failed_seq" bigint;--> statement-breakpoint
-ALTER TABLE "chats" ADD COLUMN "summary_failed_tokens" integer;--> statement-breakpoint
 ALTER TABLE "chats" ADD COLUMN "memory_saved_seq" bigint DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "ai_usage" ADD CONSTRAINT "ai_usage_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ai_usage" ADD CONSTRAINT "ai_usage_assistant_id_assistants_id_fk" FOREIGN KEY ("assistant_id") REFERENCES "public"."assistants"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint

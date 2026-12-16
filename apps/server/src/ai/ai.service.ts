@@ -408,10 +408,19 @@ export class AiService {
       throw new BadRequestException('A context window can be entered only for your own model server.');
     if (!(row.models as ListedModel[]).some((model) => model.id === input.model))
       throw new BadRequestException('This connection has no such model. Refresh its models first.');
-    const limits = { ...((row.limits as Limits) ?? {}) };
-    const { entered: _old, ...rest } = limits[input.model] ?? {};
-    limits[input.model] = input.tokens === null ? rest : { ...rest, entered: input.tokens };
-    const [updated] = await this.db.update(aiConnections).set({ limits }).where(eq(aiConnections.id, id)).returning();
+    // Only this model's entry, and only its entered size: a limit learned meanwhile stays.
+    const model = input.model;
+    const entry = sql`coalesce(${aiConnections.limits} -> ${model}::text, '{}'::jsonb)`;
+    const [updated] = await this.db
+      .update(aiConnections)
+      .set({
+        limits:
+          input.tokens === null
+            ? sql`${aiConnections.limits} || jsonb_build_object(${model}::text, ${entry} - 'entered')`
+            : sql`${aiConnections.limits} || jsonb_build_object(${model}::text, ${entry} || jsonb_build_object('entered', ${input.tokens}::int))`,
+      })
+      .where(eq(aiConnections.id, id))
+      .returning();
     if (!updated) throw new NotFoundException('This connection no longer exists');
     return this.view(updated);
   }

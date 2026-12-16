@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AiError, type ChatTool } from '@app/ai';
+import { AiError, type ChatTool, type ChatTurn } from '@app/ai';
 import type {
   ChatMessage,
   ChatSummary,
@@ -36,7 +36,17 @@ import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
 import { ChatEvents } from './events';
 import { conversationOf, dayOf, instructionsFor, recallBlock, stampOf } from './instructions';
-import { multiplierOf, newestLines, outputShare, rawMessage, rawTokens, roomOf, summaryBudget } from './size';
+import { messageView } from './message-view';
+import {
+  multiplierOf,
+  newestLines,
+  outputShare,
+  PER_MESSAGE,
+  rawTokens,
+  roomOf,
+  summaryBudget,
+  windowFor,
+} from './size';
 import { type SummaryJob, SummaryService } from './summary';
 import type { RunTool, ToolOutcome } from './tools';
 
@@ -99,17 +109,7 @@ const messageTooLong = (model: string) =>
 // The most calls of the model in one reply, its tool calls between them.
 const MAX_STEPS = 6;
 
-const view = (row: MessageRow): ChatMessage => ({
-  id: row.id,
-  seq: row.seq,
-  role: row.role,
-  text: row.text,
-  status: row.status,
-  attempt: row.attempt,
-  error: row.error,
-  tools: row.tools as ToolCall[],
-  createdAt: row.createdAt.toISOString(),
-});
+const view = messageView;
 
 // The calls that had not ended when their reply did, as failed.
 const withEnded = (tools: ToolCall[]): ToolCall[] =>
@@ -453,17 +453,21 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       } catch (error) {
         // Refused as too long before anything was shown or done: once more, smaller, and the limit is kept.
         if (!(error instanceof AiError) || error.code !== 'context' || run.ended) throw error;
+        if (error.limit) await this.ai.learnLimit(run.model.ref, error.limit);
         if (run.text !== '' || run.tools.length > 0 || run.toolStarted)
           throw new AiError('context', tooLong(run.model.ref.model));
-        if (error.limit) await this.ai.learnLimit(run.model.ref, error.limit);
-        const smaller = Math.min(error.limit ?? Number.POSITIVE_INFINITY, Math.floor(request.counted * 0.75));
+        // A window whose room is at most three quarters of what was refused, and within a limit the provider named.
+        const smaller = Math.min(
+          error.limit ?? Number.POSITIVE_INFINITY,
+          windowFor(Math.floor(request.counted * 0.75), run.model.maxOutput),
+        );
         request = await this.request(run, smaller);
         try {
           await this.stream(run, request);
         } catch (again) {
-          if (again instanceof AiError && again.code === 'context')
-            throw new AiError('context', tooLong(run.model.ref.model));
-          throw again;
+          if (!(again instanceof AiError) || again.code !== 'context') throw again;
+          if (again.limit) await this.ai.learnLimit(run.model.ref, again.limit);
+          throw new AiError('context', tooLong(run.model.ref.model));
         }
       }
       // A reply that only called tools has said what it did through them.
@@ -591,7 +595,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const firstName = person.name.trim().split(/\s+/)[0] || 'the person';
     const multiplier = multiplierOf(await this.calibration(run));
     const cost = (text: string) => Math.ceil(rawTokens(text) * multiplier);
-    const room = Math.min(roomOf(run.model.window, run.model.maxOutput), roomOf(window, run.model.maxOutput));
+    // A smaller window, as after a refusal, also asks for less output.
+    const effective = Math.min(window, run.model.window);
+    const room = roomOf(effective, run.model.maxOutput);
     const [summary] = await this.db
       .select()
       .from(chatSummaries)
@@ -657,9 +663,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const saved = before.map((row) => ({ ...row, tools: row.tools as ToolCall[] }));
     const offered = new Set(Object.keys(runTools));
     const fixed = cost(instructions(true, '')) + cost(toolsText);
-    // The person's newest messages, and what came after the newest reply, are always sent.
-    const mandatory = conversationOf(saved, zone, 0, offered, cost).reduce(
-      (sum, turn) => sum + cost(turn.content) + 4,
+    // What each turn costs as it is sent: its text, its calls and the message around it. One count for the fitting,
+    // the check and the estimate.
+    const turnCost = (turn: ChatTurn, of: (text: string) => number) =>
+      of(turn.content) +
+      PER_MESSAGE +
+      (turn.role === 'assistant' ? (turn.tools ?? []) : []).reduce(
+        (sum, call) => sum + of(`${call.name}${call.result}`),
+        0,
+      );
+    // The person's newest message is always sent, with its memory block.
+    const mandatory = conversationOf(saved, zone, 0, offered, cost, PER_MESSAGE).reduce(
+      (sum, turn) => sum + turnCost(turn, cost),
       cost(block),
     );
     if (fixed + mandatory > room) throw new AiError('context', messageTooLong(run.model.ref.model));
@@ -668,7 +683,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ? newestLines(summary.text, Math.min(summaryBudget(room), room - fixed - mandatory - TOOL_ROOM), cost)
       : '';
     const system = instructions(true, summaryText);
-    const left = room - cost(system) - cost(toolsText) - TOOL_ROOM;
+    const left = room - cost(system) - cost(toolsText) - cost(block) - TOOL_ROOM;
     const mode = ((await this.settings.get()).memory as MemorySettings | null)?.mode ?? 'off';
     run.summary = {
       chatId: run.chatId,
@@ -680,17 +695,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       replyId: run.id,
       replySeq: run.seq,
       attempt: run.attempt,
-      room: Math.min(room, roomOf(run.model.window, run.model.maxOutput)),
+      room,
       fixed: cost(system) + cost(toolsText),
       multiplier,
       memory: mode,
     };
-    const conversation = conversationOf(saved, zone, left, offered, cost);
+    const conversation = conversationOf(saved, zone, left, offered, cost, PER_MESSAGE);
     const last = conversation.at(-1);
     if (block && last?.role === 'user') last.content = `${last.content}\n\n${block}`;
     // Yana's own count of what is sent, before any multiplier, for the usage row and the next multiplier.
     const raw =
-      rawTokens(system) + rawTokens(toolsText) + conversation.reduce((sum, turn) => sum + rawMessage(turn.content), 0);
+      rawTokens(system) + rawTokens(toolsText) + conversation.reduce((sum, turn) => sum + turnCost(turn, rawTokens), 0);
     return {
       system,
       systemWithoutTools: instructions(false, summaryText),
@@ -698,9 +713,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       runTools,
       maxSteps: MAX_STEPS,
       messages: conversation,
-      maxOutputTokens: outputShare(run.model.window, run.model.maxOutput),
+      maxOutputTokens: outputShare(effective, run.model.maxOutput),
       // Each later call of the reply is fitted again with what the tools gave back.
-      fit: { room: room - cost(system) - cost(toolsText), size: cost },
+      fit: { room: room - cost(toolsText), size: cost, shorter: instructions(true, '') },
       estimate: raw,
       counted: Math.ceil(raw * multiplier),
     };

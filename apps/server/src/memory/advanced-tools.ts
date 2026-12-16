@@ -3,6 +3,9 @@ import type { RunTool } from '../chat/tools';
 import { FACT_MAX_CHARS, type FactsService, factLine, shownFact } from './facts';
 import { looksLikeSecret, SECRET_REFUSED } from './secret-like';
 
+// What memory_search gives back at most, in characters.
+const SEARCH_MAX_CHARS = 4000;
+
 // The tools of Advanced memory, for one assistant and its person.
 
 const RememberInput = z.object({
@@ -79,8 +82,16 @@ export function advancedTools(facts: FactsService, assistantId: string, userId: 
       run: async (raw) => {
         const { query } = SearchInput.parse(raw);
         const found = await facts.recall(assistantId, query, { limit: 10 });
+        // At most SEARCH_MAX_CHARS, so that the next call of the reply fits the model.
+        const lines: string[] = [];
+        let used = 0;
+        for (const line of found.map(factLine)) {
+          if (used + line.length > SEARCH_MAX_CHARS) break;
+          lines.push(line);
+          used += line.length;
+        }
         return {
-          output: { facts: found.map(factLine) },
+          output: { facts: lines },
           status: 'done',
           summary: found.length ? 'Searched memory' : 'Searched memory: nothing found',
         };

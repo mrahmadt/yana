@@ -8,7 +8,7 @@ export const UNCALIBRATED = 2;
 const LOWEST = 0.6;
 const HIGHEST = 3;
 // What each message adds beyond its text.
-const PER_MESSAGE = 4;
+export const PER_MESSAGE = 4;
 // What a reply may write: a quarter of the window, at most this, and at most the model's own output limit.
 const MAX_OUTPUT = 8192;
 const MARGIN = 64;
@@ -35,6 +35,18 @@ export function outputShare(window: number, maxOutput: number | null): number {
 // What a model call may send: the window less what the reply may write.
 export function roomOf(window: number, maxOutput: number | null): number {
   return Math.max(0, window - outputShare(window, maxOutput) - MARGIN);
+}
+
+// The smallest window whose room is at least `room`, for a request that must be cut to that room.
+export function windowFor(room: number, maxOutput: number | null): number {
+  let low = room;
+  let high = room + MARGIN + MAX_OUTPUT + Math.ceil(room / 3) + 256;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (roomOf(middle, maxOutput) >= room) high = middle;
+    else low = middle + 1;
+  }
+  return low;
 }
 
 export const summaryBudget = (room: number) => Math.floor(room * SUMMARY_SHARE);

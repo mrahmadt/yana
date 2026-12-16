@@ -4,13 +4,14 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, asc, desc, eq, gt, max, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
-import { chatSummaries, chats, memoryNotes, messages } from '../db/schema';
+import { chatSummaries, chats, memoryNotes, messages, serverSettings } from '../db/schema';
 import { MemoryService } from '../memory/memory.service';
 import { looksLikeSecret } from '../memory/secret-like';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { ChatEvents } from './events';
 import { dayOf, stampOf } from './instructions';
+import { messageView } from './message-view';
 import { keepOf, newestLines, outputShare, rawMessage, rawTokens, roomOf, thresholdOf, UNCALIBRATED } from './size';
 
 type MessageRow = typeof messages.$inferSelect;
@@ -32,6 +33,11 @@ export type SummaryJob = {
   multiplier: number;
   memory: 'off' | 'basic' | 'advanced';
 };
+
+type Queued = { job: SummaryJob; before: Promise<unknown> };
+
+// Basic memory's save before a summary waits this long for the model, then goes on without it.
+const SAVE_TIMEOUT_MS = 120_000;
 
 // The messages read in one go when a chat's unsummarized part is measured.
 const PAGE = 500;
@@ -80,7 +86,8 @@ function chunksOf(text: string, budget: number, cost: (text: string) => number):
 @Injectable()
 export class SummaryService {
   private readonly logger = new Logger('Summary');
-  private readonly jobs = new Map<string, { next: SummaryJob | null; done: Promise<void> }>();
+  // Each chat's job, and the newest reply that ended while it ran, with that reply's learning.
+  private readonly jobs = new Map<string, { next: Queued | null; done: Promise<void> }>();
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -94,21 +101,24 @@ export class SummaryService {
   afterReply(job: SummaryJob, before: Promise<unknown> = Promise.resolve()): void {
     const running = this.jobs.get(job.chatId);
     if (running) {
-      running.next = job;
+      running.next = { job, before };
       return;
     }
-    const entry: { next: SummaryJob | null; done: Promise<void> } = { next: null, done: Promise.resolve() };
+    const entry: { next: Queued | null; done: Promise<void> } = { next: null, done: Promise.resolve() };
     entry.done = (async () => {
-      await before.catch(() => {});
-      let current: SummaryJob | null = job;
+      let current: Queued | null = { job, before };
       while (current) {
+        await current.before.catch(() => {});
+        let again = false;
         try {
-          if (await this.run(current)) continue;
+          again = await this.run(current.job);
         } catch (error) {
           this.logger.error(`A summary failed: ${kindOf(error)}`);
         }
-        current = entry.next;
+        // The newest reply that ended meanwhile, with its learning; or the same job again when it was overtaken.
+        const queued: Queued | null = entry.next;
         entry.next = null;
+        current = queued ?? (again ? current : null);
       }
       this.jobs.delete(job.chatId);
     })();
@@ -168,8 +178,16 @@ export class SummaryService {
     while (first < person && usable[first]?.role !== 'user') first += 1;
     const boundary = usable[first - 1];
     if (!boundary || boundary.seq <= from) return false;
-    const part = usable.slice(0, first);
-    const later = usable.slice(first).filter((row) => row.role === 'user');
+    // A message that looks like a secret leaves with the other half of its exchange: a reply can repeat its digits.
+    const secret = new Set<number>();
+    usable.forEach((row, index) => {
+      if (!looksLikeSecret(row.text)) return;
+      secret.add(index);
+      const other = row.role === 'user' ? index + 1 : index - 1;
+      if (usable[other] && usable[other]?.role !== row.role) secret.add(other);
+    });
+    const part = usable.slice(0, first).filter((_, index) => !secret.has(index));
+    const later = usable.slice(first).filter((row, index) => row.role === 'user' && !secret.has(first + index));
 
     if (job.memory === 'basic') {
       const saved = await this.memorySave(job, part, later, chat.memorySavedSeq, boundary.seq, lastSeen);
@@ -180,13 +198,13 @@ export class SummaryService {
       return null;
     });
     if (!written) {
-      await this.failed(job, total);
+      await this.failed(job);
       return false;
     }
     // Kept only when it is smaller than half of what it replaces: the previous summary and the summarized messages.
     const replaced = (previous ? cost(previous.text) : 0) + costs.slice(0, first).reduce((sum, each) => sum + each, 0);
     if (cost(written.text) >= replaced / 2) {
-      await this.failed(job, total);
+      await this.failed(job);
       return false;
     }
     const mark = await this.keep(job, from, lastSeen, {
@@ -299,6 +317,7 @@ export class SummaryService {
           kind: 'summary',
           userId: job.userId,
           assistantId: job.assistantId,
+          attempt: job.attempt,
           chatId: job.chatId,
           messageId: job.replyId,
         },
@@ -326,7 +345,8 @@ export class SummaryService {
   ): Promise<'done' | 'overtaken' | 'skipped'> {
     const ref = await this.ai.defaultModel();
     if (!ref) return 'skipped';
-    const unsaved = part.filter((row) => row.seq > savedThrough && !looksLikeSecret(row.text));
+    if ((await this.memory.mode()) !== 'basic') return 'skipped';
+    const unsaved = part.filter((row) => row.seq > savedThrough);
     if (unsaved.length === 0) return 'skipped';
     const { window, maxOutput } = await this.ai.windowOf(ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * job.multiplier);
@@ -352,6 +372,7 @@ export class SummaryService {
     if (given.length === 0) return 'skipped';
     const staged = this.memory.staged(notes);
     const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), SAVE_TIMEOUT_MS);
     try {
       for await (const _ of this.ai.streamReply(
         ref,
@@ -365,7 +386,8 @@ export class SummaryService {
               run: async (input) => (await staged.tool.run(input)).output,
             },
           },
-          maxSteps: 4,
+          // One call: its saves run, and nothing more is asked.
+          maxSteps: 1,
           maxOutputTokens: outputShare(window, maxOutput),
         },
         controller.signal,
@@ -375,6 +397,7 @@ export class SummaryService {
           assistantId: job.assistantId,
           chatId: job.chatId,
           messageId: job.replyId,
+          attempt: job.attempt,
         },
       )) {
         // Only what remember saved counts.
@@ -382,7 +405,11 @@ export class SummaryService {
     } catch (error) {
       this.logger.warn(`Memory was not saved before a summary: ${kindOf(error)}`);
       return 'skipped';
+    } finally {
+      clearTimeout(timer);
     }
+    // A save that ran out of time is not written: its edits may be half done.
+    if (controller.signal.aborted) return 'skipped';
     const lines: ToolCall[] = staged.saved().map((summary) => ({
       id: `saved-${randomUUID()}`,
       name: 'learned',
@@ -392,7 +419,8 @@ export class SummaryService {
     }));
     const outcome = await this.db.transaction(async (tx) => {
       await tx.select({ id: chats.id }).from(chats).where(eq(chats.id, job.chatId)).for('update');
-      if ((await this.memory.mode()) !== 'basic') return 'skipped' as const;
+      const [settings] = await tx.select({ memory: serverSettings.memory }).from(serverSettings);
+      if ((settings?.memory as { mode?: string } | null)?.mode !== 'basic') return 'skipped' as const;
       const [newest] = await tx
         .select({ seq: max(messages.seq) })
         .from(messages)
@@ -437,17 +465,7 @@ export class SummaryService {
           type: 'message',
           chatId: job.chatId,
           assistantId: job.assistantId,
-          message: {
-            id: row.id,
-            seq: row.seq,
-            role: row.role,
-            text: row.text,
-            status: row.status,
-            attempt: row.attempt,
-            error: row.error,
-            tools: row.tools as ToolCall[],
-            createdAt: row.createdAt.toISOString(),
-          },
+          message: messageView(row),
         });
     }
     return outcome;
@@ -477,15 +495,12 @@ export class SummaryService {
         .insert(chatSummaries)
         .values({ ...summary, chatId: job.chatId })
         .returning({ throughSeq: chatSummaries.throughSeq, createdAt: chatSummaries.createdAt });
-      await tx.update(chats).set({ summaryFailedSeq: null, summaryFailedTokens: null }).where(eq(chats.id, job.chatId));
+      await tx.update(chats).set({ summaryFailedSeq: null }).where(eq(chats.id, job.chatId));
       return row ? { throughSeq: row.throughSeq, createdAt: row.createdAt.toISOString() } : null;
     });
   }
 
-  private async failed(job: SummaryJob, tokens: number): Promise<void> {
-    await this.db
-      .update(chats)
-      .set({ summaryFailedSeq: job.replySeq, summaryFailedTokens: tokens })
-      .where(eq(chats.id, job.chatId));
+  private async failed(job: SummaryJob): Promise<void> {
+    await this.db.update(chats).set({ summaryFailedSeq: job.replySeq }).where(eq(chats.id, job.chatId));
   }
 }

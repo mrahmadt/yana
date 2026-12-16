@@ -179,9 +179,9 @@ type Saved = {
 
 // The conversation for the model, from the chat's messages before the reply, oldest first. A reply counts when it has
 // text, or calls of the tools in `tools` that ended, and it ended or was stopped: without its calls, the model reads its
-// own words about a save but not the save, and comes to doubt it. The messages after the newest reply are always kept;
-// older ones from the newest back while what is kept costs at most `room` (by `cost`, characters when not given), and
-// the conversation starts with a message of the person. A message of the person is given under its time, and
+// own words about a save but not the save, and comes to doubt it. The newest message is always kept; older ones from
+// the newest back while what is kept costs at most `room` (by `cost`, characters when not given, plus `overhead` for
+// each message), and the conversation starts with a message of the person. A message of the person is given under its time, and
 // neighbours of the same side become one message, as after a reply that failed.
 export function conversationOf(
   saved: Saved[],
@@ -189,6 +189,7 @@ export function conversationOf(
   room: number,
   tools: ReadonlySet<string> = new Set(),
   cost: (text: string) => number = (text) => text.length,
+  overhead = 0,
 ): ChatTurn[] {
   const callsOf = (message: Saved) =>
     (message.tools ?? [])
@@ -196,6 +197,7 @@ export function conversationOf(
       .map((call) => ({ name: call.name, result: call.summary }));
   // What a message takes of the room as it is sent: its stamp and text, and its calls.
   const sizeOf = (message: Saved) =>
+    overhead +
     cost(message.role === 'user' ? `${stampOf(message.createdAt, zone)}\n${message.text}` : message.text) +
     callsOf(message).reduce((sum, call) => sum + cost(`${call.name}${call.result}`), 0);
   const usable = saved.filter(
@@ -204,13 +206,12 @@ export function conversationOf(
       ((message.status === 'complete' || message.status === 'stopped') &&
         (message.text.trim() !== '' || callsOf(message).length > 0)),
   );
-  const lastReply = usable.findLastIndex((message) => message.role === 'assistant');
   let from = usable.length;
   let used = 0;
   while (from > 0) {
     const message = usable[from - 1];
     used += message ? sizeOf(message) : 0;
-    if (from - 1 <= lastReply && from < usable.length && used > room) break;
+    if (from < usable.length && used > room) break;
     from -= 1;
   }
   while (usable[from]?.role === 'assistant') from += 1;
