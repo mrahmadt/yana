@@ -404,7 +404,6 @@ function ReplyActions({
               <i />
               <i />
             </span>
-            <span className="reading-label">Reading…</span>
           </>
         ) : (
           <button
