@@ -20,11 +20,14 @@ const BASE_RULES = [
 ].join('\n');
 
 // What the chat is and what it cannot do yet, while it has no tools for it: each tool that a later step adds takes
-// its part out. `notes`: whether the assistant keeps notes.
-function limits(notes: boolean): string {
-  const cannot = notes
-    ? 'search the web, open files or links, use apps or a computer, send anything, or set reminders'
-    : 'search the web, open files or links, use apps or a computer, send anything, set reminders, or save notes outside this chat';
+// its part out. `notes`: whether the assistant keeps notes; `web`: whether it can search the web and read pages.
+function limits(notes: boolean, web: boolean): string {
+  const cannot = [
+    web ? 'open files' : 'search the web, open files or links',
+    'use apps or a computer',
+    'send anything',
+    ...(notes ? ['or set reminders'] : ['set reminders', 'or save notes outside this chat']),
+  ].join(', ');
   return `- This is your one ongoing chat with the person: it is kept, and you are given its recent messages. For now you can only write in it. You cannot ${cannot}. When asked for one of these, say plainly that you cannot do it yet, and help with what you can.`;
 }
 
@@ -146,7 +149,7 @@ export function instructionsFor(input: {
         : FACTS_READ_ONLY;
   return [
     frame,
-    `${BASE_RULES}\n${limits(Boolean(memory))}`,
+    `${BASE_RULES}\n${limits(Boolean(memory), Boolean(input.web))}`,
     guide,
     input.web ? WEB_GUIDE : '',
     assistant.personality ? PERSONALITY_STYLES[assistant.personality] : '',

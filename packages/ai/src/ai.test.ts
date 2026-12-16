@@ -1,3 +1,4 @@
+import { openai } from '@ai-sdk/openai';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { embedTexts, fitted, generateReply, isStuck, streamReply, testEmbedding, testModel } from './ai';
@@ -427,6 +428,33 @@ describe('streamReply', () => {
     });
   });
 
+  it('goes on with the engines’ search in the same reply when the provider refuses its own', async () => {
+    const { fetch, calls } = stubFetch(() =>
+      calls.length === 1
+        ? json({ error: { message: 'The use of the web search tool is not supported.' } }, 400)
+        : textReply('Found it.'),
+    );
+    const tools = {
+      web_search: { description: 'Search the web', input: z.object({ query: z.string() }), run: async () => ({}) },
+      web_fetch: { description: 'Read a page', input: z.object({ url: z.string() }), run: async () => ({}) },
+    };
+    const request = {
+      system: '',
+      messages: [{ role: 'user' as const, content: 'News?' }],
+      tools,
+      ownSearch: { tools: { web_search: openai.tools.webSearch({}) }, replaces: ['web_search'] },
+    };
+    const parts = [];
+    for await (const part of streamReply(server, 'test-model', request, { fetch }))
+      if (part.type !== 'usage') parts.push(part);
+    expect(parts).toEqual([{ type: 'own-search-refused' }, { type: 'text', text: 'Found it.' }]);
+    // The first ask held back the engines' search; the second has it.
+    const names = (call: Call | undefined) =>
+      ((bodyOf(call).tools as { function: { name: string } }[] | undefined) ?? []).map((each) => each.function.name);
+    expect(names(calls[0])).toEqual(['web_fetch']);
+    expect(names(calls[1])).toEqual(['web_search', 'web_fetch']);
+  });
+
   it('gives earlier tool calls as calls when tools are offered, and leaves them out when not', async () => {
     const { fetch, calls } = stubFetch(() => textReply('Yes.'));
     const messages = [
@@ -515,6 +543,10 @@ describe('isStuck', () => {
   const step = (input: unknown, output: unknown) => ({
     toolCalls: [{ toolName: 'look', input }],
     content: [{ type: 'tool-result', output }],
+  });
+  it('does not count the provider’s own searches as the same call', () => {
+    const own = { toolCalls: [{ toolName: 'web_search', input: {}, providerExecuted: true }], content: [] };
+    expect(isStuck([own, own, own], effort)).toBe(false);
   });
   it('sees the same call made again and again, and failed steps in a row', () => {
     expect(isStuck([step({ q: 1 }, {}), step({ q: 2 }, {})], effort)).toBe(false);

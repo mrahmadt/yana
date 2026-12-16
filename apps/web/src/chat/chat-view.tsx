@@ -22,6 +22,7 @@ import { sawReply } from '../app/activity';
 import type { ShellContext } from '../app/shell';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
+import { Disclosure } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import { copyText } from './clipboard';
 import { dirOf } from './direction';
@@ -207,10 +208,9 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                         name={assistant.name}
                         onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
                         onKeepGoing={
-                          message === newest && message.continuable && !chat.busy
-                            ? () => void chat.keepGoing(message)
-                            : undefined
+                          message === newest && message.continuable ? () => void chat.keepGoing(message) : undefined
                         }
+                        busy={chat.busy}
                       />
                       <ReplyActions
                         message={message}
@@ -303,11 +303,14 @@ function Reply({
   name,
   onRetry,
   onKeepGoing,
+  busy = false,
 }: {
   message: ChatMessage;
   name: string;
   onRetry?: () => void;
   onKeepGoing?: () => void;
+  // A request of the chat is on its way: Keep going shows that it is.
+  busy?: boolean;
 }) {
   const pieces = replyPieces(message.text, message.tools);
   // Still writing, with nothing that shows it: no text since the last call, and no call running.
@@ -340,8 +343,8 @@ function Reply({
       {message.status !== 'streaming' && message.sources.length > 0 && <Sources sources={message.sources} />}
       {message.status === 'complete' && onKeepGoing && (
         <div className="row">
-          <Button onClick={onKeepGoing}>
-            <Play size={16} aria-hidden="true" />
+          <Button onClick={onKeepGoing} busy={busy}>
+            {!busy && <Play size={16} aria-hidden="true" />}
             Keep going
           </Button>
         </div>
@@ -372,8 +375,8 @@ function Reply({
 // A link from the web, opened in a new tab, with nothing of this page sent along.
 function WebLink({ title, url }: { title: string; url: string }) {
   return (
-    <a href={url} target="_blank" rel="noopener noreferrer" dir="auto">
-      {title}
+    <a href={url} target="_blank" rel="noopener noreferrer">
+      <bdi>{title}</bdi> ↗
     </a>
   );
 }
@@ -403,7 +406,7 @@ function Sources({ sources }: { sources: { title: string; url: string }[] }) {
         ))}
       </ol>
       {!all && sources.length > SHOWN_SOURCES && (
-        <Button variant="quiet" onClick={() => setAll(true)}>
+        <Button variant="tonal" onClick={() => setAll(true)}>
           Show {sources.length - SHOWN_SOURCES} more
         </Button>
       )}
@@ -493,7 +496,6 @@ function ReplyActions({
 // One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page; a search
 // opens to what it found.
 function ToolLine({ call }: { call: ToolCall }) {
-  const [open, setOpen] = useState(false);
   const Icon =
     call.status === 'running'
       ? Loader2
@@ -513,21 +515,18 @@ function ToolLine({ call }: { call: ToolCall }) {
       <span className="tool-line-head">
         <Icon size={16} className={call.status === 'running' ? 'spinner' : undefined} aria-hidden="true" />
         {page ? <WebLink title={call.summary} url={page.url} /> : <span dir="auto">{call.summary}</span>}
-        {!page && links.length > 0 && (
-          <button type="button" className="tool-line-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? 'Hide results' : `${links.length} ${links.length === 1 ? 'result' : 'results'}`}
-          </button>
-        )}
       </span>
-      {open && (
-        <ol className="tool-line-links">
-          {links.map((link) => (
-            <li key={link.url}>
-              <WebLink title={link.title || siteOf(link.url)} url={link.url} />
-              <span className="supporting"> · {siteOf(link.url)}</span>
-            </li>
-          ))}
-        </ol>
+      {!page && links.length > 0 && (
+        <Disclosure label={`${links.length} ${links.length === 1 ? 'result' : 'results'}`}>
+          <ol className="tool-line-links">
+            {links.map((link) => (
+              <li key={link.url}>
+                <WebLink title={link.title || siteOf(link.url)} url={link.url} />
+                <span className="supporting"> · {siteOf(link.url)}</span>
+              </li>
+            ))}
+          </ol>
+        </Disclosure>
       )}
     </li>
   );

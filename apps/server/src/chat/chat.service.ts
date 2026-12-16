@@ -10,6 +10,7 @@ import type {
   SummaryMark,
   ToolCall,
 } from '@app/contracts';
+import { EFFORT_LEVELS } from '@app/contracts';
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
@@ -22,7 +23,7 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, desc, eq, gt, inArray, isNotNull, lt, max, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, lt, max, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AiService } from '../ai/ai.service';
 import type { Config } from '../config';
@@ -108,7 +109,29 @@ type Run = {
 };
 
 // What a reply that stopped at its effort limit goes on from: its text and its finished steps.
-type Continuation = { text: string; steps: SavedStep[]; tools: ToolCall[]; sources: { title: string; url: string }[] };
+// `model`: the model it stopped on, which goes on with it; `pausedAt`: Keep going is offered for KEEP_FOR after it.
+type Continuation = {
+  text: string;
+  steps: SavedStep[];
+  tools: ToolCall[];
+  sources: { title: string; url: string }[];
+  model?: ModelRef;
+  pausedAt?: string;
+};
+const KEEP_FOR = 7 * 24 * 3_600_000;
+// What a continuation keeps: its newest steps, each call's result cut to a size, and no memory search results.
+const KEPT_STEPS = 12;
+const KEPT_OUTPUT = 20_000;
+const keptSteps = (steps: SavedStep[]): SavedStep[] =>
+  steps.slice(-KEPT_STEPS).map((step) => ({
+    text: step.text,
+    calls: step.calls.map((call) => {
+      if (call.name === 'memory_search')
+        return { ...call, output: { note: 'Left out; search memory again if needed.' } };
+      const text = JSON.stringify(call.output ?? null);
+      return text.length > KEPT_OUTPUT ? { ...call, output: { cut: text.slice(0, KEPT_OUTPUT) } } : call;
+    }),
+  }));
 const KEEP_GOING = 'Go on with the task from where you stopped.';
 const LAST_LINE =
   'This is your last step for now: answer with what you have found, say what is left to do, and that the person can press Keep going.';
@@ -123,6 +146,7 @@ const SHOWN_MESSAGES = 200;
 const EARLIER_MESSAGES = 100;
 // How often ended replies' workflows are deleted.
 const SWEEP_MS = 30_000;
+const EXPIRE_MS = 3_600_000;
 // The conversation is read back from the newest message in pages of this many, until its room is full.
 const HISTORY_PAGE = 200;
 // Room kept in the first call for what the reply's tools give back; later calls are fitted again with what they gave.
@@ -154,6 +178,8 @@ const withEnded = (tools: ToolCall[]): ToolCall[] =>
 
 // PostgreSQL's code for a row that breaks a unique index, here the one reply in progress of a chat.
 const isUniqueViolation = (error: unknown) => kindOf(error) === '23505';
+// Two transitions of one chat at once, as Send and Keep going from two tabs: one is refused as still replying.
+const isDeadlock = (error: unknown) => kindOf(error) === '40P01';
 
 // The chats of the signed-in person: every query is limited to their own rows. A reply is written by this process,
 // apart from any request, so it goes on when the page closes. A `streaming` row is true only while its run is in
@@ -183,6 +209,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // Set when the server is closing: replies are left to DBOS, which continues them at the next start.
   private closing = false;
   private sweeper: ReturnType<typeof setInterval> | undefined;
+  private expirer: ReturnType<typeof setInterval> | undefined;
+
+  private async expireContinuations(): Promise<void> {
+    await this.db
+      .update(messages)
+      .set({ continuable: false, continuation: null })
+      .where(
+        and(
+          eq(messages.continuable, true),
+          sql`(${messages.continuation}->>'pausedAt')::timestamptz < now() - interval '7 days'`,
+        ),
+      );
+  }
 
   // The chat of one of the person's assistants, made the first time it is opened, with its newest messages, or the
   // messages before `before`.
@@ -243,12 +282,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         await tx
           .update(messages)
           .set({ continuable: false, continuation: null })
-          .where(and(eq(messages.chatId, chat.id), eq(messages.continuable, true)));
+          .where(and(eq(messages.chatId, chat.id), isNotNull(messages.continuation), ne(messages.status, 'streaming')));
         return saved;
       });
     } catch (error) {
       this.forget(run);
-      if (isUniqueViolation(error)) throw new ConflictException(STILL_REPLYING);
+      if (isUniqueViolation(error) || isDeadlock(error)) throw new ConflictException(STILL_REPLYING);
       // The database's error holds the message's text, so it is not passed on to be logged.
       this.logger.error(`A message could not be saved: ${kindOf(error)}`);
       throw new InternalServerErrorException('The message could not be saved. Try again.');
@@ -277,7 +316,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // Only the try that the person saw, and only one request wins.
   async keepGoing(userId: string, chatId: string, messageId: string, attempt: number): Promise<ChatMessage> {
     const chat = await this.own(userId, chatId);
-    const model = await this.model(chat);
+    // It goes on with the model it stopped on, while that model is still there.
+    const [paused] = await this.db
+      .select({ continuation: messages.continuation })
+      .from(messages)
+      .where(and(eq(messages.id, messageId), eq(messages.chatId, chat.id)));
+    const saved = paused?.continuation as Continuation | null | undefined;
+    if (!saved || (saved.pausedAt && Date.now() - Date.parse(saved.pausedAt) > KEEP_FOR))
+      throw new ConflictException(NOT_CONTINUABLE);
+    const model: Model = saved.model
+      ? {
+          ref: saved.model,
+          ...(await this.ai.windowOf(saved.model).catch(() => {
+            throw new ConflictException(NOT_CONTINUABLE);
+          })),
+        }
+      : await this.model(chat);
     if (this.runs.has(messageId)) throw new ConflictException(STILL_REPLYING);
     const run = this.register(chat, messageId, model);
     const newest = this.db
@@ -288,7 +342,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     try {
       [reply] = await this.db
         .update(messages)
-        .set({ status: 'streaming', continuable: false, error: null, attempt: sql`${messages.attempt} + 1` })
+        .set({
+          status: 'streaming',
+          continuable: false,
+          error: null,
+          attempt: sql`${messages.attempt} + 1`,
+          // The lines as they are now, with what was learned since, are what it goes on from, also after a restart.
+          continuation: sql`jsonb_set(${messages.continuation}, '{tools}', ${messages.tools})`,
+        })
         .where(
           and(
             eq(messages.id, messageId),
@@ -302,7 +363,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         )
         .returning();
     } catch (error) {
-      if (!isUniqueViolation(error)) throw error;
+      if (!isUniqueViolation(error) && !isDeadlock(error)) throw error;
     } finally {
       if (!reply) this.forget(run);
     }
@@ -420,7 +481,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // DBOS takes back the replies whose workflows were left pending, and continues them.
     await launchDurable(this.config.DATABASE_URL);
     // Ended replies' workflows, with what they saved, are deleted a little after they end.
+    clearInterval(this.sweeper);
+    clearInterval(this.expirer);
     this.sweeper = setInterval(() => void sweepEnded().catch(() => {}), SWEEP_MS);
+    // Keep going is offered for a week; then what it would go on from is deleted.
+    this.expirer = setInterval(() => void this.expireContinuations().catch(() => {}), EXPIRE_MS);
     this.sweeper.unref();
     const rows = await this.db
       .select({ id: messages.id, attempt: messages.attempt, tools: messages.tools, workflowId: messages.workflowId })
@@ -440,6 +505,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   async beforeApplicationShutdown(): Promise<void> {
     this.closing = true;
     clearInterval(this.sweeper);
+    clearInterval(this.expirer);
     await shutdownDurable();
   }
 
@@ -653,7 +719,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // throws.
   private async write(run: Run): Promise<void> {
     try {
-      let request = await this.request(run, run.model.window);
+      let request = await this.kept('request', await this.request(run, run.model.window));
       try {
         await this.stream(run, request);
       } catch (error) {
@@ -667,7 +733,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           error.limit ?? Number.POSITIVE_INFINITY,
           windowFor(Math.floor(request.counted * 0.75), run.model.maxOutput),
         );
-        request = await this.request(run, smaller);
+        request = await this.kept('request-smaller', await this.request(run, smaller));
         try {
           await this.stream(run, request);
         } catch (again) {
@@ -841,6 +907,31 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // What the model is sent: the instructions, the chat's summary, and the conversation since it, all within what the
   // model takes: `window` tokens, less than the model's when a provider refused a larger request.
+  // What a request sends is saved in the reply's workflow: a reply recovered after a restart sends the same
+  // instructions and conversation, also when a note was saved or the day changed meanwhile (Anthropic refuses earlier
+  // thinking under other instructions).
+  private async kept(name: string, request: Awaited<ReturnType<ChatService['request']>>) {
+    const saved = await savedOnce(name, async () => ({
+      system: request.system,
+      systemWithoutTools: request.systemWithoutTools,
+      messages: request.messages,
+      shorter: request.fit.shorter,
+      maxOutputTokens: request.maxOutputTokens,
+      estimate: request.estimate,
+      counted: request.counted,
+    }));
+    return {
+      ...request,
+      system: saved.system,
+      systemWithoutTools: saved.systemWithoutTools,
+      messages: saved.messages,
+      maxOutputTokens: saved.maxOutputTokens,
+      fit: { ...request.fit, shorter: saved.shorter },
+      estimate: saved.estimate,
+      counted: saved.counted,
+    };
+  }
+
   private async request(run: Run, window: number) {
     const [found] = await this.db
       .select({ assistant: assistants, space: spaces, person: user })
@@ -875,7 +966,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const memory = await this.memory.forReply(assistant.id, person.id, newest);
     // The assistant's effort level, or the server's default.
     const effortSettings = await this.serverSettings.effort();
-    const limits = effortSettings.levels[assistant.effortLevel ?? effortSettings.defaultLevel];
+    // The assistant's level, at most the highest that the admin allows.
+    const chosen = assistant.effortLevel ?? effortSettings.defaultLevel;
+    const level =
+      EFFORT_LEVELS.indexOf(chosen) > EFFORT_LEVELS.indexOf(effortSettings.highestLevel)
+        ? effortSettings.highestLevel
+        : chosen;
+    const limits = effortSettings.levels[level];
     run.effort = {
       turns: limits.turns,
       callsPerTurn: limits.callsPerTurn,
@@ -888,13 +985,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ? await this.ai.ownSearchFor(run.model.ref, limits.callsPerTurn).catch(() => null)
       : null;
     // The room a page read may fill, set once the request is fitted below.
-    let pageRoom = 8000;
+    // What all of the reply's page reads may fill together, in characters; each read takes at most a quarter of what is
+    // still free, so that many reads still leave room for the answer.
+    let pageRoom = 32_000;
     const runTools: Record<string, RunTool> = {
       ...memory?.tools,
       ...webTools({
         settings: searchSettings,
-        ownSearch: Boolean(ownSearch),
-        maxChars: () => pageRoom,
+        maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
+        used: (chars) => {
+          pageRoom = Math.max(0, pageRoom - chars);
+        },
         allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
       }),
     };
@@ -907,7 +1008,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         recalled: memory.recalled,
         stamp: (at) => stampOf(at, zone),
       };
-    const instructions = (canSave: boolean, summaryText: string) =>
+    const instructions = (withTools: boolean, summaryText: string) =>
       instructionsFor({
         assistant: {
           name: assistant.name,
@@ -920,7 +1021,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         spaceAboutYou: space.aboutYou,
         now: new Date(),
         zone,
-        web: true,
+        // The request without tools has no web either.
+        web: withTools,
         ...(summary &&
           summaryText && {
             summary: { text: summaryText, from: dayOf(summary.periodStart, zone), to: dayOf(summary.periodEnd, zone) },
@@ -932,9 +1034,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                   kind: 'basic' as const,
                   notes: memory.notes,
                   used: `${charsOf(memory.notes.trim())} of ${NOTES_MAX_CHARS} characters`,
-                  canSave,
+                  canSave: withTools,
                 }
-              : { kind: 'advanced' as const, canSave },
+              : { kind: 'advanced' as const, canSave: withTools },
         }),
       });
     const toolsText = Object.entries(runTools)
@@ -1023,9 +1125,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       PER_MESSAGE,
     );
     conversation.push(...going);
-    // A page read may take a quarter of what is left once the conversation is in, in characters at this count.
+    // The page reads together may take half of what is left once the conversation is in, in characters at this count.
     const leftAfter = left + TOOL_ROOM - conversation.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
-    pageRoom = Math.max(100, Math.floor(leftAfter / 4 / multiplier) * 4);
+    pageRoom = Math.max(400, Math.floor(leftAfter / 2 / multiplier) * 4);
     const last = conversation.at(-1);
     if (block && last?.role === 'user') last.content = `${last.content}\n\n${block}`;
     // Yana's own count of what is sent, before any multiplier, for the usage row and the next multiplier.
@@ -1039,7 +1141,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       maxSteps: MAX_STEPS,
       messages: conversation,
       durable: durableReply,
-      ...(ownSearch && { ownSearch }),
+      // The engines' search stays ready for a route that refuses the AI's own.
+      ...(ownSearch && { ownSearch: { tools: ownSearch, replaces: ['web_search'] } }),
       effort: {
         ...run.effort,
         lastLine: LAST_LINE,
@@ -1156,7 +1259,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             continuable: status === 'complete' && run.paused !== null,
             continuation:
               status === 'complete' && run.paused
-                ? { text: run.text, steps: run.paused, tools, sources: run.sources }
+                ? {
+                    text: run.text,
+                    steps: keptSteps(run.paused),
+                    tools,
+                    sources: run.sources,
+                    model: run.model.ref,
+                    pausedAt: new Date().toISOString(),
+                  }
                 : null,
           })
           .where(this.mine(run))
@@ -1166,7 +1276,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         this.events.publish(run.userId, { type: 'message', chatId: run.chatId, assistantId: run.assistantId, message });
         // With Advanced memory, a finished reply is learned from, after it is saved; then the chat may be summarized.
         const learning =
-          status === 'complete' && run.learn
+          // Learned from once: Keep going is the same exchange.
+          status === 'complete' && run.learn && !run.from
             ? this.facts.afterReply(run.learn, (changed) => void this.tell(changed).catch(() => {}))
             : undefined;
         if (run.summary && (status === 'complete' || run.tooLong)) this.summaries.afterReply(run.summary, learning);

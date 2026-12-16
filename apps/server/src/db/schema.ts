@@ -282,6 +282,8 @@ export const messages = pgTable(
     index('messages_chat_seq_idx').on(table.chatId, table.seq),
     // A chat has one reply in progress at most.
     uniqueIndex('messages_one_streaming_idx').on(table.chatId).where(sql`${table.status} = 'streaming'`),
+    // The few replies that Keep going can take on, for the hourly expiry.
+    index('messages_continuable_idx').on(table.id).where(sql`${table.continuable}`),
   ],
 );
 

@@ -186,11 +186,12 @@ export function ownSearchTools(
 }
 
 // A server that does not offer its own search, as GitHub Copilot's Claude route and the ChatGPT plan answered.
-const OWN_SEARCH_REFUSAL = /web.?search.{0,40}(not supported|unsupported|not (be )?enabled|not available)|Bad Request/i;
-function refusesOwnSearch(error: unknown): boolean {
+// The ChatGPT plan says only "Bad Request", so that counts there alone.
+const OWN_SEARCH_REFUSAL = /web.?search.{0,40}(not supported|unsupported|not (be )?enabled|not available)/i;
+function refusesOwnSearch(error: unknown, provider: string): boolean {
   if (!isRecord(error) || typeof error.statusCode !== 'number' || error.statusCode !== 400) return false;
   const text = [error.message, error.responseBody].filter((part) => typeof part === 'string').join('\n');
-  return OWN_SEARCH_REFUSAL.test(text);
+  return OWN_SEARCH_REFUSAL.test(text) || (provider === 'chatgpt' && /Bad Request/i.test(text));
 }
 
 function refusesTools(error: unknown): boolean {
@@ -443,7 +444,7 @@ export type Effort = {
 };
 
 type StepView = {
-  toolCalls: { toolName: string; input: unknown }[];
+  toolCalls: { toolName: string; input: unknown; providerExecuted?: boolean }[];
   content: { type: string; output?: unknown }[];
 };
 
@@ -456,6 +457,8 @@ export function isStuck(
   const seen = new Map<string, number>();
   for (const step of steps)
     for (const call of step.toolCalls) {
+      // The provider's own search gives no query to tell its calls apart.
+      if (call.providerExecuted) continue;
       const key = `${call.toolName}:${JSON.stringify(call.input ?? null)}`;
       const count = (seen.get(key) ?? 0) + 1;
       if (count >= effort.stuckRepeats) return true;
@@ -537,8 +540,9 @@ export async function* streamReply(
     fit?: { room: number; size: (text: string) => number; shorter?: string };
     // The effort limits; without them, at most `maxSteps` model calls.
     effort?: Effort;
-    // The provider's own search tool, offered beside the other tools; the reply goes on without it when refused.
-    ownSearch?: Record<string, unknown>;
+    // The provider's own search tool, offered in place of the tools named in `replaces`; when the provider refuses it,
+    // the same reply goes on with those tools instead.
+    ownSearch?: { tools: Record<string, unknown>; replaces: string[] };
   },
   options: AiOptions = {},
 ): AsyncGenerator<ReplyPart> {
@@ -553,10 +557,14 @@ export async function* streamReply(
       let current = 0;
       let lastTurn = false;
       const effort = request.effort;
-      const local = tools && sdkTools(tools, () => current);
+      const kept =
+        tools && ownSearch
+          ? Object.fromEntries(Object.entries(tools).filter(([name]) => !ownSearch?.replaces.includes(name)))
+          : tools;
+      const local = kept && Object.keys(kept).length > 0 ? sdkTools(kept, () => current) : undefined;
       const offered: ToolSet | undefined =
         local || ownSearch
-          ? ({ ...(local && (request.durable ? request.durable.tools(local) : local)), ...ownSearch } as ToolSet)
+          ? ({ ...(local && (request.durable ? request.durable.tools(local) : local)), ...ownSearch?.tools } as ToolSet)
           : undefined;
       const result = streamText({
         model,
@@ -639,7 +647,7 @@ export async function* streamReply(
       // The durable wrappers' own failures, as a saved step that no longer matches the code, are not the provider's.
       if (error instanceof Error && (error.name.startsWith('DBOS') || /workflow is deterministic/.test(error.message)))
         throw error;
-      if (ownSearch && !gave && refusesOwnSearch(error)) {
+      if (ownSearch && !gave && refusesOwnSearch(error, credential.provider)) {
         ownSearch = undefined;
         yield { type: 'own-search-refused' };
         continue;
