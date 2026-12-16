@@ -2,7 +2,8 @@ import type { AiDefaultsView, MemorySettings, ModelRef } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api, errorText } from '../api';
-import { Button, Field, Loading, Notice } from '../components/ui';
+import { Loading } from '../components/loading';
+import { Button, Field, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 import { ModelFields, ModelSelect, useConnections } from './step-ai';
 
@@ -92,7 +93,8 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     }
   };
 
-  if (saved.isPending || connections.isPending || defaults.isPending) return <Loading />;
+  if (saved.isPending || connections.isPending || defaults.isPending)
+    return <Loading label="Loading memory settings…" page />;
 
   return (
     <div className="stack-24">

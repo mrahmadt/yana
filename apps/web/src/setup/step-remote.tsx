@@ -4,8 +4,9 @@ import { ArrowUpRight, Check, Copy } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
 import { api, errorText } from '../api';
+import { Loading, Waiting } from '../components/loading';
 import { Disclosure } from '../components/overlay';
-import { Button, Field, Loading, Notice } from '../components/ui';
+import { Button, Field, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
 type Choice = 'cloud' | 'custom' | 'local';
@@ -71,7 +72,7 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     }
   };
 
-  if (remote.isPending || !state || choice === null) return <Loading />;
+  if (remote.isPending || !state || choice === null) return <Loading label="Loading remote access…" page />;
   if (remote.error) return <Notice tone="error">{remote.error.message}</Notice>;
 
   const linked = state.cloud;
@@ -332,7 +333,7 @@ function Approval({
           Approve this server
         </li>
       </ol>
-      <Loading label="Waiting for your approval in Yana Cloud. This page updates by itself." />
+      <Waiting label="Waiting for your approval in Yana Cloud. This page updates by itself." />
       <div className="row">
         <a className="button" href={link.verificationUrl} target="_blank" rel="noreferrer">
           {opened ? 'Open Yana Cloud again' : 'Open Yana Cloud'}

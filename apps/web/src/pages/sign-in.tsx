@@ -1,7 +1,8 @@
 import { type FormEvent, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { authClient, authErrorText } from '../auth';
-import { Button, Field, Loading, Logo, Notice } from '../components/ui';
+import { Loading } from '../components/loading';
+import { Button, Field, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 
 export function SignInPage() {
@@ -17,7 +18,7 @@ export function SignInPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (status.isPending || session.pending) return <Loading />;
+  if (status.isPending || session.pending) return <Loading label="Getting sign-in ready…" page />;
   if (status.data?.state === 'needs-admin') return <Navigate to="/" replace />;
   if (session.user && stage === 'password') return <Navigate to={next} replace />;
 

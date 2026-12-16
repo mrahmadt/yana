@@ -10,9 +10,10 @@ import { Check } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { api, errorText } from '../api';
 import { AssistantMark, Kite, KitePicker, kiteName } from '../components/kite';
+import { Loading, Waiting } from '../components/loading';
 import { Dialog } from '../components/overlay';
 import { PhotoSheet } from '../components/photo-picker';
-import { Button, Field, Loading, Notice } from '../components/ui';
+import { Button, Field, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
 const PERSONALITY: Record<Personality, { name: string; about: string; example: string }> = {
@@ -81,7 +82,7 @@ export function AssistantStep({ onNext, onBack, onLater }: StepProps) {
     queryKey: ['ai', 'defaults'],
     queryFn: () => api<AiDefaultsView>('GET', '/api/ai/defaults'),
   });
-  if (saved.isPending || defaults.isPending) return <Loading />;
+  if (saved.isPending || defaults.isPending) return <Loading label="Loading your assistant…" page />;
   return (
     <MeetForm
       saved={saved.data?.assistant ?? null}
@@ -257,7 +258,7 @@ export function MeetForm({
               </Button>
             </div>
             {aboutBusy ? (
-              <Loading label="Writing…" />
+              <Waiting label="Writing…" />
             ) : (
               <p>{about ?? (aiReady ? 'Written by the AI when you leave the answer above.' : '')}</p>
             )}

@@ -167,6 +167,8 @@ Icons come from one family, Lucide, on every platform.
 | Notice | Information, success, warning or error, each with its own role colors. Says what to do next. |
 | Status and progress | Words plus a non-color sign. A percentage only with real progress data. |
 | Empty, loading, denied | Tell apart no items, unavailable, denied and failed. No fake success or activity. |
+| Loading | `Loading` in `apps/web/src/components/loading.tsx`. Nothing for 300 ms, then a skeleton of the content's shape (chat, rows or form) with a shimmer; on a whole page still waiting after 1 s, the Working kite (the assistant's own when known) and words for what it waits for. An action the person started shows `Waiting`: a small Working kite and specific words. |
+| Refreshing | Content that stays on screen while it reloads keeps showing and gets a thin line moving under the page header instead of a skeleton. Build it with the first screen that refreshes this way. |
 | Dialog and sheet | Title, content, actions, close or back, safe scrolling, focus kept inside and returned on close. |
 | Destructive confirmation | Names the object and the real consequence; the confirm button is solid `danger`, Cancel is distinct. |
 | Table | Stable headings, aligned values, a narrow-screen alternative or contained horizontal scroll. |
@@ -191,7 +193,8 @@ window chrome stays native.
   Continue when the next action can be named.
 - No unsupported praise, filler greetings, decorative gradients, fake numbers or unneeded uppercase.
 - Errors say how to recover without invented certainty.
-- Use motion only to explain a change of state. Avoid layout shifts and endless loops. Honor reduced motion, safe
+- Use motion only to explain a change of state. Avoid layout shifts and endless loops; the one exception is a real
+  wait, where the loading shimmer and the Working kite run until the content arrives. Honor reduced motion, safe
   areas, the on-screen keyboard, zoom, large text, screen readers and long names. No action that only works on hover
   or with a gesture.
 

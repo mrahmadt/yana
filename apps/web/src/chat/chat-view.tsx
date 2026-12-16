@@ -15,7 +15,8 @@ import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef,
 import { api } from '../api';
 import { sawReply } from '../app/activity';
 import { AssistantMark } from '../components/kite';
-import { Button, Loading, Notice } from '../components/ui';
+import { Loading } from '../components/loading';
+import { Button, Notice } from '../components/ui';
 import { dirOf } from './direction';
 import { listenToChats } from './events';
 import { Markdown } from './markdown';
@@ -155,7 +156,9 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
             setBehind(!atEnd.current);
           }}
         >
-          {chat.phase === 'loading' && <Loading />}
+          {chat.phase === 'loading' && (
+            <Loading shape="chat" label={`Opening ${assistant.name}…`} kite={assistant.kite} page />
+          )}
           {chat.phase === 'failed' && <Notice tone="error">{chat.error}</Notice>}
           {chat.phase === 'ready' && chat.messages.length === 0 && !onItsWay && (
             <div className="chat-empty">

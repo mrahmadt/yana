@@ -2,7 +2,8 @@ import type { SearchSettingsView, SearchTestResult } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api, errorText } from '../api';
-import { Button, Field, Loading, Notice } from '../components/ui';
+import { Loading } from '../components/loading';
+import { Button, Field, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
 export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
@@ -28,7 +29,7 @@ export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     setUseModelSearch(settings.useModelSearch);
   }, [settings]);
 
-  if (view.isPending) return <Loading />;
+  if (view.isPending) return <Loading label="Loading web search…" page />;
   if (view.error) return <Notice tone="error">{view.error.message}</Notice>;
   const engines = view.data.engines;
   const saved = new Set(settings?.savedKeys ?? []);
