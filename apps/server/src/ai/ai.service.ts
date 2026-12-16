@@ -11,6 +11,7 @@ import {
   type ListedModel,
   listModels,
   modelKey,
+  ownSearchTools,
   PROVIDERS,
   pollCopilotSignIn,
   type ReplyPart,
@@ -447,6 +448,19 @@ export class AiService {
     if (!updated) throw new NotFoundException('This connection no longer exists');
     return this.view(updated);
   }
+
+  // The provider's own search for a model, or null when its route has none or refused it since the server started.
+  async ownSearchFor(ref: ModelRef, maxUses: number): Promise<Record<string, unknown> | null> {
+    if (this.noOwnSearch.has(`${ref.connectionId}:${ref.model}`)) return null;
+    const { credential } = await this.credential(ref.connectionId);
+    return ownSearchTools(credential(), ref.model, maxUses);
+  }
+
+  // A route refused the AI's own search: its replies use the engines until the server restarts.
+  ownSearchRefused(ref: ModelRef): void {
+    this.noOwnSearch.add(`${ref.connectionId}:${ref.model}`);
+  }
+  private readonly noOwnSearch = new Set<string>();
 
   // Keeps a limit that the provider named when it refused a request as too long: the smaller of it and any before.
   async learnLimit(ref: ModelRef, tokens: number): Promise<void> {

@@ -270,6 +270,12 @@ export const messages = pgTable(
     tools: jsonb('tools').notNull().default(sql`'[]'::jsonb`),
     // The DBOS workflow that writes this try of the reply; a recovered workflow writes only while it is still this one.
     workflowId: text('workflow_id'),
+    // The pages the AI's own search cited (`{ title, url }`).
+    sources: jsonb('sources').notNull().default(sql`'[]'::jsonb`),
+    // The effort limits ended the reply with a last turn: Keep going can take it on from `continuation` (its text so
+    // far and its finished steps), until a new message is sent.
+    continuable: boolean('continuable').notNull().default(false),
+    continuation: jsonb('continuation'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

@@ -1,5 +1,5 @@
 {
-  "id": "7a41d4b0-b4e9-4158-8626-41e785075d22",
+  "id": "8ddcbc85-52a8-4f55-afb8-ed63d35ddd54",
   "prevId": "4e50a21b-07c5-4a3c-aa92-949a89b0146b",
   "version": "7",
   "dialect": "postgresql",
@@ -1039,6 +1039,26 @@
         "workflow_id": {
           "name": "workflow_id",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sources": {
+          "name": "sources",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "continuable": {
+          "name": "continuable",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "continuation": {
+          "name": "continuation",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

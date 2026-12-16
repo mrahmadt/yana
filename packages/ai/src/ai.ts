@@ -1,6 +1,6 @@
-import { createAnthropic } from '@ai-sdk/anthropic';
-import { createGoogle } from '@ai-sdk/google';
-import { createOpenAI } from '@ai-sdk/openai';
+import { anthropic, createAnthropic } from '@ai-sdk/anthropic';
+import { createGoogle, google } from '@ai-sdk/google';
+import { createOpenAI, openai } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import {
   type EmbeddingModel,
@@ -12,11 +12,12 @@ import {
   type ModelMessage,
   stepCountIs,
   streamText,
+  type ToolSet,
   tool,
 } from 'ai';
 import { z } from 'zod';
 import { chatGptLanguageModel, listChatGptModels } from './chatgpt';
-import { copilotLanguageModel, listCopilotModels } from './copilot';
+import { copilotApi, copilotLanguageModel, listCopilotModels } from './copilot';
 import { compatibleBody, withAnthropicEffort, withGoogleEffort, withOpenAiEffort } from './effort';
 import { AiError, isRecord, toAiError } from './errors';
 import {
@@ -158,6 +159,39 @@ const TEST_PROMPT =
 // and Groq. The same request without tools may then succeed.
 const TOOL_REFUSAL =
   /does not support tools|support tool use|tool use is not supported|tools? (are|is) not supported|`?tool calling`? is not supported|enable-auto-tool-choice|tool[_ ]choice requires|tools param requires|--jinja/i;
+
+// The provider's own search for a model's route, named web_search, or null when the route has none: Anthropic's for
+// Claude (also through GitHub Copilot's Messages API), OpenAI's for the Responses API (also GitHub Copilot's GPT models
+// and the ChatGPT plan), Google's for Gemini; never for the person's own server. `maxUses`: Anthropic's limit for one call.
+export function ownSearchTools(
+  credential: Credential,
+  modelId: string,
+  maxUses: number,
+): Record<string, unknown> | null {
+  const kind = (() => {
+    if (credential.provider === 'chatgpt') return 'openai';
+    if (credential.provider === 'github-copilot') {
+      const api = copilotApi(modelId);
+      return api === 'messages' ? 'anthropic' : api === 'responses' ? 'openai' : null;
+    }
+    const provider = KEY_PROVIDERS.find(({ id }) => id === credential.provider);
+    return provider?.sdk === 'anthropic' || provider?.sdk === 'openai' || provider?.sdk === 'google'
+      ? provider.sdk
+      : null;
+  })();
+  if (kind === 'anthropic') return { web_search: anthropic.tools.webSearch_20250305({ maxUses }) };
+  if (kind === 'openai') return { web_search: openai.tools.webSearch({}) };
+  if (kind === 'google') return { google_search: google.tools.googleSearch({}) };
+  return null;
+}
+
+// A server that does not offer its own search, as GitHub Copilot's Claude route and the ChatGPT plan answered.
+const OWN_SEARCH_REFUSAL = /web.?search.{0,40}(not supported|unsupported|not (be )?enabled|not available)|Bad Request/i;
+function refusesOwnSearch(error: unknown): boolean {
+  if (!isRecord(error) || typeof error.statusCode !== 'number' || error.statusCode !== 400) return false;
+  const text = [error.message, error.responseBody].filter((part) => typeof part === 'string').join('\n');
+  return OWN_SEARCH_REFUSAL.test(text);
+}
 
 function refusesTools(error: unknown): boolean {
   if (!isRecord(error) || typeof error.statusCode !== 'number' || error.statusCode < 400) return false;
@@ -373,8 +407,8 @@ function modelMessages(turns: ChatTurn[], withTools: boolean): ModelMessage[] {
 export type ChatTool = {
   description: string;
   input: z.ZodType;
-  // `id`: the call's id, as the reply's parts name it.
-  run(input: unknown, call: { id: string }): Promise<unknown>;
+  // `id`: the call's id, as the reply's parts name it; `step`: the model call it belongs to, from 0.
+  run(input: unknown, call: { id: string; step: number }): Promise<unknown>;
   // What of `run`'s result the model is given; all of it when absent. The rest is for Yana.
   forModel?: (result: unknown) => unknown;
 };
@@ -386,7 +420,56 @@ export type ReplyPart =
   | { type: 'usage'; step: number; usage: Usage }
   | { type: 'tool-call'; id: string; name: string }
   | { type: 'tool-result'; id: string; output: unknown }
-  | { type: 'tool-error'; id: string };
+  | { type: 'tool-error'; id: string }
+  // A page the AI's own search found.
+  | { type: 'source'; url: string; title: string }
+  // The AI's own search was refused: the reply went on without it.
+  | { type: 'own-search-refused' }
+  // The effort limits ended the reply with a last turn: it can go on (Keep going) from `steps`.
+  | { type: 'paused'; steps: SavedStep[] };
+
+// A finished model call of a reply, as Keep going gives it back: its text and its calls with what each gave.
+export type SavedStep = { text: string; calls: { id: string; name: string; input: unknown; output: unknown }[] };
+
+// How much one reply may do: model calls, tool calls in one of them, and when it is stuck. `lastLine` ends the
+// instructions of the last turn, which has no tools; `failed` tells a tool's failed result.
+export type Effort = {
+  turns: number;
+  callsPerTurn: number;
+  stuckRepeats: number;
+  stuckFailedTurns: number;
+  lastLine: string;
+  failed: (output: unknown) => boolean;
+};
+
+type StepView = {
+  toolCalls: { toolName: string; input: unknown }[];
+  content: { type: string; output?: unknown }[];
+};
+
+// Whether the steps so far show the reply stuck: the same call made `stuckRepeats` times, or `stuckFailedTurns` steps
+// in a row whose calls all failed. Worked out from the steps alone, so it comes out the same when they are replayed.
+export function isStuck(
+  steps: StepView[],
+  effort: Pick<Effort, 'stuckRepeats' | 'stuckFailedTurns' | 'failed'>,
+): boolean {
+  const seen = new Map<string, number>();
+  for (const step of steps)
+    for (const call of step.toolCalls) {
+      const key = `${call.toolName}:${JSON.stringify(call.input ?? null)}`;
+      const count = (seen.get(key) ?? 0) + 1;
+      if (count >= effort.stuckRepeats) return true;
+      seen.set(key, count);
+    }
+  let failedInRow = 0;
+  for (const step of [...steps].reverse()) {
+    const results = step.content.filter((part) => part.type === 'tool-result' || part.type === 'tool-error');
+    if (step.toolCalls.length === 0 || results.length === 0) break;
+    if (!results.every((part) => part.type === 'tool-error' || effort.failed(part.output))) break;
+    if (++failedInRow >= effort.stuckFailedTurns) return true;
+  }
+  return false;
+}
 
 const TOOL_FAILED = 'The tool failed. Say so plainly.';
 
@@ -405,7 +488,7 @@ export function fitted(
   return from === 0 ? messages : messages.slice(from);
 }
 
-function sdkTools(tools: Record<string, ChatTool>) {
+function sdkTools(tools: Record<string, ChatTool>, step: () => number) {
   return Object.fromEntries(
     Object.entries(tools).map(([name, chatTool]) => [
       name,
@@ -420,7 +503,7 @@ function sdkTools(tools: Record<string, ChatTool>) {
         }),
         execute: async (input: unknown, { toolCallId }: { toolCallId: string }) => {
           try {
-            return await chatTool.run(input, { id: toolCallId });
+            return await chatTool.run(input, { id: toolCallId, step: step() });
           } catch {
             throw new Error(TOOL_FAILED);
           }
@@ -452,17 +535,29 @@ export async function* streamReply(
     // text: the oldest messages are left out first, then the instructions become `shorter` (without the chat's
     // summary); a call that still does not fit is not sent (`context`).
     fit?: { room: number; size: (text: string) => number; shorter?: string };
+    // The effort limits; without them, at most `maxSteps` model calls.
+    effort?: Effort;
+    // The provider's own search tool, offered beside the other tools; the reply goes on without it when refused.
+    ownSearch?: Record<string, unknown>;
   },
   options: AiOptions = {},
 ): AsyncGenerator<ReplyPart> {
   const label = labelOf(credential);
   let tools = request.tools && Object.keys(request.tools).length > 0 ? request.tools : undefined;
+  let ownSearch = request.ownSearch;
   let gave = false;
   for (;;) {
     try {
       const plain = await languageModel(credential, modelId, options);
       const model = request.durable ? request.durable.model(plain) : plain;
-      const offered = tools && sdkTools(tools);
+      let current = 0;
+      let lastTurn = false;
+      const effort = request.effort;
+      const local = tools && sdkTools(tools, () => current);
+      const offered: ToolSet | undefined =
+        local || ownSearch
+          ? ({ ...(local && (request.durable ? request.durable.tools(local) : local)), ...ownSearch } as ToolSet)
+          : undefined;
       const result = streamText({
         model,
         system: tools || !request.tools ? request.system : (request.systemWithoutTools ?? request.system),
@@ -471,23 +566,30 @@ export async function* streamReply(
         maxRetries: 1,
         onError: quiet,
         maxOutputTokens: request.maxOutputTokens,
-        ...(request.fit && {
-          prepareStep: ({ stepNumber, messages }) => {
+        ...((request.fit || effort) && {
+          prepareStep: ({ stepNumber, messages, steps }) => {
+            current = stepNumber;
             const fit = request.fit;
-            if (stepNumber === 0 || !fit) return undefined;
             const system = tools || !request.tools ? request.system : (request.systemWithoutTools ?? request.system);
+            // The last turn, at the limit or when stuck: no tools, and the line that says so.
+            lastTurn = Boolean(
+              effort && offered && (stepNumber >= effort.turns - 1 || isStuck(steps as unknown as StepView[], effort)),
+            );
+            const ending = lastTurn && effort ? `\n\n${effort.lastLine}` : '';
+            const last = lastTurn ? { toolChoice: 'none' as const, activeTools: [] as never[] } : {};
+            if (stepNumber === 0 || !fit) return { ...last, ...(ending && { instructions: system + ending }) };
             for (const instructions of [system, fit.shorter].filter((each) => each !== undefined)) {
-              const room = fit.room - fit.size(instructions);
+              const room = fit.room - fit.size(instructions + ending);
               const kept = fitted(messages, { room, size: fit.size });
               if (kept.reduce((sum, message) => sum + fit.size(JSON.stringify(message.content)), 0) <= room)
-                return { instructions, messages: kept };
+                return { ...last, instructions: instructions + ending, messages: kept };
             }
             throw new AiError('context', `${label} says the chat is too long for the model.`);
           },
         }),
         ...(offered && {
-          tools: request.durable ? request.durable.tools(offered) : offered,
-          stopWhen: stepCountIs(request.maxSteps ?? 6),
+          tools: offered,
+          stopWhen: stepCountIs(effort?.turns ?? request.maxSteps ?? 6),
           // Calls of one step run one after another: two saves of the same notes must not read them at once.
           toolCallConcurrency: 1,
         }),
@@ -506,15 +608,38 @@ export async function* streamReply(
         }
         if (part.type === 'tool-result') yield { type: 'tool-result', id: part.toolCallId, output: part.output };
         if (part.type === 'tool-error') yield { type: 'tool-error', id: part.toolCallId };
+        if (part.type === 'source' && part.sourceType === 'url')
+          yield { type: 'source', url: part.url, title: part.title ?? '' };
         // The provider's answer broke off: what came is not the whole reply.
         if (part.type === 'finish' && (part.finishReason === 'interrupted' || part.finishReason === 'error'))
           throw new AiError('provider', `${label} stopped before the reply was finished.`);
+      }
+      if (lastTurn) {
+        const steps = (await result.steps).map(
+          (each): SavedStep => ({
+            text: each.text,
+            calls: each.toolCalls
+              .filter((call) => !call.providerExecuted)
+              .map((call) => ({
+                id: call.toolCallId,
+                name: call.toolName,
+                input: call.input,
+                output: each.toolResults.find((item) => item.toolCallId === call.toolCallId)?.output ?? null,
+              })),
+          }),
+        );
+        yield { type: 'paused', steps };
       }
       return;
     } catch (error) {
       if (options.signal?.aborted) return;
       // The durable wrappers' own failures, as a saved step that no longer matches the code, are not the provider's.
       if (isRecord(error) && typeof error.name === 'string' && error.name.startsWith('DBOS')) throw error;
+      if (ownSearch && !gave && refusesOwnSearch(error)) {
+        ownSearch = undefined;
+        yield { type: 'own-search-refused' };
+        continue;
+      }
       if (tools && !gave && request.withoutTools !== false && refusesTools(error)) {
         tools = undefined;
         continue;

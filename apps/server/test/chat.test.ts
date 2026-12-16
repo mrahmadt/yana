@@ -1586,3 +1586,78 @@ describe('the web', () => {
     expect(refused.tools[0]).toMatchObject({ status: 'failed' });
   });
 });
+
+describe('effort and Keep going', () => {
+  let chat: string;
+  const effortOf = async (turns: number, callsPerTurn = 5) => {
+    const current = (await admin.get('/api/settings/effort')).json;
+    const levels = { ...current.levels, balanced: { ...current.levels.balanced, turns, callsPerTurn } };
+    expect((await admin.put('/api/settings/effort', { ...current, levels })).status).toBe(204);
+  };
+  const say = async (text: string) => {
+    const page = await listen(admin);
+    const sent = await admin.post(`/api/chats/${chat}/messages`, { text });
+    const ended = await page.ended(sent.json.reply.id);
+    page.close();
+    return ended;
+  };
+  beforeAll(async () => {
+    const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
+    const created = await admin.post(`/api/spaces/${spaceId}/assistants`, {
+      name: 'Keeper',
+      personality: null,
+      kite: null,
+      instructions: '',
+      about: '',
+    });
+    chat = (await admin.get(`/api/assistants/${created.json.id}/chat`)).json.chatId;
+  });
+  afterAll(async () => {
+    await effortOf(16, 5);
+  });
+
+  it('keeps the last turn for an answer, then goes on with Keep going from where it stopped', async () => {
+    await effortOf(2);
+    ai.calls.push({ name: 'web_fetch', args: [{ url: 'http://127.0.0.1:1/nothing' }] });
+    const before = ai.requests.length;
+    const ended = await say('Read that page and more');
+    expect(ended).toMatchObject({ status: 'complete', continuable: true, text: 'Hello there' });
+    // The last of its two model calls had no tools, and the line that says so.
+    const last = ai.requests.at(-1);
+    expect(ai.requests.length - before).toBe(2);
+    expect(last?.tools).toBeUndefined();
+    expect(last?.messages[0]?.content).toContain('press Keep going');
+
+    // Keep going: the same message goes on, after what it said, from its steps.
+    const page = await listen(admin);
+    const going = await admin.post(`/api/chats/${chat}/messages/${ended.id}/continue`, { attempt: ended.attempt });
+    expect(going.status).toBe(201);
+    expect(going.json.reply).toMatchObject({ id: ended.id, status: 'streaming', attempt: ended.attempt + 1 });
+    const again = await page.ended(ended.id, ended.attempt + 1);
+    page.close();
+    expect(again.text).toBe('Hello there\n\nHello there');
+    expect(again.tools[0]).toMatchObject({ name: 'web_fetch' });
+    const asked = JSON.stringify(ai.requests.at(-1)?.messages);
+    expect(asked).toContain('Go on with the task from where you stopped.');
+    expect(asked).toContain('web_fetch');
+    // A Keep going that is not the newest, or a second at once, is refused.
+    expect(
+      (await admin.post(`/api/chats/${chat}/messages/${ended.id}/continue`, { attempt: ended.attempt })).status,
+    ).toBe(409);
+  });
+
+  it('clears Keep going when a new message is sent, and runs only so many calls in one step', async () => {
+    await effortOf(2);
+    ai.calls.push({ name: 'web_fetch', args: [{ url: 'http://127.0.0.1:1/a' }] });
+    const paused = await say('Again');
+    expect(paused.continuable).toBe(true);
+    await effortOf(16, 1);
+    ai.calls.push({ name: 'web_fetch', args: [{ url: 'http://127.0.0.1:1/a' }, { url: 'http://127.0.0.1:1/b' }] });
+    const next = await say('Two at once');
+    expect(next.tools.map((call: { summary: string }) => call.summary)).toContain('Not run: too many calls at once');
+    const earlier = (
+      await yana.db.pool.query('select continuable, continuation from messages where id = $1', [paused.id])
+    ).rows[0];
+    expect(earlier).toEqual({ continuable: false, continuation: null });
+  });
+});
