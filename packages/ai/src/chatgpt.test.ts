@@ -33,14 +33,14 @@ function callbackUrl(attempt: ChatGptAttempt, query: Record<string, string>): st
 
 describe('ChatGPT sign-in', () => {
   it('starts with PKCE and a callback on 127.0.0.1', () => {
-    const { attempt, authorizeUrl } = startChatGptSignIn({ hostId: 'install-1' });
+    const { attempt, authorizeUrl } = startChatGptSignIn({ hostId: '0b0f7a52-3c0e-4d4e-9a61-1f2b8c9d0e1f' });
     const url = new URL(authorizeUrl);
     expect(url.origin + url.pathname).toBe('https://auth.openai.com/api/accounts/authorize');
     expect(url.searchParams.get('client_id')).toBe('dynamic_agent_client');
     expect(url.searchParams.get('code_challenge_method')).toBe('S256');
     expect(url.searchParams.get('redirect_uri')).toBe(attempt.redirectUri);
     expect(url.searchParams.get('state')).toBe(attempt.state);
-    expect(url.searchParams.get('ext_agent_host_id')).toBe('install-1');
+    expect(url.searchParams.get('ext_agent_host_id')).toBe('urn:uuid:0b0f7a52-3c0e-4d4e-9a61-1f2b8c9d0e1f');
     expect(attempt.redirectUri).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/auth\/callback$/);
     expect(JSON.parse(JSON.stringify(attempt))).toEqual(attempt);
   });

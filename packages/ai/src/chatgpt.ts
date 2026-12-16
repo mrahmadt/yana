@@ -79,7 +79,9 @@ export function startChatGptSignIn(opts: ChatGptSignInOptions = {}): { attempt: 
   };
   const query = new URLSearchParams({ client_id: clientId ?? DYNAMIC_CLIENT_ID });
   if (clientId === null) query.set('agent_name_hint', opts.appName ?? 'Yana');
-  query.set('ext_agent_host_id', opts.hostId ?? randomUUID());
+  // OpenAI accepts the host's id only as a URN, and answers 400 to a bare UUID.
+  const hostId = opts.hostId ?? randomUUID();
+  query.set('ext_agent_host_id', hostId.startsWith('urn:uuid:') ? hostId : `urn:uuid:${hostId}`);
   if (opts.loginHint) query.set('login_hint', opts.loginHint);
   query.set('response_type', 'code');
   query.set('redirect_uri', attempt.redirectUri);
