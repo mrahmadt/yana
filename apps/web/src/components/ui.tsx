@@ -86,6 +86,19 @@ export function Logo({ className }: { className?: string }) {
   );
 }
 
+// The whole screen while the app starts. index.html holds the same markup, so it shows before the code arrives.
+export function AppLoading() {
+  return (
+    <div className="app-loading" role="status">
+      <Logo className="app-loading-logo" />
+      <div className="app-loading-progress">
+        <span className="app-loading-line" aria-hidden="true" />
+        <span className="supporting">Loading</span>
+      </div>
+    </div>
+  );
+}
+
 export function Loading({ label = 'Loading…' }: { label?: string }) {
   return (
     <p className="status muted" role="status">

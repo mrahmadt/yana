@@ -9,7 +9,17 @@
     <title>Yana</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Shown until the app starts; the same as AppLoading in src/components/ui.tsx. -->
+      <div class="app-loading" role="status">
+        <img class="logo logo-light app-loading-logo" src="../../brand/logo/svg/yana-horizontal-color-light.svg" alt="Yana" />
+        <img class="logo logo-dark app-loading-logo" src="../../brand/logo/svg/yana-horizontal-color-dark.svg" alt="Yana" />
+        <div class="app-loading-progress">
+          <span class="app-loading-line" aria-hidden="true"></span>
+          <span class="supporting">Loading</span>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
