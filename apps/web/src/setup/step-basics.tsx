@@ -157,8 +157,9 @@ export function AccountStep({ onNext, onBack }: StepProps) {
 }
 
 // Two-step sign-in with an authenticator app, offered once the account exists.
-export function TwoStepStep({ onNext }: StepProps) {
-  const [stage, setStage] = useState<'offer' | 'password' | 'scan' | 'done'>('offer');
+// `required`: the server requires it, so there is no way to skip.
+export function TwoStepStep({ onNext, required = false }: StepProps & { required?: boolean }) {
+  const [stage, setStage] = useState<'offer' | 'password' | 'scan' | 'done'>(required ? 'password' : 'offer');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [setup, setSetup] = useState<{ totpURI: string; backupCodes: string[] } | null>(null);
@@ -222,7 +223,7 @@ export function TwoStepStep({ onNext }: StepProps) {
             />
           )}
         </Field>
-        <StepFooter onBack={() => setStage('offer')}>
+        <StepFooter onBack={required ? undefined : () => setStage('offer')}>
           <Button type="submit" variant="primary" busy={busy} disabled={!password}>
             Continue
           </Button>
@@ -267,9 +268,11 @@ export function TwoStepStep({ onNext }: StepProps) {
           </Field>
         </div>
         <StepFooter>
-          <Button variant="quiet" onClick={onNext}>
-            Skip for now
-          </Button>
+          {!required && (
+            <Button variant="quiet" onClick={onNext}>
+              Skip for now
+            </Button>
+          )}
           <Button type="submit" variant="primary" busy={busy} disabled={code.trim().length < 6}>
             Turn on two-step sign-in
           </Button>
@@ -282,7 +285,7 @@ export function TwoStepStep({ onNext }: StepProps) {
       <Notice tone="success">Two-step sign-in is on. You’ll enter a code from your app when you sign in.</Notice>
       <StepFooter>
         <Button variant="primary" onClick={onNext}>
-          Set up your server
+          {required ? 'Continue' : 'Set up your server'}
         </Button>
       </StepFooter>
     </div>

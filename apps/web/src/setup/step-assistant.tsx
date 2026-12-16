@@ -85,6 +85,9 @@ export function AssistantStep({ onNext, onBack, onLater }: StepProps) {
     <MeetForm
       saved={saved.data?.assistant ?? null}
       aiReady={Boolean(defaults.data?.defaults)}
+      save={(body) => api('PUT', '/api/setup/assistant', body)}
+      intro="Your first assistant is the main assistant of your space, Personal. It helps with anything, and later it hands work to other assistants you add there."
+      submitLabel={saved.data?.assistant ? 'Save and continue' : 'Create assistant'}
       onNext={onNext}
       onBack={onBack}
       onLater={onLater}
@@ -92,7 +95,22 @@ export function AssistantStep({ onNext, onBack, onLater }: StepProps) {
   );
 }
 
-function MeetForm({ saved, aiReady, onNext, onBack, onLater }: StepProps & { saved: Saved | null; aiReady: boolean }) {
+export function MeetForm({
+  saved,
+  aiReady,
+  save,
+  intro,
+  submitLabel,
+  onNext,
+  onBack,
+  onLater,
+}: StepProps & {
+  saved: Saved | null;
+  aiReady: boolean;
+  save: (body: FirstAssistant) => Promise<unknown>;
+  intro: string;
+  submitLabel: string;
+}) {
   const [instructions, setInstructions] = useState(saved?.instructions ?? '');
   const [personality, setPersonality] = useState<Personality | null>(saved ? saved.personality : 'warm');
   const [kite, setKite] = useState<string | null>(saved?.kite ?? null);
@@ -134,7 +152,7 @@ function MeetForm({ saved, aiReady, onNext, onBack, onLater }: StepProps & { sav
     setBusy(true);
     setError(null);
     try {
-      await api('PUT', '/api/setup/assistant', {
+      await save({
         name: name.trim(),
         personality,
         kite,
@@ -151,10 +169,7 @@ function MeetForm({ saved, aiReady, onNext, onBack, onLater }: StepProps & { sav
 
   return (
     <form className="stack-24" onSubmit={submit} noValidate>
-      <p className="supporting">
-        Your first assistant is the main assistant of your space, Personal. It helps with anything, and later it hands
-        work to other assistants you add there.
-      </p>
+      <p className="supporting">{intro}</p>
       {!aiReady && (
         <Notice>
           <p>Writing help needs an AI connection. You can still create your assistant now and connect an AI later.</p>
@@ -330,7 +345,7 @@ function MeetForm({ saved, aiReady, onNext, onBack, onLater }: StepProps & { sav
       {error && <Notice tone="error">{error}</Notice>}
       <StepFooter onBack={onBack} later={onLater}>
         <Button type="submit" variant="primary" busy={busy} disabled={!name.trim()}>
-          {saved ? 'Save and continue' : 'Create assistant'}
+          {submitLabel}
         </Button>
       </StepFooter>
     </form>

@@ -5,7 +5,7 @@ import { api, errorText } from '../api';
 import { Button, Field, Loading, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
-export function SearchStep({ onNext, onBack, onLater }: StepProps) {
+export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const view = useQuery({
     queryKey: ['settings', 'search'],
     queryFn: () => api<SearchSettingsView>('GET', '/api/settings/search'),
@@ -189,7 +189,7 @@ export function SearchStep({ onNext, onBack, onLater }: StepProps) {
       {error && <Notice tone="error">{error}</Notice>}
       <StepFooter onBack={onBack} later={onLater}>
         <Button variant="primary" onClick={save} busy={busy === 'save'}>
-          Save and continue
+          {inSettings ? 'Save' : 'Save and continue'}
         </Button>
       </StepFooter>
     </div>

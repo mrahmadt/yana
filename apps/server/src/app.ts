@@ -22,6 +22,9 @@ async function mountAuth(fastify: FastifyInstance, auth: Auth, origin: string) {
     scope.addContentTypeParser('*', { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
     scope.all('/api/auth/*', async (request, reply) => {
       const { pathname, search } = new URL(request.url, origin);
+      // The admin plugin's routes (impersonation among them) are not offered to the apps.
+      if (pathname.startsWith('/api/auth/admin/'))
+        return reply.status(404).send({ statusCode: 404, message: 'Not found' });
       const url = new URL(pathname + search, origin);
       const headers = fromNodeHeaders(request.headers);
       // Rate limits are kept per client address.

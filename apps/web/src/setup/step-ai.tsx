@@ -139,7 +139,7 @@ export function ModelFields({
   );
 }
 
-export function AiStep({ onNext, onBack, onLater }: StepProps) {
+export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const queryClient = useQueryClient();
   const connections = useConnections();
   const saved = useQuery({
@@ -274,7 +274,7 @@ export function AiStep({ onNext, onBack, onLater }: StepProps) {
       <StepFooter onBack={onBack} later={onLater}>
         {list.length > 0 && (
           <Button variant="primary" onClick={save} busy={busy} disabled={!current.assistantModel}>
-            Save and continue
+            {inSettings ? 'Save' : 'Save and continue'}
           </Button>
         )}
       </StepFooter>

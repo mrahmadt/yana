@@ -268,14 +268,91 @@ export type AssistantDraft = {
   about: string;
 };
 
-// Home
+// The app
 
-export type Home = {
-  serverName: string;
-  user: { name: string; email: string; role: 'admin' | 'user' };
-  spaces: {
+export type SpaceView = {
+  id: string;
+  name: string;
+  photo: string | null;
+  timeZone: string | null;
+  mainAssistantId: string | null;
+};
+export type AssistantView = {
+  id: string;
+  spaceId: string;
+  name: string;
+  personality: Personality | null;
+  // The chosen kite, or the one its id gives.
+  kite: string;
+  about: string;
+  isMain: boolean;
+};
+export type Me = {
+  user: {
     id: string;
     name: string;
-    mainAssistant: { id: string; name: string; personality: string | null } | null;
-  }[];
+    email: string;
+    role: 'admin' | 'user';
+    timeZone: string | null;
+    twoFactorEnabled: boolean;
+  };
+  serverName: string;
+  serverTimeZone: string;
+  mfaRequired: boolean;
+  setupFinished: boolean;
+  spaces: SpaceView[];
 };
+
+const timeZoneSchema = z.string().refine((value) => {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}, 'Choose a time zone');
+
+export const ProfileSchema = z.object({
+  name: z.string().trim().min(1, 'Enter your name').max(80),
+  // null: the server's time zone.
+  timeZone: timeZoneSchema.nullable(),
+});
+export const AboutYouSchema = z.object({ aboutYou: z.string().max(8000) });
+
+// A photo is a small square image, resized in the browser, as a data address.
+const PhotoSchema = z
+  .string()
+  .max(400_000)
+  .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, 'Choose a PNG, JPEG or WebP image');
+
+export const NewSpaceSchema = z.object({
+  name: z.string().trim().min(1, 'Enter a name').max(60),
+  assistantName: z.string().trim().min(1, 'Name the main assistant').max(80),
+});
+export const SpaceUpdateSchema = z.object({
+  name: z.string().trim().min(1, 'Enter a name').max(60),
+  photo: PhotoSchema.nullable(),
+  timeZone: timeZoneSchema.nullable(),
+});
+
+export type Person = {
+  id: string;
+  name: string;
+  email: string;
+  role: 'admin' | 'user';
+  twoFactorEnabled: boolean;
+  createdAt: string;
+};
+export const NewPersonSchema = z.object({
+  name: z.string().trim().min(1, 'Enter a name').max(80),
+  email: z.email('Enter an email address').max(254),
+  password: z.string().min(8, 'Use at least 8 characters').max(128),
+});
+export const PersonUpdateSchema = z.object({
+  name: z.string().trim().min(1, 'Enter a name').max(80),
+  email: z.email('Enter an email address').max(254),
+});
+export const PasswordSchema = z.object({ password: z.string().min(8, 'Use at least 8 characters').max(128) });
+
+export const ServerDetailsSchema = ServerBasicsSchema.extend({ mfaRequired: z.boolean() });
+export type ServerDetails = z.output<typeof ServerDetailsSchema>;

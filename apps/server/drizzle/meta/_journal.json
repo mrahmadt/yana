@@ -22,6 +22,13 @@
       "when": 1797399413372,
       "tag": "0002_assistant_kite",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797401774518,
+      "tag": "0003_people_and_account",
+      "breakpoints": true
     }
   ]
 }

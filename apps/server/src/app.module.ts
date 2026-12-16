@@ -6,8 +6,7 @@ import { AssistantsController } from './assistants/assistants.controller';
 import { createAuth } from './auth';
 import type { Config } from './config';
 import type { Db } from './db';
-import { AdminGuard, SetupTokenOrAdminGuard, SignedInGuard } from './guards';
-import { HomeController } from './home/home.controller';
+import { AdminGuard, SessionGuard, SetupTokenOrAdminGuard, SignedInGuard } from './guards';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
 import { SecretBox } from './secret-box';
@@ -16,6 +15,8 @@ import { ServerSettingsService } from './settings/server-settings.service';
 import { SettingsStore } from './settings/settings-store';
 import { SetupController } from './setup/setup.controller';
 import { SetupService } from './setup/setup.service';
+import { AppController } from './spaces/app.controller';
+import { PeopleController } from './spaces/people.controller';
 import { AUTH, CONFIG, DB, SECRET_BOX } from './tokens';
 
 @Module({})
@@ -29,8 +30,9 @@ export class AppModule {
         AiController,
         ServerSettingsController,
         RemoteAccessController,
-        HomeController,
         AssistantsController,
+        AppController,
+        PeopleController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -54,6 +56,7 @@ export class AppModule {
         ModelCatalogService,
         ServerSettingsService,
         RemoteAccessService,
+        SessionGuard,
         SignedInGuard,
         AdminGuard,
         SetupTokenOrAdminGuard,

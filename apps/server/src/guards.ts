@@ -10,21 +10,32 @@ import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
 import type { Auth } from './auth';
 import type { Db } from './db';
+import { SettingsStore } from './settings/settings-store';
 import { isSetupTokenValid } from './setup/links';
 import { AUTH, DB } from './tokens';
 
-export type SessionUser = { id: string; name: string; email: string; role: 'admin' | 'user' };
+export type SessionUser = {
+  id: string;
+  name: string;
+  email: string;
+  role: 'admin' | 'user';
+  twoFactorEnabled: boolean;
+};
 export type AuthedRequest = FastifyRequest & { user?: SessionUser };
 
 async function sessionUser(auth: Auth, request: FastifyRequest): Promise<SessionUser | null> {
   const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
   if (!session) return null;
-  const { id, name, email, role } = session.user as typeof session.user & { role?: string };
-  return { id, name, email, role: role === 'admin' ? 'admin' : 'user' };
+  const { id, name, email, role, twoFactorEnabled } = session.user as typeof session.user & {
+    role?: string;
+    twoFactorEnabled?: boolean | null;
+  };
+  return { id, name, email, role: role === 'admin' ? 'admin' : 'user', twoFactorEnabled: twoFactorEnabled === true };
 }
 
+// Signed in, whether or not two-step sign-in is still to be set up: the account's own pages.
 @Injectable()
-export class SignedInGuard implements CanActivate {
+export class SessionGuard implements CanActivate {
   constructor(@Inject(AUTH) private readonly auth: Auth) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -36,16 +47,35 @@ export class SignedInGuard implements CanActivate {
   }
 }
 
+// Signed in, and with two-step sign-in when the admin requires it for everyone.
 @Injectable()
-export class AdminGuard implements CanActivate {
-  constructor(@Inject(AUTH) private readonly auth: Auth) {}
+export class SignedInGuard implements CanActivate {
+  constructor(
+    @Inject(AUTH) private readonly auth: Auth,
+    @Inject(SettingsStore) private readonly settings: SettingsStore,
+  ) {}
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
+  protected async user(context: ExecutionContext): Promise<SessionUser> {
     const request = context.switchToHttp().getRequest<AuthedRequest>();
     const user = await sessionUser(this.auth, request);
     if (!user) throw new UnauthorizedException('Sign in to continue');
-    if (user.role !== 'admin') throw new ForbiddenException('Only the admin can do this');
+    if (!user.twoFactorEnabled && (await this.settings.get()).mfaRequired)
+      throw new ForbiddenException({ code: 'TWO_STEP_REQUIRED', message: 'Set up two-step sign-in to continue' });
     request.user = user;
+    return user;
+  }
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    await this.user(context);
+    return true;
+  }
+}
+
+@Injectable()
+export class AdminGuard extends SignedInGuard {
+  override async canActivate(context: ExecutionContext): Promise<boolean> {
+    const user = await this.user(context);
+    if (user.role !== 'admin') throw new ForbiddenException('Only the admin can do this');
     return true;
   }
 }

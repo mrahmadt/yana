@@ -1,6 +1,7 @@
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { admin } from 'better-auth/plugins/admin';
 import { twoFactor } from 'better-auth/plugins/two-factor';
 import type { Db } from './db';
 import { schema } from './db';
@@ -28,7 +29,6 @@ export function createAuth(opts: {
     emailAndPassword: { enabled: true, minPasswordLength: 8, autoSignIn: true },
     user: {
       additionalFields: {
-        role: { type: ['admin', 'user'], required: false, defaultValue: 'user', input: false },
         timeZone: { type: 'string', required: false, input: false },
       },
     },
@@ -55,6 +55,7 @@ export function createAuth(opts: {
         if (ctx.path === '/sign-up/email' && ctx.context.newSession) await consumeSetupLinks(db);
       }),
     },
-    plugins: [twoFactor({ issuer: opts.serverName })],
+    // The admin plugin is used from the server only (People in Settings); its HTTP routes are closed in app.ts.
+    plugins: [twoFactor({ issuer: opts.serverName }), admin({ defaultRole: 'user', adminRoles: ['admin'] })],
   });
 }
