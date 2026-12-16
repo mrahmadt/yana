@@ -106,6 +106,8 @@ export const text = {
   label: { size: 14, lineHeight: 20, weight: 500 },
   supporting: { size: 14, lineHeight: 20, weight: 400 },
   metadata: { size: 12, lineHeight: 16, weight: 400 },
+  // The large status number on error pages, in the display font.
+  'status-code': { size: 104, lineHeight: 104, weight: 800 },
 } as const;
 
 export const space = [4, 8, 12, 16, 24, 32, 48] as const;
