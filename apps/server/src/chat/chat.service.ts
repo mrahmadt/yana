@@ -16,6 +16,7 @@ import { and, desc, eq, lt, max, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { assistants, chats, messages, spaces, user } from '../db/schema';
+import { kindOf } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
 import { ChatEvents } from './events';
@@ -63,14 +64,6 @@ const view = (row: MessageRow): ChatMessage => ({
   error: row.error,
   createdAt: row.createdAt.toISOString(),
 });
-
-// What kind of failure an error is, for the log: PostgreSQL's code when it has one, else the error's name. Never
-// its message, which for a query holds the values that were sent, such as a message's text.
-function kindOf(error: unknown): string {
-  const code = (value: unknown) => (typeof value === 'object' && value !== null ? Reflect.get(value, 'code') : null);
-  const found = code(error) ?? code(error instanceof Error ? error.cause : null);
-  return typeof found === 'string' ? found : error instanceof Error ? error.name : 'unknown error';
-}
 
 // PostgreSQL's code for a row that breaks a unique index, here the one reply in progress of a chat.
 const isUniqueViolation = (error: unknown) => kindOf(error) === '23505';

@@ -158,6 +158,22 @@ describe('people and spaces', () => {
     // The last space stays.
     expect((await user.request('DELETE', `/api/spaces/${work.json.id}`)).status).toBe(400);
 
+    // A request that fails in the database is answered 500, and what the person wrote stays out of the log.
+    const printed: string[] = [];
+    const write = process.stdout.write.bind(process.stdout);
+    const writeError = process.stderr.write.bind(process.stderr);
+    process.stdout.write = ((chunk: string | Uint8Array) => printed.push(String(chunk)) > 0) as typeof write;
+    process.stderr.write = ((chunk: string | Uint8Array) => printed.push(String(chunk)) > 0) as typeof writeError;
+    try {
+      // PostgreSQL refuses a text with a NUL character.
+      expect((await user.put('/api/me/about-you', { aboutYou: 'my secret diary\u0000' })).status).toBe(500);
+    } finally {
+      process.stdout.write = write;
+      process.stderr.write = writeError;
+    }
+    expect(printed.join('')).toContain('A request failed: 22021');
+    expect(printed.join('')).not.toContain('secret diary');
+
     // A space has its own About you, next to the account's.
     expect(
       (await user.put(`/api/spaces/${work.json.id}/about-you`, { aboutYou: 'I lead a team of six.' })).status,
