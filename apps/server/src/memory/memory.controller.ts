@@ -26,7 +26,8 @@ const SaveNotesSchema = z.object({
   before: z.string(),
 });
 
-// The notes of the signed-in person's own assistants. Nobody else reaches them, the admin neither.
+// The notes of the signed-in person's own assistants. Nobody else reaches them, the admin neither. With memory Off
+// the notes are hidden.
 @Controller('api/assistants/:id/memory')
 @UseGuards(SignedInGuard)
 export class MemoryController {
@@ -50,7 +51,9 @@ export class MemoryController {
     await this.memory.save(id, userId, notes.trim(), before);
   }
 
+  // The assistant is the person's own, and memory is not Off: with Off, the notes are kept but not shown.
   private async own(request: AuthedRequest, id: string): Promise<string> {
+    if ((await this.memory.mode()) === 'off') throw new NotFoundException('Memory is Off on this server');
     const userId = request.user?.id ?? '';
     const [row] = await this.db
       .select({ id: assistants.id })

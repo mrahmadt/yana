@@ -25,7 +25,7 @@ export function SpaceHome() {
 
 export function AssistantPage() {
   const { assistantId = '' } = useParams();
-  const { space } = useOutletContext<ShellContext>();
+  const { me, space } = useOutletContext<ShellContext>();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const assistant = useQuery({
@@ -59,18 +59,22 @@ export function AssistantPage() {
         <h1>{view.name}</h1>
         {view.isMain && <span className="badge">Main</span>}
         <span className="grow" />
-        <RowMenu
-          label={`Options for ${view.name}`}
-          items={[
-            { label: 'Memory', onSelect: () => navigate(`/s/${space.id}/a/${view.id}/memory`) },
-            ...(view.isMain
-              ? []
-              : [
-                  { label: 'Make main assistant', onSelect: () => run('POST', `/api/assistants/${view.id}/main`) },
-                  { label: 'Delete assistant', danger: true, onSelect: () => setDeleting(true) },
-                ]),
-          ]}
-        />
+        {(me.memoryMode !== 'off' || !view.isMain) && (
+          <RowMenu
+            label={`Options for ${view.name}`}
+            items={[
+              ...(me.memoryMode === 'off'
+                ? []
+                : [{ label: 'Memory', onSelect: () => navigate(`/s/${space.id}/a/${view.id}/memory`) }]),
+              ...(view.isMain
+                ? []
+                : [
+                    { label: 'Make main assistant', onSelect: () => run('POST', `/api/assistants/${view.id}/main`) },
+                    { label: 'Delete assistant', danger: true, onSelect: () => setDeleting(true) },
+                  ]),
+            ]}
+          />
+        )}
       </header>
       <ConfirmDialog
         open={deleting}
