@@ -571,18 +571,21 @@ export async function* streamReply(
             current = stepNumber;
             const fit = request.fit;
             const system = tools || !request.tools ? request.system : (request.systemWithoutTools ?? request.system);
-            // The last turn, at the limit or when stuck: no tools, and the line that says so.
+            // The last turn, at the limit or when stuck: no tool calls, and a message at the end that says so. The tools
+            // are still sent, as Anthropic refuses earlier calls in a request that defines no tools; the instructions
+            // stay the same, as Anthropic refuses earlier thinking under other instructions (and the cache is kept).
             lastTurn = Boolean(
               effort && offered && (stepNumber >= effort.turns - 1 || isStuck(steps as unknown as StepView[], effort)),
             );
-            const ending = lastTurn && effort ? `\n\n${effort.lastLine}` : '';
-            const last = lastTurn ? { toolChoice: 'none' as const, activeTools: [] as never[] } : {};
-            if (stepNumber === 0 || !fit) return { ...last, ...(ending && { instructions: system + ending }) };
+            const ending: ModelMessage[] = lastTurn && effort ? [{ role: 'user', content: effort.lastLine }] : [];
+            const last = lastTurn ? { toolChoice: 'none' as const } : {};
+            if (stepNumber === 0 || !fit) return { ...last, ...(lastTurn && { messages: [...messages, ...ending] }) };
             for (const instructions of [system, fit.shorter].filter((each) => each !== undefined)) {
-              const room = fit.room - fit.size(instructions + ending);
+              const room =
+                fit.room - fit.size(instructions) - ending.reduce((sum, m) => sum + fit.size(String(m.content)), 0);
               const kept = fitted(messages, { room, size: fit.size });
               if (kept.reduce((sum, message) => sum + fit.size(JSON.stringify(message.content)), 0) <= room)
-                return { ...last, instructions: instructions + ending, messages: kept };
+                return { ...last, instructions, messages: [...kept, ...ending] };
             }
             throw new AiError('context', `${label} says the chat is too long for the model.`);
           },
@@ -634,7 +637,8 @@ export async function* streamReply(
     } catch (error) {
       if (options.signal?.aborted) return;
       // The durable wrappers' own failures, as a saved step that no longer matches the code, are not the provider's.
-      if (isRecord(error) && typeof error.name === 'string' && error.name.startsWith('DBOS')) throw error;
+      if (error instanceof Error && (error.name.startsWith('DBOS') || /workflow is deterministic/.test(error.message)))
+        throw error;
       if (ownSearch && !gave && refusesOwnSearch(error)) {
         ownSearch = undefined;
         yield { type: 'own-search-refused' };

@@ -322,10 +322,12 @@ describe('streamReply', () => {
     const request = { system: 'Base.', messages: [{ role: 'user' as const, content: 'Find it' }], tools, effort };
     for await (const part of streamReply(server, 'test-model', request, { fetch }))
       if (part.type !== 'usage') parts.push(part);
-    // The second call is the last: no tools, and the line that says so.
+    // The second call is the last: no tool calls, and the line that says so.
     const second = bodyOf(calls[1]);
-    expect(second.tools).toBeUndefined();
-    expect(JSON.stringify(second.messages)).toContain('LAST STEP.');
+    expect(second.tool_choice).toBe('none');
+    // The instructions stay the same; the line comes as the last message.
+    expect(second.messages).toEqual(expect.arrayContaining([{ role: 'system', content: 'Base.' }]));
+    expect(JSON.stringify((second.messages as unknown[]).at(-1))).toContain('LAST STEP.');
     expect(parts.at(-1)).toEqual({
       type: 'paused',
       steps: [

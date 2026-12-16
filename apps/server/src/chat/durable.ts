@@ -33,7 +33,12 @@ export const replyWorkflow = DBOS.registerWorkflow(
 );
 
 // Whether an error is DBOS's own, as when a saved step no longer matches the code that replays it.
-export const isDurableError = (error: unknown) => error instanceof Error && error.name.startsWith('DBOS');
+// DBOS names its own errors, except the one for a saved step of another name, which says to check the workflow.
+export const isDurableError = (error: unknown) =>
+  error instanceof Error && (error.name.startsWith('DBOS') || /workflow is deterministic/.test(error.message));
+
+// A value worked out once in a reply's workflow and saved: a recovered workflow gets the saved one back.
+export const savedOnce = <T>(name: string, work: () => Promise<T>): Promise<T> => DBOS.runStep(work, { name });
 
 export const replyWorkflowId = (messageId: string, attempt: number) => `reply:${messageId}:${attempt}`;
 
