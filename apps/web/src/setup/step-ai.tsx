@@ -10,14 +10,17 @@ import type {
   ModelTestResult,
   Provider,
   ReasoningEffort,
+  Voice,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Play } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, errorText } from '../api';
+import { asVoice, speakOnDevice, useDeviceVoices } from '../chat/device-voice';
 import { Loading, Waiting } from '../components/loading';
 import { Dialog, Disclosure, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
+import { VoicePicker } from '../components/voice-picker';
 import { StepFooter, type StepProps } from './footer';
 
 const EFFORT_NAMES: Record<ReasoningEffort, string> = {
@@ -685,6 +688,18 @@ function CopilotSignIn({ onAdded }: { onAdded: () => Promise<void> }) {
   );
 }
 
+// A short sample of a voice: through the admin's chosen connection, or on this device.
+const SAMPLE = 'Hello! This is how I sound when I read a reply aloud.';
+
+function playSample(result: { mimeType: string; data: string }): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const audio = new Audio(`data:${result.mimeType};base64,${result.data}`);
+    audio.onended = () => resolve();
+    audio.onerror = () => reject(new Error('The sample could not be played.'));
+    audio.play().catch(reject);
+  });
+}
+
 function VoiceSection({
   connections,
   value,
@@ -695,22 +710,47 @@ function VoiceSection({
   onChange: (change: Partial<AiDefaults>) => void;
 }) {
   const speakers = connections.filter((connection) => connection.speech);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
   const dictation = value.dictation.kind === 'model' ? key(value.dictation.model) : 'device';
   const readAloud = value.readAloud.kind === 'connection' ? value.readAloud.connectionId : value.readAloud.kind;
+  const device = value.readAloud.kind === 'device';
+  // The connection whose voices the default is chosen from: the one chosen, or for Automatic the first that can speak.
+  const speaker =
+    value.readAloud.kind === 'connection'
+      ? speakers.find((connection) => connection.id === (value.readAloud as { connectionId: string }).connectionId)
+      : value.readAloud.kind === 'automatic'
+        ? speakers[0]
+        : undefined;
+  const provider = device ? 'device' : (speaker?.provider ?? null);
+  const stored = value.readAloud.kind === 'off' ? null : (value.readAloud.voice ?? null);
+  const voice = stored && stored.provider === provider ? stored : null;
+  const serverVoices = useQuery({
+    enabled: picking && Boolean(speaker),
+    queryKey: ['ai', 'voices', speaker?.id],
+    queryFn: () => api<Voice[]>('GET', `/api/ai/connections/${speaker?.id}/voices`),
+  });
+  const deviceVoices = useDeviceVoices(device);
+  const voices = device ? deviceVoices.map(asVoice) : (serverVoices.data ?? []);
 
-  const sample = async () => {
-    setBusy(true);
-    setError(null);
+  const hear = async (choice: Voice | null) => {
+    if (device) {
+      const found = choice ? deviceVoices.find((item) => item.voiceURI === choice.id) : undefined;
+      await new Promise<void>((resolve, reject) =>
+        speakOnDevice(SAMPLE, found, (ok) =>
+          ok ? resolve() : reject(new Error('This device could not read the sample.')),
+        ),
+      );
+      return;
+    }
     try {
-      const connectionId = value.readAloud.kind === 'connection' ? value.readAloud.connectionId : null;
-      const result = await api<{ mimeType: string; data: string }>('POST', '/api/ai/voice/sample', { connectionId });
-      await new Audio(`data:${result.mimeType};base64,${result.data}`).play();
+      await playSample(
+        await api<{ mimeType: string; data: string }>('POST', '/api/ai/voice/sample', {
+          connectionId: speaker?.id ?? null,
+          voice: choice?.id ?? null,
+        }),
+      );
     } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
+      throw new Error(errorText(cause));
     }
   };
 
@@ -748,8 +788,8 @@ function VoiceSection({
           <Field
             label="Read aloud"
             hint={
-              speakers.length === 0
-                ? 'None of your connections can read aloud yet. Google, xAI, Groq, Mistral and OpenRouter can.'
+              speakers.length === 0 && !device
+                ? 'None of your connections can read aloud yet. Google, xAI, Groq, Mistral and OpenRouter can, and so can each phone or computer.'
                 : 'Reads replies out loud.'
             }
           >
@@ -762,9 +802,11 @@ function VoiceSection({
                   const choice = event.target.value;
                   onChange({
                     readAloud:
-                      choice === 'automatic' || choice === 'off'
-                        ? { kind: choice }
-                        : { kind: 'connection', connectionId: choice },
+                      choice === 'automatic' || choice === 'device'
+                        ? { kind: choice, voice: null }
+                        : choice === 'off'
+                          ? { kind: 'off' }
+                          : { kind: 'connection', connectionId: choice, voice: null },
                   });
                 }}
               >
@@ -774,21 +816,47 @@ function VoiceSection({
                     {connection.label}
                   </option>
                 ))}
+                <option value="device">The phone’s or computer’s own</option>
                 <option value="off">Off</option>
               </select>
             )}
           </Field>
-          {value.readAloud.kind !== 'off' && speakers.length > 0 && (
-            <div>
-              <Button variant="tonal" onClick={sample} busy={busy}>
-                <Play size={16} aria-hidden="true" />
-                Play a sample
+          {(device || speaker) && (
+            <div className="identity-row">
+              <div className="stack-8">
+                <span className="label">Default voice</span>
+                <span className="supporting" id="default-voice">
+                  {voice?.name ?? 'Standard voice'}
+                </span>
+              </div>
+              <Button aria-describedby="default-voice" onClick={() => setPicking(true)}>
+                Choose voice
               </Button>
             </div>
           )}
-          {error && <Notice tone="error">{error}</Notice>}
         </div>
       </div>
+      <VoicePicker
+        open={picking}
+        title="Default voice"
+        voices={voices}
+        value={voice?.id ?? null}
+        defaultLabel="Standard voice"
+        loading={!device && serverVoices.isFetching}
+        error={serverVoices.error ? errorText(serverVoices.error) : null}
+        onHear={hear}
+        onClose={() => setPicking(false)}
+        onPick={(picked) => {
+          if (value.readAloud.kind !== 'off' && provider)
+            onChange({
+              readAloud: {
+                ...value.readAloud,
+                voice: picked ? { provider, id: picked.id, name: picked.name } : null,
+              },
+            });
+          setPicking(false);
+        }}
+      />
     </section>
   );
 }

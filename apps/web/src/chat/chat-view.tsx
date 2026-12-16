@@ -47,7 +47,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   const scroller = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
   const { me } = useOutletContext<ShellContext>();
-  const readAloud = useReadAloud(chat.chatId);
+  const readAloud = useReadAloud(chat.chatId, me.readAloud, assistant.voice);
   // What a screen reader is told after an action under a reply, such as Copied.
   const [announce, setAnnounce] = useState('');
   useEffect(() => {
@@ -215,7 +215,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                       <ReplyActions
                         message={message}
                         timeZone={me.user.timeZone ?? undefined}
-                        readAloud={me.readAloud ? readAloud : null}
+                        readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
                         onCopied={() => setAnnounce('Copied')}
                       />
                     </>
@@ -482,7 +482,7 @@ function ReplyActions({
             className="icon-button"
             aria-label="Read aloud"
             title="Read aloud"
-            onClick={() => readAloud.start(message.id)}
+            onClick={() => readAloud.start(message)}
           >
             <Volume2 size={18} aria-hidden="true" />
           </button>

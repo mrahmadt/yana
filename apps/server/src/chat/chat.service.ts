@@ -617,7 +617,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // The text of a reply that has ended, in one of the person's chats.
-  async replyText(userId: string, chatId: string, messageId: string): Promise<string> {
+  async replyText(userId: string, chatId: string, messageId: string): Promise<{ text: string; assistantId: string }> {
     const chat = await this.own(userId, chatId);
     const [row] = await this.db
       .select({ text: messages.text, role: messages.role, status: messages.status })
@@ -625,7 +625,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .where(and(eq(messages.id, messageId), eq(messages.chatId, chat.id)));
     if (row?.role !== 'assistant') throw new NotFoundException('This reply no longer exists');
     if (row.status === 'streaming') throw new BadRequestException('This reply is still being written');
-    return row.text;
+    return { text: row.text, assistantId: chat.assistantId };
   }
 
   private async own(userId: string, chatId: string): Promise<ChatRow> {

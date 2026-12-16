@@ -1,15 +1,47 @@
 import { AiError, httpError, isRecord, toAiError } from './errors';
-import { readBytes } from './http';
+import { readBytes, send } from './http';
 import { KEY_PROVIDERS } from './providers';
 import type { AiOptions, Credential } from './types';
 
 export const SPEECH_PROVIDERS: readonly string[] = ['google', 'xai', 'groq', 'mistral', 'openrouter'];
 
+// A voice a connection offers. `description`: a few words about it, or ''.
+export type Voice = { id: string; name: string; description: string };
+
 const MAX_WAV = 8 * 1024 * 1024;
 const TIMEOUT_MS = 60_000;
 
-// The fixed model and voice of each provider, as the archive used them.
-function speechBody(provider: string, text: string) {
+// Groq lists no voices, so its voices are written here, each set with the model that speaks it.
+const GROQ_MODELS: { model: string; voices: [string, string][] }[] = [
+  {
+    model: 'canopylabs/orpheus-v1-english',
+    voices: [
+      ['autumn', 'Female'],
+      ['diana', 'Female'],
+      ['hannah', 'Female'],
+      ['austin', 'Male'],
+      ['daniel', 'Male'],
+      ['troy', 'Male'],
+    ],
+  },
+  {
+    model: 'canopylabs/orpheus-arabic-saudi',
+    voices: [
+      ['abdullah', 'Male'],
+      ['fahad', 'Male'],
+      ['sultan', 'Male'],
+      ['lulwa', 'Female'],
+      ['noura', 'Female'],
+      ['aisha', 'Female'],
+    ],
+  },
+];
+
+const groqModel = (voice: string) =>
+  GROQ_MODELS.find((item) => item.voices.some(([id]) => id === voice))?.model ?? 'canopylabs/orpheus-v1-english';
+
+// Each provider's model, with `voice` or its standard voice, as the archive used them.
+function speechBody(provider: string, text: string, voice: string | undefined) {
   switch (provider) {
     case 'google':
       return {
@@ -17,16 +49,16 @@ function speechBody(provider: string, text: string) {
         store: false,
         input: [{ type: 'user_input', content: [{ type: 'text', text }] }],
         response_format: { type: 'audio', mime_type: 'audio/wav' },
-        generation_config: { speech_config: [{ voice: 'Kore' }] },
+        generation_config: { speech_config: [{ voice: voice ?? 'Kore' }] },
       };
     case 'xai':
-      return { text, voice_id: 'eve', language: 'auto', output_format: { codec: 'wav' } };
+      return { text, voice_id: voice ?? 'eve', language: 'auto', output_format: { codec: 'wav' } };
     case 'groq':
-      return { model: 'canopylabs/orpheus-v1-english', voice: 'troy', input: text, response_format: 'wav' };
+      return { model: groqModel(voice ?? 'troy'), voice: voice ?? 'troy', input: text, response_format: 'wav' };
     case 'mistral':
       return {
         model: 'voxtral-mini-tts-3-0',
-        voice_id: 'gb_jane_neutral',
+        voice_id: voice ?? 'gb_jane_neutral',
         input: text,
         response_format: 'wav',
         stream: false,
@@ -34,7 +66,7 @@ function speechBody(provider: string, text: string) {
     default:
       return {
         model: 'google/gemini-3.8-flash-lite-tts',
-        voice: 'Kore',
+        voice: voice ?? 'Kore',
         input: text,
         response_format: 'wav',
         output_delivery: 'stream',
@@ -99,19 +131,112 @@ function audioOf(provider: string, bytes: Buffer, binary: boolean, label: string
   throw notPlayable(label);
 }
 
-// Reads `text` aloud with the provider's fixed voice, as a WAV file.
-export async function speak(
-  credential: Credential,
-  text: string,
-  options: AiOptions = {},
-): Promise<{ audio: Uint8Array; mimeType: 'audio/wav' }> {
+// The provider of a connection that can speak, and its API key.
+function speaker(credential: Credential) {
   const provider = KEY_PROVIDERS.find(({ id }) => id === credential.provider);
   const apiKey = 'apiKey' in credential ? credential.apiKey?.trim() : undefined;
   if (provider?.baseUrl == null || !SPEECH_PROVIDERS.includes(provider.id)) {
     throw new AiError('unsupported', 'This connection cannot read text aloud.');
   }
-  const { id, label, baseUrl } = provider;
-  if (!apiKey) throw new AiError('auth', `The ${label} connection has no API key.`);
+  if (!apiKey) throw new AiError('auth', `The ${provider.label} connection has no API key.`);
+  return { id: provider.id, label: provider.label, baseUrl: provider.baseUrl, apiKey };
+}
+
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+const str = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+
+// Gets one page of a voice list, as JSON.
+async function voicePage(
+  url: string,
+  headers: Record<string, string>,
+  label: string,
+  options: AiOptions,
+): Promise<Record<string, unknown>> {
+  const answer = await send(
+    url,
+    { headers: { accept: 'application/json', ...headers }, redirect: 'error' },
+    label,
+    options,
+  );
+  if (!answer.ok) throw httpError(answer.status, answer.text, label);
+  if (!isRecord(answer.json)) throw new AiError('provider', `${label} sent a voice list that could not be read.`);
+  return answer.json;
+}
+
+// The voices a connection can read aloud with, sorted by name. Google and Mistral send theirs in pages.
+export async function listVoices(credential: Credential, options: AiOptions = {}): Promise<Voice[]> {
+  const { id, label, baseUrl, apiKey } = speaker(credential);
+  const bearer = { authorization: `Bearer ${apiKey}` };
+  const voices: Voice[] = [];
+  const pages = async (first: string, read: (page: Record<string, unknown>) => unknown) => {
+    // A provider that keeps sending pages is stopped after 20.
+    for (let url: string | null = first, count = 0; url && count < 20; count++) {
+      const page = await voicePage(url, id === 'google' ? { 'x-goog-api-key': apiKey } : bearer, label, options);
+      const token = str(read(page));
+      url = token ? `${first}&page_token=${encodeURIComponent(token)}` : null;
+    }
+  };
+  switch (id) {
+    case 'google':
+      await pages(`${baseUrl}/voices?page_size=1000`, (page) => {
+        for (const voice of Array.isArray(page.voices) ? page.voices : []) {
+          if (!isRecord(voice) || !str(voice.id)) continue;
+          // The persona's first words, such as "Storyteller & Narrator".
+          const persona = str(voice.persona).split(/ \/ | \(| \|/)[0] ?? '';
+          const description = [capital(str(voice.gender)), persona].filter(Boolean).join(', ');
+          voices.push({ id: str(voice.id), name: str(voice.display_name) || str(voice.id), description });
+        }
+        return page.next_page_token;
+      });
+      break;
+    case 'mistral':
+      await pages(`${baseUrl.replace(/\/v1$/, '/v2')}/audio/voices?page_size=100&type=all`, (page) => {
+        for (const voice of Array.isArray(page.data) ? page.data : []) {
+          // A preset is spoken by its slug; a voice of the person's own has none, and is spoken by its id.
+          const voiceId = isRecord(voice) ? str(voice.slug) || str(voice.id) : '';
+          if (!isRecord(voice) || !voiceId) continue;
+          voices.push({ id: voiceId, name: str(voice.name) || voiceId, description: capital(str(voice.gender)) });
+        }
+        return page.next_page_token;
+      });
+      break;
+    case 'xai': {
+      const page = await voicePage(`${baseUrl}/tts/voices`, bearer, label, options);
+      for (const voice of Array.isArray(page.voices) ? page.voices : []) {
+        if (!isRecord(voice) || !str(voice.voice_id)) continue;
+        voices.push({ id: str(voice.voice_id), name: str(voice.name) || str(voice.voice_id), description: '' });
+      }
+      break;
+    }
+    case 'openrouter': {
+      const page = await voicePage(
+        `${baseUrl}/audio/speech/models/google/gemini-3.8-flash-lite-tts`,
+        bearer,
+        label,
+        options,
+      );
+      const parameters = isRecord(page.supported_parameters) ? page.supported_parameters : {};
+      const voice = isRecord(parameters.voice) ? parameters.voice : {};
+      for (const name of Array.isArray(voice.enum) ? voice.enum : []) {
+        if (str(name)) voices.push({ id: str(name), name: str(name), description: '' });
+      }
+      break;
+    }
+    default:
+      for (const { voices: set } of GROQ_MODELS)
+        for (const [voice, description] of set) voices.push({ id: voice, name: capital(voice), description });
+  }
+  if (voices.length === 0) throw new AiError('provider', `${label} sent no voices.`);
+  return voices.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
+// Reads `text` aloud with `voice`, else the provider's standard voice, as a WAV file.
+export async function speak(
+  credential: Credential,
+  text: string,
+  options: AiOptions & { voice?: string } = {},
+): Promise<{ audio: Uint8Array; mimeType: 'audio/wav' }> {
+  const { id, label, baseUrl, apiKey } = speaker(credential);
   const groq = id === 'groq';
   const mistral = id === 'mistral';
   if (!text.trim() || text.length > (groq ? 200 : 4000)) {
@@ -135,7 +260,7 @@ export async function speak(
         accept:
           google || mistral ? 'application/json' : id === 'openrouter' ? 'audio/wav' : 'audio/wav, application/json',
       },
-      body: JSON.stringify(speechBody(id, text)),
+      body: JSON.stringify(speechBody(id, text, options.voice)),
     });
     if (!response.ok) throw httpError(response.status, await response.text().catch(() => ''), label);
     const mime = response.headers.get('content-type')?.split(';')[0];

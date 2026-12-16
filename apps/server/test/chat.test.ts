@@ -452,7 +452,7 @@ describe('chat', () => {
 
   it('reads a reply aloud only when a connection can speak, and only in the person’s own chat', async () => {
     // The test's connection cannot speak, so Read aloud is not offered and a request is refused plainly.
-    expect((await admin.get('/api/me')).json.readAloud).toBe(false);
+    expect((await admin.get('/api/me')).json.readAloud).toEqual({ mode: 'off', provider: null, voice: null });
     const messages = await messagesOf();
     const reply = messages.findLast((message) => message.role === 'assistant' && message.status === 'complete');
     const asked = messages.find((message) => message.role === 'user');
@@ -508,6 +508,118 @@ describe('chat', () => {
       expect((await admin.request('DELETE', `/api/ai/connections/${groq.json.id}`)).status).toBeLessThan(300);
       expect((await admin.post(path, { piece: 0 })).status).toBe(400);
       await yana.db.pool.query(`UPDATE messages SET text = left(text, -7) WHERE id = $1`, [reply?.id]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  it('reads replies in the assistant’s voice or the default voice, from the voice connection’s own voices', async () => {
+    // Groq's and xAI's voices, answered here: each call records the voice and the model it asked for.
+    const wav = Buffer.from('UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==', 'base64');
+    const said: { voice: string; model?: string }[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const groq = url.startsWith('https://api.groq.com/');
+      if (!groq && !url.startsWith('https://api.x.ai/')) return real(input, init);
+      if (url.includes('/models')) return Response.json({ data: [{ id: 'chat-test' }] });
+      if (url.endsWith('/tts/voices'))
+        return Response.json({ voices: [{ voice_id: 'leo', name: 'Leo', language: 'multilingual' }] });
+      const body = JSON.parse(String(init?.body));
+      said.push({ voice: body.voice ?? body.voice_id, model: body.model });
+      return groq
+        ? new Response(wav, { headers: { 'content-type': 'audio/wav' } })
+        : Response.json({ content_type: 'audio/wav', audio: wav.toString('base64') });
+    }) as typeof fetch;
+    const base = {
+      assistantModel: { connectionId, model: 'test-model' },
+      backgroundModel: null,
+      judgeModel: null,
+      dictation: { kind: 'device' },
+    };
+    const save = (readAloud: unknown) => admin.put('/api/ai/defaults', { ...base, readAloud });
+    const hannah = { provider: 'groq', id: 'hannah', name: 'Hannah' };
+    const noura = { provider: 'groq', id: 'noura', name: 'Noura' };
+    const samantha = { provider: 'device', id: 'com.apple.voice.Samantha', name: 'Samantha' };
+    const stranger = yana.browser();
+    try {
+      const groq = (await admin.post('/api/ai/connections', { provider: 'groq', apiKey: 'test-key' })).json.id;
+      const reply = (await messagesOf()).findLast((message) => message.role === 'assistant' && message.text.trim());
+      const path = `/api/chats/${chatId}/messages/${reply?.id}/speech`;
+
+      // The default voice is one of the voice connection's; any voice of the device is taken as it is.
+      const refused = await save({ kind: 'connection', connectionId: groq, voice: { ...hannah, id: 'nobody' } });
+      expect(refused.status).toBe(400);
+      expect(JSON.stringify(refused.json)).toContain('Choose a voice this connection offers');
+      expect((await save({ kind: 'automatic', voice: { ...hannah, provider: 'xai' } })).status).toBe(400);
+      expect((await save({ kind: 'device', voice: samantha })).status).toBe(204);
+      expect((await sara.get('/api/me')).json.readAloud).toEqual({ mode: 'device', provider: null, voice: samantha });
+      expect((await sara.get('/api/voices')).json).toEqual({
+        mode: 'device',
+        provider: null,
+        voice: samantha,
+        voices: [],
+      });
+      // On the device, the server reads nothing.
+      expect((await admin.post(path, { piece: 0 })).status).toBe(400);
+      expect((await sara.post('/api/voices/sample', { voice: null })).status).toBe(400);
+      expect((await save({ kind: 'connection', connectionId: groq, voice: hannah })).status).toBe(204);
+      expect((await sara.get('/api/me')).json.readAloud).toEqual({ mode: 'server', provider: 'groq', voice: hannah });
+
+      // Each signed-in person sees the voice connection's voices and hears samples; only the admin asks of a connection.
+      const list = await sara.get('/api/voices');
+      expect(list.json).toMatchObject({ mode: 'server', provider: 'groq', voice: hannah });
+      expect(list.json.voices).toHaveLength(12);
+      expect(list.json.voices).toContainEqual({ id: 'noura', name: 'Noura', description: 'Female' });
+      expect((await sara.post('/api/voices/sample', { voice: null })).status).toBe(200);
+      expect(said.at(-1)).toEqual({ voice: 'hannah', model: 'canopylabs/orpheus-v1-english' });
+      expect((await sara.post('/api/voices/sample', { voice: noura })).json.data).toBe(wav.toString('base64'));
+      expect(said.at(-1)).toEqual({ voice: 'noura', model: 'canopylabs/orpheus-arabic-saudi' });
+      expect((await sara.post('/api/voices/sample', { voice: { ...noura, id: 'nobody' } })).status).toBe(400);
+      expect((await stranger.get('/api/voices')).status).toBe(401);
+      expect((await stranger.post('/api/voices/sample', { voice: null })).status).toBe(401);
+      expect((await sara.get(`/api/ai/connections/${groq}/voices`)).status).toBe(403);
+      expect((await sara.post('/api/ai/voice/sample', { connectionId: groq, voice: 'troy' })).status).toBe(403);
+      expect((await admin.get(`/api/ai/connections/${groq}/voices`)).json).toHaveLength(12);
+      expect((await admin.get(`/api/ai/connections/${connectionId}/voices`)).status).toBe(400);
+      expect((await admin.post('/api/ai/voice/sample', { connectionId: groq, voice: 'daniel' })).status).toBe(201);
+      expect(said.at(-1)?.voice).toBe('daniel');
+
+      // A reply is read in the default voice, then in the assistant's own; one voice's sound is not given for another.
+      expect((await admin.post(path, { piece: 0 })).status).toBe(200);
+      expect(said.at(-1)?.voice).toBe('hannah');
+      expect((await admin.patch(`/api/assistants/${assistantId}`, { voice: { ...noura, id: 'nobody' } })).status).toBe(
+        400,
+      );
+      const chosen = await admin.patch(`/api/assistants/${assistantId}`, { voice: noura });
+      expect(chosen.json.voice).toEqual(noura);
+      expect((await admin.get(`/api/assistants/${assistantId}`)).json.voice).toEqual(noura);
+      const calls = said.length;
+      expect((await admin.post(path, { piece: 0 })).status).toBe(200);
+      expect(said.at(-1)).toEqual({ voice: 'noura', model: 'canopylabs/orpheus-arabic-saudi' });
+      expect((await admin.post(path, { piece: 0 })).status).toBe(200);
+      expect(said).toHaveLength(calls + 1);
+      // A voice of the device is kept as it is; the server reads in the default voice meanwhile.
+      expect((await admin.patch(`/api/assistants/${assistantId}`, { voice: samantha })).json.voice).toEqual(samantha);
+      expect((await admin.post(path, { piece: 0 })).status).toBe(200);
+      expect(said.at(-1)?.voice).toBe('hannah');
+
+      // With another voice connection, Groq's voices are set aside: xAI reads in its standard voice.
+      await admin.patch(`/api/assistants/${assistantId}`, { voice: noura });
+      const xai = (await admin.post('/api/ai/connections', { provider: 'xai', apiKey: 'test-key' })).json.id;
+      expect((await save({ kind: 'automatic', voice: hannah })).status).toBe(204);
+      expect((await admin.post(path, { piece: 0 })).status).toBe(200);
+      expect(said.at(-1)?.voice).toBe('noura');
+      expect((await admin.request('DELETE', `/api/ai/connections/${groq}`)).status).toBeLessThan(300);
+      expect((await admin.get('/api/ai/defaults')).json.defaults.readAloud).toEqual({ kind: 'automatic' });
+      expect((await sara.get('/api/me')).json.readAloud).toEqual({ mode: 'server', provider: 'xai', voice: null });
+      expect((await sara.get('/api/voices')).json.voices).toEqual([{ id: 'leo', name: 'Leo', description: '' }]);
+      expect((await admin.post(path, { piece: 0 })).status).toBe(200);
+      expect(said.at(-1)?.voice).toBe('eve');
+
+      // Null clears the assistant's voice.
+      expect((await admin.patch(`/api/assistants/${assistantId}`, { voice: null })).json.voice).toBeNull();
+      expect((await admin.request('DELETE', `/api/ai/connections/${xai}`)).status).toBeLessThan(300);
     } finally {
       globalThis.fetch = real;
     }

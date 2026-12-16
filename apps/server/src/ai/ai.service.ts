@@ -10,6 +10,7 @@ import {
   generateReply,
   type ListedModel,
   listModels,
+  listVoices,
   modelKey,
   ownSearchTools,
   PROVIDERS,
@@ -25,19 +26,22 @@ import {
   testModel,
   type Usage,
 } from '@app/ai';
-import type {
-  AddConnection,
-  AiDefaults,
-  AiDefaultsView,
-  Connection,
-  CopilotPoll,
-  Model,
-  ModelRef,
-  ModelTestResult,
+import {
+  type AddConnection,
+  type AiDefaults,
+  type AiDefaultsView,
+  type Connection,
+  type CopilotPoll,
+  type Model,
+  type ModelRef,
+  type ModelTestResult,
+  type ReadAloudView,
+  speechPieces,
+  type Voice,
+  type VoiceChoice,
 } from '@app/contracts';
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, asc, eq, gt, lt, sql } from 'drizzle-orm';
-import { speechPieces } from '../chat/speech-text';
 import type { Db } from '../db';
 import { aiConnections, aiUsage, assistants, speechCache } from '../db/schema';
 import { kindOf } from '../quiet-errors';
@@ -72,6 +76,10 @@ type Pending<T> = { attempt: T; expiresAt: number };
 const ATTEMPT_LIFETIME_MS = 20 * 60 * 1000;
 // Read aloud's sound is kept for a day.
 const SPEECH_KEPT_SINCE = sql`now() - interval '1 day'`;
+// A connection's voices are asked for again after an hour.
+const VOICES_KEPT_MS = 60 * 60 * 1000;
+const NOT_OFFERED = 'Choose a voice this connection offers';
+const SAMPLE = 'Hello! This is how I sound when I read a reply aloud.';
 // A stable ID for this server, which OpenAI's sign-in asks for.
 const HOST_ID = 'chatgpt.hostId';
 
@@ -89,6 +97,8 @@ const plain = (model: ListedModel): Model => ({
 export class AiService {
   private readonly chatgpt = new Map<string, Pending<ChatGptAttempt>>();
   private readonly copilot = new Map<string, Pending<CopilotAttempt>>();
+  // Each connection's voices, which are long lists (Google's has some 2,000).
+  private readonly voices = new Map<string, { voices: Voice[]; at: number }>();
 
   private readonly logger = new Logger('AI');
 
@@ -180,6 +190,7 @@ export class AiService {
 
   async remove(id: string): Promise<void> {
     await this.db.delete(aiConnections).where(eq(aiConnections.id, id));
+    this.voices.delete(id);
     // Assistants that chose one of its models go back to the server's default.
     await this.db.update(assistants).set({ model: null }).where(sql`${assistants.model} ->> 'connectionId' = ${id}`);
     await this.db
@@ -204,12 +215,18 @@ export class AiService {
           defaults.dictation?.kind === 'model' && uses(defaults.dictation.model)
             ? { kind: 'device' }
             : defaults.dictation,
-        readAloud:
-          defaults.readAloud?.kind === 'connection' && defaults.readAloud.connectionId === id
-            ? { kind: 'automatic' }
-            : defaults.readAloud,
+        readAloud: await this.readAloudWithout(id, defaults.readAloud),
       },
     });
+  }
+
+  // Read aloud once a connection is gone: a choice of it goes back to Automatic, and a default voice that the voice
+  // connection now in use does not have is dropped.
+  private async readAloudWithout(id: string, choice: AiDefaults['readAloud'] | undefined) {
+    if (choice?.kind === 'connection' && choice.connectionId === id) return { kind: 'automatic' as const };
+    if (choice?.kind !== 'automatic' || !choice.voice) return choice;
+    const speaker = (await this.list()).find((item) => item.speech);
+    return speaker?.provider === choice.voice.provider ? choice : { kind: 'automatic' as const };
   }
 
   async refresh(id: string): Promise<Connection> {
@@ -220,6 +237,7 @@ export class AiService {
       const transcriptionModels = await listModels(credential(), 'transcription', { onCredentialChange: save }).catch(
         () => [],
       );
+      this.voices.delete(row.id);
       const [updated] = await this.db
         .update(aiConnections)
         .set({ models, embeddingModels, transcriptionModels })
@@ -275,9 +293,15 @@ export class AiService {
     if (input.judgeModel) await this.requireModel(input.judgeModel, 'models');
     if (input.dictation.kind === 'model') await this.requireModel(input.dictation.model, 'transcriptionModels');
     const { readAloud } = input;
-    if (readAloud.kind === 'connection') {
-      const connection = (await this.list()).find((item) => item.id === readAloud.connectionId);
-      if (!connection?.speech) throw new BadRequestException('This connection cannot read text aloud');
+    if (readAloud.kind === 'connection' || readAloud.kind === 'automatic') {
+      const speakers = (await this.list()).filter((item) => item.speech);
+      const connection =
+        readAloud.kind === 'connection' ? speakers.find((item) => item.id === readAloud.connectionId) : speakers[0];
+      if (readAloud.kind === 'connection' && !connection)
+        throw new BadRequestException('This connection cannot read text aloud');
+      // A default voice is one of the voice connection's own; any voice of the device is taken as it is.
+      if (readAloud.voice && !(connection && (await this.offers(connection, readAloud.voice))))
+        throw new BadRequestException(NOT_OFFERED);
     }
     await this.settings.update({ aiDefaults: input });
     await this.setup.mark('ai', 'done');
@@ -292,51 +316,115 @@ export class AiService {
       throw new BadRequestException('This model does not offer that reasoning effort');
   }
 
-  // A short sample of reading aloud, through a chosen connection or the first one that can.
-  async voiceSample(connectionId: string | null): Promise<{ audio: Uint8Array; mimeType: string }> {
+  // A short sample of reading aloud, through a chosen connection or the first one that can, with `voice` (an id of
+  // that connection's voices) or its standard voice.
+  async voiceSample(
+    connectionId: string | null,
+    voice?: string | null,
+  ): Promise<{ audio: Uint8Array; mimeType: string }> {
     const connections = (await this.list()).filter((item) => item.speech);
     const connection = connectionId ? connections.find((item) => item.id === connectionId) : connections[0];
     if (!connection) throw new BadRequestException('None of your AI connections can read text aloud');
-    const { credential, save } = await this.credential(connection.id);
+    return this.speakWith(connection, SAMPLE, voice ?? undefined);
+  }
+
+  // The voices of a connection that can speak, kept for an hour.
+  async voicesOf(connectionId: string): Promise<Voice[]> {
+    const kept = this.voices.get(connectionId);
+    if (kept && Date.now() - kept.at < VOICES_KEPT_MS) return kept.voices;
+    const { row, credential, save } = await this.credential(connectionId);
+    if (!SPEECH_PROVIDERS.includes(row.provider))
+      throw new BadRequestException('This connection cannot read text aloud');
     try {
-      return await speak(credential(), 'Hello! This is how I sound when I read a reply aloud.', {
-        onCredentialChange: save,
-      });
+      const voices = await listVoices(credential(), { onCredentialChange: save });
+      this.voices.set(connectionId, { voices, at: Date.now() });
+      return voices;
     } catch (error) {
       throw new BadRequestException(aiErrorMessage(error));
     }
   }
 
-  // The connection that reads replies aloud: the one chosen in AI and voice, or the first that can. Null when Read
-  // aloud is off or no connection can speak.
-  private async speaker(): Promise<Connection | null> {
-    const choice = ((await this.settings.get()).aiDefaults as Partial<AiDefaults>).readAloud ?? { kind: 'automatic' };
-    if (choice.kind === 'off') return null;
-    const speakers = (await this.list()).filter((item) => item.speech);
-    return (
-      (choice.kind === 'connection' ? speakers.find((item) => item.id === choice.connectionId) : speakers[0]) ?? null
-    );
+  // Whether `voice` is one of the connection's voices.
+  private async offers(connection: Connection, voice: VoiceChoice): Promise<boolean> {
+    if (voice.provider !== connection.provider) return false;
+    return (await this.voicesOf(connection.id)).some((item) => item.id === voice.id);
   }
 
-  async canReadAloud(): Promise<boolean> {
-    return (await this.speaker()) !== null;
+  // How replies are read aloud, and the connection that reads them: null when Read aloud is off or on the device, or
+  // when no connection can speak.
+  private async speaking(): Promise<{ view: ReadAloudView; connection: Connection | null }> {
+    const choice = ((await this.settings.get()).aiDefaults as Partial<AiDefaults>).readAloud ?? { kind: 'automatic' };
+    const off = { view: { mode: 'off' as const, provider: null, voice: null }, connection: null };
+    if (choice.kind === 'off') return off;
+    if (choice.kind === 'device')
+      return { view: { mode: 'device', provider: null, voice: choice.voice ?? null }, connection: null };
+    const speakers = (await this.list()).filter((item) => item.speech);
+    const connection =
+      (choice.kind === 'connection' ? speakers.find((item) => item.id === choice.connectionId) : speakers[0]) ?? null;
+    if (!connection) return off;
+    // A default voice of another provider, from before the connection changed, is not used.
+    const voice = choice.voice?.provider === connection.provider ? choice.voice : null;
+    return { view: { mode: 'server', provider: connection.provider, voice }, connection };
+  }
+
+  async readAloudView(): Promise<ReadAloudView> {
+    return (await this.speaking()).view;
+  }
+
+  // The voices a person can choose for an assistant: the voice connection's, none when the server does not speak.
+  async voiceList(): Promise<ReadAloudView & { voices: Voice[] }> {
+    const { view, connection } = await this.speaking();
+    return { ...view, voices: connection ? await this.voicesOf(connection.id) : [] };
+  }
+
+  // Checks a voice chosen for an assistant: any voice of the device, else one of the voice connection's.
+  async requireVoice(voice: VoiceChoice): Promise<void> {
+    if (voice.provider === 'device') return;
+    const { connection } = await this.speaking();
+    if (!(connection && (await this.offers(connection, voice)))) throw new BadRequestException(NOT_OFFERED);
+  }
+
+  // A person's sample of a voice, or of the default voice when `voice` is null, through the voice connection.
+  async personSample(voice: VoiceChoice | null): Promise<{ audio: Uint8Array; mimeType: string }> {
+    const { view, connection } = await this.speaking();
+    if (!connection) throw new BadRequestException('This server does not read replies aloud with its own voices');
+    if (voice && !(await this.offers(connection, voice))) throw new BadRequestException(NOT_OFFERED);
+    return this.speakWith(connection, SAMPLE, (voice ?? view.voice)?.id);
+  }
+
+  private async speakWith(connection: Connection, text: string, voice: string | undefined) {
+    const { credential, save } = await this.credential(connection.id);
+    try {
+      return await speak(credential(), text, { onCredentialChange: save, voice });
+    } catch (error) {
+      throw new BadRequestException(aiErrorMessage(error));
+    }
   }
 
   // One piece of a text read aloud, and how many pieces it has: the text is cut after sentences to what the voice
   // reads at once. Groq's and Mistral's voices read bracketed words as directions, so brackets are left out for them.
-  // A piece read in the last day is given again from the speech cache of `messageId`, with no call to the voice.
+  // A piece read in the last day is given again from the speech cache of `messageId`, with no call to the voice. The
+  // voice: the assistant's own while the voice connection has it, else the default voice, else the standard one.
   async readAloud(
     messageId: string,
+    assistantId: string,
     text: string,
     piece: number,
   ): Promise<{ audio: Uint8Array; mimeType: string; pieces: number }> {
-    const connection = await this.speaker();
+    const { view, connection } = await this.speaking();
+    if (view.mode === 'device') throw new BadRequestException('Replies are read aloud by your device');
     if (!connection) throw new BadRequestException('Read aloud is off, or none of the AI connections can read aloud');
+    const [assistant] = await this.db
+      .select({ voice: assistants.voice })
+      .from(assistants)
+      .where(eq(assistants.id, assistantId));
+    const own = assistant?.voice as VoiceChoice | null | undefined;
+    const voice = (own?.provider === connection.provider ? own : view.voice)?.id ?? '';
     const plain = ['groq', 'mistral'].includes(connection.provider) ? text.replace(/[[\]]/g, '') : text;
     const pieces = speechPieces(plain, connection.provider === 'groq' ? 200 : 4000);
     const part = pieces[piece];
     if (!part) throw new BadRequestException('There is nothing more to read aloud');
-    const key = createHash('sha256').update(`${connection.id}\n${part}`).digest('hex');
+    const key = createHash('sha256').update(`${connection.id}\n${voice}\n${part}`).digest('hex');
     const [cached] = await this.db
       .select({ audio: speechCache.audio, mimeType: speechCache.mimeType })
       .from(speechCache)
@@ -349,13 +437,7 @@ export class AiService {
         ),
       );
     if (cached) return { audio: new Uint8Array(cached.audio), mimeType: cached.mimeType, pieces: pieces.length };
-    const { credential, save } = await this.credential(connection.id);
-    let spoken: { audio: Uint8Array; mimeType: string };
-    try {
-      spoken = await speak(credential(), part, { onCredentialChange: save });
-    } catch (error) {
-      throw new BadRequestException(aiErrorMessage(error));
-    }
+    const spoken = await this.speakWith(connection, part, voice || undefined);
     const row = { key, mimeType: spoken.mimeType, audio: Buffer.from(spoken.audio), createdAt: sql`now()` };
     await this.db
       .insert(speechCache)
