@@ -49,6 +49,9 @@
   --text-metadata-size: 0.75rem;
   --text-metadata-line-height: 1.3333;
   --text-metadata-weight: 400;
+  --text-status-code-size: 6.5rem;
+  --text-status-code-line-height: 1;
+  --text-status-code-weight: 800;
 
   --space-4: 0.25rem;
   --space-8: 0.5rem;

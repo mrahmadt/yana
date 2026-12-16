@@ -103,6 +103,7 @@ sensitive pages make no third-party font, image or analytics requests.
 | `label` | Field labels, button words, dense list row labels |
 | `supporting` | Hints and secondary text |
 | `metadata` | Timestamps and similar small details only |
+| `status-code` | The large status number on an error page (404, 500), in `--font-display`, once per page |
 
 Honor browser zoom and native text scaling; these are defaults, not fixed heights. Never shrink essential content to
 `metadata` to make it fit. Use tabular numerals for aligned numbers.

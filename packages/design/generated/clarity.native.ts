@@ -348,6 +348,11 @@ export const clarity = {
       "fontSize": 12,
       "lineHeight": 16,
       "fontWeight": "400"
+    },
+    "status-code": {
+      "fontSize": 104,
+      "lineHeight": 104,
+      "fontWeight": "800"
     }
   },
   "space": [
