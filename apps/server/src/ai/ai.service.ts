@@ -36,6 +36,7 @@ import type {
 } from '@app/contracts';
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { asc, eq, sql } from 'drizzle-orm';
+import { speechPieces } from '../chat/speech-text';
 import type { Db } from '../db';
 import { aiConnections, aiUsage, assistants } from '../db/schema';
 import { kindOf } from '../quiet-errors';
@@ -297,6 +298,38 @@ export class AiService {
       return await speak(credential(), 'Hello! This is how I sound when I read a reply aloud.', {
         onCredentialChange: save,
       });
+    } catch (error) {
+      throw new BadRequestException(aiErrorMessage(error));
+    }
+  }
+
+  // The connection that reads replies aloud: the one chosen in AI and voice, or the first that can. Null when Read
+  // aloud is off or no connection can speak.
+  private async speaker(): Promise<Connection | null> {
+    const choice = ((await this.settings.get()).aiDefaults as Partial<AiDefaults>).readAloud ?? { kind: 'automatic' };
+    if (choice.kind === 'off') return null;
+    const speakers = (await this.list()).filter((item) => item.speech);
+    return (
+      (choice.kind === 'connection' ? speakers.find((item) => item.id === choice.connectionId) : speakers[0]) ?? null
+    );
+  }
+
+  async canReadAloud(): Promise<boolean> {
+    return (await this.speaker()) !== null;
+  }
+
+  // One piece of a text read aloud, and how many pieces it has: the text is cut after sentences to what the voice
+  // reads at once. Groq's and Mistral's voices read bracketed words as directions, so brackets are left out for them.
+  async readAloud(text: string, piece: number): Promise<{ audio: Uint8Array; mimeType: string; pieces: number }> {
+    const connection = await this.speaker();
+    if (!connection) throw new BadRequestException('Read aloud is off, or none of the AI connections can read aloud');
+    const plain = ['groq', 'mistral'].includes(connection.provider) ? text.replace(/[[\]]/g, '') : text;
+    const pieces = speechPieces(plain, connection.provider === 'groq' ? 200 : 4000);
+    const part = pieces[piece];
+    if (!part) throw new BadRequestException('There is nothing more to read aloud');
+    const { credential, save } = await this.credential(connection.id);
+    try {
+      return { ...(await speak(credential(), part, { onCredentialChange: save })), pieces: pieces.length };
     } catch (error) {
       throw new BadRequestException(aiErrorMessage(error));
     }

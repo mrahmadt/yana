@@ -1516,6 +1516,108 @@ a {
   margin-block-start: var(--space-8);
 }
 
+/* Under a reply: copy it, read it aloud, and when it was written. The icons are quiet until used. */
+.reply-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  margin-inline-start: calc(-1 * var(--space-8));
+  color: var(--color-ink-muted);
+}
+
+.message > .reply-actions {
+  margin-block-start: var(--space-4);
+}
+
+.reply-actions .icon-button {
+  color: var(--color-ink-muted);
+}
+
+.reply-actions .icon-button:hover,
+.reply-actions .icon-button.on {
+  background: var(--color-selection);
+  color: var(--color-ink);
+}
+
+.reply-time,
+.reply-actions-error,
+.reading-label {
+  font-size: var(--text-metadata-size);
+  line-height: var(--text-metadata-line-height);
+}
+
+.reply-time {
+  margin-inline-start: var(--space-8);
+}
+
+.reading-label {
+  color: var(--color-ink);
+}
+
+.reply-actions-error {
+  color: var(--color-danger);
+}
+
+.reading-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: calc(var(--space-4) / 2);
+  block-size: var(--space-12);
+  margin-inline: var(--space-4);
+  color: var(--color-ink);
+}
+
+.reading-bars i {
+  inline-size: calc(var(--space-4) * 0.75);
+  block-size: 50%;
+  border-radius: var(--space-4);
+  background: currentColor;
+  animation: reading-bar 0.9s ease-in-out infinite alternate;
+}
+
+.reading-bars i:nth-child(2) {
+  animation-delay: -0.3s;
+}
+
+.reading-bars i:nth-child(3) {
+  animation-delay: -0.6s;
+}
+
+.reading-bars i:nth-child(4) {
+  animation-delay: -0.15s;
+}
+
+/* While the sound is on its way, the bars wait low. */
+.reading-bars.loading i {
+  animation: none;
+  block-size: 25%;
+}
+
+@keyframes reading-bar {
+  from {
+    block-size: 25%;
+  }
+
+  to {
+    block-size: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reading-bars i {
+    animation: none;
+  }
+
+  .reading-bars i:nth-child(2) {
+    block-size: 100%;
+  }
+
+  .reading-bars i:nth-child(3) {
+    block-size: 70%;
+  }
+}
+
 /* What a reply's tools did, between its text: words carry the meaning, the icon only adds a sign. */
 .tool-lines {
   display: flex;

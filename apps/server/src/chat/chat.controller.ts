@@ -5,6 +5,8 @@ import {
   type ReadMark,
   ReadSchema,
   ReplyAttemptSchema,
+  type ReplySpeech,
+  ReplySpeechSchema,
   SendMessageSchema,
 } from '@app/contracts';
 import {
@@ -23,10 +25,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Observable } from 'rxjs';
+import { AiService } from '../ai/ai.service';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { ChatService } from './chat.service';
 import { ChatEvents } from './events';
+import { speakable } from './speech-text';
 
 // A line that carries nothing keeps the stream open through proxies that close a quiet connection.
 const PING_MS = 20_000;
@@ -42,6 +46,7 @@ export class ChatController {
   constructor(
     @Inject(ChatService) private readonly chat: ChatService,
     @Inject(ChatEvents) private readonly chatEvents: ChatEvents,
+    @Inject(AiService) private readonly ai: AiService,
   ) {}
 
   // `before`: the messages before this seq, for Show earlier messages.
@@ -88,6 +93,21 @@ export class ChatController {
   ): Promise<{ message: ChatMessage | null }> {
     const { attempt } = parseBody(ReplyAttemptSchema, body);
     return { message: await this.chat.stop(userId(request), id, messageId, attempt) };
+  }
+
+  // One piece of a reply read aloud, through the server's Read aloud voice.
+  @Post('chats/:id/messages/:messageId/speech')
+  @HttpCode(200)
+  async speech(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+    @Body() body: unknown,
+  ): Promise<ReplySpeech> {
+    const { piece } = parseBody(ReplySpeechSchema, body);
+    const text = speakable(await this.chat.replyText(userId(request), id, messageId));
+    const spoken = await this.ai.readAloud(text, piece);
+    return { mimeType: spoken.mimeType, data: Buffer.from(spoken.audio).toString('base64'), pieces: spoken.pieces };
   }
 
   @Post('chats/:id/messages/:messageId/retry')
