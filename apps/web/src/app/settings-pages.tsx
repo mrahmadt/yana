@@ -249,7 +249,7 @@ function SpaceDetailsPage() {
       <ConfirmDialog
         open={deleting}
         title={`Delete ${space.name}?`}
-        body={<p>Its assistants, their instructions and its vault are deleted. This cannot be undone.</p>}
+        body={<p>Its assistants, their chats and instructions, and its vault are deleted. This cannot be undone.</p>}
         confirmLabel="Delete space"
         onClose={() => setDeleting(false)}
         onConfirm={remove}
