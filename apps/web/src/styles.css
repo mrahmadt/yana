@@ -1440,6 +1440,9 @@ a {
 }
 
 .chat-scroll {
+  /* Holds what is placed inside the messages, such as text for screen readers, so that it scrolls with them and
+     never makes the page scroll too. */
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -1880,6 +1883,11 @@ a {
   block-size: calc(2 * var(--space-48) + var(--space-8));
   border-radius: var(--radius-card);
   font-size: var(--text-page-title-size);
+}
+
+.photo-picker:not(.small) .assistant-mark.large {
+  inline-size: calc(2 * var(--space-48) + var(--space-8));
+  block-size: calc(2 * var(--space-48) + var(--space-8));
 }
 
 .photo-picker-badge {

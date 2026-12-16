@@ -210,6 +210,10 @@ export const assistants = pgTable(
     kite: text('kite'),
     // Shown instead of the kite: a small square image as a data address.
     photo: text('photo'),
+    // The assistant's own choices (a ModelRef, a ModelRef, an EffortLevel); null: the server's default.
+    model: jsonb('model'),
+    backgroundModel: jsonb('background_model'),
+    effortLevel: text('effort_level', { enum: ['quick', 'balanced', 'thorough'] }),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [index('assistants_space_id_idx').on(table.spaceId)],

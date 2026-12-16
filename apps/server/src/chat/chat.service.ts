@@ -176,7 +176,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // Saves the person's message and starts the reply to it.
   async send(userId: string, chatId: string, text: string): Promise<{ message: ChatMessage; reply: ChatMessage }> {
     const chat = await this.own(userId, chatId);
-    const model = await this.model();
+    const model = await this.model(chat);
     await this.settleOrphan(chat);
     const run = this.register(chat, randomUUID(), model);
     let rows: MessageRow[];
@@ -219,7 +219,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // try that the person saw, and only one request wins when several ask at once.
   async retry(userId: string, chatId: string, messageId: string, attempt: number): Promise<ChatMessage> {
     const chat = await this.own(userId, chatId);
-    const model = await this.model();
+    const model = await this.model(chat);
     if (this.runs.has(messageId)) throw new ConflictException(STILL_REPLYING);
     const run = this.register(chat, messageId, model);
     const newest = this.db
@@ -334,9 +334,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return chat;
   }
 
-  // The model that writes the replies: the server's default assistant model, with its window.
-  private async model(): Promise<Model> {
-    const ref = await this.ai.defaultModel();
+  // The model that writes the chat's replies, with its window: the assistant's reply model.
+  private async model(chat: ChatRow): Promise<Model> {
+    const ref = (await this.ai.assistantModels(chat.assistantId)).reply;
     if (!ref) throw new BadRequestException(NO_MODEL);
     return { ref, ...(await this.ai.windowOf(ref)) };
   }
