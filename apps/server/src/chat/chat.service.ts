@@ -35,6 +35,16 @@ import { kindOf } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
+import {
+  durableReply,
+  forgetWhenDone,
+  launchDurable,
+  replyWorkflowId,
+  setReplyRunner,
+  shutdownDurable,
+  startReply,
+  workflowState,
+} from './durable';
 import { ChatEvents } from './events';
 import { conversationOf, dayOf, instructionsFor, recallBlock, stampOf } from './instructions';
 import { messageView } from './message-view';
@@ -78,6 +88,8 @@ type Run = {
   learn?: LearnJob;
   // Whether a tool has begun to run: after that, a refused request is not sent again.
   toolStarted: boolean;
+  // The DBOS workflow that writes this try.
+  workflowId: string;
   // How its request was counted, for the summary of the chat that may follow.
   summary?: SummaryJob;
   // It ended because the provider refused it as too long.
@@ -138,7 +150,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(SummaryService) private readonly summaries: SummaryService,
     @Inject(ServerSettingsService) private readonly serverSettings: ServerSettingsService,
     @Inject(CONFIG) private readonly config: Config,
-  ) {}
+  ) {
+    setReplyRunner((messageId, workflowId) => this.runWorkflow(messageId, workflowId));
+  }
+
+  // Set when the server is closing: replies are left to DBOS, which continues them at the next start.
+  private closing = false;
 
   // The chat of one of the person's assistants, made the first time it is opened, with its newest messages, or the
   // messages before `before`.
@@ -312,12 +329,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // failed now, and no assistant shows as working for ever. This holds because one Yana server process owns its
   // database; a second process on the same database would end the first one's live replies.
   async onApplicationBootstrap(): Promise<void> {
+    // DBOS takes back the replies whose workflows were left pending, and continues them.
+    await launchDurable(this.config.DATABASE_URL);
     const rows = await this.db
-      .select({ id: messages.id, attempt: messages.attempt, tools: messages.tools })
+      .select({ id: messages.id, attempt: messages.attempt, tools: messages.tools, workflowId: messages.workflowId })
       .from(messages)
       .where(eq(messages.status, 'streaming'));
     for (const row of rows) {
-      if (this.runs.has(row.id)) continue;
+      if (this.runs.has(row.id) || (await this.pending(row.workflowId))) continue;
       await this.db
         .update(messages)
         .set({ status: 'failed', error: INTERRUPTED, tools: withEnded(row.tools as ToolCall[]) })
@@ -325,9 +344,56 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
   }
 
-  // A clean shutdown ends the replies in progress, so that they show as cut off and can be tried again.
+  // A clean shutdown, as for an update, leaves the replies in progress to DBOS: nothing more is written for them, and
+  // the next start continues them from their saved steps.
   async beforeApplicationShutdown(): Promise<void> {
-    await Promise.all([...this.runs.values()].map((run) => this.finish(run, 'failed', INTERRUPTED)));
+    this.closing = true;
+    await shutdownDurable();
+  }
+
+  // Whether DBOS still has a workflow that will write the reply.
+  private async pending(workflowId: string | null): Promise<boolean> {
+    if (!workflowId) return false;
+    const state = await workflowState(workflowId).catch(() => null);
+    return state === 'PENDING' || state === 'ENQUEUED';
+  }
+
+  // A reply's workflow, as DBOS runs it: the run that started it, or, after a restart, the reply it was writing. A
+  // recovered reply starts again on the page (its try goes up and its text is cleared) and its saved steps rebuild it.
+  private async runWorkflow(messageId: string, workflowId: string): Promise<void> {
+    forgetWhenDone(workflowId);
+    const live = this.runs.get(messageId);
+    if (live?.workflowId === workflowId) return this.write(live);
+    const [found] = await this.db
+      .select({ row: messages, chat: chats })
+      .from(messages)
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')));
+    if (!found || this.runs.has(messageId)) return;
+    let model: Model;
+    try {
+      model = await this.model(found.chat);
+    } catch {
+      await this.db
+        .update(messages)
+        .set({ status: 'failed', error: INTERRUPTED, tools: withEnded(found.row.tools as ToolCall[]) })
+        .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId)));
+      return;
+    }
+    const run = this.register(found.chat, messageId, model, workflowId);
+    const [row] = await this.db
+      .update(messages)
+      .set({ attempt: sql`${messages.attempt} + 1`, text: '', tools: [], error: null })
+      .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')))
+      .returning();
+    if (!row) {
+      this.forget(run);
+      return;
+    }
+    run.seq = row.seq;
+    run.attempt = row.attempt;
+    this.publish(found.chat, row);
+    await this.write(run);
   }
 
   private async own(userId: string, chatId: string): Promise<ChatRow> {
@@ -371,7 +437,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     });
   }
 
-  private register(chat: ChatRow, id: string, model: Model): Run {
+  private register(chat: ChatRow, id: string, model: Model, workflowId = ''): Run {
     const run: Run = {
       id,
       seq: 0,
@@ -387,6 +453,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       controller: new AbortController(),
       ended: null,
       toolStarted: false,
+      workflowId,
     };
     this.runs.set(id, run);
     return run;
@@ -399,8 +466,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   private start(run: Run, chat: ChatRow, reply: MessageRow): void {
     run.seq = reply.seq;
     run.attempt = reply.attempt;
+    run.workflowId = replyWorkflowId(reply.id, reply.attempt);
     this.publish(chat, reply);
-    void this.write(run);
+    void (async () => {
+      await this.db
+        .update(messages)
+        .set({ workflowId: run.workflowId })
+        .where(and(eq(messages.id, reply.id), eq(messages.attempt, reply.attempt)));
+      await startReply(reply.id, run.workflowId);
+    })().catch(async (error) => {
+      this.logger.error(`A reply could not start: ${kindOf(error)}`);
+      await this.finish(run, 'failed', UNEXPECTED);
+    });
   }
 
   // The reply's row while it is still this run's to change.
@@ -413,10 +490,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // run after that belongs to no one.
   private async settleOrphan(chat: ChatRow): Promise<void> {
     const [row] = await this.db
-      .select({ id: messages.id, attempt: messages.attempt, tools: messages.tools })
+      .select({ id: messages.id, attempt: messages.attempt, tools: messages.tools, workflowId: messages.workflowId })
       .from(messages)
       .where(and(eq(messages.chatId, chat.id), eq(messages.status, 'streaming')));
-    if (!row || this.runs.has(row.id)) return;
+    if (!row || this.runs.has(row.id) || (await this.pending(row.workflowId))) return;
     const [ended] = await this.db
       .update(messages)
       .set({ status: 'failed', error: INTERRUPTED, tools: withEnded(row.tools as ToolCall[]) })
@@ -498,6 +575,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           summary: tool?.pending ?? 'Working…',
         });
       } else {
+        // A tool's whole outcome comes with its result, also when DBOS replays a saved step without running it.
+        if (part.type === 'tool-result' && !run.outcomes.has(part.id)) {
+          const outcome = part.output as (ToolOutcome & { name?: string }) | undefined;
+          const name = run.tools.find((call) => call.id === part.id)?.name ?? '';
+          if (outcome && typeof outcome === 'object' && 'status' in outcome)
+            run.outcomes.set(part.id, { ...outcome, name });
+        }
         this.settleCall(run, part.id);
       }
       if (Date.now() - saved >= CHECKPOINT_MS) {
@@ -544,15 +628,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         {
           description: tool.description,
           input: tool.input,
+          forModel: (result: unknown) =>
+            result && typeof result === 'object' && 'output' in result ? (result as ToolOutcome).output : result,
           run: async (input: unknown, { id }: { id: string }) => {
-            if (run.ended) return { error: 'The reply was stopped, so this did not run.' };
+            if (run.ended)
+              return {
+                output: { error: 'The reply was stopped, so this did not run.' },
+                status: 'failed',
+                summary: '',
+              };
             run.toolStarted = true;
             const running = tool.run(input, { signal: run.controller.signal });
             run.running.add(running);
             try {
               const outcome = await running;
               run.outcomes.set(id, { ...outcome, name });
-              return outcome.output;
+              // All of it, so that a saved step brings back its line and links; the model gets only its output.
+              return outcome;
             } finally {
               run.running.delete(running);
             }
@@ -710,6 +802,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       runTools,
       maxSteps: MAX_STEPS,
       messages: conversation,
+      durable: durableReply,
       maxOutputTokens: outputShare(effective, run.model.maxOutput),
       // Each later call of the reply is fitted again with what the tools gave back.
       fit: { room: room - cost(toolsText), size: cost, shorter: instructions(true, '') },
@@ -784,6 +877,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     status: 'complete' | 'stopped' | 'failed',
     error: string | null = null,
   ): Promise<ChatMessage | null> {
+    // While the server closes, nothing ends: the workflow stays pending and the next start continues it.
+    if (this.closing) return new Promise<never>(() => {});
     run.ended ??= (async () => {
       run.controller.abort();
       try {
