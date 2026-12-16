@@ -56,6 +56,7 @@ export type UsageMeta = {
   chatId?: string | null;
   messageId?: string | null;
   attempt?: number | null;
+  workflowId?: string | null;
 };
 
 // The size of a model's context window that Yana counts, in tokens, and the most it may write when the catalog says.
@@ -525,6 +526,7 @@ export class AiService {
         chatId: meta.chatId ?? null,
         messageId: meta.messageId ?? null,
         attempt: meta.attempt ?? null,
+        workflowId: meta.workflowId ?? null,
         connectionId: ref.connectionId,
         model: ref.model,
         step,
@@ -535,6 +537,7 @@ export class AiService {
         cacheWrite: usage?.cacheWrite ?? null,
         reasoning: usage?.reasoning ?? null,
       })
+      .onConflictDoNothing()
       .catch((error) => this.logger.warn(`AI use was not recorded: ${kindOf(error)}`));
   }
 

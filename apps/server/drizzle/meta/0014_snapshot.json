@@ -1,5 +1,5 @@
 {
-  "id": "eb2b0a96-a213-4200-b76f-e80c80a053bc",
+  "id": "7a41d4b0-b4e9-4158-8626-41e785075d22",
   "prevId": "4e50a21b-07c5-4a3c-aa92-949a89b0146b",
   "version": "7",
   "dialect": "postgresql",
@@ -278,6 +278,12 @@
           "notNull": true,
           "default": 0
         },
+        "workflow_id": {
+          "name": "workflow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "estimate": {
           "name": "estimate",
           "type": "integer",
@@ -333,6 +339,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "ai_usage_workflow_step_idx": {
+          "name": "ai_usage_workflow_step_idx",
+          "columns": [
+            {
+              "expression": "workflow_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "step",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"ai_usage\".\"workflow_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
