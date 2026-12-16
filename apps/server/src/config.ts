@@ -29,7 +29,8 @@ const ConfigSchema = z.object({
   MODEL_CATALOG: z.enum(['on', 'off']).default('on'),
 });
 
-export type Config = z.output<typeof ConfigSchema>;
+// `WEB_ALLOW_LOOPBACK`: the tests' fake web on this machine may be read. Never set from the environment.
+export type Config = z.output<typeof ConfigSchema> & { WEB_ALLOW_LOOPBACK?: boolean };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = ConfigSchema.safeParse(env);

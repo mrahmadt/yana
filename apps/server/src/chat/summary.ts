@@ -389,7 +389,7 @@ export class SummaryService {
             remember: {
               description: staged.tool.description,
               input: staged.tool.input,
-              run: async (input) => (await staged.tool.run(input)).output,
+              run: async (input) => (await staged.tool.run(input, { signal: controller.signal })).output,
             },
           },
           // One call: its saves run, and nothing more is asked; a server that refuses tools is not asked again.
