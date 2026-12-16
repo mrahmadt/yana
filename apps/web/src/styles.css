@@ -15,6 +15,7 @@
 
 /* Layout classes set display, which would otherwise show a hidden element. */
 [hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: hidden must win over every layout class. */
   display: none !important;
 }
 
