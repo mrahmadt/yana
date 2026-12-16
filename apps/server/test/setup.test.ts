@@ -43,7 +43,7 @@ afterAll(async () => {
 function browser() {
   const cookies = new Map<string, string>();
   const request = async (
-    method: 'GET' | 'POST' | 'PUT',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     url: string,
     body?: unknown,
     headers: Record<string, string> = {},
