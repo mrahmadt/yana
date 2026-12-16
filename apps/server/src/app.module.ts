@@ -4,6 +4,9 @@ import { AiService } from './ai/ai.service';
 import { ModelCatalogService } from './ai/model-catalog';
 import { AssistantsController } from './assistants/assistants.controller';
 import { createAuth } from './auth';
+import { ChatController } from './chat/chat.controller';
+import { ChatService } from './chat/chat.service';
+import { ChatEvents } from './chat/events';
 import type { Config } from './config';
 import type { Db } from './db';
 import { AdminGuard, SessionGuard, SetupTokenOrAdminGuard, SignedInGuard } from './guards';
@@ -33,6 +36,7 @@ export class AppModule {
         AssistantsController,
         AppController,
         PeopleController,
+        ChatController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -56,6 +60,8 @@ export class AppModule {
         ModelCatalogService,
         ServerSettingsService,
         RemoteAccessService,
+        ChatEvents,
+        ChatService,
         SessionGuard,
         SignedInGuard,
         AdminGuard,

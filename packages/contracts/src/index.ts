@@ -378,11 +378,7 @@ export const YANA_EFFORT: Record<EffortLevel, EffortLimits> = {
 };
 
 const limitSchema = (field: EffortField) =>
-  z
-    .number()
-    .int()
-    .min(EFFORT_FIELDS[field].min)
-    .max(EFFORT_FIELDS[field].max);
+  z.number().int().min(EFFORT_FIELDS[field].min).max(EFFORT_FIELDS[field].max);
 const LimitsSchema = z.object(
   Object.fromEntries(Object.keys(EFFORT_FIELDS).map((field) => [field, limitSchema(field as EffortField)])) as Record<
     EffortField,
@@ -453,3 +449,6 @@ export const AboutYouHelpSchema = z.object({
 });
 export type AboutYouHelpInput = z.output<typeof AboutYouHelpSchema>;
 export type AboutYouHelpStep = { kind: 'question'; question: string } | { kind: 'draft'; content: string };
+
+// The assistant chat
+export * from './chat';

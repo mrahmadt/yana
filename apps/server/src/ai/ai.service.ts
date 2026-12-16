@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   type ChatGptAttempt,
+  type ChatTurn,
   type CopilotAttempt,
   type Credential,
   effortLevelsFor,
@@ -15,6 +16,7 @@ import {
   speak,
   startChatGptSignIn,
   startCopilotSignIn,
+  streamReply,
   TRUSTED_JUDGE_MODELS,
   testEmbedding,
   testModel,
@@ -346,6 +348,34 @@ export class AiService {
     } catch (error) {
       throw new BadRequestException(aiErrorMessage(error));
     }
+  }
+
+  // The default assistant model, with the size of its context window when its connection tells it. Null when no
+  // default model is saved.
+  async defaultModel(): Promise<{ ref: ModelRef; contextWindow: number | null } | null> {
+    const ref = ((await this.settings.get()).aiDefaults as Partial<AiDefaults>).assistantModel;
+    if (!ref) return null;
+    const [row] = await this.db
+      .select({ models: aiConnections.models })
+      .from(aiConnections)
+      .where(eq(aiConnections.id, ref.connectionId));
+    const model = (row?.models as ListedModel[] | undefined)?.find((item) => item.id === ref.model);
+    return { ref, contextWindow: model?.contextWindow ?? null };
+  }
+
+  // The pieces of a model's reply to a conversation. It ends early when `signal` aborts, and throws an AiError when
+  // the provider fails.
+  async *streamReply(
+    ref: ModelRef,
+    request: { system: string; messages: ChatTurn[] },
+    signal: AbortSignal,
+  ): AsyncGenerator<string> {
+    const { credential, save } = await this.credential(ref.connectionId);
+    yield* streamReply(credential(), ref.model, request, {
+      onCredentialChange: save,
+      reasoningEffort: ref.effort ?? undefined,
+      signal,
+    });
   }
 
   // The stored credential, and a way to keep a refreshed one.

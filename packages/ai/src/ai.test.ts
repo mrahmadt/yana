@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { testEmbedding, testModel } from './ai';
+import { streamReply, testEmbedding, testModel } from './ai';
 import { PROVIDERS } from './providers';
 import { type Call, chunk, json, sse, stubFetch } from './test-helpers';
 
@@ -123,5 +123,75 @@ describe('testEmbedding', () => {
   it('says when a provider has no embeddings', async () => {
     const result = await testEmbedding({ provider: 'anthropic', apiKey: 'k' }, 'claude');
     expect(result).toEqual({ ok: false, message: 'Anthropic has no embedding models that Yana can use.' });
+  });
+});
+
+describe('streamReply', () => {
+  const server = { provider: 'openai-compatible', baseUrl: 'http://127.0.0.1:8000/v1' };
+
+  it('gives the pieces of a reply to a conversation', async () => {
+    const { fetch, calls } = stubFetch(() =>
+      sse([chunk({ role: 'assistant', content: 'Hel' }), chunk({ content: 'lo' }), chunk({}, 'stop')]),
+    );
+    const pieces: string[] = [];
+    const request = {
+      system: 'You are Kite.',
+      messages: [
+        { role: 'user' as const, content: 'Hi' },
+        { role: 'assistant' as const, content: 'Hello' },
+        { role: 'user' as const, content: 'Again' },
+      ],
+    };
+    for await (const piece of streamReply(server, 'test-model', request, { fetch })) pieces.push(piece);
+    expect(pieces).toEqual(['Hel', 'lo']);
+    expect(bodyOf(calls[0]).messages).toEqual([
+      { role: 'system', content: 'You are Kite.' },
+      { role: 'user', content: 'Hi' },
+      { role: 'assistant', content: 'Hello' },
+      { role: 'user', content: 'Again' },
+    ]);
+  });
+
+  it('throws a safe error when the provider fails, and prints nothing', async () => {
+    const printed: unknown[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => printed.push(args);
+    try {
+      const { fetch } = stubFetch(() => json({ error: { message: 'the secret request' } }, 500));
+      const request = { system: '', messages: [{ role: 'user' as const, content: 'Hi' }] };
+      const run = async () => {
+        for await (const _ of streamReply(server, 'test-model', request, { fetch })) {
+        }
+      };
+      await expect(run()).rejects.toThrow('The server returned an error (HTTP 500).');
+    } finally {
+      console.error = original;
+    }
+    expect(printed).toEqual([]);
+  });
+
+  it('ends without an error when it is aborted', async () => {
+    const controller = new AbortController();
+    const { fetch } = stubFetch(
+      () =>
+        new Response(
+          new ReadableStream({
+            start(stream) {
+              stream.enqueue(
+                new TextEncoder().encode(`data: ${JSON.stringify(chunk({ role: 'assistant', content: 'One' }))}\n\n`),
+              );
+              controller.signal.addEventListener('abort', () => stream.error(controller.signal.reason));
+            },
+          }),
+          { headers: { 'content-type': 'text/event-stream' } },
+        ),
+    );
+    const pieces: string[] = [];
+    const request = { system: '', messages: [{ role: 'user' as const, content: 'Hi' }] };
+    for await (const piece of streamReply(server, 'test-model', request, { fetch, signal: controller.signal })) {
+      pieces.push(piece);
+      controller.abort();
+    }
+    expect(pieces).toEqual(['One']);
   });
 });

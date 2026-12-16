@@ -37,12 +37,13 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-// Walks an error and its causes, at most a few levels deep.
+// Walks an error and its causes, at most a few levels deep. The AI SDK's error after its retries holds the last
+// failure in `lastError`.
 function* chain(error: unknown): Generator<Record<string, unknown>> {
   let current = error;
   for (let depth = 0; depth < 6 && isRecord(current); depth += 1) {
     yield current;
-    current = current.cause;
+    current = current.lastError ?? current.cause;
   }
 }
 

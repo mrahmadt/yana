@@ -255,3 +255,35 @@ export async function generateReply(
     throw toAiError(error, label);
   }
 }
+
+export type ChatTurn = { role: 'user' | 'assistant'; content: string };
+
+// A reply to a conversation, as the pieces of its text in the order they arrive. No tools. It ends early, without an
+// error, when `options.signal` aborts; any other failure is thrown as an AiError.
+export async function* streamReply(
+  credential: Credential,
+  modelId: string,
+  request: { system: string; messages: ChatTurn[] },
+  options: AiOptions = {},
+): AsyncGenerator<string> {
+  const label = labelOf(credential);
+  try {
+    const model = await languageModel(credential, modelId, options);
+    const result = streamText({
+      model,
+      system: request.system,
+      messages: request.messages,
+      abortSignal: options.signal,
+      maxRetries: 1,
+      // The error comes through the stream below. The AI SDK would also print it, and it can hold the conversation.
+      onError: () => {},
+    });
+    for await (const part of result.fullStream) {
+      if (part.type === 'error') throw part.error;
+      if (part.type === 'text-delta') yield part.text;
+    }
+  } catch (error) {
+    if (options.signal?.aborted) return;
+    throw toAiError(error, label);
+  }
+}
