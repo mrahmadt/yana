@@ -107,19 +107,23 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     };
   }, [chat.chatId, reply?.id, reply?.attempt, reply?.status, assistant.read]);
 
-  // Earlier messages come in above what the person reads: they stay where they are.
-  const fromEnd = useRef<number | null>(null);
+  // Earlier messages come in above what the person reads: the message that was at the top stays where it was, also
+  // while a reply below it grows.
+  const anchor = useRef<{ id: string; top: number } | null>(null);
   const showEarlier = () => {
-    const element = scroller.current;
-    if (element) fromEnd.current = element.scrollHeight - element.scrollTop;
+    const first = scroller.current?.querySelector<HTMLElement>('.chat-messages > li[data-id]');
+    if (first?.dataset.id) anchor.current = { id: first.dataset.id, top: first.getBoundingClientRect().top };
     void chat.earlier();
   };
   const oldest = chat.messages[0]?.id;
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when earlier messages came in.
   useLayoutEffect(() => {
     const element = scroller.current;
-    if (element && fromEnd.current !== null) element.scrollTop = element.scrollHeight - fromEnd.current;
-    fromEnd.current = null;
+    const held = anchor.current;
+    anchor.current = null;
+    if (!element || !held) return;
+    const same = element.querySelector<HTMLElement>(`.chat-messages > li[data-id="${held.id}"]`);
+    if (same) element.scrollTop += same.getBoundingClientRect().top - held.top;
   }, [oldest]);
   const [reading, setReading] = useState<number | null>(null);
 
@@ -206,7 +210,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           {(chat.messages.length > 0 || onItsWay) && (
             <ol className="chat-messages">
               {chat.messages.flatMap((message) => [
-                <li key={message.id} className={`message ${message.role}`}>
+                <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
                   {message.role === 'user' ? (
                     <div className="bubble">
                       <p dir={dirOf(message.text)}>{message.text}</p>

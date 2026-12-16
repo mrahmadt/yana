@@ -436,9 +436,10 @@ export async function* streamReply(
     systemWithoutTools?: string;
     maxSteps?: number;
     maxOutputTokens?: number;
-    // How the messages of each later model call are kept within `room` tokens, as `size` counts a message's content
-    // (as JSON): the oldest messages are left out first; the newest message of the person and what came after it stay.
-    fit?: { room: number; size: (content: string) => number };
+    // How each later model call is kept within `room` tokens (the instructions and the messages), as `size` counts a
+    // text: the oldest messages are left out first, then the instructions become `shorter` (without the chat's
+    // summary); a call that still does not fit is not sent (`context`).
+    fit?: { room: number; size: (text: string) => number; shorter?: string };
   },
   options: AiOptions = {},
 ): AsyncGenerator<ReplyPart> {
@@ -457,8 +458,18 @@ export async function* streamReply(
         onError: quiet,
         maxOutputTokens: request.maxOutputTokens,
         ...(request.fit && {
-          prepareStep: ({ stepNumber, messages }) =>
-            stepNumber === 0 || !request.fit ? undefined : { messages: fitted(messages, request.fit) },
+          prepareStep: ({ stepNumber, messages }) => {
+            const fit = request.fit;
+            if (stepNumber === 0 || !fit) return undefined;
+            const system = tools || !request.tools ? request.system : (request.systemWithoutTools ?? request.system);
+            for (const instructions of [system, fit.shorter].filter((each) => each !== undefined)) {
+              const room = fit.room - fit.size(instructions);
+              const kept = fitted(messages, { room, size: fit.size });
+              if (kept.reduce((sum, message) => sum + fit.size(JSON.stringify(message.content)), 0) <= room)
+                return { instructions, messages: kept };
+            }
+            throw new AiError('context', `${label} says the chat is too long for the model.`);
+          },
         }),
         ...(tools && {
           tools: sdkTools(tools),

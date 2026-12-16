@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { keepOf, multiplierOf, newestLines, outputShare, rawTokens, roomOf, thresholdOf, UNCALIBRATED } from './size';
+import {
+  keepOf,
+  multiplierOf,
+  newestLines,
+  outputShare,
+  rawTokens,
+  roomOf,
+  thresholdOf,
+  UNCALIBRATED,
+  windowFor,
+} from './size';
 
 describe('size', () => {
   it('counts bytes ÷ 4, so Arabic counts more than English for the same letters', () => {
@@ -27,6 +37,14 @@ describe('size', () => {
     expect(at(32_000)).toEqual([9_468, 3_787]);
     // The model's own output limit leaves more room for the input.
     expect(outputShare(200_000, 4096)).toBe(4096);
+  });
+
+  it('finds the window whose room is what a cut request needs', () => {
+    for (const room of [1000, 9000, 30_000, 200_000]) {
+      const window = windowFor(room, null);
+      expect(roomOf(window, null)).toBeGreaterThanOrEqual(room);
+      expect(roomOf(window - 100, null)).toBeLessThan(room);
+    }
   });
 
   it('cuts a summary to its newest lines', () => {

@@ -1160,6 +1160,8 @@ describe('long chats', () => {
     expect(retried?.messages.length).toBeLessThan(refused?.messages.length ?? 0);
     const { rows } = await yana.db.pool.query('select limits from ai_connections where id = $1', [connectionId]);
     expect(rows[0].limits).toEqual({ 'test-model': { learned: 12000 } });
+    // The retry also asks for less output: a quarter of the window it was cut to, at most.
+    expect(retried?.max_tokens).toBeLessThanOrEqual(3000);
     // A larger limit named later does not raise it.
     ai.refuse = ['maximum context length is 20000 tokens'];
     await say('Once more');
@@ -1198,6 +1200,13 @@ describe('long chats', () => {
       status: 'failed',
       error: 'This message is too long for test-model. Shorten it, or choose a model with a larger context window.',
     });
+    // The chat goes on: the message that was too long, never answered, gives way to the next.
+    expect((await say('Hello')).ended.status).toBe('complete');
+    expect(
+      sentMessages()
+        .map((message) => message.content)
+        .join('\n'),
+    ).not.toContain('x'.repeat(100));
     await windowIs(50_000);
     await admin.put('/api/settings/memory', { mode: 'basic' });
     ai.calls.push({ name: 'remember', args: [{ content: 'Likes long chats' }] });
@@ -1317,11 +1326,20 @@ describe('summaries', () => {
     // Not again at once.
     await say('Two');
     expect(ai.summaryRequests.length).toBe(before + 1);
-    // Once the chat has grown by a quarter of its threshold, again; a summary longer than what it replaces is not kept.
+    // Once the chat has grown by a quarter of its threshold, again.
     await fill(10, 300, 100);
-    ai.summary = 'x'.repeat(100_000);
     await say('Three');
     expect(ai.summaryRequests.length).toBeGreaterThan(before + 1);
+    expect(await summaries()).toEqual([]);
+    // A chat just past its threshold, and a summary as long as its limit: not smaller than half of what it replaces.
+    await fresh();
+    ai.summary = Array.from({ length: 2000 }, (_, i) => `2026-12-16: line ${i} ${'x'.repeat(60)}`).join('\n');
+    const tried = ai.summaryRequests.length;
+    for (let i = 0; i < 40 && ai.summaryRequests.length === tried; i++) {
+      await fill(1, 300, 200 + i);
+      await say(`Four ${i}`);
+    }
+    expect(ai.summaryRequests.length).toBeGreaterThan(tried);
     expect(await summaries()).toEqual([]);
   });
 
@@ -1385,6 +1403,32 @@ describe('summaries', () => {
     // What it read is not read again.
     const { rows } = await yana.db.pool.query('select memory_saved_seq from chats where id = $1', [chat]);
     expect(Number(rows[0].memory_saved_seq)).toBe(Number((await summaries())[0]?.through_seq));
+    await admin.put('/api/settings/memory', { mode: 'off' });
+  });
+
+  it('waits for learning after the reply before it plans', async () => {
+    await fresh();
+    await admin.put('/api/settings/memory', {
+      mode: 'advanced',
+      memoryModel: { connectionId, model: 'test-model' },
+      embeddingModel: { connectionId, model: 'text-embedding-test' },
+    });
+    await fill(30, 300);
+    ai.summary = '2026-12-16: earlier.';
+    ai.holdLearn = true;
+    const before = ai.summaryRequests.length;
+    const page = await listen(admin);
+    const sent = await admin.post(`/api/chats/${chat}/messages`, { text: 'Learn first' });
+    await page.ended(sent.json.reply.id);
+    page.close();
+    for (let waited = 0; ai.learnRequests.length === 0 && waited < 5000; waited += 20)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(ai.summaryRequests.length).toBe(before);
+    ai.holdLearn = false;
+    ai.releaseLearn();
+    await yana.app.get(SummaryService).settled(chat);
+    expect(ai.summaryRequests.length).toBeGreaterThan(before);
     await admin.put('/api/settings/memory', { mode: 'off' });
   });
 

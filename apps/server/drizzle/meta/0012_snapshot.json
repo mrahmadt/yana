@@ -1,5 +1,5 @@
 {
-  "id": "2cdb5320-062e-429e-81f1-53643b40f519",
+  "id": "1f1a0bf5-3bc2-45bf-beab-98225df3cb73",
   "prevId": "17c04f05-0151-4721-b7e6-106aba8b54cc",
   "version": "7",
   "dialect": "postgresql",
@@ -657,12 +657,6 @@
         "summary_failed_seq": {
           "name": "summary_failed_seq",
           "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "summary_failed_tokens": {
-          "name": "summary_failed_tokens",
-          "type": "integer",
           "primaryKey": false,
           "notNull": false
         },
