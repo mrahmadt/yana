@@ -40,8 +40,9 @@ const wrapped = (text: string) => `<page>\n${text.replaceAll('</page>', '<\\/pag
 // that fits the reply's room now. `allowAddress` lets the tests reach their fake web on this machine.
 export function webTools(options: {
   settings: SearchSettings | null;
-  ownSearch: boolean;
   maxChars: () => number;
+  // Called with the characters of each page part given to the model.
+  used?: (chars: number) => void;
   allowAddress?: (address: string) => boolean;
 }): Record<string, RunTool> {
   const tools: Record<string, RunTool> = {
@@ -65,6 +66,7 @@ export function webTools(options: {
           const limit = Math.max(100, Math.min(input.maxChars ?? 8000, options.maxChars()));
           const part = page.text.slice(offset, offset + limit);
           const more = offset + part.length < page.text.length;
+          options.used?.(part.length);
           const end = more ? `\n[The page goes on: read more with offset ${offset + part.length}]` : '';
           return {
             output: { url: page.url, title: page.title, text: wrapped(part + end), truncated: more, note: UNTRUSTED },
@@ -79,7 +81,7 @@ export function webTools(options: {
       },
     },
   };
-  if (options.settings && !options.ownSearch) {
+  if (options.settings) {
     const settings = options.settings;
     tools.web_search = {
       description:

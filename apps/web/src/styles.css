@@ -1663,14 +1663,9 @@ a {
   overflow-wrap: anywhere;
 }
 
-.tool-line-toggle {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--color-link);
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
+.tool-line .disclosure {
+  align-self: flex-start;
+  inline-size: auto;
 }
 
 .tool-line-links,

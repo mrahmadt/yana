@@ -330,7 +330,10 @@ export class FactsService {
     // what the person wanted kept from it was saved, or refused, by remember in the reply.
     if (said.length > 0 && ![...said.map((message) => message.text), reply.text].some(looksLikeSecret)) {
       const candidates = job.recalled;
-      const saved = (reply.tools as ToolCall[]).filter((call) => call.status === 'done').map((call) => call.summary);
+      // Only what memory kept: the reply's searches and pages are not the memory model's business.
+      const saved = (reply.tools as ToolCall[])
+        .filter((call) => call.status === 'done' && (call.name === 'remember' || call.name === 'learned'))
+        .map((call) => call.summary);
       // As data, so that what the person pasted cannot close the parts around it.
       const prompt = JSON.stringify({
         messages: said.map((message) => ({ sent: job.stamp(message.createdAt), text: message.text })),

@@ -1,5 +1,5 @@
 {
-  "id": "c591596c-37da-45eb-b2cc-c013d76a8251",
+  "id": "b71fc959-cedc-48e6-a8d7-f9a9c0b03322",
   "prevId": "c7712d9a-fb0f-47a8-83c6-dce99318bb40",
   "version": "7",
   "dialect": "postgresql",
@@ -1104,6 +1104,22 @@
           ],
           "isUnique": true,
           "where": "\"messages\".\"status\" = 'streaming'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "messages_continuable_idx": {
+          "name": "messages_continuable_idx",
+          "columns": [
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"messages\".\"continuable\"",
           "concurrently": false,
           "method": "btree",
           "with": {}
