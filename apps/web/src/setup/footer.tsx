@@ -30,4 +30,6 @@ export type StepProps = {
   onNext: () => void;
   onBack?: () => void;
   onLater?: () => void;
+  // In Settings the same screens save in place.
+  inSettings?: boolean;
 };

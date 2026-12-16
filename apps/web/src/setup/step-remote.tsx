@@ -21,7 +21,7 @@ function formatBytes(bytes: number): string {
   return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
-export function RemoteStep({ onNext, onBack, onLater }: StepProps) {
+export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const queryClient = useQueryClient();
   const remote = useQuery({ queryKey: ['remote'], queryFn: () => api<RemoteState>('GET', '/api/remote') });
   const [choice, setChoice] = useState<Choice | null>(null);
@@ -214,7 +214,7 @@ export function RemoteStep({ onNext, onBack, onLater }: StepProps) {
       {error && <Notice tone="error">{error}</Notice>}
       <StepFooter onBack={onBack} later={usingCloud ? undefined : onLater}>
         <Button variant="primary" onClick={save} busy={busy === 'save'} disabled={!showConnected && !ready}>
-          Save and continue
+          {inSettings ? 'Save' : 'Save and continue'}
         </Button>
       </StepFooter>
     </div>

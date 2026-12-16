@@ -18,7 +18,13 @@ export const user = pgTable('user', {
   role: text('role', { enum: ['admin', 'user'] })
     .default('user')
     .notNull(),
+  // Better Auth's admin plugin.
+  banned: boolean('banned').default(false),
+  banReason: text('ban_reason'),
+  banExpires: timestamp('ban_expires'),
   timeZone: text('time_zone'),
+  // About you: what every assistant of the person reads.
+  aboutYou: text('about_you').notNull().default(''),
 });
 
 export const session = pgTable(
@@ -33,6 +39,7 @@ export const session = pgTable(
       .notNull(),
     ipAddress: text('ip_address'),
     userAgent: text('user_agent'),
+    impersonatedBy: text('impersonated_by'),
     userId: text('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
@@ -108,6 +115,8 @@ export const serverSettings = pgTable('server_settings', {
   id: integer('id').primaryKey().default(1),
   name: text('name').notNull(),
   timeZone: text('time_zone').notNull().default('UTC'),
+  // Everyone must use two-step sign-in.
+  mfaRequired: boolean('mfa_required').notNull().default(false),
   setup: jsonb('setup').notNull().default(sql`'{}'::jsonb`),
   aiDefaults: jsonb('ai_defaults').notNull().default(sql`'{}'::jsonb`),
   memory: jsonb('memory'),

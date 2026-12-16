@@ -29,7 +29,7 @@ const MODES: { id: Mode; title: string; text: string }[] = [
   },
 ];
 
-export function MemoryStep({ onNext, onBack, onLater }: StepProps) {
+export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const connections = useConnections();
   const saved = useQuery({
     queryKey: ['settings', 'memory'],
@@ -202,7 +202,13 @@ export function MemoryStep({ onNext, onBack, onLater }: StepProps) {
       {error && <Notice tone="error">{error}</Notice>}
       <StepFooter onBack={onBack} later={onLater}>
         <Button variant="primary" onClick={save} busy={busy} disabled={!ready}>
-          {mode === 'basic' ? 'Save and continue' : 'Test and continue'}
+          {mode === 'basic'
+            ? inSettings
+              ? 'Save'
+              : 'Save and continue'
+            : inSettings
+              ? 'Test and save'
+              : 'Test and continue'}
         </Button>
       </StepFooter>
     </div>

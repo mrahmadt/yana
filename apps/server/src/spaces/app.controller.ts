@@ -1,0 +1,258 @@
+import {
+  AboutYouSchema,
+  type AssistantView,
+  defaultKite,
+  FirstAssistantSchema,
+  type Me,
+  NewSpaceSchema,
+  type Personality,
+  ProfileSchema,
+  SpaceUpdateSchema,
+  type SpaceView,
+} from '@app/contracts';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { and, asc, count, eq } from 'drizzle-orm';
+import type { Db } from '../db';
+import { assistants, spaces, user } from '../db/schema';
+import { type AuthedRequest, SessionGuard, SignedInGuard } from '../guards';
+import { parseBody } from '../http';
+import { SettingsStore } from '../settings/settings-store';
+import { DB } from '../tokens';
+
+type SpaceRow = typeof spaces.$inferSelect;
+type AssistantRow = typeof assistants.$inferSelect;
+
+const spaceView = (row: SpaceRow): SpaceView => ({
+  id: row.id,
+  name: row.name,
+  photo: row.photo,
+  timeZone: row.timeZone,
+  mainAssistantId: row.mainAssistantId,
+});
+
+const assistantView = (row: AssistantRow, mainId: string | null): AssistantView => ({
+  id: row.id,
+  spaceId: row.spaceId,
+  name: row.name,
+  personality: (row.personality as Personality | null) ?? null,
+  kite: row.kite ?? defaultKite(row.id),
+  about: row.about,
+  isMain: row.id === mainId,
+});
+
+const userId = (request: AuthedRequest) => request.user?.id ?? '';
+
+// A person's own account, spaces and assistants. Every query is limited to the signed-in person's rows.
+@Controller('api')
+export class AppController {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(SettingsStore) private readonly settings: SettingsStore,
+  ) {}
+
+  @Get('me')
+  @UseGuards(SessionGuard)
+  async me(@Req() request: AuthedRequest): Promise<Me> {
+    const [row] = await this.db
+      .select()
+      .from(user)
+      .where(eq(user.id, userId(request)));
+    if (!row) throw new NotFoundException('No account');
+    const settings = await this.settings.get();
+    const rows = await this.db.select().from(spaces).where(eq(spaces.userId, row.id)).orderBy(asc(spaces.createdAt));
+    return {
+      user: {
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        role: row.role,
+        timeZone: row.timeZone,
+        twoFactorEnabled: row.twoFactorEnabled === true,
+      },
+      serverName: settings.name,
+      serverTimeZone: settings.timeZone,
+      mfaRequired: settings.mfaRequired,
+      setupFinished: Boolean((settings.setup as { finishedAt?: string }).finishedAt),
+      spaces: rows.map(spaceView),
+    };
+  }
+
+  @Put('me/profile')
+  @UseGuards(SignedInGuard)
+  @HttpCode(204)
+  async profile(@Req() request: AuthedRequest, @Body() body: unknown) {
+    const input = parseBody(ProfileSchema, body);
+    await this.db
+      .update(user)
+      .set(input)
+      .where(eq(user.id, userId(request)));
+  }
+
+  @Get('me/about-you')
+  @UseGuards(SignedInGuard)
+  async aboutYou(@Req() request: AuthedRequest) {
+    const [row] = await this.db
+      .select({ aboutYou: user.aboutYou })
+      .from(user)
+      .where(eq(user.id, userId(request)));
+    return { aboutYou: row?.aboutYou ?? '' };
+  }
+
+  @Put('me/about-you')
+  @UseGuards(SignedInGuard)
+  @HttpCode(204)
+  async saveAboutYou(@Req() request: AuthedRequest, @Body() body: unknown) {
+    const { aboutYou } = parseBody(AboutYouSchema, body);
+    await this.db
+      .update(user)
+      .set({ aboutYou })
+      .where(eq(user.id, userId(request)));
+  }
+
+  // A new space comes with its main assistant.
+  @Post('spaces')
+  @UseGuards(SignedInGuard)
+  async createSpace(@Req() request: AuthedRequest, @Body() body: unknown): Promise<SpaceView> {
+    const input = parseBody(NewSpaceSchema, body);
+    const owner = userId(request);
+    return this.db.transaction(async (tx) => {
+      const [space] = await tx.insert(spaces).values({ userId: owner, name: input.name }).returning();
+      if (!space) throw new Error('The space was not created');
+      const [assistant] = await tx
+        .insert(assistants)
+        .values({ userId: owner, spaceId: space.id, name: input.assistantName, personality: 'warm' })
+        .returning({ id: assistants.id });
+      if (!assistant) throw new Error('The assistant was not created');
+      const [updated] = await tx
+        .update(spaces)
+        .set({ mainAssistantId: assistant.id })
+        .where(eq(spaces.id, space.id))
+        .returning();
+      return spaceView(updated ?? space);
+    });
+  }
+
+  @Patch('spaces/:id')
+  @UseGuards(SignedInGuard)
+  async updateSpace(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<SpaceView> {
+    const input = parseBody(SpaceUpdateSchema, body);
+    const [row] = await this.db
+      .update(spaces)
+      .set(input)
+      .where(and(eq(spaces.id, id), eq(spaces.userId, userId(request))))
+      .returning();
+    if (!row) throw new NotFoundException('This space no longer exists');
+    return spaceView(row);
+  }
+
+  // Deletes the space with its assistants. The last space stays.
+  @Delete('spaces/:id')
+  @UseGuards(SignedInGuard)
+  @HttpCode(204)
+  async deleteSpace(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    const owner = userId(request);
+    const [total] = await this.db.select({ n: count() }).from(spaces).where(eq(spaces.userId, owner));
+    if ((total?.n ?? 0) <= 1) throw new BadRequestException('Your last space cannot be deleted');
+    const deleted = await this.db
+      .delete(spaces)
+      .where(and(eq(spaces.id, id), eq(spaces.userId, owner)))
+      .returning({ id: spaces.id });
+    if (deleted.length === 0) throw new NotFoundException('This space no longer exists');
+  }
+
+  @Get('spaces/:id/assistants')
+  @UseGuards(SignedInGuard)
+  async assistants(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<AssistantView[]> {
+    const space = await this.ownSpace(request, id);
+    const rows = await this.db
+      .select()
+      .from(assistants)
+      .where(eq(assistants.spaceId, space.id))
+      .orderBy(asc(assistants.createdAt));
+    // The main assistant heads the list.
+    const views = rows.map((row) => assistantView(row, space.mainAssistantId));
+    return [...views.filter((item) => item.isMain), ...views.filter((item) => !item.isMain)];
+  }
+
+  @Post('spaces/:id/assistants')
+  @UseGuards(SignedInGuard)
+  async createAssistant(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<AssistantView> {
+    const space = await this.ownSpace(request, id);
+    const input = parseBody(FirstAssistantSchema, body);
+    const [row] = await this.db
+      .insert(assistants)
+      .values({ ...input, userId: userId(request), spaceId: space.id })
+      .returning();
+    if (!row) throw new Error('The assistant was not created');
+    return assistantView(row, space.mainAssistantId);
+  }
+
+  @Get('assistants/:id')
+  @UseGuards(SignedInGuard)
+  async assistant(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<AssistantView> {
+    const { row, space } = await this.ownAssistant(request, id);
+    return assistantView(row, space.mainAssistantId);
+  }
+
+  @Post('assistants/:id/main')
+  @UseGuards(SignedInGuard)
+  @HttpCode(204)
+  async makeMain(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    const { row } = await this.ownAssistant(request, id);
+    await this.db.update(spaces).set({ mainAssistantId: row.id }).where(eq(spaces.id, row.spaceId));
+  }
+
+  // The main assistant stays; make another one main first.
+  @Delete('assistants/:id')
+  @UseGuards(SignedInGuard)
+  @HttpCode(204)
+  async deleteAssistant(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    const { row, space } = await this.ownAssistant(request, id);
+    if (space.mainAssistantId === row.id)
+      throw new BadRequestException('Make another assistant the main one before deleting this one');
+    await this.db.delete(assistants).where(eq(assistants.id, row.id));
+  }
+
+  private async ownSpace(request: AuthedRequest, id: string): Promise<SpaceRow> {
+    const [space] = await this.db
+      .select()
+      .from(spaces)
+      .where(and(eq(spaces.id, id), eq(spaces.userId, userId(request))));
+    if (!space) throw new NotFoundException('This space no longer exists');
+    return space;
+  }
+
+  private async ownAssistant(request: AuthedRequest, id: string) {
+    const [found] = await this.db
+      .select({ row: assistants, space: spaces })
+      .from(assistants)
+      .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
+      .where(and(eq(assistants.id, id), eq(assistants.userId, userId(request))));
+    if (!found) throw new NotFoundException('This assistant no longer exists');
+    return found;
+  }
+}

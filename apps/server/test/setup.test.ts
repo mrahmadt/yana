@@ -73,6 +73,8 @@ function browser() {
     get: (url: string, headers?: Record<string, string>) => request('GET', url, undefined, headers),
     post: (url: string, body?: unknown, headers?: Record<string, string>) => request('POST', url, body ?? {}, headers),
     put: (url: string, body: unknown) => request('PUT', url, body),
+    patch: (url: string, body: unknown) => request('PATCH', url, body),
+    request: (method: 'DELETE', url: string) => request(method, url),
   };
 }
 
@@ -156,11 +158,17 @@ describe('setup', () => {
 
     expect((await admin.post('/api/setup/finish')).status).toBe(204);
     expect((await stranger.get('/api/setup/status')).json.state).toBe('finished');
-    expect((await admin.get('/api/home')).json).toMatchObject({
+    const me = await admin.get('/api/me');
+    expect(me.json).toMatchObject({
       serverName: 'Home',
+      setupFinished: true,
       user: { email: ADMIN.email, role: 'admin' },
-      spaces: [{ name: 'Personal', mainAssistant: { name: 'Sami', personality: null, kite: expect.any(String) } }],
     });
+    expect(me.json.spaces).toMatchObject([{ name: 'Personal' }]);
+    const assistants = await admin.get(`/api/spaces/${me.json.spaces[0].id}/assistants`);
+    expect(assistants.json).toMatchObject([
+      { name: 'Sami', personality: null, isMain: true, kite: expect.any(String) },
+    ]);
 
     // A custom address is trusted for sign-in.
     const outside = await browser().post(
@@ -169,5 +177,76 @@ describe('setup', () => {
       { origin: 'https://yana.example.com' },
     );
     expect(outside.status).toBe(200);
+  });
+});
+
+describe('people and spaces', () => {
+  it('lets the admin add people, who see only their own spaces and assistants', async () => {
+    const admin = browser();
+    expect((await admin.post('/api/auth/sign-in/email', { email: ADMIN.email, password: ADMIN.password })).status).toBe(
+      200,
+    );
+    const sara = { name: 'Sara', email: 'Sara@Example.com', password: 'sara password 1' };
+    expect((await admin.post('/api/people', sara)).status).toBe(204);
+    expect((await admin.post('/api/people', sara)).status).toBe(400);
+    const people = (await admin.get('/api/people')).json as { id: string; email: string; role: string }[];
+    const saraRow = people.find((person) => person.email === 'sara@example.com');
+    expect(saraRow?.role).toBe('user');
+
+    // The admin plugin's own routes are closed.
+    expect((await admin.post('/api/auth/admin/impersonate-user', { userId: saraRow?.id })).status).toBe(404);
+
+    const user = browser();
+    expect(
+      (await user.post('/api/auth/sign-in/email', { email: 'sara@example.com', password: sara.password })).status,
+    ).toBe(200);
+    expect((await user.get('/api/me')).json.spaces).toEqual([]);
+    expect((await user.get('/api/people')).status).toBe(403);
+    const work = await user.post('/api/spaces', { name: 'Work', assistantName: 'Nora' });
+    expect(work.json.name).toBe('Work');
+    const listed = (await user.get(`/api/spaces/${work.json.id}/assistants`)).json;
+    expect(listed).toMatchObject([{ name: 'Nora', isMain: true }]);
+    const second = await user.post(`/api/spaces/${work.json.id}/assistants`, {
+      name: 'Budget',
+      personality: 'calm',
+      kite: null,
+      instructions: 'Track bills.',
+      about: 'Tracks bills.',
+    });
+    expect(second.json.isMain).toBe(false);
+    // The main assistant cannot be deleted; another one can.
+    expect((await user.request('DELETE', `/api/assistants/${listed[0].id}`)).status).toBe(400);
+    expect((await user.post(`/api/assistants/${second.json.id}/main`)).status).toBe(204);
+    expect((await user.request('DELETE', `/api/assistants/${listed[0].id}`)).status).toBe(204);
+    // The last space stays.
+    expect((await user.request('DELETE', `/api/spaces/${work.json.id}`)).status).toBe(400);
+
+    // Nobody else reaches them, the admin neither.
+    const adminSpace = (await admin.get('/api/me')).json.spaces[0].id;
+    expect((await admin.get(`/api/spaces/${work.json.id}/assistants`)).status).toBe(404);
+    expect((await admin.get(`/api/assistants/${second.json.id}`)).status).toBe(404);
+    expect((await user.get(`/api/spaces/${adminSpace}/assistants`)).status).toBe(404);
+
+    // A new password signs Sara out.
+    expect((await admin.post(`/api/people/${saraRow?.id}/password`, { password: 'new password 22' })).status).toBe(204);
+    expect((await user.get('/api/me')).status).toBe(401);
+    expect((await admin.patch(`/api/people/${saraRow?.id}`, { name: 'Sara A', email: ADMIN.email })).status).toBe(400);
+
+    // Requiring two-step sign-in needs the admin's own first; once required, a person without it can only reach
+    // their account.
+    expect((await admin.put('/api/settings/server', { name: 'Home', timeZone: 'UTC', mfaRequired: true })).status).toBe(
+      400,
+    );
+    await db.pool.query('update server_settings set mfa_required = true');
+    const again = browser();
+    await again.post('/api/auth/sign-in/email', { email: 'sara@example.com', password: 'new password 22' });
+    expect((await again.get('/api/me')).json.mfaRequired).toBe(true);
+    expect((await again.post('/api/spaces', { name: 'X', assistantName: 'Y' })).status).toBe(403);
+    await db.pool.query('update server_settings set mfa_required = false');
+
+    // Deleting Sara deletes her spaces.
+    expect((await admin.request('DELETE', `/api/people/${saraRow?.id}`)).status).toBe(204);
+    const left = await db.pool.query('select count(*)::int as n from spaces where id = $1', [work.json.id]);
+    expect(left.rows[0].n).toBe(0);
   });
 });

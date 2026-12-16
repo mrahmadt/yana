@@ -1,0 +1,137 @@
+import {
+  NewPersonSchema,
+  PasswordSchema,
+  type Person,
+  PersonUpdateSchema,
+  type ServerDetails,
+  ServerDetailsSchema,
+} from '@app/contracts';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  NotFoundException,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { APIError } from 'better-auth/api';
+import { fromNodeHeaders } from 'better-auth/node';
+import { and, asc, eq, ne } from 'drizzle-orm';
+import type { Auth } from '../auth';
+import type { Db } from '../db';
+import { user } from '../db/schema';
+import { AdminGuard, type AuthedRequest } from '../guards';
+import { parseBody } from '../http';
+import { SettingsStore } from '../settings/settings-store';
+import { AUTH, DB } from '../tokens';
+
+// Better Auth's errors as one sentence for the admin.
+function authProblem(error: unknown): never {
+  if (error instanceof APIError) {
+    const code = (error.body as { code?: string } | undefined)?.code;
+    if (code === 'USER_ALREADY_EXISTS' || code === 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL')
+      throw new BadRequestException('Someone already uses this email address');
+    throw new BadRequestException(error.body?.message ?? 'That did not work. Try again.');
+  }
+  throw error;
+}
+
+// People and the server's details, for the admin. Accounts are made and changed through Better Auth's admin plugin,
+// from the server, with the admin's own session.
+@Controller('api')
+@UseGuards(AdminGuard)
+export class PeopleController {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(AUTH) private readonly auth: Auth,
+    @Inject(SettingsStore) private readonly settings: SettingsStore,
+  ) {}
+
+  @Get('people')
+  async people(): Promise<Person[]> {
+    const rows = await this.db.select().from(user).orderBy(asc(user.createdAt));
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      role: row.role,
+      twoFactorEnabled: row.twoFactorEnabled === true,
+      createdAt: row.createdAt.toISOString(),
+    }));
+  }
+
+  @Post('people')
+  @HttpCode(204)
+  async add(@Req() request: AuthedRequest, @Body() body: unknown) {
+    const input = parseBody(NewPersonSchema, body);
+    await this.auth.api
+      .createUser({
+        body: { ...input, email: input.email.toLowerCase(), role: 'user' },
+        headers: fromNodeHeaders(request.headers),
+      })
+      .catch(authProblem);
+  }
+
+  @Patch('people/:id')
+  @HttpCode(204)
+  async update(@Param('id') id: string, @Body() body: unknown) {
+    const input = parseBody(PersonUpdateSchema, body);
+    const email = input.email.toLowerCase();
+    const [taken] = await this.db
+      .select({ id: user.id })
+      .from(user)
+      .where(and(eq(user.email, email), ne(user.id, id)));
+    if (taken) throw new BadRequestException('Someone already uses this email address');
+    const updated = await this.db
+      .update(user)
+      .set({ name: input.name, email })
+      .where(eq(user.id, id))
+      .returning({ id: user.id });
+    if (updated.length === 0) throw new NotFoundException('This person no longer exists');
+  }
+
+  // A new password signs the person out everywhere.
+  @Post('people/:id/password')
+  @HttpCode(204)
+  async resetPassword(@Req() request: AuthedRequest, @Param('id') id: string, @Body() body: unknown) {
+    const { password } = parseBody(PasswordSchema, body);
+    const headers = fromNodeHeaders(request.headers);
+    await this.auth.api.setUserPassword({ body: { userId: id, newPassword: password }, headers }).catch(authProblem);
+    if (id !== request.user?.id)
+      await this.auth.api.revokeUserSessions({ body: { userId: id }, headers }).catch(authProblem);
+  }
+
+  // Deleting a person removes their spaces, assistants and everything else of theirs.
+  @Delete('people/:id')
+  @HttpCode(204)
+  async remove(@Req() request: AuthedRequest, @Param('id') id: string) {
+    if (id === request.user?.id) throw new BadRequestException('You cannot delete your own account');
+    await this.auth.api
+      .removeUser({ body: { userId: id }, headers: fromNodeHeaders(request.headers) })
+      .catch(authProblem);
+  }
+
+  @Get('settings/server')
+  async details(): Promise<ServerDetails> {
+    const row = await this.settings.get();
+    return { name: row.name, timeZone: row.timeZone, mfaRequired: row.mfaRequired };
+  }
+
+  // Requiring two-step sign-in needs the admin's own first, so that the admin is not locked out.
+  @Put('settings/server')
+  @HttpCode(204)
+  async saveDetails(@Req() request: AuthedRequest, @Body() body: unknown) {
+    const input = parseBody(ServerDetailsSchema, body);
+    if (input.mfaRequired && !request.user?.twoFactorEnabled)
+      throw new BadRequestException('Turn on two-step sign-in for your own account first');
+    await this.settings.update(input);
+  }
+}

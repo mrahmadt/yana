@@ -135,3 +135,111 @@ export function Disclosure({ label, children }: { label: string; children: React
     </div>
   );
 }
+
+// A menu opened by a button whose look the caller gives, for the space switcher and the account menu.
+export function MenuButton({
+  label,
+  trigger,
+  className,
+  placement,
+  children,
+}: {
+  label: string;
+  trigger: ReactNode;
+  className?: string;
+  placement: 'up' | 'down';
+  children: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => {
+      if (!wrapper.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    wrapper.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the menu from any item inside it.
+    <div
+      ref={wrapper}
+      className="menu-wrapper"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') close();
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          const all = [...(wrapper.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+          const index = all.indexOf(document.activeElement as HTMLElement);
+          all[(index + (event.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
+          event.preventDefault();
+        }
+      }}
+    >
+      <button
+        ref={button}
+        type="button"
+        className={className}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen(!open)}
+      >
+        {trigger}
+      </button>
+      {open && (
+        <div id={menuId} role="menu" className={`menu ${placement}`}>
+          {children(() => setOpen(false))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The final confirmation of a loss: it names what is lost, and its button is solid danger.
+export function ConfirmDialog({
+  open,
+  title,
+  body,
+  confirmLabel,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  open: boolean;
+  title: string;
+  body: ReactNode;
+  confirmLabel: string;
+  busy?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open={open} title={title} onClose={onClose}>
+      <div className="stack">
+        <div className="stack-8">{body}</div>
+        <div className="row spread">
+          <button type="button" className="button quiet" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="button danger"
+            disabled={busy}
+            aria-busy={busy || undefined}
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
