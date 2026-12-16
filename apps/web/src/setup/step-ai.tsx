@@ -15,8 +15,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Play } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, errorText } from '../api';
+import { Loading, Waiting } from '../components/loading';
 import { Dialog, Disclosure, RowMenu } from '../components/overlay';
-import { Button, Field, Loading, Notice } from '../components/ui';
+import { Button, Field, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
 const EFFORT_NAMES: Record<ReasoningEffort, string> = {
@@ -187,7 +188,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     }
   };
 
-  if (connections.isPending || saved.isPending) return <Loading />;
+  if (connections.isPending || saved.isPending) return <Loading label="Loading AI connections…" page />;
   const recommended = saved.data?.recommendedJudge;
   const recommendedName = recommended && findModel(list, recommended)?.name;
 
@@ -310,7 +311,7 @@ function ConnectionRow({ connection, onChanged }: { connection: Connection; onCh
       </div>
       <div className="row">
         {busy ? (
-          <Loading label="Updating…" />
+          <Waiting label="Updating…" />
         ) : (
           <span className="status passed">
             <CheckCircle2 size={16} aria-hidden="true" />
@@ -670,7 +671,7 @@ function CopilotSignIn({ onAdded }: { onAdded: () => Promise<void> }) {
             and enter this code:
           </p>
           <p className="user-code">{attempt.userCode}</p>
-          <Loading label="Waiting for GitHub…" />
+          <Waiting label="Waiting for GitHub…" />
         </div>
       )}
       {error && <Notice tone="error">{error}</Notice>}

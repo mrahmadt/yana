@@ -4,8 +4,9 @@ import { type FormEvent, useState } from 'react';
 import { Link, Navigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { AssistantMark } from '../components/kite';
+import { Loading } from '../components/loading';
 import { ConfirmDialog, RowMenu } from '../components/overlay';
-import { Button, Field, Loading, Notice } from '../components/ui';
+import { Button, Field, Notice } from '../components/ui';
 import { useAssistants } from './data';
 import { useSaved } from './settings-pages';
 import type { ShellContext } from './shell';
@@ -40,7 +41,7 @@ export function MemoryPage() {
 
   // With memory Off, the page is hidden.
   if (me.memoryMode === 'off') return <Navigate to={space ? `/s/${space.id}/a/${assistantId}` : '/'} replace />;
-  if (assistant.isPending || memory.isPending) return <Loading />;
+  if (assistant.isPending || memory.isPending) return <Loading shape="rows" label="Loading memory…" page />;
   if (!assistant.data || !memory.data)
     return <Notice tone="error">{(assistant.error ?? memory.error)?.message ?? 'Not found'}</Notice>;
   const name = assistant.data.name;

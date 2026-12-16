@@ -4,7 +4,8 @@ import { Check } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api, setupToken } from '../api';
-import { AppLoading, Loading, Logo, Notice } from '../components/ui';
+import { Loading } from '../components/loading';
+import { AppLoading, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 import { AiStep } from './step-ai';
 import { AssistantStep } from './step-assistant';
@@ -81,7 +82,12 @@ export function SetupPage() {
           <Notice>Only the admin can set up this server. You’re signed in as {session.user.email}.</Notice>
         </Frame>
       );
-    if (!progress.data) return progress.error ? <Notice tone="error">{progress.error.message}</Notice> : <Loading />;
+    if (!progress.data)
+      return progress.error ? (
+        <Notice tone="error">{progress.error.message}</Notice>
+      ) : (
+        <Loading label="Loading setup…" page />
+      );
     const allowed: Screen[] = [
       'security',
       ...SETUP_STEPS.filter((step) => !['welcome', 'checks', 'account'].includes(step)),

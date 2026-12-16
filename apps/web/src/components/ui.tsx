@@ -98,12 +98,3 @@ export function AppLoading() {
     </div>
   );
 }
-
-export function Loading({ label = 'Loading…' }: { label?: string }) {
-  return (
-    <p className="status muted" role="status">
-      <Loader2 className="spinner" aria-hidden="true" />
-      {label}
-    </p>
-  );
-}

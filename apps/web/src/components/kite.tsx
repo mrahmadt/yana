@@ -139,6 +139,16 @@ export function AssistantMark({
   );
 }
 
+// A kite flying as the brand kit's Working state, while a page waits for what it will show.
+export function WorkingKite({ kite = 'rokkaku-saffron', size }: { kite?: string; size: 'small' | 'large' }) {
+  const still = useLessMotion();
+  return (
+    <span className={`assistant-mark ${size}`} aria-hidden="true">
+      <img src={motionUrl(kite, 'working', still)} alt="" />
+    </span>
+  );
+}
+
 export function KitePicker({ value, onPick }: { value: string | null; onPick: (kite: string | null) => void }) {
   const [shape, setShape] = useState(value?.split('-')[0] ?? 'diamond');
   const options = KITE_COLOURS.map((colour) => `${shape}-${colour}`).filter((kite) => KITES.includes(kite));

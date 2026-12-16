@@ -5,7 +5,8 @@ import { QRCodeSVG } from 'qrcode.react';
 import { type FormEvent, useMemo, useState } from 'react';
 import { api, errorText, setupToken } from '../api';
 import { authClient, authErrorText } from '../auth';
-import { Button, Field, Loading, Notice } from '../components/ui';
+import { Loading } from '../components/loading';
+import { Button, Field, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
 export function WelcomeStep({ onNext }: StepProps) {
@@ -44,7 +45,7 @@ export function ChecksStep({ onNext, onBack }: StepProps) {
         Required checks must pass before you continue. The others matter for assistant computers, which you can set up
         later.
       </p>
-      {checks.isPending && <Loading label="Checking this server…" />}
+      {checks.isPending && <Loading shape="rows" label="Checking this server…" page />}
       {checks.error && <Notice tone="error">{checks.error.message}</Notice>}
       {checks.data && (
         <ul className="list">

@@ -18,8 +18,9 @@ import { useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { authClient } from '../auth';
 import { AssistantMark } from '../components/kite';
+import { Loading } from '../components/loading';
 import { MenuButton } from '../components/overlay';
-import { Loading, Logo } from '../components/ui';
+import { Logo } from '../components/ui';
 import { ACTIVITY_WORDS } from './activity';
 import { spaceTone, useAssistants } from './data';
 import { NewSpaceDialog } from './new-space';
@@ -158,7 +159,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
       <SpaceSwitcher me={me} space={space} />
       <nav className="stack-8" aria-label={`${space.name}: assistants and groups`}>
         <p className="nav-section">Assistants</p>
-        {assistants.isPending && <Loading />}
+        {assistants.isPending && <Loading shape="rows" label="Loading assistants…" />}
         {assistants.data?.map((assistant) => {
           const to = `${base}/a/${assistant.id}`;
           const activity = activityOf(assistant.newest);

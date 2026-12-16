@@ -22,9 +22,10 @@ import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 're
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { authClient, authErrorText } from '../auth';
+import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
 import { PhotoPicker } from '../components/photo-picker';
-import { Button, Field, Loading, Notice } from '../components/ui';
+import { Button, Field, Notice } from '../components/ui';
 import { AiStep } from '../setup/step-ai';
 import { TwoStepStep } from '../setup/step-basics';
 import { MemoryStep } from '../setup/step-memory';
@@ -579,7 +580,7 @@ function AboutYouEditor({
   return (
     <SettingsPage group={group} groupName={groupName} title="About you" intro={intro}>
       {about.isPending ? (
-        <Loading />
+        <Loading label="Loading what you wrote…" page />
       ) : (
         <form className="stack" onSubmit={save} noValidate>
           {defaults.data?.defaults && !helping && (
@@ -763,7 +764,7 @@ function AboutYouHelp({
             </Field>
           )}
           {busy !== null && (
-            <Loading label={busy === 'draft' ? 'Writing your draft…' : 'Thinking of the next question…'} />
+            <Waiting label={busy === 'draft' ? 'Writing your draft…' : 'Thinking of the next question…'} />
           )}
           {error && <Notice tone="error">{error}</Notice>}
           <div className="row">
@@ -820,7 +821,7 @@ export function PeoplePage() {
         </Button>
       }
     >
-      {people.isPending && <Loading />}
+      {people.isPending && <Loading shape="rows" label="Loading people…" />}
       {error && <Notice tone="error">{error}</Notice>}
       <ul className="list">
         {people.data?.map((person) => (
@@ -1054,7 +1055,7 @@ export function ServerDetailsPage() {
   return (
     <SettingsPage group="server" groupName="This server" title="Server details">
       {!value ? (
-        <Loading />
+        <Loading label="Loading server details…" page />
       ) : (
         <form className="stack-24" onSubmit={save} noValidate>
           <Field label="Server name" hint="People see this name when they sign in.">
@@ -1164,7 +1165,7 @@ export function EffortPage() {
   if (!value)
     return (
       <SettingsPage group="server" groupName="This server" title="Assistant effort">
-        {<Loading />}
+        <Loading label="Loading assistant effort…" page />
       </SettingsPage>
     );
 
@@ -1340,7 +1341,7 @@ export function ComputerSettingsPage() {
   if (!view)
     return (
       <SettingsPage group="server" groupName="This server" title="Computer settings">
-        {<Loading />}
+        <Loading label="Loading computer settings…" page />
       </SettingsPage>
     );
   const value: ComputerSettings = draft ?? view;
