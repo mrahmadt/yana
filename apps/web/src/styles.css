@@ -1431,6 +1431,11 @@ a {
   margin: 0;
 }
 
+/* A line that the assistant ended stays a line, as in a poem or an address. */
+.markdown p {
+  white-space: pre-line;
+}
+
 .markdown > * + *,
 .markdown li > * + * {
   margin-block-start: var(--space-12);
