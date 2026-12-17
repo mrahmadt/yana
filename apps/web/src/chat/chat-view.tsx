@@ -16,6 +16,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useOutletContext } from 'react-router';
 import { api } from '../api';
 import { sawReply } from '../app/activity';
@@ -38,6 +39,7 @@ const NEAR_END = 80;
 
 // The chat with an assistant: its messages, and the box that the person writes in.
 export function ChatView({ assistant }: { assistant: AssistantView }) {
+  const { t } = useTranslation();
   const chat = useChat(assistant.id);
   const [draft, setDraft] = useState('');
   const [behind, setBehind] = useState(false);
@@ -72,11 +74,10 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
       const was = before.seen.get(message.id);
       // A message just sent that waits, or one that waited and joined; earlier messages loaded later are not news.
       if (message.delivery === 'waiting' && was === undefined && message.seq > before.newest)
-        setAnnounce('Your message waits for the current reply');
-      else if (message.delivery === 'joined' && was === 'waiting')
-        setAnnounce('Your message was added to the current task');
+        setAnnounce(t('chat.announceWaiting'));
+      else if (message.delivery === 'joined' && was === 'waiting') setAnnounce(t('chat.announceJoined'));
     }
-  }, [chat.phase, chat.messages]);
+  }, [chat.phase, chat.messages, t]);
   // Which button's request is on its way, so that only it shows so.
   const [acting, setActing] = useState<'send' | 'stop' | null>(null);
 
@@ -247,9 +248,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                       </div>
                       {message.delivery && (
                         <p className="message-note">
-                          {message.delivery === 'joined'
-                            ? 'Added to the current task'
-                            : 'Waiting for the current reply'}
+                          {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
                         </p>
                       )}
                     </>
@@ -338,7 +337,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
         {stopping ? (
           <Button
             aria-label="Stop"
-            title="Stop (Esc)"
+            title={t('chat.stopHint')}
             busy={chat.busy && acting === 'stop'}
             disabled={chat.busy}
             onClick={() => void stop()}

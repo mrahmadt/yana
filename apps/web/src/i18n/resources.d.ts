@@ -14,6 +14,13 @@ export default interface Resources {
       "wrongEmailOrPassword": "The email address or password is not right.",
       "wrongPassword": "That password is not right."
     },
+    "chat": {
+      "announceJoined": "Your message was added to the current task",
+      "announceWaiting": "Your message waits for the current reply",
+      "joined": "Added to the current task",
+      "stopHint": "Stop (Esc)",
+      "waiting": "Waiting for the current reply"
+    },
     "common": {
       "add": "Add",
       "cancel": "Cancel",
