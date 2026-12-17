@@ -94,8 +94,9 @@ type TreeNode = {
   children?: TreeNode[];
 };
 
-// The blocks that take the direction of their own words.
-const BLOCKS = new Set(['p', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'table', 'th', 'td']);
+// The blocks that take the direction of their own words. A list takes that of its items: Safari puts an item's marker
+// and indent on the side of its list, not of the item.
+const BLOCKS = new Set(['p', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'table', 'th', 'td']);
 // Blocks that hold blocks of their own, which take their own direction. They count for the block around them only
 // when it has no words of its own.
 const NESTED_BLOCKS = new Set(['ul', 'ol', 'blockquote', 'table']);
