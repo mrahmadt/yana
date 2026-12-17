@@ -152,5 +152,63 @@
       "title": "Usage",
       "text": "The AI use of the whole server."
     }
+  },
+  "setup": {
+    "basics": {
+      "welcome": {
+        "intro": "Yana gives you assistants that do real work for you. Set up this server so you and the people you add can use them. It takes a few minutes, and you can leave optional steps for later.",
+        "github": "Explore the project on GitHub ↗",
+        "start": "Set up this server"
+      },
+      "checks": {
+        "intro": "Required checks must pass before you continue. The others matter for assistant computers, which you can set up later.",
+        "loading": "Checking this server…",
+        "required": "Required",
+        "optional": "Optional",
+        "passed": "Passed",
+        "failed": "Failed",
+        "warning": "Needs attention",
+        "blocked": "Fix the required checks above, then check again.",
+        "again": "Check again",
+        "next": "Create your account"
+      },
+      "account": {
+        "intro": "This first account is the admin of the server. You add other people later; nobody can sign up on their own.",
+        "name": "Your name",
+        "email": "Email address",
+        "emailHint": "You sign in with this address. No email is sent to it.",
+        "password": "Password",
+        "passwordHint": "At least 8 characters.",
+        "passwordShort": "Use at least 8 characters for the password.",
+        "submit": "Create account"
+      },
+      "twoStep": {
+        "offer": "Two-step sign-in asks for a code from an authenticator app each time you sign in, so a stolen password is not enough.",
+        "offerLater": "Two-step sign-in asks for a code from an authenticator app each time you sign in, so a stolen password is not enough. You can also set it up later.",
+        "start": "Set up two-step sign-in",
+        "skip": "Skip for now",
+        "confirm": "To confirm it’s you, enter your password.",
+        "password": "Password",
+        "continue": "Continue",
+        "scanTitle": "1. Scan this code",
+        "scanText": "Scan it with an authenticator app, such as Google Authenticator, Microsoft Authenticator or 1Password.",
+        "qrTitle": "Authenticator setup code",
+        "manualKey": "Can’t scan it? Enter this key in the app: <code>{{secret}}</code>",
+        "recoveryTitle": "2. Save your recovery codes",
+        "recoveryText": "If you lose your phone, each of these codes signs you in once. Keep them somewhere safe.",
+        "codeTitle": "3. Enter the code from the app",
+        "codeLabel": "6-digit code",
+        "turnOn": "Turn on two-step sign-in",
+        "done": "Two-step sign-in is on. You’ll enter a code from your app when you sign in.",
+        "next": "Set up your server"
+      },
+      "server": {
+        "name": "Server name",
+        "nameHint": "People see this name when they sign in.",
+        "timeZone": "Default time zone",
+        "timeZoneHint": "Used for routines and times, unless a person or a space chooses another one.",
+        "submit": "Save and continue"
+      }
+    }
   }
 }
