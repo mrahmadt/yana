@@ -1,5 +1,6 @@
 import { Camera, Image as ImageIcon, Pencil, Trash2 } from 'lucide-react';
 import { type ChangeEvent, type ReactNode, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Dialog } from './overlay';
 
 // A photo is cut to a square and made 256 pixels wide, so that it stays small.
@@ -30,6 +31,7 @@ export function PhotoSheet({
   // The sheet's title, such as "Space photo".
   title: string;
 }) {
+  const { t } = useTranslation();
   const choose = useRef<HTMLInputElement>(null);
   const take = useRef<HTMLInputElement>(null);
   // Only a touch screen has a camera to open from the page.
@@ -54,8 +56,8 @@ export function PhotoSheet({
       <Dialog open={open} title={title} className="sheet" onClose={onClose}>
         <div className="sheet-items">
           {[
-            { label: 'Choose a photo', Icon: ImageIcon, ref: choose, show: true },
-            { label: 'Take a photo', Icon: Camera, ref: take, show: canTake },
+            { label: t('photo.choose'), Icon: ImageIcon, ref: choose, show: true },
+            { label: t('photo.take'), Icon: Camera, ref: take, show: canTake },
           ]
             .filter((item) => item.show)
             .map(({ label, Icon, ref }) => (
@@ -84,7 +86,7 @@ export function PhotoSheet({
                 }}
               >
                 <Trash2 size={20} aria-hidden="true" />
-                Remove photo
+                {t('photo.remove')}
               </button>
             </>
           )}
@@ -110,14 +112,15 @@ export function PhotoPicker({
   title: string;
   className?: string;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
     <div className={`photo-picker ${className ?? ''}`}>
       <button
         type="button"
         className="photo-picker-mark"
-        aria-label="Edit photo"
-        title="Edit photo"
+        aria-label={t('photo.edit')}
+        title={t('photo.edit')}
         onClick={() => setOpen(true)}
       >
         {mark}

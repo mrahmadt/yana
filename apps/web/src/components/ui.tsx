@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from 'lucide-react';
 import { type ButtonHTMLAttributes, type ReactNode, useId } from 'react';
+import { useTranslation } from 'react-i18next';
 import logoDark from '../../../../brand/logo/svg/yana-horizontal-color-dark.svg';
 import logoLight from '../../../../brand/logo/svg/yana-horizontal-color-light.svg';
 
@@ -80,7 +81,9 @@ export function Notice({
 export function Logo({ className }: { className?: string }) {
   return (
     <>
+      {/* i18next-instrument-ignore: a name, not text */}
       <img className={`logo logo-light ${className ?? ''}`} src={logoLight} alt="Yana" />
+      {/* i18next-instrument-ignore: a name, not text */}
       <img className={`logo logo-dark ${className ?? ''}`} src={logoDark} alt="Yana" />
     </>
   );
@@ -88,12 +91,13 @@ export function Logo({ className }: { className?: string }) {
 
 // The whole screen while the app starts. index.html holds the same markup, so it shows before the code arrives.
 export function AppLoading() {
+  const { t } = useTranslation();
   return (
     <div className="app-loading" role="status">
       <Logo className="app-loading-logo" />
       <div className="app-loading-progress">
         <span className="app-loading-line" aria-hidden="true" />
-        <span className="supporting">Loading</span>
+        <span className="supporting">{t('app.starting')}</span>
       </div>
     </div>
   );

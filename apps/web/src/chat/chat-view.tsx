@@ -15,14 +15,14 @@ import {
   Square,
   Volume2,
 } from 'lucide-react';
-import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router';
 import { api } from '../api';
 import { sawReply } from '../app/activity';
 import type { ShellContext } from '../app/shell';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
-import { Disclosure } from '../components/overlay';
+import { TextToggle } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import { copyText } from './clipboard';
 import { dirOf } from './direction';
@@ -471,9 +471,7 @@ function Sources({ sources }: { sources: { title: string; url: string }[] }) {
         ))}
       </ol>
       {!all && sources.length > SHOWN_SOURCES && (
-        <Button variant="tonal" onClick={() => setAll(true)}>
-          Show {sources.length - SHOWN_SOURCES} more
-        </Button>
+        <TextToggle label={`Show ${sources.length - SHOWN_SOURCES} more`} onClick={() => setAll(true)} />
       )}
     </div>
   );
@@ -575,23 +573,37 @@ function ToolLine({ call }: { call: ToolCall }) {
               : Check;
   const links = call.links ?? [];
   const page = call.name === 'web_fetch' && links.length === 1 ? links[0] : undefined;
+  const found = !page && links.length > 0;
+  const [open, setOpen] = useState(false);
+  const listId = useId();
   return (
     <li className={`tool-line ${call.status}`}>
       <span className="tool-line-head">
         <Icon size={16} className={call.status === 'running' ? 'spinner' : undefined} aria-hidden="true" />
-        {page ? <WebLink title={call.summary} url={page.url} /> : <span dir="auto">{call.summary}</span>}
+        <span>
+          {page ? <WebLink title={call.summary} url={page.url} /> : <span dir="auto">{call.summary}</span>}
+          {found && (
+            <>
+              {' · '}
+              <TextToggle
+                label={`${links.length} ${links.length === 1 ? 'result' : 'results'}`}
+                expanded={open}
+                controls={listId}
+                onClick={() => setOpen(!open)}
+              />
+            </>
+          )}
+        </span>
       </span>
-      {!page && links.length > 0 && (
-        <Disclosure label={`${links.length} ${links.length === 1 ? 'result' : 'results'}`}>
-          <ol className="tool-line-links">
-            {links.map((link) => (
-              <li key={link.url}>
-                <WebLink title={link.title || siteOf(link.url)} url={link.url} />
-                <span className="supporting"> · {siteOf(link.url)}</span>
-              </li>
-            ))}
-          </ol>
-        </Disclosure>
+      {found && (
+        <ol id={listId} hidden={!open} className="tool-line-links">
+          {links.map((link) => (
+            <li key={link.url}>
+              <WebLink title={link.title || siteOf(link.url)} url={link.url} />
+              <span className="supporting"> · {siteOf(link.url)}</span>
+            </li>
+          ))}
+        </ol>
       )}
     </li>
   );

@@ -136,7 +136,7 @@ Every tappable control looks tappable at rest.
 1. Every button has a shape: primary (gold), secondary (outlined) or tonal (soft gray fill). Icon buttons are the
    exception: the icon is the shape, with a specific accessible name and, on the web, a tooltip with the same words.
 2. A borderless quiet button is only a way out (Cancel, Not now) beside a shaped button. Never alone, never in a list
-   row.
+   row. The one exception is the Text toggle below.
 3. Text links appear only inside sentences or as a single "go to" line, always underlined, with ↗ when leaving the app.
    A link never performs an action; actions are buttons.
 4. A list row has one obvious tap target, an optional status, and a ⋯ menu for the rest, named "More actions for
@@ -156,6 +156,7 @@ Icons come from one family, Lucide, on every platform.
 | --- | --- |
 | Button | Named action; rest, hover, pressed, focus, busy and disabled states; variants as in Clear controls. |
 | Icon button | Same states and targets as Button, a specific accessible name and a tooltip on the web that never holds the only explanation. |
+| Text toggle | `TextToggle` in `apps/web/src/components/overlay.tsx`. A show/hide control in words, with no box, for secondary detail inside a chat reply only ("8 results ▾" after a search, "Show 5 more ▾" under sources). `ink-muted` at `label` weight, the size of the text around it, ▾/▴, underlined under the pointer, with its expanded state exposed. Elsewhere use a shaped button or Disclosure. |
 | Link | Real links for navigation, buttons for actions. Visible focus and an underline. |
 | Text field | Visible label, input, optional useful hint and a field error linked to it. Correct input type, autofill and keyboard. |
 | Password and code | Allow password managers and paste. One-time codes support autofill and the number keyboard. |
@@ -199,6 +200,24 @@ window chrome stays native.
   areas, the on-screen keyboard, zoom, large text, screen readers and long names. No action that only works on hover
   or with a gesture.
 
+## Interface text
+
+The interface is English first and ready for more languages: every text comes from `apps/web/src/locales/en.json`
+(details in [docs/translating.md](../translating.md)).
+
+1. No interface text in a screen or a component. Every text comes from `t()` or `Trans`, including `aria-label`,
+   `title`, `placeholder` and `alt`.
+2. One key per whole sentence, named by its meaning (`memory.deleteTitle`, not `deleteThisFact`). What is known only
+   while the app runs goes in as a value: `"{{name}} adds them as you chat."`. Never join pieces of a sentence.
+3. A text with a number passes `count`, and the file holds the plural forms (`facts_one`, `facts_other`).
+4. A sentence that holds a link or emphasis is one key, shown with `Trans` (`OutLink` for a link that leaves the app).
+5. A constant holds keys, never text; the text is looked up when the screen draws.
+6. Dates, times and numbers go through `apps/web/src/i18n/format.ts`.
+7. Names are not translated: Yana, products, providers, search engines, models. Code and commands are not text.
+8. English lives only in `en.json`, never also in the screen as a default.
+
+`pnpm lint` fails on new text written in a screen, and `pnpm check` on a wrong key or a missing value.
+
 ## For every screen task
 
 1. Read this document and use the shared names from `packages/design`.
@@ -206,5 +225,6 @@ window chrome stays native.
    shared component and describe it here; do not build a local button or theme family.
 3. List the states that apply: ready, empty, loading, disabled or busy, invalid, failed or offline, denied, success,
    unsaved changes, expired and destructive.
-4. Check the screen in light and dark, at narrow and wide sizes, with keyboard and screen reader where they apply,
+4. Take its words from `en.json` (Interface text).
+5. Check the screen in light and dark, at narrow and wide sizes, with keyboard and screen reader where they apply,
    using test data only.

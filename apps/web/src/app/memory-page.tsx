@@ -1,27 +1,23 @@
 import type { AssistantView, MemoryFact, MemoryView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Navigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
+import { formatDate } from '../i18n/format';
 import { SettingsPage, useSaved } from './settings-pages';
 import type { ShellContext } from './shell';
 
 const FACT_MAX = 500;
 
-const SOURCE: Record<MemoryFact['source'], string> = {
-  chat: 'Saved in the chat',
-  learned: 'Learned from the chat',
-  person: 'Added by you',
-  notes: 'From earlier notes',
-};
-
-const dateOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+const dateOf = (iso: string) => formatDate(iso, { dateStyle: 'medium' });
 
 // An assistant's memory, as the server keeps it: Basic's notes or Advanced's facts.
 export function MemoryPage() {
+  const { t } = useTranslation();
   const { assistantId = '' } = useParams();
   const { me } = useOutletContext<ShellContext>();
   const assistant = useQuery({
@@ -38,21 +34,17 @@ export function MemoryPage() {
 
   // With memory Off, the page is hidden.
   if (me.memoryMode === 'off') return <Navigate to={`/settings/assistant/${assistantId}/profile`} replace />;
-  if (assistant.isPending || memory.isPending) return <Loading shape="rows" label="Loading memory…" page />;
+  if (assistant.isPending || memory.isPending) return <Loading shape="rows" label={t('memory.loading')} page />;
   if (!assistant.data || !memory.data)
-    return <Notice tone="error">{(assistant.error ?? memory.error)?.message ?? 'Not found'}</Notice>;
+    return <Notice tone="error">{(assistant.error ?? memory.error)?.message ?? t('common.notFound')}</Notice>;
   const name = assistant.data.name;
   const view = memory.data;
 
   return (
-    <SettingsPage group="assistant" groupName={name} title="Memory">
+    <SettingsPage group="assistant" groupName={name} title={t('memory.title')}>
       {view.mode === 'basic' && (
         <>
-          <p className="supporting">
-            {name} keeps short notes about you, one to a line, and reads them in every reply. It saves a note when you
-            tell it something lasting, or ask it to remember. Keep passwords and codes out of these notes. Only you can
-            see them.
-          </p>
+          <p className="supporting">{t('memory.basicIntro', { name })}</p>
           <NotesEditor
             assistantId={assistantId}
             name={name}
@@ -67,11 +59,7 @@ export function MemoryPage() {
       )}
       {view.mode === 'advanced' && (
         <>
-          <p className="supporting">
-            {name} keeps facts about you and recalls the ones that fit what you write. It saves them when you ask, and
-            learns them from what you tell it; each one shows under the reply. Keep passwords and codes out of memory.
-            Only you can see these facts.
-          </p>
+          <p className="supporting">{t('memory.advancedIntro', { name })}</p>
           <FactsList assistantId={assistantId} name={name} facts={view.facts} />
         </>
       )}
@@ -90,6 +78,7 @@ function NotesEditor({
   notes: { notes: string; max: number };
   reload: () => Promise<string | null>;
 }) {
+  const { t } = useTranslation();
   const [text, setText] = useState<string | null>(null);
   // The notes that the person's text was written from: a save names them, so that it never erases a note that the
   // assistant saved meanwhile.
@@ -130,14 +119,14 @@ function NotesEditor({
 
   return (
     <form className="stack" onSubmit={save} noValidate>
-      <Field label="Notes" hint={`${used} of ${notes.max} characters`}>
+      <Field label={t('memory.notes')} hint={t('memory.characters', { used, max: notes.max })}>
         {(props) => (
           <textarea
             {...props}
             className="textarea"
             rows={14}
             dir="auto"
-            placeholder={`No notes yet. ${name} adds them as you chat.`}
+            placeholder={t('memory.notesPlaceholder', { name })}
             value={value}
             readOnly={busy}
             aria-invalid={used > notes.max || undefined}
@@ -152,15 +141,16 @@ function NotesEditor({
       {saved.notice}
       <div className="row">
         <Button type="submit" variant="primary" busy={busy} disabled={!dirty || used > notes.max}>
-          Save
+          {t('common.save')}
         </Button>
-        {dirty && <span className="supporting">Unsaved changes</span>}
+        {dirty && <span className="supporting">{t('memory.unsaved')}</span>}
       </div>
     </form>
   );
 }
 
 function FactsList({ assistantId, name, facts }: { assistantId: string; name: string; facts: MemoryFact[] }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState('');
   const [preference, setPreference] = useState(false);
@@ -203,7 +193,7 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
   return (
     <div className="stack-24">
       <form className="stack" onSubmit={add} noValidate>
-        <Field label="Add a fact" hint={`What ${name} should know about you. ${length} of ${FACT_MAX} characters`}>
+        <Field label={t('memory.addFact')} hint={t('memory.addFactHint', { name, used: length, max: FACT_MAX })}>
           {(props) => (
             <input
               {...props}
@@ -218,19 +208,19 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
         </Field>
         <label className="check">
           <input type="checkbox" checked={preference} onChange={(event) => setPreference(event.target.checked)} />
-          It is a preference: how I want {name} to help
+          {t('memory.preference', { name })}
         </label>
         <div className="row">
           <Button type="submit" variant="primary" busy={busy} disabled={length === 0 || length > FACT_MAX}>
-            Add
+            {t('common.add')}
           </Button>
         </div>
       </form>
       {error && <Notice tone="error">{error}</Notice>}
       <section className="stack" aria-labelledby="facts-title">
-        <h2 id="facts-title">{facts.length === 1 ? '1 fact' : `${facts.length} facts`}</h2>
+        <h2 id="facts-title">{t('memory.facts', { count: facts.length })}</h2>
         {facts.length === 0 ? (
-          <p className="supporting">No facts yet. {name} adds them as you chat.</p>
+          <p className="supporting">{t('memory.noFacts', { name })}</p>
         ) : (
           <ul className="list">
             {facts.map((fact) => (
@@ -238,13 +228,15 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
                 <div className="stack-8 grow">
                   <span dir="auto">{fact.content}</span>
                   <span className="supporting">
-                    {fact.kind === 'preference' ? 'Preference · ' : ''}
-                    {SOURCE[fact.source]} · {dateOf(fact.updatedAt)}
+                    {t(fact.kind === 'preference' ? 'memory.preferenceDetails' : 'memory.factDetails', {
+                      source: t(`memory.source.${fact.source}`),
+                      date: dateOf(fact.updatedAt),
+                    })}
                   </span>
                 </div>
                 <RowMenu
-                  label={`More actions for ${fact.content}`}
-                  items={[{ label: 'Delete', danger: true, onSelect: () => setDeleting(fact) }]}
+                  label={t('memory.moreActions', { fact: fact.content })}
+                  items={[{ label: t('common.delete'), danger: true, onSelect: () => setDeleting(fact) }]}
                 />
               </li>
             ))}
@@ -253,13 +245,9 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
       </section>
       <ConfirmDialog
         open={deleting !== null}
-        title="Delete this fact?"
-        body={
-          <p>
-            {name} will no longer know: “{deleting?.content}”. It may still see it in the earlier part of the chat.
-          </p>
-        }
-        confirmLabel="Delete fact"
+        title={t('memory.deleteTitle')}
+        body={<p>{t('memory.deleteBody', { name, fact: deleting?.content ?? '' })}</p>}
+        confirmLabel={t('memory.deleteConfirm')}
         onClose={() => setDeleting(null)}
         onConfirm={() => deleting && void remove(deleting)}
       />
