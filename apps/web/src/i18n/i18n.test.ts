@@ -1,0 +1,117 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { findText } from '../../scripts/check-text';
+import en from '../locales/en.json';
+import { documentLanguage, i18n, startI18n } from '.';
+import { pickLanguage } from './languages';
+
+describe('pickLanguage', () => {
+  it('takes the first wanted language that is turned on, by its base code', () => {
+    expect(pickLanguage(['en', 'ar'], ['ar-SA', 'en-US'])).toBe('ar');
+    expect(pickLanguage(['en', 'es'], ['fr-FR', 'es-MX'])).toBe('es');
+  });
+
+  it('falls back to English', () => {
+    expect(pickLanguage(['en'], ['ar-SA'])).toBe('en');
+    expect(pickLanguage(['en'], [])).toBe('en');
+  });
+});
+
+describe('the interface text', () => {
+  beforeAll(() => startI18n(['ar-SA', 'en-US']));
+
+  it('is English while English is the only language', () => {
+    expect(i18n.language).toBe('en');
+    expect(i18n.t('signIn.title')).toBe('Sign in');
+  });
+
+  it('picks the plural form by the count', () => {
+    expect(i18n.t('memory.facts', { count: 1 })).toBe('1 fact');
+    expect(i18n.t('memory.facts', { count: 3 })).toBe('3 facts');
+  });
+
+  it('puts values in without escaping, as React escapes them', () => {
+    expect(i18n.t('memory.deleteBody', { name: 'Sara & Co', fact: '<b>' })).toBe(
+      'Sara & Co will no longer know: “<b>”. It may still see it in the earlier part of the chat.',
+    );
+  });
+
+  it('shows a text that a language lacks in English', async () => {
+    i18n.addResourceBundle('ar', 'translation', { common: { save: 'حفظ' } });
+    await i18n.changeLanguage('ar');
+    expect(i18n.t('common.save')).toBe('حفظ');
+    expect(i18n.t('common.cancel')).toBe('Cancel');
+    await i18n.changeLanguage('en');
+  });
+
+  it('gives the page the direction of its language', () => {
+    expect(documentLanguage('en')).toEqual({ lang: 'en', dir: 'ltr' });
+    expect(documentLanguage('ar')).toEqual({ lang: 'ar', dir: 'rtl' });
+    expect(documentLanguage('he').dir).toBe('rtl');
+  });
+});
+
+describe('the English file', () => {
+  const texts = (value: unknown, path: string): [string, unknown][] =>
+    value && typeof value === 'object'
+      ? Object.entries(value).flatMap(([key, inner]) => texts(inner, path ? `${path}.${key}` : key))
+      : [[path, value]];
+
+  it('holds only texts that are not empty', () => {
+    for (const [key, value] of texts(en, '')) {
+      expect(typeof value, key).toBe('string');
+      expect((value as string).trim(), key).not.toBe('');
+    }
+  });
+
+  it('gives every plural its one and other forms', () => {
+    const keys = new Set(texts(en, '').map(([key]) => key));
+    for (const key of keys) {
+      const plural = key.match(/^(.*)_(one|other)$/);
+      if (plural) {
+        expect(keys.has(`${plural[1]}_one`), key).toBe(true);
+        expect(keys.has(`${plural[1]}_other`), key).toBe(true);
+      }
+    }
+  });
+});
+
+describe('check-text', () => {
+  const found = (source: string) => findText('x.tsx', source).map((finding) => finding.text);
+
+  it('finds text in JSX, in conditions, in templates and in the props that hold text', () => {
+    expect(
+      found(`export const A = ({ ok, n }: { ok: boolean; n: number }) => (
+        <div title="A title">
+          Plain words
+          <span>{ok ? 'Done here' : 'Failed there'}</span>
+          {ok && 'Saving now'}
+          {\`\${n} items\`}
+          <input placeholder="Type a name" aria-label={ok ? 'Open it' : 'Close it'} />
+        </div>
+      );`),
+    ).toEqual([
+      'A title',
+      'Plain words',
+      'Done here',
+      'Failed there',
+      'Saving now',
+      '{…} items',
+      'Type a name',
+      'Open it',
+      'Close it',
+    ]);
+  });
+
+  it('leaves out translations, technical props, names and code', () => {
+    expect(
+      found(`export const B = ({ t, ok }: { t: (key: string) => string; ok: boolean }) => (
+        <div className={ok ? 'row spread' : 'stack'} role="status">
+          {t('signIn.title')}
+          <img alt="Yana" src="logo.svg" />
+          <pre>docker compose up</pre>
+          {ok ? 1 : 2}
+        </div>
+      );`),
+    ).toEqual([]);
+  });
+});

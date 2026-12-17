@@ -1,4 +1,5 @@
 // Calls to Yana Server. Errors carry the server's message, which is written for people.
+import { i18n } from './i18n';
 
 export class ApiError extends Error {
   constructor(
@@ -32,10 +33,10 @@ export async function api<T = void>(method: string, path: string, body?: unknown
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError('Yana could not be reached. Check your connection and try again.', 0);
+    throw new ApiError(i18n.t('api.unreachable'), 0);
   }
   if (!response.ok) {
-    let message = 'Something went wrong. Try again.';
+    let message: string = i18n.t('common.failed');
     try {
       const data = (await response.json()) as { message?: string | string[] };
       const text = Array.isArray(data.message) ? data.message[0] : data.message;
@@ -48,5 +49,5 @@ export async function api<T = void>(method: string, path: string, body?: unknown
 }
 
 export function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : 'Something went wrong. Try again.';
+  return error instanceof Error ? error.message : i18n.t('common.failed');
 }

@@ -6,7 +6,9 @@
   "scripts": {
     "build": "vite build",
     "check": "tsc --noEmit",
-    "dev": "vite"
+    "dev": "vite",
+    "text:types": "i18next-cli types",
+    "lint:text": "i18next-cli lint --quiet && node scripts/check-text.ts && i18next-cli types --ci --quiet"
   },
   "devDependencies": {
     "@app/contracts": "workspace:*",
@@ -16,10 +18,13 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.2.1",
     "better-auth": "1.7.18",
+    "i18next": "27.2.13",
+    "i18next-cli": "1.98.0",
     "lucide-react": "1.69.0",
     "qrcode.react": "4.2.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "react-i18next": "18.0.3",
     "react-markdown": "10.1.0",
     "react-router": "8.5.1",
     "remark-gfm": "4.0.1",

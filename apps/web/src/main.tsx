@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { useTranslation } from 'react-i18next';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AssistantInstructionsPage, AssistantModelPage, AssistantProfilePage } from './app/assistant-settings';
 import { MemoryPage } from './app/memory-page';
@@ -23,17 +24,18 @@ import { AppShell } from './app/shell';
 import { SignInPage } from './pages/sign-in';
 import { SetupPage } from './setup/setup-page';
 import './styles.css';
+import { startI18n } from './i18n';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
 
 const root = document.getElementById('root');
 if (!root) throw new Error('No root element');
 
-const account = 'Your account';
-const server = 'This server';
-
-createRoot(root).render(
-  <StrictMode>
+function App() {
+  const { t } = useTranslation();
+  const account = t('later.account');
+  const server = t('later.server');
+  return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Routes>
@@ -47,21 +49,11 @@ createRoot(root).render(
               <Route path="new-assistant" element={<NewAssistantPage />} />
               <Route
                 path="groups"
-                element={
-                  <ComingLater
-                    title="Groups"
-                    text="Chat with several of your assistants at once. Each works as in its own chat, and they can ask each other for help."
-                  />
-                }
+                element={<ComingLater title={t('later.groups.title')} text={t('later.groups.text')} />}
               />
               <Route
                 path="plugins"
-                element={
-                  <ComingLater
-                    title="Plugins"
-                    text="Add skills and connections (MCP servers), then choose which assistants can use them."
-                  />
-                }
+                element={<ComingLater title={t('later.plugins.title')} text={t('later.plugins.text')} />}
               />
             </Route>
             <Route path="settings">
@@ -78,16 +70,11 @@ createRoot(root).render(
                 <Route path="about-you" element={<SpaceAboutYouPage />} />
                 <Route
                   path="vault"
-                  element={
-                    <SpaceLaterPage
-                      title="Vault"
-                      text="API keys, website logins and cards for this space's assistants. They use them without seeing the values."
-                    />
-                  }
+                  element={<SpaceLaterPage title={t('later.vault.title')} text={t('later.vault.text')} />}
                 />
                 <Route
                   path="usage"
-                  element={<SpaceLaterPage title="Usage" text="The AI use of this space's assistants." />}
+                  element={<SpaceLaterPage title={t('later.spaceUsage.title')} text={t('later.spaceUsage.text')} />}
                 />
               </Route>
               <Route path="account">
@@ -101,8 +88,8 @@ createRoot(root).render(
                     <LaterPage
                       group="account"
                       groupName={account}
-                      title="Approvals"
-                      text="Choose when assistants ask before they act: Ask, Auto (a safety check decides) or Never ask."
+                      title={t('later.approvals.title')}
+                      text={t('later.approvals.text')}
                     />
                   }
                 />
@@ -112,8 +99,8 @@ createRoot(root).render(
                     <LaterPage
                       group="account"
                       groupName={account}
-                      title="Notifications"
-                      text="What reaches your phone and when."
+                      title={t('later.notifications.title')}
+                      text={t('later.notifications.text')}
                     />
                   }
                 />
@@ -123,8 +110,8 @@ createRoot(root).render(
                     <LaterPage
                       group="account"
                       groupName={account}
-                      title="Computers"
-                      text="Your personal computer, your spaces' computers and assistants' own computers, with their size and files."
+                      title={t('later.computers.title')}
+                      text={t('later.computers.text')}
                     />
                   }
                 />
@@ -144,8 +131,8 @@ createRoot(root).render(
                     <LaterPage
                       group="server"
                       groupName={server}
-                      title="Backups"
-                      text="The recovery key, the automatic schedule, Back up now and Restore missing computers."
+                      title={t('later.backups.title')}
+                      text={t('later.backups.text')}
                     />
                   }
                 />
@@ -155,15 +142,20 @@ createRoot(root).render(
                     <LaterPage
                       group="server"
                       groupName={server}
-                      title="Updates"
-                      text="A daily check for a new version of Yana, and Install."
+                      title={t('later.updates.title')}
+                      text={t('later.updates.text')}
                     />
                   }
                 />
                 <Route
                   path="usage"
                   element={
-                    <LaterPage group="server" groupName={server} title="Usage" text="The AI use of the whole server." />
+                    <LaterPage
+                      group="server"
+                      groupName={server}
+                      title={t('later.serverUsage.title')}
+                      text={t('later.serverUsage.text')}
+                    />
                   }
                 />
               </Route>
@@ -172,5 +164,12 @@ createRoot(root).render(
         </Routes>
       </BrowserRouter>
     </QueryClientProvider>
+  );
+}
+
+await startI18n();
+createRoot(root).render(
+  <StrictMode>
+    <App />
   </StrictMode>,
 );

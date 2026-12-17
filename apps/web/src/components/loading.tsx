@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { WorkingKite } from './kite';
 
 // A quick load shows nothing; a slower one shows the shape of what is coming; a whole page that is still waiting
@@ -61,7 +62,7 @@ function Bones({ shape }: { shape: Shape }) {
 // While content loads: the shape of the content, and on a whole page, the kite and `label` after a second.
 export function Loading({
   shape = 'form',
-  label = 'Loading…',
+  label,
   kite,
   page = false,
 }: {
@@ -70,16 +71,18 @@ export function Loading({
   kite?: string;
   page?: boolean;
 }) {
+  const { t } = useTranslation();
+  const text = label ?? t('common.loading');
   const showShape = useAfter(SHAPE_AFTER_MS);
   const showKite = useAfter(KITE_AFTER_MS) && page;
   return (
     <div className={`loading ${page ? 'page-loading' : ''}`} role="status" aria-busy="true">
-      {!showKite && <span className="visually-hidden">{label}</span>}
+      {!showKite && <span className="visually-hidden">{text}</span>}
       {showShape && <Bones shape={shape} />}
       {showKite && (
         <div className="loading-kite">
           <WorkingKite kite={kite} size="large" />
-          <span className="supporting">{label}</span>
+          <span className="supporting">{text}</span>
         </div>
       )}
     </div>
