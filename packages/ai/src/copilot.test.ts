@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { listModels, streamReply, testModel } from './ai';
 import { type CopilotAttempt, copilotApi, pollCopilotSignIn, startCopilotSignIn } from './copilot';
-import { type Call, json, stubFetch } from './test-helpers';
+import { type Call, chunk, json, sse, stubFetch } from './test-helpers';
 import type { CopilotCredential } from './types';
 
 const COPILOT_TOKEN = 'tid=1;exp=2;proxy-ep=proxy.individual.githubcopilot.com;sig=x';
@@ -187,5 +187,97 @@ describe('GitHub Copilot connection', () => {
         .content.map((part: { type: string }) => part.type),
     ).toEqual(['tool_result', 'text']);
     expect(last?.headers.get('x-initiator')).toBe('user');
+  });
+});
+
+describe('A Copilot token that Copilot refuses while it has time left', () => {
+  const API = 'https://api.individual.githubcopilot.com';
+  const EXCHANGE = 'https://api.github.com/copilot_internal/v2/token';
+  const refused: CopilotCredential = {
+    provider: 'github-copilot',
+    tokens: {
+      githubToken: 'gho_token',
+      login: 'octocat',
+      copilotToken: 'refused',
+      apiUrl: API,
+      expiresAt: Date.now() + 1_800_000,
+    },
+  };
+  const saved = { provider: 'github-copilot', tokens: expect.objectContaining({ copilotToken: COPILOT_TOKEN }) };
+
+  // A Copilot that refuses the token `refused` with `status` and gives `answer` to any other, and a GitHub that
+  // exchanges a new token unless `exchangeStatus` says otherwise.
+  function refusingCopilot(status: number, answer: () => Response, exchangeStatus = 200) {
+    return stubFetch(({ url, headers }) => {
+      if (url === EXCHANGE) {
+        return exchangeStatus === 200
+          ? json({ token: COPILOT_TOKEN, expires_at: Math.floor(Date.now() / 1000) + 1800 })
+          : json({ message: 'Bad credentials' }, exchangeStatus);
+      }
+      return headers.get('authorization') === 'Bearer refused' ? new Response('forbidden', { status }) : answer();
+    });
+  }
+  const sent = (calls: Call[]) => calls.map(({ url, headers }) => [url, headers.get('authorization')]);
+  const hello = () => sse([chunk({ role: 'assistant', content: 'Hello' }), chunk({}, 'stop')]);
+
+  it.each([401, 403])('is exchanged for a new one, and the request goes again (HTTP %i)', async (status) => {
+    const { fetch, calls } = refusingCopilot(status, hello);
+    const onCredentialChange = vi.fn();
+    const result = await testModel(refused, 'gemini-3-pro', { fetch, onCredentialChange });
+    expect(result).toMatchObject({ ok: true, reply: 'Hello' });
+    expect(sent(calls)).toEqual([
+      [`${API}/chat/completions`, 'Bearer refused'],
+      [EXCHANGE, 'Bearer gho_token'],
+      [`${API}/chat/completions`, `Bearer ${COPILOT_TOKEN}`],
+    ]);
+    expect(JSON.parse(calls[2]?.body ?? '{}').model).toBe('gemini-3-pro');
+    expect(calls[2]?.body).toBe(calls[0]?.body);
+    expect(onCredentialChange).toHaveBeenCalledWith(saved);
+  });
+
+  it('is exchanged for a new one when the models are listed', async () => {
+    const chat = { type: 'chat', supports: { tool_calls: true }, limits: { max_prompt_tokens: 128000 } };
+    const { fetch, calls } = refusingCopilot(403, () =>
+      json({ data: [{ id: 'gpt-5.1', name: 'GPT-5.1', model_picker_enabled: true, capabilities: chat }] }),
+    );
+    const onCredentialChange = vi.fn();
+    expect(await listModels(refused, 'chat', { fetch, onCredentialChange })).toEqual([
+      { id: 'gpt-5.1', name: 'GPT-5.1', contextWindow: 128000 },
+    ]);
+    expect(sent(calls)).toEqual([
+      [`${API}/models`, 'Bearer refused'],
+      [EXCHANGE, 'Bearer gho_token'],
+      [`${API}/models`, `Bearer ${COPILOT_TOKEN}`],
+    ]);
+    expect(onCredentialChange).toHaveBeenCalledWith(saved);
+  });
+
+  it('is exchanged once only: a refusal of the new token too is reported', async () => {
+    const { fetch, calls } = stubFetch(({ url }) =>
+      url === EXCHANGE
+        ? json({ token: COPILOT_TOKEN, expires_at: Math.floor(Date.now() / 1000) + 1800 })
+        : new Response('forbidden', { status: 403 }),
+    );
+    expect(await testModel(refused, 'gemini-3-pro', { fetch })).toEqual({
+      ok: false,
+      message: expect.stringContaining('did not accept the credentials'),
+    });
+    expect(sent(calls)).toEqual([
+      [`${API}/chat/completions`, 'Bearer refused'],
+      [EXCHANGE, 'Bearer gho_token'],
+      [`${API}/chat/completions`, `Bearer ${COPILOT_TOKEN}`],
+    ]);
+  });
+
+  it('is reported as the end of the sign-in when GitHub exchanges no new one', async () => {
+    const { fetch, calls } = refusingCopilot(403, hello, 401);
+    expect(await testModel(refused, 'gemini-3-pro', { fetch })).toEqual({
+      ok: false,
+      message: 'This GitHub account has no Copilot subscription.',
+    });
+    expect(sent(calls)).toEqual([
+      [`${API}/chat/completions`, 'Bearer refused'],
+      [EXCHANGE, 'Bearer gho_token'],
+    ]);
   });
 });
