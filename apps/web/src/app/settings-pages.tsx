@@ -4,7 +4,6 @@ import {
   COMPUTER_SIZES,
   type ComputerSettings,
   type ComputerSettingsView,
-  type ComputerSize,
   EFFORT_FIELDS,
   EFFORT_LEVELS,
   type EffortField,
@@ -19,6 +18,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, House, Server, UserRound } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { authClient, authErrorText } from '../auth';
@@ -78,6 +78,7 @@ export function SettingsPage({
 }
 
 export function useSaved() {
+  const { t } = useTranslation();
   const [saved, setSaved] = useState(false);
   useEffect(() => {
     if (!saved) return;
@@ -85,7 +86,7 @@ export function useSaved() {
     return () => clearTimeout(timer);
   }, [saved]);
   return {
-    notice: saved ? <Notice tone="success">Saved.</Notice> : null,
+    notice: saved ? <Notice tone="success">{t('settings.saved')}</Notice> : null,
     show: () => setSaved(true),
   };
 }
@@ -134,6 +135,7 @@ export function SpaceDetailsRoute() {
 }
 
 function SpaceDetailsPage() {
+  const { t } = useTranslation();
   const { me, space } = useSpace();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -174,15 +176,15 @@ function SpaceDetailsPage() {
 
   const personZone = me.user.timeZone ?? me.serverTimeZone;
   return (
-    <SettingsPage group="space" groupName={space.name} title="Space details">
+    <SettingsPage group="space" groupName={space.name} title={t('settings.pages.space.details')}>
       <form className="stack-24" onSubmit={save} noValidate>
         <PhotoPicker
           photo={photo}
           onChange={setPhoto}
-          title="Space photo"
+          title={t('settings.space.photo')}
           mark={<SpaceMark space={{ ...space, name, photo }} large />}
         />
-        <Field label="Name" hint="Just for you, to know what the space is about.">
+        <Field label={t('settings.space.name')} hint={t('settings.space.nameHint')}>
           {(props) => (
             <input
               {...props}
@@ -193,13 +195,13 @@ function SpaceDetailsPage() {
             />
           )}
         </Field>
-        <Field label="Time zone" hint="Routines and times of this space's assistants use it.">
+        <Field label={t('settings.space.timeZone')} hint={t('settings.space.timeZoneHint')}>
           {(props) => (
             <TimeZoneSelect
               {...props}
               value={timeZone}
               onChange={setTimeZone}
-              inherit={`Your time zone (${personZone})`}
+              inherit={t('settings.space.yourTimeZone', { zone: personZone })}
             />
           )}
         </Field>
@@ -207,28 +209,30 @@ function SpaceDetailsPage() {
         {saved.notice}
         <div className="save-bar">
           <Button type="submit" variant="primary" busy={busy} disabled={!name.trim()}>
-            Save
+            {t('common.save')}
           </Button>
         </div>
       </form>
       {me.spaces.length > 1 && (
         <section className="delete-row">
           <div className="delete-row-text">
-            <h2>Delete this space</h2>
-            <p className="supporting">Its assistants, their instructions and its vault are deleted.</p>
+            <h2>{t('settings.space.deleteTitle')}</h2>
+            <p className="supporting">{t('settings.space.deleteText')}</p>
           </div>
-          <Button variant="danger-outline" aria-label="Delete this space" onClick={() => setDeleting(true)}>
-            Delete
+          <Button
+            variant="danger-outline"
+            aria-label={t('settings.space.deleteTitle')}
+            onClick={() => setDeleting(true)}
+          >
+            {t('common.delete')}
           </Button>
         </section>
       )}
       <ConfirmDialog
         open={deleting}
-        title={`Delete ${space.name}?`}
-        body={
-          <p>Its assistants, their chats, memory and instructions, and its vault are deleted. This cannot be undone.</p>
-        }
-        confirmLabel="Delete space"
+        title={t('settings.space.confirmTitle', { name: space.name })}
+        body={<p>{t('settings.space.confirmBody')}</p>}
+        confirmLabel={t('settings.space.confirmLabel')}
         onClose={() => setDeleting(false)}
         onConfirm={remove}
       />
@@ -239,6 +243,7 @@ function SpaceDetailsPage() {
 // Account
 
 export function ProfilePage() {
+  const { t } = useTranslation();
   const { me } = useOutletContext<ShellContext>();
   const queryClient = useQueryClient();
   const [name, setName] = useState(me.user.name);
@@ -265,12 +270,12 @@ export function ProfilePage() {
   };
 
   return (
-    <SettingsPage group="account" groupName="Your account" title="Profile">
+    <SettingsPage group="account" groupName={t('settings.groups.account')} title={t('settings.pages.account.profile')}>
       <div className="profile-card">
         <PhotoPicker
           photo={photo}
           onChange={setPhoto}
-          title="Your photo"
+          title={t('settings.profile.photo')}
           className="small"
           mark={<PersonMark name={name.trim() || me.user.name} photo={photo} large />}
         />
@@ -278,12 +283,12 @@ export function ProfilePage() {
           <span className="profile-name">{name.trim() || me.user.name}</span>
           <span className="supporting">{me.user.email}</span>
           <span className="supporting">
-            {me.user.role === 'admin' ? 'Admin of this server' : 'Member of this server'}
+            {me.user.role === 'admin' ? t('settings.profile.admin') : t('settings.profile.member')}
           </span>
         </div>
       </div>
       <form className="stack-24" onSubmit={save} noValidate>
-        <Field label="Your name" hint="Your assistants call you by it.">
+        <Field label={t('settings.profile.name')} hint={t('settings.profile.nameHint')}>
           {(props) => (
             <input
               {...props}
@@ -296,22 +301,18 @@ export function ProfilePage() {
           )}
         </Field>
         <Field
-          label="Email address"
-          hint={
-            me.user.role === 'admin'
-              ? 'You sign in with it. Change it in People.'
-              : 'You sign in with it. Ask the admin to change it.'
-          }
+          label={t('settings.profile.email')}
+          hint={me.user.role === 'admin' ? t('settings.profile.emailHintAdmin') : t('settings.profile.emailHintMember')}
         >
           {(props) => <input {...props} className="input" value={me.user.email} readOnly />}
         </Field>
-        <Field label="Time zone" hint="Used for times and routines, unless a space chooses another.">
+        <Field label={t('settings.profile.timeZone')} hint={t('settings.profile.timeZoneHint')}>
           {(props) => (
             <TimeZoneSelect
               {...props}
               value={timeZone}
               onChange={setTimeZone}
-              inherit={`The server's time zone (${me.serverTimeZone})`}
+              inherit={t('settings.profile.serverTimeZone', { zone: me.serverTimeZone })}
             />
           )}
         </Field>
@@ -319,7 +320,7 @@ export function ProfilePage() {
         {saved.notice}
         <div>
           <Button type="submit" variant="primary" busy={busy} disabled={!name.trim() || !changed}>
-            Save profile
+            {t('settings.profile.save')}
           </Button>
         </div>
       </form>
@@ -329,8 +330,9 @@ export function ProfilePage() {
 
 // The password and two-step sign-in together.
 export function SecurityPage() {
+  const { t } = useTranslation();
   return (
-    <SettingsPage group="account" groupName="Your account" title="Sign-in and security">
+    <SettingsPage group="account" groupName={t('settings.groups.account')} title={t('settings.pages.account.security')}>
       <ChangePassword />
       <hr className="nav-rule" />
       <TwoStepSection />
@@ -339,6 +341,7 @@ export function SecurityPage() {
 }
 
 function ChangePassword() {
+  const { t } = useTranslation();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [repeat, setRepeat] = useState('');
@@ -350,8 +353,8 @@ function ChangePassword() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (next.length < 8) return setError('Use at least 8 characters for the new password.');
-    if (next !== repeat) return setError('The new passwords do not match.');
+    if (next.length < 8) return setError(t('settings.security.password.tooShort'));
+    if (next !== repeat) return setError(t('settings.security.password.noMatch'));
     setBusy(true);
     setError(null);
     const result = await authClient.changePassword({
@@ -369,8 +372,8 @@ function ChangePassword() {
 
   return (
     <form className="stack" onSubmit={submit} noValidate aria-labelledby="password-title">
-      <h2 id="password-title">Password</h2>
-      <Field label="Current password">
+      <h2 id="password-title">{t('settings.security.password.title')}</h2>
+      <Field label={t('settings.security.password.current')}>
         {(props) => (
           <input
             {...props}
@@ -383,7 +386,7 @@ function ChangePassword() {
         )}
       </Field>
       <div className="grid-2">
-        <Field label="New password" hint="At least 8 characters.">
+        <Field label={t('settings.security.password.new')} hint={t('settings.security.password.newHint')}>
           {(props) => (
             <input
               {...props}
@@ -395,7 +398,10 @@ function ChangePassword() {
             />
           )}
         </Field>
-        <Field label="Repeat new password" error={mismatch ? 'The passwords do not match.' : null}>
+        <Field
+          label={t('settings.security.password.repeat')}
+          error={mismatch ? t('settings.security.password.mismatch') : null}
+        >
           {(props) => (
             <input
               {...props}
@@ -411,17 +417,15 @@ function ChangePassword() {
       <label className="check">
         <input type="checkbox" checked={signOutOthers} onChange={(event) => setSignOutOthers(event.target.checked)} />
         <span className="tight">
-          <span>Sign out of other devices</span>
-          <span className="supporting">
-            Other browsers and phones signed in to your account will need the new password.
-          </span>
+          <span>{t('settings.security.password.signOutOthers')}</span>
+          <span className="supporting">{t('settings.security.password.signOutOthersText')}</span>
         </span>
       </label>
       {error && <Notice tone="error">{error}</Notice>}
-      {saved.notice && <Notice tone="success">Password changed.</Notice>}
+      {saved.notice && <Notice tone="success">{t('settings.security.password.changed')}</Notice>}
       <div>
         <Button type="submit" variant="primary" busy={busy} disabled={!current || !next || !repeat}>
-          Change password
+          {t('settings.security.password.change')}
         </Button>
       </div>
     </form>
@@ -429,6 +433,7 @@ function ChangePassword() {
 }
 
 function TwoStepSection() {
+  const { t } = useTranslation();
   const { me } = useOutletContext<ShellContext>();
   const queryClient = useQueryClient();
   const [turningOff, setTurningOff] = useState(false);
@@ -452,19 +457,19 @@ function TwoStepSection() {
   return (
     <section className="stack" aria-labelledby="two-step-title">
       <div className="row spread">
-        <h2 id="two-step-title">Two-step sign-in</h2>
+        <h2 id="two-step-title">{t('settings.security.twoStep.title')}</h2>
         <span className={`status ${me.user.twoFactorEnabled ? 'passed' : 'muted'}`}>
-          {me.user.twoFactorEnabled ? 'On' : 'Off'}
+          {me.user.twoFactorEnabled ? t('settings.security.twoStep.on') : t('settings.security.twoStep.off')}
         </span>
       </div>
       {me.user.twoFactorEnabled ? (
         <>
-          <p className="supporting">You enter a code from your authenticator app when you sign in.</p>
+          <p className="supporting">{t('settings.security.twoStep.onText')}</p>
           {me.mfaRequired ? (
-            <p className="supporting">This server requires two-step sign-in, so it cannot be turned off.</p>
+            <p className="supporting">{t('settings.security.twoStep.required')}</p>
           ) : turningOff ? (
             <form className="stack" onSubmit={turnOff} noValidate>
-              <Field label="Password" hint="To confirm it's you.">
+              <Field label={t('settings.security.twoStep.password')} hint={t('settings.security.twoStep.passwordHint')}>
                 {(props) => (
                   <input
                     {...props}
@@ -479,17 +484,17 @@ function TwoStepSection() {
               {error && <Notice tone="error">{error}</Notice>}
               <div className="row">
                 <Button variant="quiet" onClick={() => setTurningOff(false)}>
-                  Cancel
+                  {t('common.cancel')}
                 </Button>
                 <Button type="submit" variant="danger" busy={busy} disabled={!password}>
-                  Turn off two-step sign-in
+                  {t('settings.security.twoStep.turnOff')}
                 </Button>
               </div>
             </form>
           ) : (
             <div>
               <Button variant="danger-outline" onClick={() => setTurningOff(true)}>
-                Turn off two-step sign-in
+                {t('settings.security.twoStep.turnOff')}
               </Button>
             </div>
           )}
@@ -504,18 +509,20 @@ function TwoStepSection() {
 type HelpAnswer = { question: string; answer: string } | { question: string; skipped: true };
 
 export function AboutYouPage() {
+  const { t } = useTranslation();
   return (
     <AboutYouEditor
       path="/api/me/about-you"
       group="account"
-      groupName="Your account"
-      intro="Every one of your assistants, in every space, reads these notes when it talks to you, so you don't have to repeat yourself. Only you can see them, and only you can change them."
-      placeholder="For example: I work as a product manager and have two kids. I write in Arabic and English."
+      groupName={t('settings.groups.account')}
+      intro={t('settings.aboutYou.intro')}
+      placeholder={t('settings.aboutYou.placeholder')}
     />
   );
 }
 
 export function SpaceAboutYouPage() {
+  const { t } = useTranslation();
   const { space } = useSpace();
   if (!space) return <Navigate to="/" replace />;
   return (
@@ -525,8 +532,8 @@ export function SpaceAboutYouPage() {
       spaceId={space.id}
       group="space"
       groupName={space.name}
-      intro={`The assistants of ${space.name} read these notes after your general About you. Write here what only matters in ${space.name}, such as your job and team for a Work space.`}
-      placeholder="For example: I lead the product team of six people. Our weekly planning is on Sunday."
+      intro={t('settings.aboutYou.spaceIntro', { name: space.name })}
+      placeholder={t('settings.aboutYou.spacePlaceholder')}
     />
   );
 }
@@ -546,6 +553,7 @@ function AboutYouEditor({
   intro: string;
   placeholder: string;
 }) {
+  const { t } = useTranslation();
   const about = useQuery({ queryKey: ['about-you', path], queryFn: () => api<{ aboutYou: string }>('GET', path) });
   const defaults = useQuery({
     queryKey: ['ai', 'defaults'],
@@ -579,15 +587,15 @@ function AboutYouEditor({
   };
 
   return (
-    <SettingsPage group={group} groupName={groupName} title="About you" intro={intro}>
+    <SettingsPage group={group} groupName={groupName} title={t('settings.pages.account.aboutYou')} intro={intro}>
       {about.isPending ? (
-        <Loading label="Loading what you wrote…" page />
+        <Loading label={t('settings.aboutYou.loading')} page />
       ) : (
         <form className="stack" onSubmit={save} noValidate>
           {defaults.data?.defaults && !helping && (
             <div>
               <Button variant="tonal" onClick={() => setHelping(true)}>
-                {value.trim() ? 'Help me improve this' : 'Help me write this'}
+                {value.trim() ? t('settings.aboutYou.helpImprove') : t('settings.aboutYou.helpWrite')}
               </Button>
             </div>
           )}
@@ -603,7 +611,10 @@ function AboutYouEditor({
               }}
             />
           )}
-          <Field label="Notes about you" hint={`${[...value].length} of 8000 characters`}>
+          <Field
+            label={t('settings.aboutYou.notes')}
+            hint={t('settings.aboutYou.length', { length: [...value].length })}
+          >
             {(props) => (
               <textarea
                 {...props}
@@ -622,7 +633,7 @@ function AboutYouEditor({
           </Field>
           {undo !== null && (
             <div className="row">
-              <span className="supporting">The draft is in the box. Save to keep it.</span>
+              <span className="supporting">{t('settings.aboutYou.draftInBox')}</span>
               <Button
                 variant="quiet"
                 onClick={() => {
@@ -630,7 +641,7 @@ function AboutYouEditor({
                   setUndo(null);
                 }}
               >
-                Undo
+                {t('settings.aboutYou.undo')}
               </Button>
             </div>
           )}
@@ -638,9 +649,9 @@ function AboutYouEditor({
           {saved.notice}
           <div className="row">
             <Button type="submit" variant="primary" busy={busy} disabled={!dirty || helping}>
-              Save
+              {t('common.save')}
             </Button>
-            {dirty && <span className="supporting">Unsaved changes</span>}
+            {dirty && <span className="supporting">{t('settings.aboutYou.unsaved')}</span>}
           </div>
         </form>
       )}
@@ -660,6 +671,7 @@ function AboutYouHelp({
   onCancel: () => void;
   onUse: (draft: string) => void;
 }) {
+  const { t } = useTranslation();
   const [started, setStarted] = useState(false);
   const [answers, setAnswers] = useState<HelpAnswer[]>([]);
   const [question, setQuestion] = useState<string | null>(null);
@@ -699,17 +711,12 @@ function AboutYouHelp({
     <div className="help-card stack">
       {!started ? (
         <>
-          <h2>A few questions about you</h2>
-          <p>
-            I'll ask up to 10 short questions and write a draft of your notes. Skip any question, or finish whenever you
-            like.
-          </p>
-          <p className="supporting">
-            Your notes and answers are sent to the AI this server uses. Nothing changes until you save.
-          </p>
+          <h2>{t('settings.aboutYou.help.title')}</h2>
+          <p>{t('settings.aboutYou.help.intro')}</p>
+          <p className="supporting">{t('settings.aboutYou.help.privacy')}</p>
           <div className="row">
             <Button variant="quiet" onClick={onCancel}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="primary"
@@ -719,37 +726,41 @@ function AboutYouHelp({
                 void step([], false);
               }}
             >
-              Start
+              {t('settings.aboutYou.help.start')}
             </Button>
           </div>
         </>
       ) : draft !== null ? (
         <>
-          <h2>Your draft</h2>
+          <h2>{t('settings.aboutYou.help.draftTitle')}</h2>
           <div className={notes.trim() ? 'grid-2' : ''}>
             {notes.trim() && (
               <div className="stack-8">
-                <span className="label">Before</span>
+                <span className="label">{t('settings.aboutYou.help.before')}</span>
                 <p className="draft-text">{notes}</p>
               </div>
             )}
             <div className="stack-8">
-              <span className="label">{notes.trim() ? 'After' : 'New text'}</span>
+              <span className="label">
+                {notes.trim() ? t('settings.aboutYou.help.after') : t('settings.aboutYou.help.newText')}
+              </span>
               <p className="draft-text">{draft}</p>
             </div>
           </div>
           <div className="row">
             <Button variant="quiet" onClick={onCancel}>
-              Discard
+              {t('settings.aboutYou.help.discard')}
             </Button>
             <Button variant="primary" onClick={() => onUse(draft)}>
-              Use this draft
+              {t('settings.aboutYou.help.useDraft')}
             </Button>
           </div>
         </>
       ) : (
         <>
-          {busy === null && <span className="supporting">Question {answers.length + 1} of up to 10</span>}
+          {busy === null && (
+            <span className="supporting">{t('settings.aboutYou.help.progress', { number: answers.length + 1 })}</span>
+          )}
           {question && busy === null && (
             <Field label={question}>
               {(props) => (
@@ -765,31 +776,33 @@ function AboutYouHelp({
             </Field>
           )}
           {busy !== null && (
-            <Waiting label={busy === 'draft' ? 'Writing your draft…' : 'Thinking of the next question…'} />
+            <Waiting
+              label={busy === 'draft' ? t('settings.aboutYou.help.writing') : t('settings.aboutYou.help.thinking')}
+            />
           )}
           {error && <Notice tone="error">{error}</Notice>}
           <div className="row">
             <Button variant="quiet" onClick={onCancel}>
-              Stop
+              {t('settings.aboutYou.help.stop')}
             </Button>
             <Button
               disabled={busy !== null || (answers.length === 0 && !answer.trim())}
               onClick={() => step(answer.trim() ? withCurrent(false) : answers, true)}
             >
-              Finish now
+              {t('settings.aboutYou.help.finish')}
             </Button>
             <Button
               disabled={busy !== null || !question}
               onClick={() => step(withCurrent(true), answers.length + 1 >= 10)}
             >
-              Skip
+              {t('settings.aboutYou.help.skip')}
             </Button>
             <Button
               variant="primary"
               disabled={busy !== null || !answer.trim()}
               onClick={() => step(withCurrent(false), answers.length + 1 >= 10)}
             >
-              Next
+              {t('settings.aboutYou.help.next')}
             </Button>
           </div>
         </>
@@ -801,6 +814,7 @@ function AboutYouHelp({
 // Server
 
 export function PeoplePage() {
+  const { t } = useTranslation();
   const { me } = useOutletContext<ShellContext>();
   const queryClient = useQueryClient();
   const people = useQuery({ queryKey: ['people'], queryFn: () => api<Person[]>('GET', '/api/people') });
@@ -813,16 +827,16 @@ export function PeoplePage() {
   return (
     <SettingsPage
       group="server"
-      groupName="This server"
-      title="People"
-      intro="Everyone who can sign in to this server. Each person has their own spaces, assistants and vault. Tell a new person their email address and password; they can change the password after signing in."
+      groupName={t('settings.groups.server')}
+      title={t('settings.pages.server.people')}
+      intro={t('settings.people.intro')}
       action={
         <Button variant="primary" onClick={() => setEditing('new')}>
-          Add a person
+          {t('settings.people.add')}
         </Button>
       }
     >
-      {people.isPending && <Loading shape="rows" label="Loading people…" />}
+      {people.isPending && <Loading shape="rows" label={t('settings.people.loading')} />}
       {error && <Notice tone="error">{error}</Notice>}
       <ul className="list">
         {people.data?.map((person) => (
@@ -835,16 +849,18 @@ export function PeoplePage() {
               </div>
             </div>
             <div className="row">
-              {person.role === 'admin' && <span className="badge">Admin</span>}
-              <span className="badge">{person.twoFactorEnabled ? 'Two-step on' : 'Two-step off'}</span>
+              {person.role === 'admin' && <span className="badge">{t('settings.people.admin')}</span>}
+              <span className="badge">
+                {person.twoFactorEnabled ? t('settings.people.twoStepOn') : t('settings.people.twoStepOff')}
+              </span>
               <RowMenu
-                label={`More actions for ${person.name}`}
+                label={t('settings.people.moreActions', { name: person.name })}
                 items={[
-                  { label: 'Edit', onSelect: () => setEditing(person) },
-                  { label: 'Reset password', onSelect: () => setResetting(person) },
+                  { label: t('settings.people.edit'), onSelect: () => setEditing(person) },
+                  { label: t('settings.people.resetPassword'), onSelect: () => setResetting(person) },
                   ...(person.id === me.user.id
                     ? []
-                    : [{ label: 'Delete person', danger: true, onSelect: () => setDeleting(person) }]),
+                    : [{ label: t('settings.people.delete'), danger: true, onSelect: () => setDeleting(person) }]),
                 ]}
               />
             </div>
@@ -855,9 +871,9 @@ export function PeoplePage() {
       <ResetPasswordDialog key={resetting?.id ?? 'none'} person={resetting} onClose={() => setResetting(null)} />
       <ConfirmDialog
         open={deleting !== null}
-        title={`Delete ${deleting?.name ?? ''}?`}
-        body={<p>Their spaces, assistants, vault and everything else of theirs are deleted. This cannot be undone.</p>}
-        confirmLabel="Delete person"
+        title={t('settings.people.confirmTitle', { name: deleting?.name ?? '' })}
+        body={<p>{t('settings.people.confirmBody')}</p>}
+        confirmLabel={t('settings.people.delete')}
         onClose={() => setDeleting(null)}
         onConfirm={async () => {
           const person = deleting;
@@ -884,6 +900,7 @@ function PersonDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const { t } = useTranslation();
   const adding = person === 'new';
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -915,9 +932,13 @@ function PersonDialog({
   };
 
   return (
-    <Dialog open={person !== null} title={adding ? 'Add a person' : 'Edit person'} onClose={onClose}>
+    <Dialog
+      open={person !== null}
+      title={adding ? t('settings.people.dialog.addTitle') : t('settings.people.dialog.editTitle')}
+      onClose={onClose}
+    >
       <form className="stack" onSubmit={submit} noValidate>
-        <Field label="Name">
+        <Field label={t('settings.people.dialog.name')}>
           {(props) => (
             <input
               {...props}
@@ -928,7 +949,7 @@ function PersonDialog({
             />
           )}
         </Field>
-        <Field label="Email address" hint="They sign in with it. No email is sent.">
+        <Field label={t('settings.people.dialog.email')} hint={t('settings.people.dialog.emailHint')}>
           {(props) => (
             <input
               {...props}
@@ -941,7 +962,7 @@ function PersonDialog({
           )}
         </Field>
         {adding && (
-          <Field label="Password" hint="At least 8 characters. Tell it to them; they can change it later.">
+          <Field label={t('settings.people.dialog.password')} hint={t('settings.people.dialog.passwordHint')}>
             {(props) => (
               <input
                 {...props}
@@ -957,7 +978,7 @@ function PersonDialog({
         {error && <Notice tone="error">{error}</Notice>}
         <div className="row spread">
           <Button variant="quiet" onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button
             type="submit"
@@ -965,7 +986,7 @@ function PersonDialog({
             busy={busy}
             disabled={!name.trim() || !email.trim() || (adding && password.length < 8)}
           >
-            {adding ? 'Add person' : 'Save'}
+            {adding ? t('settings.people.dialog.add') : t('common.save')}
           </Button>
         </div>
       </form>
@@ -974,6 +995,7 @@ function PersonDialog({
 }
 
 function ResetPasswordDialog({ person, onClose }: { person: Person | null; onClose: () => void }) {
+  const { t } = useTranslation();
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -994,10 +1016,14 @@ function ResetPasswordDialog({ person, onClose }: { person: Person | null; onClo
   };
 
   return (
-    <Dialog open={person !== null} title={`Reset ${person?.name ?? ''}'s password`} onClose={onClose}>
+    <Dialog
+      open={person !== null}
+      title={t('settings.people.reset.title', { name: person?.name ?? '' })}
+      onClose={onClose}
+    >
       <form className="stack" onSubmit={submit} noValidate>
-        <p className="supporting">They are signed out everywhere. Tell them the new password.</p>
-        <Field label="New password" hint="At least 8 characters.">
+        <p className="supporting">{t('settings.people.reset.text')}</p>
+        <Field label={t('settings.people.reset.password')} hint={t('settings.people.reset.passwordHint')}>
           {(props) => (
             <input
               {...props}
@@ -1012,10 +1038,10 @@ function ResetPasswordDialog({ person, onClose }: { person: Person | null; onClo
         {error && <Notice tone="error">{error}</Notice>}
         <div className="row spread">
           <Button variant="quiet" onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button type="submit" variant="primary" busy={busy} disabled={password.length < 8}>
-            Reset password
+            {t('settings.people.reset.submit')}
           </Button>
         </div>
       </form>
@@ -1024,6 +1050,7 @@ function ResetPasswordDialog({ person, onClose }: { person: Person | null; onClo
 }
 
 export function ServerDetailsPage() {
+  const { t } = useTranslation();
   const { me } = useOutletContext<ShellContext>();
   const queryClient = useQueryClient();
   const details = useQuery({
@@ -1054,12 +1081,12 @@ export function ServerDetailsPage() {
   };
 
   return (
-    <SettingsPage group="server" groupName="This server" title="Server details">
+    <SettingsPage group="server" groupName={t('settings.groups.server')} title={t('settings.pages.server.details')}>
       {!value ? (
-        <Loading label="Loading server details…" page />
+        <Loading label={t('settings.server.loading')} page />
       ) : (
         <form className="stack-24" onSubmit={save} noValidate>
-          <Field label="Server name" hint="People see this name when they sign in.">
+          <Field label={t('settings.server.name')} hint={t('settings.server.nameHint')}>
             {(props) => (
               <input
                 {...props}
@@ -1070,7 +1097,7 @@ export function ServerDetailsPage() {
               />
             )}
           </Field>
-          <Field label="Default time zone" hint="For people and spaces that choose none.">
+          <Field label={t('settings.server.timeZone')} hint={t('settings.server.timeZoneHint')}>
             {(props) => (
               <TimeZoneSelect
                 {...props}
@@ -1087,18 +1114,17 @@ export function ServerDetailsPage() {
                 checked={value.mfaRequired}
                 onChange={(event) => setDraft({ ...value, mfaRequired: event.target.checked })}
               />
-              <span>Require two-step sign-in for everyone</span>
+              <span>{t('settings.server.requireTwoStep')}</span>
             </label>
             <p className="supporting">
-              People without it must set it up the next time they use Yana.
-              {!me.user.twoFactorEnabled && ' Turn it on for your own account first, in Two-step sign-in.'}
+              {me.user.twoFactorEnabled ? t('settings.server.requireText') : t('settings.server.requireTextOwnFirst')}
             </p>
           </div>
           {error && <Notice tone="error">{error}</Notice>}
           {saved.notice}
           <div>
             <Button type="submit" variant="primary" busy={busy} disabled={!value.name.trim()}>
-              Save
+              {t('common.save')}
             </Button>
           </div>
         </form>
@@ -1109,11 +1135,11 @@ export function ServerDetailsPage() {
 
 // The onboarding screens, saving in place.
 export function StepPage({ step }: { step: 'ai' | 'memory' | 'search' | 'remote' }) {
+  const { t } = useTranslation();
   const saved = useSaved();
-  const title = { ai: 'AI and voice', memory: 'Memory', search: 'Web search', remote: 'Access from anywhere' }[step];
   const Step = { ai: AiStep, memory: MemoryStep, search: SearchStep, remote: RemoteStep }[step];
   return (
-    <SettingsPage group="server" groupName="This server" title={title}>
+    <SettingsPage group="server" groupName={t('settings.groups.server')} title={t(`settings.pages.server.${step}`)}>
       {saved.notice}
       <Step inSettings onNext={saved.show} />
     </SettingsPage>
@@ -1131,10 +1157,11 @@ export function LaterPage({
   title: string;
   text: string;
 }) {
+  const { t } = useTranslation();
   return (
     <SettingsPage group={group} groupName={groupName} title={title} intro={text}>
       <Notice>
-        <p>This comes in a later step.</p>
+        <p>{t('settings.laterStep')}</p>
       </Notice>
     </SettingsPage>
   );
@@ -1151,6 +1178,7 @@ export const levelName = (level: EffortLevel) => i18n.t(`settings.effort.levels.
 export const levelText = (level: EffortLevel) => i18n.t(`settings.effort.levels.${level}.text`);
 
 export function EffortPage() {
+  const { t } = useTranslation();
   const saved = useQuery({
     queryKey: ['settings', 'effort'],
     queryFn: () => api<EffortSettings>('GET', '/api/settings/effort'),
@@ -1163,8 +1191,8 @@ export function EffortPage() {
   const value = draft ?? saved.data;
   if (!value)
     return (
-      <SettingsPage group="server" groupName="This server" title="Assistant effort">
-        <Loading label="Loading assistant effort…" page />
+      <SettingsPage group="server" groupName={t('settings.groups.server')} title={t('settings.pages.server.effort')}>
+        <Loading label={t('settings.effort.loading')} page />
       </SettingsPage>
     );
 
@@ -1229,9 +1257,9 @@ export function EffortPage() {
   return (
     <SettingsPage
       group="server"
-      groupName="This server"
-      title="Assistant effort"
-      intro="Effort sets how much work an assistant may do for one reply before it stops and offers Keep going. Yana's defaults suit most people, so you don't need to change anything here."
+      groupName={t('settings.groups.server')}
+      title={t('settings.pages.server.effort')}
+      intro={t('settings.effort.intro')}
     >
       <ul className="list">
         {EFFORT_LEVELS.map((level) => (
@@ -1246,22 +1274,15 @@ export function EffortPage() {
       <form className="stack-24" onSubmit={save} noValidate>
         <div className="grid-2">
           {levelSelect(
-            'Default level',
-            'Assistants use this level unless their own settings choose another.',
+            t('settings.effort.defaultLevel'),
+            t('settings.effort.defaultLevelHint'),
             'defaultLevel',
-            tooHigh ? 'Choose a default level that is not above the highest level.' : null,
+            tooHigh ? t('settings.effort.tooHigh') : null,
           )}
-          {levelSelect(
-            'Highest level assistants may use',
-            'An assistant set above this level uses this level instead.',
-            'highestLevel',
-          )}
+          {levelSelect(t('settings.effort.highestLevel'), t('settings.effort.highestLevelHint'), 'highestLevel')}
         </div>
-        <Disclosure label="Advanced: adjust the numbers of each level">
-          <p className="supporting">
-            Changes apply to new replies only. The stuck guard always stays on: it ends a reply that keeps repeating the
-            same action or failing.
-          </p>
+        <Disclosure label={t('settings.effort.advanced')}>
+          <p className="supporting">{t('settings.effort.advancedText')}</p>
           {EFFORT_LEVELS.map((level) => {
             const edited = (Object.keys(EFFORT_FIELDS) as EffortField[]).some(
               (field) => value.levels[level][field] !== YANA_EFFORT[level][field],
@@ -1271,23 +1292,23 @@ export function EffortPage() {
                 <div className="row spread">
                   <h3 id={`effort-${level}`} className="label">
                     {levelName(level)}
-                    {edited && <span className="supporting"> · Edited</span>}
+                    {edited && <span className="supporting"> · {t('settings.effort.edited')}</span>}
                   </h3>
                   <Button variant="quiet" onClick={() => reset(level)} disabled={!edited}>
-                    Reset to Yana defaults
+                    {t('settings.effort.reset')}
                   </Button>
                 </div>
                 <div className="grid-2">
                   {(Object.keys(EFFORT_FIELDS) as EffortField[]).map((field) => {
                     const key = `${level}.${field}`;
-                    const { label, min, max } = EFFORT_FIELDS[field];
+                    const { min, max } = EFFORT_FIELDS[field];
                     const bad = invalid.some(([item]) => item === key);
                     return (
                       <Field
                         key={field}
-                        label={label}
-                        hint={`Yana default: ${YANA_EFFORT[level][field]}`}
-                        error={bad ? `Enter a whole number from ${min} to ${max}.` : null}
+                        label={t(`settings.effort.fields.${field}`)}
+                        hint={t('settings.effort.yanaDefault', { value: YANA_EFFORT[level][field] })}
+                        error={bad ? t('settings.effort.wholeNumber', { min, max }) : null}
                       >
                         {(props) => (
                           <input
@@ -1310,7 +1331,7 @@ export function EffortPage() {
         {done.notice}
         <div>
           <Button type="submit" variant="primary" busy={busy} disabled={tooHigh || invalid.length > 0 || !draft}>
-            Save effort settings
+            {t('settings.effort.save')}
           </Button>
         </div>
       </form>
@@ -1318,14 +1339,8 @@ export function EffortPage() {
   );
 }
 
-const SIZE_TEXT: Record<ComputerSize, string> = {
-  small: 'Small',
-  standard: 'Standard',
-  large: 'Large',
-  custom: 'Custom',
-};
-
 export function ComputerSettingsPage() {
+  const { t } = useTranslation();
   const saved = useQuery({
     queryKey: ['settings', 'computers'],
     queryFn: () => api<ComputerSettingsView>('GET', '/api/settings/computers'),
@@ -1339,8 +1354,8 @@ export function ComputerSettingsPage() {
   const view = saved.data;
   if (!view)
     return (
-      <SettingsPage group="server" groupName="This server" title="Computer settings">
-        <Loading label="Loading computer settings…" page />
+      <SettingsPage group="server" groupName={t('settings.groups.server')} title={t('settings.pages.server.computers')}>
+        <Loading label={t('settings.computers.loading')} page />
       </SettingsPage>
     );
   const value: ComputerSettings = draft ?? view;
@@ -1391,9 +1406,9 @@ export function ComputerSettingsPage() {
   return (
     <SettingsPage
       group="server"
-      groupName="This server"
-      title="Computer settings"
-      intro="These settings apply to every computer on this server. Computers that already exist keep their size."
+      groupName={t('settings.groups.server')}
+      title={t('settings.pages.server.computers')}
+      intro={t('settings.computers.intro')}
     >
       <form
         className="stack-24"
@@ -1404,9 +1419,9 @@ export function ComputerSettingsPage() {
         noValidate
       >
         <fieldset className="plain-fieldset stack-8">
-          <legend className="section-title">Size of new computers</legend>
+          <legend className="section-title">{t('settings.computers.sizeTitle')}</legend>
           <p className="supporting">
-            This server has {machine.cpus} CPUs and {machine.memoryGb} GB of memory for computers.
+            {t('settings.computers.machine', { cpus: machine.cpus, memory: machine.memoryGb })}
           </p>
           <div className="size-grid">
             {(['small', 'standard', 'large', 'custom'] as const).map((size) => {
@@ -1422,11 +1437,11 @@ export function ComputerSettingsPage() {
                     onChange={() => setDraft({ ...value, size, custom: size === 'custom' ? custom : value.custom })}
                   />
                   <span className="stack-8">
-                    <span className="label">{SIZE_TEXT[size]}</span>
+                    <span className="label">{t(`settings.computers.sizes.${size}`)}</span>
                     <span className="supporting">
                       {spec
-                        ? `${spec.cpus} CPU${spec.cpus > 1 ? 's' : ''} · ${spec.memoryGb} GB of memory`
-                        : 'Choose CPUs, memory and disk'}
+                        ? t('settings.computers.spec', { count: spec.cpus, memory: spec.memoryGb })
+                        : t('settings.computers.customText')}
                     </span>
                   </span>
                 </label>
@@ -1435,23 +1450,27 @@ export function ComputerSettingsPage() {
           </div>
           {value.size === 'custom' && (
             <div className="grid-3">
-              {numberField('CPUs', `1 to ${Math.min(16, machine.cpus)}`, 'cpus')}
-              {numberField('Memory (GB)', `2 to ${Math.min(64, machine.memoryGb)}, in steps of 0.5`, 'memoryGb', 0.5)}
-              {numberField('Disk (GB)', '10 to 200', 'diskGb')}
+              {numberField(
+                t('settings.computers.cpus'),
+                t('settings.computers.cpusHint', { max: Math.min(16, machine.cpus) }),
+                'cpus',
+              )}
+              {numberField(
+                t('settings.computers.memory'),
+                t('settings.computers.memoryHint', { max: Math.min(64, machine.memoryGb) }),
+                'memoryGb',
+                0.5,
+              )}
+              {numberField(t('settings.computers.disk'), t('settings.computers.diskHint'), 'diskGb')}
             </div>
           )}
-          {customBad && (
-            <Notice tone="error">This size does not fit this server. Choose fewer CPUs or less memory.</Notice>
-          )}
-          <p className="supporting">
-            Small, Standard and Large have 20 GB of disk. The disk size is a guide, not a hard limit: you're warned when
-            a computer nears it.
-          </p>
+          {customBad && <Notice tone="error">{t('settings.computers.tooBig')}</Notice>}
+          <p className="supporting">{t('settings.computers.diskNote')}</p>
         </fieldset>
         <Field
-          label="Sleep after this many minutes without use"
-          hint="Between 5 and 60. Sleeping computers keep their files and wake in a few seconds."
-          error={sleepBad ? 'Enter a whole number from 5 to 60.' : null}
+          label={t('settings.computers.sleep')}
+          hint={t('settings.computers.sleepHint')}
+          error={sleepBad ? t('settings.computers.sleepBad') : null}
         >
           {(props) => (
             <input
@@ -1472,57 +1491,47 @@ export function ComputerSettingsPage() {
             busy={busy}
             disabled={sleepBad || customBad || (draft === null && sleepText === null)}
           >
-            Save settings
+            {t('settings.computers.save')}
           </Button>
         </div>
       </form>
 
       <section className="stack-8" aria-labelledby="protection-title">
         <div className="row spread">
-          <h2 id="protection-title">Browser protection</h2>
+          <h2 id="protection-title">{t('settings.computers.protection.title')}</h2>
           <span className={`status ${view.browserProtection ? 'passed' : 'warning'}`}>
-            {view.browserProtection ? 'On' : 'Off'}
+            {view.browserProtection ? t('settings.computers.protection.on') : t('settings.computers.protection.off')}
           </span>
         </div>
         {view.browserProtection ? (
           <>
-            <p className="supporting">Each computer's browser runs in its own sandbox.</p>
+            <p className="supporting">{t('settings.computers.protection.onText')}</p>
             <div>
               <Button variant="danger-outline" onClick={() => setProtecting(true)}>
-                Turn off…
+                {t('settings.computers.protection.turnOff')}
               </Button>
             </div>
           </>
         ) : (
           <>
-            <p className="supporting">
-              Computers may run without the browser's sandbox when it can't start. A page that broke into the browser
-              could read a computer's sign-ins.
-            </p>
+            <p className="supporting">{t('settings.computers.protection.offText')}</p>
             <div>
               <Button busy={busy} onClick={() => store({ ...view, browserProtection: true })}>
-                Turn on
+                {t('settings.computers.protection.turnOn')}
               </Button>
             </div>
           </>
         )}
       </section>
       <section className="stack-8">
-        <h2>Machines</h2>
-        <p className="supporting">
-          Other servers that run computers for this one can be added once computers are built.
-        </p>
+        <h2>{t('settings.computers.machines.title')}</h2>
+        <p className="supporting">{t('settings.computers.machines.text')}</p>
       </section>
       <ConfirmDialog
         open={protecting}
-        title="Turn off browser protection?"
-        body={
-          <p>
-            Any computer on this server could run without the browser's sandbox when the sandbox can't start, so a page
-            that broke into the browser could read that computer's sign-ins.
-          </p>
-        }
-        confirmLabel="Turn off protection"
+        title={t('settings.computers.protection.confirmTitle')}
+        body={<p>{t('settings.computers.protection.confirmBody')}</p>}
+        confirmLabel={t('settings.computers.protection.confirmLabel')}
         onClose={() => setProtecting(false)}
         onConfirm={() => {
           setProtecting(false);
