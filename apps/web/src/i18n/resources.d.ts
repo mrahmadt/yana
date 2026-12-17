@@ -7,6 +7,60 @@ export default interface Resources {
     "app": {
       "starting": "Loading"
     },
+    "assistantSettings": {
+      "instructions": {
+        "aboutFailed": "Couldn’t write the About just now. Try again.",
+        "aboutHint": "Your other assistants read this to choose who helps.",
+        "aboutLabel": "What {{name}} can do",
+        "hint": "{{name}} reads these in every reply.",
+        "label": "What {{name}} should do and how",
+        "noAi": "Writing help needs an AI connection and a default model.",
+        "rewriteAbout": "Rewrite from instructions"
+      },
+      "loading": "Loading settings…",
+      "model": {
+        "aboveHighest": "{{level}} (above this server’s highest level)",
+        "assistantHint": "Writes {{name}}'s replies in the chat.",
+        "assistantTitle": "Assistant model",
+        "backgroundHint": "For work in the background, such as routines and summaries.",
+        "backgroundTitle": "Background model",
+        "default": "Default",
+        "defaultNamed": "Default — {{name}}",
+        "effortLevel": "Effort level",
+        "effortTitle": "Effort",
+        "failed": "Couldn’t load the models.",
+        "followsDefault": "Follows the default model.",
+        "label": "Model",
+        "loading": "Loading models…",
+        "noConnections": "No AI connection is set up yet. The admin adds one in This server › AI and voice."
+      },
+      "profile": {
+        "changeKite": "Change kite",
+        "changePersonality": "Change personality",
+        "chooseKite": "Choose a kite",
+        "confirmBody": "Its chat, memory, instructions and About are deleted. This cannot be undone.",
+        "confirmDelete": "Delete assistant",
+        "confirmTitle": "Delete {{name}}?",
+        "defaultVoice": "Default — {{name}}",
+        "deleteLabel": "Delete {{name}}",
+        "deleteText": "Its chat, memory, instructions and About are deleted.",
+        "deleteTitle": "Delete this assistant",
+        "isMain": "{{name}} is the main assistant of {{space}}. It hands work to the other assistants there.",
+        "isMainHere": "{{name}} is the main assistant of this space. It hands work to the other assistants there.",
+        "kite": "Kite",
+        "kiteWithPhoto": "{{kite}} · shown when there is no photo",
+        "mainTitle": "Main assistant",
+        "makeMain": "Make main assistant",
+        "name": "Name",
+        "none": "None",
+        "notMain": "The main assistant of {{space}} hands work to the other assistants there.",
+        "notMainHere": "The main assistant of this space hands work to the other assistants there.",
+        "personality": "Personality",
+        "photoOf": "Photo of {{name}}",
+        "standardVoice": "Standard voice",
+        "voice": "Voice"
+      }
+    },
     "auth": {
       "shortPassword": "Use at least 8 characters for the password.",
       "tooMany": "Too many attempts. Wait a minute and try again.",
@@ -129,6 +183,15 @@ export default interface Resources {
       "newLink": "To get a new link, run this in the Yana folder on the server:",
       "text": "This server has no admin account yet. Open the private setup link that the installer printed.",
       "title": "Set up Yana"
+    },
+    "newSpace": {
+      "assistantName": "Name of its main assistant",
+      "assistantNameHint": "The main assistant helps with anything in this space.",
+      "create": "Create space",
+      "intro": "A space groups assistants for one part of your life, such as Work or Family.",
+      "name": "Space name",
+      "namePlaceholder": "For example, Work",
+      "title": "New space"
     },
     "photo": {
       "choose": "Choose a photo",

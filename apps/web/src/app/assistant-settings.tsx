@@ -12,6 +12,7 @@ import {
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { asChoice, asVoice, findDeviceVoice, speakSample, useDeviceVoices } from '../chat/device-voice';
@@ -32,10 +33,11 @@ type PageProps = { assistant: AssistantDetail };
 // Loads the assistant whose settings are open and gives each one its own form.
 function withAssistant(Page: (props: PageProps) => ReactNode) {
   return function AssistantSettingsRoute() {
+    const { t } = useTranslation();
     const { assistantId } = useParams();
     const assistant = useAssistantDetail(assistantId);
-    if (assistant.isPending) return <Loading label="Loading settings…" page />;
-    if (!assistant.data) return <Notice tone="error">{assistant.error?.message ?? 'Not found'}</Notice>;
+    if (assistant.isPending) return <Loading label={t('assistantSettings.loading')} page />;
+    if (!assistant.data) return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
     return <Page key={assistant.data.id} assistant={assistant.data} />;
   };
 }
@@ -71,10 +73,11 @@ function changed<T extends object>(before: T, next: T): Partial<T> {
 }
 
 function SaveBar({ busy, dirty, disabled }: { busy: boolean; dirty: boolean; disabled?: boolean }) {
+  const { t } = useTranslation();
   return (
     <div className="save-bar">
       <Button type="submit" variant="primary" busy={busy} disabled={!dirty || disabled}>
-        Save
+        {t('common.save')}
       </Button>
     </div>
   );
@@ -90,6 +93,7 @@ function Page({ assistant, title, children }: { assistant: AssistantDetail; titl
 
 // Profile: photo, name, personality and kite; whether it is the main assistant; deleting it.
 export const AssistantProfilePage = withAssistant(function Profile({ assistant }) {
+  const { t } = useTranslation();
   const { me } = useOutletContext<ShellContext>();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -130,15 +134,15 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
   };
 
   return (
-    <Page assistant={assistant} title="Profile">
+    <Page assistant={assistant} title={t('settings.pages.assistant.profile')}>
       <form className="stack-24" onSubmit={submit} noValidate>
         <PhotoPicker
           photo={draft.photo}
           onChange={(photo) => setDraft({ ...draft, photo })}
-          title={`Photo of ${assistant.name}`}
+          title={t('assistantSettings.profile.photoOf', { name: assistant.name })}
           mark={<AssistantMark assistant={{ ...assistant, ...draft }} size="large" />}
         />
-        <Field label="Name">
+        <Field label={t('assistantSettings.profile.name')}>
           {(props) => (
             <input
               {...props}
@@ -152,37 +156,40 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
         <div className="identity-rows">
           <div className="identity-row">
             <div className="stack-8">
-              <span className="label">Personality</span>
+              <span className="label">{t('assistantSettings.profile.personality')}</span>
               <span className="supporting" id="personality-summary">
-                {draft.personality ? PERSONALITY[draft.personality].about() : 'None'}
+                {draft.personality ? PERSONALITY[draft.personality].about() : t('assistantSettings.profile.none')}
               </span>
             </div>
             <Button aria-describedby="personality-summary" onClick={() => setPicker('personality')}>
-              Change personality
+              {t('assistantSettings.profile.changePersonality')}
             </Button>
           </div>
           <div className="identity-row">
             <div className="row">
               <Kite kite={draft.kite} size="small" />
               <div className="stack-8">
-                <span className="label">Kite</span>
+                <span className="label">{t('assistantSettings.profile.kite')}</span>
                 <span className="supporting" id="kite-summary">
-                  {kiteName(draft.kite)}
-                  {draft.photo ? ' · shown when there is no photo' : ''}
+                  {draft.photo
+                    ? t('assistantSettings.profile.kiteWithPhoto', { kite: kiteName(draft.kite) })
+                    : kiteName(draft.kite)}
                 </span>
               </div>
             </div>
             <Button aria-describedby="kite-summary" onClick={() => setPicker('kite')}>
-              Change kite
+              {t('assistantSettings.profile.changeKite')}
             </Button>
           </div>
         </div>
         {me.readAloud.mode !== 'off' && (
           <VoiceSelect
-            label="Voice"
+            label={t('assistantSettings.profile.voice')}
             voices={voices.list}
             value={voice?.id ?? null}
-            defaultLabel={`Default — ${defaultVoice?.name ?? 'Standard voice'}`}
+            defaultLabel={t('assistantSettings.profile.defaultVoice', {
+              name: defaultVoice?.name ?? t('assistantSettings.profile.standardVoice'),
+            })}
             loading={voices.loading}
             error={voices.error}
             onHear={voices.hear}
@@ -201,19 +208,24 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
       </form>
 
       <section className="stack-8">
-        <h2>Main assistant</h2>
+        <h2>{t('assistantSettings.profile.mainTitle')}</h2>
         {assistant.isMain ? (
           <p className="supporting">
-            {assistant.name} is the main assistant of {space?.name ?? 'this space'}. It hands work to the other
-            assistants there.
+            {space
+              ? t('assistantSettings.profile.isMain', { name: assistant.name, space: space.name })
+              : t('assistantSettings.profile.isMainHere', { name: assistant.name })}
           </p>
         ) : (
           <>
             <p className="supporting">
-              The main assistant of {space?.name ?? 'this space'} hands work to the other assistants there.
+              {space
+                ? t('assistantSettings.profile.notMain', { space: space.name })
+                : t('assistantSettings.profile.notMainHere')}
             </p>
             <div>
-              <Button onClick={() => act('POST', `/api/assistants/${assistant.id}/main`)}>Make main assistant</Button>
+              <Button onClick={() => act('POST', `/api/assistants/${assistant.id}/main`)}>
+                {t('assistantSettings.profile.makeMain')}
+              </Button>
             </div>
           </>
         )}
@@ -222,11 +234,15 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
       {!assistant.isMain && (
         <section className="delete-row">
           <div className="delete-row-text">
-            <h2>Delete this assistant</h2>
-            <p className="supporting">Its chat, memory, instructions and About are deleted.</p>
+            <h2>{t('assistantSettings.profile.deleteTitle')}</h2>
+            <p className="supporting">{t('assistantSettings.profile.deleteText')}</p>
           </div>
-          <Button variant="danger-outline" aria-label={`Delete ${assistant.name}`} onClick={() => setDeleting(true)}>
-            Delete
+          <Button
+            variant="danger-outline"
+            aria-label={t('assistantSettings.profile.deleteLabel', { name: assistant.name })}
+            onClick={() => setDeleting(true)}
+          >
+            {t('common.delete')}
           </Button>
         </section>
       )}
@@ -240,7 +256,11 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
           setPicker(null);
         }}
       />
-      <Dialog open={picker === 'kite'} title="Choose a kite" onClose={() => setPicker(null)}>
+      <Dialog
+        open={picker === 'kite'}
+        title={t('assistantSettings.profile.chooseKite')}
+        onClose={() => setPicker(null)}
+      >
         <KitePicker
           value={draft.kite}
           onPick={(kite) => {
@@ -252,9 +272,9 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
       </Dialog>
       <ConfirmDialog
         open={deleting}
-        title={`Delete ${assistant.name}?`}
-        body={<p>Its chat, memory, instructions and About are deleted. This cannot be undone.</p>}
-        confirmLabel="Delete assistant"
+        title={t('assistantSettings.profile.confirmTitle', { name: assistant.name })}
+        body={<p>{t('assistantSettings.profile.confirmBody')}</p>}
+        confirmLabel={t('assistantSettings.profile.confirmDelete')}
         onClose={() => setDeleting(false)}
         onConfirm={() => {
           setDeleting(false);
@@ -267,6 +287,7 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
 
 // The voices an assistant can have: the device's own, or the server's voice connection's. `hear` plays a sample.
 function useVoiceChoices(readAloud: ReadAloudView) {
+  const { t } = useTranslation();
   const device = readAloud.mode === 'device';
   const deviceVoices = useDeviceVoices(device);
   const server = useQuery({
@@ -277,7 +298,7 @@ function useVoiceChoices(readAloud: ReadAloudView) {
   const hear: HearVoice = async (voice, signal) => {
     if (device)
       return speakSample(
-        VOICE_SAMPLE,
+        t('setup.ai.voice.sample'),
         findDeviceVoice(deviceVoices, voice && asChoice(voice), readAloud.voice),
         signal,
       );
@@ -300,14 +321,13 @@ function useVoiceChoices(readAloud: ReadAloudView) {
   };
 }
 
-const VOICE_SAMPLE = 'Hello! This is how I sound when I read a reply aloud.';
-
 function useModelChoices() {
   return useQuery({ queryKey: ['models'], queryFn: () => api<ModelChoices>('GET', '/api/models') });
 }
 
 // Instructions and About, each with the AI's help.
 export const AssistantInstructionsPage = withAssistant(function Instructions({ assistant }) {
+  const { t } = useTranslation();
   const choices = useModelChoices();
   const before = { instructions: assistant.instructions, about: assistant.about };
   const [draft, setDraft] = useState(before);
@@ -329,14 +349,14 @@ export const AssistantInstructionsPage = withAssistant(function Instructions({ a
       });
       setDraft((current) => ({ ...current, about: written.about }));
     } catch (cause) {
-      setAboutError(errorText(cause) || 'Couldn’t write the About just now. Try again.');
+      setAboutError(errorText(cause) || t('assistantSettings.instructions.aboutFailed'));
     } finally {
       setAboutBusy(false);
     }
   };
 
   return (
-    <Page assistant={assistant} title="Instructions">
+    <Page assistant={assistant} title={t('settings.pages.assistant.instructions')}>
       <form
         className="stack-24"
         noValidate
@@ -350,8 +370,8 @@ export const AssistantInstructionsPage = withAssistant(function Instructions({ a
       >
         <div className="stack">
           <Field
-            label={`What ${assistant.name} should do and how`}
-            hint={`${assistant.name} reads these in every reply.`}
+            label={t('assistantSettings.instructions.label', { name: assistant.name })}
+            hint={t('assistantSettings.instructions.hint', { name: assistant.name })}
           >
             {(props) => (
               <textarea
@@ -377,7 +397,10 @@ export const AssistantInstructionsPage = withAssistant(function Instructions({ a
           )}
         </div>
         <div className="stack">
-          <Field label={`What ${assistant.name} can do`} hint="Your other assistants read this to choose who helps.">
+          <Field
+            label={t('assistantSettings.instructions.aboutLabel', { name: assistant.name })}
+            hint={t('assistantSettings.instructions.aboutHint')}
+          >
             {(props) => (
               <textarea
                 {...props}
@@ -392,7 +415,7 @@ export const AssistantInstructionsPage = withAssistant(function Instructions({ a
           {aiReady && (
             <div>
               <Button variant="tonal" busy={aboutBusy} disabled={!draft.instructions.trim()} onClick={rewriteAbout}>
-                Rewrite from instructions
+                {t('assistantSettings.instructions.rewriteAbout')}
               </Button>
             </div>
           )}
@@ -400,7 +423,7 @@ export const AssistantInstructionsPage = withAssistant(function Instructions({ a
         </div>
         {!aiReady && choices.isSuccess && (
           <Notice>
-            <p>Writing help needs an AI connection and a default model.</p>
+            <p>{t('assistantSettings.instructions.noAi')}</p>
           </Notice>
         )}
         {error && <Notice tone="error">{error}</Notice>}
@@ -413,6 +436,7 @@ export const AssistantInstructionsPage = withAssistant(function Instructions({ a
 
 // The models that write its replies and do its background work, and how much work it may do.
 export const AssistantModelPage = withAssistant(function ModelPage({ assistant }) {
+  const { t } = useTranslation();
   const choices = useModelChoices();
   const before = {
     model: assistant.model,
@@ -423,8 +447,9 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
   const { save, busy, error, notice } = useSave(assistant);
   const changes = changed(before, draft);
 
-  if (choices.isPending) return <Loading label="Loading models…" page />;
-  if (!choices.data) return <Notice tone="error">{choices.error?.message ?? 'Couldn’t load the models.'}</Notice>;
+  if (choices.isPending) return <Loading label={t('assistantSettings.model.loading')} page />;
+  if (!choices.data)
+    return <Notice tone="error">{choices.error?.message ?? t('assistantSettings.model.failed')}</Notice>;
   const { connections, defaults } = choices.data;
   const nameOf = (ref: ModelRef | null) =>
     connections.find((item) => item.id === ref?.connectionId)?.models.find((model) => model.id === ref?.model)?.name ??
@@ -435,7 +460,7 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
   const level = draft.effortLevel ?? defaults.effortLevel;
 
   return (
-    <Page assistant={assistant} title="Model and effort">
+    <Page assistant={assistant} title={t('settings.pages.assistant.model')}>
       <form
         className="stack-24"
         noValidate
@@ -446,36 +471,44 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
       >
         {connections.length === 0 && (
           <Notice>
-            <p>No AI connection is set up yet. The admin adds one in This server › AI and voice.</p>
+            <p>{t('assistantSettings.model.noConnections')}</p>
           </Notice>
         )}
         <section className="stack">
-          <h2>Assistant model</h2>
+          <h2>{t('assistantSettings.model.assistantTitle')}</h2>
           <ModelFields
-            label="Model"
-            hint={`Writes ${assistant.name}'s replies in the chat.`}
-            empty={defaultModel ? `Default — ${defaultModel}` : 'Default'}
-            emptyEffort="Follows the default model."
+            label={t('assistantSettings.model.label')}
+            hint={t('assistantSettings.model.assistantHint', { name: assistant.name })}
+            empty={
+              defaultModel
+                ? t('assistantSettings.model.defaultNamed', { name: defaultModel })
+                : t('assistantSettings.model.default')
+            }
+            emptyEffort={t('assistantSettings.model.followsDefault')}
             connections={connections}
             value={draft.model}
             onChange={(model) => setDraft({ ...draft, model })}
           />
         </section>
         <section className="stack">
-          <h2>Background model</h2>
+          <h2>{t('assistantSettings.model.backgroundTitle')}</h2>
           <ModelFields
-            label="Model"
-            hint="For work in the background, such as routines and summaries."
-            empty={defaultBackground ? `Default — ${defaultBackground}` : 'Default'}
-            emptyEffort="Follows the default model."
+            label={t('assistantSettings.model.label')}
+            hint={t('assistantSettings.model.backgroundHint')}
+            empty={
+              defaultBackground
+                ? t('assistantSettings.model.defaultNamed', { name: defaultBackground })
+                : t('assistantSettings.model.default')
+            }
+            emptyEffort={t('assistantSettings.model.followsDefault')}
             connections={connections}
             value={draft.backgroundModel}
             onChange={(backgroundModel) => setDraft({ ...draft, backgroundModel })}
           />
         </section>
         <section className="stack">
-          <h2>Effort</h2>
-          <Field label="Effort level" hint={levelText(level)}>
+          <h2>{t('assistantSettings.model.effortTitle')}</h2>
+          <Field label={t('assistantSettings.model.effortLevel')} hint={levelText(level)}>
             {(props) => (
               <select
                 {...props}
@@ -485,11 +518,14 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
                   setDraft({ ...draft, effortLevel: (event.target.value || null) as EffortLevel | null })
                 }
               >
-                <option value="">Default — {levelName(defaults.effortLevel)}</option>
+                <option value="">
+                  {t('assistantSettings.model.defaultNamed', { name: levelName(defaults.effortLevel) })}
+                </option>
                 {EFFORT_LEVELS.map((item, index) => (
                   <option key={item} value={item} disabled={index > highest}>
-                    {levelName(item)}
-                    {index > highest ? ' (above this server’s highest level)' : ''}
+                    {index > highest
+                      ? t('assistantSettings.model.aboveHighest', { level: levelName(item) })
+                      : levelName(item)}
                   </option>
                 ))}
               </select>
