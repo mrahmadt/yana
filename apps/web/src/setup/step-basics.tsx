@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { type FormEvent, useMemo, useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText, setupToken } from '../api';
 import { authClient, authErrorText } from '../auth';
 import { Loading } from '../components/loading';
@@ -10,20 +11,18 @@ import { Button, Field, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
 export function WelcomeStep({ onNext }: StepProps) {
+  const { t } = useTranslation();
   return (
     <div className="stack-24">
-      <p>
-        Yana gives you assistants that do real work for you. Set up this server so you and the people you add can use
-        them. It takes a few minutes, and you can leave optional steps for later.
-      </p>
+      <p>{t('setup.basics.welcome.intro')}</p>
       <p>
         <a href="https://github.com/mrahmadt/yana" target="_blank" rel="noreferrer">
-          Explore the project on GitHub ↗
+          {t('setup.basics.welcome.github')}
         </a>
       </p>
       <StepFooter>
         <Button variant="primary" onClick={onNext}>
-          Set up this server
+          {t('setup.basics.welcome.start')}
         </Button>
       </StepFooter>
     </div>
@@ -31,9 +30,14 @@ export function WelcomeStep({ onNext }: StepProps) {
 }
 
 const CHECK_ICON = { passed: CheckCircle2, failed: XCircle, warning: AlertTriangle };
-const CHECK_WORD = { passed: 'Passed', failed: 'Failed', warning: 'Needs attention' };
+const CHECK_WORD = {
+  passed: 'setup.basics.checks.passed',
+  failed: 'setup.basics.checks.failed',
+  warning: 'setup.basics.checks.warning',
+} as const;
 
 export function ChecksStep({ onNext, onBack }: StepProps) {
+  const { t } = useTranslation();
   const checks = useQuery({
     queryKey: ['setup', 'checks'],
     queryFn: () => api<SystemCheck[]>('GET', '/api/setup/checks'),
@@ -41,11 +45,8 @@ export function ChecksStep({ onNext, onBack }: StepProps) {
   const blocked = checks.data?.some((check) => check.required && check.status === 'failed') ?? true;
   return (
     <div className="stack-24">
-      <p className="supporting">
-        Required checks must pass before you continue. The others matter for assistant computers, which you can set up
-        later.
-      </p>
-      {checks.isPending && <Loading shape="rows" label="Checking this server…" page />}
+      <p className="supporting">{t('setup.basics.checks.intro')}</p>
+      {checks.isPending && <Loading shape="rows" label={t('setup.basics.checks.loading')} page />}
       {checks.error && <Notice tone="error">{checks.error.message}</Notice>}
       {checks.data && (
         <ul className="list">
@@ -55,26 +56,29 @@ export function ChecksStep({ onNext, onBack }: StepProps) {
               <li key={check.id}>
                 <div className="stack-8">
                   <span className="label">
-                    {check.label} <span className="supporting">· {check.required ? 'Required' : 'Optional'}</span>
+                    {check.label}{' '}
+                    <span className="supporting">
+                      · {check.required ? t('setup.basics.checks.required') : t('setup.basics.checks.optional')}
+                    </span>
                   </span>
                   <span className="supporting">{check.detail}</span>
                 </div>
                 <span className={`status ${check.status}`}>
                   <Icon size={16} aria-hidden="true" />
-                  {CHECK_WORD[check.status]}
+                  {t(CHECK_WORD[check.status])}
                 </span>
               </li>
             );
           })}
         </ul>
       )}
-      {checks.data && blocked && <Notice tone="error">Fix the required checks above, then check again.</Notice>}
+      {checks.data && blocked && <Notice tone="error">{t('setup.basics.checks.blocked')}</Notice>}
       <StepFooter onBack={onBack}>
         <Button onClick={() => checks.refetch()} busy={checks.isFetching}>
-          Check again
+          {t('setup.basics.checks.again')}
         </Button>
         <Button variant="primary" onClick={onNext} disabled={blocked}>
-          Create your account
+          {t('setup.basics.checks.next')}
         </Button>
       </StepFooter>
     </div>
@@ -82,6 +86,7 @@ export function ChecksStep({ onNext, onBack }: StepProps) {
 }
 
 export function AccountStep({ onNext, onBack }: StepProps) {
+  const { t } = useTranslation();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -90,7 +95,7 @@ export function AccountStep({ onNext, onBack }: StepProps) {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (password.length < 8) return setError('Use at least 8 characters for the password.');
+    if (password.length < 8) return setError(t('setup.basics.account.passwordShort'));
     setBusy(true);
     setError(null);
     const result = await authClient.signUp.email(
@@ -104,12 +109,10 @@ export function AccountStep({ onNext, onBack }: StepProps) {
 
   return (
     <form className="stack-24" onSubmit={submit} noValidate>
-      <p className="supporting">
-        This first account is the admin of the server. You add other people later; nobody can sign up on their own.
-      </p>
+      <p className="supporting">{t('setup.basics.account.intro')}</p>
       {error && <Notice tone="error">{error}</Notice>}
       <div className="stack">
-        <Field label="Your name">
+        <Field label={t('setup.basics.account.name')}>
           {(props) => (
             <input
               {...props}
@@ -121,7 +124,7 @@ export function AccountStep({ onNext, onBack }: StepProps) {
             />
           )}
         </Field>
-        <Field label="Email address" hint="You sign in with this address. No email is sent to it.">
+        <Field label={t('setup.basics.account.email')} hint={t('setup.basics.account.emailHint')}>
           {(props) => (
             <input
               {...props}
@@ -134,7 +137,7 @@ export function AccountStep({ onNext, onBack }: StepProps) {
             />
           )}
         </Field>
-        <Field label="Password" hint="At least 8 characters.">
+        <Field label={t('setup.basics.account.password')} hint={t('setup.basics.account.passwordHint')}>
           {(props) => (
             <input
               {...props}
@@ -150,7 +153,7 @@ export function AccountStep({ onNext, onBack }: StepProps) {
       </div>
       <StepFooter onBack={onBack}>
         <Button type="submit" variant="primary" busy={busy} disabled={!name.trim() || !email.trim() || !password}>
-          Create account
+          {t('setup.basics.account.submit')}
         </Button>
       </StepFooter>
     </form>
@@ -160,6 +163,7 @@ export function AccountStep({ onNext, onBack }: StepProps) {
 // Two-step sign-in with an authenticator app, offered once the account exists.
 // `required`: the server requires it, so there is no way to skip.
 export function TwoStepStep({ onNext, required = false, inSettings = false }: StepProps & { required?: boolean }) {
+  const { t } = useTranslation();
   const [stage, setStage] = useState<'offer' | 'password' | 'scan' | 'done'>(required ? 'password' : 'offer');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -193,23 +197,20 @@ export function TwoStepStep({ onNext, required = false, inSettings = false }: St
   if (stage === 'offer')
     return (
       <div className="stack-24">
-        <p>
-          Two-step sign-in asks for a code from an authenticator app each time you sign in, so a stolen password is not
-          enough.{inSettings ? '' : ' You can also set it up later.'}
-        </p>
+        <p>{inSettings ? t('setup.basics.twoStep.offer') : t('setup.basics.twoStep.offerLater')}</p>
         {inSettings ? (
           <div>
             <Button variant="primary" onClick={() => setStage('password')}>
-              Set up two-step sign-in
+              {t('setup.basics.twoStep.start')}
             </Button>
           </div>
         ) : (
           <StepFooter>
             <Button variant="quiet" onClick={onNext}>
-              Skip for now
+              {t('setup.basics.twoStep.skip')}
             </Button>
             <Button variant="primary" onClick={() => setStage('password')}>
-              Set up two-step sign-in
+              {t('setup.basics.twoStep.start')}
             </Button>
           </StepFooter>
         )}
@@ -219,9 +220,9 @@ export function TwoStepStep({ onNext, required = false, inSettings = false }: St
   if (stage === 'password')
     return (
       <form className="stack-24" onSubmit={start} noValidate>
-        <p>To confirm it’s you, enter your password.</p>
+        <p>{t('setup.basics.twoStep.confirm')}</p>
         {error && <Notice tone="error">{error}</Notice>}
-        <Field label="Password">
+        <Field label={t('setup.basics.twoStep.password')}>
           {(props) => (
             <input
               {...props}
@@ -235,7 +236,7 @@ export function TwoStepStep({ onNext, required = false, inSettings = false }: St
         </Field>
         <StepFooter onBack={required ? undefined : () => setStage('offer')}>
           <Button type="submit" variant="primary" busy={busy} disabled={!password}>
-            Continue
+            {t('setup.basics.twoStep.continue')}
           </Button>
         </StepFooter>
       </form>
@@ -245,26 +246,30 @@ export function TwoStepStep({ onNext, required = false, inSettings = false }: St
     return (
       <form className="stack-24" onSubmit={verify} noValidate>
         <div className="stack">
-          <h2>1. Scan this code</h2>
-          <p>Scan it with an authenticator app, such as Google Authenticator, Microsoft Authenticator or 1Password.</p>
+          <h2>{t('setup.basics.twoStep.scanTitle')}</h2>
+          <p>{t('setup.basics.twoStep.scanText')}</p>
           <div className="qr">
-            <QRCodeSVG value={setup.totpURI} size={184} marginSize={4} title="Authenticator setup code" />
+            <QRCodeSVG value={setup.totpURI} size={184} marginSize={4} title={t('setup.basics.twoStep.qrTitle')} />
           </div>
           {secret && (
             <p className="supporting">
-              Can’t scan it? Enter this key in the app: <span className="code">{secret}</span>
+              <Trans
+                i18nKey="setup.basics.twoStep.manualKey"
+                values={{ secret }}
+                components={{ code: <span className="code" /> }}
+              />
             </p>
           )}
         </div>
         <div className="stack">
-          <h2>2. Save your recovery codes</h2>
-          <p>If you lose your phone, each of these codes signs you in once. Keep them somewhere safe.</p>
+          <h2>{t('setup.basics.twoStep.recoveryTitle')}</h2>
+          <p>{t('setup.basics.twoStep.recoveryText')}</p>
           <pre className="card code">{setup.backupCodes.join('\n')}</pre>
         </div>
         <div className="stack">
-          <h2>3. Enter the code from the app</h2>
+          <h2>{t('setup.basics.twoStep.codeTitle')}</h2>
           {error && <Notice tone="error">{error}</Notice>}
-          <Field label="6-digit code">
+          <Field label={t('setup.basics.twoStep.codeLabel')}>
             {(props) => (
               <input
                 {...props}
@@ -280,11 +285,11 @@ export function TwoStepStep({ onNext, required = false, inSettings = false }: St
         <StepFooter>
           {!required && (
             <Button variant="quiet" onClick={inSettings ? () => setStage('offer') : onNext}>
-              {inSettings ? 'Cancel' : 'Skip for now'}
+              {inSettings ? t('common.cancel') : t('setup.basics.twoStep.skip')}
             </Button>
           )}
           <Button type="submit" variant="primary" busy={busy} disabled={code.trim().length < 6}>
-            Turn on two-step sign-in
+            {t('setup.basics.twoStep.turnOn')}
           </Button>
         </StepFooter>
       </form>
@@ -292,10 +297,10 @@ export function TwoStepStep({ onNext, required = false, inSettings = false }: St
 
   return (
     <div className="stack-24">
-      <Notice tone="success">Two-step sign-in is on. You’ll enter a code from your app when you sign in.</Notice>
+      <Notice tone="success">{t('setup.basics.twoStep.done')}</Notice>
       <StepFooter>
         <Button variant="primary" onClick={onNext}>
-          {required ? 'Continue' : 'Set up your server'}
+          {required ? t('setup.basics.twoStep.continue') : t('setup.basics.twoStep.next')}
         </Button>
       </StepFooter>
     </div>
@@ -311,6 +316,7 @@ function timeZones(): string[] {
 }
 
 export function ServerStep({ progress, onNext }: StepProps & { progress: SetupProgress }) {
+  const { t } = useTranslation();
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [name, setName] = useState(progress.serverName);
   const [timeZone, setTimeZone] = useState(progress.steps.server === 'done' ? progress.timeZone : browserZone);
@@ -339,7 +345,7 @@ export function ServerStep({ progress, onNext }: StepProps & { progress: SetupPr
     <form className="stack-24" onSubmit={submit} noValidate>
       {error && <Notice tone="error">{error}</Notice>}
       <div className="stack">
-        <Field label="Server name" hint="People see this name when they sign in.">
+        <Field label={t('setup.basics.server.name')} hint={t('setup.basics.server.nameHint')}>
           {(props) => (
             <input
               {...props}
@@ -350,10 +356,7 @@ export function ServerStep({ progress, onNext }: StepProps & { progress: SetupPr
             />
           )}
         </Field>
-        <Field
-          label="Default time zone"
-          hint="Used for routines and times, unless a person or a space chooses another one."
-        >
+        <Field label={t('setup.basics.server.timeZone')} hint={t('setup.basics.server.timeZoneHint')}>
           {(props) => (
             <select
               {...props}
@@ -372,7 +375,7 @@ export function ServerStep({ progress, onNext }: StepProps & { progress: SetupPr
       </div>
       <StepFooter>
         <Button type="submit" variant="primary" busy={busy} disabled={!name.trim()}>
-          Save and continue
+          {t('setup.basics.server.submit')}
         </Button>
       </StepFooter>
     </form>
