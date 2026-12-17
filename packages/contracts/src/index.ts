@@ -216,7 +216,8 @@ export type RemoteState = {
   cloud: null | {
     publicUrl: string;
     // connected: the tunnel is up; off: remote access is turned off; paused: the month's allowance is used up.
-    status: 'connected' | 'connecting' | 'off' | 'paused';
+    // suspended: the Cloud account is turned off, but the address is still linked.
+    status: 'connected' | 'connecting' | 'off' | 'paused' | 'suspended';
     usage: CloudUsage | null;
   };
 };

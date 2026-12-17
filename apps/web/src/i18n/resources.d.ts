@@ -873,6 +873,7 @@ export default interface Resources {
           "paused": "Remote access is paused until the monthly allowance resets. You can still use the local address.",
           "qrTitle": "Connection QR code",
           "scan": "On a phone, scan this code in the Yana App, then sign in. On a computer, copy the address into a browser.",
+          "suspended": "Your Yana Cloud account is turned off. This server keeps its address. Use the local address until the account is turned back on.",
           "text": "Your phones and computers can reach this server from anywhere.",
           "title": "Connected through Yana Cloud",
           "turnOff": "Turn off remote access",
