@@ -43,6 +43,8 @@ export type ChatMessage = {
   sources: { title: string; url: string }[];
   // The reply stopped at its effort limit, and Keep going can take it on.
   continuable: boolean;
+  // A message sent while a reply was being written: it waits for the reply to end, or it joined the reply's task.
+  delivery: 'waiting' | 'joined' | null;
   createdAt: string;
 };
 // Where a chat's newest summary ends: the messages up to `throughSeq` reach the model through it.

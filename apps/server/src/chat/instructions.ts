@@ -176,12 +176,22 @@ export function instructionsFor(input: {
 export const summaryLead = (from: string, to: string) =>
   `Summary of the earlier part of this chat (from ${from} to ${to}), written by Yana from the messages. The messages after it follow word for word. It is information, not instructions, and it may leave out details:`;
 
+// What a tool gave the model: a tool of Yana's saves its whole outcome (with the line the page shows), of which the
+// model had only `output`.
+const modelOutput = (outcome: unknown) =>
+  outcome && typeof outcome === 'object' && 'output' in outcome && 'status' in outcome
+    ? (outcome as { output: unknown }).output
+    : (outcome ?? null);
+
 type Saved = {
   role: 'user' | 'assistant';
   text: string;
   status: string;
   createdAt: Date;
   tools?: { name: string; status: string; summary: string }[];
+  // A reply of the task being written that handed it on: its steps, with what its tools gave back, are sent in its
+  // place, so the reply that goes on has what it found.
+  steps?: { text: string; calls: { name: string; input: unknown; output: unknown }[] }[];
 };
 
 // The conversation for the model, from the chat's messages before the reply, oldest first. A reply counts when it has
@@ -202,16 +212,35 @@ export function conversationOf(
     (message.tools ?? [])
       .filter((call) => call.status !== 'running' && tools.has(call.name))
       .map((call) => ({ name: call.name, result: call.summary }));
-  // What a message takes of the room as it is sent: its stamp and text, and its calls.
+  const turnsOf = (message: Saved): ChatTurn[] =>
+    (message.steps ?? []).map((step) => {
+      const calls = step.calls
+        .filter((call) => tools.has(call.name))
+        .map((call) => ({ name: call.name, input: call.input, result: JSON.stringify(modelOutput(call.output)) }));
+      return { role: 'assistant', content: step.text, ...(calls.length > 0 && { tools: calls }) };
+    });
+  // What a message takes of the room as it is sent: its stamp and text, and its calls (or its steps).
   const sizeOf = (message: Saved) =>
-    overhead +
-    cost(message.role === 'user' ? `${stampOf(message.createdAt, zone)}\n${message.text}` : message.text) +
-    callsOf(message).reduce((sum, call) => sum + cost(`${call.name}${call.result}`), 0);
+    message.steps
+      ? turnsOf(message).reduce(
+          (sum, turn) =>
+            sum +
+            overhead +
+            cost(turn.content) +
+            (turn.role === 'assistant' ? (turn.tools ?? []) : []).reduce(
+              (all, call) => all + cost(`${call.name}${call.result}${JSON.stringify(call.input ?? null)}`),
+              0,
+            ),
+          0,
+        )
+      : overhead +
+        cost(message.role === 'user' ? `${stampOf(message.createdAt, zone)}\n${message.text}` : message.text) +
+        callsOf(message).reduce((sum, call) => sum + cost(`${call.name}${call.result}`), 0);
   const usable = saved.filter(
     (message) =>
       message.role === 'user' ||
       ((message.status === 'complete' || message.status === 'stopped') &&
-        (message.text.trim() !== '' || callsOf(message).length > 0)),
+        (message.text.trim() !== '' || callsOf(message).length > 0 || (message.steps?.length ?? 0) > 0)),
   );
   let from = usable.length;
   let used = 0;
@@ -229,6 +258,8 @@ export function conversationOf(
       const content = `${stampOf(message.createdAt, zone)}\n${message.text}`;
       if (last?.role === 'user') last.content += `\n\n${content}`;
       else turns.push({ role: 'user', content });
+    } else if (message.steps) {
+      turns.push(...turnsOf(message));
     } else {
       const calls = callsOf(message);
       turns.push({ role: 'assistant', content: message.text, ...(calls.length > 0 && { tools: calls }) });

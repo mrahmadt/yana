@@ -633,16 +633,17 @@ describe('chat', () => {
     await page.until((event) => event.type === 'delta' && event.messageId === reply);
     // The row is behind the run, and the chat is given what the run has.
     expect((await messagesOf()).at(-1)).toMatchObject({ id: reply, status: 'streaming', text: 'Hel' });
-    // One reply at a time.
+    // A message sent meanwhile waits for the reply; it starts none of its own.
     const second = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Another' });
-    expect(second.status).toBe(409);
+    expect(second.status).toBe(201);
+    expect(second.json).toMatchObject({ message: { text: 'Another', delivery: 'waiting' }, reply: null });
 
     // A Stop that was meant for another try of the reply does nothing.
     expect((await admin.post(`/api/chats/${chatId}/messages/${reply}/stop`)).status).toBe(400);
     expect((await admin.post(`/api/chats/${chatId}/messages/${reply}/stop`, { attempt: 2 })).json).toEqual({
       message: null,
     });
-    expect((await messagesOf()).at(-1)).toMatchObject({ id: reply, status: 'streaming' });
+    expect((await messagesOf()).at(-2)).toMatchObject({ id: reply, status: 'streaming' });
 
     const stopped = await admin.post(`/api/chats/${chatId}/messages/${reply}/stop`, { attempt: 1 });
     expect(stopped.status).toBe(200);
@@ -654,8 +655,11 @@ describe('chat', () => {
     expect((await admin.post(`/api/chats/${chatId}/messages/${reply}/stop`, { attempt: 1 })).json).toEqual({
       message: null,
     });
-    expect((await messagesOf()).at(-1)).toMatchObject({ status: 'stopped', text: 'Hel' });
-    expect((await messagesOf()).map((message) => message.text)).not.toContain('Another');
+    // Stop stopped what waited too: the message stays, without its note, and no reply started for it.
+    const after = await messagesOf();
+    expect(after.at(-2)).toMatchObject({ status: 'stopped', text: 'Hel' });
+    expect(after.at(-1)).toMatchObject({ text: 'Another', delivery: null });
+    expect(after.some((message) => message.status === 'streaming')).toBe(false);
     page.close();
   });
 
@@ -1877,7 +1881,7 @@ describe('effort and Keep going', () => {
     expect(asked).toContain('/two');
   });
 
-  it('lets only one of Keep going and a new message win when both come at once', async () => {
+  it('lets Keep going or a new message win when both come at once, and a message that lost waits', async () => {
     await effortOf(2);
     ai.calls.push({ name: 'web_fetch', args: [{ url: 'http://127.0.0.1:1/race' }] });
     const paused = await say('Race');
@@ -1886,13 +1890,22 @@ describe('effort and Keep going', () => {
       admin.post(`/api/chats/${chat}/messages/${paused.id}/continue`, { attempt: paused.attempt }),
       admin.post(`/api/chats/${chat}/messages`, { text: 'Something else' }),
     ]);
-    expect([going.status, sent.status].sort()).toEqual([201, 409]);
+    expect(sent.status).toBe(201);
     if (going.status === 201) {
-      // The reply going on kept what it goes on from.
-      const row = (await yana.db.pool.query('select continuation from messages where id = $1', [paused.id])).rows[0];
-      expect(row.continuation).not.toBeNull();
+      // Keep going won: the message waits, and is answered when the reply has gone on.
+      expect(sent.json).toMatchObject({ message: { delivery: 'waiting' }, reply: null });
       await page.ended(paused.id, paused.attempt + 1);
-    } else await page.ended(sent.json.reply.id);
+      await page.until(
+        (event) =>
+          event.type === 'message' &&
+          event.message.role === 'assistant' &&
+          event.message.id !== paused.id &&
+          event.message.status !== 'streaming',
+      );
+    } else {
+      expect(going.status).toBe(409);
+      await page.ended(sent.json.reply.id);
+    }
     page.close();
   });
 
