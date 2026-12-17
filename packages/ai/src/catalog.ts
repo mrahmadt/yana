@@ -1,10 +1,17 @@
+import { modelsDevRows } from './catalog-models-dev';
 import { explicitLevels, REASONING_EFFORT_LEVELS, type ReasoningEffort, sendable } from './effort';
 import { isRecord } from './errors';
 import { modelKey } from './model-key';
 import type { ListedModel } from './types';
 
-export const LITELLM_CATALOG_URL =
-  'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json';
+export type CatalogSource = 'models.dev' | 'litellm';
+
+// Where each source keeps its model file. models.dev's v2 file is experimental, and holds its ChatGPT-plan providers
+// only when asked for them.
+export const CATALOG_URLS: Readonly<Record<CatalogSource, string>> = {
+  'models.dev': 'https://models.dev/experimental/v2.0/api.json?include=openai-codex,openai-chatgpt',
+  litellm: 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json',
+};
 
 export type CatalogEntry = {
   mode?: string;
@@ -25,6 +32,9 @@ export type CatalogEntry = {
 
 export type ModelCatalog = { lookup(provider: string, modelId: string): CatalogEntry | undefined };
 
+// A model of a source's file, under Yana's name for its provider and the provider's own model id.
+export type CatalogRow = { provider: string; id: string; entry: CatalogEntry };
+
 // LiteLLM's provider names for the hosted providers that Yana knows. A catalog row never describes the person's own
 // server, whose model ids are its own.
 const PROVIDERS: Readonly<Record<string, string>> = {
@@ -43,7 +53,8 @@ const PROVIDERS: Readonly<Record<string, string>> = {
   xai: 'xai',
 };
 
-// A subscription serves the models of the vendors, which LiteLLM may describe only under the vendor.
+// A subscription serves the models of the vendors, which a file may describe only under the vendor. Every real file
+// describes them.
 const VENDORS = ['openai', 'anthropic', 'google'];
 
 function positive(value: unknown): number | undefined {
@@ -85,25 +96,34 @@ function entryOf(row: Record<string, unknown>): CatalogEntry {
 
 const keyOf = (provider: string, id: string) => `${provider}\n${id}`;
 
-// LiteLLM's model_prices_and_context_window.json, by provider and model id. Keys often carry the provider's prefix
-// (gemini/gemini-3-flash-preview), which the provider's own API does not use. Rows that cannot be read are skipped.
-export function parseModelCatalog(json: unknown): ModelCatalog {
+// LiteLLM's model_prices_and_context_window.json. Keys often carry the provider's prefix
+// (gemini/gemini-3-flash-preview), which the provider's own API does not use.
+function litellmRows(json: unknown): CatalogRow[] {
+  if (!isRecord(json)) return [];
+  return Object.entries(json).flatMap(([sourceKey, row]) => {
+    if (sourceKey === 'sample_spec' || !isRecord(row) || typeof row.litellm_provider !== 'string') return [];
+    const namespace = row.litellm_provider;
+    const provider = Object.hasOwn(PROVIDERS, namespace) ? PROVIDERS[namespace] : undefined;
+    if (provider === undefined) return [];
+    const id = sourceKey.startsWith(`${namespace}/`) ? sourceKey.slice(namespace.length + 1) : sourceKey;
+    return [{ provider, id, entry: entryOf(row) }];
+  });
+}
+
+// A source's model file, by provider and model id. Rows that cannot be read are skipped. Null when the file has no
+// models of OpenAI, Anthropic or Google, which every real file has: it is broken, or it is the other source's file.
+export function parseModelCatalog(source: CatalogSource, json: unknown): ModelCatalog | null {
+  const rows = (source === 'litellm' ? litellmRows(json) : modelsDevRows(json)).filter(
+    ({ id }) => id !== '' && !/\s/.test(id),
+  );
+  if (!VENDORS.every((vendor) => rows.some(({ provider }) => provider === vendor))) return null;
   const exact = new Map<string, CatalogEntry>();
   const byKey = new Map<string, CatalogEntry>();
-  if (isRecord(json)) {
-    for (const [sourceKey, row] of Object.entries(json)) {
-      if (sourceKey === 'sample_spec' || !isRecord(row) || typeof row.litellm_provider !== 'string') continue;
-      const namespace = row.litellm_provider;
-      const provider = Object.hasOwn(PROVIDERS, namespace) ? PROVIDERS[namespace] : undefined;
-      if (provider === undefined) continue;
-      const id = sourceKey.startsWith(`${namespace}/`) ? sourceKey.slice(namespace.length + 1) : sourceKey;
-      if (id === '' || /\s/.test(id)) continue;
-      const entry = entryOf(row);
-      if (!exact.has(keyOf(provider, id))) exact.set(keyOf(provider, id), entry);
-      // Of the rows that share a model key, the one whose id is the key itself wins, then the first.
-      const key = keyOf(provider, modelKey(id));
-      if (!byKey.has(key) || modelKey(id) === id) byKey.set(key, entry);
-    }
+  for (const { provider, id, entry } of rows) {
+    if (!exact.has(keyOf(provider, id))) exact.set(keyOf(provider, id), entry);
+    // Of the rows that share a model key, the one whose id is the key itself wins, then the first.
+    const key = keyOf(provider, modelKey(id));
+    if (!byKey.has(key) || modelKey(id) === id) byKey.set(key, entry);
   }
   return {
     lookup(provider, modelId) {

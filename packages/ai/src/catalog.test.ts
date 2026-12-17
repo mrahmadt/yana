@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { effortLevelsFor, parseModelCatalog } from './catalog';
+import { effortLevelsFor, type ModelCatalog, parseModelCatalog } from './catalog';
 import { modelKey } from './model-key';
 
+function parsed(json: unknown): ModelCatalog {
+  const catalog = parseModelCatalog('litellm', json);
+  if (!catalog) throw new Error('The file was not read.');
+  return catalog;
+}
+
 // Rows as LiteLLM gives them (trimmed), and some that are junk.
-const CATALOG = parseModelCatalog({
+const CATALOG = parsed({
   sample_spec: { litellm_provider: 'openai', supports_reasoning: true, mode: 'chat' },
   'gpt-5.4-nano': {
     litellm_provider: 'openai',
@@ -84,7 +90,11 @@ describe('parseModelCatalog', () => {
   it('skips sample_spec, junk and unknown providers', () => {
     expect(CATALOG.lookup('openai', 'sample_spec')).toBeUndefined();
     expect(CATALOG.lookup('google', 'gemini-x')).toBeUndefined();
-    expect(parseModelCatalog('nonsense').lookup('openai', 'gpt-5')).toBeUndefined();
+  });
+
+  it('gives nothing for a file without models of OpenAI, Anthropic and Google', () => {
+    expect(parseModelCatalog('litellm', 'nonsense')).toBeNull();
+    expect(parseModelCatalog('litellm', { 'gpt-4.1-nano': { litellm_provider: 'openai', mode: 'chat' } })).toBeNull();
   });
 });
 

@@ -19,9 +19,10 @@ export {
   type Usage,
 } from './ai';
 export {
+  CATALOG_URLS,
   type CatalogEntry,
+  type CatalogSource,
   effortLevelsFor,
-  LITELLM_CATALOG_URL,
   type ModelCatalog,
   parseModelCatalog,
 } from './catalog';
