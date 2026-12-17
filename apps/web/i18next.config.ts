@@ -21,6 +21,10 @@ export default defineConfig({
       'defaultLabel',
       'groupName',
       'text',
+      '*Label',
+      '*Text',
+      '*Title',
+      '*Message',
     ],
   },
   types: {

@@ -1,6 +1,7 @@
 import { type ReadAloudView, type ReplySpeech, speakable, type VoiceChoice } from '@app/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { i18n } from '../i18n';
 import { findDeviceVoice, speakOnDevice, stopDevice, useDeviceVoices } from './device-voice';
 
 // A silent sound. Played during the tap, it lets the page play the reply's sound later: Safari on the iPhone plays
@@ -62,7 +63,7 @@ export function useReadAloud(chatId: string | null, mode: ReadAloudView, voice: 
       const play = (src: string) =>
         new Promise<void>((resolve, reject) => {
           audio.onended = () => resolve();
-          audio.onerror = () => reject(new Error('The sound could not be played'));
+          audio.onerror = () => reject(new Error(i18n.t('chat.soundFailed')));
           audio.src = src;
           audio.play().catch(reject);
         });

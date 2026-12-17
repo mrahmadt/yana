@@ -102,6 +102,12 @@ describe('check-text', () => {
     ]);
   });
 
+  it('treats the props of our own components that name text as text, not browser settings', () => {
+    expect(
+      found('export const C = () => <Form submitLabel="Create it" emptyText="Nothing yet" enterKeyHint="send" />;'),
+    ).toEqual(['Create it', 'Nothing yet']);
+  });
+
   it('leaves out translations, technical props, names and code', () => {
     expect(
       found(`export const B = ({ t, ok }: { t: (key: string) => string; ok: boolean }) => (
