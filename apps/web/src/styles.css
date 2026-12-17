@@ -1714,7 +1714,7 @@ a {
   overflow-wrap: anywhere;
 }
 
-/* The pictures of a page read: the chat's width, at most a set height, and its description and site below. */
+/* The pictures of a page read: whole, within the chat's width and the picture height, with words and site below. */
 .tool-line-pictures {
   display: flex;
   flex-direction: column;
@@ -1727,18 +1727,16 @@ a {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  align-items: flex-start;
   inline-size: 100%;
   margin: 0;
 }
 
 .web-picture img {
   display: block;
-  inline-size: 100%;
-  block-size: auto;
+  max-inline-size: 100%;
   max-block-size: var(--picture-height);
-  object-fit: cover;
   border-radius: var(--radius-card);
-  background: var(--color-subtle);
 }
 
 .web-picture figcaption {

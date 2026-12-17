@@ -118,8 +118,8 @@ Honor browser zoom and native text scaling; these are defaults, not fixed height
   gutters, and controls fill the available width. Native screens use matching adaptive widths.
 - Corners: `control` for controls, `card` for file and data cards, `dialog` for dialogs and approval shells, `bubble`
   for user messages with `bubble-tail` on the trailing lower corner.
-- Pictures from the web in a reply: the chat's width, at most `--picture-height` high (a taller one is cropped), with
-  `card` corners.
+- Pictures from the web in a reply: whole, within the chat's width and at most `--picture-height` high, with `card`
+  corners.
 
 ## Controls
 

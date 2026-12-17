@@ -139,7 +139,7 @@ export const radius = {
 
 // Pictures from the web in a chat reply.
 export const picture = {
-  // The most a picture is high: a taller one is cropped to it, filling the width.
+  // The most a picture is high: a taller one is shown whole, narrower.
   height: 320,
 } as const;
 
