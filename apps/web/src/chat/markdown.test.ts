@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Markdown } from './markdown';
 
-const render = (text: string) => renderToStaticMarkup(createElement(Markdown, { text }));
+const render = (text: string, pictures?: ReadonlySet<string>) =>
+  renderToStaticMarkup(createElement(Markdown, { text, pictures }));
 
 describe('Markdown directions', () => {
   it('gives a list the direction of its items', () => {
@@ -46,11 +47,43 @@ describe('Markdown links', () => {
     expect(render('[x](https://evil.example/)')).toMatch(/aria-describedby="([^"]+)"[\s\S]*id="\1"/);
   });
 
-  it('never loads an image: it becomes a link with its site', () => {
+  it('never loads an image that is not allowed: it becomes a link with its site', () => {
     const html = render('![chart](https://evil.example/pixel.png?d=HL-229177) and ![](javascript:alert(1))');
     expect(html).not.toContain('<img');
     expect(html).toContain('href="https://evil.example/pixel.png?d=HL-229177"');
     expect(html).toContain('<bdi>evil.example</bdi>');
     expect(html).not.toContain('javascript:');
+  });
+
+  it('shows a picture whose address a page read of the chat found, as it is, and only that one', () => {
+    const plate = 'https://cdn.example/فطور/plate%20(1).jpg?w=800&h=600';
+    const allowed = new Set([new URL(plate).href, 'https://food.example/share.jpg']);
+    const html = render(`![A plate](<${new URL(plate).href}>)\n\n![](https://food.example/share.jpg)`, allowed);
+    const images = html.match(/<img [^>]*>/g) ?? [];
+    expect(images).toHaveLength(2);
+    expect(images[0]).toContain(`src="${new URL(plate).href.replace('&', '&amp;')}"`);
+    expect(images[0]).toContain('alt="A plate"');
+    for (const image of images) {
+      expect(image).toContain('loading="lazy"');
+      expect(image).toMatch(/referrerpolicy="no-referrer"/i);
+    }
+  });
+
+  it('keeps an address that differs in any way as a link', () => {
+    const allowed = new Set(['https://food.example/share.jpg']);
+    for (const changed of [
+      'https://food.example/share.jpgx',
+      'https://food.example/share.jpg?d=HL-229177',
+      'https://food.example/share.jpg#HL-229177',
+      'https://evil.example/share.jpg',
+      'http://food.example/share.jpg',
+      'https://FOOD.example/share.jpg',
+      'https://food.example:443/share.jpg',
+      'https://food.example/./share.jpg',
+    ]) {
+      const html = render(`![x](${changed})`, allowed);
+      expect(html, changed).not.toContain('<img');
+      expect(html, changed).toContain('<a ');
+    }
   });
 });

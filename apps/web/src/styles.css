@@ -1745,6 +1745,14 @@ a {
   overflow-wrap: anywhere;
 }
 
+/* A page's picture that a reply shows: whole, within the chat's width and the picture height. */
+.reply-picture {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: var(--picture-height);
+  border-radius: var(--radius-card);
+}
+
 .link-destination {
   color: var(--color-ink-muted);
   overflow-wrap: anywhere;

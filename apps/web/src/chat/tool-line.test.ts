@@ -60,13 +60,14 @@ describe('the pictures of a page read', () => {
   });
 
   it('starts folded when the reply read several pages', () => {
-    const html = renderToStaticMarkup(createElement(ToolLine, { call: read, picturesFolded: true }));
+    const html = renderToStaticMarkup(createElement(ToolLine, { call: read, pictures: 'folded' }));
     expect(images(html)).toEqual([]);
     expect(html).toContain('Show 3 pictures');
   });
 
-  it('shows none for a page read that failed, or a page without pictures', () => {
+  it('shows none for a page read that failed, a page without pictures, or another read of the page', () => {
     expect(images(render({ ...read, status: 'failed' }))).toEqual([]);
+    expect(renderToStaticMarkup(createElement(ToolLine, { call: read, pictures: 'none' }))).not.toContain('picture');
     expect(images(render({ ...read, links: [{ title: 'Riyadh food', url: 'https://food.example/riyadh' }] }))).toEqual(
       [],
     );

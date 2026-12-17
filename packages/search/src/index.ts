@@ -1,5 +1,13 @@
 export { SearchError, type SearchResult } from './http';
-export { isPublicAddress, type Page, PageError, type PagePicture, readableText, readPage } from './page';
+export {
+  isPublicAddress,
+  type Page,
+  PageError,
+  type PagePicture,
+  pictureSpans,
+  readableText,
+  readPage,
+} from './page';
 export { search, testSearch } from './search';
 export {
   SEARCH_ENGINE_IDS,

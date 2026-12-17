@@ -236,21 +236,22 @@ const MIN_PICTURE_SIZE = 50;
 const PREVIEW_META = ['og:image', 'og:image:url', 'og:image:secure_url', 'twitter:image', 'twitter:image:src'];
 const PREVIEW_ALT_META = ['og:image:alt', 'twitter:image:alt'];
 
-type DomElement = { getAttribute(name: string): string | null };
+type DomElement = { getAttribute(name: string): string | null; setAttribute(name: string, value: string): void };
 type DomDocument = {
   querySelector(selector: string): (DomElement & { textContent: string | null }) | null;
   querySelectorAll(selector: string): Iterable<DomElement>;
 };
 
-// The first value of the page's meta tags of these names, in this order.
-function metaOf(document: DomDocument, names: string[]): string {
+// The values of the page's meta tags of these names, in this order.
+function metaOf(document: DomDocument, names: string[]): string[] {
+  const found: string[] = [];
   for (const name of names)
     for (const meta of document.querySelectorAll('meta')) {
       const key = (meta.getAttribute('property') ?? meta.getAttribute('name') ?? '').trim().toLowerCase();
       const value = meta.getAttribute('content')?.trim();
-      if (key === name && value) return value;
+      if (key === name && value) found.push(value);
     }
-  return '';
+  return found;
 }
 
 // A picture's address, resolved against the page's, or null when it is not one to keep: http or https only, no name
@@ -265,27 +266,32 @@ function pictureAddress(raw: string, base: string): string | null {
   return url.href.length <= MAX_PICTURE_URL ? url.href : null;
 }
 
-// Where an <img> gets its picture from: its src, or, for a lazy one with no src or a data: placeholder, the address
-// that a script would have put there.
+const real = (value: string | null | undefined) => {
+  const trimmed = value?.trim();
+  return trimmed && !/^data:/i.test(trimmed) ? trimmed : '';
+};
+
+// Where an <img> gets its picture from: the address that a script would put in a lazy one, its src, or the first of
+// its srcset.
 function imageSource(image: DomElement): string {
-  const src = image.getAttribute('src')?.trim() ?? '';
-  if (src && !/^data:/i.test(src)) return src;
-  for (const name of ['data-src', 'data-lazy-src', 'data-original', 'data-url']) {
-    const value = image.getAttribute(name)?.trim();
-    if (value && !/^data:/i.test(value)) return value;
+  for (const name of ['data-src', 'data-lazy-src', 'data-original']) {
+    const value = real(image.getAttribute(name));
+    if (value) return value;
   }
+  const src = real(image.getAttribute('src'));
+  if (src) return src;
   for (const name of ['srcset', 'data-srcset']) {
-    const first = image.getAttribute(name)?.trim().split(/\s+/)[0]?.replace(/,$/, '');
-    if (first && !/^data:/i.test(first)) return first;
+    const first = real(image.getAttribute(name)?.trim().split(/\s+/)[0]?.replace(/,$/, ''));
+    if (first) return first;
   }
   return '';
 }
 
-// Whether an <img> says it is smaller than a real picture.
+// Whether an <img> says, in pixels, that it is smaller than a real picture.
 function stated(image: DomElement): boolean {
   return ['width', 'height'].some((name) => {
-    const size = Number.parseInt(image.getAttribute(name) ?? '', 10);
-    return Number.isFinite(size) && size < MIN_PICTURE_SIZE;
+    const size = /^\s*(\d+)\s*(?:px)?\s*$/i.exec(image.getAttribute(name) ?? '')?.[1];
+    return size !== undefined && Number(size) < MIN_PICTURE_SIZE;
   });
 }
 
@@ -303,8 +309,17 @@ export function readableText(html: string, url = ''): { title: string; text: str
     if (address && pictures.length < MAX_PICTURES && !pictures.some((picture) => picture.url === address))
       pictures.push({ url: address, alt });
   };
-  // Read before Readability, which changes the document.
-  keep(pictureAddress(metaOf(document, PREVIEW_META), base), altOf(metaOf(document, PREVIEW_ALT_META)));
+  // Read before Readability, which changes the document: the first preview picture that can be kept.
+  const preview = metaOf(document, PREVIEW_META)
+    .map((raw) => pictureAddress(raw, base))
+    .find((address) => address !== null);
+  keep(preview ?? null, altOf(metaOf(document, PREVIEW_ALT_META)[0]));
+  // A lazy picture gets its address as a script would give it, before Readability drops it as empty or keeps its
+  // placeholder.
+  for (const image of document.querySelectorAll('img')) {
+    const source = imageSource(image);
+    if (source) image.setAttribute('src', source);
+  }
   let article: { title?: string | null; content?: unknown; textContent?: string | null } | null = null;
   try {
     // The article as an element, not its HTML, so that its pictures can be read.
@@ -312,12 +327,42 @@ export function readableText(html: string, url = ''): { title: string; text: str
   } catch {
     article = null;
   }
-  const content = article?.content as { querySelectorAll(selector: string): Iterable<DomElement> } | undefined;
-  if (article?.textContent?.trim() && content)
-    for (const image of content.querySelectorAll('img'))
-      if (!stated(image)) keep(pictureAddress(imageSource(image), base), altOf(image.getAttribute('alt')));
-  const text = (article?.textContent?.trim() ? article.textContent : (document.body?.textContent ?? '')) ?? '';
-  return { title: (article?.title ?? '').trim() || title, text: tidy(text), pictures };
+  const content = article?.textContent?.trim()
+    ? (article.content as { textContent: string | null; querySelectorAll(selector: string): Iterable<PageImage> })
+    : undefined;
+  const images: [PageImage, string][] = [];
+  for (const image of content?.querySelectorAll('img') ?? []) {
+    const address = stated(image) ? null : pictureAddress(imageSource(image), base);
+    if (!address) continue;
+    keep(address, altOf(image.getAttribute('alt')));
+    images.push([image, address]);
+  }
+  // Each kept picture in the text at its place, as Markdown, so that the model can show it as it came; the preview
+  // picture at the top when the article does not hold it.
+  const marked = new Set<string>();
+  for (const [image, address] of images) {
+    const picture = pictures.find((item) => item.url === address);
+    if (!picture || marked.has(address)) continue;
+    marked.add(address);
+    image.replaceWith(document.createTextNode(`\n\n${markdownPicture(picture)}\n\n`));
+  }
+  const top = pictures[0] && !marked.has(pictures[0].url) ? `${markdownPicture(pictures[0])}\n\n` : '';
+  const text = (content ? content.textContent : (document.body?.textContent ?? '')) ?? '';
+  return { title: (article?.title ?? '').trim() || title, text: tidy(top + text), pictures };
+}
+
+type PageImage = DomElement & { replaceWith(node: unknown): void };
+
+// A picture as Markdown, as the model is to write it to show it: its description with its brackets escaped, and its
+// address in angle brackets, so that a parenthesis in it does not end the Markdown.
+const markdownPicture = ({ url, alt }: PagePicture) => `![${alt.replace(/[\\[\]]/g, '\\$&')}](<${url}>)`;
+
+// Where the pictures written in a page's text are: their start and end.
+export function pictureSpans(text: string): [number, number][] {
+  return [...text.matchAll(/!\[(?:[^\]\\\n]|\\.)*\]\(<[^>\s]*>\)/g)].map((match) => [
+    match.index,
+    match.index + match[0].length,
+  ]);
 }
 
 // Spaces and blank lines as a reader expects them.
