@@ -253,7 +253,14 @@ export async function freshChatGptTokens(tokens: ChatGptTokens, options: AiOptio
   const shared = renewals.get(keyOf(tokens.refreshToken));
   if (shared !== undefined) return shared.tokens;
   if (tokens.expiresAt - now >= RENEW_BEFORE_MS || options.onCredentialChange === undefined) return tokens;
+  return renewOnce(tokens, options);
+}
+
+// The one renewal that spends the refresh token of `tokens`, started when no call has started it yet.
+function renewOnce(tokens: ChatGptTokens, options: AiOptions): Promise<ChatGptTokens> {
   const key = keyOf(tokens.refreshToken);
+  const shared = renewals.get(key);
+  if (shared !== undefined) return shared.tokens;
   const renewal: { tokens: Promise<ChatGptTokens>; expiresAt?: number } = { tokens: renew(tokens, options) };
   renewals.set(key, renewal);
   renewal.tokens.then(
@@ -263,6 +270,26 @@ export async function freshChatGptTokens(tokens: ChatGptTokens, options: AiOptio
     () => renewals.delete(key),
   );
   return renewal.tokens;
+}
+
+// A fetch that sends every request with the access token. OpenAI can refuse an access token before its time is up: the
+// request then goes once more, with renewed tokens, when they can be saved. What OpenAI answers to that one is the
+// caller's to judge.
+function tokenFetch(tokens: ChatGptTokens, options: AiOptions): typeof fetch {
+  const base = options.fetch ?? fetch;
+  let current = tokens;
+  return async (input, init) => {
+    const send = () => {
+      const headers = new Headers(init?.headers);
+      headers.set('authorization', `Bearer ${current.accessToken}`);
+      return base(input, { ...init, headers });
+    };
+    const answer = await send();
+    if (answer.status !== 401 || options.onCredentialChange === undefined) return answer;
+    await answer.body?.cancel();
+    current = await renewOnce(current, options);
+    return send();
+  };
 }
 
 async function renew(tokens: ChatGptTokens, options: AiOptions): Promise<ChatGptTokens> {
@@ -293,12 +320,7 @@ async function renew(tokens: ChatGptTokens, options: AiOptions): Promise<ChatGpt
 // The models of the plan, as OpenAI lists them for the access token: those meant for a model picker.
 export async function listChatGptModels(tokens: ChatGptTokens, options: AiOptions): Promise<ListedModel[]> {
   const fresh = await freshChatGptTokens(tokens, options);
-  const body = await getModelList(
-    `${API_URL}/models`,
-    { authorization: `Bearer ${fresh.accessToken}` },
-    LABEL,
-    options,
-  );
+  const body = await getModelList(`${API_URL}/models`, {}, LABEL, { ...options, fetch: tokenFetch(fresh, options) });
   const models = isRecord(body) ? body.models : undefined;
   if (!Array.isArray(models)) throw new AiError('provider', 'OpenAI sent a model list that could not be read.');
   return models.flatMap((entry) => {
@@ -359,7 +381,7 @@ export async function chatGptLanguageModel(
   options: AiOptions,
 ): Promise<LanguageModel> {
   const fresh = await freshChatGptTokens(tokens, options);
-  const provider = createOpenAI({ baseURL: API_URL, apiKey: fresh.accessToken, fetch: options.fetch });
+  const provider = createOpenAI({ baseURL: API_URL, apiKey: fresh.accessToken, fetch: tokenFetch(fresh, options) });
   return withParams(provider.responses(modelId), (params) =>
     withOpenAiEffort(planParams(params), options.reasoningEffort),
   );
