@@ -1,10 +1,16 @@
 import { type AssistantView, activityOf, defaultKite, KITE_COLOURS, KITE_SHAPES, KITES } from '@app/contracts';
 import { Check } from 'lucide-react';
 import { useRef, useState, useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
 import outlineUrl from '../../../../brand/motion/working-outline.svg?url';
 import outlineStillUrl from '../../../../brand/motion/working-outline-still.svg?url';
 import { MOTION, type MotionState, motionSvg, OUTLINE, TILE_CORNER } from '../../../../brand/src/motion.mjs';
+import { i18n } from '../i18n';
+import type en from '../locales/en.json';
 import { Button } from './ui';
+
+type KiteShape = keyof typeof en.kite.shapes;
+type KiteColour = keyof typeof en.kite.colours;
 
 const IMAGES = import.meta.glob<string>('../../../../brand/assistants/svg/*.svg', {
   eager: true,
@@ -14,27 +20,14 @@ const IMAGES = import.meta.glob<string>('../../../../brand/assistants/svg/*.svg'
 
 const url = (kite: string) => IMAGES[`../../../../brand/assistants/svg/${kite}.svg`] ?? '';
 
-export const SHAPE_NAMES: Record<string, string> = {
-  diamond: 'Diamond',
-  delta: 'Delta',
-  rokkaku: 'Rokkaku',
-  sled: 'Sled',
-  round: 'Round',
-  edo: 'Edo',
-};
-export const COLOUR_NAMES: Record<string, string> = {
-  saffron: 'Saffron',
-  red: 'Red',
-  meadow: 'Meadow',
-  sky: 'Sky',
-  rose: 'Rose',
-  cloud: 'Cloud',
-};
+// The names of the kites' shapes and colours, in the interface's language.
+const shapeName = (shape: string) => i18n.t(`kite.shapes.${shape as KiteShape}`);
+const colourName = (colour: string) => i18n.t(`kite.colours.${colour as KiteColour}`);
 
 export function kiteName(kite: string | null): string {
-  if (!kite) return 'Automatic kite';
+  if (!kite) return i18n.t('kite.automatic');
   const [shape = '', colour = ''] = kite.split('-');
-  return `${SHAPE_NAMES[shape]}, ${COLOUR_NAMES[colour]}`;
+  return i18n.t('kite.name', { shape: shapeName(shape), colour: colourName(colour) });
 }
 
 // An assistant's kite. Without a chosen kite, `id` picks one by the brand book's Default kite rule.
@@ -150,13 +143,14 @@ export function WorkingKite({ kite = 'rokkaku-saffron', size }: { kite?: string;
 }
 
 export function KitePicker({ value, onPick }: { value: string | null; onPick: (kite: string | null) => void }) {
+  const { t } = useTranslation();
   const [shape, setShape] = useState(value?.split('-')[0] ?? 'diamond');
   const options = KITE_COLOURS.map((colour) => `${shape}-${colour}`).filter((kite) => KITES.includes(kite));
   return (
     <div className="stack">
-      <p className="supporting">The kite changes how the assistant looks. It does not change its personality.</p>
+      <p className="supporting">{t('kite.intro')}</p>
       <fieldset className="plain-fieldset row">
-        <legend className="visually-hidden">Shape</legend>
+        <legend className="visually-hidden">{t('kite.shape')}</legend>
         {KITE_SHAPES.map((item) => (
           <button
             key={item}
@@ -165,12 +159,12 @@ export function KitePicker({ value, onPick }: { value: string | null; onPick: (k
             aria-pressed={item === shape}
             onClick={() => setShape(item)}
           >
-            {SHAPE_NAMES[item]}
+            {shapeName(item)}
           </button>
         ))}
       </fieldset>
       <fieldset className="plain-fieldset kite-grid">
-        <legend className="visually-hidden">Kites in {SHAPE_NAMES[shape]}</legend>
+        <legend className="visually-hidden">{t('kite.kitesIn', { shape: shapeName(shape) })}</legend>
         {options.map((kite) => (
           <button
             key={kite}
@@ -182,12 +176,12 @@ export function KitePicker({ value, onPick }: { value: string | null; onPick: (k
           >
             <span className="kite-check">{kite === value && <Check size={14} aria-hidden="true" />}</span>
             <Kite kite={kite} size="large" />
-            <span className="supporting">{COLOUR_NAMES[kite.split('-')[1] ?? '']}</span>
+            <span className="supporting">{colourName(kite.split('-')[1] ?? '')}</span>
           </button>
         ))}
       </fieldset>
       <div>
-        <Button onClick={() => onPick(null)}>Use automatic kite</Button>
+        <Button onClick={() => onPick(null)}>{t('kite.useAutomatic')}</Button>
       </div>
     </div>
   );

@@ -10,7 +10,7 @@
   "scripts": {
     "build": "turbo run build",
     "check": "turbo run check",
-    "lint": "biome check .",
+    "lint": "biome check . && pnpm --filter @app/web run lint:text",
     "test": "vitest run"
   },
   "devDependencies": {

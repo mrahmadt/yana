@@ -1,6 +1,8 @@
 import type { Voice } from '@app/contracts';
 import { Pause, Play } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { i18n } from '../i18n';
 import { Field, Notice } from './ui';
 
 // Plays a short sample of `voice` (null: the default one) until it ends or `signal` stops it.
@@ -29,6 +31,7 @@ export function VoiceSelect({
   onChange: (voice: Voice | null) => void;
   onHear: HearVoice;
 }) {
+  const { t } = useTranslation();
   const [playing, setPlaying] = useState(false);
   const [hearError, setHearError] = useState<string | null>(null);
   const current = useRef<AbortController | null>(null);
@@ -48,8 +51,7 @@ export function VoiceSelect({
     setHearError(null);
     onHear(voices.find((voice) => voice.id === value) ?? null, controller.signal)
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted)
-          setHearError(cause instanceof Error ? cause.message : 'Couldn’t play a sample.');
+        if (!controller.signal.aborted) setHearError(cause instanceof Error ? cause.message : t('voice.couldNotPlay'));
       })
       .finally(() => {
         if (current.current !== controller) return;
@@ -73,7 +75,7 @@ export function VoiceSelect({
                 onChange(voices.find((voice) => voice.id === event.target.value) ?? null);
               }}
             >
-              <option value="">{loading ? 'Loading voices…' : defaultLabel}</option>
+              <option value="">{loading ? t('voice.loading') : defaultLabel}</option>
               {voices.map((voice) => (
                 <option key={voice.id} value={voice.id}>
                   {voice.description ? `${voice.name} · ${voice.description}` : voice.name}
@@ -83,8 +85,8 @@ export function VoiceSelect({
             <button
               type="button"
               className="icon-button"
-              aria-label={playing ? 'Stop the sample' : 'Play a sample'}
-              title={playing ? 'Stop the sample' : 'Play a sample'}
+              aria-label={playing ? t('voice.stop') : t('voice.play')}
+              title={playing ? t('voice.stop') : t('voice.play')}
               disabled={loading}
               onClick={playing ? stop : play}
             >
@@ -109,7 +111,7 @@ export function playSound(sound: { mimeType: string; data: string }, signal: Abo
       resolve();
     });
     audio.onended = () => resolve();
-    audio.onerror = () => reject(new Error('The sample could not be played.'));
+    audio.onerror = () => reject(new Error(i18n.t('voice.notPlayed')));
     audio.play().catch(reject);
   });
 }

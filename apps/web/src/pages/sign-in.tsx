@@ -1,4 +1,5 @@
 import { type FormEvent, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { authClient, authErrorText } from '../auth';
 import { Loading } from '../components/loading';
@@ -6,6 +7,7 @@ import { Button, Field, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 
 export function SignInPage() {
+  const { t } = useTranslation();
   const status = useSetupStatus();
   const session = useSession();
   const [params] = useSearchParams();
@@ -18,7 +20,7 @@ export function SignInPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (status.isPending || session.pending) return <Loading label="Getting sign-in ready…" page />;
+  if (status.isPending || session.pending) return <Loading label={t('signIn.loading')} page />;
   if (status.data?.state === 'needs-admin') return <Navigate to="/" replace />;
   if (session.user && stage === 'password') return <Navigate to={next} replace />;
 
@@ -57,11 +59,11 @@ export function SignInPage() {
       {stage === 'password' ? (
         <form className="stack" onSubmit={signIn} noValidate>
           <div className="stack-8">
-            <h1>Sign in</h1>
+            <h1>{t('signIn.title')}</h1>
             {status.data && <p className="supporting">{status.data.serverName}</p>}
           </div>
           {error && <Notice tone="error">{error}</Notice>}
-          <Field label="Email address">
+          <Field label={t('signIn.email')}>
             {(props) => (
               <input
                 {...props}
@@ -74,7 +76,7 @@ export function SignInPage() {
               />
             )}
           </Field>
-          <Field label="Password">
+          <Field label={t('signIn.password')}>
             {(props) => (
               <input
                 {...props}
@@ -88,22 +90,18 @@ export function SignInPage() {
             )}
           </Field>
           <Button type="submit" variant="primary" busy={busy}>
-            Sign in
+            {t('signIn.submit')}
           </Button>
-          <p className="supporting">Forgot your password? Ask the admin of this server to reset it.</p>
+          <p className="supporting">{t('signIn.forgot')}</p>
         </form>
       ) : (
         <form className="stack" onSubmit={verify} noValidate>
           <div className="stack-8">
-            <h1>{stage === 'code' ? 'Enter your code' : 'Use a recovery code'}</h1>
-            <p className="supporting">
-              {stage === 'code'
-                ? 'Open your authenticator app and enter the 6-digit code for Yana.'
-                : 'Enter one of the recovery codes you saved. Each code works once.'}
-            </p>
+            <h1>{stage === 'code' ? t('signIn.codeTitle') : t('signIn.recoveryTitle')}</h1>
+            <p className="supporting">{stage === 'code' ? t('signIn.codeHint') : t('signIn.recoveryHint')}</p>
           </div>
           {error && <Notice tone="error">{error}</Notice>}
-          <Field label={stage === 'code' ? 'Code' : 'Recovery code'}>
+          <Field label={stage === 'code' ? t('signIn.codeLabel') : t('signIn.recoveryLabel')}>
             {(props) => (
               <input
                 {...props}
@@ -117,7 +115,7 @@ export function SignInPage() {
             )}
           </Field>
           <Button type="submit" variant="primary" busy={busy}>
-            Verify
+            {t('signIn.verify')}
           </Button>
           <Button
             variant="quiet"
@@ -127,7 +125,7 @@ export function SignInPage() {
               setStage(stage === 'code' ? 'backup' : 'code');
             }}
           >
-            {stage === 'code' ? 'Use a recovery code instead' : 'Use the authenticator app instead'}
+            {stage === 'code' ? t('signIn.useRecovery') : t('signIn.useApp')}
           </Button>
         </form>
       )}
