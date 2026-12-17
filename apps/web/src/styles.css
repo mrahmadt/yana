@@ -1027,23 +1027,14 @@ a {
   cursor: pointer;
 }
 
-/* A list of voices: each one to choose, with a sample beside it. */
-.voice-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.voice-row {
+/* A voice to choose, with Play (and Pause while it plays) beside the list. */
+.voice-select {
   display: flex;
   align-items: center;
   gap: var(--space-8);
 }
 
-.voice-row .pick-option {
+.voice-select .select {
   flex: 1;
   min-inline-size: 0;
 }

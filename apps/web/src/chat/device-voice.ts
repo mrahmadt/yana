@@ -70,6 +70,17 @@ export function speakOnDevice(text: string, voice: SpeechSynthesisVoice | undefi
   });
 }
 
+// A short sample on the device, until it ends or `signal` stops it.
+export function speakSample(text: string, voice: SpeechSynthesisVoice | undefined, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => {
+      stopDevice();
+      resolve();
+    });
+    speakOnDevice(text, voice, (ok) => (ok ? resolve() : reject(new Error('This device could not read the sample.'))));
+  });
+}
+
 export function stopDevice() {
   synth()?.cancel();
 }
