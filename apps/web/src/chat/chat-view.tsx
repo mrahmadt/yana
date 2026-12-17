@@ -65,6 +65,8 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   const [sending, setSending] = useState<{ text: string; after: number } | null>(null);
   const scroller = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
+  // Where the chat was scrolled to last, to tell the person moving up from the chat growing.
+  const lastTop = useRef(0);
   const { me } = useOutletContext<ShellContext>();
   const readAloud = useReadAloud(chat.chatId, me.readAloud, assistant.voice);
   // What a screen reader is told after an action under a reply, such as Copied.
@@ -249,7 +251,12 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           aria-label={t('chat.chatWith', { name: assistant.name })}
           onScroll={(event) => {
             const element = event.currentTarget;
-            atEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_END;
+            const near = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_END;
+            // Only the person moving up leaves the end: the chat growing below it, as when a picture loads, can bring
+            // a scroll before it is followed.
+            const up = element.scrollTop < lastTop.current;
+            lastTop.current = element.scrollTop;
+            atEnd.current = near || (atEnd.current && !up);
             setBehind(!atEnd.current);
           }}
         >
