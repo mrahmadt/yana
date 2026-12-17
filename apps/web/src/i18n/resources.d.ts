@@ -132,122 +132,166 @@ export default interface Resources {
       "take": "Take a photo"
     },
     "setup": {
-      "footer": {
-        "back": "Back",
-        "later": "Set up later"
+      "assistant": {
+        "about": "About",
+        "aboutHint": "Your other assistants read this to choose who helps.",
+        "aboutLater": "Written by the AI when you leave the answer above.",
+        "aboutPreview": "How your other assistants will see {{name}}",
+        "addPhoto": "Add a photo",
+        "changeKite": "Change kite",
+        "changePersonality": "Change personality",
+        "changePhoto": "Change photo",
+        "chooseKite": "Choose kite",
+        "create": "Create assistant",
+        "edit": "Edit",
+        "help": {
+          "addIt": "Yes, add it",
+          "answerChanges": "Your answer changes the instructions above.",
+          "done": "Done",
+          "failed": "Couldn’t write a draft just now. Try again.",
+          "idea": "An idea",
+          "ideaHint": "Yes adds one line to the instructions above.",
+          "ideaQuestion": "Should it also do this?",
+          "improve": "Help me improve this",
+          "next": "Next",
+          "noThanks": "No thanks",
+          "ownWords": "In your own words",
+          "progress": "{{kind}} · {{step}} of {{total}}",
+          "question": "A question",
+          "rewritten": "Rewritten from your words. Change anything you like.",
+          "rewrote_one": "I rewrote your words. One quick thing to check.",
+          "rewrote_other": "I rewrote your words. {{count}} quick things to check.",
+          "skip": "Skip",
+          "somethingElse": "Something else…",
+          "suggested": " · Suggested",
+          "tip": "Good to know",
+          "tipNote": "This is a note for you. It is not added to the instructions.",
+          "tipWithFix": "This is a note for you. The button adds one line to the instructions above.",
+          "undo": "Undo",
+          "write": "Help me write this"
+        },
+        "identity": "Personality and look",
+        "instructions": "What should this assistant help you with?",
+        "instructionsHint": "For example, planning your week and writing emails. You can change these instructions later.",
+        "intro": "Your first assistant is the main assistant of your space, Personal. It helps with anything, and later it hands work to other assistants you add there.",
+        "kite": "Kite",
+        "kiteLater": "A kite will be chosen when you create your assistant.",
+        "kiteTitle": "Choose a kite",
+        "loading": "Loading your assistant…",
+        "name": "Name",
+        "nameHint": "Suggested for the personality. Type your own if you like.",
+        "noAi": "Writing help needs an AI connection. You can still create your assistant now and connect an AI later.",
+        "noPersonality": "No set personality. It still keeps a warm, honest tone.",
+        "noPhoto": "None: the kite shows",
+        "none": "None",
+        "optional": "Optional",
+        "personalities": {
+          "calm": {
+            "about": "Calm and precise",
+            "example": "“Two bills are due this week: internet on Tuesday and electricity on Friday.”"
+          },
+          "direct": {
+            "about": "Straight to the point",
+            "example": "“Pay internet by Tuesday and electricity by Friday.”"
+          },
+          "playful": {
+            "about": "Playful and curious",
+            "example": "“Two bills in the lineup: internet on Tuesday, electricity on Friday. Want to tackle the first one?”"
+          },
+          "thoughtful": {
+            "about": "Thoughtful and patient",
+            "example": "“Let’s start with the internet bill on Tuesday. After that, the next one is electricity on Friday.”"
+          },
+          "warm": {
+            "about": "Warm and encouraging",
+            "example": "“Two bills to keep track of this week: internet on Tuesday and electricity on Friday. You’ve got this.”"
+          }
+        },
+        "personality": "Personality",
+        "personalityIntro": "How would it tell you about this week’s bills?",
+        "personalityTitle": "Choose a personality",
+        "photo": "Photo",
+        "photoShown": "Shown instead of the kite",
+        "photoTitle": "Assistant photo",
+        "saveAndContinue": "Save and continue",
+        "startFrom": "Or start from one of these",
+        "starters": {
+          "bills": {
+            "label": "Keep on top of bills",
+            "text": "Help me keep on top of bills and spending, and remind me before payments are due."
+          },
+          "family": {
+            "label": "Run family life",
+            "text": "Help me run family life: school dates, appointments, shopping lists and who needs to be where."
+          },
+          "inbox": {
+            "label": "Handle my inbox",
+            "text": "Help me keep my email under control: sort what matters, draft replies for me to check and remind me about anything I still need to answer."
+          },
+          "study": {
+            "label": "Help me study",
+            "text": "Help me study: explain things simply, quiz me on what I am learning and keep me on track for my exams."
+          },
+          "trips": {
+            "label": "Plan trips",
+            "text": "Help me plan trips: find options, compare prices and keep all the details in one place."
+          },
+          "week": {
+            "label": "Plan my week",
+            "text": "Help me plan my week: keep track of what is coming up, suggest when to do things and remind me before they are due."
+          }
+        },
+        "thisAssistant": "this assistant",
+        "writing": "Writing…"
       },
-      "page": {
-        "done": "Done",
-        "loading": "Loading setup…",
-        "onlyAdmin": "Only the admin can set up this server. You’re signed in as {{email}}.",
-        "progress": "Setup progress",
-        "protect": "Protect your account",
-        "stepOf": "Step {{step}} of {{total}}: {{name}}",
-        "steps": {
-          "account": "Your account",
-          "ai": "Connect your AI",
-          "assistant": "Meet your assistant",
-          "checks": "System check",
-          "memory": "Assistant memory",
-          "remote": "Access from anywhere",
-          "review": "Review and finish",
-          "search": "Web search",
-          "server": "Your server",
-          "welcome": "Welcome"
+      "memory": {
+        "chooseModel": "Choose a model",
+        "connectFirst": "Connect an AI first. Advanced memory uses models from your AI connections.",
+        "embeddingModel": "Embedding model",
+        "embeddingModelHint": "Finds remembered facts by meaning. Tested when you save.",
+        "intro": "How assistants remember what matters across conversations. You can change it later.",
+        "legend": "Memory",
+        "loading": "Loading memory settings…",
+        "memoryModel": "Memory model",
+        "memoryModelHint": "Picks out the facts worth keeping. A small, fast model is enough.",
+        "modes": {
+          "advanced": {
+            "text": "Assistants remember facts and find them by meaning. Needs a memory model and an embedding model.",
+            "title": "Advanced"
+          },
+          "basic": {
+            "text": "Each assistant keeps short notes about what matters to you. You can read and edit them. Works with any AI.",
+            "title": "Basic"
+          },
+          "off": {
+            "text": "Assistants remember nothing between conversations, apart from their instructions and About you.",
+            "title": "Off"
+          }
         },
-        "welcome": "Welcome to {{name}}"
+        "noEmbeddings": "None of your AI connections offers an embedding model. Add a connection that does, such as OpenAI or Google, or choose Basic.",
+        "saveAndContinue": "Save and continue",
+        "testAndContinue": "Test and continue",
+        "testAndSave": "Test and save"
       },
-      "remote": {
-        "approval": {
-          "approve": "Approve this server",
-          "cancel": "Cancel approval",
-          "checkCode": "Check that Cloud shows the code above",
-          "code": "Approval code",
-          "expires": "Expires at {{time}}",
-          "newAccount": "A new account confirms its email first, then comes back to this approval.",
-          "open": "Open Yana Cloud to approve this server. Keep this page open.",
-          "openCloud": "Open Yana Cloud",
-          "openCloudAgain": "Open Yana Cloud again",
-          "opened": "Yana Cloud opened in a new tab. Keep this page open.",
-          "signIn": "Sign in, or create a free account",
-          "title": "Finish in Yana Cloud",
-          "waiting": "Waiting for your approval in Yana Cloud. This page updates by itself."
-        },
-        "benefitAccount": "Works with a new or existing Yana Cloud account",
-        "benefitData": "Your assistants and data stay on this server",
-        "cloudText": "A free, secure link to this server. Recommended for most people.",
-        "connected": {
-          "change": "Change",
-          "connecting": "Connecting to Yana Cloud…",
-          "connectionAddress": "Connection address",
-          "devicesTitle": "Connect another device",
-          "disconnect": "Disconnect from Cloud",
-          "disconnectBody": "This removes the server from your Yana Cloud account and stops remote access. You can still use the local address.",
-          "manage": "Manage connection",
-          "manageAccount": "Manage Cloud account ↗",
-          "off": "Remote access is turned off. Phones and computers can reach this server only on this network.",
-          "paused": "Remote access is paused until the monthly allowance resets. You can still use the local address.",
-          "qrTitle": "Connection QR code",
-          "scan": "On a phone, scan this code in the Yana App, then sign in. On a computer, copy the address into a browser.",
-          "text": "Your phones and computers can reach this server from anywhere.",
-          "title": "Connected through Yana Cloud",
-          "turnOff": "Turn off remote access",
-          "turnOffWarning": "Turning off remote access disconnects phones and computers using the remote address. Keep the local address handy.",
-          "turnOn": "Turn on remote access",
-          "usage": "{{used}} of {{limit}} used · Resets {{date}} UTC",
-          "usageTitle": "Cloud usage",
-          "useLocal": "At home? Use the local address"
-        },
-        "continueCloud": "Continue with Yana Cloud",
-        "copied": "Copied",
-        "copy": "Copy",
-        "customHint": "Use an HTTPS address you already route to this server. This does not buy a domain, set up DNS or certificates, or configure a reverse proxy.",
-        "customLabel": "Your HTTPS address",
-        "customNow": "My own address: {{address}}",
-        "customPlaceholder": "https://yana.example.com",
-        "customText": "Advanced: an address you already route to this server.",
-        "customTitle": "My own HTTPS address",
-        "intro": "Reach this server from your phone and other computers, wherever you are.",
-        "legend": "How to reach this server",
-        "linkStops": "The Yana Cloud link stops working until you choose Yana Cloud again. Your account keeps this server.",
-        "linked": "This server is linked to Yana Cloud at <address>{{address}}</address>. Switch back to use that address again.",
-        "loading": "Loading remote access…",
-        "localAddress": "Local address",
-        "localAlways": "Always works on the same network as this server.",
-        "localText": "Use it at home or at work, on the same network as this server.",
-        "localTitle": "Only on this network",
-        "now": "Now",
-        "opensCloud": "Opens Yana Cloud, where you can sign in or create a free account. It’s separate from the account you use here.",
-        "otherWays": "Other ways",
-        "recommended": "· Recommended",
-        "saveContinue": "Save and continue",
-        "saveMethod": "Save access method",
-        "serverName": "Server name: {{name}}",
-        "useCloudAgain": "Use Yana Cloud again",
-        "yanaCloud": "Yana Cloud"
-      },
-      "review": {
-        "finish": "Finish setup",
-        "intro": "Check what is set up. Anything left for later can be set up in Settings.",
-        "mobileText": "Use Yana on your iPhone or Android phone. Scan the code with your phone’s camera to open the download page.",
-        "mobileTitle": "Get the mobile app",
-        "openDownload": "Open the download page ↗",
-        "outcome": {
-          "done": "Ready",
-          "later": "Left for later",
-          "pending": "Not set up"
-        },
-        "qrTitle": "Mobile app download page",
-        "review": "Review",
-        "rows": {
-          "ai": "AI connection and models",
-          "assistant": "Your first assistant",
-          "memory": "Assistant memory",
-          "remote": "Access from anywhere",
-          "search": "Web search",
-          "server": "Your server"
-        },
-        "setUp": "Set up"
+      "search": {
+        "apiKey": "{{engine}} API key",
+        "backupEngine": "Backup engine",
+        "engine": "Search engine",
+        "foundWithBackup_one": "The main engine failed, and {{engine}} found {{count}} results instead.",
+        "foundWithBackup_other": "The main engine failed, and {{engine}} found {{count}} results instead.",
+        "found_one": "{{engine}} found {{count}} results.",
+        "found_other": "{{engine}} found {{count}} results.",
+        "getKey": "Get a key ↗",
+        "intro": "How assistants search the web. A backup engine is used when the main one fails.",
+        "keySaved": "A key is saved. Leave this empty to keep it.",
+        "loading": "Loading web search…",
+        "needsKey": "{{engine}} (API key)",
+        "noBackup": "No backup",
+        "saveAndContinue": "Save and continue",
+        "searxngUrl": "SearXNG address",
+        "searxngUrlHint": "The address of your SearXNG server, with JSON output turned on.",
+        "test": "Test search",
+        "useModelSearch": "Use the AI’s own web search when the model offers it"
       }
     },
     "signIn": {

@@ -1,12 +1,14 @@
 import type { SearchSettingsView, SearchTestResult } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { Button, Field, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
 export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
+  const { t } = useTranslation();
   const view = useQuery({
     queryKey: ['settings', 'search'],
     queryFn: () => api<SearchSettingsView>('GET', '/api/settings/search'),
@@ -29,7 +31,7 @@ export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     setUseModelSearch(settings.useModelSearch);
   }, [settings]);
 
-  if (view.isPending) return <Loading label="Loading web search…" page />;
+  if (view.isPending) return <Loading label={t('setup.search.loading')} page />;
   if (view.error) return <Notice tone="error">{view.error.message}</Notice>;
   const engines = view.data.engines;
   const saved = new Set(settings?.savedKeys ?? []);
@@ -73,9 +75,9 @@ export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
 
   return (
     <div className="stack-24">
-      <p className="supporting">How assistants search the web. A backup engine is used when the main one fails.</p>
+      <p className="supporting">{t('setup.search.intro')}</p>
       <div className="stack">
-        <Field label="Search engine">
+        <Field label={t('setup.search.engine')}>
           {(props) => (
             <select
               {...props}
@@ -89,14 +91,13 @@ export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
             >
               {engines.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.label}
-                  {item.needsKey ? ' (API key)' : ''}
+                  {item.needsKey ? t('setup.search.needsKey', { engine: item.label }) : item.label}
                 </option>
               ))}
             </select>
           )}
         </Field>
-        <Field label="Backup engine">
+        <Field label={t('setup.search.backupEngine')}>
           {(props) => (
             <select
               {...props}
@@ -107,20 +108,19 @@ export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
                 setResult(null);
               }}
             >
-              <option value="">No backup</option>
+              <option value="">{t('setup.search.noBackup')}</option>
               {engines
                 .filter((item) => item.id !== engine)
                 .map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.label}
-                    {item.needsKey ? ' (API key)' : ''}
+                    {item.needsKey ? t('setup.search.needsKey', { engine: item.label }) : item.label}
                   </option>
                 ))}
             </select>
           )}
         </Field>
         {chosen.some((item) => item.needsUrl) && (
-          <Field label="SearXNG address" hint="The address of your SearXNG server, with JSON output turned on.">
+          <Field label={t('setup.search.searxngUrl')} hint={t('setup.search.searxngUrlHint')}>
             {(props) => (
               <input
                 {...props}
@@ -137,13 +137,13 @@ export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
           .map((item) => (
             <Field
               key={item.id}
-              label={`${item.label} API key`}
+              label={t('setup.search.apiKey', { engine: item.label })}
               hint={
                 <>
-                  {saved.has(item.id) && 'A key is saved. Leave this empty to keep it. '}
+                  {saved.has(item.id) && `${t('setup.search.keySaved')} `}
                   {item.keyUrl && (
                     <a href={item.keyUrl} target="_blank" rel="noreferrer">
-                      Get a key ↗
+                      {t('setup.search.getKey')}
                     </a>
                   )}
                 </>
@@ -167,21 +167,21 @@ export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
             checked={useModelSearch}
             onChange={(event) => setUseModelSearch(event.target.checked)}
           />
-          <span>Use the AI’s own web search when the model offers it</span>
+          <span>{t('setup.search.useModelSearch')}</span>
         </label>
       </div>
       <div className="stack-8">
         <div>
           <Button onClick={test} busy={busy === 'test'}>
-            Test search
+            {t('setup.search.test')}
           </Button>
         </div>
         {result?.ok && (
           <Notice tone={result.usedBackup ? 'warning' : 'success'}>
             <p>
               {result.usedBackup
-                ? `The main engine failed, and ${label(result.engine)} found ${result.count} results instead.`
-                : `${label(result.engine)} found ${result.count} results.`}
+                ? t('setup.search.foundWithBackup', { engine: label(result.engine), count: result.count })
+                : t('setup.search.found', { engine: label(result.engine), count: result.count })}
             </p>
           </Notice>
         )}
@@ -190,7 +190,7 @@ export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
       {error && <Notice tone="error">{error}</Notice>}
       <StepFooter onBack={onBack} later={onLater}>
         <Button variant="primary" onClick={save} busy={busy === 'save'}>
-          {inSettings ? 'Save' : 'Save and continue'}
+          {inSettings ? t('common.save') : t('setup.search.saveAndContinue')}
         </Button>
       </StepFooter>
     </div>
