@@ -70,6 +70,7 @@ import {
 } from './size';
 import { type SummaryJob, SummaryService } from './summary';
 import type { RunTool, ToolOutcome } from './tools';
+import { AllowedAddresses, addressesIn } from './web-addresses';
 import { webTools } from './web-tools';
 
 type ChatRow = typeof chats.$inferSelect;
@@ -124,6 +125,8 @@ type Run = {
   boundaries: boolean;
   // The reply whose task it took on, when the person's messages joined that one.
   continues: string | null;
+  // The addresses that the chat's saved messages let a page read open, read at the reply's first page read.
+  addresses?: Promise<AllowedAddresses>;
 };
 
 // What a reply that stopped at its effort limit goes on from: its text and its finished steps.
@@ -198,6 +201,15 @@ const view = messageView;
 // The calls that had not ended when their reply did, as failed.
 const withEnded = (tools: ToolCall[]): ToolCall[] =>
   tools.map((call) => (call.status === 'running' ? { ...call, status: 'failed', summary: CUT_SHORT } : call));
+
+// The addresses that a call of a reply lets a page read open: what a search on the engines returned, and the page
+// that a read ended at. Only from a call that ended as done: a refused or failed one has none to give.
+const openable = (call: { name: string; status: string; links?: { url: string }[] }): string[] =>
+  (call.name === 'web_search' || call.name === 'web_fetch') && call.status === 'done'
+    ? (call.links ?? []).map((link) => link.url)
+    : [];
+// For the database: a text that may hold a web address, written out or as a dot between two characters.
+const MAY_HOLD_ADDRESS = '(://|[^[:space:]]\\.[^[:space:]])';
 
 // PostgreSQL's code for a row that breaks a unique index, here the one reply in progress of a chat.
 const isUniqueViolation = (error: unknown) => kindOf(error) === '23505';
@@ -1103,6 +1115,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               output: null,
               status: 'done',
               summary: shown ? `Searched the web: ${shown}` : 'Searched the web',
+              ...(query && query !== shown && { query }),
               name,
             });
           } else if (outcome && typeof outcome === 'object' && 'status' in outcome && 'summary' in outcome)
@@ -1142,6 +1155,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       status: outcome?.status ?? 'failed',
       summary: outcome?.summary ?? 'Couldn’t finish this.',
       ...(outcome?.links?.length && { links: outcome.links }),
+      ...(outcome?.query && { query: outcome.query }),
     });
   }
 
@@ -1293,6 +1307,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         used: (text) => {
           pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
         },
+        ...(this.config.WEB_ADDRESS_RULE !== 'off' && { allowed: (url: string) => this.allowedAddress(run, url) }),
         allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
       }),
     };
@@ -1320,6 +1335,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         zone,
         // The request without tools has no web either.
         web: withTools,
+        addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         ...(summary &&
           summaryText && {
             summary: { text: summaryText, from: dayOf(summary.periodStart, zone), to: dayOf(summary.periodEnd, zone) },
@@ -1495,6 +1511,48 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return row;
   }
 
+  // The address that a page read opens for the one the model asked for, or null: only an address that the person
+  // wrote in this chat, that a search returned or that a page read ended at. The saved messages are read once, at the
+  // reply's first page read; what the reply's own searches and page reads gave so far is added at each one.
+  private async allowedAddress(run: Run, asked: string): Promise<string | null> {
+    run.addresses ??= this.savedAddresses(run);
+    const addresses = await run.addresses;
+    for (const call of [...run.tools, ...run.outcomes.values()])
+      for (const address of openable(call)) addresses.add(address);
+    for (const source of run.sources) addresses.add(source.url);
+    return addresses.find(asked);
+  }
+
+  // The addresses in the chat's messages before the reply, also those before a summary: what the person wrote, what
+  // the searches of earlier replies returned, the pages they read, and the pages the AI's own search cited. Never
+  // the words of a reply, a summary or a page.
+  private async savedAddresses(run: Run): Promise<AllowedAddresses> {
+    const addresses = new AllowedAddresses();
+    const before = and(eq(messages.chatId, run.chatId), lt(messages.seq, run.seq));
+    const said = await this.db
+      .select({ text: messages.text })
+      .from(messages)
+      .where(and(before, eq(messages.role, 'user'), sql`${messages.text} ~ ${MAY_HOLD_ADDRESS}`))
+      .orderBy(asc(messages.seq));
+    for (const { text } of said) for (const address of addressesIn(text)) addresses.add(address);
+    const replies = await this.db
+      .select({ tools: messages.tools, sources: messages.sources })
+      .from(messages)
+      .where(
+        and(
+          before,
+          eq(messages.role, 'assistant'),
+          sql`(jsonb_array_length(${messages.tools}) > 0 or jsonb_array_length(${messages.sources}) > 0)`,
+        ),
+      )
+      .orderBy(asc(messages.seq));
+    for (const reply of replies) {
+      for (const call of reply.tools as ToolCall[]) for (const address of openable(call)) addresses.add(address);
+      for (const source of reply.sources as { url: string }[]) addresses.add(source.url);
+    }
+    return addresses;
+  }
+
   // The messages before the reply and after the summary's boundary, oldest first, read back in pages until they hold
   // more than the room.
   private async readBack(run: Run, after: number, room: number, cost: (text: string) => number) {
@@ -1560,6 +1618,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                   status: outcome.status,
                   summary: outcome.summary,
                   ...(outcome.links?.length && { links: outcome.links }),
+                  ...(outcome.query && { query: outcome.query }),
                 }
               : call;
           }),

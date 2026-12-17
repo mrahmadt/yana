@@ -27,6 +27,7 @@ export async function startYana() {
     WEB_DIR: '/nonexistent',
     MODEL_CATALOG: 'off',
     MODEL_CATALOG_SOURCE: 'models.dev',
+    WEB_ADDRESS_RULE: 'on',
     WEB_ALLOW_LOOPBACK: true,
   };
   const app: NestFastifyApplication = await createApp(config, db.db);

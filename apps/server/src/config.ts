@@ -39,6 +39,14 @@ const ConfigSchema = z.object({
     .toLowerCase()
     .pipe(z.enum(['models.dev', 'litellm']))
     .catch('models.dev'),
+  // 'off' lets a page read open any public address that the AI writes, as before the rule. Any other value, or none,
+  // keeps the rule: only an address that the person wrote in the chat or that a search returned is opened.
+  WEB_ADDRESS_RULE: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(z.enum(['on', 'off']))
+    .catch('on'),
 });
 
 // `WEB_ALLOW_LOOPBACK`: the tests' fake web on this machine may be read. Never set from the environment.

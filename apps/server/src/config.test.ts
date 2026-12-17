@@ -25,6 +25,14 @@ describe('loadConfig', () => {
     }
   });
 
+  it('keeps the web address rule on unless WEB_ADDRESS_RULE says off', () => {
+    expect(loadConfig(ENV).WEB_ADDRESS_RULE).toBe('on');
+    expect(loadConfig({ ...ENV, WEB_ADDRESS_RULE: ' Off ' }).WEB_ADDRESS_RULE).toBe('off');
+    for (const value of ['', 'no', 'false', '0', 'disabled']) {
+      expect(loadConfig({ ...ENV, WEB_ADDRESS_RULE: value }).WEB_ADDRESS_RULE).toBe('on');
+    }
+  });
+
   it('ignores capitals and spaces in both settings', () => {
     expect(loadConfig({ ...ENV, MODEL_CATALOG_SOURCE: ' LiteLLM ' }).MODEL_CATALOG_SOURCE).toBe('litellm');
     expect(loadConfig({ ...ENV, MODEL_CATALOG_SOURCE: 'Models.dev' }).MODEL_CATALOG_SOURCE).toBe('models.dev');
