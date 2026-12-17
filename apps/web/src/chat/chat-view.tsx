@@ -56,6 +56,25 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     return () => clearTimeout(timer);
   }, [announce]);
   const box = useRef<HTMLTextAreaElement>(null);
+  // A screen reader is told when a message sent during a reply waits for it or joins its task; not for the messages
+  // that were there when the chat opened.
+  const deliveries = useRef<Map<string, ChatMessage['delivery']> | null>(null);
+  useEffect(() => {
+    if (chat.phase !== 'ready') return;
+    const now = new Map(
+      chat.messages.filter((message) => message.role === 'user').map((message) => [message.id, message.delivery]),
+    );
+    const before = deliveries.current;
+    deliveries.current = now;
+    if (!before) return;
+    for (const [id, delivery] of now) {
+      const was = before.get(id);
+      if (delivery === 'waiting' && was === undefined) setAnnounce('Your message waits for the current reply');
+      else if (delivery === 'joined' && was !== 'joined') setAnnounce('Your message was added to the current task');
+    }
+  }, [chat.phase, chat.messages]);
+  // Which button's request is on its way, so that only it shows so.
+  const [acting, setActing] = useState<'send' | 'stop' | null>(null);
 
   const newest = chat.messages.at(-1);
   // The reply being written, which may be above the person's newest messages: those wait for it.
@@ -149,7 +168,9 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     setDraft('');
     box.current?.focus();
     setSending({ text, after: newest?.seq ?? 0 });
+    setActing('send');
     const sent = await chat.send(text);
+    setActing(null);
     setSending(null);
     if (!sent) setDraft((written) => written || text);
   }
@@ -295,12 +316,29 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           onKeyDown={onKeyDown}
         />
         {writing && (
-          <Button aria-label="Stop" title="Stop" busy={chat.busy} onClick={() => void chat.stop(writing)}>
-            {!chat.busy && <Square size={14} fill="currentColor" aria-hidden="true" />}
+          <Button
+            aria-label="Stop"
+            title="Stop"
+            busy={chat.busy && acting === 'stop'}
+            disabled={chat.busy}
+            onClick={async () => {
+              setActing('stop');
+              await chat.stop(writing);
+              setActing(null);
+            }}
+          >
+            {!(chat.busy && acting === 'stop') && <Square size={14} fill="currentColor" aria-hidden="true" />}
           </Button>
         )}
-        <Button type="submit" variant="primary" aria-label="Send" title="Send" busy={chat.busy} disabled={!canSend}>
-          {!chat.busy && <SendHorizontal size={16} aria-hidden="true" />}
+        <Button
+          type="submit"
+          variant="primary"
+          aria-label="Send"
+          title="Send"
+          busy={chat.busy && acting === 'send'}
+          disabled={!canSend}
+        >
+          {!(chat.busy && acting === 'send') && <SendHorizontal size={16} aria-hidden="true" />}
         </Button>
       </form>
     </div>

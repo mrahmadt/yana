@@ -339,7 +339,19 @@ export class FactsService {
     if (said.length > 0 && ![...said.map((message) => message.text), reply.text].some(looksLikeSecret)) {
       const candidates = job.recalled;
       // Only what memory kept: the reply's searches and pages are not the memory model's business.
-      const saved = (reply.tools as ToolCall[])
+      // What memory kept in this reply and in the earlier replies of its task, which handed it on to this one.
+      const earlier = await this.db
+        .select({ tools: messages.tools })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.chatId, reply.chatId),
+            eq(messages.role, 'assistant'),
+            lt(messages.seq, reply.seq),
+            previous ? sql`${messages.seq} > ${previous.seq}` : undefined,
+          ),
+        );
+      const saved = [...earlier.flatMap((row) => row.tools as ToolCall[]), ...(reply.tools as ToolCall[])]
         .filter((call) => call.status === 'done' && (call.name === 'remember' || call.name === 'learned'))
         .map((call) => call.summary);
       // As data, so that what the person pasted cannot close the parts around it.
