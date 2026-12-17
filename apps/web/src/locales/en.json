@@ -152,5 +152,124 @@
       "title": "Usage",
       "text": "The AI use of the whole server."
     }
+  },
+  "setup": {
+    "remote": {
+      "loading": "Loading remote access…",
+      "now": "Now",
+      "yanaCloud": "Yana Cloud",
+      "customNow": "My own address: {{address}}",
+      "localTitle": "Only on this network",
+      "intro": "Reach this server from your phone and other computers, wherever you are.",
+      "legend": "How to reach this server",
+      "recommended": "· Recommended",
+      "cloudText": "A free, secure link to this server. Recommended for most people.",
+      "linked": "This server is linked to Yana Cloud at <address>{{address}}</address>. Switch back to use that address again.",
+      "useCloudAgain": "Use Yana Cloud again",
+      "benefitData": "Your assistants and data stay on this server",
+      "benefitAccount": "Works with a new or existing Yana Cloud account",
+      "serverName": "Server name: {{name}}",
+      "continueCloud": "Continue with Yana Cloud",
+      "opensCloud": "Opens Yana Cloud, where you can sign in or create a free account. It’s separate from the account you use here.",
+      "otherWays": "Other ways",
+      "localText": "Use it at home or at work, on the same network as this server.",
+      "customTitle": "My own HTTPS address",
+      "customText": "Advanced: an address you already route to this server.",
+      "customLabel": "Your HTTPS address",
+      "customHint": "Use an HTTPS address you already route to this server. This does not buy a domain, set up DNS or certificates, or configure a reverse proxy.",
+      "customPlaceholder": "https://yana.example.com",
+      "linkStops": "The Yana Cloud link stops working until you choose Yana Cloud again. Your account keeps this server.",
+      "saveMethod": "Save access method",
+      "localAddress": "Local address",
+      "localAlways": "Always works on the same network as this server.",
+      "saveContinue": "Save and continue",
+      "approval": {
+        "title": "Finish in Yana Cloud",
+        "opened": "Yana Cloud opened in a new tab. Keep this page open.",
+        "open": "Open Yana Cloud to approve this server. Keep this page open.",
+        "code": "Approval code",
+        "expires": "Expires at {{time}}",
+        "signIn": "Sign in, or create a free account",
+        "newAccount": "A new account confirms its email first, then comes back to this approval.",
+        "checkCode": "Check that Cloud shows the code above",
+        "approve": "Approve this server",
+        "waiting": "Waiting for your approval in Yana Cloud. This page updates by itself.",
+        "openCloudAgain": "Open Yana Cloud again",
+        "openCloud": "Open Yana Cloud",
+        "cancel": "Cancel approval"
+      },
+      "connected": {
+        "title": "Connected through Yana Cloud",
+        "text": "Your phones and computers can reach this server from anywhere.",
+        "change": "Change",
+        "connecting": "Connecting to Yana Cloud…",
+        "off": "Remote access is turned off. Phones and computers can reach this server only on this network.",
+        "paused": "Remote access is paused until the monthly allowance resets. You can still use the local address.",
+        "devicesTitle": "Connect another device",
+        "qrTitle": "Connection QR code",
+        "scan": "On a phone, scan this code in the Yana App, then sign in. On a computer, copy the address into a browser.",
+        "connectionAddress": "Connection address",
+        "useLocal": "At home? Use the local address",
+        "usageTitle": "Cloud usage",
+        "usage": "{{used}} of {{limit}} used · Resets {{date}} UTC",
+        "manage": "Manage connection",
+        "turnOn": "Turn on remote access",
+        "turnOffWarning": "Turning off remote access disconnects phones and computers using the remote address. Keep the local address handy.",
+        "turnOff": "Turn off remote access",
+        "manageAccount": "Manage Cloud account ↗",
+        "disconnectBody": "This removes the server from your Yana Cloud account and stops remote access. You can still use the local address.",
+        "disconnect": "Disconnect from Cloud"
+      },
+      "copy": "Copy",
+      "copied": "Copied"
+    },
+    "page": {
+      "steps": {
+        "welcome": "Welcome",
+        "checks": "System check",
+        "account": "Your account",
+        "server": "Your server",
+        "ai": "Connect your AI",
+        "memory": "Assistant memory",
+        "search": "Web search",
+        "remote": "Access from anywhere",
+        "assistant": "Meet your assistant",
+        "review": "Review and finish"
+      },
+      "onlyAdmin": "Only the admin can set up this server. You’re signed in as {{email}}.",
+      "loading": "Loading setup…",
+      "progress": "Setup progress",
+      "stepOf": "Step {{step}} of {{total}}: {{name}}",
+      "done": "Done",
+      "welcome": "Welcome to {{name}}",
+      "protect": "Protect your account"
+    },
+    "review": {
+      "intro": "Check what is set up. Anything left for later can be set up in Settings.",
+      "rows": {
+        "server": "Your server",
+        "ai": "AI connection and models",
+        "memory": "Assistant memory",
+        "search": "Web search",
+        "remote": "Access from anywhere",
+        "assistant": "Your first assistant"
+      },
+      "outcome": {
+        "done": "Ready",
+        "later": "Left for later",
+        "pending": "Not set up"
+      },
+      "review": "Review",
+      "setUp": "Set up",
+      "mobileTitle": "Get the mobile app",
+      "mobileText": "Use Yana on your iPhone or Android phone. Scan the code with your phone’s camera to open the download page.",
+      "qrTitle": "Mobile app download page",
+      "openDownload": "Open the download page ↗",
+      "finish": "Finish setup"
+    },
+    "footer": {
+      "back": "Back",
+      "later": "Set up later"
+    }
   }
 }
