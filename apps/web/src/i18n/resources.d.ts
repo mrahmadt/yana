@@ -132,60 +132,110 @@ export default interface Resources {
       "take": "Take a photo"
     },
     "setup": {
-      "basics": {
-        "account": {
-          "email": "Email address",
-          "emailHint": "You sign in with this address. No email is sent to it.",
-          "intro": "This first account is the admin of the server. You add other people later; nobody can sign up on their own.",
-          "name": "Your name",
-          "password": "Password",
-          "passwordHint": "At least 8 characters.",
-          "passwordShort": "Use at least 8 characters for the password.",
-          "submit": "Create account"
+      "ai": {
+        "add": {
+          "apiKey": "API key",
+          "apiKeyOptional": "API key (if the server needs one)",
+          "back": "Back",
+          "checking": "Checking the connection and reading its models…",
+          "connect": "Connect",
+          "connectTo": "Connect {{name}}",
+          "groups": {
+            "apiKey": "API key",
+            "server": "Your own model server",
+            "subscription": "Use a plan you pay for"
+          },
+          "serverAddress": "Server address",
+          "serverAddressHint": "An OpenAI-compatible address, such as http://192.168.1.20:11434/v1."
         },
-        "checks": {
-          "again": "Check again",
-          "blocked": "Fix the required checks above, then check again.",
-          "failed": "Failed",
-          "intro": "Required checks must pass before you continue. The others matter for assistant computers, which you can set up later.",
-          "loading": "Checking this server…",
-          "next": "Create your account",
-          "optional": "Optional",
-          "passed": "Passed",
-          "required": "Required",
-          "warning": "Needs attention"
+        "addConnection": "Add a connection",
+        "chatgpt": {
+          "address": "Address of the page that did not load",
+          "addressHint": "It starts with {{url}}",
+          "finish": "Finish sign-in",
+          "intro": "Uses your ChatGPT plan. Sign in at OpenAI in a new tab. When it finishes, that tab shows a page that does not load: copy its whole address and paste it here.",
+          "signIn": "Sign in with ChatGPT ↗",
+          "tabDidNotOpen": "The tab didn’t open? <page>Open the OpenAI sign-in ↗</page>"
         },
-        "server": {
-          "name": "Server name",
-          "nameHint": "People see this name when they sign in.",
-          "submit": "Save and continue",
-          "timeZone": "Default time zone",
-          "timeZoneHint": "Used for routines and times, unless a person or a space chooses another one."
+        "chooseModelsLater": "Choose your models after adding a connection.",
+        "connection": {
+          "connected_one": "Connected · {{count}} model",
+          "connected_other": "Connected · {{count}} models",
+          "moreActions": "More actions for {{name}}",
+          "refresh": "Refresh models",
+          "remove": "Remove",
+          "updating": "Updating…"
         },
-        "twoStep": {
-          "codeLabel": "6-digit code",
-          "codeTitle": "3. Enter the code from the app",
-          "confirm": "To confirm it’s you, enter your password.",
-          "continue": "Continue",
-          "done": "Two-step sign-in is on. You’ll enter a code from your app when you sign in.",
-          "manualKey": "Can’t scan it? Enter this key in the app: <code>{{secret}}</code>",
-          "next": "Set up your server",
-          "offer": "Two-step sign-in asks for a code from an authenticator app each time you sign in, so a stolen password is not enough.",
-          "offerLater": "Two-step sign-in asks for a code from an authenticator app each time you sign in, so a stolen password is not enough. You can also set it up later.",
-          "password": "Password",
-          "qrTitle": "Authenticator setup code",
-          "recoveryText": "If you lose your phone, each of these codes signs you in once. Keep them somewhere safe.",
-          "recoveryTitle": "2. Save your recovery codes",
-          "scanText": "Scan it with an authenticator app, such as Google Authenticator, Microsoft Authenticator or 1Password.",
-          "scanTitle": "1. Scan this code",
-          "skip": "Skip for now",
-          "start": "Set up two-step sign-in",
-          "turnOn": "Turn on two-step sign-in"
+        "connections": "AI connections",
+        "copilot": {
+          "intro": "Uses your GitHub Copilot plan. You approve Yana on GitHub with a short code.",
+          "openAndEnter": "Open <page>{{url}} ↗</page> and enter this code:",
+          "signIn": "Sign in with GitHub",
+          "waiting": "Waiting for GitHub…"
         },
-        "welcome": {
-          "github": "Explore the project on GitHub ↗",
-          "intro": "Yana gives you assistants that do real work for you. Set up this server so you and the people you add can use them. It takes a few minutes, and you can leave optional steps for later.",
-          "start": "Set up this server"
+        "effort": {
+          "label": "Reasoning effort",
+          "names": {
+            "high": "High",
+            "low": "Low",
+            "max": "Maximum",
+            "medium": "Medium",
+            "minimal": "Minimal",
+            "none": "None",
+            "xhigh": "Extra high"
+          },
+          "noSetting": "This model has no effort setting.",
+          "providerDefault": "Provider default"
+        },
+        "intro": "Connect an AI you already use, then choose your models. Every assistant on this server uses these connections.",
+        "loading": "Loading AI connections…",
+        "models": {
+          "assistant": "Default assistant model",
+          "assistantHint": "New assistants and their routines use this model.",
+          "background": "Background work",
+          "backgroundHint": "Memory and conversation summaries. A small, fast model keeps costs down.",
+          "choose": "Choose a model",
+          "judge": "Safety check",
+          "judgeHint": "When someone lets assistants act on their own (Auto), this model checks which actions are safe.",
+          "recommended": "Recommended ({{name}})",
+          "recommendedNone": "Recommended (none of your connections offers a trusted model yet)",
+          "sameAsAssistant": "Same as the assistant model",
+          "title": "Your models"
+        },
+        "noConnections": "No AI connections yet.",
+        "saveAndContinue": "Save and continue",
+        "test": {
+          "answered": "The model answered in {{seconds}} seconds.",
+          "intro": "Sends one short test message to the provider, which may charge for it. No chat is saved.",
+          "model": "Model to test",
+          "noToolUse": "It did not use the test tool. Assistants need a model that uses tools to do work.",
+          "run": "Run test",
+          "running": "Running test…",
+          "title": "Test a model",
+          "toolUse": "It can use tools, which assistants need to do work."
+        },
+        "voice": {
+          "automatic": "Automatic",
+          "defaultVoice": "Default voice",
+          "dictation": "Dictation",
+          "dictationDevice": "The phone’s or browser’s own",
+          "dictationHint": "Turns what people say into text in the chat.",
+          "noSpeakers": "None of your connections can read aloud yet. Google, xAI, Groq, Mistral and OpenRouter can, and so can each phone or computer.",
+          "off": "Off",
+          "readAloud": "Read aloud",
+          "readAloudDevice": "The phone’s or computer’s own",
+          "readAloudHint": "Reads replies out loud.",
+          "sample": "Hello! This is how I sound when I read a reply aloud.",
+          "standardVoice": "Standard voice",
+          "title": "Voice"
+        },
+        "windows": {
+          "done": "Done",
+          "hint": "Tokens, such as 32768",
+          "intro": "How many tokens each model of your server can read at once. Enter it when your server holds less than Yana assumes, so that long chats are summarized in time. Leave it empty for the server's own figure, or 32,000.",
+          "notANumber": "Enter a number of tokens",
+          "saved": "Saved",
+          "title": "Context windows"
         }
       }
     },

@@ -15,23 +15,19 @@ import type {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { asVoice, speakSample, useDeviceVoices } from '../chat/device-voice';
 import { Loading, Waiting } from '../components/loading';
 import { Dialog, Disclosure, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { type HearVoice, playSound, VoiceSelect } from '../components/voice-select';
+import { i18n } from '../i18n';
+import { OutLink } from '../i18n/links';
 import { StepFooter, type StepProps } from './footer';
 
-const EFFORT_NAMES: Record<ReasoningEffort, string> = {
-  none: 'None',
-  minimal: 'Minimal',
-  low: 'Low',
-  medium: 'Medium',
-  high: 'High',
-  xhigh: 'Extra high',
-  max: 'Maximum',
-};
+// The name of a reasoning effort, in the interface's language.
+const effortName = (effort: ReasoningEffort) => i18n.t(`setup.ai.effort.names.${effort}`);
 
 type List = 'models' | 'embeddingModels' | 'transcriptionModels';
 
@@ -114,6 +110,7 @@ export function ModelFields({
   // What the effort follows while no model is chosen.
   emptyEffort?: string;
 }) {
+  const { t } = useTranslation();
   const efforts = findModel(connections, value)?.efforts ?? [];
   return (
     <div className="stack">
@@ -123,8 +120,8 @@ export function ModelFields({
         )}
       </Field>
       <Field
-        label="Reasoning effort"
-        hint={value ? (efforts.length === 0 ? 'This model has no effort setting.' : undefined) : emptyEffort}
+        label={t('setup.ai.effort.label')}
+        hint={value ? (efforts.length === 0 ? t('setup.ai.effort.noSetting') : undefined) : emptyEffort}
       >
         {(props) => (
           <select
@@ -136,10 +133,10 @@ export function ModelFields({
               value && onChange({ ...value, effort: (event.target.value || null) as ReasoningEffort | null })
             }
           >
-            <option value="">Provider default</option>
+            <option value="">{t('setup.ai.effort.providerDefault')}</option>
             {efforts.map((effort) => (
               <option key={effort} value={effort}>
-                {EFFORT_NAMES[effort]}
+                {effortName(effort)}
               </option>
             ))}
           </select>
@@ -150,6 +147,7 @@ export function ModelFields({
 }
 
 export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const connections = useConnections();
   const saved = useQuery({
@@ -197,22 +195,20 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     }
   };
 
-  if (connections.isPending || saved.isPending) return <Loading label="Loading AI connections…" page />;
+  if (connections.isPending || saved.isPending) return <Loading label={t('setup.ai.loading')} page />;
   const recommended = saved.data?.recommendedJudge;
   const recommendedName = recommended && findModel(list, recommended)?.name;
 
   return (
     <div className="stack-24">
-      <p className="supporting">
-        Connect an AI you already use, then choose your models. Every assistant on this server uses these connections.
-      </p>
+      <p className="supporting">{t('setup.ai.intro')}</p>
       {connections.error && <Notice tone="error">{connections.error.message}</Notice>}
 
       <section className="stack" aria-labelledby="connections-title">
-        <h2 id="connections-title">AI connections</h2>
+        <h2 id="connections-title">{t('setup.ai.connections')}</h2>
         <div className="panel">
           {list.length === 0 ? (
-            <p className="supporting">No AI connections yet.</p>
+            <p className="supporting">{t('setup.ai.noConnections')}</p>
           ) : (
             <ul className="list">
               {list.map((connection) => (
@@ -221,7 +217,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
             </ul>
           )}
           <Button variant={list.length === 0 ? 'primary' : 'secondary'} onClick={() => setAdding(true)}>
-            Add a connection
+            {t('setup.ai.addConnection')}
           </Button>
         </div>
       </section>
@@ -235,36 +231,36 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
       />
 
       {list.length === 0 ? (
-        <p className="supporting">Choose your models after adding a connection.</p>
+        <p className="supporting">{t('setup.ai.chooseModelsLater')}</p>
       ) : (
         <>
           <section className="stack-24" aria-labelledby="models-title">
-            <h2 id="models-title">Your models</h2>
+            <h2 id="models-title">{t('setup.ai.models.title')}</h2>
             <div className="grid-2">
               <ModelFields
-                label="Default assistant model"
-                hint="New assistants and their routines use this model."
-                empty="Choose a model"
+                label={t('setup.ai.models.assistant')}
+                hint={t('setup.ai.models.assistantHint')}
+                empty={t('setup.ai.models.choose')}
                 connections={list}
                 value={current.assistantModel}
                 onChange={(value) => value && edit({ assistantModel: value })}
               />
               <ModelFields
-                label="Background work"
-                hint="Memory and conversation summaries. A small, fast model keeps costs down."
-                empty="Same as the assistant model"
+                label={t('setup.ai.models.background')}
+                hint={t('setup.ai.models.backgroundHint')}
+                empty={t('setup.ai.models.sameAsAssistant')}
                 connections={list}
                 value={current.backgroundModel}
                 onChange={(value) => edit({ backgroundModel: value })}
               />
             </div>
             <ModelFields
-              label="Safety check"
-              hint="When someone lets assistants act on their own (Auto), this model checks which actions are safe."
+              label={t('setup.ai.models.judge')}
+              hint={t('setup.ai.models.judgeHint')}
               empty={
                 recommendedName
-                  ? `Recommended (${recommendedName})`
-                  : 'Recommended (none of your connections offers a trusted model yet)'
+                  ? t('setup.ai.models.recommended', { name: recommendedName })
+                  : t('setup.ai.models.recommendedNone')
               }
               connections={list}
               value={current.judgeModel}
@@ -274,7 +270,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
 
           <VoiceSection connections={list} value={current} onChange={edit} />
 
-          <Disclosure label="Test a model">
+          <Disclosure label={t('setup.ai.test.title')}>
             <ModelTest connections={list} />
           </Disclosure>
         </>
@@ -284,7 +280,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
       <StepFooter onBack={onBack} later={onLater}>
         {list.length > 0 && (
           <Button variant="primary" onClick={save} busy={busy} disabled={!current.assistantModel}>
-            {inSettings ? 'Save' : 'Save and continue'}
+            {inSettings ? t('common.save') : t('setup.ai.saveAndContinue')}
           </Button>
         )}
       </StepFooter>
@@ -293,6 +289,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
 }
 
 function ConnectionRow({ connection, onChanged }: { connection: Connection; onChanged: () => Promise<void> }) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = (path: string, method: string) => async () => {
@@ -320,21 +317,28 @@ function ConnectionRow({ connection, onChanged }: { connection: Connection; onCh
       </div>
       <div className="row">
         {busy ? (
-          <Waiting label="Updating…" />
+          <Waiting label={t('setup.ai.connection.updating')} />
         ) : (
           <span className="status passed">
             <CheckCircle2 size={16} aria-hidden="true" />
-            Connected · {count} {count === 1 ? 'model' : 'models'}
+            {t('setup.ai.connection.connected', { count })}
           </span>
         )}
         <RowMenu
-          label={`More actions for ${connection.label}`}
+          label={t('setup.ai.connection.moreActions', { name: connection.label })}
           items={[
-            { label: 'Refresh models', onSelect: run(`/api/ai/connections/${connection.id}/refresh`, 'POST') },
+            {
+              label: t('setup.ai.connection.refresh'),
+              onSelect: run(`/api/ai/connections/${connection.id}/refresh`, 'POST'),
+            },
             ...(connection.provider === 'openai-compatible' && count > 0
-              ? [{ label: 'Context windows', onSelect: () => setWindows(true) }]
+              ? [{ label: t('setup.ai.windows.title'), onSelect: () => setWindows(true) }]
               : []),
-            { label: 'Remove', danger: true, onSelect: run(`/api/ai/connections/${connection.id}`, 'DELETE') },
+            {
+              label: t('setup.ai.connection.remove'),
+              danger: true,
+              onSelect: run(`/api/ai/connections/${connection.id}`, 'DELETE'),
+            },
           ]}
         />
       </div>
@@ -353,19 +357,17 @@ function WindowsDialog({
   onClose: () => void;
   onChanged: () => Promise<void>;
 }) {
+  const { t } = useTranslation();
   return (
-    <Dialog open title="Context windows" onClose={onClose}>
-      <p className="supporting">
-        How many tokens each model of your server can read at once. Enter it when your server holds less than Yana
-        assumes, so that long chats are summarized in time. Leave it empty for the server's own figure, or 32,000.
-      </p>
+    <Dialog open title={t('setup.ai.windows.title')} onClose={onClose}>
+      <p className="supporting">{t('setup.ai.windows.intro')}</p>
       <div className="stack">
         {connection.models.map((model) => (
           <WindowField key={model.id} connectionId={connection.id} model={model} onChanged={onChanged} />
         ))}
       </div>
       <div className="row">
-        <Button onClick={onClose}>Done</Button>
+        <Button onClick={onClose}>{t('setup.ai.windows.done')}</Button>
       </div>
     </Dialog>
   );
@@ -380,6 +382,7 @@ function WindowField({
   model: Model;
   onChanged: () => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const [value, setValue] = useState(model.contextWindow ? String(model.contextWindow) : '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -390,7 +393,7 @@ function WindowField({
     setSaved(false);
     try {
       const tokens = value.trim() === '' ? null : Number.parseInt(value.replace(/[,\s]/g, ''), 10);
-      if (tokens !== null && !Number.isFinite(tokens)) throw new Error('Enter a number of tokens');
+      if (tokens !== null && !Number.isFinite(tokens)) throw new Error(t('setup.ai.windows.notANumber'));
       await api('PUT', `/api/ai/connections/${connectionId}/window`, { model: model.id, tokens });
       await onChanged();
       setSaved(true);
@@ -401,7 +404,7 @@ function WindowField({
     }
   };
   return (
-    <Field label={model.name} hint={saved ? 'Saved' : 'Tokens, such as 32768'} error={error}>
+    <Field label={model.name} hint={saved ? t('setup.ai.windows.saved') : t('setup.ai.windows.hint')} error={error}>
       {(props) => (
         <div className="row">
           <input
@@ -415,7 +418,7 @@ function WindowField({
             }}
           />
           <Button busy={busy} onClick={() => void save()}>
-            Save
+            {t('common.save')}
           </Button>
         </div>
       )}
@@ -423,10 +426,11 @@ function WindowField({
   );
 }
 
-const GROUPS: { title: string; kind: Provider['kind'] }[] = [
-  { title: 'Use a plan you pay for', kind: 'subscription' },
-  { title: 'API key', kind: 'api_key' },
-  { title: 'Your own model server', kind: 'server' },
+// The kinds of connection, each with the key of its title.
+const GROUPS: { title: 'subscription' | 'apiKey' | 'server'; kind: Provider['kind'] }[] = [
+  { title: 'subscription', kind: 'subscription' },
+  { title: 'apiKey', kind: 'api_key' },
+  { title: 'server', kind: 'server' },
 ];
 
 function AddConnectionDialog({
@@ -438,6 +442,7 @@ function AddConnectionDialog({
   onClose: () => void;
   onAdded: () => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const providers = useQuery({
     queryKey: ['ai', 'providers'],
     queryFn: () => api<Provider[]>('GET', '/api/ai/providers'),
@@ -476,12 +481,16 @@ function AddConnectionDialog({
   };
 
   return (
-    <Dialog open={open} title={provider ? `Connect ${provider.label}` : 'Add a connection'} onClose={onClose}>
+    <Dialog
+      open={open}
+      title={provider ? t('setup.ai.add.connectTo', { name: provider.label }) : t('setup.ai.addConnection')}
+      onClose={onClose}
+    >
       {!provider ? (
         <div className="stack-24">
           {GROUPS.map((group) => (
             <div key={group.kind} className="stack-8">
-              <h3 className="label">{group.title}</h3>
+              <h3 className="label">{t(`setup.ai.add.groups.${group.title}`)}</h3>
               <div className="tiles">
                 {providers.data
                   ?.filter((item) => item.kind === group.kind)
@@ -497,7 +506,7 @@ function AddConnectionDialog({
       ) : (
         <div className="stack">
           {provider.kind === 'server' && (
-            <Field label="Server address" hint="An OpenAI-compatible address, such as http://192.168.1.20:11434/v1.">
+            <Field label={t('setup.ai.add.serverAddress')} hint={t('setup.ai.add.serverAddressHint')}>
               {(props) => (
                 <input
                   {...props}
@@ -510,7 +519,7 @@ function AddConnectionDialog({
             </Field>
           )}
           {provider.kind !== 'subscription' && (
-            <Field label={provider.kind === 'server' ? 'API key (if the server needs one)' : 'API key'}>
+            <Field label={provider.kind === 'server' ? t('setup.ai.add.apiKeyOptional') : t('setup.ai.add.apiKey')}>
               {(props) => (
                 <input
                   {...props}
@@ -525,10 +534,10 @@ function AddConnectionDialog({
           )}
           {provider.id === 'chatgpt' && <ChatGptSignIn onAdded={onAdded} />}
           {provider.id === 'github-copilot' && <CopilotSignIn onAdded={onAdded} />}
-          {busy && <p className="supporting">Checking the connection and reading its models…</p>}
+          {busy && <p className="supporting">{t('setup.ai.add.checking')}</p>}
           {error && <Notice tone="error">{error}</Notice>}
           <div className="setup-footer">
-            <Button onClick={() => setProvider(null)}>Back</Button>
+            <Button onClick={() => setProvider(null)}>{t('setup.ai.add.back')}</Button>
             {provider.kind !== 'subscription' && (
               <div className="end">
                 <Button
@@ -537,7 +546,7 @@ function AddConnectionDialog({
                   busy={busy}
                   disabled={provider.kind === 'api_key' ? !apiKey.trim() : !baseUrl.trim()}
                 >
-                  Connect
+                  {t('setup.ai.add.connect')}
                 </Button>
               </div>
             )}
@@ -549,6 +558,7 @@ function AddConnectionDialog({
 }
 
 function ChatGptSignIn({ onAdded }: { onAdded: () => Promise<void> }) {
+  const { t } = useTranslation();
   const [attempt, setAttempt] = useState<ChatGptStart | null>(null);
   const [pasted, setPasted] = useState('');
   const [busy, setBusy] = useState(false);
@@ -581,32 +591,32 @@ function ChatGptSignIn({ onAdded }: { onAdded: () => Promise<void> }) {
 
   return (
     <div className="stack">
-      <p className="supporting">
-        Uses your ChatGPT plan. Sign in at OpenAI in a new tab. When it finishes, that tab shows a page that does not
-        load: copy its whole address and paste it here.
-      </p>
+      <p className="supporting">{t('setup.ai.chatgpt.intro')}</p>
       {!attempt ? (
         <div>
           <Button variant="primary" onClick={start}>
-            Sign in with ChatGPT ↗
+            {t('setup.ai.chatgpt.signIn')}
           </Button>
         </div>
       ) : (
         <>
           <p className="supporting">
-            The tab didn’t open?{' '}
-            <a href={attempt.authorizeUrl} target="_blank" rel="noreferrer">
-              Open the OpenAI sign-in ↗
-            </a>
+            <Trans
+              i18nKey="setup.ai.chatgpt.tabDidNotOpen"
+              components={{ page: <OutLink href={attempt.authorizeUrl} /> }}
+            />
           </p>
-          <Field label="Address of the page that did not load" hint={`It starts with ${attempt.redirectUri}`}>
+          <Field
+            label={t('setup.ai.chatgpt.address')}
+            hint={t('setup.ai.chatgpt.addressHint', { url: attempt.redirectUri })}
+          >
             {(props) => (
               <input {...props} className="input" value={pasted} onChange={(event) => setPasted(event.target.value)} />
             )}
           </Field>
           <div>
             <Button variant="primary" onClick={finish} busy={busy} disabled={!pasted.trim()}>
-              Finish sign-in
+              {t('setup.ai.chatgpt.finish')}
             </Button>
           </div>
         </>
@@ -617,6 +627,7 @@ function ChatGptSignIn({ onAdded }: { onAdded: () => Promise<void> }) {
 }
 
 function CopilotSignIn({ onAdded }: { onAdded: () => Promise<void> }) {
+  const { t } = useTranslation();
   const [attempt, setAttempt] = useState<CopilotStart | null>(null);
   const added = useRef(onAdded);
   added.current = onAdded;
@@ -663,33 +674,30 @@ function CopilotSignIn({ onAdded }: { onAdded: () => Promise<void> }) {
 
   return (
     <div className="stack">
-      <p className="supporting">Uses your GitHub Copilot plan. You approve Yana on GitHub with a short code.</p>
+      <p className="supporting">{t('setup.ai.copilot.intro')}</p>
       {!attempt ? (
         <div>
           <Button variant="primary" onClick={start} busy={busy}>
-            Sign in with GitHub
+            {t('setup.ai.copilot.signIn')}
           </Button>
         </div>
       ) : (
         <div className="stack">
           <p>
-            Open{' '}
-            <a href={attempt.verificationUri} target="_blank" rel="noreferrer">
-              {attempt.verificationUri} ↗
-            </a>{' '}
-            and enter this code:
+            <Trans
+              i18nKey="setup.ai.copilot.openAndEnter"
+              values={{ url: attempt.verificationUri }}
+              components={{ page: <OutLink href={attempt.verificationUri} /> }}
+            />
           </p>
           <p className="user-code">{attempt.userCode}</p>
-          <Waiting label="Waiting for GitHub…" />
+          <Waiting label={t('setup.ai.copilot.waiting')} />
         </div>
       )}
       {error && <Notice tone="error">{error}</Notice>}
     </div>
   );
 }
-
-// A short sample of a voice: through the admin's chosen connection, or on this device.
-const SAMPLE = 'Hello! This is how I sound when I read a reply aloud.';
 
 function VoiceSection({
   connections,
@@ -700,6 +708,7 @@ function VoiceSection({
   value: Pick<AiDefaults, 'dictation' | 'readAloud'>;
   onChange: (change: Partial<AiDefaults>) => void;
 }) {
+  const { t } = useTranslation();
   const speakers = connections.filter((connection) => connection.speech);
   const dictation = value.dictation.kind === 'model' ? key(value.dictation.model) : 'device';
   const readAloud = value.readAloud.kind === 'connection' ? value.readAloud.connectionId : value.readAloud.kind;
@@ -722,10 +731,11 @@ function VoiceSection({
   const deviceVoices = useDeviceVoices(device);
   const voices = device ? deviceVoices.map(asVoice) : (serverVoices.data ?? []);
 
+  // A short sample of a voice: through the admin's chosen connection, or on this device.
   const hear: HearVoice = async (choice, signal) => {
     if (device) {
       const found = choice ? deviceVoices.find((item) => item.voiceURI === choice.id) : undefined;
-      return speakSample(SAMPLE, found, signal);
+      return speakSample(t('setup.ai.voice.sample'), found, signal);
     }
     let sound: { mimeType: string; data: string };
     try {
@@ -741,9 +751,9 @@ function VoiceSection({
 
   return (
     <section className="stack" aria-labelledby="voice-title">
-      <h2 id="voice-title">Voice</h2>
+      <h2 id="voice-title">{t('setup.ai.voice.title')}</h2>
       <div className="grid-2">
-        <Field label="Dictation" hint="Turns what people say into text in the chat.">
+        <Field label={t('setup.ai.voice.dictation')} hint={t('setup.ai.voice.dictationHint')}>
           {(props) => (
             <select
               {...props}
@@ -754,7 +764,7 @@ function VoiceSection({
                 onChange({ dictation: model ? { kind: 'model', model } : { kind: 'device' } });
               }}
             >
-              <option value="device">The phone’s or browser’s own</option>
+              <option value="device">{t('setup.ai.voice.dictationDevice')}</option>
               {connections
                 .filter((connection) => connection.transcriptionModels.length > 0)
                 .map((connection) => (
@@ -771,12 +781,8 @@ function VoiceSection({
         </Field>
         <div className="stack-8">
           <Field
-            label="Read aloud"
-            hint={
-              speakers.length === 0 && !device
-                ? 'None of your connections can read aloud yet. Google, xAI, Groq, Mistral and OpenRouter can, and so can each phone or computer.'
-                : 'Reads replies out loud.'
-            }
+            label={t('setup.ai.voice.readAloud')}
+            hint={speakers.length === 0 && !device ? t('setup.ai.voice.noSpeakers') : t('setup.ai.voice.readAloudHint')}
           >
             {(props) => (
               <select
@@ -795,23 +801,23 @@ function VoiceSection({
                   });
                 }}
               >
-                <option value="automatic">Automatic</option>
+                <option value="automatic">{t('setup.ai.voice.automatic')}</option>
                 {speakers.map((connection) => (
                   <option key={connection.id} value={connection.id}>
                     {connection.label}
                   </option>
                 ))}
-                <option value="device">The phone’s or computer’s own</option>
-                <option value="off">Off</option>
+                <option value="device">{t('setup.ai.voice.readAloudDevice')}</option>
+                <option value="off">{t('setup.ai.voice.off')}</option>
               </select>
             )}
           </Field>
           {(device || speaker) && (
             <VoiceSelect
-              label="Default voice"
+              label={t('setup.ai.voice.defaultVoice')}
               voices={voices}
               value={voice?.id ?? null}
-              defaultLabel="Standard voice"
+              defaultLabel={t('setup.ai.voice.standardVoice')}
               loading={!device && serverVoices.isFetching}
               error={serverVoices.error ? errorText(serverVoices.error) : null}
               onHear={hear}
@@ -833,6 +839,7 @@ function VoiceSection({
 }
 
 function ModelTest({ connections }: { connections: Connection[] }) {
+  const { t } = useTranslation();
   const [model, setModel] = useState<ModelRef | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ModelTestResult | null>(null);
@@ -854,12 +861,10 @@ function ModelTest({ connections }: { connections: Connection[] }) {
 
   return (
     <>
-      <p className="supporting">
-        Sends one short test message to the provider, which may charge for it. No chat is saved.
-      </p>
+      <p className="supporting">{t('setup.ai.test.intro')}</p>
       <ModelFields
-        label="Model to test"
-        empty="Choose a model"
+        label={t('setup.ai.test.model')}
+        empty={t('setup.ai.models.choose')}
         connections={connections}
         value={model}
         onChange={(value) => {
@@ -869,17 +874,15 @@ function ModelTest({ connections }: { connections: Connection[] }) {
       />
       <div>
         <Button onClick={run} busy={busy} disabled={!model}>
-          {busy ? 'Running test…' : 'Run test'}
+          {busy ? t('setup.ai.test.running') : t('setup.ai.test.run')}
         </Button>
       </div>
       {error && <Notice tone="error">{error}</Notice>}
       {result?.ok && (
         <Notice tone={result.toolUse ? 'success' : 'warning'}>
           <p>
-            The model answered in {(result.ms / 1000).toFixed(1)} seconds.{' '}
-            {result.toolUse
-              ? 'It can use tools, which assistants need to do work.'
-              : 'It did not use the test tool. Assistants need a model that uses tools to do work.'}
+            {t('setup.ai.test.answered', { seconds: (result.ms / 1000).toFixed(1) })}{' '}
+            {result.toolUse ? t('setup.ai.test.toolUse') : t('setup.ai.test.noToolUse')}
           </p>
         </Notice>
       )}
