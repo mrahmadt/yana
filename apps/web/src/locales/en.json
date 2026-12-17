@@ -152,5 +152,113 @@
       "title": "Usage",
       "text": "The AI use of the whole server."
     }
+  },
+  "setup": {
+    "ai": {
+      "loading": "Loading AI connections…",
+      "intro": "Connect an AI you already use, then choose your models. Every assistant on this server uses these connections.",
+      "connections": "AI connections",
+      "noConnections": "No AI connections yet.",
+      "addConnection": "Add a connection",
+      "chooseModelsLater": "Choose your models after adding a connection.",
+      "saveAndContinue": "Save and continue",
+      "effort": {
+        "label": "Reasoning effort",
+        "noSetting": "This model has no effort setting.",
+        "providerDefault": "Provider default",
+        "names": {
+          "none": "None",
+          "minimal": "Minimal",
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High",
+          "xhigh": "Extra high",
+          "max": "Maximum"
+        }
+      },
+      "models": {
+        "title": "Your models",
+        "assistant": "Default assistant model",
+        "assistantHint": "New assistants and their routines use this model.",
+        "choose": "Choose a model",
+        "background": "Background work",
+        "backgroundHint": "Memory and conversation summaries. A small, fast model keeps costs down.",
+        "sameAsAssistant": "Same as the assistant model",
+        "judge": "Safety check",
+        "judgeHint": "When someone lets assistants act on their own (Auto), this model checks which actions are safe.",
+        "recommended": "Recommended ({{name}})",
+        "recommendedNone": "Recommended (none of your connections offers a trusted model yet)"
+      },
+      "connection": {
+        "updating": "Updating…",
+        "connected_one": "Connected · {{count}} model",
+        "connected_other": "Connected · {{count}} models",
+        "moreActions": "More actions for {{name}}",
+        "refresh": "Refresh models",
+        "remove": "Remove"
+      },
+      "windows": {
+        "title": "Context windows",
+        "intro": "How many tokens each model of your server can read at once. Enter it when your server holds less than Yana assumes, so that long chats are summarized in time. Leave it empty for the server's own figure, or 32,000.",
+        "done": "Done",
+        "saved": "Saved",
+        "hint": "Tokens, such as 32768",
+        "notANumber": "Enter a number of tokens"
+      },
+      "add": {
+        "connectTo": "Connect {{name}}",
+        "groups": {
+          "subscription": "Use a plan you pay for",
+          "apiKey": "API key",
+          "server": "Your own model server"
+        },
+        "serverAddress": "Server address",
+        "serverAddressHint": "An OpenAI-compatible address, such as http://192.168.1.20:11434/v1.",
+        "apiKey": "API key",
+        "apiKeyOptional": "API key (if the server needs one)",
+        "checking": "Checking the connection and reading its models…",
+        "back": "Back",
+        "connect": "Connect"
+      },
+      "chatgpt": {
+        "intro": "Uses your ChatGPT plan. Sign in at OpenAI in a new tab. When it finishes, that tab shows a page that does not load: copy its whole address and paste it here.",
+        "signIn": "Sign in with ChatGPT ↗",
+        "tabDidNotOpen": "The tab didn’t open? <page>Open the OpenAI sign-in ↗</page>",
+        "address": "Address of the page that did not load",
+        "addressHint": "It starts with {{url}}",
+        "finish": "Finish sign-in"
+      },
+      "copilot": {
+        "intro": "Uses your GitHub Copilot plan. You approve Yana on GitHub with a short code.",
+        "signIn": "Sign in with GitHub",
+        "openAndEnter": "Open <page>{{url}} ↗</page> and enter this code:",
+        "waiting": "Waiting for GitHub…"
+      },
+      "voice": {
+        "title": "Voice",
+        "sample": "Hello! This is how I sound when I read a reply aloud.",
+        "dictation": "Dictation",
+        "dictationHint": "Turns what people say into text in the chat.",
+        "dictationDevice": "The phone’s or browser’s own",
+        "readAloud": "Read aloud",
+        "readAloudHint": "Reads replies out loud.",
+        "noSpeakers": "None of your connections can read aloud yet. Google, xAI, Groq, Mistral and OpenRouter can, and so can each phone or computer.",
+        "automatic": "Automatic",
+        "readAloudDevice": "The phone’s or computer’s own",
+        "off": "Off",
+        "defaultVoice": "Default voice",
+        "standardVoice": "Standard voice"
+      },
+      "test": {
+        "title": "Test a model",
+        "intro": "Sends one short test message to the provider, which may charge for it. No chat is saved.",
+        "model": "Model to test",
+        "running": "Running test…",
+        "run": "Run test",
+        "answered": "The model answered in {{seconds}} seconds.",
+        "toolUse": "It can use tools, which assistants need to do work.",
+        "noToolUse": "It did not use the test tool. Assistants need a model that uses tools to do work."
+      }
+    }
   }
 }
