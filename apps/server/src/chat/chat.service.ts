@@ -240,7 +240,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .set({ continuable: false, continuation: null })
       .where(
         and(
-          eq(messages.continuable, true),
+          isNotNull(messages.continuation),
+          ne(messages.status, 'streaming'),
           sql`(${messages.continuation}->>'pausedAt')::timestamptz < now() - interval '7 days'`,
         ),
       );
@@ -649,6 +650,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .update(messages)
           .set({ delivery: end.status !== 'stopped' && joined ? 'joined' : null })
           .where(inArray(messages.id, people));
+        // Answered by a new reply, an earlier one that stopped at its limit can no longer go on (only the newest can).
+        if (!joined && end.continuable)
+          await tx.update(messages).set({ continuable: false, continuation: null }).where(eq(messages.id, run.id));
         if (end.status !== 'stopped') {
           next = randomUUID();
           const workflowId = replyWorkflowId(next, 1);
@@ -663,6 +667,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           await enqueueReply(client, next, workflowId);
         }
       }
+      // A task that ended with an answer no longer needs what its earlier replies did.
+      if (!next && end.status === 'complete' && !end.continuable && run.continues)
+        await tx.execute(sql`
+          with recursive task(id) as (
+            select ${run.continues}::uuid
+            union select m.continues from messages m join task on m.id = task.id where m.continues is not null
+          )
+          update messages set continuation = null where id in (select id from task)`);
       await client.query('commit');
       return { ended: true, next, people };
     } catch (error) {
@@ -1541,7 +1553,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           continuation:
             status === 'complete' && run.handoff
               ? // Handed its task on: what it did stays, for the reply that goes on (it is not Keep going's).
-                { text: run.text, steps: keptSteps(run.handoff), tools: [], sources: [] }
+                {
+                  text: run.text,
+                  steps: keptSteps(run.handoff),
+                  tools: [],
+                  sources: [],
+                  pausedAt: new Date().toISOString(),
+                }
               : status === 'complete' && run.paused
                 ? {
                     text: run.text,

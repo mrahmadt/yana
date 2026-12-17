@@ -1942,6 +1942,7 @@ describe('sending while the assistant works', () => {
   let slowUrl = '';
   let hits = 0;
   let free: () => void = () => {};
+  let body = 'Hotels in Paris, France: three found.';
   const rows = async () =>
     (
       await yana.db.pool.query(
@@ -1964,7 +1965,7 @@ describe('sending while the assistant works', () => {
       hits += 1;
       free = () => {
         response.setHeader('content-type', 'text/plain');
-        response.end('Hotels in Paris, France: three found.');
+        response.end(body);
       };
     });
     await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve));
@@ -2005,9 +2006,12 @@ describe('sending while the assistant works', () => {
     // The reply that took the task on had what the page read gave, then the joined message, last.
     const sent = ai.requests.slice(asked);
     expect(sent).toHaveLength(1);
-    const messages = JSON.stringify(sent[0]?.messages);
-    expect(messages).toContain('three found');
-    expect(messages).not.toContain('"status":"done"');
+    // What the page read gave the model, as the model had it: the page, without the line the page shows.
+    const read = sent[0]?.messages.find((message) => message.role === 'tool');
+    const output = JSON.parse(String(read?.content));
+    expect(JSON.stringify(output)).toContain('three found');
+    expect(output).not.toHaveProperty('status');
+    expect(output).not.toHaveProperty('summary');
     expect(JSON.stringify(sent[0]?.messages.at(-1))).toContain('Sorry, Paris, Texas');
   });
 
@@ -2075,5 +2079,99 @@ describe('sending while the assistant works', () => {
       { role: 'user', text: 'And a short one', delivery: null },
       { id: next.id, status: 'complete', continues: null },
     ]);
+  });
+
+  // The reply that answers what waited, once the first one ended.
+  const nextAfter = (page: Awaited<ReturnType<typeof listen>>, id: string) =>
+    page.until(
+      (event) =>
+        event.type === 'message' &&
+        event.message.role === 'assistant' &&
+        event.message.id !== id &&
+        event.message.status !== 'streaming' &&
+        event.message,
+    );
+
+  it('answers what waited for a reply that failed', async () => {
+    const page = await listen(admin);
+    ai.hold = true;
+    const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'One thing' });
+    await page.until((event) => event.type === 'delta' && event.messageId === first.json.reply.id);
+    await admin.post(`/api/chats/${chat}/messages`, { text: 'And another' });
+    ai.cut = true;
+    ai.hold = false;
+    ai.release();
+    expect(await page.ended(first.json.reply.id)).toMatchObject({ status: 'failed' });
+    ai.cut = false;
+    expect(await nextAfter(page, first.json.reply.id)).toMatchObject({ status: 'complete', text: 'Hello there' });
+    page.close();
+    expect((await rows()).at(-2)).toMatchObject({ text: 'And another', delivery: null });
+  });
+
+  it('answers with the next message what waited before Stop, and before a reply that broke off', async () => {
+    const page = await listen(admin);
+    ai.hold = true;
+    const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'Count to ten' });
+    await page.until((event) => event.type === 'delta' && event.messageId === first.json.reply.id);
+    await admin.post(`/api/chats/${chat}/messages`, { text: 'Slowly' });
+    await admin.post(`/api/chats/${chat}/messages/${first.json.reply.id}/stop`, { attempt: 1 });
+    ai.hold = false;
+    ai.release();
+    const next = await admin.post(`/api/chats/${chat}/messages`, { text: 'Go on' });
+    expect(next.json.reply).toMatchObject({ status: 'streaming' });
+    await page.ended(next.json.reply.id);
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('Slowly');
+
+    // A reply cut off by a crash leaves a message waiting: the next message answers it, and nothing answers it twice.
+    const [orphan] = (
+      await yana.db.pool.query(
+        `insert into messages (chat_id, role, status, text) values ($1, 'assistant', 'streaming', 'Half') returning id`,
+        [chat],
+      )
+    ).rows;
+    await yana.db.pool.query(
+      `insert into messages (chat_id, role, text, delivery) values ($1, 'user', 'Still there?', 'waiting')`,
+      [chat],
+    );
+    const asked = ai.requests.length;
+    const after = await admin.post(`/api/chats/${chat}/messages`, { text: 'Hello?' });
+    expect(after.json.reply).toMatchObject({ status: 'streaming' });
+    await page.ended(after.json.reply.id);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    page.close();
+    expect(ai.requests.length - asked).toBe(1);
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('Still there?');
+    const all = await rows();
+    expect(all.find((row) => row.id === orphan.id)).toMatchObject({ status: 'failed' });
+    expect(all.find((row) => row.text === 'Still there?')).toMatchObject({ delivery: null });
+  });
+
+  it('keeps the task’s first message and the joined one in a small window', async () => {
+    const windowIs = (tokens: number | null) =>
+      yana.db.pool.query(
+        `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb where id = $1`,
+        [connectionId, tokens],
+      );
+    body = 'Long page. '.repeat(4000);
+    await windowIs(8000);
+    try {
+      const page = await listen(admin);
+      ai.calls.push({ name: 'web_fetch', args: [{ url: slowUrl }] });
+      const before = hits;
+      const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'THE ORIGINAL TASK' });
+      await vi.waitFor(() => expect(hits).toBeGreaterThan(before));
+      await admin.post(`/api/chats/${chat}/messages`, { text: 'THE CHANGE' });
+      const asked = ai.requests.length;
+      free();
+      await page.ended(first.json.reply.id);
+      expect(await nextAfter(page, first.json.reply.id)).toMatchObject({ status: 'complete' });
+      page.close();
+      const sent = JSON.stringify(ai.requests[asked]?.messages);
+      expect(sent).toContain('THE ORIGINAL TASK');
+      expect(JSON.stringify(ai.requests[asked]?.messages.at(-1))).toContain('THE CHANGE');
+    } finally {
+      body = 'Hotels in Paris, France: three found.';
+      await windowIs(null);
+    }
   });
 });

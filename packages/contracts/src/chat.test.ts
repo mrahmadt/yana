@@ -211,3 +211,12 @@ describe('mergeMessages and messages that wait', () => {
     expect(mergeMessages([answered], [waiting])[0]?.delivery).toBeNull();
   });
 });
+
+describe('mergeMessages and a message answered after it waited', () => {
+  it('keeps it answered in either order', () => {
+    const waiting = { ...question, id: 'q3', seq: 4, delivery: 'waiting' as const };
+    const answered = { ...waiting, delivery: null };
+    expect(mergeMessages([waiting], [answered])[0]?.delivery).toBeNull();
+    expect(mergeMessages([answered], [waiting])[0]?.delivery).toBeNull();
+  });
+});
