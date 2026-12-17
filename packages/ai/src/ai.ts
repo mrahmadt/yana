@@ -364,19 +364,25 @@ export async function generateReply(
 
 // A message of the conversation. An earlier reply may carry what its tools did, as a line each; the model gets them as
 // the tool calls they were, so that it knows what it did and does not copy them into its words.
+// `keep`: a message of the person that later model calls of the reply never leave out to fit, as the first message of
+// a task and the messages that joined it.
 export type ChatTurn =
-  | { role: 'user'; content: string }
+  | { role: 'user'; content: string; keep?: boolean }
   | { role: 'assistant'; content: string; tools?: { name: string; result: string; input?: unknown }[] };
 
 // The conversation as the AI SDK takes it. `withTools`: earlier tool calls are given only when the request offers
 // tools; a provider may refuse tool calls in a request without them.
 // Each earlier call gets an id of its own here, nine letters and digits: a call's id is the provider's, and another
 // provider may refuse it (Mistral takes nine letters and digits only).
-function modelMessages(turns: ChatTurn[], withTools: boolean): ModelMessage[] {
+function modelMessages(turns: ChatTurn[], withTools: boolean, kept?: WeakSet<object>): ModelMessage[] {
   let n = 0;
   const idOf = () => `y${(n++).toString(36).padStart(8, '0')}`;
   return turns.flatMap((turn): ModelMessage[] => {
-    if (turn.role === 'user') return [{ role: 'user', content: turn.content }];
+    if (turn.role === 'user') {
+      const message: ModelMessage = { role: 'user', content: turn.content };
+      if (turn.keep) kept?.add(message);
+      return [message];
+    }
     const calls = withTools ? (turn.tools ?? []) : [];
     const text: ModelMessage[] = turn.content.trim() ? [{ role: 'assistant', content: turn.content }] : [];
     if (calls.length === 0) return text;
@@ -430,7 +436,9 @@ export type ReplyPart =
   // The AI's own search was refused: the reply went on without it.
   | { type: 'own-search-refused' }
   // The effort limits ended the reply with a last turn: it can go on (Keep going) from `steps`.
-  | { type: 'paused'; steps: SavedStep[] };
+  | { type: 'paused'; steps: SavedStep[] }
+  // The reply ended at a step boundary because the person's messages wait to join its task: `steps` is what it did.
+  | { type: 'handoff'; steps: SavedStep[] };
 
 // A finished model call of a reply, as Keep going gives it back: its text and its calls with what each gave.
 export type SavedStep = { text: string; calls: { id: string; name: string; input: unknown; output: unknown }[] };
@@ -483,15 +491,34 @@ const TOOL_FAILED = 'The tool failed. Say so plainly.';
 // or what follows it, and what is left starts with a message of the person.
 export function fitted(
   messages: ModelMessage[],
-  fit: { room: number; size: (content: string) => number },
+  fit: { room: number; size: (content: string) => number; kept?: WeakSet<object> },
 ): ModelMessage[] {
   const sizes = messages.map((message) => fit.size(JSON.stringify(message.content)));
-  const person = messages.findLastIndex((message) => message.role === 'user');
+  const newest = messages.findLastIndex((message) => message.role === 'user');
+  const first = fit.kept ? messages.findIndex((message) => fit.kept?.has(message)) : -1;
+  const person = first >= 0 ? Math.min(first, newest) : newest;
   let from = 0;
   let total = sizes.reduce((sum, size) => sum + size, 0);
   while (total > fit.room && from < person) total -= sizes[from++] ?? 0;
   while (from < person && messages[from]?.role !== 'user') from += 1;
-  return from === 0 ? messages : messages.slice(from);
+  if (total <= fit.room || first < 0) return from === 0 ? messages : messages.slice(from);
+  // Still too long, with messages that must stay on: what the reply's model calls and tools did between them gives way,
+  // oldest first, each run of calls and results whole, up to the person's newest message.
+  const dropped = new Set<number>();
+  for (let at = from; at < newest && total > fit.room; ) {
+    if (messages[at]?.role === 'user') {
+      at += 1;
+      continue;
+    }
+    let end = at;
+    while (end < newest && messages[end]?.role !== 'user') end += 1;
+    for (let each = at; each < end; each += 1) {
+      dropped.add(each);
+      total -= sizes[each] ?? 0;
+    }
+    at = end;
+  }
+  return messages.filter((_, index) => index >= from && !dropped.has(index));
 }
 
 function sdkTools(tools: Record<string, ChatTool>, step: () => number) {
@@ -543,6 +570,10 @@ export async function* streamReply(
     fit?: { room: number; size: (text: string) => number; shorter?: string };
     // The effort limits; without them, at most `maxSteps` model calls.
     effort?: Effort;
+    // Asked after each step that called Yana's tools, with the number of steps so far: true ends the reply there, so
+    // that another reply takes its task on with the person's new messages. It must give the same answer when a
+    // recovered reply asks again (the server saves it as a step).
+    boundary?: (steps: number) => Promise<boolean>;
     // The provider's own search tool, offered in place of the tools named in `replaces`; when the provider refuses it,
     // the same reply goes on with those tools instead.
     ownSearch?: { tools: Record<string, unknown>; replaces: string[] };
@@ -559,6 +590,8 @@ export async function* streamReply(
       const model = request.durable ? request.durable.model(plain) : plain;
       let current = 0;
       let lastTurn = false;
+      let handoff = false;
+      const keep = new WeakSet<object>();
       const effort = request.effort;
       const kept =
         tools && ownSearch
@@ -572,7 +605,7 @@ export async function* streamReply(
       const result = streamText({
         model,
         system: tools || !request.tools ? request.system : (request.systemWithoutTools ?? request.system),
-        messages: modelMessages(request.messages, Boolean(tools)),
+        messages: modelMessages(request.messages, Boolean(tools), keep),
         abortSignal: options.signal,
         maxRetries: 1,
         onError: quiet,
@@ -594,16 +627,25 @@ export async function* streamReply(
             for (const instructions of [system, fit.shorter].filter((each) => each !== undefined)) {
               const room =
                 fit.room - fit.size(instructions) - ending.reduce((sum, m) => sum + fit.size(String(m.content)), 0);
-              const kept = fitted(messages, { room, size: fit.size });
-              if (kept.reduce((sum, message) => sum + fit.size(JSON.stringify(message.content)), 0) <= room)
-                return { ...last, instructions, messages: [...kept, ...ending] };
+              const fits = fitted(messages, { room, size: fit.size, kept: keep });
+              if (fits.reduce((sum, message) => sum + fit.size(JSON.stringify(message.content)), 0) <= room)
+                return { ...last, instructions, messages: [...fits, ...ending] };
             }
             throw new AiError('context', `${label} says the chat is too long for the model.`);
           },
         }),
         ...(offered && {
           tools: offered,
-          stopWhen: stepCountIs(effort?.turns ?? request.maxSteps ?? 6),
+          stopWhen: [
+            stepCountIs(effort?.turns ?? request.maxSteps ?? 6),
+            async ({ steps }) => {
+              const boundary = request.boundary;
+              const last = steps.at(-1);
+              if (!boundary || !last?.toolCalls.some((call) => !call.providerExecuted)) return false;
+              if (await boundary(steps.length)) handoff = true;
+              return handoff;
+            },
+          ],
           // Calls of one step run one after another: two saves of the same notes must not read them at once.
           toolCallConcurrency: 1,
         }),
@@ -640,7 +682,7 @@ export async function* streamReply(
         if (part.type === 'finish' && (part.finishReason === 'interrupted' || part.finishReason === 'error'))
           throw new AiError('provider', `${label} stopped before the reply was finished.`);
       }
-      if (lastTurn) {
+      if (lastTurn || handoff) {
         const steps = (await result.steps).map(
           (each): SavedStep => ({
             text: each.text,
@@ -654,7 +696,7 @@ export async function* streamReply(
               })),
           }),
         );
-        yield { type: 'paused', steps };
+        yield handoff ? { type: 'handoff', steps } : { type: 'paused', steps };
       }
       return;
     } catch (error) {

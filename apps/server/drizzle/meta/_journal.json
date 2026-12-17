@@ -120,6 +120,13 @@
       "when": 1797478326058,
       "tag": "0016_assistant_voice",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797483153255,
+      "tag": "0017_sending_while_working",
+      "breakpoints": true
     }
   ]
 }

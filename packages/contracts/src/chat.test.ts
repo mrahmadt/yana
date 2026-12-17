@@ -24,6 +24,7 @@ const reply = (over: Partial<ChatMessage> = {}): ChatMessage => ({
   tools: [],
   sources: [],
   continuable: false,
+  delivery: null,
   createdAt: '2026-12-16T10:00:00.000Z',
   ...over,
 });
@@ -197,5 +198,25 @@ describe('mergeMessages and Keep going', () => {
     const taken = { ...offered, continuable: false };
     expect(mergeMessages([offered], [taken])[0]?.continuable).toBe(false);
     expect(mergeMessages([taken], [offered])[0]?.continuable).toBe(false);
+  });
+});
+
+describe('mergeMessages and messages that wait', () => {
+  it('lets a waiting message only stop waiting, in either order', () => {
+    const waiting = { ...question, id: 'q2', seq: 3, delivery: 'waiting' as const };
+    const joined = { ...waiting, delivery: 'joined' as const };
+    const answered = { ...waiting, delivery: null };
+    expect(mergeMessages([waiting], [joined])[0]?.delivery).toBe('joined');
+    expect(mergeMessages([joined], [waiting])[0]?.delivery).toBe('joined');
+    expect(mergeMessages([answered], [waiting])[0]?.delivery).toBeNull();
+  });
+});
+
+describe('mergeMessages and a message answered after it waited', () => {
+  it('keeps it answered in either order', () => {
+    const waiting = { ...question, id: 'q3', seq: 4, delivery: 'waiting' as const };
+    const answered = { ...waiting, delivery: null };
+    expect(mergeMessages([waiting], [answered])[0]?.delivery).toBeNull();
+    expect(mergeMessages([answered], [waiting])[0]?.delivery).toBeNull();
   });
 });

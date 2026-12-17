@@ -66,7 +66,7 @@ export class ChatController {
     @Req() request: AuthedRequest,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
-  ): Promise<{ message: ChatMessage; reply: ChatMessage }> {
+  ): Promise<{ message: ChatMessage; reply: ChatMessage | null }> {
     return this.chat.send(userId(request), id, parseBody(SendMessageSchema, body).text);
   }
 

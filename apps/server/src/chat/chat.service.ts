@@ -23,11 +23,13 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, desc, eq, gt, inArray, isNotNull, lt, max, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, lt, max, ne, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import type pg from 'pg';
 import { z } from 'zod';
 import { AiService } from '../ai/ai.service';
 import type { Config } from '../config';
-import type { Db } from '../db';
+import { type Db, schema } from '../db';
 import { aiUsage, assistants, chatSummaries, chats, messages, spaces, user } from '../db/schema';
 import { FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
@@ -37,9 +39,14 @@ import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
 import {
+  cancelReply,
   durableReply,
+  enqueueReply,
+  inWorkflow,
   isDurableError,
+  isFirstRun,
   launchDurable,
+  patched,
   replyWorkflowId,
   savedOnce,
   setReplyRunner,
@@ -110,6 +117,13 @@ type Run = {
   summary?: SummaryJob;
   // It ended because the provider refused it as too long.
   tooLong?: boolean;
+  // It ended at a step boundary for the person's messages to join its task: what it did, for the reply that goes on.
+  handoff: SavedStep[] | null;
+  // Whether it asks at its step boundaries for messages that wait (a workflow that began on a build without this
+  // does not, and keeps its steps as they were saved).
+  boundaries: boolean;
+  // The reply whose task it took on, when the person's messages joined that one.
+  continues: string | null;
 };
 
 // What a reply that stopped at its effort limit goes on from: its text and its finished steps.
@@ -141,6 +155,8 @@ const KEEP_GOING = 'Go on with the task from where you stopped.';
 const LAST_LINE =
   'This is your last step for now: answer with what you have found, say what is left to do, and that the person can press Keep going.';
 const MAX_SOURCES = 20;
+// The patch of the reply workflow that adds the step boundaries where the person's messages join.
+const JOIN_PATCH = 'join-boundary';
 const LEFT_OUT = '(left out to fit the window)';
 
 // What one request of a reply holds, and what it is counted as.
@@ -224,7 +240,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .set({ continuable: false, continuation: null })
       .where(
         and(
-          eq(messages.continuable, true),
+          isNotNull(messages.continuation),
+          ne(messages.status, 'streaming'),
           sql`(${messages.continuation}->>'pausedAt')::timestamptz < now() - interval '7 days'`,
         ),
       );
@@ -268,15 +285,36 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     };
   }
 
-  // Saves the person's message and starts the reply to it.
-  async send(userId: string, chatId: string, text: string): Promise<{ message: ChatMessage; reply: ChatMessage }> {
+  // Saves the person's message and starts the reply to it. While a reply is being written, the message waits for it
+  // instead (`reply` is null): it joins that reply's task at its next step boundary, or is answered when it ends.
+  async send(
+    userId: string,
+    chatId: string,
+    text: string,
+  ): Promise<{ message: ChatMessage; reply: ChatMessage | null }> {
     const chat = await this.own(userId, chatId);
     const model = await this.model(chat);
     await this.settleOrphan(chat);
     const run = this.register(chat, randomUUID(), model);
     let rows: MessageRow[];
+    const released: MessageRow[] = [];
     try {
       rows = await this.db.transaction(async (tx) => {
+        await tx.execute(sql`select id from chats where id = ${chat.id} for update`);
+        const [writing] = await tx
+          .select({ id: messages.id })
+          .from(messages)
+          .where(and(eq(messages.chatId, chat.id), eq(messages.status, 'streaming')));
+        if (writing)
+          return tx.insert(messages).values({ chatId: chat.id, role: 'user', text, delivery: 'waiting' }).returning();
+        // Messages that still waited, as after a reply that broke off, are answered by this reply.
+        released.push(
+          ...(await tx
+            .update(messages)
+            .set({ delivery: null })
+            .where(and(eq(messages.chatId, chat.id), eq(messages.delivery, 'waiting')))
+            .returning()),
+        );
         const saved = await tx
           .insert(messages)
           .values([
@@ -301,10 +339,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
     const message = rows.find((row) => row.role === 'user');
     const reply = rows.find((row) => row.id === run.id);
+    if (message?.delivery === 'waiting') {
+      this.forget(run);
+      this.publish(chat, message);
+      return { message: view(message), reply: null };
+    }
     if (!message || !reply) {
       this.forget(run);
       throw new InternalServerErrorException('The message could not be saved. Try again.');
     }
+    for (const each of released) this.publish(chat, each);
     this.publish(chat, message);
     this.start(run, chat, reply);
     return { message: view(message), reply: view(reply) };
@@ -315,8 +359,43 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const chat = await this.own(userId, chatId);
     const run = this.runs.get(messageId);
     if (run?.chatId === chat.id && run.attempt === attempt) return this.finish(run, 'stopped');
-    await this.settleOrphan(chat);
-    return null;
+    // A reply with no run here, as one on DBOS's queue that has not started yet: it ends as stopped under the chat's
+    // lock, with the messages that wait (the owner's choice: Stop stops what waits too); then its workflow is cancelled.
+    const ended = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select id from chats where id = ${chat.id} for update`);
+      const [row] = await tx
+        .update(messages)
+        .set({ status: 'stopped' })
+        .where(
+          and(
+            eq(messages.id, messageId),
+            eq(messages.chatId, chat.id),
+            eq(messages.attempt, attempt),
+            eq(messages.status, 'streaming'),
+            isNotNull(messages.workflowId),
+          ),
+        )
+        .returning();
+      const people = row
+        ? await tx
+            .update(messages)
+            .set({ delivery: null })
+            .where(and(eq(messages.chatId, chat.id), eq(messages.delivery, 'waiting')))
+            .returning()
+        : [];
+      return { row, people };
+    });
+    // A run that began meanwhile stops too (its row is no longer `streaming`, so it writes nothing more).
+    const begun = this.runs.get(messageId);
+    if (!ended.row) {
+      if (begun?.chatId === chat.id && begun.attempt === attempt) return this.finish(begun, 'stopped');
+      await this.settleOrphan(chat);
+      return null;
+    }
+    if (begun) void this.finish(begun, 'stopped');
+    if (ended.row.workflowId) await cancelReply(ended.row.workflowId).catch(() => {});
+    for (const each of [ended.row, ...ended.people]) this.publish(chat, each);
+    return view(ended.row);
   }
 
   // Keep going: the newest reply, stopped at its effort limit, goes on from its text and steps, in the same message.
@@ -345,34 +424,39 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .where(eq(messages.chatId, chat.id));
     let reply: MessageRow | undefined;
     try {
-      [reply] = await this.db
-        .update(messages)
-        .set({
-          status: 'streaming',
-          continuable: false,
-          error: null,
-          attempt: sql`${messages.attempt} + 1`,
-          // The lines as they are now, with what was learned since, are what it goes on from, also after a restart.
-          continuation: sql`jsonb_set(${messages.continuation}, '{tools}', ${messages.tools})`,
-        })
-        .where(
-          and(
-            eq(messages.id, messageId),
-            eq(messages.chatId, chat.id),
-            eq(messages.role, 'assistant'),
-            eq(messages.status, 'complete'),
-            eq(messages.continuable, true),
-            eq(messages.attempt, attempt),
-            eq(messages.seq, sql`(${newest})`),
-          ),
-        )
-        .returning();
+      [reply] = await this.db.transaction(async (tx) => {
+        // Under the chat's lock, as Send: one of them wins, and a Send that loses waits for this reply.
+        await tx.execute(sql`select id from chats where id = ${chat.id} for update`);
+        return tx
+          .update(messages)
+          .set({
+            status: 'streaming',
+            continuable: false,
+            error: null,
+            attempt: sql`${messages.attempt} + 1`,
+            // The lines as they are now, with what was learned since, are what it goes on from, also after a restart.
+            continuation: sql`jsonb_set(${messages.continuation}, '{tools}', ${messages.tools})`,
+          })
+          .where(
+            and(
+              eq(messages.id, messageId),
+              eq(messages.chatId, chat.id),
+              eq(messages.role, 'assistant'),
+              eq(messages.status, 'complete'),
+              eq(messages.continuable, true),
+              eq(messages.attempt, attempt),
+              eq(messages.seq, sql`(${newest})`),
+            ),
+          )
+          .returning();
+      });
     } catch (error) {
       if (!isUniqueViolation(error) && !isDeadlock(error)) throw error;
     } finally {
       if (!reply) this.forget(run);
     }
     if (!reply) throw new ConflictException(NOT_CONTINUABLE);
+    run.continues = reply.continues;
     run.from = reply.continuation as Continuation;
     // The answer goes on after what it said.
     run.text = run.from.text ? `${run.from.text}\n\n` : '';
@@ -395,36 +479,40 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .where(eq(messages.chatId, chat.id));
     let reply: MessageRow | undefined;
     try {
-      [reply] = await this.db
-        .update(messages)
-        .set({
-          status: 'streaming',
-          text: '',
-          error: null,
-          tools: [],
-          sources: [],
-          continuable: false,
-          continuation: null,
-          attempt: sql`${messages.attempt} + 1`,
-        })
-        .where(
-          and(
-            eq(messages.id, messageId),
-            eq(messages.chatId, chat.id),
-            eq(messages.role, 'assistant'),
-            eq(messages.status, 'failed'),
-            eq(messages.attempt, attempt),
-            eq(messages.seq, sql`(${newest})`),
-          ),
-        )
-        .returning();
+      [reply] = await this.db.transaction(async (tx) => {
+        await tx.execute(sql`select id from chats where id = ${chat.id} for update`);
+        return tx
+          .update(messages)
+          .set({
+            status: 'streaming',
+            text: '',
+            error: null,
+            tools: [],
+            sources: [],
+            continuable: false,
+            continuation: null,
+            attempt: sql`${messages.attempt} + 1`,
+          })
+          .where(
+            and(
+              eq(messages.id, messageId),
+              eq(messages.chatId, chat.id),
+              eq(messages.role, 'assistant'),
+              eq(messages.status, 'failed'),
+              eq(messages.attempt, attempt),
+              eq(messages.seq, sql`(${newest})`),
+            ),
+          )
+          .returning();
+      });
     } catch (error) {
       // A message that was sent at the same moment has its reply in progress.
-      if (!isUniqueViolation(error)) throw error;
+      if (!isUniqueViolation(error) && !isDeadlock(error)) throw error;
     } finally {
       if (!reply) this.forget(run);
     }
     if (!reply) throw new ConflictException(NOT_RETRYABLE);
+    run.continues = reply.continues;
     this.start(run, chat, reply);
     return view(reply);
   }
@@ -493,7 +581,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     this.expirer = setInterval(() => void this.expireContinuations().catch(() => {}), EXPIRE_MS);
     this.sweeper.unref();
     const rows = await this.db
-      .select({ id: messages.id, attempt: messages.attempt, tools: messages.tools, workflowId: messages.workflowId })
+      .select({
+        id: messages.id,
+        chatId: messages.chatId,
+        attempt: messages.attempt,
+        tools: messages.tools,
+        workflowId: messages.workflowId,
+      })
       .from(messages)
       .where(eq(messages.status, 'streaming'));
     for (const row of rows) {
@@ -508,6 +602,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           continuation: null,
         })
         .where(and(eq(messages.id, row.id), eq(messages.attempt, row.attempt), eq(messages.status, 'streaming')));
+      // What waited for it is answered with the person's next message.
+      await this.db
+        .update(messages)
+        .set({ delivery: null })
+        .where(and(eq(messages.chatId, row.chatId), eq(messages.delivery, 'waiting')));
     }
   }
 
@@ -518,6 +617,98 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     clearInterval(this.sweeper);
     clearInterval(this.expirer);
     await shutdownDurable();
+  }
+
+  // The end of a reply, in one transaction under the chat's lock: the reply's row, then the person's messages that
+  // wait. After Stop they no longer wait; otherwise the next reply is saved and put on DBOS's queue in the same
+  // transaction, joined to this reply's task when it ended at a step boundary for them. Nothing happens when the row
+  // is no longer this run's, which also makes a replay of the step start nothing twice.
+  private async endReply(
+    run: Run,
+    end: Partial<typeof messages.$inferInsert>,
+  ): Promise<{ ended: boolean; next: string | null; people: string[] }> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('begin');
+      const tx = drizzle(client, { schema });
+      await tx.execute(sql`select id from chats where id = ${run.chatId} for update`);
+      const [row] = await tx.update(messages).set(end).where(this.mine(run)).returning({ id: messages.id });
+      if (!row) {
+        await client.query('rollback');
+        return { ended: false, next: null, people: [] };
+      }
+      const waiting = await tx
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(eq(messages.chatId, run.chatId), eq(messages.delivery, 'waiting'), gt(messages.seq, run.seq)))
+        .orderBy(asc(messages.seq));
+      const people = waiting.map((each) => each.id);
+      let next: string | null = null;
+      if (people.length > 0) {
+        const joined = end.status === 'complete' && run.handoff !== null;
+        await tx
+          .update(messages)
+          .set({ delivery: end.status !== 'stopped' && joined ? 'joined' : null })
+          .where(inArray(messages.id, people));
+        // Answered by a new reply, an earlier one that stopped at its limit can no longer go on (only the newest can).
+        if (!joined && end.continuable)
+          await tx.update(messages).set({ continuable: false, continuation: null }).where(eq(messages.id, run.id));
+        if (end.status !== 'stopped') {
+          next = randomUUID();
+          const workflowId = replyWorkflowId(next, 1);
+          await tx.insert(messages).values({
+            id: next,
+            chatId: run.chatId,
+            role: 'assistant',
+            status: 'streaming',
+            workflowId,
+            continues: joined ? run.id : null,
+          });
+          await enqueueReply(client, next, workflowId);
+        }
+      }
+      // A task that ended with an answer no longer needs what its earlier replies did.
+      if (!next && end.status === 'complete' && !end.continuable && run.continues)
+        await tx.execute(sql`
+          with recursive task(id) as (
+            select ${run.continues}::uuid
+            union select m.continues from messages m join task on m.id = task.id where m.continues is not null
+          )
+          update messages set continuation = null where id in (select id from task)`);
+      await client.query('commit');
+      return { ended: true, next, people };
+    } catch (error) {
+      await client.query('rollback').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  // The connections under the database, for a transaction that DBOS writes in too.
+  private get pool(): pg.Pool {
+    return (this.db as unknown as { $client: pg.Pool }).$client;
+  }
+
+  // Whether the person's messages wait in the chat for the reply being written.
+  private async waiting(run: Run): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.chatId, run.chatId), eq(messages.delivery, 'waiting'), gt(messages.seq, run.seq)))
+      .limit(1);
+    return row !== undefined;
+  }
+
+  // The person's messages in a chat no longer wait, as when the reply they waited for broke off: they are answered with
+  // the next message the person sends. The pages are told.
+  private async release(chat: ChatRow): Promise<void> {
+    const rows = await this.db
+      .update(messages)
+      .set({ delivery: null })
+      .where(and(eq(messages.chatId, chat.id), eq(messages.delivery, 'waiting')))
+      .returning();
+    for (const row of rows) this.publish(chat, row);
   }
 
   // Whether DBOS still has a workflow that will write the reply.
@@ -551,7 +742,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       })
       .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')))
       .returning();
-    if (ended) this.publish(found.chat, ended);
+    if (ended) {
+      this.publish(found.chat, ended);
+      await this.release(found.chat);
+    }
   }
 
   // A reply's workflow, as DBOS runs it: the run that started it, or, after a restart, the reply it was writing. A
@@ -562,6 +756,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // with, also when the assistant's model was changed in the meantime.
     if (live?.workflowId === workflowId) {
       await savedOnce('model', async () => live.model.ref);
+      live.boundaries = await patched(JOIN_PATCH);
       return this.write(live);
     }
     const [found] = await this.db
@@ -570,13 +765,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')));
     if (!found || this.runs.has(messageId)) return;
+    const first = await isFirstRun(this.pool, workflowId);
     let model: Model;
     try {
       const ref = await savedOnce('model', async () => (await this.model(found.chat)).ref);
       model = { ref, ...(await this.ai.windowOf(ref)) };
     } catch (error) {
       if (isDurableError(error)) throw error;
-      await this.db
+      const [ended] = await this.db
         .update(messages)
         .set({
           status: 'failed',
@@ -585,10 +781,53 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           continuable: false,
           continuation: null,
         })
-        .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId)));
+        .where(
+          and(
+            eq(messages.id, messageId),
+            eq(messages.workflowId, workflowId),
+            eq(messages.attempt, found.row.attempt),
+            eq(messages.status, 'streaming'),
+          ),
+        )
+        .returning();
+      if (ended) {
+        this.publish(found.chat, ended);
+        await this.release(found.chat);
+      }
       return;
     }
-    const run = this.register(found.chat, messageId, model, workflowId);
+    // A reply that another reply's end put on the queue starts here for the first time: it is not a recovery. It is
+    // claimed under the chat's lock, where Stop ends a reply without a run: one of them wins, and Stop finds the run.
+    let claimed: MessageRow | null = null;
+    if (first) {
+      claimed = await this.db.transaction(async (tx) => {
+        await tx.execute(sql`select id from chats where id = ${found.chat.id} for update`);
+        const [current] = await tx
+          .select()
+          .from(messages)
+          .where(
+            and(
+              eq(messages.id, messageId),
+              eq(messages.workflowId, workflowId),
+              eq(messages.attempt, found.row.attempt),
+              eq(messages.status, 'streaming'),
+            ),
+          );
+        if (!current || this.runs.has(messageId)) return null;
+        this.register(found.chat, messageId, model, workflowId);
+        return current;
+      });
+      if (!claimed) return;
+    }
+    const run = (claimed && this.runs.get(messageId)) || this.register(found.chat, messageId, model, workflowId);
+    run.boundaries = await patched(JOIN_PATCH);
+    run.continues = found.row.continues;
+    if (claimed) {
+      run.seq = claimed.seq;
+      run.attempt = claimed.attempt;
+      this.publish(found.chat, claimed);
+      return this.write(run);
+    }
     // A reply that was going on (Keep going) starts again from what it went on from.
     const from = found.row.continuation as Continuation | null;
     run.from = from;
@@ -691,6 +930,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       from: null,
       callsInStep: new Map(),
       ownQueries: new Map(),
+      handoff: null,
+      boundaries: false,
+      continues: null,
     };
     this.runs.set(id, run);
     return run;
@@ -742,7 +984,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       })
       .where(and(eq(messages.id, row.id), eq(messages.attempt, row.attempt), eq(messages.status, 'streaming')))
       .returning();
-    if (ended) this.publish(chat, ended);
+    if (ended) {
+      this.publish(chat, ended);
+      await this.release(chat);
+    }
   }
 
   // Writes the reply: asks the model, tells the pages each piece and each tool call, and ends the reply. It never
@@ -772,8 +1017,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           throw new AiError('context', tooLong(run.model.ref.model));
         }
       }
-      // A reply that only called tools has said what it did through them.
-      const said = run.text.trim() !== '' || run.tools.some((call) => call.status === 'done');
+      // A reply that only called tools has said what it did through them; one that handed its task on is not empty.
+      const said = run.handoff !== null || run.text.trim() !== '' || run.tools.some((call) => call.status === 'done');
       await (said ? this.finish(run, 'complete') : this.finish(run, 'failed', EMPTY_REPLY));
     } catch (error) {
       // A saved step that no longer matches this build: the reply cannot go on, and the workflow fails with it.
@@ -819,6 +1064,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       }
       if (part.type === 'paused') {
         run.paused = [...(run.from?.steps ?? []), ...part.steps];
+        continue;
+      }
+      if (part.type === 'handoff') {
+        run.handoff = [...(run.from?.steps ?? []), ...part.steps];
         continue;
       }
       if (part.type === 'text') {
@@ -1095,7 +1344,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // The facts that fit go with the person's newest message, in this request only: in the instructions they would
     // change the start of every request, and the provider's cache of the conversation would be lost.
     const block = memory?.kind === 'advanced' ? recallBlock(firstName, memory.recalled.map(factLine)) : '';
-    const saved = before.map((row) => ({ ...row, tools: row.tools as ToolCall[] }));
+    // The replies of this task that handed it on (each reply names the one it continues): their steps go in their place.
+    const task = new Set<string>();
+    for (let at = run.continues; at && !task.has(at); ) {
+      task.add(at);
+      at = before.find((row) => row.id === at)?.continues ?? null;
+    }
+    // The person's messages since the last reply of another task: what this reply answers, never left out to fit.
+    const answered = before.findLast((row) => row.role === 'assistant' && !task.has(row.id))?.seq ?? 0;
+    const saved = before.map((row) => {
+      const steps = task.has(row.id) ? (row.continuation as Continuation | null)?.steps : undefined;
+      return {
+        ...row,
+        tools: row.tools as ToolCall[],
+        ...(steps && { steps }),
+        ...(row.role === 'user' && row.seq > answered && { required: true }),
+      };
+    });
     const offered = new Set(Object.keys(runTools));
     const fixed = cost(instructions(true, '')) + cost(toolsText);
     // What each turn costs as it is sent: its text, its calls and the message around it. One count for the fitting,
@@ -1189,6 +1454,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       maxSteps: MAX_STEPS,
       messages: conversation,
       durable: durableReply,
+      // After each step that called tools: whether the person's messages wait to join, saved once as a step.
+      ...(run.boundaries && {
+        boundary: (steps: number) => savedOnce(`boundary:${steps}`, () => this.waiting(run)),
+      }),
       // The engines' search stays ready for a route that refuses the AI's own.
       ...(ownSearch && { ownSearch: { tools: ownSearch, replaces: ['web_search'] } }),
       effort: {
@@ -1295,18 +1564,25 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               : call;
           }),
         );
-        const [row] = await this.db
-          .update(messages)
-          .set({
-            status,
-            text: run.text,
-            error,
-            tools,
-            sources: run.sources,
-            // Stopped at its effort limit: Keep going takes it on from its text and steps.
-            continuable: status === 'complete' && run.paused !== null,
-            continuation:
-              status === 'complete' && run.paused
+        const end = {
+          status,
+          text: run.text,
+          error,
+          tools,
+          sources: run.sources,
+          // Stopped at its effort limit: Keep going takes it on from its text and steps.
+          continuable: status === 'complete' && run.paused !== null && run.handoff === null,
+          continuation:
+            status === 'complete' && run.handoff
+              ? // Handed its task on: what it did stays, for the reply that goes on (it is not Keep going's).
+                {
+                  text: run.text,
+                  steps: keptSteps(run.handoff),
+                  tools: [],
+                  sources: [],
+                  pausedAt: new Date().toISOString(),
+                }
+              : status === 'complete' && run.paused
                 ? {
                     text: run.text,
                     steps: keptSteps(run.paused),
@@ -1316,12 +1592,36 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                     pausedAt: new Date().toISOString(),
                   }
                 : null,
-          })
-          .where(this.mine(run))
-          .returning();
+        };
+        // From the workflow, the end is a saved step: a recovered workflow does not end the reply, or start the next
+        // one, twice. From Stop, it runs here.
+        const ended =
+          status !== 'stopped' && inWorkflow()
+            ? await savedOnce('end', () => this.endReply(run, end))
+            : await this.endReply(run, end);
+        if (!ended.ended) return null;
+        const rows = await this.db
+          .select()
+          .from(messages)
+          .where(inArray(messages.id, [run.id, ...(ended.next ? [ended.next] : []), ...ended.people]));
+        const byId = new Map(rows.map((each) => [each.id, each]));
+        const row = byId.get(run.id);
         if (!row) return null;
+        const tell = (each: MessageRow | undefined) =>
+          each &&
+          this.events.publish(run.userId, {
+            type: 'message',
+            chatId: run.chatId,
+            assistantId: run.assistantId,
+            message: view(each),
+          });
+        // The next reply first, so that a page never sees the chat done between the two.
+        tell(ended.next ? byId.get(ended.next) : undefined);
         const message = view(row);
-        this.events.publish(run.userId, { type: 'message', chatId: run.chatId, assistantId: run.assistantId, message });
+        tell(row);
+        for (const id of ended.people) tell(byId.get(id));
+        // A reply that handed its task on is not learned from, nor summarized: the reply that goes on is.
+        if (run.handoff) return message;
         // With Advanced memory, a finished reply is learned from, after it is saved; then the chat may be summarized.
         const learning =
           // Learned from once: Keep going is the same exchange.
