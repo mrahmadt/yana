@@ -2,7 +2,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { describe, expect, it, vi } from 'vitest';
 import { listModels, testModel } from './ai';
 import { type ChatGptAttempt, finishChatGptSignIn, startChatGptSignIn } from './chatgpt';
-import { json, stubFetch } from './test-helpers';
+import { type Call, json, stubFetch } from './test-helpers';
 import type { ChatGptTokens, Credential } from './types';
 
 const CLIENT_ID = 'client_issued_1';
@@ -172,5 +172,89 @@ describe('ChatGPT connection', () => {
     expect(body).toMatchObject({ store: false, stream: true });
     expect(body.max_output_tokens).toBeUndefined();
     expect(body.tools).toEqual([expect.objectContaining({ type: 'namespace', name: 'tools' })]);
+  });
+
+  describe('with an access token that OpenAI refuses while it has time left', () => {
+    const MODELS = 'https://api.openai.com/v1/models';
+    const TOKEN = 'https://auth.openai.com/api/accounts/oauth/token';
+    const sent = (calls: Call[]) => calls.map(({ url, headers }) => [url, headers.get('authorization')]);
+    const refused = (refreshToken: string) => ({
+      provider: 'chatgpt' as const,
+      tokens: tokens(refreshToken, Date.now() + 3_600_000),
+    });
+
+    // An OpenAI that answers 401 to the access token `old-access`, and `answer` to any other.
+    function refusingApi(answer: () => Response) {
+      return stubFetch(({ url, headers }) => {
+        if (url === TOKEN) return json({ access_token: 'new-access', refresh_token: 'new-refresh', expires_in: 3600 });
+        return headers.get('authorization') === 'Bearer old-access'
+          ? json({ error: { message: 'Invalid token' } }, 401)
+          : answer();
+      });
+    }
+    const list = () => json({ models: [{ slug: 'gpt-5.1', display_name: 'GPT-5.1', visibility: 'list' }] });
+
+    it('renews the tokens once for concurrent calls, saves them, and lists the models', async () => {
+      const { fetch, calls } = refusingApi(list);
+      const onCredentialChange = vi.fn();
+      const credential = refused('rt-refused-list');
+      const [a, b] = await Promise.all([
+        listModels(credential, 'chat', { fetch, onCredentialChange }),
+        listModels(credential, 'chat', { fetch, onCredentialChange }),
+      ]);
+      expect(a).toEqual([{ id: 'gpt-5.1', name: 'GPT-5.1', contextWindow: null }]);
+      expect(b).toEqual(a);
+      const renewals = calls.filter(({ url }) => url === TOKEN);
+      expect(renewals).toHaveLength(1);
+      expect(new URLSearchParams(renewals[0]?.body).get('refresh_token')).toBe('rt-refused-list');
+      expect(onCredentialChange).toHaveBeenCalledTimes(1);
+      expect(onCredentialChange).toHaveBeenCalledWith({
+        provider: 'chatgpt',
+        tokens: expect.objectContaining({ accessToken: 'new-access', refreshToken: 'new-refresh' }),
+      });
+      expect(sent(calls.filter(({ url }) => url === MODELS)).map(([, token]) => token)).toEqual([
+        'Bearer old-access',
+        'Bearer old-access',
+        'Bearer new-access',
+        'Bearer new-access',
+      ]);
+    });
+
+    it('sends a reply request again with the renewed access token', async () => {
+      const { fetch, calls } = refusingApi(() => json({ error: { message: 'stop here' } }, 500));
+      const result = await testModel(refused('rt-refused-reply'), 'gpt-5.1', { fetch, onCredentialChange: () => {} });
+      expect(result).toEqual({ ok: false, message: 'ChatGPT returned an error (HTTP 500).' });
+      expect(sent(calls)).toEqual([
+        ['https://api.openai.com/v1/responses', 'Bearer old-access'],
+        [TOKEN, null],
+        ['https://api.openai.com/v1/responses', 'Bearer new-access'],
+      ]);
+      expect(JSON.parse(calls[2]?.body ?? '{}').model).toBe('gpt-5.1');
+      expect(calls[2]?.body).toBe(calls[0]?.body);
+    });
+
+    it('renews once only: a refusal of the renewed token too is reported', async () => {
+      const { fetch, calls } = stubFetch(({ url }) =>
+        url === TOKEN
+          ? json({ access_token: 'new-access', refresh_token: 'new-refresh', expires_in: 3600 })
+          : json({ error: { message: 'Invalid token' } }, 401),
+      );
+      await expect(
+        listModels(refused('rt-refused-twice'), 'chat', { fetch, onCredentialChange: () => {} }),
+      ).rejects.toMatchObject({ code: 'auth' });
+      expect(sent(calls)).toEqual([
+        [MODELS, 'Bearer old-access'],
+        [TOKEN, null],
+        [MODELS, 'Bearer new-access'],
+      ]);
+    });
+
+    it('renews nothing when renewed tokens could not be saved', async () => {
+      const { fetch, calls } = refusingApi(list);
+      await expect(listModels(refused('rt-refused-unsaved'), 'chat', { fetch })).rejects.toMatchObject({
+        code: 'auth',
+      });
+      expect(sent(calls)).toEqual([[MODELS, 'Bearer old-access']]);
+    });
   });
 });
