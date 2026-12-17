@@ -2146,6 +2146,26 @@ describe('sending while the assistant works', () => {
     expect(all.find((row) => row.text === 'Still there?')).toMatchObject({ delivery: null });
   });
 
+  it('lets Stop win over a queued reply that has not started: it then starts nothing', async () => {
+    const workflow = 'reply:queued-test:1';
+    const [queued] = (
+      await yana.db.pool.query(
+        `insert into messages (chat_id, role, status, workflow_id) values ($1, 'assistant', 'streaming', $2) returning id`,
+        [chat, workflow],
+      )
+    ).rows;
+    const stopped = await admin.post(`/api/chats/${chat}/messages/${queued.id}/stop`, { attempt: 1 });
+    expect(stopped.json.message).toMatchObject({ id: queued.id, status: 'stopped' });
+    // DBOS starts its workflow after Stop: the reply is not claimed, and nothing is asked of the model.
+    const asked = ai.requests.length;
+    const service = yana.app.get(ChatService) as unknown as {
+      runWorkflow(id: string, workflowId: string): Promise<void>;
+    };
+    await service.runWorkflow(queued.id, workflow);
+    expect(ai.requests.length).toBe(asked);
+    expect((await rows()).find((row) => row.id === queued.id)).toMatchObject({ status: 'stopped' });
+  });
+
   it('keeps the task’s first message and the joined one in a small window', async () => {
     const windowIs = (tokens: number | null) =>
       yana.db.pool.query(

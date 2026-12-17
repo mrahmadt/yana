@@ -177,7 +177,21 @@ export class SummaryService {
     const keep = keepOf(threshold);
     // Never past the exchange that asked for it, a reply still being written, or a message that still waits for one.
     const open = rows.find((row) => row.status === 'streaming' || row.delivery === 'waiting')?.seq;
-    const limit = Math.min(job.replySeq, open === undefined ? Number.POSITIVE_INFINITY : open - 1);
+    // Nor past the start of a task that messages joined while its last reply can still go on (Keep going): the
+    // reply that goes on needs the task's first message word for word.
+    let start = Number.POSITIVE_INFINITY;
+    for (const row of rows.filter((each) => each.continuable && each.continues)) {
+      let earliest = row;
+      for (let at = row.continues; at; ) {
+        const before = rows.find((each) => each.id === at);
+        if (!before) break;
+        earliest = before;
+        at = before.continues;
+      }
+      const asked = rows.findLast((each) => each.role === 'user' && each.seq < earliest.seq);
+      if (asked) start = Math.min(start, asked.seq - 1);
+    }
+    const limit = Math.min(job.replySeq, open === undefined ? Number.POSITIVE_INFINITY : open - 1, start);
     const person = usable.findLastIndex((row) => row.role === 'user' && row.seq <= limit);
     if (person <= 0) return false;
     let first = person;

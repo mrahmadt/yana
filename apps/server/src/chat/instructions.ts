@@ -256,13 +256,19 @@ export function conversationOf(
     })),
   });
   const oldestRequired = usable.findIndex((message) => message.required);
+  const must = (message: Saved, index: number) => message.required === true || index === usable.length - 1;
+  // The room of the messages that must go is kept first; the others share what is left.
+  let used = usable.reduce((sum, message, index) => (must(message, index) ? sum + sizeOf(message) : sum), 0);
   const kept: Saved[] = [];
-  let used = 0;
   for (let index = usable.length - 1; index >= 0; index -= 1) {
     const message = usable[index];
     if (!message) continue;
+    if (must(message, index)) {
+      kept.push(message);
+      continue;
+    }
     const size = sizeOf(message);
-    if (message.required || index === usable.length - 1 || used + size <= room) {
+    if (used + size <= room) {
       used += size;
       kept.push(message);
       continue;

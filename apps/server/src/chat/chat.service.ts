@@ -796,14 +796,36 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       }
       return;
     }
-    const run = this.register(found.chat, messageId, model, workflowId);
+    // A reply that another reply's end put on the queue starts here for the first time: it is not a recovery. It is
+    // claimed under the chat's lock, where Stop ends a reply without a run: one of them wins, and Stop finds the run.
+    let claimed: MessageRow | null = null;
+    if (first) {
+      claimed = await this.db.transaction(async (tx) => {
+        await tx.execute(sql`select id from chats where id = ${found.chat.id} for update`);
+        const [current] = await tx
+          .select()
+          .from(messages)
+          .where(
+            and(
+              eq(messages.id, messageId),
+              eq(messages.workflowId, workflowId),
+              eq(messages.attempt, found.row.attempt),
+              eq(messages.status, 'streaming'),
+            ),
+          );
+        if (!current || this.runs.has(messageId)) return null;
+        this.register(found.chat, messageId, model, workflowId);
+        return current;
+      });
+      if (!claimed) return;
+    }
+    const run = (claimed && this.runs.get(messageId)) || this.register(found.chat, messageId, model, workflowId);
     run.boundaries = await patched(JOIN_PATCH);
     run.continues = found.row.continues;
-    // A reply that another reply's end put on the queue starts here for the first time: it is not a recovery.
-    if (first) {
-      run.seq = found.row.seq;
-      run.attempt = found.row.attempt;
-      this.publish(found.chat, found.row);
+    if (claimed) {
+      run.seq = claimed.seq;
+      run.attempt = claimed.attempt;
+      this.publish(found.chat, claimed);
       return this.write(run);
     }
     // A reply that was going on (Keep going) starts again from what it went on from.
