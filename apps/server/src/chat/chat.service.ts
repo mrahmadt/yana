@@ -56,7 +56,7 @@ import {
   workflowState,
 } from './durable';
 import { ChatEvents } from './events';
-import { conversationOf, dayOf, instructionsFor, recallBlock, stampOf } from './instructions';
+import { conversationOf, dayOf, instructionsFor, recallBlock, stampOf, webReferences } from './instructions';
 import { messageView } from './message-view';
 import {
   multiplierOf,
@@ -71,7 +71,7 @@ import {
 import { type SummaryJob, SummaryService } from './summary';
 import type { RunTool, ToolOutcome } from './tools';
 import { AllowedAddresses, addressesIn } from './web-addresses';
-import { webTools } from './web-tools';
+import { searchLine, webTools } from './web-tools';
 
 type ChatRow = typeof chats.$inferSelect;
 type MessageRow = typeof messages.$inferSelect;
@@ -112,8 +112,6 @@ type Run = {
   choices?: { effort: NonNullable<Run['effort']>; ownSearch: boolean };
   // Tool calls that ran in each model call, for the limit of calls in one.
   callsInStep: Map<number, number>;
-  // What the AI's own searches looked for, by call.
-  ownQueries: Map<string, string | undefined>;
   // How its request was counted, for the summary of the chat that may follow.
   summary?: SummaryJob;
   // It ended because the provider refused it as too long.
@@ -155,6 +153,7 @@ const keptSteps = (steps: SavedStep[]): SavedStep[] =>
     }),
   }));
 const KEEP_GOING = 'Go on with the task from where you stopped.';
+const WEB_ACTIONS = { search: 'Searched the web', openPage: 'Opened a page', findInPage: 'Searched within a page' };
 const LAST_LINE =
   'This is your last step for now: answer with what you have found, say what is left to do, and that the person can press Keep going.';
 const MAX_SOURCES = 20;
@@ -201,6 +200,18 @@ const view = messageView;
 // The calls that had not ended when their reply did, as failed.
 const withEnded = (tools: ToolCall[]): ToolCall[] =>
   tools.map((call) => (call.status === 'running' ? { ...call, status: 'failed', summary: CUT_SHORT } : call));
+
+// The same line for the live page and the saved reply, even if the reply stopped as the result arrived.
+const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
+  id: call.id,
+  name: call.name,
+  offset: call.offset,
+  status: outcome.status,
+  summary: outcome.summary,
+  ...(outcome.links?.length && { links: outcome.links }),
+  ...(outcome.query && { query: outcome.query }),
+  ...(outcome.queries && { queries: outcome.queries }),
+});
 
 // The addresses that a call of a reply lets a page read open: what a search on the engines returned, and the page
 // that a read ended at. Only from a call that ended as done: a refused or failed one has none to give.
@@ -941,7 +952,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       paused: null,
       from: null,
       callsInStep: new Map(),
-      ownQueries: new Map(),
       handoff: null,
       boundaries: false,
       continues: null,
@@ -1092,30 +1102,44 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           text: part.text,
         });
         run.text += part.text;
+      } else if (part.type === 'search-queries') {
+        this.setCall(run, {
+          id: `google-search:${run.attempt}:${part.step}`,
+          name: 'google_search',
+          offset: run.text.length,
+          status: 'done',
+          ...searchLine(WEB_ACTIONS.search, part.queries),
+        });
       } else if (part.type === 'tool-call') {
         const tool = part.own ? undefined : request.runTools[part.name];
-        if (part.own) run.ownQueries.set(part.id, part.query);
         this.setCall(run, {
           id: part.id,
           name: part.name,
           offset: run.text.length,
           status: 'running',
-          summary: part.own ? 'Searching the web…' : (tool?.pending ?? 'Working…'),
+          summary: part.own ? 'Checking the web…' : (tool?.pending ?? 'Working…'),
+          // A provider can report a query and then stop without giving a result.
+          ...(part.own && part.queries && { queries: part.queries }),
         });
       } else {
         // A tool's whole outcome comes with its result, also when DBOS replays a saved step without running it. The
-        // AI's own search has no outcome of Yana's: its result means it searched.
+        // provider may only say what it did with its result.
         if (part.type === 'tool-result' && !run.outcomes.has(part.id)) {
           const outcome = part.output as (ToolOutcome & { name?: string }) | undefined;
-          const name = run.tools.find((call) => call.id === part.id)?.name ?? '';
+          const call = run.tools.find((call) => call.id === part.id);
+          const name = call?.name ?? '';
           if (part.own) {
-            const query = run.ownQueries.get(part.id) ?? part.query;
-            const shown = query && (query.length > 80 ? `${query.slice(0, 79)}…` : query);
+            const queries = [...(part.queries ?? [])];
+            for (const query of call?.queries ?? []) if (!queries.includes(query)) queries.push(query);
+            const action = part.action
+              ? WEB_ACTIONS[part.action]
+              : queries.length
+                ? WEB_ACTIONS.search
+                : 'Used the web';
             run.outcomes.set(part.id, {
               output: null,
               status: 'done',
-              summary: shown ? `Searched the web: ${shown}` : 'Searched the web',
-              ...(query && query !== shown && { query }),
+              ...searchLine(action, queries),
               name,
             });
           } else if (outcome && typeof outcome === 'object' && 'status' in outcome && 'summary' in outcome)
@@ -1150,13 +1174,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const call = run.tools.find((item) => item.id === id);
     if (call?.status !== 'running') return;
     const outcome = run.outcomes.get(id);
-    this.setCall(run, {
-      ...call,
-      status: outcome?.status ?? 'failed',
-      summary: outcome?.summary ?? 'Couldn’t finish this.',
-      ...(outcome?.links?.length && { links: outcome.links }),
-      ...(outcome?.query && { query: outcome.query }),
-    });
+    this.setCall(
+      run,
+      outcome ? withOutcome(call, outcome) : { ...call, status: 'failed', summary: 'Couldn’t finish this.' },
+    );
   }
 
   // The tools of a reply as the model calls them. A tool runs only while its reply is being written, and what it did
@@ -1257,6 +1278,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .orderBy(desc(chatSummaries.throughSeq))
       .limit(1);
     const before = await this.readBack(run, summary?.throughSeq ?? 0, room, cost);
+    const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant');
     const newest = before
@@ -1302,6 +1324,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...memory?.tools,
       ...webTools({
         settings: searchSettings,
+        references: recent?.addresses,
         maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
         // Charged by what the part counts, at four characters a token: text that counts more per character costs more.
         used: (text) => {
@@ -1372,7 +1395,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const steps = task.has(row.id) ? (row.continuation as Continuation | null)?.steps : undefined;
       return {
         ...row,
-        tools: row.tools as ToolCall[],
+        ...(row.seq === recent?.seq && { webReferences: recent.note }),
         ...(steps && { steps }),
         ...(row.role === 'user' && row.seq > answered && { required: true }),
       };
@@ -1572,7 +1595,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       if (!oldest || page.length < HISTORY_PAGE) break;
       below = oldest.seq;
     }
-    return rows.reverse();
+    return rows.reverse().map((row) => ({
+      ...row,
+      tools: row.tools as ToolCall[],
+      sources: row.sources as ChatMessage['sources'],
+    }));
   }
 
   // Keeps the text so far in the row, so that a crash loses only the newest of it. A row that is gone, as when the
@@ -1612,15 +1639,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         const tools = withEnded(
           [...run.tools, ...unseen].map((call) => {
             const outcome = call.status === 'running' ? run.outcomes.get(call.id) : undefined;
-            return outcome
-              ? {
-                  ...call,
-                  status: outcome.status,
-                  summary: outcome.summary,
-                  ...(outcome.links?.length && { links: outcome.links }),
-                  ...(outcome.query && { query: outcome.query }),
-                }
-              : call;
+            return outcome ? withOutcome(call, outcome) : call;
           }),
         );
         const end = {

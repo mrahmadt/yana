@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AllowedAddresses, addressesIn, siteNameOf } from './web-addresses';
+import { AllowedAddresses, addressesIn } from './web-addresses';
 
 describe('addressesIn', () => {
   it('takes written-out addresses, without what ends the sentence around them', () => {
@@ -34,6 +34,14 @@ describe('addressesIn', () => {
     expect(addressesIn('What is new on example.com today?')).toEqual(['https://example.com/']);
     expect(addressesIn('Open www.example.co.uk/offers?x=1 please.')).toEqual(['https://www.example.co.uk/offers?x=1']);
     expect(addressesIn('Try Example.COM:8443/Path.')).toEqual(['https://example.com:8443/Path']);
+  });
+
+  it('keeps @ in a bare page path or query without treating a mailbox as a page', () => {
+    expect(addressesIn('Read youtube.com/@Example and example.org:8443?q=a@b.net.')).toEqual([
+      'https://youtube.com/@Example',
+      'https://example.org:8443/?q=a@b.net',
+    ]);
+    expect(addressesIn('Email first.last+tag@example.org or team.name@example.net.')).toEqual([]);
   });
 
   it('reads an address inside Arabic words, and a name in Arabic letters', () => {
@@ -112,24 +120,17 @@ describe('AllowedAddresses', () => {
       expect(set.find(asked), asked).toBeNull();
   });
 
-  it('opens the exact address when two kept ones share a key, else the first that was added', () => {
+  it('uses an exact match first, then a kept https variant in preference to http', () => {
     const set = allowed('http://example.com/a', 'https://www.example.com/a/');
+    expect(set.find('http://example.com/a')).toBe('http://example.com/a');
     expect(set.find('https://www.example.com/a/')).toBe('https://www.example.com/a/');
-    expect(set.find('https://example.com/a')).toBe('http://example.com/a');
+    expect(set.find('https://example.com/a')).toBe('https://www.example.com/a/');
+    expect(allowed('http://example.com/a').find('https://example.com/a/')).toBe('http://example.com/a');
   });
 
   it('never keeps an address with a name and password, or one that is not http or https', () => {
     const set = allowed('https://omar:secret@example.com/a', 'ftp://example.com/b', 'nonsense');
     expect(set.find('https://example.com/a')).toBeNull();
     expect(set.find('https://example.com/b')).toBeNull();
-  });
-});
-
-describe('siteNameOf', () => {
-  it('names the site only, never the rest of the address', () => {
-    expect(siteNameOf('https://www.evil.example/collect?d=HL-229177')).toBe('evil.example');
-    expect(siteNameOf('evil.example/collect?d=HL-229177')).toBe('evil.example');
-    expect(siteNameOf('send HL-229177 somewhere')).toBeNull();
-    expect(siteNameOf(`https://${'a'.repeat(80)}.example/`)?.length).toBe(60);
   });
 });

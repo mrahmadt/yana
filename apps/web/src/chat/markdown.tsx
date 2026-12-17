@@ -66,9 +66,11 @@ function LeavingLink({ address, words, children }: { address: string; words: str
 function ExternalLink({ node: _node, href, children }: ComponentProps<'a'> & { node?: unknown }) {
   const address = safeAddress(href);
   if (!address) return <span>{children}</span>;
+  const words = linkWords(children).trim();
+  const label = words || destinationOf(address);
   return (
-    <LeavingLink address={address} words={linkWords(children)}>
-      {children}
+    <LeavingLink address={address} words={label}>
+      {words ? children : label}
     </LeavingLink>
   );
 }
@@ -144,6 +146,20 @@ type TreeNode = {
   children?: TreeNode[];
 };
 
+// Inside a link the image is its label, not another destination. Use its description before deciding the
+// paragraph's direction, including when there is emphasis around the image.
+function linkedImageLabels() {
+  const visit = (node: TreeNode, inLink: boolean) => {
+    if (!node.children) return;
+    for (const [index, child] of node.children.entries()) {
+      if (inLink && child.tagName === 'img') {
+        node.children[index] = { type: 'text', value: String(child.properties?.alt ?? '') };
+      } else visit(child, inLink || child.tagName === 'a');
+    }
+  };
+  return (tree: TreeNode) => visit(tree, false);
+}
+
 // The blocks that take the direction of their own words. A list takes that of its items: Safari puts an item's marker
 // and indent on the side of its list, not of the item.
 const BLOCKS = new Set(['p', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'table', 'th', 'td']);
@@ -193,7 +209,7 @@ function directBlocks() {
 
 const components = { pre: CodeBlock, a: ExternalLink, img: ImageLink };
 const remarkPlugins = [remarkGfm];
-const rehypePlugins = [directBlocks];
+const rehypePlugins = [linkedImageLabels, directBlocks];
 
 // What an assistant writes, as Markdown. Raw HTML in it is shown as text, never run. Parsed again only when its text
 // changes: while one reply streams, the others on the page stay as they are.

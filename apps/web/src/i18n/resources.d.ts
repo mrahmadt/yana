@@ -96,6 +96,8 @@ export default interface Resources {
       "replying": "{{name}} is replying",
       "results_one": "{{count}} result",
       "results_other": "{{count}} results",
+      "searches_one": "{{count}} search",
+      "searches_other": "{{count}} searches",
       "send": "Send",
       "showEarlier": "Show earlier messages",
       "showMore_one": "Show {{count}} more",
@@ -110,7 +112,7 @@ export default interface Resources {
       "tooSlow": "Yana took too long to answer. Check your connection.",
       "tryAgain": "Try again",
       "waiting": "Waiting for the current reply",
-      "wholeSearch": "Show the whole search",
+      "wholeSearch": "Full search",
       "yesterday": "Yesterday {{time}}"
     },
     "common": {

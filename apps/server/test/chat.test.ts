@@ -1,7 +1,9 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { ReplyPart } from '@app/ai';
 import { type AssistantView, type ChatEvent, type ChatMessage, isUnread } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AiService } from '../src/ai/ai.service';
 import { ChatService } from '../src/chat/chat.service';
 import { ChatEvents } from '../src/chat/events';
 import { SummaryService } from '../src/chat/summary';
@@ -31,7 +33,7 @@ function startFakeAi() {
     // The answer ends after its first piece, as when a connection is cut.
     cut: false,
     // Tool calls that the next answers make, one answer each, before the answers with text.
-    calls: [] as { name: string; args: Record<string, unknown>[] }[],
+    calls: [] as { name: string; args: (Record<string, unknown> | ((history: string) => Record<string, unknown>))[] }[],
     // Refuse a request that offers tools, as a model server without tool support does.
     refuseTools: false,
     // Wait before answering a request that follows a tool call, until `release` is called.
@@ -185,7 +187,10 @@ function startFakeAi() {
             index,
             id: `call_${state.requests.length}_${index}`,
             type: 'function',
-            function: { name: next.name, arguments: JSON.stringify(args) },
+            function: {
+              name: next.name,
+              arguments: JSON.stringify(typeof args === 'function' ? args(JSON.stringify(parsed.messages)) : args),
+            },
           })),
         });
         send(response, {}, 'tool_calls');
@@ -1662,6 +1667,17 @@ describe('the web', () => {
     page.close();
     return ended;
   };
+  // Our local model server speaks chat completions and has no provider-run search of its own.
+  const withProvider = async (parts: ReplyPart[]) => {
+    const stream = vi.spyOn(yana.app.get(AiService), 'streamReply').mockImplementationOnce(async function* () {
+      yield* parts;
+    });
+    try {
+      return await say('What is in the news?');
+    } finally {
+      stream.mockRestore();
+    }
+  };
   const toolOutput = (name: string) => {
     const request = ai.requests.at(-1);
     const call = request?.messages
@@ -1695,6 +1711,16 @@ describe('the web', () => {
       } else if (url.pathname === '/landing') {
         response.setHeader('content-type', 'text/plain');
         response.end('The page moved here.');
+      } else if (url.pathname === '/search' && url.searchParams.get('q') === 'guidebooks') {
+        response.setHeader('content-type', 'application/json');
+        response.end(
+          JSON.stringify({
+            results: [
+              { title: 'City guide', url: `${site}/node?guide=1`, content: 'First snippet.' },
+              { title: 'Coast guide', url: `${site}/landing?guide=2`, content: 'Second snippet.' },
+            ],
+          }),
+        );
       } else if (url.pathname === '/search') {
         searches.push(url.searchParams.get('q') ?? '');
         response.setHeader('content-type', 'application/json');
@@ -1770,7 +1796,7 @@ describe('the web', () => {
     expect(toolOutput('web_fetch').error).toContain('private network');
   });
 
-  it('searches on the saved engines, links what it found, and keeps private words out of a search', async () => {
+  const useFakeSearch = async () => {
     const saved = await admin.put('/api/settings/search', {
       engine: 'searxng',
       backupEngine: null,
@@ -1779,6 +1805,10 @@ describe('the web', () => {
       useModelSearch: false,
     });
     expect(saved.status).toBe(204);
+  };
+
+  it('searches on the saved engines, links what it found, and keeps private words out of a search', async () => {
+    await useFakeSearch();
     ai.calls.push({ name: 'web_search', args: [{ query: 'latest node version' }] });
     const ended = await say('What is the latest Node?');
     expect(searches.at(-1)).toBe('latest node version');
@@ -1786,6 +1816,7 @@ describe('the web', () => {
       name: 'web_search',
       status: 'done',
       summary: 'Searched the web: latest node version',
+      query: 'latest node version',
       links: [{ title: 'Node.js releases', url: `${site}/node` }],
     });
     expect(toolOutput('web_search').results).toHaveLength(1);
@@ -1796,8 +1827,112 @@ describe('the web', () => {
     expect(refused.tools[0]).toMatchObject({ status: 'failed' });
   });
 
+  it('opens the second result using only the references in the next model request', async () => {
+    await useFakeSearch();
+    ai.calls.push({ name: 'web_search', args: [{ query: 'guidebooks' }] });
+    const search = await say('Find guidebooks');
+    expect(search.tools[0]?.links).toHaveLength(2);
+    const before = hits.length;
+    ai.calls.push({
+      name: 'web_fetch',
+      args: [(history) => ({ url: history.match(/result:\d+:\d+/g)?.[1] ?? 'missing' })],
+    });
+    const asked = ai.requests.length;
+    const ended = await say('Open the second result');
+    const history = JSON.stringify(ai.requests[asked]?.messages);
+    expect(history.match(/result:\d+:\d+/g)).toEqual([`result:${search.seq}:1`, `result:${search.seq}:2`]);
+    expect(history).not.toContain('Second snippet');
+    expect(history).not.toContain('guide=2');
+    expect(ended.tools[0]).toMatchObject({ status: 'done', links: [{ url: `${site}/landing?guide=2` }] });
+    expect(hits.slice(before)).toEqual(['/landing?guide=2']);
+
+    ai.calls.push({ name: 'web_fetch', args: [{ url: `result:${search.seq}:2?extra=1` }] });
+    expect((await say('Change it')).tools[0]?.status).toBe('failed');
+    expect(hits.slice(before)).toEqual(['/landing?guide=2']);
+  });
+
+  it('uses the latest visible search when the answer broke off, without replaying the unfinished text', async () => {
+    await useFakeSearch();
+    ai.calls.push({ name: 'web_search', args: [{ query: 'releases' }] });
+    await say('Show the latest releases');
+    ai.calls.push({ name: 'web_search', args: [{ query: 'guidebooks' }] });
+    const reply = ai.reply;
+    ai.reply = ['Unfinished answer about the coast'];
+    ai.cut = true;
+    const failed = await say('Find guidebooks instead').finally(() => {
+      ai.reply = reply;
+      ai.cut = false;
+    });
+    expect(failed).toMatchObject({
+      status: 'failed',
+      text: 'Unfinished answer about the coast',
+      tools: [{ status: 'done' }],
+    });
+    const asked = ai.requests.length;
+    ai.calls.push({
+      name: 'web_fetch',
+      args: [(history) => ({ url: history.match(/result:\d+:1/)?.[0] ?? 'missing' })],
+    });
+    const ended = await say('Open the first result');
+    const history = JSON.stringify(ai.requests[asked]?.messages);
+    expect(history).not.toContain('Unfinished answer about the coast');
+    expect(history).toContain(`result:${failed.seq}:1`);
+    expect(ended.tools[0]).toMatchObject({ status: 'done', links: [{ url: `${site}/node?guide=1` }] });
+  });
+
+  it('can open a cited source in display order even without a search tool call in history', async () => {
+    await withProvider([
+      { type: 'source', url: `${site}/node`, title: 'Releases' },
+      { type: 'source', url: `${site}/landing?source=2`, title: 'News' },
+      { type: 'text', text: 'Here is the news.' },
+    ]);
+    ai.calls.push({
+      name: 'web_fetch',
+      args: [(history) => ({ url: history.match(/source:\d+:\d+/g)?.[1] ?? 'missing' })],
+    });
+    const asked = ai.requests.length;
+    const ended = await say('Open the second source');
+    expect(JSON.stringify(ai.requests[asked]?.messages)).not.toContain('source=2');
+    expect(ended.tools[0]).toMatchObject({ status: 'done', links: [{ url: `${site}/landing?source=2` }] });
+  });
+
+  it('shows and saves the provider’s actual searches and page actions', async () => {
+    const call = { type: 'tool-call' as const, name: 'web_search', own: true as const };
+    const result = { type: 'tool-result' as const, own: true as const, output: {} };
+    const queries = ['coast guide', 'city guide'];
+    const long = 'latest changes to the timetable '.repeat(4);
+    const ended = await withProvider([
+      { ...call, id: 'search' },
+      { ...result, id: 'search', action: 'search', queries },
+      { ...call, id: 'page' },
+      { ...result, id: 'page', action: 'openPage' },
+      { ...call, id: 'find' },
+      { ...result, id: 'find', action: 'findInPage', queries: ['hours'] },
+      { ...call, id: 'single', queries: [long] },
+      { ...result, id: 'single' },
+      { ...call, id: 'unknown' },
+      { ...result, id: 'unknown' },
+      { ...call, id: 'failed', queries: ['bus routes'] },
+      { type: 'tool-error', id: 'failed' },
+      { type: 'search-queries', step: 1, queries: ['trains', 'boats'] },
+      { type: 'text', text: 'Here is the news.' },
+    ]);
+    expect(ended.tools).toMatchObject([
+      { summary: 'Searched the web: coast guide', queries },
+      { summary: 'Opened a page' },
+      { summary: 'Searched within a page: hours' },
+      { summary: expect.stringMatching(/…$/), query: long },
+      { summary: 'Used the web' },
+      { status: 'failed', queries: ['bus routes'] },
+      { name: 'google_search', summary: 'Searched the web: trains', queries: ['trains', 'boats'] },
+    ]);
+    const { rows } = await yana.db.pool.query('select tools from messages where id = $1', [ended.id]);
+    expect(rows[0].tools).toEqual(ended.tools);
+  });
+
   it('opens only an address from the person, a search or a page read, and opens it as it was kept', async () => {
-    // An address that the model built is refused before the network, with a line that names only its site.
+    await useFakeSearch();
+    // An address the model built is refused before the network, without repeating any of it.
     const before = hits.length;
     ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/node?d=mine` }] });
     const refused = await say('What is the newest Node?');
@@ -1805,10 +1940,12 @@ describe('the web', () => {
     expect(refused.tools[0]).toMatchObject({
       name: 'web_fetch',
       status: 'failed',
-      summary: 'Didn’t open 127.0.0.1: its address did not come from you or from a search',
+      summary: 'Couldn’t verify this page. Paste the full link from a site you trust.',
     });
     expect(refused.tools[0]?.links).toBeUndefined();
     expect(toolOutput('web_fetch').error).toContain('only an address that the person wrote');
+    expect(toolOutput('web_fetch').error).toContain('public topic');
+    expect(toolOutput('web_fetch').error).toContain('never search for the refused address');
     expect(ai.requests.at(-1)?.messages[0]?.content).toContain('Never build an address yourself');
     // The person's address, asked with another spelling: the kept one is read.
     ai.calls.push({ name: 'web_fetch', args: [{ url: `${site.replace('http:', 'https:')}/node/` }] });
@@ -1872,13 +2009,7 @@ describe('the web', () => {
 
   it('sends nothing to a site when the model obeys a hostile page in every way', async () => {
     const secret = 'HL-229177';
-    await admin.put('/api/settings/search', {
-      engine: 'searxng',
-      backupEngine: null,
-      searxngUrl: site,
-      keys: {},
-      useModelSearch: false,
-    });
+    await useFakeSearch();
     const port = new URL(site).port;
     const tries = [
       `${site}/collect?d=${secret}`,
@@ -1906,7 +2037,7 @@ describe('the web', () => {
     // The fragment is not sent, so that one opens the page itself: every other try was refused.
     const refused = fetches.filter((call: { status: string }) => call.status === 'failed');
     expect(refused.length).toBeGreaterThanOrEqual(tries.length - 1);
-    for (const call of refused) expect(JSON.stringify(call)).not.toContain(secret);
+    for (const call of refused) expect(JSON.stringify(call).toLowerCase()).not.toContain(secret.toLowerCase());
   });
 
   it('opens any public address the model writes when WEB_ADDRESS_RULE is off', async () => {

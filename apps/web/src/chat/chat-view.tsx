@@ -467,7 +467,10 @@ function Sources({ sources }: { sources: { title: string; url: string }[] }) {
         {shown.map((source) => (
           <li key={source.url}>
             <WebLink title={source.title || siteOf(source.url)} url={source.url} />
-            <span className="supporting"> · {siteOf(source.url)}</span>
+            <span className="supporting">
+              {' '}
+              · <bdi>{siteOf(source.url)}</bdi>
+            </span>
           </li>
         ))}
       </ol>
@@ -581,7 +584,9 @@ export function ToolLine({ call }: { call: ToolCall }) {
   const page = call.name === 'web_fetch' && links.length === 1 ? links[0] : undefined;
   const found = !page && links.length > 0;
   // A search whose line shows only the start of its query opens to all of it, also when it found nothing.
-  const more = found || Boolean(call.query);
+  // For a batch, the line only shows the first query.
+  const queries = call.queries ?? (call.query && !call.summary.endsWith(call.query) ? [call.query] : []);
+  const more = found || queries.length > 0;
   const [open, setOpen] = useState(false);
   const listId = useId();
   return (
@@ -589,12 +594,22 @@ export function ToolLine({ call }: { call: ToolCall }) {
       <span className="tool-line-head">
         <Icon size={16} className={call.status === 'running' ? 'spinner' : undefined} aria-hidden="true" />
         <span>
-          {page ? <WebLink title={call.summary} url={page.url} /> : <span dir="auto">{call.summary}</span>}
+          {page ? (
+            <WebLink title={call.summary} url={page.url} />
+          ) : (
+            <span dir={dirOf(call.query ?? queries[0] ?? call.summary)}>{call.summary}</span>
+          )}
           {more && (
             <>
               {' · '}
               <TextToggle
-                label={found ? t('chat.results', { count: links.length }) : t('chat.wholeSearch')}
+                label={
+                  found
+                    ? t('chat.results', { count: links.length })
+                    : queries.length > 1
+                      ? t('chat.searches', { count: queries.length })
+                      : t('chat.wholeSearch')
+                }
                 expanded={open}
                 controls={listId}
                 onClick={() => setOpen(!open)}
@@ -605,17 +620,21 @@ export function ToolLine({ call }: { call: ToolCall }) {
       </span>
       {more && (
         <div id={listId} hidden={!open} className="tool-line-more">
-          {call.query && (
-            <p className="tool-line-query" dir="auto">
-              {call.query}
+          {queries.map((query, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the provider's list is fixed and may repeat a query.
+            <p key={index} className="tool-line-query" dir={dirOf(query)}>
+              {query}
             </p>
-          )}
+          ))}
           {found && (
             <ol className="tool-line-links">
               {links.map((link) => (
                 <li key={link.url}>
                   <WebLink title={link.title || siteOf(link.url)} url={link.url} />
-                  <span className="supporting"> · {siteOf(link.url)}</span>
+                  <span className="supporting">
+                    {' '}
+                    · <bdi>{siteOf(link.url)}</bdi>
+                  </span>
                 </li>
               ))}
             </ol>
