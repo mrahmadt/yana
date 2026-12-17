@@ -1,0 +1,156 @@
+{
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "close": "Close",
+    "delete": "Delete",
+    "add": "Add",
+    "loading": "Loading…",
+    "notFound": "Not found",
+    "failed": "Something went wrong. Try again."
+  },
+  "app": {
+    "starting": "Loading"
+  },
+  "api": {
+    "unreachable": "Yana could not be reached. Check your connection and try again."
+  },
+  "auth": {
+    "tooMany": "Too many attempts. Wait a minute and try again.",
+    "wrongEmailOrPassword": "The email address or password is not right.",
+    "wrongCode": "That code is not right. Try the newest code from your app.",
+    "shortPassword": "Use at least 8 characters for the password.",
+    "wrongPassword": "That password is not right."
+  },
+  "needsSetup": {
+    "title": "Set up Yana",
+    "text": "This server has no admin account yet. Open the private setup link that the installer printed.",
+    "newLink": "To get a new link, run this in the Yana folder on the server:"
+  },
+  "signIn": {
+    "loading": "Getting sign-in ready…",
+    "title": "Sign in",
+    "email": "Email address",
+    "password": "Password",
+    "submit": "Sign in",
+    "forgot": "Forgot your password? Ask the admin of this server to reset it.",
+    "codeTitle": "Enter your code",
+    "recoveryTitle": "Use a recovery code",
+    "codeHint": "Open your authenticator app and enter the 6-digit code for Yana.",
+    "recoveryHint": "Enter one of the recovery codes you saved. Each code works once.",
+    "codeLabel": "Code",
+    "recoveryLabel": "Recovery code",
+    "verify": "Verify",
+    "useRecovery": "Use a recovery code instead",
+    "useApp": "Use the authenticator app instead"
+  },
+  "kite": {
+    "intro": "The kite changes how the assistant looks. It does not change its personality.",
+    "shape": "Shape",
+    "kitesIn": "Kites in {{shape}}",
+    "useAutomatic": "Use automatic kite",
+    "automatic": "Automatic kite",
+    "name": "{{shape}}, {{colour}}",
+    "shapes": {
+      "diamond": "Diamond",
+      "delta": "Delta",
+      "rokkaku": "Rokkaku",
+      "sled": "Sled",
+      "round": "Round",
+      "edo": "Edo"
+    },
+    "colours": {
+      "saffron": "Saffron",
+      "red": "Red",
+      "meadow": "Meadow",
+      "sky": "Sky",
+      "rose": "Rose",
+      "cloud": "Cloud"
+    }
+  },
+  "photo": {
+    "edit": "Edit photo",
+    "choose": "Choose a photo",
+    "take": "Take a photo",
+    "remove": "Remove photo"
+  },
+  "voice": {
+    "loading": "Loading voices…",
+    "play": "Play a sample",
+    "stop": "Stop the sample",
+    "couldNotPlay": "Couldn’t play a sample.",
+    "notPlayed": "The sample could not be played."
+  },
+  "memory": {
+    "loading": "Loading memory…",
+    "title": "Memory",
+    "basicIntro": "{{name}} keeps short notes about you, one to a line, and reads them in every reply. It saves a note when you tell it something lasting, or ask it to remember. Keep passwords and codes out of these notes. Only you can see them.",
+    "advancedIntro": "{{name}} keeps facts about you and recalls the ones that fit what you write. It saves them when you ask, and learns them from what you tell it; each one shows under the reply. Keep passwords and codes out of memory. Only you can see these facts.",
+    "notes": "Notes",
+    "characters": "{{used}} of {{max}} characters",
+    "notesPlaceholder": "No notes yet. {{name}} adds them as you chat.",
+    "unsaved": "Unsaved changes",
+    "addFact": "Add a fact",
+    "addFactHint": "What {{name}} should know about you. {{used}} of {{max}} characters",
+    "preference": "It is a preference: how I want {{name}} to help",
+    "facts_one": "{{count}} fact",
+    "facts_other": "{{count}} facts",
+    "noFacts": "No facts yet. {{name}} adds them as you chat.",
+    "factDetails": "{{source}} · {{date}}",
+    "preferenceDetails": "Preference · {{source}} · {{date}}",
+    "source": {
+      "chat": "Saved in the chat",
+      "learned": "Learned from the chat",
+      "person": "Added by you",
+      "notes": "From earlier notes"
+    },
+    "moreActions": "More actions for {{fact}}",
+    "deleteTitle": "Delete this fact?",
+    "deleteBody": "{{name}} will no longer know: “{{fact}}”. It may still see it in the earlier part of the chat.",
+    "deleteConfirm": "Delete fact"
+  },
+  "later": {
+    "account": "Your account",
+    "server": "This server",
+    "groups": {
+      "title": "Groups",
+      "text": "Chat with several of your assistants at once. Each works as in its own chat, and they can ask each other for help."
+    },
+    "plugins": {
+      "title": "Plugins",
+      "text": "Add skills and connections (MCP servers), then choose which assistants can use them."
+    },
+    "vault": {
+      "title": "Vault",
+      "text": "API keys, website logins and cards for this space's assistants. They use them without seeing the values."
+    },
+    "spaceUsage": {
+      "title": "Usage",
+      "text": "The AI use of this space's assistants."
+    },
+    "approvals": {
+      "title": "Approvals",
+      "text": "Choose when assistants ask before they act: Ask, Auto (a safety check decides) or Never ask."
+    },
+    "notifications": {
+      "title": "Notifications",
+      "text": "What reaches your phone and when."
+    },
+    "computers": {
+      "title": "Computers",
+      "text": "Your personal computer, your spaces' computers and assistants' own computers, with their size and files."
+    },
+    "backups": {
+      "title": "Backups",
+      "text": "The recovery key, the automatic schedule, Back up now and Restore missing computers."
+    },
+    "updates": {
+      "title": "Updates",
+      "text": "A daily check for a new version of Yana, and Install."
+    },
+    "serverUsage": {
+      "title": "Usage",
+      "text": "The AI use of the whole server."
+    }
+  }
+}

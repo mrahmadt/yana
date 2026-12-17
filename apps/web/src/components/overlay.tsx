@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronUp, MoreHorizontal, X } from 'lucide-react';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 // A modal dialog on the browser's own <dialog>: it keeps focus inside, closes on Escape and returns focus on close.
 export function Dialog({
@@ -16,6 +17,7 @@ export function Dialog({
   className?: string;
   children: ReactNode;
 }) {
+  const { t } = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -30,7 +32,13 @@ export function Dialog({
         <div className="stack">
           <div className="dialog-header">
             <h2 id={titleId}>{title}</h2>
-            <button type="button" className="icon-button" aria-label="Close" title="Close" onClick={onClose}>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t('common.close')}
+              title={t('common.close')}
+              onClick={onClose}
+            >
               <X size={18} aria-hidden="true" />
             </button>
           </div>
@@ -139,6 +147,27 @@ export function Disclosure({ label, children }: { label: string; children: React
   );
 }
 
+// A small show/hide control in words, with no box, for secondary detail inside a reply: "8 results ▾". Without
+// `expanded` it only shows more, and goes away once it has.
+export function TextToggle({
+  label,
+  expanded,
+  controls,
+  onClick,
+}: {
+  label: string;
+  expanded?: boolean;
+  controls?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className="text-toggle" aria-expanded={expanded} aria-controls={controls} onClick={onClick}>
+      {label}
+      {expanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+    </button>
+  );
+}
+
 // A menu opened by a button whose look the caller gives, for the space switcher and the account menu.
 export function MenuButton({
   label,
@@ -224,13 +253,14 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <Dialog open={open} title={title} onClose={onClose}>
       <div className="stack">
         <div className="stack-8">{body}</div>
         <div className="row spread">
           <button type="button" className="button quiet" onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button
             type="button"

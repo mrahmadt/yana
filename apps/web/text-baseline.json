@@ -1,0 +1,2158 @@
+[
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Loading settings…"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Not found"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Save"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Profile"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Photo of {…}"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Name"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Personality"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "None"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Change personality"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Kite"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "· shown when there is no photo"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Change kite"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Voice"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Default — {…}"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Main assistant"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "is the main assistant of"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "this space"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": ". It hands work to the other assistants there."
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "The main assistant of"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "hands work to the other assistants there."
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Make main assistant"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Delete this assistant"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Its chat, memory, instructions and About are deleted."
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Delete {…}"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Delete"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Choose a kite"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Delete {…}?"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Its chat, memory, instructions and About are deleted. This cannot be undone."
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Delete assistant"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Instructions"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "What {…} should do and how"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "{…} reads these in every reply."
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "What {…} can do"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Your other assistants read this to choose who helps."
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Rewrite from instructions"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Writing help needs an AI connection and a default model."
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Loading models…"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Couldn’t load the models."
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Model and effort"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "No AI connection is set up yet. The admin adds one in This server › AI and voice."
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Assistant model"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Model"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Writes {…}'s replies in the chat."
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Background model"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "For work in the background, such as routines and summaries."
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Effort"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Effort level"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "Default —"
+  },
+  {
+    "file": "src/app/assistant-settings.tsx",
+    "text": "(above this server’s highest level)"
+  },
+  {
+    "file": "src/app/new-space.tsx",
+    "text": "New space"
+  },
+  {
+    "file": "src/app/new-space.tsx",
+    "text": "A space groups assistants for one part of your life, such as Work or Family."
+  },
+  {
+    "file": "src/app/new-space.tsx",
+    "text": "Space name"
+  },
+  {
+    "file": "src/app/new-space.tsx",
+    "text": "For example, Work"
+  },
+  {
+    "file": "src/app/new-space.tsx",
+    "text": "Name of its main assistant"
+  },
+  {
+    "file": "src/app/new-space.tsx",
+    "text": "The main assistant helps with anything in this space."
+  },
+  {
+    "file": "src/app/new-space.tsx",
+    "text": "Cancel"
+  },
+  {
+    "file": "src/app/new-space.tsx",
+    "text": "Create space"
+  },
+  {
+    "file": "src/app/pages.tsx",
+    "text": "Opening your assistant…"
+  },
+  {
+    "file": "src/app/pages.tsx",
+    "text": "Opening the chat…"
+  },
+  {
+    "file": "src/app/pages.tsx",
+    "text": "Not found"
+  },
+  {
+    "file": "src/app/pages.tsx",
+    "text": "Main"
+  },
+  {
+    "file": "src/app/pages.tsx",
+    "text": "Settings for {…}"
+  },
+  {
+    "file": "src/app/pages.tsx",
+    "text": "Getting ready…"
+  },
+  {
+    "file": "src/app/pages.tsx",
+    "text": "New assistant"
+  },
+  {
+    "file": "src/app/pages.tsx",
+    "text": "A new assistant in {…}. Your main assistant can hand it work that fits what it does."
+  },
+  {
+    "file": "src/app/pages.tsx",
+    "text": "This comes in a later step."
+  },
+  {
+    "file": "src/app/settings-nav.tsx",
+    "text": "Back to {…}"
+  },
+  {
+    "file": "src/app/settings-nav.tsx",
+    "text": "Back"
+  },
+  {
+    "file": "src/app/settings-nav.tsx",
+    "text": "Settings"
+  },
+  {
+    "file": "src/app/settings-nav.tsx",
+    "text": "Your account"
+  },
+  {
+    "file": "src/app/settings-nav.tsx",
+    "text": "This server"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Saved."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Space details"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Space photo"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Name"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Just for you, to know what the space is about."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Time zone"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Routines and times of this space's assistants use it."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Save"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Delete this space"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Its assistants, their instructions and its vault are deleted."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Delete"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Delete {…}?"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Its assistants, their chats, memory and instructions, and its vault are deleted. This cannot be undone."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Delete space"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Your account"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Profile"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Your photo"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Admin of this server"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Member of this server"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Your name"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Your assistants call you by it."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Email address"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "You sign in with it. Change it in People."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "You sign in with it. Ask the admin to change it."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Used for times and routines, unless a space chooses another."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Save profile"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Sign-in and security"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Password"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Current password"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "New password"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "At least 8 characters."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Repeat new password"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Sign out of other devices"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Other browsers and phones signed in to your account will need the new password."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Password changed."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Change password"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Two-step sign-in"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "On"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Off"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "You enter a code from your authenticator app when you sign in."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "This server requires two-step sign-in, so it cannot be turned off."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "To confirm it's you."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Cancel"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Turn off two-step sign-in"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Every one of your assistants, in every space, reads these notes when it talks to you, so you don't have to repeat yourself. Only you can see them, and only you can change them."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "For example: I work as a product manager and have two kids. I write in Arabic and English."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "The assistants of {…} read these notes after your general About you. Write here what only matters in {…}, such as your job and team for a Work space."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "For example: I lead the product team of six people. Our weekly planning is on Sunday."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "About you"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Loading what you wrote…"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Help me improve this"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Help me write this"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Notes about you"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "{…} of 8000 characters"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "The draft is in the box. Save to keep it."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Undo"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Unsaved changes"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "A few questions about you"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "I'll ask up to 10 short questions and write a draft of your notes. Skip any question, or finish whenever you like."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Your notes and answers are sent to the AI this server uses. Nothing changes until you save."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Start"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Your draft"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Before"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "After"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "New text"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Discard"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Use this draft"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Question"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "of up to 10"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Writing your draft…"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Thinking of the next question…"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Stop"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Finish now"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Skip"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Next"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "This server"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "People"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Everyone who can sign in to this server. Each person has their own spaces, assistants and vault. Tell a new person their email address and password; they can change the password after signing in."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Add a person"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Loading people…"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Admin"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Two-step on"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Two-step off"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "More actions for {…}"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Their spaces, assistants, vault and everything else of theirs are deleted. This cannot be undone."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Delete person"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Edit person"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "They sign in with it. No email is sent."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "At least 8 characters. Tell it to them; they can change it later."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Add person"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Reset {…}'s password"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "They are signed out everywhere. Tell them the new password."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Reset password"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Server details"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Loading server details…"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Server name"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "People see this name when they sign in."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Default time zone"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "For people and spaces that choose none."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Require two-step sign-in for everyone"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "People without it must set it up the next time they use Yana."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Turn it on for your own account first, in Two-step sign-in."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "This comes in a later step."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Assistant effort"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Loading assistant effort…"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Effort sets how much work an assistant may do for one reply before it stops and offers Keep going. Yana's defaults suit most people, so you don't need to change anything here."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Advanced: adjust the numbers of each level"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Changes apply to new replies only. The stuck guard always stays on: it ends a reply that keeps repeating the same action or failing."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "· Edited"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Reset to Yana defaults"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Yana default: {…}"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Save effort settings"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Computer settings"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Loading computer settings…"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "These settings apply to every computer on this server. Computers that already exist keep their size."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Size of new computers"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "This server has"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "CPUs and"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "GB of memory for computers."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "{…} CPU{…} · {…} GB of memory"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Choose CPUs, memory and disk"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "This size does not fit this server. Choose fewer CPUs or less memory."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Small, Standard and Large have 20 GB of disk. The disk size is a guide, not a hard limit: you're warned when a computer nears it."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Sleep after this many minutes without use"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Between 5 and 60. Sleeping computers keep their files and wake in a few seconds."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Save settings"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Browser protection"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Each computer's browser runs in its own sandbox."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Turn off…"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Computers may run without the browser's sandbox when it can't start. A page that broke into the browser could read a computer's sign-ins."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Turn on"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Machines"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Other servers that run computers for this one can be added once computers are built."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Turn off browser protection?"
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Any computer on this server could run without the browser's sandbox when the sandbox can't start, so a page that broke into the browser could read that computer's sign-ins."
+  },
+  {
+    "file": "src/app/settings-pages.tsx",
+    "text": "Turn off protection"
+  },
+  {
+    "file": "src/app/shell.tsx",
+    "text": "Yana could not load your account."
+  },
+  {
+    "file": "src/app/shell.tsx",
+    "text": "Skip to content"
+  },
+  {
+    "file": "src/app/shell.tsx",
+    "text": "Close the menu"
+  },
+  {
+    "file": "src/app/shell.tsx",
+    "text": "Open the menu"
+  },
+  {
+    "file": "src/app/shell.tsx",
+    "text": "Settings"
+  },
+  {
+    "file": "src/app/shell.tsx",
+    "text": "Create your first space"
+  },
+  {
+    "file": "src/app/shell.tsx",
+    "text": "A space groups assistants for one part of your life, such as Personal or Work. It starts with a main assistant."
+  },
+  {
+    "file": "src/app/shell.tsx",
+    "text": "New space"
+  },
+  {
+    "file": "src/app/shell.tsx",
+    "text": "Set up two-step sign-in"
+  },
+  {
+    "file": "src/app/shell.tsx",
+    "text": "This server requires two-step sign-in for everyone. Set it up to continue."
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "Account menu for {…}"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "Your account"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "Server settings"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "Sign out"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "Switch space, current: {…}"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "Your spaces"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "Current space"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "New space"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "Space settings"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "{…}: assistants"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "Assistants"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "Loading assistants…"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "{…} navigation"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "New assistant"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "New group"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "Vault"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "Plugins"
+  },
+  {
+    "file": "src/app/sidebar.tsx",
+    "text": "Settings"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Chat with {…}"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Opening {…}…"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Show earlier messages"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Earlier messages are summarized for"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Jump to latest"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "{…} is replying"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Message {…}"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Message {…}…"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Stop"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Send"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Keep going"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Stopped"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "This reply failed."
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Try again"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Sources"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Show {…} more"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Copied"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Copy reply"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Stop reading"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Read aloud"
+  },
+  {
+    "file": "src/chat/chat-view.tsx",
+    "text": "Couldn’t read aloud"
+  },
+  {
+    "file": "src/chat/markdown.tsx",
+    "text": "Copy code"
+  },
+  {
+    "file": "src/chat/markdown.tsx",
+    "text": "Code"
+  },
+  {
+    "file": "src/setup/footer.tsx",
+    "text": "Back"
+  },
+  {
+    "file": "src/setup/footer.tsx",
+    "text": "Set up later"
+  },
+  {
+    "file": "src/setup/setup-page.tsx",
+    "text": "Only the admin can set up this server. You’re signed in as"
+  },
+  {
+    "file": "src/setup/setup-page.tsx",
+    "text": "Loading setup…"
+  },
+  {
+    "file": "src/setup/setup-page.tsx",
+    "text": "Setup progress"
+  },
+  {
+    "file": "src/setup/setup-page.tsx",
+    "text": "Step"
+  },
+  {
+    "file": "src/setup/setup-page.tsx",
+    "text": "of"
+  },
+  {
+    "file": "src/setup/setup-page.tsx",
+    "text": "Done"
+  },
+  {
+    "file": "src/setup/setup-page.tsx",
+    "text": "Welcome to {…}"
+  },
+  {
+    "file": "src/setup/setup-page.tsx",
+    "text": "Protect your account"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Reasoning effort"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "This model has no effort setting."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Provider default"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Loading AI connections…"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Connect an AI you already use, then choose your models. Every assistant on this server uses these connections."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "AI connections"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "No AI connections yet."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Add a connection"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Choose your models after adding a connection."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Your models"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Default assistant model"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "New assistants and their routines use this model."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Background work"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Memory and conversation summaries. A small, fast model keeps costs down."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Safety check"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "When someone lets assistants act on their own (Auto), this model checks which actions are safe."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Test a model"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Save"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Save and continue"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Updating…"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Connected ·"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "model"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "models"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "More actions for {…}"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Context windows"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "How many tokens each model of your server can read at once. Enter it when your server holds less than Yana assumes, so that long chats are summarized in time. Leave it empty for the server's own figure, or 32,000."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Done"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Saved"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Tokens, such as 32768"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Connect {…}"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Server address"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "An OpenAI-compatible address, such as http://192.168.1.20:11434/v1."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "API key (if the server needs one)"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "API key"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Checking the connection and reading its models…"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Back"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Connect"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Uses your ChatGPT plan. Sign in at OpenAI in a new tab. When it finishes, that tab shows a page that does not load: copy its whole address and paste it here."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Sign in with ChatGPT ↗"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "The tab didn’t open?"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Open the OpenAI sign-in ↗"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Address of the page that did not load"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "It starts with {…}"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Finish sign-in"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Uses your GitHub Copilot plan. You approve Yana on GitHub with a short code."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Sign in with GitHub"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Open"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "and enter this code:"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Waiting for GitHub…"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Voice"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Dictation"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Turns what people say into text in the chat."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "The phone’s or browser’s own"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Read aloud"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "None of your connections can read aloud yet. Google, xAI, Groq, Mistral and OpenRouter can, and so can each phone or computer."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Reads replies out loud."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Automatic"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "The phone’s or computer’s own"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Off"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Default voice"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Standard voice"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Sends one short test message to the provider, which may charge for it. No chat is saved."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Model to test"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Running test…"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "Run test"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "The model answered in"
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "seconds."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "It can use tools, which assistants need to do work."
+  },
+  {
+    "file": "src/setup/step-ai.tsx",
+    "text": "It did not use the test tool. Assistants need a model that uses tools to do work."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Loading your assistant…"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Your first assistant is the main assistant of your space, Personal. It helps with anything, and later it hands work to other assistants you add there."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Writing help needs an AI connection. You can still create your assistant now and connect an AI later."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "What should this assistant help you with?"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "For example, planning your week and writing emails. You can change these instructions later."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Or start from one of these"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Name"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Suggested for the personality. Type your own if you like."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "How your other assistants will see"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "this assistant"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Edit"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Writing…"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Written by the AI when you leave the answer above."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Your other assistants read this to choose who helps."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "About"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Personality and look"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Optional"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Personality"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "None"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Change personality"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Kite"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Change kite"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Choose kite"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Photo"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Shown instead of the kite"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "None: the kite shows"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Change photo"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Add a photo"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "A kite will be chosen when you create your assistant."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Assistant photo"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Choose a kite"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Choose a personality"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "How would it tell you about this week’s bills?"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "No set personality. It still keeps a warm, honest tone."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "I rewrote your words. One quick thing to check."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "I rewrote your words. {…} quick things to check."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Undo"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "A question"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "An idea"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Good to know"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "of"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "· Suggested"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Something else…"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "In your own words"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Your answer changes the instructions above."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Done"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Next"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Skip"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Should it also do this?"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Yes adds one line to the instructions above."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Yes, add it"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "No thanks"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "This is a note for you. The button adds one line to the instructions above."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "This is a note for you. It is not added to the instructions."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Rewritten from your words. Change anything you like."
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Help me write this"
+  },
+  {
+    "file": "src/setup/step-assistant.tsx",
+    "text": "Help me improve this"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Yana gives you assistants that do real work for you. Set up this server so you and the people you add can use them. It takes a few minutes, and you can leave optional steps for later."
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Explore the project on GitHub ↗"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Set up this server"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Required checks must pass before you continue. The others matter for assistant computers, which you can set up later."
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Checking this server…"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Required"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Optional"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Fix the required checks above, then check again."
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Check again"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Create your account"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "This first account is the admin of the server. You add other people later; nobody can sign up on their own."
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Your name"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Email address"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "You sign in with this address. No email is sent to it."
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Password"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "At least 8 characters."
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Create account"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Two-step sign-in asks for a code from an authenticator app each time you sign in, so a stolen password is not enough."
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "You can also set it up later."
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Set up two-step sign-in"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Skip for now"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "To confirm it’s you, enter your password."
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Continue"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "1. Scan this code"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Scan it with an authenticator app, such as Google Authenticator, Microsoft Authenticator or 1Password."
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Authenticator setup code"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Can’t scan it? Enter this key in the app:"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "2. Save your recovery codes"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "If you lose your phone, each of these codes signs you in once. Keep them somewhere safe."
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "3. Enter the code from the app"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "6-digit code"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Cancel"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Turn on two-step sign-in"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Two-step sign-in is on. You’ll enter a code from your app when you sign in."
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Set up your server"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Server name"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "People see this name when they sign in."
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Default time zone"
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Used for routines and times, unless a person or a space chooses another one."
+  },
+  {
+    "file": "src/setup/step-basics.tsx",
+    "text": "Save and continue"
+  },
+  {
+    "file": "src/setup/step-memory.tsx",
+    "text": "Loading memory settings…"
+  },
+  {
+    "file": "src/setup/step-memory.tsx",
+    "text": "How assistants remember what matters across conversations. You can change it later."
+  },
+  {
+    "file": "src/setup/step-memory.tsx",
+    "text": "Memory"
+  },
+  {
+    "file": "src/setup/step-memory.tsx",
+    "text": "Connect an AI first. Advanced memory uses models from your AI connections."
+  },
+  {
+    "file": "src/setup/step-memory.tsx",
+    "text": "Memory model"
+  },
+  {
+    "file": "src/setup/step-memory.tsx",
+    "text": "Picks out the facts worth keeping. A small, fast model is enough."
+  },
+  {
+    "file": "src/setup/step-memory.tsx",
+    "text": "Embedding model"
+  },
+  {
+    "file": "src/setup/step-memory.tsx",
+    "text": "Finds remembered facts by meaning. Tested when you save."
+  },
+  {
+    "file": "src/setup/step-memory.tsx",
+    "text": "None of your AI connections offers an embedding model. Add a connection that does, such as OpenAI or Google, or choose Basic."
+  },
+  {
+    "file": "src/setup/step-memory.tsx",
+    "text": "Save"
+  },
+  {
+    "file": "src/setup/step-memory.tsx",
+    "text": "Save and continue"
+  },
+  {
+    "file": "src/setup/step-memory.tsx",
+    "text": "Test and save"
+  },
+  {
+    "file": "src/setup/step-memory.tsx",
+    "text": "Test and continue"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Loading remote access…"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Now"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Yana Cloud"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "My own address: {…}"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Only on this network"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Cancel"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Reach this server from your phone and other computers, wherever you are."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "How to reach this server"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "· Recommended"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "A free, secure link to this server. Recommended for most people."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "This server is linked to Yana Cloud at"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": ". Switch back to use that address again."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Use Yana Cloud again"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Your assistants and data stay on this server"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Works with a new or existing Yana Cloud account"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Server name:"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Continue with Yana Cloud"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Opens Yana Cloud, where you can sign in or create a free account. It’s separate from the account you use here."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Other ways"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Use it at home or at work, on the same network as this server."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "My own HTTPS address"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Advanced: an address you already route to this server."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Your HTTPS address"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Use an HTTPS address you already route to this server. This does not buy a domain, set up DNS or certificates, or configure a reverse proxy."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "https://yana.example.com"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "The Yana Cloud link stops working until you choose Yana Cloud again. Your account keeps this server."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Save access method"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Local address"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Always works on the same network as this server."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Save and continue"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Finish in Yana Cloud"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Yana Cloud opened in a new tab. Keep this page open."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Open Yana Cloud to approve this server. Keep this page open."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Approval code"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Expires at"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Sign in, or create a free account"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "A new account confirms its email first, then comes back to this approval."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Check that Cloud shows the code above"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Approve this server"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Waiting for your approval in Yana Cloud. This page updates by itself."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Open Yana Cloud again"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Open Yana Cloud"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Cancel approval"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Connected through Yana Cloud"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Your phones and computers can reach this server from anywhere."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Change"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Connecting to Yana Cloud…"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Remote access is turned off. Phones and computers can reach this server only on this network."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Remote access is paused until the monthly allowance resets. You can still use the local address."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Connect another device"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Connection QR code"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "On a phone, scan this code in the Yana App, then sign in. On a computer, copy the address into a browser."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Connection address"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "At home? Use the local address"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Cloud usage"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "of"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "used · Resets"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "UTC"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Manage connection"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Turn on remote access"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Turning off remote access disconnects phones and computers using the remote address. Keep the local address handy."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Turn off remote access"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Manage Cloud account ↗"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "This removes the server from your Yana Cloud account and stops remote access. You can still use the local address."
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Disconnect from Cloud"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Copied"
+  },
+  {
+    "file": "src/setup/step-remote.tsx",
+    "text": "Copy"
+  },
+  {
+    "file": "src/setup/step-review.tsx",
+    "text": "Check what is set up. Anything left for later can be set up in Settings."
+  },
+  {
+    "file": "src/setup/step-review.tsx",
+    "text": "Review"
+  },
+  {
+    "file": "src/setup/step-review.tsx",
+    "text": "Set up"
+  },
+  {
+    "file": "src/setup/step-review.tsx",
+    "text": "Get the mobile app"
+  },
+  {
+    "file": "src/setup/step-review.tsx",
+    "text": "Use Yana on your iPhone or Android phone. Scan the code with your phone’s camera to open the download page."
+  },
+  {
+    "file": "src/setup/step-review.tsx",
+    "text": "Mobile app download page"
+  },
+  {
+    "file": "src/setup/step-review.tsx",
+    "text": "Open the download page ↗"
+  },
+  {
+    "file": "src/setup/step-review.tsx",
+    "text": "Finish setup"
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "Loading web search…"
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "How assistants search the web. A backup engine is used when the main one fails."
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "Search engine"
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "(API key)"
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "Backup engine"
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "No backup"
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "SearXNG address"
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "The address of your SearXNG server, with JSON output turned on."
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "{…} API key"
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "A key is saved. Leave this empty to keep it."
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "Get a key ↗"
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "Use the AI’s own web search when the model offers it"
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "Test search"
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "The main engine failed, and {…} found {…} results instead."
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "{…} found {…} results."
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "Save"
+  },
+  {
+    "file": "src/setup/step-search.tsx",
+    "text": "Save and continue"
+  }
+]
