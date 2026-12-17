@@ -1,6 +1,7 @@
 import type { SpaceView } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { api, errorText } from '../api';
 import { Dialog } from '../components/overlay';
@@ -8,6 +9,7 @@ import { Button, Field, Notice } from '../components/ui';
 
 // A new space, with its main assistant.
 export function NewSpaceDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [name, setName] = useState('');
@@ -43,22 +45,22 @@ export function NewSpaceDialog({ open, onClose }: { open: boolean; onClose: () =
   };
 
   return (
-    <Dialog open={open} title="New space" onClose={onClose}>
+    <Dialog open={open} title={t('newSpace.title')} onClose={onClose}>
       <form className="stack" onSubmit={submit} noValidate>
-        <p className="supporting">A space groups assistants for one part of your life, such as Work or Family.</p>
-        <Field label="Space name">
+        <p className="supporting">{t('newSpace.intro')}</p>
+        <Field label={t('newSpace.name')}>
           {(props) => (
             <input
               {...props}
               className="input"
               maxLength={60}
-              placeholder="For example, Work"
+              placeholder={t('newSpace.namePlaceholder')}
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
           )}
         </Field>
-        <Field label="Name of its main assistant" hint="The main assistant helps with anything in this space.">
+        <Field label={t('newSpace.assistantName')} hint={t('newSpace.assistantNameHint')}>
           {(props) => (
             <input
               {...props}
@@ -72,10 +74,10 @@ export function NewSpaceDialog({ open, onClose }: { open: boolean; onClose: () =
         {error && <Notice tone="error">{error}</Notice>}
         <div className="row spread">
           <Button variant="quiet" onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button type="submit" variant="primary" busy={busy} disabled={!name.trim() || !assistantName.trim()}>
-            Create space
+            {t('newSpace.create')}
           </Button>
         </div>
       </form>
