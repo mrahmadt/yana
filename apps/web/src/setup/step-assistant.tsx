@@ -8,72 +8,55 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { AssistantMark, Kite, KitePicker, kiteName } from '../components/kite';
 import { Loading, Waiting } from '../components/loading';
 import { Dialog } from '../components/overlay';
 import { PhotoSheet } from '../components/photo-picker';
 import { Button, Field, Notice } from '../components/ui';
+import { i18n } from '../i18n';
 import { StepFooter, type StepProps } from './footer';
 
-export const PERSONALITY: Record<Personality, { name: string; about: string; example: string }> = {
+// The suggested names are names, not text. The words come from the interface's language when they show.
+const personalityText = (id: Personality, part: 'about' | 'example') =>
+  i18n.t(`setup.assistant.personalities.${id}.${part}`);
+
+export const PERSONALITY: Record<Personality, { name: string; about: () => string; example: () => string }> = {
   warm: {
     name: 'Nora',
-    about: 'Warm and encouraging',
-    example: '“Two bills to keep track of this week: internet on Tuesday and electricity on Friday. You’ve got this.”',
+    about: () => personalityText('warm', 'about'),
+    example: () => personalityText('warm', 'example'),
   },
   calm: {
     name: 'Adam',
-    about: 'Calm and precise',
-    example: '“Two bills are due this week: internet on Tuesday and electricity on Friday.”',
+    about: () => personalityText('calm', 'about'),
+    example: () => personalityText('calm', 'example'),
   },
   playful: {
     name: 'Lina',
-    about: 'Playful and curious',
-    example: '“Two bills in the lineup: internet on Tuesday, electricity on Friday. Want to tackle the first one?”',
+    about: () => personalityText('playful', 'about'),
+    example: () => personalityText('playful', 'example'),
   },
   direct: {
     name: 'Omar',
-    about: 'Straight to the point',
-    example: '“Pay internet by Tuesday and electricity by Friday.”',
+    about: () => personalityText('direct', 'about'),
+    example: () => personalityText('direct', 'example'),
   },
   thoughtful: {
     name: 'Maya',
-    about: 'Thoughtful and patient',
-    example: '“Let’s start with the internet bill on Tuesday. After that, the next one is electricity on Friday.”',
+    about: () => personalityText('thoughtful', 'about'),
+    example: () => personalityText('thoughtful', 'example'),
   },
 };
 
-const STARTERS = [
-  {
-    label: 'Plan my week',
-    text: 'Help me plan my week: keep track of what is coming up, suggest when to do things and remind me before they are due.',
-  },
-  {
-    label: 'Handle my inbox',
-    text: 'Help me keep my email under control: sort what matters, draft replies for me to check and remind me about anything I still need to answer.',
-  },
-  {
-    label: 'Help me study',
-    text: 'Help me study: explain things simply, quiz me on what I am learning and keep me on track for my exams.',
-  },
-  {
-    label: 'Run family life',
-    text: 'Help me run family life: school dates, appointments, shopping lists and who needs to be where.',
-  },
-  {
-    label: 'Keep on top of bills',
-    text: 'Help me keep on top of bills and spending, and remind me before payments are due.',
-  },
-  {
-    label: 'Plan trips',
-    text: 'Help me plan trips: find options, compare prices and keep all the details in one place.',
-  },
-];
+// The starting points offered for the instructions; their words are under setup.assistant.starters.
+const STARTERS = ['week', 'inbox', 'study', 'family', 'bills', 'trips'] as const;
 
 type Saved = FirstAssistant & { id: string };
 
 export function AssistantStep({ onNext, onBack, onLater }: StepProps) {
+  const { t } = useTranslation();
   const saved = useQuery({
     queryKey: ['setup', 'assistant'],
     queryFn: () => api<{ assistant: Saved | null }>('GET', '/api/setup/assistant'),
@@ -82,14 +65,14 @@ export function AssistantStep({ onNext, onBack, onLater }: StepProps) {
     queryKey: ['ai', 'defaults'],
     queryFn: () => api<AiDefaultsView>('GET', '/api/ai/defaults'),
   });
-  if (saved.isPending || defaults.isPending) return <Loading label="Loading your assistant…" page />;
+  if (saved.isPending || defaults.isPending) return <Loading label={t('setup.assistant.loading')} page />;
   return (
     <MeetForm
       saved={saved.data?.assistant ?? null}
       aiReady={Boolean(defaults.data?.defaults)}
       save={(body) => api('PUT', '/api/setup/assistant', body)}
-      intro="Your first assistant is the main assistant of your space, Personal. It helps with anything, and later it hands work to other assistants you add there."
-      submitLabel={saved.data?.assistant ? 'Save and continue' : 'Create assistant'}
+      intro={t('setup.assistant.intro')}
+      submitLabel={saved.data?.assistant ? t('setup.assistant.saveAndContinue') : t('setup.assistant.create')}
       onNext={onNext}
       onBack={onBack}
       onLater={onLater}
@@ -116,6 +99,7 @@ export function MeetForm({
   // false: the name starts empty, so a new assistant does not take the name of one the space already has.
   suggestName?: boolean;
 }) {
+  const { t } = useTranslation();
   const [instructions, setInstructions] = useState(saved?.instructions ?? '');
   const [personality, setPersonality] = useState<Personality | null>(saved ? saved.personality : 'warm');
   const [kite, setKite] = useState<string | null>(saved?.kite ?? null);
@@ -180,15 +164,12 @@ export function MeetForm({
       <p className="supporting">{intro}</p>
       {!aiReady && (
         <Notice>
-          <p>Writing help needs an AI connection. You can still create your assistant now and connect an AI later.</p>
+          <p>{t('setup.assistant.noAi')}</p>
         </Notice>
       )}
 
       <div className="stack">
-        <Field
-          label="What should this assistant help you with?"
-          hint="For example, planning your week and writing emails. You can change these instructions later."
-        >
+        <Field label={t('setup.assistant.instructions')} hint={t('setup.assistant.instructionsHint')}>
           {(props) => (
             <textarea
               {...props}
@@ -203,19 +184,20 @@ export function MeetForm({
         </Field>
         {instructions.trim() === '' ? (
           <div className="stack-8">
-            <p className="supporting">Or start from one of these</p>
+            <p className="supporting">{t('setup.assistant.startFrom')}</p>
             <div className="row">
               {STARTERS.map((starter) => (
                 <button
-                  key={starter.label}
+                  key={starter}
                   type="button"
                   className="chip"
                   onClick={() => {
-                    setInstructions(starter.text);
-                    void writeAbout(starter.text);
+                    const text = t(`setup.assistant.starters.${starter}.text`);
+                    setInstructions(text);
+                    void writeAbout(text);
                   }}
                 >
-                  {starter.label}
+                  {t(`setup.assistant.starters.${starter}.label`)}
                 </button>
               ))}
             </div>
@@ -234,8 +216,8 @@ export function MeetForm({
       </div>
 
       <Field
-        label="Name"
-        hint={typedName === null && name ? 'Suggested for the personality. Type your own if you like.' : undefined}
+        label={t('setup.assistant.name')}
+        hint={typedName === null && name ? t('setup.assistant.nameHint') : undefined}
       >
         {(props) => (
           <input
@@ -252,20 +234,22 @@ export function MeetForm({
         (typedAbout === null ? (
           <div className="about-preview stack-8">
             <div className="row spread">
-              <span className="label">How your other assistants will see {name.trim() || 'this assistant'}</span>
+              <span className="label">
+                {t('setup.assistant.aboutPreview', { name: name.trim() || t('setup.assistant.thisAssistant') })}
+              </span>
               <Button variant="quiet" onClick={() => setTypedAbout(about ?? '')}>
-                Edit
+                {t('setup.assistant.edit')}
               </Button>
             </div>
             {aboutBusy ? (
-              <Waiting label="Writing…" />
+              <Waiting label={t('setup.assistant.writing')} />
             ) : (
-              <p>{about ?? (aiReady ? 'Written by the AI when you leave the answer above.' : '')}</p>
+              <p>{about ?? (aiReady ? t('setup.assistant.aboutLater') : '')}</p>
             )}
-            <p className="supporting">Your other assistants read this to choose who helps.</p>
+            <p className="supporting">{t('setup.assistant.aboutHint')}</p>
           </div>
         ) : (
-          <Field label="About" hint="Your other assistants read this to choose who helps.">
+          <Field label={t('setup.assistant.about')} hint={t('setup.assistant.aboutHint')}>
             {(props) => (
               <textarea
                 {...props}
@@ -281,51 +265,51 @@ export function MeetForm({
 
       <section className="stack-8" aria-labelledby="identity-title">
         <div className="row spread">
-          <h2 id="identity-title">Personality and look</h2>
-          <span className="supporting">Optional</span>
+          <h2 id="identity-title">{t('setup.assistant.identity')}</h2>
+          <span className="supporting">{t('setup.assistant.optional')}</span>
         </div>
         <div className="identity-rows">
           <div className="identity-row">
             <div className="stack-8">
-              <span className="label">Personality</span>
+              <span className="label">{t('setup.assistant.personality')}</span>
               <span className="supporting" id="personality-summary">
-                {personality ? PERSONALITY[personality].about : 'None'}
+                {personality ? PERSONALITY[personality].about() : t('setup.assistant.none')}
               </span>
             </div>
             <Button aria-describedby="personality-summary" onClick={() => setPicker('personality')}>
-              Change personality
+              {t('setup.assistant.changePersonality')}
             </Button>
           </div>
           <div className="identity-row">
             <div className="row">
               {kite && <Kite kite={kite} size="small" />}
               <div className="stack-8">
-                <span className="label">Kite</span>
+                <span className="label">{t('setup.assistant.kite')}</span>
                 <span className="supporting" id="kite-summary">
                   {kiteName(kite)}
                 </span>
               </div>
             </div>
             <Button aria-describedby="kite-summary" onClick={() => setPicker('kite')}>
-              {kite ? 'Change kite' : 'Choose kite'}
+              {kite ? t('setup.assistant.changeKite') : t('setup.assistant.chooseKite')}
             </Button>
           </div>
           <div className="identity-row">
             <div className="row">
               {photo && <AssistantMark assistant={{ id: '', kite: kite ?? '', photo, newest: null }} size="small" />}
               <div className="stack-8">
-                <span className="label">Photo</span>
+                <span className="label">{t('setup.assistant.photo')}</span>
                 <span className="supporting" id="photo-summary">
-                  {photo ? 'Shown instead of the kite' : 'None: the kite shows'}
+                  {photo ? t('setup.assistant.photoShown') : t('setup.assistant.noPhoto')}
                 </span>
               </div>
             </div>
             <Button aria-describedby="photo-summary" onClick={() => setPhotoSheet(true)}>
-              {photo ? 'Change photo' : 'Add a photo'}
+              {photo ? t('setup.assistant.changePhoto') : t('setup.assistant.addPhoto')}
             </Button>
           </div>
         </div>
-        {kite === null && <p className="supporting">A kite will be chosen when you create your assistant.</p>}
+        {kite === null && <p className="supporting">{t('setup.assistant.kiteLater')}</p>}
       </section>
 
       <PersonalityDialog
@@ -343,9 +327,9 @@ export function MeetForm({
         onClose={() => setPhotoSheet(false)}
         photo={photo}
         onChange={setPhoto}
-        title="Assistant photo"
+        title={t('setup.assistant.photoTitle')}
       />
-      <Dialog open={picker === 'kite'} title="Choose a kite" onClose={() => setPicker(null)}>
+      <Dialog open={picker === 'kite'} title={t('setup.assistant.kiteTitle')} onClose={() => setPicker(null)}>
         <KitePicker
           value={kite}
           onPick={(value) => {
@@ -377,9 +361,10 @@ export function PersonalityDialog({
   onPick: (value: Personality | null) => void;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   return (
-    <Dialog open={open} title="Choose a personality" onClose={onClose}>
-      <p className="supporting">How would it tell you about this week’s bills?</p>
+    <Dialog open={open} title={t('setup.assistant.personalityTitle')} onClose={onClose}>
+      <p className="supporting">{t('setup.assistant.personalityIntro')}</p>
       <div className="stack-8">
         {[...PERSONALITIES, null].map((id) => (
           <button
@@ -391,10 +376,8 @@ export function PersonalityDialog({
           >
             <span className="pick-check">{id === value && <Check size={16} aria-hidden="true" />}</span>
             <span className="stack-8">
-              <span className="label">{id ? PERSONALITY[id].about : 'None'}</span>
-              <span className="supporting">
-                {id ? PERSONALITY[id].example : 'No set personality. It still keeps a warm, honest tone.'}
-              </span>
+              <span className="label">{id ? PERSONALITY[id].about() : t('setup.assistant.none')}</span>
+              <span className="supporting">{id ? PERSONALITY[id].example() : t('setup.assistant.noPersonality')}</span>
             </span>
           </button>
         ))}
@@ -427,6 +410,7 @@ export function WritingHelp({
   // true: the text is already the assistant's instructions, so the button offers to improve them from the start.
   improving?: boolean;
 }) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [before, setBefore] = useState<string | null>(null);
@@ -463,7 +447,7 @@ export function WritingHelp({
       ]);
       setStep(0);
     } catch (cause) {
-      setError(errorText(cause) || 'Couldn’t write a draft just now. Try again.');
+      setError(errorText(cause) || t('setup.assistant.help.failed'));
     } finally {
       setBusy(false);
     }
@@ -485,11 +469,7 @@ export function WritingHelp({
     return (
       <div className="help-card stack">
         <div className="row spread">
-          <span className="label">
-            {items.length === 1
-              ? 'I rewrote your words. One quick thing to check.'
-              : `I rewrote your words. ${items.length} quick things to check.`}
-          </span>
+          <span className="label">{t('setup.assistant.help.rewrote', { count: items.length })}</span>
           <Button
             variant="quiet"
             onClick={() => {
@@ -498,12 +478,20 @@ export function WritingHelp({
               setItems([]);
             }}
           >
-            Undo
+            {t('setup.assistant.help.undo')}
           </Button>
         </div>
         <span className="supporting">
-          {item.kind === 'question' ? 'A question' : item.kind === 'idea' ? 'An idea' : 'Good to know'} · {step + 1} of{' '}
-          {items.length}
+          {t('setup.assistant.help.progress', {
+            kind:
+              item.kind === 'question'
+                ? t('setup.assistant.help.question')
+                : item.kind === 'idea'
+                  ? t('setup.assistant.help.idea')
+                  : t('setup.assistant.help.tip'),
+            step: step + 1,
+            total: items.length,
+          })}
         </span>
         {item.kind === 'question' && (
           <fieldset className="plain-fieldset stack-8">
@@ -518,7 +506,9 @@ export function WritingHelp({
                 />
                 <span>
                   {option.label}
-                  {index === item.question.suggested && <span className="supporting"> · Suggested</span>}
+                  {index === item.question.suggested && (
+                    <span className="supporting">{t('setup.assistant.help.suggested')}</span>
+                  )}
                 </span>
               </label>
             ))}
@@ -529,31 +519,31 @@ export function WritingHelp({
                 checked={choice === item.question.options.length}
                 onChange={() => setChoice(item.question.options.length)}
               />
-              <span>Something else…</span>
+              <span>{t('setup.assistant.help.somethingElse')}</span>
             </label>
             {choice === item.question.options.length && (
-              <Field label="In your own words">
+              <Field label={t('setup.assistant.help.ownWords')}>
                 {(props) => (
                   <input {...props} className="input" value={own} onChange={(event) => setOwn(event.target.value)} />
                 )}
               </Field>
             )}
-            <p className="supporting">Your answer changes the instructions above.</p>
+            <p className="supporting">{t('setup.assistant.help.answerChanges')}</p>
             <div className="row">
               <Button variant="primary" onClick={answer}>
-                {step === items.length - 1 ? 'Done' : 'Next'}
+                {step === items.length - 1 ? t('setup.assistant.help.done') : t('setup.assistant.help.next')}
               </Button>
               <Button variant="quiet" onClick={next}>
-                Skip
+                {t('setup.assistant.help.skip')}
               </Button>
             </div>
           </fieldset>
         )}
         {item.kind === 'idea' && (
           <div className="stack-8">
-            <p className="label">Should it also do this?</p>
+            <p className="label">{t('setup.assistant.help.ideaQuestion')}</p>
             <p>{item.idea.label}</p>
-            <p className="supporting">Yes adds one line to the instructions above.</p>
+            <p className="supporting">{t('setup.assistant.help.ideaHint')}</p>
             <div className="row">
               <Button
                 variant="primary"
@@ -562,10 +552,10 @@ export function WritingHelp({
                   next();
                 }}
               >
-                Yes, add it
+                {t('setup.assistant.help.addIt')}
               </Button>
               <Button variant="quiet" onClick={next}>
-                No thanks
+                {t('setup.assistant.help.noThanks')}
               </Button>
             </div>
           </div>
@@ -574,9 +564,7 @@ export function WritingHelp({
           <div className="stack-8">
             <p>{item.tip.text}</p>
             <p className="supporting">
-              {item.tip.fix.label
-                ? 'This is a note for you. The button adds one line to the instructions above.'
-                : 'This is a note for you. It is not added to the instructions.'}
+              {item.tip.fix.label ? t('setup.assistant.help.tipWithFix') : t('setup.assistant.help.tipNote')}
             </p>
             <div className="row">
               {item.tip.fix.label && (
@@ -594,7 +582,7 @@ export function WritingHelp({
                 </Button>
               )}
               <Button variant="primary" onClick={next}>
-                {step === items.length - 1 ? 'Done' : 'Next'}
+                {step === items.length - 1 ? t('setup.assistant.help.done') : t('setup.assistant.help.next')}
               </Button>
             </div>
           </div>
@@ -607,7 +595,7 @@ export function WritingHelp({
     <div className="stack-8">
       {before !== null && (
         <div className="row spread">
-          <span className="supporting">Rewritten from your words. Change anything you like.</span>
+          <span className="supporting">{t('setup.assistant.help.rewritten')}</span>
           <Button
             variant="quiet"
             onClick={() => {
@@ -615,13 +603,13 @@ export function WritingHelp({
               setBefore(null);
             }}
           >
-            Undo
+            {t('setup.assistant.help.undo')}
           </Button>
         </div>
       )}
       <div>
         <Button variant="tonal" busy={busy} onClick={write}>
-          {before === null && !improving ? 'Help me write this' : 'Help me improve this'}
+          {before === null && !improving ? t('setup.assistant.help.write') : t('setup.assistant.help.improve')}
         </Button>
       </div>
       {error && <Notice tone="error">{error}</Notice>}

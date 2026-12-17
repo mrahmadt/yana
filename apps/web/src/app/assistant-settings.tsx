@@ -154,7 +154,7 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
             <div className="stack-8">
               <span className="label">Personality</span>
               <span className="supporting" id="personality-summary">
-                {draft.personality ? PERSONALITY[draft.personality].about : 'None'}
+                {draft.personality ? PERSONALITY[draft.personality].about() : 'None'}
               </span>
             </div>
             <Button aria-describedby="personality-summary" onClick={() => setPicker('personality')}>
