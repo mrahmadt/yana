@@ -429,7 +429,8 @@ export type ReplyPart =
   | { type: 'usage'; step: number; usage: Usage }
   // `own`: the provider ran it, as its own search; `query`: what it searched for, when the provider says.
   | { type: 'tool-call'; id: string; name: string; own?: true; query?: string }
-  | { type: 'tool-result'; id: string; output: unknown; own?: true }
+  // `query`: what the provider's own search looked for, when it says so only with the result (OpenAI).
+  | { type: 'tool-result'; id: string; output: unknown; own?: true; query?: string }
   | { type: 'tool-error'; id: string }
   // A page the AI's own search found.
   | { type: 'source'; url: string; title: string }
@@ -668,13 +669,16 @@ export async function* streamReply(
             ...(part.providerExecuted && { own: true as const, ...(query && { query }) }),
           };
         }
-        if (part.type === 'tool-result')
+        if (part.type === 'tool-result') {
+          const action = isRecord(part.output) && isRecord(part.output.action) ? part.output.action : undefined;
+          const query = typeof action?.query === 'string' ? action.query : undefined;
           yield {
             type: 'tool-result',
             id: part.toolCallId,
             output: part.output,
-            ...(part.providerExecuted && { own: true as const }),
+            ...(part.providerExecuted && { own: true as const, ...(query && { query }) }),
           };
+        }
         if (part.type === 'tool-error') yield { type: 'tool-error', id: part.toolCallId };
         if (part.type === 'source' && part.sourceType === 'url')
           yield { type: 'source', url: part.url, title: part.title ?? '' };

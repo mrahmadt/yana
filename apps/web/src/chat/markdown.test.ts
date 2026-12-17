@@ -42,6 +42,8 @@ describe('Markdown links', () => {
     expect(html).not.toContain('HL-229177');
     expect(html).toContain('<bdi>help@example.com</bdi>');
     expect(render('[nobody](mailto:?body=secret)')).not.toContain('href');
+    expect(render('[odd](mailto:a%ZZ@example.com)')).toContain('a%ZZ@example.com');
+    expect(render('[x](https://evil.example/)')).toMatch(/aria-describedby="([^"]+)"[\s\S]*id="\1"/);
   });
 
   it('never loads an image: it becomes a link with its site', () => {

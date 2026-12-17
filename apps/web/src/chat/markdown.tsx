@@ -1,5 +1,5 @@
 import { Check, CircleAlert, Copy } from 'lucide-react';
-import { Children, type ComponentProps, isValidElement, memo, type ReactNode, useEffect, useState } from 'react';
+import { Children, type ComponentProps, isValidElement, memo, type ReactNode, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -14,10 +14,15 @@ function safeAddress(address: string | undefined): string | null {
   return url?.protocol === 'http:' || url?.protocol === 'https:' ? url.href : null;
 }
 
-// Where a link leads, as the person reads it: the site, or the mail recipients.
+// Where a link leads, as the person reads it: the site, or the mail recipients (as written when they do not decode).
 function destinationOf(address: string): string {
   const url = new URL(address);
-  return url.protocol === 'mailto:' ? decodeURIComponent(url.pathname) : url.hostname.replace(/^www\./, '');
+  if (url.protocol !== 'mailto:') return url.hostname.replace(/^www\./, '');
+  try {
+    return decodeURIComponent(url.pathname);
+  } catch {
+    return url.pathname;
+  }
 }
 
 // The words of a link, as text.
@@ -40,13 +45,15 @@ function showsDestination(words: string, address: string): boolean {
 // A link that leaves the app: it opens in a new tab and says so, and where it leads follows its words unless they
 // show it already, so that words cannot hide another site.
 function LeavingLink({ address, words, children }: { address: string; words: string; children: ReactNode }) {
+  const id = useId();
+  const shown = !showsDestination(words, address);
   return (
     <>
-      <a href={address} target="_blank" rel="noreferrer noopener">
+      <a href={address} target="_blank" rel="noreferrer noopener" aria-describedby={shown ? id : undefined}>
         {children} ↗
       </a>
-      {!showsDestination(words, address) && (
-        <span className="link-destination">
+      {shown && (
+        <span id={id} className="link-destination">
           {' · '}
           <bdi>{destinationOf(address)}</bdi>
         </span>

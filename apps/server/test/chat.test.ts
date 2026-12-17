@@ -1828,6 +1828,48 @@ describe('the web', () => {
     expect((await say('And the Node page once more')).tools[0]).toMatchObject({ status: 'done' });
   });
 
+  it('opens an address given only before the chat’s summary', async () => {
+    await say(`Keep this one for later: ${site}/landing?from=long-ago`);
+    const { rows } = await yana.db.pool.query(
+      'select max(seq) as seq, min(created_at) as start, max(created_at) as end from messages where chat_id = $1',
+      [webChat],
+    );
+    await yana.db.pool.query(
+      `insert into chat_summaries (chat_id, through_seq, text, period_start, period_end, model)
+       values ($1, $2, 'They talked about pages.', $3, $4, 'test')`,
+      [webChat, rows[0].seq, rows[0].start, rows[0].end],
+    );
+    ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/landing?from=long-ago` }] });
+    const asked = ai.requests.length;
+    const ended = await say('Read the page I kept for later');
+    // The model no longer has the message: the address counts from its row.
+    expect(JSON.stringify(ai.requests[asked]?.messages)).not.toContain('from=long-ago');
+    expect(ended.tools[0]).toMatchObject({ status: 'done' });
+    expect(hits.at(-1)).toBe('/landing?from=long-ago');
+  });
+
+  it('lets Keep going open the page that its reply reached before it stopped', async () => {
+    const current = (await admin.get('/api/settings/effort')).json;
+    const levels = (turns: number) => ({ ...current.levels, balanced: { ...current.levels.balanced, turns } });
+    expect((await admin.put('/api/settings/effort', { ...current, levels: levels(2) })).status).toBe(204);
+    try {
+      ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/move` }] });
+      const paused = await say(`Look at ${site}/move and more`);
+      expect(paused).toMatchObject({
+        continuable: true,
+        tools: [{ status: 'done', links: [{ url: `${site}/landing` }] }],
+      });
+      ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/landing?page=2` }, { url: `${site}/landing` }] });
+      const page = await listen(admin);
+      await admin.post(`/api/chats/${webChat}/messages/${paused.id}/continue`, { attempt: paused.attempt });
+      const going = await page.ended(paused.id, paused.attempt + 1);
+      page.close();
+      expect(going.tools.slice(1)).toMatchObject([{ status: 'failed' }, { status: 'done' }]);
+    } finally {
+      await admin.put('/api/settings/effort', current);
+    }
+  });
+
   it('sends nothing to a site when the model obeys a hostile page in every way', async () => {
     const secret = 'HL-229177';
     await admin.put('/api/settings/search', {

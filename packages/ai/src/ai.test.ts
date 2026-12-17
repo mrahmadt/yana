@@ -531,6 +531,48 @@ describe('streamReply', () => {
     expect(parts.at(-1)).toEqual({ type: 'text', text: 'Node 26.' });
   });
 
+  it('gives the query of OpenAI’s own search, which comes only with its result', async () => {
+    const item = {
+      type: 'web_search_call',
+      id: 'ws_1',
+      status: 'completed',
+      action: { type: 'search', query: 'node lts' },
+    };
+    const message = { type: 'message', id: 'msg_1', role: 'assistant', status: 'completed', content: [] };
+    const events = [
+      { type: 'response.created', response: { id: 'resp_1', created_at: 0, model: 'gpt-6.3-astra' } },
+      {
+        type: 'response.output_item.added',
+        output_index: 0,
+        item: { ...item, status: 'in_progress', action: undefined },
+      },
+      { type: 'response.output_item.done', output_index: 0, item },
+      { type: 'response.output_item.added', output_index: 1, item: message },
+      { type: 'response.output_text.delta', item_id: 'msg_1', output_index: 1, content_index: 0, delta: 'Node 26.' },
+      { type: 'response.output_item.done', output_index: 1, item: message },
+      {
+        type: 'response.completed',
+        response: { id: 'resp_1', status: 'completed', usage: { input_tokens: 5, output_tokens: 2 } },
+      },
+    ];
+    const body = events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('');
+    const { fetch } = stubFetch(() => new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
+    const request = {
+      system: '',
+      messages: [{ role: 'user' as const, content: 'Newest Node?' }],
+      tools: {
+        web_search: { description: 'Search the web', input: z.object({ query: z.string() }), run: async () => ({}) },
+      },
+      ownSearch: { tools: { web_search: openai.tools.webSearch({}) }, replaces: ['web_search'] },
+    };
+    const parts = [];
+    for await (const part of streamReply({ provider: 'openai', apiKey: 'k' }, 'gpt-6.3-astra', request, { fetch }))
+      if (part.type !== 'usage') parts.push(part);
+    expect(parts).toContainEqual(
+      expect.objectContaining({ type: 'tool-result', id: 'ws_1', own: true, query: 'node lts' }),
+    );
+  });
+
   it('goes on with the engines’ search in the same reply when the provider refuses its own', async () => {
     const { fetch, calls } = stubFetch(() =>
       calls.length === 1

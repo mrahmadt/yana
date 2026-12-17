@@ -22,13 +22,16 @@ function keyOf(address: string): string {
 
 const NOT_IN_ADDRESS = '\\s<>"\'`“”‘’«»';
 const WRITTEN = new RegExp(`https?://[^${NOT_IN_ADDRESS}]+`, 'giu');
+// A mail address, which holds a site name that the person did not give as a page.
+// From the start of a word only, so that a long word without @ is read once.
+const MAIL = /(?<![^\s<>()[\]"'`“”‘’«»])[^\s@<>()[\]"'`“”‘’«»]+@[^\s@<>()[\]"'`“”‘’«»]+/gu;
 // A site name without http: labels joined by dots that end in letters (or an xn-- label), then a port and a path. Not
 // a part of a mail address or of a longer word.
 const BARE = new RegExp(
   '(?<![\\p{L}\\p{N}@/.:_-])' +
     '(?:[\\p{L}\\p{N}](?:[\\p{L}\\p{N}-]{0,61}[\\p{L}\\p{N}])?\\.)+(?:xn--[a-z0-9-]{1,59}|\\p{L}{2,24})' +
     '(?![\\p{L}\\p{N}@_-])' +
-    `(?::\\d{1,5})?(?:/[^${NOT_IN_ADDRESS}]*)?`,
+    `(?::\\d{1,5})?(?:[/?][^${NOT_IN_ADDRESS}]*)?`,
   'giu',
 );
 const ENDS_A_SENTENCE = '.,;:!?*…،؛؟';
@@ -54,10 +57,14 @@ function withoutEnding(address: string): string {
 // https.
 export function addressesIn(text: string): string[] {
   const found: string[] = [];
-  const rest = text.replace(WRITTEN, (address) => {
-    found.push(withoutEnding(address));
-    return ' ';
-  });
+  // A Markdown link, [words](address), ends one address where the next begins.
+  const rest = text
+    .replaceAll('](', '] (')
+    .replace(WRITTEN, (address) => {
+      found.push(withoutEnding(address));
+      return ' ';
+    })
+    .replace(MAIL, ' ');
   for (const [name] of rest.matchAll(BARE)) found.push(`https://${withoutEnding(name)}`);
   return found.map(kept).filter((address) => address !== null);
 }
@@ -84,9 +91,10 @@ export class AllowedAddresses {
     else if (!same.includes(address)) same.push(address);
   }
 
-  // The exact address when it is kept, else the first kept one with the same key; null when none has it.
+  // The exact address when it is kept, else the first kept one with the same key; null when none has it, and for
+  // anything but a full http or https address.
   find(asked: string): string | null {
-    const address = kept(asked) ?? kept(`https://${asked}`);
+    const address = kept(asked);
     const same = address === null ? undefined : this.byKey.get(keyOf(address));
     if (address === null || !same) return null;
     return same.includes(address) ? address : (same[0] ?? null);

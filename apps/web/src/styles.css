@@ -1708,10 +1708,6 @@ a {
   gap: var(--space-4);
 }
 
-.tool-line-more[hidden] {
-  display: none;
-}
-
 .tool-line-query {
   margin: 0;
   padding-inline-start: calc(var(--space-16) + var(--space-8));
