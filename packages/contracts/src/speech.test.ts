@@ -36,6 +36,11 @@ describe('speakable', () => {
     );
   });
 
+  it('skips a page picture, also with brackets in its words or parentheses in its address', () => {
+    expect(speakable('Look: ![A \\[big\\] plate](<https://food.example/plate%20(1).jpg>) here.')).toBe('Look:  here.');
+    expect(speakable('![](<https://food.example/a.jpg>)')).toBe('');
+  });
+
   it('reads an unclosed block of code as one block', () => {
     expect(speakable('Here:\n```\nline one\nline two')).toBe('Here:\nCode block.');
   });

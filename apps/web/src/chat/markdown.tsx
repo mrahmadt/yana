@@ -85,17 +85,18 @@ function ExternalLink({ node: _node, href, children }: ComponentProps<'a'> & { n
 }
 
 // The addresses of the pictures that Yana's page reader found on the pages that this chat read: the only pictures that
-// a reply may show.
-const PageAddresses = createContext<ReadonlySet<string>>(new Set());
+// a reply may show. Given once around the chat's messages.
+export const PictureAddresses = createContext<ReadonlySet<string>>(new Set());
 
 // An image that a reply names. It loads only when its address is, character for character, one that Yana's page reader
 // found on a page this chat read: the model only chooses among those. Any other is a link to it, which the browser
 // never loads by itself: the address of an image can carry what the person wrote to another server, if a page that
 // the assistant read tells it to put it there. A picture that fails to load becomes the link too.
 function ImageLink({ src, alt }: ComponentProps<'img'> & { node?: unknown }) {
-  const allowed = useContext(PageAddresses);
-  const [failed, setFailed] = useState(false);
-  if (typeof src === 'string' && allowed.has(src) && !failed)
+  const allowed = useContext(PictureAddresses);
+  // The address that failed: while a reply streams, another picture can come to this place.
+  const [failed, setFailed] = useState<string | null>(null);
+  if (typeof src === 'string' && allowed.has(src) && failed !== src)
     return (
       <img
         className="reply-picture"
@@ -104,7 +105,7 @@ function ImageLink({ src, alt }: ComponentProps<'img'> & { node?: unknown }) {
         loading="lazy"
         decoding="async"
         referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
+        onError={() => setFailed(src)}
       />
     );
   const address = typeof src === 'string' ? safeAddress(src) : null;
@@ -228,25 +229,15 @@ const components = { pre: CodeBlock, a: ExternalLink, img: ImageLink };
 const remarkPlugins = [remarkGfm];
 const rehypePlugins = [directBlocks];
 
-const NO_PICTURES: ReadonlySet<string> = new Set();
-
 // What an assistant writes, as Markdown. Raw HTML in it is shown as text, never run. Parsed again only when its text
-// or the chat's page pictures change: while one reply streams, the others on the page stay as they are. `pictures`:
-// the addresses of the pictures found on the pages that the chat read, which it may show.
-export const Markdown = memo(function Markdown({
-  text,
-  pictures = NO_PICTURES,
-}: {
-  text: string;
-  pictures?: ReadonlySet<string>;
-}) {
+// changes: while one reply streams, the others on the page stay as they are. The pictures it may show come from
+// `PictureAddresses`.
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <div className="markdown">
-      <PageAddresses.Provider value={pictures}>
-        <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components}>
-          {text}
-        </ReactMarkdown>
-      </PageAddresses.Provider>
+      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components}>
+        {text}
+      </ReactMarkdown>
     </div>
   );
 });

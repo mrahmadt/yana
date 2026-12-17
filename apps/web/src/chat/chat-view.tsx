@@ -1,4 +1,11 @@
-import { type AssistantView, type ChatMessage, isUnread, type ReadMark, type ToolCall } from '@app/contracts';
+import {
+  type AssistantView,
+  type ChatMessage,
+  isUnread,
+  type ReadMark,
+  speakable,
+  type ToolCall,
+} from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDown,
@@ -18,6 +25,7 @@ import {
 import {
   type FormEvent,
   type KeyboardEvent,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -37,7 +45,7 @@ import { Button, Notice } from '../components/ui';
 import { copyText } from './clipboard';
 import { dirOf } from './direction';
 import { listenToChats } from './events';
-import { Markdown } from './markdown';
+import { Markdown, PictureAddresses } from './markdown';
 import { replyPieces } from './reply-pieces';
 import { replyTime } from './reply-time';
 import { useChat } from './use-chat';
@@ -167,16 +175,18 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
       if (atEnd.current) element.scrollTop = element.scrollHeight;
     });
     observer.observe(element);
-    // And when a picture in it finishes loading and takes its height. A load does not bubble, so it is caught on its
-    // way down.
-    const loaded = (event: Event) => {
-      if (event.target instanceof HTMLImageElement && atEnd.current) element.scrollTop = element.scrollHeight;
-    };
-    element.addEventListener('load', loaded, true);
-    return () => {
-      observer.disconnect();
-      element.removeEventListener('load', loaded, true);
-    };
+    return () => observer.disconnect();
+  }, []);
+
+  // And when the messages change height by themselves, as when a picture loads or fails, or a picture's line comes.
+  const followList = useCallback((list: HTMLOListElement | null) => {
+    const element = scroller.current;
+    if (!list || !element) return;
+    const observer = new ResizeObserver(() => {
+      if (atEnd.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
   }, []);
 
   // The box grows with what is written in it, up to the height that its style allows.
@@ -262,57 +272,58 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
             </div>
           )}
           {(chat.messages.length > 0 || onItsWay) && (
-            <ol className="chat-messages">
-              {chat.messages.flatMap((message) => [
-                <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
-                  {message.role === 'user' ? (
-                    <>
-                      <div className="bubble">
-                        <p dir={dirOf(message.text)}>{message.text}</p>
-                      </div>
-                      {message.delivery && (
-                        <p className="message-note">
-                          {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
-                        </p>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <Reply
-                        message={message}
-                        name={assistant.name}
-                        pictures={pictures}
-                        onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
-                        onKeepGoing={
-                          message === newest && message.continuable ? () => void chat.keepGoing(message) : undefined
-                        }
-                        busy={chat.busy}
-                      />
-                      <ReplyActions
-                        message={message}
-                        timeZone={me.user.timeZone ?? undefined}
-                        readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
-                        onCopied={() => setAnnounce(t('chat.copied'))}
-                      />
-                    </>
-                  )}
-                </li>,
-                ...(chat.summary?.throughSeq === message.seq
-                  ? [
-                      <li key="summary" className="chat-divider">
-                        {t('chat.summarized', { name: assistant.name })}
-                      </li>,
-                    ]
-                  : []),
-              ])}
-              {onItsWay && (
-                <li className="message user">
-                  <div className="bubble">
-                    <p dir={dirOf(onItsWay)}>{onItsWay}</p>
-                  </div>
-                </li>
-              )}
-            </ol>
+            <PictureAddresses.Provider value={pictures}>
+              <ol ref={followList} className="chat-messages">
+                {chat.messages.flatMap((message) => [
+                  <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
+                    {message.role === 'user' ? (
+                      <>
+                        <div className="bubble">
+                          <p dir={dirOf(message.text)}>{message.text}</p>
+                        </div>
+                        {message.delivery && (
+                          <p className="message-note">
+                            {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <Reply
+                          message={message}
+                          name={assistant.name}
+                          onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
+                          onKeepGoing={
+                            message === newest && message.continuable ? () => void chat.keepGoing(message) : undefined
+                          }
+                          busy={chat.busy}
+                        />
+                        <ReplyActions
+                          message={message}
+                          timeZone={me.user.timeZone ?? undefined}
+                          readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
+                          onCopied={() => setAnnounce(t('chat.copied'))}
+                        />
+                      </>
+                    )}
+                  </li>,
+                  ...(chat.summary?.throughSeq === message.seq
+                    ? [
+                        <li key="summary" className="chat-divider">
+                          {t('chat.summarized', { name: assistant.name })}
+                        </li>,
+                      ]
+                    : []),
+                ])}
+                {onItsWay && (
+                  <li className="message user">
+                    <div className="bubble">
+                      <p dir={dirOf(onItsWay)}>{onItsWay}</p>
+                    </div>
+                  </li>
+                )}
+              </ol>
+            </PictureAddresses.Provider>
           )}
         </section>
         {behind && (
@@ -390,15 +401,12 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
 function Reply({
   message,
   name,
-  pictures,
   onRetry,
   onKeepGoing,
   busy = false,
 }: {
   message: ChatMessage;
   name: string;
-  // The addresses of the pictures that the chat's page reads found, which the reply may show.
-  pictures: ReadonlySet<string>;
   onRetry?: () => void;
   onKeepGoing?: () => void;
   // A request of the chat is on its way: Keep going shows that it is.
@@ -406,15 +414,7 @@ function Reply({
 }) {
   const { t } = useTranslation();
   const pieces = replyPieces(message.text, message.tools);
-  // A page's pictures show under its first read in the reply. While the reply is written, and when it read several
-  // pages with pictures, they wait to be asked for.
-  const galleries = new Map<string, string>();
-  for (const call of message.tools) {
-    const page = pagePicturesOf(call).length > 0 ? call.links?.[0]?.url : undefined;
-    if (page && !galleries.has(page)) galleries.set(page, call.id);
-  }
-  const shownWith = new Set(galleries.values());
-  const folded = message.status === 'streaming' || galleries.size > 1;
+  const { shownWith, folded } = pictureGalleries(message);
   // Still writing, with nothing that shows it: no text since the last call, and no call running.
   const waiting =
     message.status === 'streaming' &&
@@ -425,7 +425,7 @@ function Reply({
       {pieces.map((piece, index) =>
         piece.kind === 'text' ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of a reply only grow at the end.
-          <Markdown key={index} text={piece.text} pictures={pictures} />
+          <Markdown key={index} text={piece.text} />
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: as above.
           <ul key={index} className="tool-lines">
@@ -567,6 +567,7 @@ function ReplyActions({
         {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
       </button>
       {readAloud &&
+        speakable(message.text) !== '' &&
         (reading ? (
           <>
             <button
@@ -603,6 +604,20 @@ function ReplyActions({
 }
 
 type PagePicture = { url: string; alt: string };
+
+// Where a reply shows the pictures of the pages it read: under the first read of each page. While the reply is written,
+// and when it read several pages, they wait to be asked for.
+export function pictureGalleries(message: ChatMessage): { shownWith: Set<string>; folded: boolean } {
+  const pages = new Set<string>();
+  const galleries = new Map<string, string>();
+  for (const call of message.tools) {
+    const page = call.name === 'web_fetch' && call.status === 'done' ? call.links?.[0]?.url : undefined;
+    if (!page) continue;
+    pages.add(page);
+    if (pagePicturesOf(call).length > 0 && !galleries.has(page)) galleries.set(page, call.id);
+  }
+  return { shownWith: new Set(galleries.values()), folded: message.status === 'streaming' || pages.size > 1 };
+}
 
 // The pictures that Yana's page reader found on a page that a call read: the only pictures that the page loads.
 export function pagePicturesOf(call: ToolCall): PagePicture[] {

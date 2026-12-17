@@ -233,8 +233,15 @@ const MAX_PICTURE_URL = 300;
 const MAX_ALT = 200;
 // A picture stated smaller than this, in width or height, is a tracking pixel or an icon.
 const MIN_PICTURE_SIZE = 50;
-const PREVIEW_META = ['og:image', 'og:image:url', 'og:image:secure_url', 'twitter:image', 'twitter:image:src'];
-const PREVIEW_ALT_META = ['og:image:alt', 'twitter:image:alt'];
+// A page's preview picture: Open Graph's, then Twitter's, each with its own description and stated size.
+const PREVIEWS = [
+  {
+    names: ['og:image', 'og:image:url', 'og:image:secure_url'],
+    alt: 'og:image:alt',
+    size: ['og:image:width', 'og:image:height'],
+  },
+  { names: ['twitter:image', 'twitter:image:src'], alt: 'twitter:image:alt', size: [] },
+];
 
 type DomElement = { getAttribute(name: string): string | null; setAttribute(name: string, value: string): void };
 type DomDocument = {
@@ -263,8 +270,19 @@ function pictureAddress(raw: string, base: string): string | null {
   if (url.username || url.password) return null;
   if (/\.svgz?$/i.test(url.pathname)) return null;
   url.hash = '';
-  return url.href.length <= MAX_PICTURE_URL ? url.href : null;
+  // As Markdown gives an address to the page that shows it (micromark's normalizeUri): the address that the model
+  // copies from the page's text then reaches the page character for character.
+  const href = url.href.replace(/%(?![A-Za-z0-9]{2})|[^!#$&-;=?-Z_a-z~%]/g, (character) =>
+    encodeURIComponent(character),
+  );
+  return href.length <= MAX_PICTURE_URL ? href : null;
 }
+
+// Whether a stated size is one of a tracking pixel or an icon: a number of pixels below the least.
+const tiny = (size: string | null | undefined) => {
+  const pixels = /^\s*(\d+)\s*(?:px)?\s*$/i.exec(size ?? '')?.[1];
+  return pixels !== undefined && Number(pixels) < MIN_PICTURE_SIZE;
+};
 
 const real = (value: string | null | undefined) => {
   const trimmed = value?.trim();
@@ -288,12 +306,7 @@ function imageSource(image: DomElement): string {
 }
 
 // Whether an <img> says, in pixels, that it is smaller than a real picture.
-function stated(image: DomElement): boolean {
-  return ['width', 'height'].some((name) => {
-    const size = /^\s*(\d+)\s*(?:px)?\s*$/i.exec(image.getAttribute(name) ?? '')?.[1];
-    return size !== undefined && Number(size) < MIN_PICTURE_SIZE;
-  });
-}
+const stated = (image: DomElement) => tiny(image.getAttribute('width')) || tiny(image.getAttribute('height'));
 
 const altOf = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_ALT);
 
@@ -306,14 +319,21 @@ export function readableText(html: string, url = ''): { title: string; text: str
   const base = URL.parse(document.querySelector('base')?.getAttribute('href') ?? '', url)?.href ?? url;
   const pictures: PagePicture[] = [];
   const keep = (address: string | null, alt: string) => {
-    if (address && pictures.length < MAX_PICTURES && !pictures.some((picture) => picture.url === address))
-      pictures.push({ url: address, alt });
+    const kept = pictures.find((picture) => picture.url === address);
+    // The same picture in the article may describe the preview picture that came without words.
+    if (kept) kept.alt ||= alt;
+    else if (address && pictures.length < MAX_PICTURES) pictures.push({ url: address, alt });
   };
   // Read before Readability, which changes the document: the first preview picture that can be kept.
-  const preview = metaOf(document, PREVIEW_META)
-    .map((raw) => pictureAddress(raw, base))
-    .find((address) => address !== null);
-  keep(preview ?? null, altOf(metaOf(document, PREVIEW_ALT_META)[0]));
+  for (const preview of PREVIEWS) {
+    if (metaOf(document, preview.size).some(tiny)) continue;
+    const address = metaOf(document, preview.names)
+      .map((raw) => pictureAddress(raw, base))
+      .find((found) => found !== null);
+    if (!address) continue;
+    keep(address, altOf(metaOf(document, [preview.alt])[0]));
+    break;
+  }
   // A lazy picture gets its address as a script would give it, before Readability drops it as empty or keeps its
   // placeholder.
   for (const image of document.querySelectorAll('img')) {
@@ -355,15 +375,7 @@ type PageImage = DomElement & { replaceWith(node: unknown): void };
 
 // A picture as Markdown, as the model is to write it to show it: its description with its brackets escaped, and its
 // address in angle brackets, so that a parenthesis in it does not end the Markdown.
-const markdownPicture = ({ url, alt }: PagePicture) => `![${alt.replace(/[\\[\]]/g, '\\$&')}](<${url}>)`;
-
-// Where the pictures written in a page's text are: their start and end.
-export function pictureSpans(text: string): [number, number][] {
-  return [...text.matchAll(/!\[(?:[^\]\\\n]|\\.)*\]\(<[^>\s]*>\)/g)].map((match) => [
-    match.index,
-    match.index + match[0].length,
-  ]);
-}
+export const markdownPicture = ({ url, alt }: PagePicture) => `![${alt.replace(/[\\[\]]/g, '\\$&')}](<${url}>)`;
 
 // Spaces and blank lines as a reader expects them.
 const tidy = (text: string) =>
