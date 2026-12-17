@@ -179,12 +179,28 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     if (!sent) setDraft((written) => written || text);
   }
 
+  async function stop() {
+    if (!writing || chat.busy) return;
+    setActing('stop');
+    await chat.stop(writing);
+    setActing(null);
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void submit();
     }
+    // Esc stops the reply being written, and keeps what is in the box.
+    if (event.key === 'Escape' && writing && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void stop();
+    }
   }
+
+  // One button: Stop while a reply is being written and the box is empty, Send otherwise (a message sent while a reply
+  // is written joins its task or waits for it).
+  const stopping = writing && draft.trim() === '' && acting !== 'send';
 
   return (
     <div className="chat">
@@ -319,31 +335,28 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
         />
-        {writing && (
+        {stopping ? (
           <Button
             aria-label="Stop"
-            title="Stop"
+            title="Stop (Esc)"
             busy={chat.busy && acting === 'stop'}
             disabled={chat.busy}
-            onClick={async () => {
-              setActing('stop');
-              await chat.stop(writing);
-              setActing(null);
-            }}
+            onClick={() => void stop()}
           >
             {!(chat.busy && acting === 'stop') && <Square size={14} fill="currentColor" aria-hidden="true" />}
           </Button>
+        ) : (
+          <Button
+            type="submit"
+            variant="primary"
+            aria-label="Send"
+            title="Send"
+            busy={chat.busy && acting === 'send'}
+            disabled={!canSend}
+          >
+            {!(chat.busy && acting === 'send') && <SendHorizontal size={16} aria-hidden="true" />}
+          </Button>
         )}
-        <Button
-          type="submit"
-          variant="primary"
-          aria-label="Send"
-          title="Send"
-          busy={chat.busy && acting === 'send'}
-          disabled={!canSend}
-        >
-          {!(chat.busy && acting === 'send') && <SendHorizontal size={16} aria-hidden="true" />}
-        </Button>
       </form>
     </div>
   );
