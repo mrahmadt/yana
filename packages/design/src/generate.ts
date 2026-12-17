@@ -6,6 +6,7 @@ import {
   focusRing,
   fonts,
   gutter,
+  picture,
   radius,
   space,
   text,
@@ -61,6 +62,7 @@ export function renderCss() {
     ...Object.entries(gutter).map(([name, value]) => `  --gutter-${name}: ${rem(value)};`),
     ...Object.entries(width).map(([name, value]) => `  --width-${name}: ${rem(value)};`),
     ...Object.entries(radius).map(([name, value]) => `  --radius-${name}: ${rem(value)};`),
+    `  --picture-height: ${rem(picture.height)};`,
     `  --control-height: ${rem(control.height)};`,
     `  --control-touch-target: ${rem(control['touch-target'])};`,
     `  --focus-ring-gap: ${focusRing.gap}px;`,
@@ -132,6 +134,7 @@ export function renderNative() {
     gutter,
     width,
     radius,
+    picture,
     control,
     focusRing,
   };

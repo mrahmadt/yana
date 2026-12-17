@@ -1706,6 +1706,11 @@ describe('the web', () => {
             ],
           }),
         );
+      } else if (url.pathname === '/kabsa') {
+        response.setHeader('content-type', 'text/html');
+        response.end(
+          `<html><head><title>Kabsa</title><meta property="og:image" content="/share.jpg"></head><body><article>${'<p>Kabsa is rice cooked with lamb and a mix of spices, the national dish. '.repeat(8)}</p><img src="pictures/plate.jpg" alt="A plate of kabsa"><p>${'Serve it with salad and yoghurt. '.repeat(8)}</p></article></body></html>`,
+        );
       } else if (url.pathname === '/node') {
         response.setHeader('content-type', 'text/html');
         response.end(
@@ -1826,6 +1831,31 @@ describe('the web', () => {
     // An address from long ago in the chat still counts.
     ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/node` }] });
     expect((await say('And the Node page once more')).tools[0]).toMatchObject({ status: 'done' });
+  });
+
+  it('keeps the first pictures of a page read on its link, whatever part was read, and never opens them', async () => {
+    const pictures = [
+      { url: `${site}/share.jpg`, alt: '' },
+      { url: `${site}/pictures/plate.jpg`, alt: 'A plate of kabsa' },
+    ];
+    ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/kabsa`, offset: 400, maxChars: 100 }] });
+    const ended = await say(`Read ${site}/kabsa`);
+    expect(ended.tools[0]).toMatchObject({
+      name: 'web_fetch',
+      status: 'done',
+      links: [{ title: 'Kabsa', url: `${site}/kabsa`, pictures }],
+    });
+    expect(toolOutput('web_fetch').pictures).toBe(2);
+    // Saved with the reply, so the chat shows them when it is opened again.
+    const { rows } = await yana.db.pool.query('select tools from messages where id = $1', [ended.id]);
+    expect(rows[0].tools[0].links[0].pictures).toEqual(pictures);
+    // A picture's address is not one that a page read may open.
+    const before = hits.length;
+    ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/pictures/plate.jpg` }] });
+    const refused = await say('Open that picture');
+    expect(refused.tools[0]).toMatchObject({ name: 'web_fetch', status: 'failed' });
+    expect(toolOutput('web_fetch').error).toContain('only an address that the person wrote');
+    expect(hits.length).toBe(before);
   });
 
   it('opens an address given only before the chat’s summary', async () => {

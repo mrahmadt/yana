@@ -631,6 +631,8 @@
     "results_one": "{{count}} result",
     "results_other": "{{count}} results",
     "wholeSearch": "Show the whole search",
+    "showPictures_one": "Show {{count}} picture",
+    "showPictures_other": "Show {{count}} pictures",
     "copyCode": "Copy code",
     "couldNotCopy": "Could not copy",
     "code": "Code",

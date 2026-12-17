@@ -1714,6 +1714,37 @@ a {
   overflow-wrap: anywhere;
 }
 
+/* The pictures of a page read: the chat's width, at most a set height, and its description and site below. */
+.tool-line-pictures {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+  padding-inline-start: calc(var(--space-16) + var(--space-8));
+}
+
+.web-picture {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  inline-size: 100%;
+  margin: 0;
+}
+
+.web-picture img {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  max-block-size: var(--picture-height);
+  object-fit: cover;
+  border-radius: var(--radius-card);
+  background: var(--color-subtle);
+}
+
+.web-picture figcaption {
+  overflow-wrap: anywhere;
+}
+
 .link-destination {
   color: var(--color-ink-muted);
   overflow-wrap: anywhere;

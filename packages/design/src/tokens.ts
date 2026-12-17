@@ -137,6 +137,12 @@ export const radius = {
   'bubble-tail': 4,
 } as const;
 
+// Pictures from the web in a chat reply.
+export const picture = {
+  // The most a picture is high: a taller one is cropped to it, filling the width.
+  height: 320,
+} as const;
+
 export const control = {
   // Minimum visual height of a web or desktop control for a mouse.
   height: 40,

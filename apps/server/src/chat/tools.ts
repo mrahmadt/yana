@@ -6,8 +6,8 @@ export type ToolOutcome = {
   output: unknown;
   status: 'done' | 'failed';
   summary: string;
-  // Pages the call found or read, which the page links.
-  links?: { title: string; url: string }[];
+  // Pages the call found or read, which the page links; a page read's link holds the page's first pictures.
+  links?: { title: string; url: string; pictures?: { url: string; alt: string }[] }[];
   // A search's whole query, when `summary` holds only its start.
   query?: string;
 };

@@ -100,6 +100,8 @@ export default interface Resources {
       "showEarlier": "Show earlier messages",
       "showMore_one": "Show {{count}} more",
       "showMore_other": "Show {{count}} more",
+      "showPictures_one": "Show {{count}} picture",
+      "showPictures_other": "Show {{count}} pictures",
       "soundFailed": "The sound could not be played",
       "sources": "Sources",
       "stop": "Stop",
