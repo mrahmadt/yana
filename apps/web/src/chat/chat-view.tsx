@@ -563,7 +563,7 @@ function ReplyActions({
 
 // One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page; a search
 // opens to what it found.
-function ToolLine({ call }: { call: ToolCall }) {
+export function ToolLine({ call }: { call: ToolCall }) {
   const { t } = useTranslation();
   const Icon =
     call.status === 'running'
@@ -580,6 +580,8 @@ function ToolLine({ call }: { call: ToolCall }) {
   const links = call.links ?? [];
   const page = call.name === 'web_fetch' && links.length === 1 ? links[0] : undefined;
   const found = !page && links.length > 0;
+  // A search whose line shows only the start of its query opens to all of it, also when it found nothing.
+  const more = found || Boolean(call.query);
   const [open, setOpen] = useState(false);
   const listId = useId();
   return (
@@ -588,11 +590,11 @@ function ToolLine({ call }: { call: ToolCall }) {
         <Icon size={16} className={call.status === 'running' ? 'spinner' : undefined} aria-hidden="true" />
         <span>
           {page ? <WebLink title={call.summary} url={page.url} /> : <span dir="auto">{call.summary}</span>}
-          {found && (
+          {more && (
             <>
               {' · '}
               <TextToggle
-                label={t('chat.results', { count: links.length })}
+                label={found ? t('chat.results', { count: links.length }) : t('chat.wholeSearch')}
                 expanded={open}
                 controls={listId}
                 onClick={() => setOpen(!open)}
@@ -601,15 +603,24 @@ function ToolLine({ call }: { call: ToolCall }) {
           )}
         </span>
       </span>
-      {found && (
-        <ol id={listId} hidden={!open} className="tool-line-links">
-          {links.map((link) => (
-            <li key={link.url}>
-              <WebLink title={link.title || siteOf(link.url)} url={link.url} />
-              <span className="supporting"> · {siteOf(link.url)}</span>
-            </li>
-          ))}
-        </ol>
+      {more && (
+        <div id={listId} hidden={!open} className="tool-line-more">
+          {call.query && (
+            <p className="tool-line-query" dir="auto">
+              {call.query}
+            </p>
+          )}
+          {found && (
+            <ol className="tool-line-links">
+              {links.map((link) => (
+                <li key={link.url}>
+                  <WebLink title={link.title || siteOf(link.url)} url={link.url} />
+                  <span className="supporting"> · {siteOf(link.url)}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
       )}
     </li>
   );
