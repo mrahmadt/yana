@@ -58,9 +58,11 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   const box = useRef<HTMLTextAreaElement>(null);
 
   const newest = chat.messages.at(-1);
-  const writing = newest?.status === 'streaming' ? newest : null;
+  // The reply being written, which may be above the person's newest messages: those wait for it.
+  const writing = chat.messages.findLast((message) => message.role === 'assistant' && message.status === 'streaming');
   const onItsWay = sending && (newest?.seq ?? 0) <= sending.after ? sending.text : null;
-  const canSend = chat.phase === 'ready' && !writing && !chat.busy && draft.trim() !== '';
+  // A message can be sent while a reply is being written: it joins the reply's task, or waits for it.
+  const canSend = chat.phase === 'ready' && !chat.busy && draft.trim() !== '';
 
   // The newest reply, once it has ended, has been seen while this chat is on screen: the sidebar and the person's
   // other pages stop showing it as new. A read that did not reach the server is sent again when the page shows again
@@ -116,7 +118,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element && atEnd.current) element.scrollTop = element.scrollHeight;
-  }, [chat.messages.length, newest?.text.length, newest?.status, newest?.tools.length, onItsWay]);
+  }, [chat.messages.length, writing?.text.length, newest?.status, writing?.tools.length, onItsWay]);
 
   // The same when the room for the chat changes, as when the box below it grows or a phone's keyboard opens.
   useEffect(() => {
@@ -198,9 +200,18 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
               {chat.messages.flatMap((message) => [
                 <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
                   {message.role === 'user' ? (
-                    <div className="bubble">
-                      <p dir={dirOf(message.text)}>{message.text}</p>
-                    </div>
+                    <>
+                      <div className="bubble">
+                        <p dir={dirOf(message.text)}>{message.text}</p>
+                      </div>
+                      {message.delivery && (
+                        <p className="message-note">
+                          {message.delivery === 'joined'
+                            ? 'Added to the current task'
+                            : 'Waiting for the current reply'}
+                        </p>
+                      )}
+                    </>
                   ) : (
                     <>
                       <Reply
@@ -283,15 +294,14 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
         />
-        {writing ? (
+        {writing && (
           <Button aria-label="Stop" title="Stop" busy={chat.busy} onClick={() => void chat.stop(writing)}>
             {!chat.busy && <Square size={14} fill="currentColor" aria-hidden="true" />}
           </Button>
-        ) : (
-          <Button type="submit" variant="primary" aria-label="Send" title="Send" busy={chat.busy} disabled={!canSend}>
-            {!chat.busy && <SendHorizontal size={16} aria-hidden="true" />}
-          </Button>
         )}
+        <Button type="submit" variant="primary" aria-label="Send" title="Send" busy={chat.busy} disabled={!canSend}>
+          {!chat.busy && <SendHorizontal size={16} aria-hidden="true" />}
+        </Button>
       </form>
     </div>
   );

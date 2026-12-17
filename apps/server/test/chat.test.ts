@@ -1,7 +1,7 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { type AssistantView, type ChatEvent, type ChatMessage, isUnread } from '@app/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ChatService } from '../src/chat/chat.service';
 import { ChatEvents } from '../src/chat/events';
 import { SummaryService } from '../src/chat/summary';
@@ -1933,5 +1933,147 @@ describe('effort and Keep going', () => {
     } finally {
       await windowIs(null);
     }
+  });
+});
+
+describe('sending while the assistant works', () => {
+  let chat: string;
+  let slow: Server;
+  let slowUrl = '';
+  let hits = 0;
+  let free: () => void = () => {};
+  const rows = async () =>
+    (
+      await yana.db.pool.query(
+        'select id, role, status, delivery, continues, text from messages where chat_id = $1 order by seq',
+        [chat],
+      )
+    ).rows;
+  beforeAll(async () => {
+    const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
+    const created = await admin.post(`/api/spaces/${spaceId}/assistants`, {
+      name: 'Juggler',
+      personality: null,
+      kite: null,
+      instructions: '',
+      about: '',
+    });
+    chat = (await admin.get(`/api/assistants/${created.json.id}/chat`)).json.chatId;
+    // A page that answers only when the test lets it.
+    slow = createServer((_request, response) => {
+      hits += 1;
+      free = () => {
+        response.setHeader('content-type', 'text/plain');
+        response.end('Hotels in Paris, France: three found.');
+      };
+    });
+    await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve));
+    slowUrl = `http://127.0.0.1:${(slow.address() as { port: number }).port}/hotels`;
+  });
+  afterAll(() => slow.close());
+
+  it('lets a message sent during a page read join the task: the reply ends, and the next one takes it on', async () => {
+    const page = await listen(admin);
+    ai.calls.push({ name: 'web_fetch', args: [{ url: slowUrl }] });
+    const before = hits;
+    const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'Find a hotel in Paris' });
+    await vi.waitFor(() => expect(hits).toBeGreaterThan(before));
+    const joining = await admin.post(`/api/chats/${chat}/messages`, { text: 'Sorry, Paris, Texas' });
+    expect(joining.status).toBe(201);
+    expect(joining.json).toMatchObject({ message: { text: 'Sorry, Paris, Texas', delivery: 'waiting' }, reply: null });
+    const asked = ai.requests.length;
+    free();
+    const ended = await page.ended(first.json.reply.id);
+    expect(ended).toMatchObject({ status: 'complete', tools: [{ name: 'web_fetch', status: 'done' }] });
+    const next = await page.until(
+      (event) =>
+        event.type === 'message' &&
+        event.message.role === 'assistant' &&
+        event.message.id !== first.json.reply.id &&
+        event.message.status === 'complete' &&
+        event.message,
+    );
+    page.close();
+    expect(next.text).toBe('Hello there');
+    // Reply, the joined message, the reply that took the task on.
+    expect((await rows()).slice(-4)).toMatchObject([
+      { role: 'user', text: 'Find a hotel in Paris' },
+      { id: first.json.reply.id, role: 'assistant', status: 'complete' },
+      { role: 'user', text: 'Sorry, Paris, Texas', delivery: 'joined' },
+      { id: next.id, role: 'assistant', status: 'complete', continues: first.json.reply.id },
+    ]);
+    // The reply that took the task on had what the page read gave, then the joined message, last.
+    const sent = ai.requests.slice(asked);
+    expect(sent).toHaveLength(1);
+    const messages = JSON.stringify(sent[0]?.messages);
+    expect(messages).toContain('three found');
+    expect(messages).not.toContain('"status":"done"');
+    expect(JSON.stringify(sent[0]?.messages.at(-1))).toContain('Sorry, Paris, Texas');
+  });
+
+  it('learns once from a task that a message joined, with the person’s words from its start', async () => {
+    const memory = {
+      mode: 'advanced',
+      memoryModel: { connectionId, model: 'test-model' },
+      embeddingModel: { connectionId, model: 'text-embedding-test' },
+    };
+    expect((await admin.put('/api/settings/memory', memory)).status).toBe(204);
+    ai.learn = '{"doNotSave":false,"facts":[]}';
+    try {
+      const page = await listen(admin);
+      ai.calls.push({ name: 'web_fetch', args: [{ url: slowUrl }] });
+      const before = hits;
+      const learnedBefore = ai.learnRequests.length;
+      const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'I am vegetarian; find a restaurant' });
+      await vi.waitFor(() => expect(hits).toBeGreaterThan(before));
+      await admin.post(`/api/chats/${chat}/messages`, { text: 'Near the river, please' });
+      free();
+      await page.ended(first.json.reply.id);
+      await page.until(
+        (event) =>
+          event.type === 'message' &&
+          event.message.role === 'assistant' &&
+          event.message.id !== first.json.reply.id &&
+          event.message.status === 'complete',
+      );
+      page.close();
+      await vi.waitFor(() => expect(ai.learnRequests.length).toBe(learnedBefore + 1));
+      const asked = ai.learnRequests.at(-1)?.messages.at(-1)?.content ?? '';
+      expect(asked).toContain('I am vegetarian');
+      expect(asked).toContain('Near the river');
+      // The page read is not the memory model's business.
+      expect(asked).not.toContain('127.0.0.1');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(ai.learnRequests.length).toBe(learnedBefore + 1);
+    } finally {
+      expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
+    }
+  });
+
+  it('answers a message sent while the final answer streams with a new reply after it', async () => {
+    const page = await listen(admin);
+    ai.hold = true;
+    const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'Tell me a story' });
+    await page.until((event) => event.type === 'delta' && event.messageId === first.json.reply.id);
+    const waiting = await admin.post(`/api/chats/${chat}/messages`, { text: 'And a short one' });
+    expect(waiting.json).toMatchObject({ message: { delivery: 'waiting' }, reply: null });
+    ai.hold = false;
+    ai.release();
+    expect(await page.ended(first.json.reply.id)).toMatchObject({ status: 'complete', text: 'Hello there' });
+    const next = await page.until(
+      (event) =>
+        event.type === 'message' &&
+        event.message.role === 'assistant' &&
+        event.message.id !== first.json.reply.id &&
+        event.message.status === 'complete' &&
+        event.message,
+    );
+    page.close();
+    expect((await rows()).slice(-4)).toMatchObject([
+      { role: 'user', text: 'Tell me a story' },
+      { id: first.json.reply.id, status: 'complete' },
+      { role: 'user', text: 'And a short one', delivery: null },
+      { id: next.id, status: 'complete', continues: null },
+    ]);
   });
 });
