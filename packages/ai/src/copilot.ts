@@ -185,16 +185,40 @@ async function exchange(tokens: CopilotTokens, options: AiOptions): Promise<Requ
   return { ...tokens, copilotToken: body.token, apiUrl, expiresAt: body.expires_at * 1000 };
 }
 
-// The tokens with a Copilot token that has a minute or more left, exchanged anew and saved through onCredentialChange
-// when needed.
+// The tokens with a Copilot token exchanged anew, saved through onCredentialChange.
+async function renew(tokens: CopilotTokens, options: AiOptions): Promise<Required<CopilotTokens>> {
+  const renewed = await exchange(tokens, options);
+  await options.onCredentialChange?.({ provider: 'github-copilot', tokens: renewed });
+  return renewed;
+}
+
+// The tokens with a Copilot token that has a minute or more left, exchanged anew when needed.
 export async function freshCopilotTokens(tokens: CopilotTokens, options: AiOptions): Promise<Required<CopilotTokens>> {
   const { copilotToken, apiUrl, expiresAt } = tokens;
   if (copilotToken && apiUrl && expiresAt && expiresAt - Date.now() >= RENEW_BEFORE_MS) {
     return { ...tokens, copilotToken, apiUrl, expiresAt };
   }
-  const renewed = await exchange(tokens, options);
-  await options.onCredentialChange?.({ provider: 'github-copilot', tokens: renewed });
-  return renewed;
+  return renew(tokens, options);
+}
+
+// A fetch that sends every request with the Copilot token. Copilot can refuse a token before the time that GitHub gave
+// it is up: the request then goes once more, with a token exchanged anew. What Copilot answers to that one is the
+// caller's to judge.
+function tokenFetch(tokens: Required<CopilotTokens>, options: AiOptions): typeof fetch {
+  const base = options.fetch ?? fetch;
+  let current = tokens;
+  return async (input, init) => {
+    const send = () => {
+      const headers = new Headers(init?.headers);
+      headers.set('authorization', `Bearer ${current.copilotToken}`);
+      return base(input, { ...init, headers });
+    };
+    const answer = await send();
+    if (answer.status !== 401 && answer.status !== 403) return answer;
+    await answer.body?.cancel();
+    current = await renew(current, options);
+    return send();
+  };
 }
 
 // The Copilot APIs that a model can go to, by their paths under the Copilot API.
@@ -209,13 +233,8 @@ export function copilotApi(modelId: string): CopilotApi {
   return 'chat';
 }
 
-function copilotHeaders(token: string): Record<string, string> {
-  return {
-    authorization: `Bearer ${token}`,
-    ...EDITOR_HEADERS,
-    'X-GitHub-Api-Version': API_VERSION,
-  };
-}
+// What goes with every request to the Copilot API, beside the Copilot token.
+const COPILOT_HEADERS = { ...EDITOR_HEADERS, 'X-GitHub-Api-Version': API_VERSION } as const;
 
 // The effort levels that Copilot reports for a model. The Messages API takes neither none nor minimal, and a Claude
 // model without thinking takes no effort there.
@@ -230,7 +249,10 @@ function copilotEfforts(modelId: string, supports: Record<string, unknown>): Rea
 // does not hold back, and that the API of their family serves when the list names the APIs that serve them.
 export async function listCopilotModels(tokens: CopilotTokens, options: AiOptions): Promise<ListedModel[]> {
   const fresh = await freshCopilotTokens(tokens, options);
-  const body = await getModelList(`${fresh.apiUrl}/models`, copilotHeaders(fresh.copilotToken), LABEL, options);
+  const body = await getModelList(`${fresh.apiUrl}/models`, COPILOT_HEADERS, LABEL, {
+    ...options,
+    fetch: tokenFetch(fresh, options),
+  });
   const data = isRecord(body) ? body.data : undefined;
   if (!Array.isArray(data)) throw new AiError('provider', 'Copilot sent a model list that could not be read.');
   return data.flatMap((entry) => {
@@ -281,14 +303,15 @@ function initiatorOf(body: unknown): 'user' | 'agent' {
 }
 
 // Every request goes with the Copilot token in place of the package's key, and with Copilot Chat's headers.
-function copilotFetch(token: string, base: typeof fetch = fetch): typeof fetch {
+function copilotFetch(tokens: Required<CopilotTokens>, options: AiOptions): typeof fetch {
+  const send = tokenFetch(tokens, options);
   return (input, init) => {
     const headers = new Headers(init?.headers);
     headers.delete('x-api-key');
-    for (const [name, value] of Object.entries(copilotHeaders(token))) headers.set(name, value);
+    for (const [name, value] of Object.entries(COPILOT_HEADERS)) headers.set(name, value);
     headers.set('X-Initiator', initiatorOf(init?.body));
     headers.set('Openai-Intent', 'conversation-edits');
-    return base(input, { ...init, headers });
+    return send(input, { ...init, headers });
   };
 }
 
@@ -298,7 +321,7 @@ export async function copilotLanguageModel(
   options: AiOptions,
 ): Promise<LanguageModel> {
   const fresh = await freshCopilotTokens(tokens, options);
-  const send = copilotFetch(fresh.copilotToken, options.fetch);
+  const send = copilotFetch(fresh, options);
   const effort = options.reasoningEffort;
   switch (copilotApi(modelId)) {
     case 'messages':
