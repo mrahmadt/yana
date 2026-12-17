@@ -24,7 +24,7 @@ import { type HearVoice, playSound, VoiceSelect } from '../components/voice-sele
 import { ModelFields } from '../setup/step-ai';
 import { PERSONALITY, PersonalityDialog, WritingHelp } from '../setup/step-assistant';
 import { useAssistantDetail } from './settings-nav';
-import { LEVEL_TEXT, SettingsPage, useSaved } from './settings-pages';
+import { levelName, levelText, SettingsPage, useSaved } from './settings-pages';
 import type { ShellContext } from './shell';
 
 type PageProps = { assistant: AssistantDetail };
@@ -475,7 +475,7 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
         </section>
         <section className="stack">
           <h2>Effort</h2>
-          <Field label="Effort level" hint={LEVEL_TEXT[level].text}>
+          <Field label="Effort level" hint={levelText(level)}>
             {(props) => (
               <select
                 {...props}
@@ -485,10 +485,10 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
                   setDraft({ ...draft, effortLevel: (event.target.value || null) as EffortLevel | null })
                 }
               >
-                <option value="">Default — {LEVEL_TEXT[defaults.effortLevel].name}</option>
+                <option value="">Default — {levelName(defaults.effortLevel)}</option>
                 {EFFORT_LEVELS.map((item, index) => (
                   <option key={item} value={item} disabled={index > highest}>
-                    {LEVEL_TEXT[item].name}
+                    {levelName(item)}
                     {index > highest ? ' (above this server’s highest level)' : ''}
                   </option>
                 ))}

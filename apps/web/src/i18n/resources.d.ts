@@ -56,7 +56,6 @@ export default interface Resources {
       "useAutomatic": "Use automatic kite"
     },
     "later": {
-      "account": "Your account",
       "approvals": {
         "text": "Choose when assistants ask before they act: Ask, Auto (a safety check decides) or Never ask.",
         "title": "Approvals"
@@ -81,7 +80,6 @@ export default interface Resources {
         "text": "Add skills and connections (MCP servers), then choose which assistants can use them.",
         "title": "Plugins"
       },
-      "server": "This server",
       "serverUsage": {
         "text": "The AI use of the whole server.",
         "title": "Usage"
@@ -137,6 +135,72 @@ export default interface Resources {
       "edit": "Edit photo",
       "remove": "Remove photo",
       "take": "Take a photo"
+    },
+    "settings": {
+      "back": "Back",
+      "backTo": "Back to {{name}}",
+      "captions": {
+        "account": "Applies in every space",
+        "assistant": "Applies to this assistant",
+        "server": "Applies to everyone",
+        "space": "Applies in this space"
+      },
+      "effort": {
+        "levels": {
+          "balanced": {
+            "name": "Balanced",
+            "text": "Most everyday work, including research and connected apps."
+          },
+          "quick": {
+            "name": "Quick",
+            "text": "Short answers and simple tasks. Lowest cost."
+          },
+          "thorough": {
+            "name": "Thorough",
+            "text": "Long research and computer tasks. Can cost more."
+          }
+        }
+      },
+      "groups": {
+        "account": "Your account",
+        "server": "This server"
+      },
+      "pages": {
+        "account": {
+          "aboutYou": "About you",
+          "approvals": "Approvals",
+          "computers": "Computers",
+          "notifications": "Notifications",
+          "profile": "Profile",
+          "security": "Sign-in and security"
+        },
+        "assistant": {
+          "instructions": "Instructions",
+          "memory": "Memory",
+          "model": "Model and effort",
+          "profile": "Profile"
+        },
+        "server": {
+          "ai": "AI and voice",
+          "backups": "Backups",
+          "computers": "Computer settings",
+          "details": "Server details",
+          "effort": "Assistant effort",
+          "memory": "Memory",
+          "people": "People",
+          "remote": "Access from anywhere",
+          "search": "Web search",
+          "updates": "Updates",
+          "usage": "Usage"
+        },
+        "space": {
+          "aboutYou": "About you",
+          "details": "Space details",
+          "usage": "Usage",
+          "vault": "Vault"
+        }
+      },
+      "title": "Settings"
     },
     "setup": {
       "ai": {

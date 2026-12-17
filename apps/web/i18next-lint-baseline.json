@@ -54,11 +54,6 @@
     "hardcoded: Opening your assistant…": 1,
     "hardcoded: This comes in a later step.": 1
   },
-  "src/app/settings-nav.tsx": {
-    "hardcoded: Settings": 2,
-    "hardcoded: This server": 2,
-    "hardcoded: Your account": 2
-  },
   "src/app/settings-pages.tsx": {
     "hardcoded: A few questions about you": 1,
     "hardcoded: About you": 1,

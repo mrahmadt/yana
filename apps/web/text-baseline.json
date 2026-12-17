@@ -264,26 +264,6 @@
     "text": "This comes in a later step."
   },
   {
-    "file": "src/app/settings-nav.tsx",
-    "text": "Back to {…}"
-  },
-  {
-    "file": "src/app/settings-nav.tsx",
-    "text": "Back"
-  },
-  {
-    "file": "src/app/settings-nav.tsx",
-    "text": "Settings"
-  },
-  {
-    "file": "src/app/settings-nav.tsx",
-    "text": "Your account"
-  },
-  {
-    "file": "src/app/settings-nav.tsx",
-    "text": "This server"
-  },
-  {
     "file": "src/app/settings-pages.tsx",
     "text": "Saved."
   },

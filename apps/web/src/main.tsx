@@ -33,8 +33,8 @@ if (!root) throw new Error('No root element');
 
 function App() {
   const { t } = useTranslation();
-  const account = t('later.account');
-  const server = t('later.server');
+  const account = t('settings.groups.account');
+  const server = t('settings.groups.server');
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
