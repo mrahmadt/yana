@@ -131,6 +131,64 @@ export default interface Resources {
       "remove": "Remove photo",
       "take": "Take a photo"
     },
+    "setup": {
+      "basics": {
+        "account": {
+          "email": "Email address",
+          "emailHint": "You sign in with this address. No email is sent to it.",
+          "intro": "This first account is the admin of the server. You add other people later; nobody can sign up on their own.",
+          "name": "Your name",
+          "password": "Password",
+          "passwordHint": "At least 8 characters.",
+          "passwordShort": "Use at least 8 characters for the password.",
+          "submit": "Create account"
+        },
+        "checks": {
+          "again": "Check again",
+          "blocked": "Fix the required checks above, then check again.",
+          "failed": "Failed",
+          "intro": "Required checks must pass before you continue. The others matter for assistant computers, which you can set up later.",
+          "loading": "Checking this server…",
+          "next": "Create your account",
+          "optional": "Optional",
+          "passed": "Passed",
+          "required": "Required",
+          "warning": "Needs attention"
+        },
+        "server": {
+          "name": "Server name",
+          "nameHint": "People see this name when they sign in.",
+          "submit": "Save and continue",
+          "timeZone": "Default time zone",
+          "timeZoneHint": "Used for routines and times, unless a person or a space chooses another one."
+        },
+        "twoStep": {
+          "codeLabel": "6-digit code",
+          "codeTitle": "3. Enter the code from the app",
+          "confirm": "To confirm it’s you, enter your password.",
+          "continue": "Continue",
+          "done": "Two-step sign-in is on. You’ll enter a code from your app when you sign in.",
+          "manualKey": "Can’t scan it? Enter this key in the app: <code>{{secret}}</code>",
+          "next": "Set up your server",
+          "offer": "Two-step sign-in asks for a code from an authenticator app each time you sign in, so a stolen password is not enough.",
+          "offerLater": "Two-step sign-in asks for a code from an authenticator app each time you sign in, so a stolen password is not enough. You can also set it up later.",
+          "password": "Password",
+          "qrTitle": "Authenticator setup code",
+          "recoveryText": "If you lose your phone, each of these codes signs you in once. Keep them somewhere safe.",
+          "recoveryTitle": "2. Save your recovery codes",
+          "scanText": "Scan it with an authenticator app, such as Google Authenticator, Microsoft Authenticator or 1Password.",
+          "scanTitle": "1. Scan this code",
+          "skip": "Skip for now",
+          "start": "Set up two-step sign-in",
+          "turnOn": "Turn on two-step sign-in"
+        },
+        "welcome": {
+          "github": "Explore the project on GitHub ↗",
+          "intro": "Yana gives you assistants that do real work for you. Set up this server so you and the people you add can use them. It takes a few minutes, and you can leave optional steps for later.",
+          "start": "Set up this server"
+        }
+      }
+    },
     "signIn": {
       "codeHint": "Open your authenticator app and enter the 6-digit code for Yana.",
       "codeLabel": "Code",
