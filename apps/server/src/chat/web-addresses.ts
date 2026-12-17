@@ -38,8 +38,7 @@ const CLOSES: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
 // One pass over the text: a pasted text can hold a very long run of brackets.
 function withoutEnding(address: string): string {
   const counts: Record<string, number> = {};
-  for (const character of address)
-    if ('()[]{}'.includes(character)) counts[character] = (counts[character] ?? 0) + 1;
+  for (const character of address) if ('()[]{}'.includes(character)) counts[character] = (counts[character] ?? 0) + 1;
   let end = address.length;
   for (; end > 0; end -= 1) {
     const last = address[end - 1] ?? '';

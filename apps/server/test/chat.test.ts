@@ -1807,7 +1807,7 @@ describe('the web', () => {
       status: 'failed',
       summary: 'Didn’t open 127.0.0.1: its address did not come from you or from a search',
     });
-    expect(refused.tools[0].links).toBeUndefined();
+    expect(refused.tools[0]?.links).toBeUndefined();
     expect(toolOutput('web_fetch').error).toContain('only an address that the person wrote');
     expect(ai.requests.at(-1)?.messages[0]?.content).toContain('Never build an address yourself');
     // The person's address, asked with another spelling: the kept one is read.
