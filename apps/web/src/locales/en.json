@@ -601,5 +601,12 @@
     "megabytes": "{{value}} MB",
     "gigabytes": "{{value}} GB",
     "terabytes": "{{value}} TB"
+  },
+  "chat": {
+    "joined": "Added to the current task",
+    "waiting": "Waiting for the current reply",
+    "announceWaiting": "Your message waits for the current reply",
+    "announceJoined": "Your message was added to the current task",
+    "stopHint": "Stop (Esc)"
   }
 }

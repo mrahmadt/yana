@@ -13,5 +13,6 @@ export const messageView = (row: typeof messages.$inferSelect): ChatMessage => (
   tools: row.tools as ToolCall[],
   sources: row.sources as ChatMessage['sources'],
   continuable: row.continuable,
+  delivery: row.delivery ?? null,
   createdAt: row.createdAt.toISOString(),
 });
