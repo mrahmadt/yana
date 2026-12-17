@@ -131,6 +131,169 @@ export default interface Resources {
       "remove": "Remove photo",
       "take": "Take a photo"
     },
+    "setup": {
+      "assistant": {
+        "about": "About",
+        "aboutHint": "Your other assistants read this to choose who helps.",
+        "aboutLater": "Written by the AI when you leave the answer above.",
+        "aboutPreview": "How your other assistants will see {{name}}",
+        "addPhoto": "Add a photo",
+        "changeKite": "Change kite",
+        "changePersonality": "Change personality",
+        "changePhoto": "Change photo",
+        "chooseKite": "Choose kite",
+        "create": "Create assistant",
+        "edit": "Edit",
+        "help": {
+          "addIt": "Yes, add it",
+          "answerChanges": "Your answer changes the instructions above.",
+          "done": "Done",
+          "failed": "Couldn’t write a draft just now. Try again.",
+          "idea": "An idea",
+          "ideaHint": "Yes adds one line to the instructions above.",
+          "ideaQuestion": "Should it also do this?",
+          "improve": "Help me improve this",
+          "next": "Next",
+          "noThanks": "No thanks",
+          "ownWords": "In your own words",
+          "progress": "{{kind}} · {{step}} of {{total}}",
+          "question": "A question",
+          "rewritten": "Rewritten from your words. Change anything you like.",
+          "rewrote_one": "I rewrote your words. One quick thing to check.",
+          "rewrote_other": "I rewrote your words. {{count}} quick things to check.",
+          "skip": "Skip",
+          "somethingElse": "Something else…",
+          "suggested": " · Suggested",
+          "tip": "Good to know",
+          "tipNote": "This is a note for you. It is not added to the instructions.",
+          "tipWithFix": "This is a note for you. The button adds one line to the instructions above.",
+          "undo": "Undo",
+          "write": "Help me write this"
+        },
+        "identity": "Personality and look",
+        "instructions": "What should this assistant help you with?",
+        "instructionsHint": "For example, planning your week and writing emails. You can change these instructions later.",
+        "intro": "Your first assistant is the main assistant of your space, Personal. It helps with anything, and later it hands work to other assistants you add there.",
+        "kite": "Kite",
+        "kiteLater": "A kite will be chosen when you create your assistant.",
+        "kiteTitle": "Choose a kite",
+        "loading": "Loading your assistant…",
+        "name": "Name",
+        "nameHint": "Suggested for the personality. Type your own if you like.",
+        "noAi": "Writing help needs an AI connection. You can still create your assistant now and connect an AI later.",
+        "noPersonality": "No set personality. It still keeps a warm, honest tone.",
+        "noPhoto": "None: the kite shows",
+        "none": "None",
+        "optional": "Optional",
+        "personalities": {
+          "calm": {
+            "about": "Calm and precise",
+            "example": "“Two bills are due this week: internet on Tuesday and electricity on Friday.”"
+          },
+          "direct": {
+            "about": "Straight to the point",
+            "example": "“Pay internet by Tuesday and electricity by Friday.”"
+          },
+          "playful": {
+            "about": "Playful and curious",
+            "example": "“Two bills in the lineup: internet on Tuesday, electricity on Friday. Want to tackle the first one?”"
+          },
+          "thoughtful": {
+            "about": "Thoughtful and patient",
+            "example": "“Let’s start with the internet bill on Tuesday. After that, the next one is electricity on Friday.”"
+          },
+          "warm": {
+            "about": "Warm and encouraging",
+            "example": "“Two bills to keep track of this week: internet on Tuesday and electricity on Friday. You’ve got this.”"
+          }
+        },
+        "personality": "Personality",
+        "personalityIntro": "How would it tell you about this week’s bills?",
+        "personalityTitle": "Choose a personality",
+        "photo": "Photo",
+        "photoShown": "Shown instead of the kite",
+        "photoTitle": "Assistant photo",
+        "saveAndContinue": "Save and continue",
+        "startFrom": "Or start from one of these",
+        "starters": {
+          "bills": {
+            "label": "Keep on top of bills",
+            "text": "Help me keep on top of bills and spending, and remind me before payments are due."
+          },
+          "family": {
+            "label": "Run family life",
+            "text": "Help me run family life: school dates, appointments, shopping lists and who needs to be where."
+          },
+          "inbox": {
+            "label": "Handle my inbox",
+            "text": "Help me keep my email under control: sort what matters, draft replies for me to check and remind me about anything I still need to answer."
+          },
+          "study": {
+            "label": "Help me study",
+            "text": "Help me study: explain things simply, quiz me on what I am learning and keep me on track for my exams."
+          },
+          "trips": {
+            "label": "Plan trips",
+            "text": "Help me plan trips: find options, compare prices and keep all the details in one place."
+          },
+          "week": {
+            "label": "Plan my week",
+            "text": "Help me plan my week: keep track of what is coming up, suggest when to do things and remind me before they are due."
+          }
+        },
+        "thisAssistant": "this assistant",
+        "writing": "Writing…"
+      },
+      "memory": {
+        "chooseModel": "Choose a model",
+        "connectFirst": "Connect an AI first. Advanced memory uses models from your AI connections.",
+        "embeddingModel": "Embedding model",
+        "embeddingModelHint": "Finds remembered facts by meaning. Tested when you save.",
+        "intro": "How assistants remember what matters across conversations. You can change it later.",
+        "legend": "Memory",
+        "loading": "Loading memory settings…",
+        "memoryModel": "Memory model",
+        "memoryModelHint": "Picks out the facts worth keeping. A small, fast model is enough.",
+        "modes": {
+          "advanced": {
+            "text": "Assistants remember facts and find them by meaning. Needs a memory model and an embedding model.",
+            "title": "Advanced"
+          },
+          "basic": {
+            "text": "Each assistant keeps short notes about what matters to you. You can read and edit them. Works with any AI.",
+            "title": "Basic"
+          },
+          "off": {
+            "text": "Assistants remember nothing between conversations, apart from their instructions and About you.",
+            "title": "Off"
+          }
+        },
+        "noEmbeddings": "None of your AI connections offers an embedding model. Add a connection that does, such as OpenAI or Google, or choose Basic.",
+        "saveAndContinue": "Save and continue",
+        "testAndContinue": "Test and continue",
+        "testAndSave": "Test and save"
+      },
+      "search": {
+        "apiKey": "{{engine}} API key",
+        "backupEngine": "Backup engine",
+        "engine": "Search engine",
+        "foundWithBackup_one": "The main engine failed, and {{engine}} found {{count}} results instead.",
+        "foundWithBackup_other": "The main engine failed, and {{engine}} found {{count}} results instead.",
+        "found_one": "{{engine}} found {{count}} results.",
+        "found_other": "{{engine}} found {{count}} results.",
+        "getKey": "Get a key ↗",
+        "intro": "How assistants search the web. A backup engine is used when the main one fails.",
+        "keySaved": "A key is saved. Leave this empty to keep it.",
+        "loading": "Loading web search…",
+        "needsKey": "{{engine}} (API key)",
+        "noBackup": "No backup",
+        "saveAndContinue": "Save and continue",
+        "searxngUrl": "SearXNG address",
+        "searxngUrlHint": "The address of your SearXNG server, with JSON output turned on.",
+        "test": "Test search",
+        "useModelSearch": "Use the AI’s own web search when the model offers it"
+      }
+    },
     "signIn": {
       "codeHint": "Open your authenticator app and enter the 6-digit code for Yana.",
       "codeLabel": "Code",
