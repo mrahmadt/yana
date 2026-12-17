@@ -1,7 +1,7 @@
 import type { ChatTurn } from '@app/ai';
 import type { Personality } from '@app/contracts';
 import { PERSONALITY_STYLES } from '../assistants/drafts';
-import { WEB_GUIDE } from './web-tools';
+import { webGuide } from './web-tools';
 
 // What an assistant is told before the conversation, and the conversation as the model is given it. The model reads
 // these words, so they are English, whatever language the person writes in. Ported from the archive
@@ -124,8 +124,9 @@ export function instructionsFor(input: {
   memory?: { kind: 'basic'; notes: string; used: string; canSave: boolean } | { kind: 'advanced'; canSave: boolean };
   // The summary of the chat's earlier part, with the days it covers, in the person's time zone.
   summary?: { text: string; from: string; to: string };
-  // Whether the reply has the web tools.
+  // Whether the reply has the web tools, and whether the web address rule holds for them (it does unless false).
   web?: boolean;
+  addressRule?: boolean;
 }): string {
   const { assistant, person, zone } = input;
   const today = clock(input.now, zone);
@@ -151,7 +152,7 @@ export function instructionsFor(input: {
     frame,
     `${BASE_RULES}\n${limits(Boolean(memory), Boolean(input.web))}`,
     guide,
-    input.web ? WEB_GUIDE : '',
+    input.web ? webGuide(input.addressRule !== false) : '',
     assistant.personality ? PERSONALITY_STYLES[assistant.personality] : '',
     own && `${INSTRUCTIONS_LEAD}\n${own}`,
     about && `About ${person}, written by ${person}. Every assistant of ${person} reads it:\n${about}`,

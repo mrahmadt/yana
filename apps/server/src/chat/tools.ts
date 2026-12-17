@@ -8,6 +8,8 @@ export type ToolOutcome = {
   summary: string;
   // Pages the call found or read, which the page links.
   links?: { title: string; url: string }[];
+  // A search's whole query, when `summary` holds only its start.
+  query?: string;
 };
 
 // A tool of a reply, as the chat runs it. `pending` is the line the page shows while it runs.

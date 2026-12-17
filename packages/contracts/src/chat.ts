@@ -24,6 +24,8 @@ export type ToolCall = {
   summary: string;
   // Pages the call found or read, for the page to link: http and https only.
   links?: { title: string; url: string }[];
+  // A search's whole query, when `summary` holds only its start.
+  query?: string;
 };
 
 export type ChatMessage = {
