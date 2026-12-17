@@ -1711,6 +1711,9 @@ describe('the web', () => {
         response.end(
           `<html><head><title>Kabsa</title><meta property="og:image" content="/share.jpg"></head><body><article>${'<p>Kabsa is rice cooked with lamb and a mix of spices, the national dish. '.repeat(8)}</p><img src="pictures/plate.jpg" alt="A plate of kabsa"><p>${'Serve it with salad and yoghurt. '.repeat(8)}</p></article></body></html>`,
         );
+      } else if (url.pathname === '/written') {
+        response.setHeader('content-type', 'text/plain');
+        response.end(`Before ![a picture](<https://example.com/${'p'.repeat(400)}.jpg>) after.`);
       } else if (url.pathname === '/node') {
         response.setHeader('content-type', 'text/html');
         response.end(
@@ -1863,6 +1866,14 @@ describe('the web', () => {
     expect(toolOutput('web_fetch').text).toContain(
       `${marker}\n[The page goes on: read more with offset ${at + marker.length}]`,
     );
+    // A part asked to start inside a picture starts before it.
+    ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/kabsa`, offset: at + 5, maxChars: 100 }] });
+    await say('Read from inside the plate');
+    expect(toolOutput('web_fetch').text.startsWith(`<page>\n${marker}`)).toBe(true);
+    // Markdown that the page wrote itself is cut as any text.
+    ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/written`, maxChars: 100 }] });
+    await say(`Read ${site}/written`);
+    expect(toolOutput('web_fetch').text).toContain('read more with offset 100]');
     // A picture's address is not one that a page read may open.
     const before = hits.length;
     ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/pictures/plate.jpg` }] });

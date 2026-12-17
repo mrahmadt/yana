@@ -1,10 +1,10 @@
 export { SearchError, type SearchResult } from './http';
 export {
   isPublicAddress,
+  markdownPicture,
   type Page,
   PageError,
   type PagePicture,
-  pictureSpans,
   readableText,
   readPage,
 } from './page';

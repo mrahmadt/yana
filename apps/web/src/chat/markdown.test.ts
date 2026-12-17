@@ -1,10 +1,12 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { Markdown } from './markdown';
+import { Markdown, PictureAddresses } from './markdown';
 
-const render = (text: string, pictures?: ReadonlySet<string>) =>
-  renderToStaticMarkup(createElement(Markdown, { text, pictures }));
+const render = (text: string, pictures: ReadonlySet<string> = new Set()) =>
+  renderToStaticMarkup(
+    createElement(PictureAddresses.Provider, { value: pictures }, createElement(Markdown, { text })),
+  );
 
 describe('Markdown directions', () => {
   it('gives a list the direction of its items', () => {
@@ -72,6 +74,11 @@ describe('Markdown links', () => {
       expect(image).toContain('loading="lazy"');
       expect(image).toMatch(/referrerpolicy="no-referrer"/i);
     }
+  });
+
+  it('shows a picture whose address holds characters that Markdown encodes, as the page reader keeps it', () => {
+    const kept = 'https://food.example/p.jpg?size%5Bwidth%5D=800&t=crop%7Cscale';
+    expect(render(`![](<${kept}>)`, new Set([kept]))).toContain('<img');
   });
 
   it('keeps an address that differs in any way as a link', () => {

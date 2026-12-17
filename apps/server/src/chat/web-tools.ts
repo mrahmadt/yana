@@ -1,4 +1,4 @@
-import { PageError, pictureSpans, readPage, type SearchSettings, search } from '@app/search';
+import { markdownPicture, PageError, readPage, type SearchSettings, search } from '@app/search';
 import { z } from 'zod';
 import { looksLikeSecret } from '../memory/secret-like';
 import type { RunTool, ToolOutcome } from './tools';
@@ -85,12 +85,22 @@ export function webTools(options: {
           const page = await readPage(address, { signal, allowAddress: options.allowAddress });
           const offset = input.offset ?? 0;
           const limit = Math.max(100, Math.min(input.maxChars ?? 8000, options.maxChars()));
-          // A picture written in the text is never cut in two: the part ends after it.
-          const cut = pictureSpans(page.text).find(([from, to]) => from < offset + limit && to > offset + limit);
-          const part = page.text.slice(offset, cut ? cut[1] : offset + limit);
-          const more = offset + part.length < page.text.length;
+          // A picture of the page written in its text is never cut in two: a part starts before it and ends after it.
+          let start = offset;
+          let stop = offset + limit;
+          for (const picture of page.pictures) {
+            const marker = markdownPicture(picture);
+            const from = page.text.indexOf(marker);
+            const to = from + marker.length;
+            if (from < 0) continue;
+            if (from < start && to > start) start = from;
+            if (from < stop && to > stop) stop = to;
+          }
+          const part = page.text.slice(start, stop);
+          const next = start + part.length;
+          const more = next < page.text.length;
           options.used?.(part);
-          const end = more ? `\n[The page goes on: read more with offset ${offset + part.length}]` : '';
+          const end = more ? `\n[The page goes on: read more with offset ${next}]` : '';
           return {
             output: {
               url: page.url,

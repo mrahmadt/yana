@@ -227,6 +227,35 @@ describe('the pictures of a page', () => {
     ]);
   });
 
+  it('gives each preview picture its own description, or that of the same picture in the article', () => {
+    const own = readableText(
+      page(
+        '<meta property="og:image" content="/og.jpg"><meta name="twitter:image" content="/tw.jpg"><meta name="twitter:image:alt" content="Twitter words">',
+        `${WORDS}<img src="/og.jpg" alt="طبق كبسة">`,
+      ),
+      PAGE_URL,
+    );
+    expect(own.pictures).toEqual([{ url: 'https://food.example/og.jpg', alt: 'طبق كبسة' }]);
+    const tiny = readableText(
+      page(
+        '<meta property="og:image" content="/og.jpg"><meta property="og:image:width" content="1"><meta name="twitter:image" content="/tw.jpg"><meta name="twitter:image:alt" content="Twitter words">',
+        WORDS,
+      ),
+      PAGE_URL,
+    );
+    expect(tiny.pictures).toEqual([{ url: 'https://food.example/tw.jpg', alt: 'Twitter words' }]);
+  });
+
+  it('keeps an address as Markdown gives it to the page that shows it', () => {
+    const { pictures, text } = readableText(
+      page('', `${WORDS}<img src="/p.jpg?size[width]=800&t=crop|scale&q=%zz">`),
+      PAGE_URL,
+    );
+    const address = 'https://food.example/p.jpg?size%5Bwidth%5D=800&t=crop%7Cscale&q=%zz';
+    expect(pictures).toEqual([{ url: address, alt: '' }]);
+    expect(text).toContain(`![](<${address}>)`);
+  });
+
   it('keeps only web pictures that are real, once each, and at most four', () => {
     const long = `/${'x'.repeat(300)}.jpg`;
     const { pictures } = readableText(

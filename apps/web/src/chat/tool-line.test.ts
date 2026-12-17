@@ -1,8 +1,9 @@
+import type { ToolCall } from '@app/contracts';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { startI18n } from '../i18n';
-import { ToolLine } from './chat-view';
+import { pictureGalleries, ToolLine } from './chat-view';
 
 beforeAll(() => startI18n(['en']));
 
@@ -71,5 +72,22 @@ describe('the pictures of a page read', () => {
     expect(images(render({ ...read, links: [{ title: 'Riyadh food', url: 'https://food.example/riyadh' }] }))).toEqual(
       [],
     );
+  });
+
+  it('shows each page once, opens one page when the reply ends, and folds while it is written or read several', () => {
+    const other = {
+      ...base,
+      id: 'c2',
+      name: 'web_fetch',
+      summary: 'Read news.example',
+      links: [{ title: 'News', url: 'https://news.example/a' }],
+    };
+    const again = { ...read, id: 'c3' };
+    const reply = (status: 'streaming' | 'complete', tools: ToolCall[]) =>
+      pictureGalleries({ status, tools } as unknown as Parameters<typeof pictureGalleries>[0]);
+    expect(reply('complete', [read, again])).toEqual({ shownWith: new Set(['c1']), folded: false });
+    expect(reply('streaming', [read]).folded).toBe(true);
+    // Two pages, also when only one has pictures.
+    expect(reply('complete', [read, other])).toEqual({ shownWith: new Set(['c1']), folded: true });
   });
 });

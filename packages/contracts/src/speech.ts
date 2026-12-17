@@ -4,7 +4,7 @@ export function speakable(markdown: string): string {
     markdown
       .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\1[^\n]*$|(?![\s\S]))/gm, 'Code block.\n')
       // An image is skipped; a link is read by its words.
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      .replace(/!\[(?:[^\]\\\n]|\\.)*\]\((?:<[^>\n]*>|[^)]*)\)/g, '')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
       .replace(/`([^`]*)`/g, '$1')
       .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '')
