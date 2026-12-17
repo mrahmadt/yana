@@ -2,6 +2,7 @@ import { type OptionalStep, SETUP_STEPS, type SetupProgress, type SetupStep, TRA
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { api, setupToken } from '../api';
 import { Loading } from '../components/loading';
@@ -15,19 +16,6 @@ import { RemoteStep } from './step-remote';
 import { ReviewStep } from './step-review';
 import { SearchStep } from './step-search';
 
-export const STEP_NAMES: Record<SetupStep, string> = {
-  welcome: 'Welcome',
-  checks: 'System check',
-  account: 'Your account',
-  server: 'Your server',
-  ai: 'Connect your AI',
-  memory: 'Assistant memory',
-  search: 'Web search',
-  remote: 'Access from anywhere',
-  assistant: 'Meet your assistant',
-  review: 'Review and finish',
-};
-
 type Screen = SetupStep | 'security';
 
 // Where a signed-in admin picks up: the first step that is not done or left for later.
@@ -36,6 +24,7 @@ function resume(progress: SetupProgress): SetupStep {
 }
 
 export function SetupPage() {
+  const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -79,14 +68,14 @@ export function SetupPage() {
     if (!admin)
       return (
         <Frame>
-          <Notice>Only the admin can set up this server. You’re signed in as {session.user.email}.</Notice>
+          <Notice>{t('setup.page.onlyAdmin', { email: session.user.email })}</Notice>
         </Frame>
       );
     if (!progress.data)
       return progress.error ? (
         <Notice tone="error">{progress.error.message}</Notice>
       ) : (
-        <Loading label="Loading setup…" page />
+        <Loading label={t('setup.page.loading')} page />
       );
     const allowed: Screen[] = [
       'security',
@@ -181,20 +170,24 @@ export function SetupPage() {
 
   return (
     <div className="setup">
-      <nav className="setup-rail stack" aria-label="Setup progress">
+      <nav className="setup-rail stack" aria-label={t('setup.page.progress')}>
         <Logo />
         <p className="supporting step-of">
-          Step {index + 1} of {SETUP_STEPS.length}: {STEP_NAMES[railStep]}
+          {t('setup.page.stepOf', {
+            step: index + 1,
+            total: SETUP_STEPS.length,
+            name: t(`setup.page.steps.${railStep}`),
+          })}
         </p>
         <ol>
           {SETUP_STEPS.map((step) => (
             <li key={step} aria-current={step === railStep ? 'step' : undefined}>
               {finished(step) ? (
-                <Check size={16} className="rail-icon done" aria-label="Done" />
+                <Check size={16} className="rail-icon done" aria-label={t('setup.page.done')} />
               ) : (
                 <span className="rail-icon" aria-hidden="true" />
               )}
-              {STEP_NAMES[step]}
+              {t(`setup.page.steps.${step}`)}
             </li>
           ))}
         </ol>
@@ -202,10 +195,10 @@ export function SetupPage() {
       <main className="setup-main stack-24">
         <h1 ref={heading} tabIndex={-1}>
           {screen === 'welcome'
-            ? `Welcome to ${status.data?.serverName ?? 'Yana'}`
+            ? t('setup.page.welcome', { name: status.data?.serverName ?? 'Yana' })
             : screen === 'security'
-              ? 'Protect your account'
-              : STEP_NAMES[screen]}
+              ? t('setup.page.protect')
+              : t(`setup.page.steps.${screen}`)}
         </h1>
         {content}
       </main>
