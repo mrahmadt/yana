@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from './config';
+
+const ENV = {
+  DATABASE_URL: 'postgres://yana@localhost/yana',
+  AUTH_SECRET: 'a-development-secret-that-is-long-enough-for-tests',
+  SECRETS_KEY: Buffer.alloc(32, 7).toString('base64'),
+  PUBLIC_URL: 'http://yana.test',
+};
+
+describe('loadConfig', () => {
+  it('takes model information from models.dev unless LiteLLM is chosen', () => {
+    expect(loadConfig(ENV).MODEL_CATALOG_SOURCE).toBe('models.dev');
+    for (const value of ['', 'off', 'on', 'modelsdev', 'openrouter', 'Models.dev']) {
+      expect(loadConfig({ ...ENV, MODEL_CATALOG_SOURCE: value }).MODEL_CATALOG_SOURCE).toBe('models.dev');
+    }
+    expect(loadConfig({ ...ENV, MODEL_CATALOG_SOURCE: 'litellm' }).MODEL_CATALOG_SOURCE).toBe('litellm');
+    expect(loadConfig({ ...ENV, MODEL_CATALOG_SOURCE: ' LiteLLM ' }).MODEL_CATALOG_SOURCE).toBe('litellm');
+  });
+
+  it('keeps MODEL_CATALOG as the switch for the download', () => {
+    expect(loadConfig(ENV).MODEL_CATALOG).toBe('on');
+    expect(loadConfig({ ...ENV, MODEL_CATALOG: 'off' }).MODEL_CATALOG).toBe('off');
+  });
+});

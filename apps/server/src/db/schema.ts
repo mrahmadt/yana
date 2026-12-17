@@ -221,9 +221,13 @@ export const assistants = pgTable(
   (table) => [index('assistants_space_id_idx').on(table.spaceId)],
 );
 
-// LiteLLM's model file: what each model supports and costs. One row, id 1, refreshed every day.
+// The model information file of models.dev or LiteLLM: what each model supports and costs. One row, id 1, refreshed
+// every day. `source` says which of the two it is; the copy saved before the column existed came from LiteLLM.
 export const modelCatalog = pgTable('model_catalog', {
   id: integer('id').primaryKey().default(1),
+  source: text('source', { enum: ['models.dev', 'litellm'] })
+    .notNull()
+    .default('litellm'),
   data: jsonb('data').notNull(),
   fetchedAt: timestamp('fetched_at').notNull(),
 });
