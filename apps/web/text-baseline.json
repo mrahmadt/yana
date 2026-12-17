@@ -1001,11 +1001,7 @@
   },
   {
     "file": "src/chat/chat-view.tsx",
-    "text": "Show"
-  },
-  {
-    "file": "src/chat/chat-view.tsx",
-    "text": "more"
+    "text": "Show {…} more"
   },
   {
     "file": "src/chat/chat-view.tsx",
