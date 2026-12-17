@@ -192,13 +192,19 @@ type Saved = {
   // A reply of the task being written that handed it on: its steps, with what its tools gave back, are sent in its
   // place, so the reply that goes on has what it found.
   steps?: { text: string; calls: { name: string; input: unknown; output: unknown }[] }[];
+  // A message of the person that the reply must have: the first of the task being written, and those it answers.
+  required?: boolean;
 };
+
+const LEFT_OUT = '(left out to fit the window)';
 
 // The conversation for the model, from the chat's messages before the reply, oldest first. A reply counts when it has
 // text, or calls of the tools in `tools` that ended, and it ended or was stopped: without its calls, the model reads its
-// own words about a save but not the save, and comes to doubt it. The newest message is always kept; older ones from
-// the newest back while what is kept costs at most `room` (by `cost`, characters when not given, plus `overhead` for
-// each message), and the conversation starts with a message of the person. A message of the person is given under its time, and
+// own words about a save but not the save, and comes to doubt it. The newest message and the `required` ones are always
+// kept; the others from the newest back while what is kept costs at most `room` (by `cost`, characters when not given,
+// plus `overhead` for each message): between required messages one that does not fit is left out (a reply's steps first
+// lose what their tools gave), and before them the conversation stops there. It starts with a message of the person, and
+// the person's required messages are marked `keep` for the reply's later calls. A message of the person is given under its time, and
 // neighbours of the same side become one message, as after a reply that failed.
 export function conversationOf(
   saved: Saved[],
@@ -242,22 +248,44 @@ export function conversationOf(
       ((message.status === 'complete' || message.status === 'stopped') &&
         (message.text.trim() !== '' || callsOf(message).length > 0 || (message.steps?.length ?? 0) > 0)),
   );
-  let from = usable.length;
+  const shorter = (message: Saved): Saved => ({
+    ...message,
+    steps: message.steps?.map((step) => ({
+      text: step.text,
+      calls: step.calls.map((call) => ({ ...call, output: LEFT_OUT })),
+    })),
+  });
+  const oldestRequired = usable.findIndex((message) => message.required);
+  const kept: Saved[] = [];
   let used = 0;
-  while (from > 0) {
-    const message = usable[from - 1];
-    used += message ? sizeOf(message) : 0;
-    if (from < usable.length && used > room) break;
-    from -= 1;
+  for (let index = usable.length - 1; index >= 0; index -= 1) {
+    const message = usable[index];
+    if (!message) continue;
+    const size = sizeOf(message);
+    if (message.required || index === usable.length - 1 || used + size <= room) {
+      used += size;
+      kept.push(message);
+      continue;
+    }
+    const short = message.steps ? shorter(message) : null;
+    if (short && used + sizeOf(short) <= room) {
+      used += sizeOf(short);
+      kept.push(short);
+      continue;
+    }
+    if (oldestRequired < 0 || index < oldestRequired) break;
   }
-  while (usable[from]?.role === 'assistant') from += 1;
+  kept.reverse();
+  while (kept[0]?.role === 'assistant') kept.shift();
   const turns: ChatTurn[] = [];
-  for (const message of usable.slice(from)) {
+  for (const message of kept) {
     const last = turns.at(-1);
     if (message.role === 'user') {
       const content = `${stampOf(message.createdAt, zone)}\n${message.text}`;
-      if (last?.role === 'user') last.content += `\n\n${content}`;
-      else turns.push({ role: 'user', content });
+      if (last?.role === 'user') {
+        last.content += `\n\n${content}`;
+        if (message.required) last.keep = true;
+      } else turns.push({ role: 'user', content, ...(message.required && { keep: true }) });
     } else if (message.steps) {
       turns.push(...turnsOf(message));
     } else {

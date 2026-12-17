@@ -339,6 +339,36 @@ describe('streamReply', () => {
     });
   });
 
+  it('never leaves out a message marked to keep when a later call is fitted', async () => {
+    const { fetch, calls } = stubFetch(() =>
+      calls.length === 1
+        ? sse([
+            chunk({
+              role: 'assistant',
+              tool_calls: [
+                { index: 0, id: 'call_1', type: 'function', function: { name: 'look', arguments: '{"q":"a"}' } },
+              ],
+            }),
+            chunk({}, 'tool_calls'),
+          ])
+        : textReply('Done.'),
+    );
+    const tools = {
+      look: { description: 'Look', input: z.object({ q: z.string() }), run: async () => ({ ok: true }) },
+    };
+    const messages = [
+      { role: 'user' as const, content: 'THE TASK', keep: true },
+      { role: 'assistant' as const, content: 'z'.repeat(4000) },
+      { role: 'user' as const, content: 'A CHANGE', keep: true },
+    ];
+    const request = { system: 'S', messages, tools, fit: { room: 400, size: (text: string) => text.length } };
+    for await (const _ of streamReply(server, 'test-model', request, { fetch })) void _;
+    const second = JSON.stringify(bodyOf(calls[1]).messages);
+    expect(second).toContain('THE TASK');
+    expect(second).toContain('A CHANGE');
+    expect(second).not.toContain('zzzz');
+  });
+
   it('runs the tools that the reply calls, and goes on with what they gave back', async () => {
     const { fetch, calls } = stubFetch(() =>
       calls.length === 1
@@ -594,6 +624,30 @@ describe('fitted', () => {
   const size = (content: string) => content.length;
   const user = (text: string) => ({ role: 'user' as const, content: text });
   const assistant = (text: string) => ({ role: 'assistant' as const, content: text });
+  it('keeps the messages it must keep, and leaves out what the calls between them did, oldest first', () => {
+    const start = user('the task');
+    const joined = user('a change');
+    const messages = [
+      user('older'),
+      assistant('older answer'),
+      start,
+      assistant('call one'),
+      assistant('x'.repeat(50)),
+      joined,
+      assistant('call two'),
+      assistant('y'.repeat(50)),
+      user('now'),
+    ];
+    const kept = new WeakSet<object>([start, joined]);
+    expect(fitted(messages, { room: 100, size, kept }).map((message) => message.content)).toEqual([
+      'the task',
+      'a change',
+      'call two',
+      'y'.repeat(50),
+      'now',
+    ]);
+  });
+
   it('leaves out the oldest messages, never the newest of the person or what follows it, and starts with the person', () => {
     const messages = [user('aaaa'), assistant('bbbb'), user('cccc'), assistant('dddd'), user('now'), assistant('tool')];
     expect(fitted(messages, { room: 1000, size })).toBe(messages);

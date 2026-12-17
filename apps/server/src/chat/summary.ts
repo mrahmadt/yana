@@ -175,7 +175,10 @@ export class SummaryService {
     // What stays word for word: the person's newest message and what follows, then older ones while they fit, from a
     // message of the person. The message before them is the boundary.
     const keep = keepOf(threshold);
-    const person = usable.findLastIndex((row) => row.role === 'user');
+    // Never past the exchange that asked for it, a reply still being written, or a message that still waits for one.
+    const open = rows.find((row) => row.status === 'streaming' || row.delivery === 'waiting')?.seq;
+    const limit = Math.min(job.replySeq, open === undefined ? Number.POSITIVE_INFINITY : open - 1);
+    const person = usable.findLastIndex((row) => row.role === 'user' && row.seq <= limit);
     if (person <= 0) return false;
     let first = person;
     let kept = costs.slice(first).reduce((sum, each) => sum + each, 0);
