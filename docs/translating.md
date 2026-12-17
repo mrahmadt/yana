@@ -52,3 +52,21 @@ for text gets `{/* i18next-instrument-ignore: a name, not text */}` on the line 
 
 People whose browser asks for the language then get it; everyone else gets English. A text that the file lacks
 shows in English. A right-to-left language mirrors the layout by itself.
+
+This was tried on 17 December 2026 with a partial Arabic file: the app came up in Arabic and mirrored on a computer
+and a phone, an English browser on the same server still got English, and the texts left out showed in English.
+
+## What the first added language still needs
+
+The file is most of the work, not all of it:
+
+- **A language setting.** Today the app follows the browser's languages. A setting on the profile lets someone choose.
+- **Dates and numbers.** They follow the browser's language; switch them to the chosen one in
+  `apps/web/src/i18n/format.ts`.
+- **Text that the server writes** stays English: errors, validation messages, the "Searched the web: …" lines of a
+  reply and why a reply failed. Making it translatable is a step of its own.
+- **Right-to-left languages:** the icons that point (ArrowLeft, Send, SendHorizontal, Reply, Undo, LogOut) and the
+  loading line do not mirror yet.
+- **Fonts:** Rethink Sans and Gabarito hold Latin letters. Arabic, Hebrew and Cyrillic show in the system's font
+  until a font for them is chosen.
+- **The first word on screen:** "Loading" in `apps/web/index.html` shows before the app starts and stays English.
