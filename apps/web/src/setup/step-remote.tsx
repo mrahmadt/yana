@@ -69,7 +69,8 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
 
   const linked = state.cloud;
   const usingCloud = state.mode === 'cloud' && linked;
-  const showConnected = usingCloud && !changing;
+  const suspended = linked?.status === 'suspended';
+  const showConnected = usingCloud && !changing && !suspended;
 
   const startLink = async () => {
     // The tab opens at once, so that the browser allows it, and goes to Yana Cloud when the code is ready.
@@ -101,7 +102,9 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   };
 
   const ready =
-    (choice === 'cloud' && Boolean(linked)) || choice === 'local' || (choice === 'custom' && customUrl.trim() !== '');
+    (choice === 'cloud' && Boolean(linked) && !suspended) ||
+    choice === 'local' ||
+    (choice === 'custom' && customUrl.trim() !== '');
   // In Settings, Save shows once the choice differs from the way in use.
   const unsaved =
     choice !== state.mode || (choice === 'custom' && customUrl.trim().replace(/\/$/, '') !== (state.customUrl ?? ''));
@@ -149,6 +152,8 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
               {choice === 'cloud' &&
                 (state.link ? (
                   <Approval state={state} opened={opened} busy={busy} call={call} />
+                ) : suspended ? (
+                  <Notice tone="warning">{t('setup.remote.connected.suspended')}</Notice>
                 ) : linked ? (
                   <div className="stack-8">
                     <p>
