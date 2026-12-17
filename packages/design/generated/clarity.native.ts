@@ -382,6 +382,9 @@ export const clarity = {
     "bubble": 18,
     "bubble-tail": 4
   },
+  "picture": {
+    "height": 320
+  },
   "control": {
     "height": 40,
     "touch-target": 44,

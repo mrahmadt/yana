@@ -8,8 +8,11 @@ import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import { USER_AGENT } from './http';
 
-// What reading a page gives: the address it ended at (after redirects), its title and its text.
-export type Page = { url: string; title: string; text: string };
+// A picture of a page: its address, as the page gave it and resolved, and its description (may be empty).
+export type PagePicture = { url: string; alt: string };
+// What reading a page gives: the address it ended at (after redirects), its title, its text and its first pictures
+// (the page's preview picture, then the article's), always from the page's start.
+export type Page = { url: string; title: string; text: string; pictures: PagePicture[] };
 
 // Why a page could not be read, as a short sentence for the model and a kind for the page's line.
 export class PageError extends Error {
@@ -225,18 +228,96 @@ function textOf(bytes: Buffer, charset: string | undefined): string {
   }
 }
 
-// A page's main text, as Firefox's Reader View finds it; the body's text when it finds none.
-export function readableText(html: string): { title: string; text: string } {
+const MAX_PICTURES = 4;
+const MAX_PICTURE_URL = 300;
+const MAX_ALT = 200;
+// A picture stated smaller than this, in width or height, is a tracking pixel or an icon.
+const MIN_PICTURE_SIZE = 50;
+const PREVIEW_META = ['og:image', 'og:image:url', 'og:image:secure_url', 'twitter:image', 'twitter:image:src'];
+const PREVIEW_ALT_META = ['og:image:alt', 'twitter:image:alt'];
+
+type DomElement = { getAttribute(name: string): string | null };
+type DomDocument = {
+  querySelector(selector: string): (DomElement & { textContent: string | null }) | null;
+  querySelectorAll(selector: string): Iterable<DomElement>;
+};
+
+// The first value of the page's meta tags of these names, in this order.
+function metaOf(document: DomDocument, names: string[]): string {
+  for (const name of names)
+    for (const meta of document.querySelectorAll('meta')) {
+      const key = (meta.getAttribute('property') ?? meta.getAttribute('name') ?? '').trim().toLowerCase();
+      const value = meta.getAttribute('content')?.trim();
+      if (key === name && value) return value;
+    }
+  return '';
+}
+
+// A picture's address, resolved against the page's, or null when it is not one to keep: http or https only, no name
+// and password, not too long, not SVG.
+function pictureAddress(raw: string, base: string): string | null {
+  if (!raw.trim()) return null;
+  const url = URL.parse(raw.trim(), base);
+  if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) return null;
+  if (url.username || url.password) return null;
+  if (/\.svgz?$/i.test(url.pathname)) return null;
+  url.hash = '';
+  return url.href.length <= MAX_PICTURE_URL ? url.href : null;
+}
+
+// Where an <img> gets its picture from: its src, or, for a lazy one with no src or a data: placeholder, the address
+// that a script would have put there.
+function imageSource(image: DomElement): string {
+  const src = image.getAttribute('src')?.trim() ?? '';
+  if (src && !/^data:/i.test(src)) return src;
+  for (const name of ['data-src', 'data-lazy-src', 'data-original', 'data-url']) {
+    const value = image.getAttribute(name)?.trim();
+    if (value && !/^data:/i.test(value)) return value;
+  }
+  for (const name of ['srcset', 'data-srcset']) {
+    const first = image.getAttribute(name)?.trim().split(/\s+/)[0]?.replace(/,$/, '');
+    if (first && !/^data:/i.test(first)) return first;
+  }
+  return '';
+}
+
+// Whether an <img> says it is smaller than a real picture.
+function stated(image: DomElement): boolean {
+  return ['width', 'height'].some((name) => {
+    const size = Number.parseInt(image.getAttribute(name) ?? '', 10);
+    return Number.isFinite(size) && size < MIN_PICTURE_SIZE;
+  });
+}
+
+const altOf = (text: string | null | undefined) => (text ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_ALT);
+
+// A page's main text, as Firefox's Reader View finds it, the body's text when it finds none; and its first pictures:
+// its preview picture, then the article's. `url`: the page's address, which relative picture addresses go from.
+export function readableText(html: string, url = ''): { title: string; text: string; pictures: PagePicture[] } {
   const { document } = parseHTML(html.slice(0, MAX_HTML_CHARS));
   const title = (document.querySelector('title')?.textContent ?? '').trim();
-  let article: { title?: string | null; textContent?: string | null } | null = null;
+  // linkedom has no address for the page, so a relative <base> and the pictures are resolved here.
+  const base = URL.parse(document.querySelector('base')?.getAttribute('href') ?? '', url)?.href ?? url;
+  const pictures: PagePicture[] = [];
+  const keep = (address: string | null, alt: string) => {
+    if (address && pictures.length < MAX_PICTURES && !pictures.some((picture) => picture.url === address))
+      pictures.push({ url: address, alt });
+  };
+  // Read before Readability, which changes the document.
+  keep(pictureAddress(metaOf(document, PREVIEW_META), base), altOf(metaOf(document, PREVIEW_ALT_META)));
+  let article: { title?: string | null; content?: unknown; textContent?: string | null } | null = null;
   try {
-    article = new Readability(document as never, { charThreshold: 200 }).parse();
+    // The article as an element, not its HTML, so that its pictures can be read.
+    article = new Readability(document as never, { charThreshold: 200, serializer: (element) => element }).parse();
   } catch {
     article = null;
   }
+  const content = article?.content as { querySelectorAll(selector: string): Iterable<DomElement> } | undefined;
+  if (article?.textContent?.trim() && content)
+    for (const image of content.querySelectorAll('img'))
+      if (!stated(image)) keep(pictureAddress(imageSource(image), base), altOf(image.getAttribute('alt')));
   const text = (article?.textContent?.trim() ? article.textContent : (document.body?.textContent ?? '')) ?? '';
-  return { title: (article?.title ?? '').trim() || title, text: tidy(text) };
+  return { title: (article?.title ?? '').trim() || title, text: tidy(text), pictures };
 }
 
 // Spaces and blank lines as a reader expects them.
@@ -289,8 +370,8 @@ export async function readPage(raw: string, options: ReadOptions = {}): Promise<
       );
     }
     const body = textOf(await bodyOf(answer, signal), charset);
-    if (HTML_TYPES.has(type)) return { url: url.href, ...readableText(body) };
+    if (HTML_TYPES.has(type)) return { url: url.href, ...readableText(body, url.href) };
     // Text and JSON as they came: their spaces can mean something, as in code, Markdown or a JSON value.
-    return { url: url.href, title: '', text: body.replace(/\r\n?/g, '\n').trim() };
+    return { url: url.href, title: '', text: body.replace(/\r\n?/g, '\n').trim(), pictures: [] };
   }
 }

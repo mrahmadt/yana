@@ -149,3 +149,89 @@ describe('readableText', () => {
     expect(readableText('<html><body><p>Short</p></body></html>').text).toBe('Short');
   });
 });
+
+const WORDS =
+  '<p>Kabsa is rice cooked with lamb or chicken and a mix of spices, the national dish of the kingdom. '.repeat(6);
+const page = (head: string, body: string) =>
+  `<!doctype html><html><head><title>Riyadh food</title>${head}</head><body><nav><img src="/logo.png" alt="Logo"></nav><article><h1>Riyadh food</h1>${body}</article></body></html>`;
+const PAGE_URL = 'https://food.example/guides/riyadh';
+
+describe('the pictures of a page', () => {
+  it('gives the preview picture first, then the article pictures in order, resolved against the page', () => {
+    const { pictures } = readableText(
+      page(
+        '<meta property="og:image" content="https://cdn.example/share.jpg"><meta property="og:image:alt" content="A plate of kabsa">',
+        `${WORDS}<img src="one.jpg" alt="First"><p>${WORDS}</p><img src="/two.jpg" alt=" Second\n picture ">`,
+      ),
+      PAGE_URL,
+    );
+    expect(pictures).toEqual([
+      { url: 'https://cdn.example/share.jpg', alt: 'A plate of kabsa' },
+      { url: 'https://food.example/guides/one.jpg', alt: 'First' },
+      { url: 'https://food.example/two.jpg', alt: 'Second picture' },
+    ]);
+  });
+
+  it('takes twitter:image when there is no og:image, and honours <base>', () => {
+    const { pictures } = readableText(
+      page(
+        '<base href="https://static.example/a/"><meta name="twitter:image" content="card.png">',
+        `${WORDS}<img src="b.jpg">`,
+      ),
+      PAGE_URL,
+    );
+    expect(pictures.map((picture) => picture.url)).toEqual([
+      'https://static.example/a/card.png',
+      'https://static.example/a/b.jpg',
+    ]);
+  });
+
+  it('finds lazy pictures and the copies in <noscript>', () => {
+    const { pictures } = readableText(
+      page(
+        '',
+        `${WORDS}<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="/lazy.webp" alt="Lazy">${WORDS}<img srcset="/set-400.jpg 400w, /set-800.jpg 800w" alt="Set"><p>${WORDS}</p><img class="lazy" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="Hidden"><noscript><img src="/noscript.jpg" alt="Hidden"></noscript>`,
+      ),
+      PAGE_URL,
+    );
+    expect(pictures.map((picture) => picture.url)).toEqual([
+      'https://food.example/lazy.webp',
+      'https://food.example/set-400.jpg',
+      'https://food.example/noscript.jpg',
+    ]);
+  });
+
+  it('keeps only web pictures that are real, once each, and at most four', () => {
+    const long = `/${'x'.repeat(300)}.jpg`;
+    const { pictures } = readableText(
+      page(
+        '<meta property="og:image" content="/a.jpg">',
+        `${WORDS}${[
+          '<img src="/a.jpg#again">',
+          '<img src="/pixel.gif" width="1" height="1">',
+          '<img src="/icon.png" width="32">',
+          '<img src="/logo.svg">',
+          '<img src="ftp://food.example/f.jpg">',
+          '<img src="https://user:pass@food.example/p.jpg">',
+          `<img src="${long}">`,
+          '<img src="/b.jpg" width="640">',
+          '<img src="/c.jpg">',
+          '<img src="/d.jpg">',
+          '<img src="/e.jpg">',
+        ].join('')}`,
+      ),
+      PAGE_URL,
+    );
+    expect(pictures.map((picture) => picture.url)).toEqual([
+      'https://food.example/a.jpg',
+      'https://food.example/b.jpg',
+      'https://food.example/c.jpg',
+      'https://food.example/d.jpg',
+    ]);
+  });
+
+  it('has none for a page without pictures, nor for text or JSON', async () => {
+    expect(readableText(page('', WORDS), PAGE_URL).pictures).toEqual([]);
+    expect((await readPage(`${base}/json`, allow)).pictures).toEqual([]);
+  });
+});

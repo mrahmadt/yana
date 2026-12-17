@@ -33,3 +33,42 @@ describe('ToolLine', () => {
     expect(render({ ...base, summary: 'Searched the web: weather' })).not.toContain('button');
   });
 });
+
+describe('the pictures of a page read', () => {
+  const pictures = [
+    { url: 'https://cdn.example/share.jpg', alt: 'كبسة على طبق' },
+    { url: 'https://food.example/two.jpg', alt: '' },
+    { url: 'https://food.example/three.jpg', alt: 'Third' },
+  ];
+  const read = {
+    ...base,
+    name: 'web_fetch',
+    summary: 'Read food.example',
+    links: [{ title: 'Riyadh food', url: 'https://food.example/riyadh', pictures }],
+  };
+  const images = (html: string) => html.match(/<img [^>]*>/g) ?? [];
+
+  it('shows the first picture large, its description and site, and the rest on request', () => {
+    const html = render(read);
+    const [first, ...others] = images(html);
+    expect(others).toEqual([]);
+    expect(first).toContain('src="https://cdn.example/share.jpg"');
+    expect(first).toContain('loading="lazy"');
+    expect(first).toContain('referrerPolicy="no-referrer"');
+    expect(html).toContain('<bdi>كبسة على طبق</bdi> · <bdi>cdn.example</bdi>');
+    expect(html).toContain('Show 2 more');
+  });
+
+  it('starts folded when the reply read several pages', () => {
+    const html = renderToStaticMarkup(createElement(ToolLine, { call: read, picturesFolded: true }));
+    expect(images(html)).toEqual([]);
+    expect(html).toContain('Show 3 pictures');
+  });
+
+  it('shows none for a page read that failed, or a page without pictures', () => {
+    expect(images(render({ ...read, status: 'failed' }))).toEqual([]);
+    expect(images(render({ ...read, links: [{ title: 'Riyadh food', url: 'https://food.example/riyadh' }] }))).toEqual(
+      [],
+    );
+  });
+});

@@ -22,8 +22,9 @@ export type ToolCall = {
   offset: number;
   status: 'running' | 'done' | 'failed';
   summary: string;
-  // Pages the call found or read, for the page to link: http and https only.
-  links?: { title: string; url: string }[];
+  // Pages the call found or read, for the page to link: http and https only. A page read's link holds the page's
+  // first pictures, as Yana's page reader found them: the only pictures that the page loads.
+  links?: { title: string; url: string; pictures?: { url: string; alt: string }[] }[];
   // A search's whole query, when `summary` holds only its start.
   query?: string;
 };

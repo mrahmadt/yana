@@ -152,7 +152,16 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
       if (atEnd.current) element.scrollTop = element.scrollHeight;
     });
     observer.observe(element);
-    return () => observer.disconnect();
+    // And when a picture in it finishes loading and takes its height. A load does not bubble, so it is caught on its
+    // way down.
+    const loaded = (event: Event) => {
+      if (event.target instanceof HTMLImageElement && atEnd.current) element.scrollTop = element.scrollHeight;
+    };
+    element.addEventListener('load', loaded, true);
+    return () => {
+      observer.disconnect();
+      element.removeEventListener('load', loaded, true);
+    };
   }, []);
 
   // The box grows with what is written in it, up to the height that its style allows.
@@ -378,6 +387,8 @@ function Reply({
 }) {
   const { t } = useTranslation();
   const pieces = replyPieces(message.text, message.tools);
+  // When the reply read several pages with pictures, their pictures wait to be asked for.
+  const pagesWithPictures = message.tools.filter((call) => pagePicturesOf(call).length > 0).length;
   // Still writing, with nothing that shows it: no text since the last call, and no call running.
   const waiting =
     message.status === 'streaming' &&
@@ -393,7 +404,7 @@ function Reply({
           // biome-ignore lint/suspicious/noArrayIndexKey: as above.
           <ul key={index} className="tool-lines">
             {piece.calls.map((call) => (
-              <ToolLine key={call.id} call={call} />
+              <ToolLine key={call.id} call={call} picturesFolded={pagesWithPictures > 1} />
             ))}
           </ul>
         ),
@@ -561,9 +572,70 @@ function ReplyActions({
   );
 }
 
-// One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page; a search
-// opens to what it found.
-export function ToolLine({ call }: { call: ToolCall }) {
+type PagePicture = { url: string; alt: string };
+
+// The pictures that Yana's page reader found on a page that a call read: the only pictures that the page loads.
+export function pagePicturesOf(call: ToolCall): PagePicture[] {
+  return call.name === 'web_fetch' && call.status === 'done' && call.links?.length === 1
+    ? (call.links[0]?.pictures ?? [])
+    : [];
+}
+
+// A picture from the web, loaded from its site with no referrer when it comes near the screen; one that fails to load
+// is not shown.
+function WebPicture({ picture }: { picture: PagePicture }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <figure className="web-picture">
+      <img
+        src={picture.url}
+        alt={picture.alt}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+      />
+      <figcaption>
+        {picture.alt && (
+          <>
+            <bdi>{picture.alt}</bdi>
+            {' · '}
+          </>
+        )}
+        <bdi>{siteOf(picture.url)}</bdi>
+      </figcaption>
+    </figure>
+  );
+}
+
+// The pictures of a page read: the first one large and the rest on request, or all on request when `folded`.
+function PagePictures({ pictures, folded }: { pictures: PagePicture[]; folded: boolean }) {
+  const { t } = useTranslation();
+  const [all, setAll] = useState(false);
+  const listId = useId();
+  const shown = all ? pictures : folded ? [] : pictures.slice(0, 1);
+  const hidden = pictures.length - shown.length;
+  return (
+    <div id={listId} className="tool-line-pictures">
+      {shown.map((picture) => (
+        <WebPicture key={picture.url} picture={picture} />
+      ))}
+      {hidden > 0 && (
+        <TextToggle
+          label={shown.length === 0 ? t('chat.showPictures', { count: hidden }) : t('chat.showMore', { count: hidden })}
+          expanded={false}
+          controls={listId}
+          onClick={() => setAll(true)}
+        />
+      )}
+    </div>
+  );
+}
+
+// One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page and shows
+// its pictures; a search opens to what it found. `picturesFolded`: the page's pictures wait to be asked for.
+export function ToolLine({ call, picturesFolded = false }: { call: ToolCall; picturesFolded?: boolean }) {
   const { t } = useTranslation();
   const Icon =
     call.status === 'running'
@@ -580,6 +652,7 @@ export function ToolLine({ call }: { call: ToolCall }) {
   const links = call.links ?? [];
   const page = call.name === 'web_fetch' && links.length === 1 ? links[0] : undefined;
   const found = !page && links.length > 0;
+  const pictures = pagePicturesOf(call);
   // A search whose line shows only the start of its query opens to all of it, also when it found nothing.
   const more = found || Boolean(call.query);
   const [open, setOpen] = useState(false);
@@ -622,6 +695,7 @@ export function ToolLine({ call }: { call: ToolCall }) {
           )}
         </div>
       )}
+      {pictures.length > 0 && <PagePictures pictures={pictures} folded={picturesFolded} />}
     </li>
   );
 }

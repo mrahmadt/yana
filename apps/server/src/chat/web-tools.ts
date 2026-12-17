@@ -90,10 +90,26 @@ export function webTools(options: {
           options.used?.(part);
           const end = more ? `\n[The page goes on: read more with offset ${offset + part.length}]` : '';
           return {
-            output: { url: page.url, title: page.title, text: wrapped(part + end), truncated: more, note: UNTRUSTED },
+            output: {
+              url: page.url,
+              title: page.title,
+              text: wrapped(part + end),
+              truncated: more,
+              pictures: page.pictures.length,
+              note: UNTRUSTED,
+            },
             status: 'done',
             summary: `Read ${siteOf(page.url)}`,
-            links: linkable(page.url) ? [{ title: page.title || siteOf(page.url), url: page.url }] : [],
+            // The page's first pictures, whatever part was read: the page shows them under the line.
+            links: linkable(page.url)
+              ? [
+                  {
+                    title: page.title || siteOf(page.url),
+                    url: page.url,
+                    ...(page.pictures.length > 0 && { pictures: page.pictures }),
+                  },
+                ]
+              : [],
           };
         } catch (error) {
           const message = error instanceof PageError ? error.message : 'The page could not be read.';
