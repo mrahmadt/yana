@@ -1,63 +1,64 @@
 import type { AssistantDetail, Me, SpaceView } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
+import type { ParseKeysWithoutVariables } from 'i18next';
 import { ArrowLeft, Server } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router';
 import { api } from '../api';
 import { AssistantMark } from '../components/kite';
+import { i18n } from '../i18n';
 import { settingsReturn } from './data';
 import { AccountMenu, PersonMark, SpaceMark } from './sidebar';
 
 export type SettingsGroup = 'assistant' | 'space' | 'account' | 'server';
-type Page = { path: string; label: string };
+// `label`: the key of the page's name in en.json.
+type Page = { path: string; label: ParseKeysWithoutVariables };
 
 export const ASSISTANT_PAGES: Page[] = [
-  { path: 'profile', label: 'Profile' },
-  { path: 'instructions', label: 'Instructions' },
-  { path: 'model', label: 'Model and effort' },
-  { path: 'memory', label: 'Memory' },
+  { path: 'profile', label: 'settings.pages.assistant.profile' },
+  { path: 'instructions', label: 'settings.pages.assistant.instructions' },
+  { path: 'model', label: 'settings.pages.assistant.model' },
+  { path: 'memory', label: 'settings.pages.assistant.memory' },
 ];
 export const ACCOUNT_PAGES: Page[] = [
-  { path: 'profile', label: 'Profile' },
-  { path: 'security', label: 'Sign-in and security' },
-  { path: 'about-you', label: 'About you' },
-  { path: 'approvals', label: 'Approvals' },
-  { path: 'notifications', label: 'Notifications' },
-  { path: 'computers', label: 'Computers' },
+  { path: 'profile', label: 'settings.pages.account.profile' },
+  { path: 'security', label: 'settings.pages.account.security' },
+  { path: 'about-you', label: 'settings.pages.account.aboutYou' },
+  { path: 'approvals', label: 'settings.pages.account.approvals' },
+  { path: 'notifications', label: 'settings.pages.account.notifications' },
+  { path: 'computers', label: 'settings.pages.account.computers' },
 ];
 export const SPACE_PAGES: Page[] = [
-  { path: 'details', label: 'Space details' },
-  { path: 'about-you', label: 'About you' },
-  { path: 'vault', label: 'Vault' },
-  { path: 'usage', label: 'Usage' },
+  { path: 'details', label: 'settings.pages.space.details' },
+  { path: 'about-you', label: 'settings.pages.space.aboutYou' },
+  { path: 'vault', label: 'settings.pages.space.vault' },
+  { path: 'usage', label: 'settings.pages.space.usage' },
 ];
 export const SERVER_PAGES: Page[] = [
-  { path: 'people', label: 'People' },
-  { path: 'details', label: 'Server details' },
-  { path: 'ai', label: 'AI and voice' },
-  { path: 'memory', label: 'Memory' },
-  { path: 'search', label: 'Web search' },
-  { path: 'effort', label: 'Assistant effort' },
-  { path: 'computers', label: 'Computer settings' },
-  { path: 'remote', label: 'Access from anywhere' },
-  { path: 'backups', label: 'Backups' },
-  { path: 'updates', label: 'Updates' },
-  { path: 'usage', label: 'Usage' },
+  { path: 'people', label: 'settings.pages.server.people' },
+  { path: 'details', label: 'settings.pages.server.details' },
+  { path: 'ai', label: 'settings.pages.server.ai' },
+  { path: 'memory', label: 'settings.pages.server.memory' },
+  { path: 'search', label: 'settings.pages.server.search' },
+  { path: 'effort', label: 'settings.pages.server.effort' },
+  { path: 'computers', label: 'settings.pages.server.computers' },
+  { path: 'remote', label: 'settings.pages.server.remote' },
+  { path: 'backups', label: 'settings.pages.server.backups' },
+  { path: 'updates', label: 'settings.pages.server.updates' },
+  { path: 'usage', label: 'settings.pages.server.usage' },
 ];
 
-export const GROUP_CAPTION: Record<SettingsGroup, string> = {
-  assistant: 'Applies to this assistant',
-  space: 'Applies in this space',
-  account: 'Applies in every space',
-  server: 'Applies to everyone',
-};
+// What a group's settings apply to, in the interface's language.
+export const groupCaption = (group: SettingsGroup) => i18n.t(`settings.captions.${group}`);
 
 function Pages({ base, pages, label }: { base: string; pages: Page[]; label: string }) {
+  const { t } = useTranslation();
   return (
     <ul className="list-plain tight" aria-label={label}>
       {pages.map((page) => (
         <li key={page.path}>
           <NavLink to={`${base}/${page.path}`} className="nav-row settings-row">
-            {page.label}
+            {t(page.label)}
           </NavLink>
         </li>
       ))}
@@ -77,6 +78,7 @@ export function useAssistantDetail(assistantId: string | undefined) {
 // Settings mode: the settings menu in the side's place, with the way back to the space at the top. `assistantId`: the
 // assistant whose settings are open, or whose chat settings were opened from.
 export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceView | null; assistantId?: string }) {
+  const { t } = useTranslation();
   const back = settingsReturn.get() ?? (space ? `/s/${space.id}` : '/');
   const assistant = useAssistantDetail(assistantId).data;
   const assistantPages = ASSISTANT_PAGES.filter((page) => page.path !== 'memory' || me.memoryMode !== 'off');
@@ -84,10 +86,10 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
     <>
       <NavLink to={back} className="nav-row">
         <ArrowLeft size={16} aria-hidden="true" />
-        <span className="nav-name">{space ? `Back to ${space.name}` : 'Back'}</span>
+        <span className="nav-name">{space ? t('settings.backTo', { name: space.name }) : t('settings.back')}</span>
       </NavLink>
-      <p className="section-title">Settings</p>
-      <nav className="stack" aria-label="Settings">
+      <p className="section-title">{t('settings.title')}</p>
+      <nav className="stack" aria-label={t('settings.title')}>
         {assistant && (
           <>
             <section className="stack-8">
@@ -95,7 +97,7 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
                 <AssistantMark key={assistant.id} assistant={assistant} size="small" />
                 <div className="tight grow">
                   <span className="label">{assistant.name}</span>
-                  <span className="supporting">{GROUP_CAPTION.assistant}</span>
+                  <span className="supporting">{groupCaption('assistant')}</span>
                 </div>
               </div>
               <Pages base={`/settings/assistant/${assistant.id}`} pages={assistantPages} label={assistant.name} />
@@ -109,7 +111,7 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
               <SpaceMark space={space} />
               <div className="tight grow">
                 <span className="label">{space.name}</span>
-                <span className="supporting">{GROUP_CAPTION.space}</span>
+                <span className="supporting">{groupCaption('space')}</span>
               </div>
             </div>
             <Pages base={`/settings/space/${space.id}`} pages={SPACE_PAGES} label={space.name} />
@@ -120,11 +122,11 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
           <div className="settings-group-head">
             <PersonMark name={me.user.name} photo={me.user.photo} />
             <div className="tight grow">
-              <span className="label">Your account</span>
-              <span className="supporting">{GROUP_CAPTION.account}</span>
+              <span className="label">{t('settings.groups.account')}</span>
+              <span className="supporting">{groupCaption('account')}</span>
             </div>
           </div>
-          <Pages base="/settings/account" pages={ACCOUNT_PAGES} label="Your account" />
+          <Pages base="/settings/account" pages={ACCOUNT_PAGES} label={t('settings.groups.account')} />
         </section>
         {me.user.role === 'admin' && (
           <>
@@ -135,11 +137,11 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
                   <Server size={14} />
                 </span>
                 <div className="tight grow">
-                  <span className="label">This server</span>
-                  <span className="supporting">{GROUP_CAPTION.server}</span>
+                  <span className="label">{t('settings.groups.server')}</span>
+                  <span className="supporting">{groupCaption('server')}</span>
                 </div>
               </div>
-              <Pages base="/settings/server" pages={SERVER_PAGES} label="This server" />
+              <Pages base="/settings/server" pages={SERVER_PAGES} label={t('settings.groups.server')} />
             </section>
           </>
         )}

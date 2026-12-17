@@ -110,8 +110,6 @@
     "deleteConfirm": "Delete fact"
   },
   "later": {
-    "account": "Your account",
-    "server": "This server",
     "groups": {
       "title": "Groups",
       "text": "Chat with several of your assistants at once. Each works as in its own chat, and they can ask each other for help."
@@ -608,5 +606,71 @@
     "announceWaiting": "Your message waits for the current reply",
     "announceJoined": "Your message was added to the current task",
     "stopHint": "Stop (Esc)"
+  },
+  "settings": {
+    "title": "Settings",
+    "back": "Back",
+    "backTo": "Back to {{name}}",
+    "groups": {
+      "account": "Your account",
+      "server": "This server"
+    },
+    "captions": {
+      "assistant": "Applies to this assistant",
+      "space": "Applies in this space",
+      "account": "Applies in every space",
+      "server": "Applies to everyone"
+    },
+    "pages": {
+      "assistant": {
+        "profile": "Profile",
+        "instructions": "Instructions",
+        "model": "Model and effort",
+        "memory": "Memory"
+      },
+      "account": {
+        "profile": "Profile",
+        "security": "Sign-in and security",
+        "aboutYou": "About you",
+        "approvals": "Approvals",
+        "notifications": "Notifications",
+        "computers": "Computers"
+      },
+      "space": {
+        "details": "Space details",
+        "aboutYou": "About you",
+        "vault": "Vault",
+        "usage": "Usage"
+      },
+      "server": {
+        "people": "People",
+        "details": "Server details",
+        "ai": "AI and voice",
+        "memory": "Memory",
+        "search": "Web search",
+        "effort": "Assistant effort",
+        "computers": "Computer settings",
+        "remote": "Access from anywhere",
+        "backups": "Backups",
+        "updates": "Updates",
+        "usage": "Usage"
+      }
+    },
+    "effort": {
+      "levels": {
+        "quick": {
+          "name": "Quick",
+          "text": "Short answers and simple tasks. Lowest cost."
+        },
+        "balanced": {
+          "name": "Balanced",
+          "text": "Most everyday work, including research and connected apps."
+        },
+        "thorough": {
+          "name": "Thorough",
+          "text": "Long research and computer tasks. Can cost more."
+        }
+      }
+    }
   }
 }

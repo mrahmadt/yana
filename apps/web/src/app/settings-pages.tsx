@@ -26,12 +26,13 @@ import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
 import { PhotoPicker } from '../components/photo-picker';
 import { Button, Field, Notice } from '../components/ui';
+import { i18n } from '../i18n';
 import { AiStep } from '../setup/step-ai';
 import { TwoStepStep } from '../setup/step-basics';
 import { MemoryStep } from '../setup/step-memory';
 import { RemoteStep } from '../setup/step-remote';
 import { SearchStep } from '../setup/step-search';
-import { GROUP_CAPTION, type SettingsGroup } from './settings-nav';
+import { groupCaption, type SettingsGroup } from './settings-nav';
 import type { ShellContext } from './shell';
 import { PersonMark, SpaceMark } from './sidebar';
 
@@ -64,7 +65,7 @@ export function SettingsPage({
     <div className="page stack-24">
       <span className="scope">
         <Icon size={14} aria-hidden="true" />
-        {groupName} · {GROUP_CAPTION[group]}
+        {groupName} · {groupCaption(group)}
       </span>
       <div className="row spread">
         <h1>{title}</h1>
@@ -1145,11 +1146,9 @@ export function SpaceLaterPage({ title, text }: { title: string; text: string })
   return <LaterPage group="space" groupName={space.name} title={title} text={text} />;
 }
 
-export const LEVEL_TEXT: Record<EffortLevel, { name: string; text: string }> = {
-  quick: { name: 'Quick', text: 'Short answers and simple tasks. Lowest cost.' },
-  balanced: { name: 'Balanced', text: 'Most everyday work, including research and connected apps.' },
-  thorough: { name: 'Thorough', text: 'Long research and computer tasks. Can cost more.' },
-};
+// An effort level's name and what it is for, in the interface's language.
+export const levelName = (level: EffortLevel) => i18n.t(`settings.effort.levels.${level}.name`);
+export const levelText = (level: EffortLevel) => i18n.t(`settings.effort.levels.${level}.text`);
 
 export function EffortPage() {
   const saved = useQuery({
@@ -1219,7 +1218,7 @@ export function EffortPage() {
         >
           {EFFORT_LEVELS.map((level) => (
             <option key={level} value={level}>
-              {LEVEL_TEXT[level].name}
+              {levelName(level)}
             </option>
           ))}
         </select>
@@ -1238,8 +1237,8 @@ export function EffortPage() {
         {EFFORT_LEVELS.map((level) => (
           <li key={level}>
             <div className="stack-8">
-              <span className="label">{LEVEL_TEXT[level].name}</span>
-              <span className="supporting">{LEVEL_TEXT[level].text}</span>
+              <span className="label">{levelName(level)}</span>
+              <span className="supporting">{levelText(level)}</span>
             </div>
           </li>
         ))}
@@ -1271,7 +1270,7 @@ export function EffortPage() {
               <section key={level} className="card stack" aria-labelledby={`effort-${level}`}>
                 <div className="row spread">
                   <h3 id={`effort-${level}`} className="label">
-                    {LEVEL_TEXT[level].name}
+                    {levelName(level)}
                     {edited && <span className="supporting"> · Edited</span>}
                   </h3>
                   <Button variant="quiet" onClick={() => reset(level)} disabled={!edited}>
