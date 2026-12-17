@@ -200,3 +200,14 @@ describe('mergeMessages and Keep going', () => {
     expect(mergeMessages([taken], [offered])[0]?.continuable).toBe(false);
   });
 });
+
+describe('mergeMessages and messages that wait', () => {
+  it('lets a waiting message only stop waiting, in either order', () => {
+    const waiting = { ...question, id: 'q2', seq: 3, delivery: 'waiting' as const };
+    const joined = { ...waiting, delivery: 'joined' as const };
+    const answered = { ...waiting, delivery: null };
+    expect(mergeMessages([waiting], [joined])[0]?.delivery).toBe('joined');
+    expect(mergeMessages([joined], [waiting])[0]?.delivery).toBe('joined');
+    expect(mergeMessages([answered], [waiting])[0]?.delivery).toBeNull();
+  });
+});

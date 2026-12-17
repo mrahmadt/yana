@@ -103,6 +103,8 @@ function mergeTools(current: ToolCall[], next: ToolCall[]): ToolCall[] {
 // one that says more. A later try wins; within a try an ended reply wins, and of two that are still being written the
 // longer text, with the calls of both.
 function newer(current: ChatMessage, next: ChatMessage): ChatMessage {
+  // A message that waited only stops waiting (it joined, or a reply answered it, or Stop ended it).
+  if (current.role === 'user') return current.delivery === 'waiting' && next.delivery !== 'waiting' ? next : current;
   if (next.attempt !== current.attempt) return next.attempt > current.attempt ? next : current;
   // An ended reply only gains calls afterwards, as when memory learns from it: the copy with more is the later one.
   // Keep going is only ever taken away within a try: the copy without it is the later one.

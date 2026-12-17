@@ -53,9 +53,14 @@ export function useChat(assistantId: string) {
   const send = useCallback(
     (text: string) =>
       act(async () => {
-        const sent = await api<{ message: ChatMessage; reply: ChatMessage }>('POST', `/api/chats/${chatId}/messages`, {
-          text,
-        });
+        // `reply` is null when the message waits for a reply that is being written.
+        const sent = await api<{ message: ChatMessage; reply: ChatMessage | null }>(
+          'POST',
+          `/api/chats/${chatId}/messages`,
+          {
+            text,
+          },
+        );
         return [sent.message, sent.reply];
       }),
     [act, chatId],
