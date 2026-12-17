@@ -25,7 +25,10 @@ export type ToolCall = {
   // Pages the call found or read, for the page to link: http and https only.
   links?: { title: string; url: string }[];
   // A search's whole query, when `summary` holds only its start.
+  // Kept for short queries too, so the page can tell which way the query reads.
   query?: string;
+  // The provider's queries in order, when it gave several or the call has not finished.
+  queries?: string[];
 };
 
 export type ChatMessage = {

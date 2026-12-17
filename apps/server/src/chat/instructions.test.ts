@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { conversationOf, instructionsFor, stampOf } from './instructions';
+import { conversationOf, instructionsFor, stampOf, webReferences } from './instructions';
 
 const at = (time: string) => new Date(`2026-12-08T${time}:00Z`);
 
@@ -39,6 +39,45 @@ describe('instructionsFor', () => {
     expect(text).not.toContain('What you help with');
     expect(text).not.toContain('About Sara');
     expect(text).not.toContain('\n\n\n');
+  });
+});
+
+describe('webReferences', () => {
+  it('keeps only the latest result list and citations, with their original numbering', () => {
+    const search = (title: string) => ({
+      name: 'web_search',
+      id: title,
+      status: 'done' as const,
+      offset: 0,
+      summary: 'Searched the web',
+      links: [{ title, url: `https://example.org/${title}` }],
+    });
+    const reply = {
+      role: 'assistant' as const,
+      status: 'complete' as const,
+      seq: 1,
+      tools: [search('past')],
+      sources: [],
+    };
+    const recent = webReferences([
+      reply,
+      {
+        ...reply,
+        seq: 3,
+        tools: [search('early'), search('latest'), { ...search('failed'), status: 'failed' }],
+        sources: [{ title: 'Source', url: 'https://news.example/articles' }],
+      },
+      { ...reply, seq: 5, tools: [{ ...search('read'), name: 'web_fetch' }] },
+      { ...reply, seq: 6, role: 'user' },
+    ]);
+    expect(recent?.addresses).toEqual(
+      new Map([
+        ['result:3:1', 'https://example.org/latest'],
+        ['source:3:1', 'https://news.example/articles'],
+      ]),
+    );
+    expect(recent?.note).toContain('latest');
+    expect(recent?.note).not.toContain('https://');
   });
 });
 

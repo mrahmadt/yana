@@ -36,6 +36,22 @@ describe('Markdown links', () => {
     expect(render('Read https://example.com/a or [www.example.com/b](https://example.com/b)')).not.toContain('<bdi>');
   });
 
+  it('uses a linked image as the label of one link to the enclosing page, even inside formatting', () => {
+    const html = render('[**![Chart](https://images.example/thumb.jpg)**](https://report.example/full)');
+    expect(html.match(/<a /g)).toHaveLength(1);
+    expect(html).toContain('href="https://report.example/full"');
+    expect(html).toContain('<strong>Chart</strong>');
+    expect(html).toContain('<bdi>report.example</bdi>');
+    expect(html).not.toContain('images.example');
+    expect(html).not.toContain('<img');
+  });
+
+  it('names a linked image with no description by the outer site', () => {
+    const html = render('[![](https://images.example/thumb.jpg)](https://report.example/full)');
+    expect(html).toMatch(/<a [^>]*>report\.example ↗<\/a>/);
+    expect(html).not.toContain('images.example');
+  });
+
   it('keeps only the recipient of a mail link, and shows it', () => {
     const html = render('[Write to us](mailto:help@example.com?subject=Hi&body=policy%20HL-229177)');
     expect(html).toContain('href="mailto:help@example.com"');

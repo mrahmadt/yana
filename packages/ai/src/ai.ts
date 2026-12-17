@@ -427,10 +427,18 @@ export type ChatTool = {
 export type ReplyPart =
   | { type: 'text'; text: string }
   | { type: 'usage'; step: number; usage: Usage }
-  // `own`: the provider ran it, as its own search; `query`: what it searched for, when the provider says.
-  | { type: 'tool-call'; id: string; name: string; own?: true; query?: string }
-  // `query`: what the provider's own search looked for, when it says so only with the result (OpenAI).
-  | { type: 'tool-result'; id: string; output: unknown; own?: true; query?: string }
+  // The provider ran it (`own`) and may say what it looked for with the call or with its result.
+  | { type: 'tool-call'; id: string; name: string; own?: true; queries?: string[] }
+  | {
+      type: 'tool-result';
+      id: string;
+      output: unknown;
+      own?: true;
+      action?: 'search' | 'openPage' | 'findInPage';
+      queries?: string[];
+    }
+  // Google can report its searches at the end of a step without a tool call.
+  | { type: 'search-queries'; step: number; queries: string[] }
   | { type: 'tool-error'; id: string }
   // A page the AI's own search found.
   | { type: 'source'; url: string; title: string }
@@ -440,6 +448,17 @@ export type ReplyPart =
   | { type: 'paused'; steps: SavedStep[] }
   // The reply ended at a step boundary because the person's messages wait to join its task: `steps` is what it did.
   | { type: 'handoff'; steps: SavedStep[] };
+
+// Providers may give a single query, several together, or the first one in both forms.
+function webQueries(input: unknown): string[] {
+  if (!isRecord(input)) return [];
+  const queries = Array.isArray(input.queries)
+    ? input.queries.filter((q): q is string => typeof q === 'string' && q !== '')
+    : [];
+  const single = input.type === 'findInPage' ? input.pattern : input.query;
+  if (typeof single === 'string' && single && !queries.includes(single)) queries.push(single);
+  return queries;
+}
 
 // A finished model call of a reply, as Keep going gives it back: its text and its calls with what each gave.
 export type SavedStep = { text: string; calls: { id: string; name: string; input: unknown; output: unknown }[] };
@@ -652,31 +671,51 @@ export async function* streamReply(
         }),
       });
       let step = 0;
+      // Google can repeat a tool call's queries in the metadata at the end of the same step.
+      const reported = new Set<string>();
       for await (const part of result.fullStream) {
         if (part.type === 'error') throw part.error;
-        if (part.type === 'finish-step') yield { type: 'usage', step: step++, usage: usageOf(part.usage) };
+        if (part.type === 'finish-step') {
+          const google = part.providerMetadata?.google;
+          if (google) {
+            const reports = Array.isArray(google.groundingMetadataPerRequest)
+              ? google.groundingMetadataPerRequest
+              : [google.groundingMetadata];
+            const queries = reports
+              .flatMap((report) => (isRecord(report) ? webQueries({ queries: report.webSearchQueries }) : []))
+              .filter((query) => !reported.has(query));
+            if (queries.length) yield { type: 'search-queries', step, queries };
+          }
+          reported.clear();
+          yield { type: 'usage', step: step++, usage: usageOf(part.usage) };
+        }
         if (part.type === 'text-delta' && part.text !== '') {
           gave = true;
           yield { type: 'text', text: part.text };
         }
         if (part.type === 'tool-call') {
           gave = true;
-          const query = isRecord(part.input) && typeof part.input.query === 'string' ? part.input.query : undefined;
+          const queries = part.providerExecuted ? webQueries(part.input) : [];
+          for (const query of queries) reported.add(query);
           yield {
             type: 'tool-call',
             id: part.toolCallId,
             name: part.toolName,
-            ...(part.providerExecuted && { own: true as const, ...(query && { query }) }),
+            ...(part.providerExecuted && { own: true as const, ...(queries.length && { queries }) }),
           };
         }
         if (part.type === 'tool-result') {
-          const action = isRecord(part.output) && isRecord(part.output.action) ? part.output.action : undefined;
-          const query = typeof action?.query === 'string' ? action.query : undefined;
+          const action = part.providerExecuted && isRecord(part.output) ? part.output.action : undefined;
+          const kind = isRecord(action) ? action.type : undefined;
+          const queries = webQueries(action);
+          for (const query of queries) reported.add(query);
           yield {
             type: 'tool-result',
             id: part.toolCallId,
             output: part.output,
-            ...(part.providerExecuted && { own: true as const, ...(query && { query }) }),
+            ...(part.providerExecuted && { own: true as const }),
+            ...((kind === 'search' || kind === 'openPage' || kind === 'findInPage') && { action: kind }),
+            ...(queries.length && { queries }),
           };
         }
         if (part.type === 'tool-error') yield { type: 'tool-error', id: part.toolCallId };
