@@ -1,7 +1,23 @@
+import { i18n } from '.';
+
 // Dates, times and numbers. For now they keep the browser's own language, as before; when a language can be chosen,
 // this is the one place that switches them to it.
 const locale: string | undefined = undefined;
 
 export function formatDate(iso: string | Date, options: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat(locale, options).format(typeof iso === 'string' ? new Date(iso) : iso);
+}
+
+const BYTE_UNITS = ['bytes', 'kilobytes', 'megabytes', 'gigabytes', 'terabytes'] as const;
+
+// A size, in steps of 1000: "512 bytes", "1.5 MB", "12 GB".
+export function formatBytes(bytes: number): string {
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1000 && unit < BYTE_UNITS.length - 1) {
+    value /= 1000;
+    unit += 1;
+  }
+  const shown = value >= 10 || unit === 0 ? String(Math.round(value)) : value.toFixed(1);
+  return i18n.t(`units.${BYTE_UNITS[unit] ?? 'bytes'}`, { value: shown });
 }

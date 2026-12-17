@@ -8,21 +8,10 @@ import { api, errorText } from '../api';
 import { Loading, Waiting } from '../components/loading';
 import { Disclosure } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
-import { formatDate } from '../i18n/format';
+import { formatBytes, formatDate } from '../i18n/format';
 import { StepFooter, type StepProps } from './footer';
 
 type Choice = 'cloud' | 'custom' | 'local';
-
-function formatBytes(bytes: number): string {
-  const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1000 && unit < units.length - 1) {
-    value /= 1000;
-    unit += 1;
-  }
-  return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
-}
 
 export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const { t } = useTranslation();

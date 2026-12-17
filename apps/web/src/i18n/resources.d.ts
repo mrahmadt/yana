@@ -590,6 +590,13 @@ export default interface Resources {
       "useRecovery": "Use a recovery code instead",
       "verify": "Verify"
     },
+    "units": {
+      "bytes": "{{value}} bytes",
+      "gigabytes": "{{value}} GB",
+      "kilobytes": "{{value}} KB",
+      "megabytes": "{{value}} MB",
+      "terabytes": "{{value}} TB"
+    },
     "voice": {
       "couldNotPlay": "Couldn’t play a sample.",
       "loading": "Loading voices…",

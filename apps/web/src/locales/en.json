@@ -594,5 +594,12 @@
       "foundWithBackup_other": "The main engine failed, and {{engine}} found {{count}} results instead.",
       "saveAndContinue": "Save and continue"
     }
+  },
+  "units": {
+    "bytes": "{{value}} bytes",
+    "kilobytes": "{{value}} KB",
+    "megabytes": "{{value}} MB",
+    "gigabytes": "{{value}} GB",
+    "terabytes": "{{value}} TB"
   }
 }
