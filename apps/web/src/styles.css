@@ -795,6 +795,30 @@ a {
   inline-size: 100%;
 }
 
+/* A show/hide control in words, with no box, for secondary detail inside a reply (Clarity: Text toggle). It takes
+   the size of the text around it. */
+.text-toggle {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-4);
+  padding: 0;
+  border: 0;
+  border-radius: var(--space-4);
+  background: none;
+  color: var(--color-ink-muted);
+  font: inherit;
+  font-weight: var(--text-label-weight);
+  white-space: nowrap;
+  vertical-align: bottom;
+  cursor: pointer;
+}
+
+.text-toggle:hover {
+  color: var(--color-ink);
+  text-decoration: underline;
+}
+
 .panel {
   display: flex;
   flex-direction: column;
@@ -1673,11 +1697,6 @@ a {
 .reply-sources a {
   color: var(--color-link);
   overflow-wrap: anywhere;
-}
-
-.tool-line .disclosure {
-  align-self: flex-start;
-  inline-size: auto;
 }
 
 .tool-line-links,

@@ -139,6 +139,27 @@ export function Disclosure({ label, children }: { label: string; children: React
   );
 }
 
+// A small show/hide control in words, with no box, for secondary detail inside a reply: "8 results ▾". Without
+// `expanded` it only shows more, and goes away once it has.
+export function TextToggle({
+  label,
+  expanded,
+  controls,
+  onClick,
+}: {
+  label: string;
+  expanded?: boolean;
+  controls?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className="text-toggle" aria-expanded={expanded} aria-controls={controls} onClick={onClick}>
+      {label}
+      {expanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+    </button>
+  );
+}
+
 // A menu opened by a button whose look the caller gives, for the space switcher and the account menu.
 export function MenuButton({
   label,
