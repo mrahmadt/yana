@@ -25,8 +25,13 @@ const ConfigSchema = z.object({
   YANA_CLOUD_URL: z.url().default('https://cloud.yana-assistants.com'),
   MOBILE_DOWNLOAD_URL: z.url().default('https://yana-assistants.com/download'),
   WEB_DIR: z.string().optional(),
-  // 'off' stops the daily download of model information (tests, offline servers).
-  MODEL_CATALOG: z.enum(['on', 'off']).default('on'),
+  // 'off' stops the daily download of model information (tests, offline servers). Any other value means 'on'.
+  MODEL_CATALOG: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(z.enum(['on', 'off']))
+    .catch('on'),
   // Where the model information comes from: 'models.dev', or 'litellm'. A missing or unknown value means models.dev.
   MODEL_CATALOG_SOURCE: z
     .string()

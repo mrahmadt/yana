@@ -110,13 +110,18 @@ function litellmRows(json: unknown): CatalogRow[] {
   });
 }
 
-// A source's model file, by provider and model id. Rows that cannot be read are skipped. Null when the file has no
-// models of OpenAI, Anthropic or Google, which every real file has: it is broken, or it is the other source's file.
+// A source's model file, by provider and model id. Rows that cannot be read are skipped. Every real file gives windows
+// and effort levels for models of OpenAI, Anthropic and Google; a file without them is broken, is the other source's
+// file, or has changed its format, and gives null.
 export function parseModelCatalog(source: CatalogSource, json: unknown): ModelCatalog | null {
   const rows = (source === 'litellm' ? litellmRows(json) : modelsDevRows(json)).filter(
     ({ id }) => id !== '' && !/\s/.test(id),
   );
-  if (!VENDORS.every((vendor) => rows.some(({ provider }) => provider === vendor))) return null;
+  const readable = VENDORS.every((vendor) => {
+    const own = rows.filter(({ provider }) => provider === vendor);
+    return own.some(({ entry }) => entry.contextWindow) && own.some(({ entry }) => entry.supported.length > 0);
+  });
+  if (!readable) return null;
   const exact = new Map<string, CatalogEntry>();
   const byKey = new Map<string, CatalogEntry>();
   for (const { provider, id, entry } of rows) {

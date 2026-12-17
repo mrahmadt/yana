@@ -5,21 +5,29 @@ import { ModelCatalogService } from '../src/ai/model-catalog';
 import { createDb, migrateDb } from '../src/db';
 import { modelCatalog } from '../src/db/schema';
 
-// Files as each source gives them, trimmed to a model of each main provider.
+// Files as each source gives them, trimmed to a model of each main provider with its window and effort levels.
+const MODELS_DEV_ROW = {
+  type: 'chat',
+  limit: { context: 1000000, output: 128000 },
+  capabilities: { reasoning: { supported: true, effort: ['low', 'high'] } },
+};
+const litellmRow = (provider: string) => ({
+  litellm_provider: provider,
+  mode: 'chat',
+  max_input_tokens: 1000000,
+  supports_reasoning: true,
+  supports_high_reasoning_effort: true,
+});
 const FILES: Record<CatalogSource, unknown> = {
   'models.dev': {
-    openai: {
-      models: {
-        'gpt-6.3-astra': { type: 'chat', capabilities: { reasoning: { supported: true, effort: ['low', 'high'] } } },
-      },
-    },
-    anthropic: { models: { 'claude-opus-5-5': { type: 'chat' } } },
-    google: { models: { 'gemini-4-neon': { type: 'chat' } } },
+    openai: { models: { 'gpt-6.3-astra': MODELS_DEV_ROW } },
+    anthropic: { models: { 'claude-opus-5-5': MODELS_DEV_ROW } },
+    google: { models: { 'gemini-4-neon': MODELS_DEV_ROW } },
   },
   litellm: {
-    'gpt-5.4-nano': { litellm_provider: 'openai', mode: 'chat' },
-    'claude-haiku-5-5': { litellm_provider: 'anthropic', mode: 'chat' },
-    'gemini/gemini-3-flash-preview': { litellm_provider: 'gemini', mode: 'chat' },
+    'gpt-5.4-nano': litellmRow('openai'),
+    'claude-haiku-5-5': litellmRow('anthropic'),
+    'gemini/gemini-3-flash-preview': litellmRow('gemini'),
   },
 };
 // An OpenAI model that only the file of each source has.
@@ -61,10 +69,8 @@ function fakeFetch(respond?: () => Response) {
   return { fetchImpl, urls };
 }
 
-async function save(source: CatalogSource, ageMs: number) {
-  await db.db
-    .insert(modelCatalog)
-    .values({ id: 1, source, data: FILES[source], fetchedAt: new Date(Date.now() - ageMs) });
+async function save(source: CatalogSource, ageMs: number, data = FILES[source]) {
+  await db.db.insert(modelCatalog).values({ id: 1, source, data, fetchedAt: new Date(Date.now() - ageMs) });
 }
 
 async function saved() {
@@ -99,6 +105,16 @@ describe('ModelCatalogService', () => {
       expect(knows(OTHER[source])).toBe(false);
     },
   );
+
+  it('replaces at once a saved copy that cannot be read', async () => {
+    await save('models.dev', HOUR_MS, { openai: {} });
+    const { fetchImpl, urls } = fakeFetch();
+    await service.start('models.dev', fetchImpl);
+    await service.refresh(fetchImpl);
+    expect(urls).toEqual([CATALOG_URLS['models.dev']]);
+    expect(await saved()).toMatchObject({ source: 'models.dev', data: FILES['models.dev'] });
+    expect(knows('models.dev')).toBe(true);
+  });
 
   it('does not download again a copy of the same source saved within the day', async () => {
     await save('models.dev', HOUR_MS);
