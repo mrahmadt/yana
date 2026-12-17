@@ -131,6 +131,114 @@ export default interface Resources {
       "remove": "Remove photo",
       "take": "Take a photo"
     },
+    "setup": {
+      "ai": {
+        "add": {
+          "apiKey": "API key",
+          "apiKeyOptional": "API key (if the server needs one)",
+          "back": "Back",
+          "checking": "Checking the connection and reading its models…",
+          "connect": "Connect",
+          "connectTo": "Connect {{name}}",
+          "groups": {
+            "apiKey": "API key",
+            "server": "Your own model server",
+            "subscription": "Use a plan you pay for"
+          },
+          "serverAddress": "Server address",
+          "serverAddressHint": "An OpenAI-compatible address, such as http://192.168.1.20:11434/v1."
+        },
+        "addConnection": "Add a connection",
+        "chatgpt": {
+          "address": "Address of the page that did not load",
+          "addressHint": "It starts with {{url}}",
+          "finish": "Finish sign-in",
+          "intro": "Uses your ChatGPT plan. Sign in at OpenAI in a new tab. When it finishes, that tab shows a page that does not load: copy its whole address and paste it here.",
+          "signIn": "Sign in with ChatGPT ↗",
+          "tabDidNotOpen": "The tab didn’t open? <page>Open the OpenAI sign-in ↗</page>"
+        },
+        "chooseModelsLater": "Choose your models after adding a connection.",
+        "connection": {
+          "connected_one": "Connected · {{count}} model",
+          "connected_other": "Connected · {{count}} models",
+          "moreActions": "More actions for {{name}}",
+          "refresh": "Refresh models",
+          "remove": "Remove",
+          "updating": "Updating…"
+        },
+        "connections": "AI connections",
+        "copilot": {
+          "intro": "Uses your GitHub Copilot plan. You approve Yana on GitHub with a short code.",
+          "openAndEnter": "Open <page>{{url}} ↗</page> and enter this code:",
+          "signIn": "Sign in with GitHub",
+          "waiting": "Waiting for GitHub…"
+        },
+        "effort": {
+          "label": "Reasoning effort",
+          "names": {
+            "high": "High",
+            "low": "Low",
+            "max": "Maximum",
+            "medium": "Medium",
+            "minimal": "Minimal",
+            "none": "None",
+            "xhigh": "Extra high"
+          },
+          "noSetting": "This model has no effort setting.",
+          "providerDefault": "Provider default"
+        },
+        "intro": "Connect an AI you already use, then choose your models. Every assistant on this server uses these connections.",
+        "loading": "Loading AI connections…",
+        "models": {
+          "assistant": "Default assistant model",
+          "assistantHint": "New assistants and their routines use this model.",
+          "background": "Background work",
+          "backgroundHint": "Memory and conversation summaries. A small, fast model keeps costs down.",
+          "choose": "Choose a model",
+          "judge": "Safety check",
+          "judgeHint": "When someone lets assistants act on their own (Auto), this model checks which actions are safe.",
+          "recommended": "Recommended ({{name}})",
+          "recommendedNone": "Recommended (none of your connections offers a trusted model yet)",
+          "sameAsAssistant": "Same as the assistant model",
+          "title": "Your models"
+        },
+        "noConnections": "No AI connections yet.",
+        "saveAndContinue": "Save and continue",
+        "test": {
+          "answered": "The model answered in {{seconds}} seconds.",
+          "intro": "Sends one short test message to the provider, which may charge for it. No chat is saved.",
+          "model": "Model to test",
+          "noToolUse": "It did not use the test tool. Assistants need a model that uses tools to do work.",
+          "run": "Run test",
+          "running": "Running test…",
+          "title": "Test a model",
+          "toolUse": "It can use tools, which assistants need to do work."
+        },
+        "voice": {
+          "automatic": "Automatic",
+          "defaultVoice": "Default voice",
+          "dictation": "Dictation",
+          "dictationDevice": "The phone’s or browser’s own",
+          "dictationHint": "Turns what people say into text in the chat.",
+          "noSpeakers": "None of your connections can read aloud yet. Google, xAI, Groq, Mistral and OpenRouter can, and so can each phone or computer.",
+          "off": "Off",
+          "readAloud": "Read aloud",
+          "readAloudDevice": "The phone’s or computer’s own",
+          "readAloudHint": "Reads replies out loud.",
+          "sample": "Hello! This is how I sound when I read a reply aloud.",
+          "standardVoice": "Standard voice",
+          "title": "Voice"
+        },
+        "windows": {
+          "done": "Done",
+          "hint": "Tokens, such as 32768",
+          "intro": "How many tokens each model of your server can read at once. Enter it when your server holds less than Yana assumes, so that long chats are summarized in time. Leave it empty for the server's own figure, or 32,000.",
+          "notANumber": "Enter a number of tokens",
+          "saved": "Saved",
+          "title": "Context windows"
+        }
+      }
+    },
     "signIn": {
       "codeHint": "Open your authenticator app and enter the 6-digit code for Yana.",
       "codeLabel": "Code",
