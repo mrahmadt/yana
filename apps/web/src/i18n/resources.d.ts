@@ -110,6 +110,7 @@ export default interface Resources {
       "tooSlow": "Yana took too long to answer. Check your connection.",
       "tryAgain": "Try again",
       "waiting": "Waiting for the current reply",
+      "wholeSearch": "Show the whole search",
       "yesterday": "Yesterday {{time}}"
     },
     "common": {

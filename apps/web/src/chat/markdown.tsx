@@ -6,24 +6,63 @@ import remarkGfm from 'remark-gfm';
 import { copyText } from './clipboard';
 import { textDirection } from './direction';
 
-// Where a link in a reply may lead: the web and mail. Anything else is shown as the text it was written with.
+// Where a link in a reply may lead: the web and mail. Anything else is shown as the text it was written with. A mail
+// link keeps only its recipients: a subject or a message filled in by the reply could carry what the person wrote.
 function safeAddress(address: string | undefined): string | null {
-  try {
-    const url = new URL(address ?? '');
-    return ['http:', 'https:', 'mailto:'].includes(url.protocol) ? url.href : null;
-  } catch {
-    return null;
-  }
+  const url = URL.parse(address ?? '');
+  if (url?.protocol === 'mailto:') return url.pathname.includes('@') ? `mailto:${url.pathname}` : null;
+  return url?.protocol === 'http:' || url?.protocol === 'https:' ? url.href : null;
 }
 
-// A link in a reply leaves the app: it opens in a new tab, and says so.
+// Where a link leads, as the person reads it: the site, or the mail recipients.
+function destinationOf(address: string): string {
+  const url = new URL(address);
+  return url.protocol === 'mailto:' ? decodeURIComponent(url.pathname) : url.hostname.replace(/^www\./, '');
+}
+
+// The words of a link, as text.
+function linkWords(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(linkWords).join('');
+  return isValidElement<{ children?: ReactNode }>(node) ? linkWords(node.props.children) : '';
+}
+
+// Whether a link's words are themselves an address of where it leads, so that its destination is shown already.
+function showsDestination(words: string, address: string): boolean {
+  const shown = words.trim().replace(/^mailto:/i, '');
+  if (address.startsWith('mailto:')) return shown.toLowerCase() === destinationOf(address).toLowerCase();
+  const url = URL.parse(shown) ?? URL.parse(`https://${shown}`);
+  return (
+    url !== null && /^https?:$/.test(url.protocol) && url.hostname.replace(/^www\./, '') === destinationOf(address)
+  );
+}
+
+// A link that leaves the app: it opens in a new tab and says so, and where it leads follows its words unless they
+// show it already, so that words cannot hide another site.
+function LeavingLink({ address, words, children }: { address: string; words: string; children: ReactNode }) {
+  return (
+    <>
+      <a href={address} target="_blank" rel="noreferrer noopener">
+        {children} ↗
+      </a>
+      {!showsDestination(words, address) && (
+        <span className="link-destination">
+          {' · '}
+          <bdi>{destinationOf(address)}</bdi>
+        </span>
+      )}
+    </>
+  );
+}
+
+// A link in a reply.
 function ExternalLink({ node: _node, href, children }: ComponentProps<'a'> & { node?: unknown }) {
   const address = safeAddress(href);
   if (!address) return <span>{children}</span>;
   return (
-    <a href={address} target="_blank" rel="noreferrer noopener">
-      {children} ↗
-    </a>
+    <LeavingLink address={address} words={linkWords(children)}>
+      {children}
+    </LeavingLink>
   );
 }
 
@@ -31,11 +70,11 @@ function ExternalLink({ node: _node, href, children }: ComponentProps<'a'> & { n
 // carry what the person wrote to another server, if a page that the assistant read tells it to put it there.
 function ImageLink({ src, alt }: ComponentProps<'img'> & { node?: unknown }) {
   const address = typeof src === 'string' ? safeAddress(src) : null;
-  if (!address) return alt ? <span>{alt}</span> : null;
+  if (!address || address.startsWith('mailto:')) return alt ? <span>{alt}</span> : null;
   return (
-    <a href={address} target="_blank" rel="noreferrer noopener">
-      {alt || address} ↗
-    </a>
+    <LeavingLink address={address} words={alt || address}>
+      {alt || address}
+    </LeavingLink>
   );
 }
 
