@@ -311,7 +311,15 @@ export class FactsService {
     const [previous] = await this.db
       .select({ seq: messages.seq })
       .from(messages)
-      .where(and(eq(messages.chatId, reply.chatId), eq(messages.role, 'assistant'), lt(messages.seq, reply.seq)))
+      .where(
+        and(
+          eq(messages.chatId, reply.chatId),
+          eq(messages.role, 'assistant'),
+          lt(messages.seq, reply.seq),
+          // A reply that handed its task on to a later one is part of the same exchange.
+          sql`not exists (select 1 from messages later where later.continues = ${messages.id})`,
+        ),
+      )
       .orderBy(desc(messages.seq))
       .limit(1);
     const said = await this.db

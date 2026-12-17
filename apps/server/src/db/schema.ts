@@ -278,6 +278,10 @@ export const messages = pgTable(
     // far and its finished steps), until a new message is sent.
     continuable: boolean('continuable').notNull().default(false),
     continuation: jsonb('continuation'),
+    // A message the person sent while a reply was being written: `waiting` for it to end, or `joined` to its task.
+    delivery: text('delivery', { enum: ['waiting', 'joined'] }),
+    // A reply that took on the task of another reply, which ended so that the person's messages could join: its id.
+    continues: uuid('continues'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

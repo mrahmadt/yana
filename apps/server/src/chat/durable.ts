@@ -1,6 +1,7 @@
-import { DBOS } from '@dbos-inc/dbos-sdk';
+import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk';
 import { durableCalls, durableTools } from '@dbos-inc/vercel-ai';
 import { type LanguageModel, wrapLanguageModel } from 'ai';
+import type pg from 'pg';
 
 // Replies run as DBOS workflows: each model call and each tool call is saved as a step as it ends, so that after a
 // restart, or an update, a reply goes on from where it was and nothing that finished runs again. The version is
@@ -46,6 +47,42 @@ export async function startReply(messageId: string, workflowId: string): Promise
   await DBOS.startWorkflow(replyWorkflow, { workflowID: workflowId })(messageId, workflowId);
 }
 
+// The queue of replies started from inside another reply's workflow, as the reply that takes on a task when the person's
+// messages joined it. DBOS starts them from the queue, also after a restart.
+const REPLY_QUEUE = 'replies';
+let client: DBOSClient | null = null;
+
+// Puts a reply's workflow on the queue, in the transaction of `tx` (a client of Yana's database with a transaction
+// open), so that the reply's row and its workflow are saved together or not at all. Called from a step.
+export async function enqueueReply(tx: pg.ClientBase, messageId: string, workflowId: string): Promise<void> {
+  if (!client) throw new Error('Replies are not ready');
+  await client.enqueueInTransaction<(messageId: string, workflowId: string) => Promise<void>>(
+    tx,
+    { queueName: REPLY_QUEUE, workflowName: 'reply', workflowID: workflowId, appVersion: REPLY_WORKFLOW_VERSION },
+    messageId,
+    workflowId,
+  );
+}
+
+// Whether a workflow has saved no step yet: DBOS starts it for the first time, rather than recovering it.
+export async function isFirstRun(tx: pg.Pool, workflowId: string): Promise<boolean> {
+  const { rows } = await tx.query('select 1 from dbos.operation_outputs where workflow_uuid = $1 limit 1', [
+    workflowId,
+  ]);
+  return rows.length === 0;
+}
+
+// Ends a workflow that has not started yet or is running, as when the person stops a queued reply.
+export async function cancelReply(workflowId: string): Promise<void> {
+  await DBOS.cancelWorkflow(workflowId);
+}
+
+// Whether a reply's workflow takes the steps that a build added: true for a workflow that began on that build.
+export const patched = (name: string): Promise<boolean> => DBOS.patch(name);
+
+// Whether the code runs inside a reply's workflow, where a step can be saved.
+export const inWorkflow = () => DBOS.isInWorkflow();
+
 // DBOS's own tables in a schema of Yana's database. It recovers the replies left pending as it launches.
 let launched = false;
 export async function launchDurable(databaseUrl: string): Promise<void> {
@@ -60,12 +97,21 @@ export async function launchDurable(databaseUrl: string): Promise<void> {
     logLevel: 'warn',
   });
   await DBOS.launch();
+  await DBOS.registerQueue(REPLY_QUEUE, { onConflict: 'always_update' });
+  client = await DBOSClient.create({
+    systemDatabaseUrl: databaseUrl,
+    systemDatabaseSchemaName: 'dbos',
+    applicationName: 'yana',
+    systemDatabasePoolSize: 2,
+  });
 }
 
 export async function shutdownDurable(): Promise<void> {
   if (!launched) return;
   launched = false;
   await DBOS.shutdown();
+  await client?.destroy();
+  client = null;
 }
 
 export async function workflowState(workflowId: string): Promise<string | null> {

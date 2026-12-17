@@ -430,7 +430,9 @@ export type ReplyPart =
   // The AI's own search was refused: the reply went on without it.
   | { type: 'own-search-refused' }
   // The effort limits ended the reply with a last turn: it can go on (Keep going) from `steps`.
-  | { type: 'paused'; steps: SavedStep[] };
+  | { type: 'paused'; steps: SavedStep[] }
+  // The reply ended at a step boundary because the person's messages wait to join its task: `steps` is what it did.
+  | { type: 'handoff'; steps: SavedStep[] };
 
 // A finished model call of a reply, as Keep going gives it back: its text and its calls with what each gave.
 export type SavedStep = { text: string; calls: { id: string; name: string; input: unknown; output: unknown }[] };
@@ -543,6 +545,10 @@ export async function* streamReply(
     fit?: { room: number; size: (text: string) => number; shorter?: string };
     // The effort limits; without them, at most `maxSteps` model calls.
     effort?: Effort;
+    // Asked after each step that called Yana's tools, with the number of steps so far: true ends the reply there, so
+    // that another reply takes its task on with the person's new messages. It must give the same answer when a
+    // recovered reply asks again (the server saves it as a step).
+    boundary?: (steps: number) => Promise<boolean>;
     // The provider's own search tool, offered in place of the tools named in `replaces`; when the provider refuses it,
     // the same reply goes on with those tools instead.
     ownSearch?: { tools: Record<string, unknown>; replaces: string[] };
@@ -559,6 +565,7 @@ export async function* streamReply(
       const model = request.durable ? request.durable.model(plain) : plain;
       let current = 0;
       let lastTurn = false;
+      let handoff = false;
       const effort = request.effort;
       const kept =
         tools && ownSearch
@@ -603,7 +610,16 @@ export async function* streamReply(
         }),
         ...(offered && {
           tools: offered,
-          stopWhen: stepCountIs(effort?.turns ?? request.maxSteps ?? 6),
+          stopWhen: [
+            stepCountIs(effort?.turns ?? request.maxSteps ?? 6),
+            async ({ steps }) => {
+              const boundary = request.boundary;
+              const last = steps.at(-1);
+              if (!boundary || !last?.toolCalls.some((call) => !call.providerExecuted)) return false;
+              if (await boundary(steps.length)) handoff = true;
+              return handoff;
+            },
+          ],
           // Calls of one step run one after another: two saves of the same notes must not read them at once.
           toolCallConcurrency: 1,
         }),
@@ -640,7 +656,7 @@ export async function* streamReply(
         if (part.type === 'finish' && (part.finishReason === 'interrupted' || part.finishReason === 'error'))
           throw new AiError('provider', `${label} stopped before the reply was finished.`);
       }
-      if (lastTurn) {
+      if (lastTurn || handoff) {
         const steps = (await result.steps).map(
           (each): SavedStep => ({
             text: each.text,
@@ -654,7 +670,7 @@ export async function* streamReply(
               })),
           }),
         );
-        yield { type: 'paused', steps };
+        yield handoff ? { type: 'handoff', steps } : { type: 'paused', steps };
       }
       return;
     } catch (error) {
