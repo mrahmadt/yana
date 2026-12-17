@@ -51,6 +51,16 @@ describe('addressesIn', () => {
     expect(addressesIn('No address here. None at all.')).toEqual([]);
   });
 
+  it('reads Markdown links, a query without a path, and leaves mail addresses out', () => {
+    expect(addressesIn('[https://example.org](https://example.org) and [docs](https://example.org/docs)')).toEqual([
+      'https://example.org/',
+      'https://example.org/',
+      'https://example.org/docs',
+    ]);
+    expect(addressesIn('Open example.org?lang=ar please')).toEqual(['https://example.org/?lang=ar']);
+    expect(addressesIn('Mail first.last+tag@example.org and x.y%z@mail.example.org today')).toEqual([]);
+  });
+
   it('leaves out an address with a name and password', () => {
     expect(addressesIn('https://omar:secret@example.com/a')).toEqual([]);
   });
@@ -77,7 +87,7 @@ describe('AllowedAddresses', () => {
     const set = allowed('https://example.com/offers?plan=family');
     expect(set.find('https://example.com/offers?plan=family')).toBe('https://example.com/offers?plan=family');
     expect(set.find('http://www.EXAMPLE.com/offers/?plan=family#top')).toBe('https://example.com/offers?plan=family');
-    expect(set.find('example.com/offers?plan=family')).toBe('https://example.com/offers?plan=family');
+    expect(set.find('example.com/offers?plan=family')).toBeNull();
   });
 
   it('refuses an address that differs in what it carries', () => {

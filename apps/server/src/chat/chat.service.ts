@@ -1109,7 +1109,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           const outcome = part.output as (ToolOutcome & { name?: string }) | undefined;
           const name = run.tools.find((call) => call.id === part.id)?.name ?? '';
           if (part.own) {
-            const query = run.ownQueries.get(part.id);
+            const query = run.ownQueries.get(part.id) ?? part.query;
             const shown = query && (query.length > 80 ? `${query.slice(0, 79)}…` : query);
             run.outcomes.set(part.id, {
               output: null,
