@@ -137,6 +137,39 @@ export default interface Resources {
       "take": "Take a photo"
     },
     "settings": {
+      "aboutYou": {
+        "draftInBox": "The draft is in the box. Save to keep it.",
+        "help": {
+          "after": "After",
+          "before": "Before",
+          "discard": "Discard",
+          "draftTitle": "Your draft",
+          "finish": "Finish now",
+          "intro": "I'll ask up to 10 short questions and write a draft of your notes. Skip any question, or finish whenever you like.",
+          "newText": "New text",
+          "next": "Next",
+          "privacy": "Your notes and answers are sent to the AI this server uses. Nothing changes until you save.",
+          "progress": "Question {{number}} of up to 10",
+          "skip": "Skip",
+          "start": "Start",
+          "stop": "Stop",
+          "thinking": "Thinking of the next question…",
+          "title": "A few questions about you",
+          "useDraft": "Use this draft",
+          "writing": "Writing your draft…"
+        },
+        "helpImprove": "Help me improve this",
+        "helpWrite": "Help me write this",
+        "intro": "Every one of your assistants, in every space, reads these notes when it talks to you, so you don't have to repeat yourself. Only you can see them, and only you can change them.",
+        "length": "{{length}} of 8000 characters",
+        "loading": "Loading what you wrote…",
+        "notes": "Notes about you",
+        "placeholder": "For example: I work as a product manager and have two kids. I write in Arabic and English.",
+        "spaceIntro": "The assistants of {{name}} read these notes after your general About you. Write here what only matters in {{name}}, such as your job and team for a Work space.",
+        "spacePlaceholder": "For example: I lead the product team of six people. Our weekly planning is on Sunday.",
+        "undo": "Undo",
+        "unsaved": "Unsaved changes"
+      },
       "back": "Back",
       "backTo": "Back to {{name}}",
       "captions": {
@@ -145,7 +178,66 @@ export default interface Resources {
         "server": "Applies to everyone",
         "space": "Applies in this space"
       },
+      "computers": {
+        "cpus": "CPUs",
+        "cpusHint": "1 to {{max}}",
+        "customText": "Choose CPUs, memory and disk",
+        "disk": "Disk (GB)",
+        "diskHint": "10 to 200",
+        "diskNote": "Small, Standard and Large have 20 GB of disk. The disk size is a guide, not a hard limit: you're warned when a computer nears it.",
+        "intro": "These settings apply to every computer on this server. Computers that already exist keep their size.",
+        "loading": "Loading computer settings…",
+        "machine": "This server has {{cpus}} CPUs and {{memory}} GB of memory for computers.",
+        "machines": {
+          "text": "Other servers that run computers for this one can be added once computers are built.",
+          "title": "Machines"
+        },
+        "memory": "Memory (GB)",
+        "memoryHint": "2 to {{max}}, in steps of 0.5",
+        "protection": {
+          "confirmBody": "Any computer on this server could run without the browser's sandbox when the sandbox can't start, so a page that broke into the browser could read that computer's sign-ins.",
+          "confirmLabel": "Turn off protection",
+          "confirmTitle": "Turn off browser protection?",
+          "off": "Off",
+          "offText": "Computers may run without the browser's sandbox when it can't start. A page that broke into the browser could read a computer's sign-ins.",
+          "on": "On",
+          "onText": "Each computer's browser runs in its own sandbox.",
+          "title": "Browser protection",
+          "turnOff": "Turn off…",
+          "turnOn": "Turn on"
+        },
+        "save": "Save settings",
+        "sizeTitle": "Size of new computers",
+        "sizes": {
+          "custom": "Custom",
+          "large": "Large",
+          "small": "Small",
+          "standard": "Standard"
+        },
+        "sleep": "Sleep after this many minutes without use",
+        "sleepBad": "Enter a whole number from 5 to 60.",
+        "sleepHint": "Between 5 and 60. Sleeping computers keep their files and wake in a few seconds.",
+        "spec_one": "{{count}} CPU · {{memory}} GB of memory",
+        "spec_other": "{{count}} CPUs · {{memory}} GB of memory",
+        "tooBig": "This size does not fit this server. Choose fewer CPUs or less memory."
+      },
       "effort": {
+        "advanced": "Advanced: adjust the numbers of each level",
+        "advancedText": "Changes apply to new replies only. The stuck guard always stays on: it ends a reply that keeps repeating the same action or failing.",
+        "defaultLevel": "Default level",
+        "defaultLevelHint": "Assistants use this level unless their own settings choose another.",
+        "edited": "Edited",
+        "fields": {
+          "callsPerTurn": "Tool calls per turn",
+          "computerTurns": "Turns when using the computer",
+          "routineTurns": "Turns per routine run",
+          "stuckFailedTurns": "Stop after failed turns in a row",
+          "stuckRepeats": "Stop after the same action repeats",
+          "turns": "Turns per reply"
+        },
+        "highestLevel": "Highest level assistants may use",
+        "highestLevelHint": "An assistant set above this level uses this level instead.",
+        "intro": "Effort sets how much work an assistant may do for one reply before it stops and offers Keep going. Yana's defaults suit most people, so you don't need to change anything here.",
         "levels": {
           "balanced": {
             "name": "Balanced",
@@ -159,12 +251,19 @@ export default interface Resources {
             "name": "Thorough",
             "text": "Long research and computer tasks. Can cost more."
           }
-        }
+        },
+        "loading": "Loading assistant effort…",
+        "reset": "Reset to Yana defaults",
+        "save": "Save effort settings",
+        "tooHigh": "Choose a default level that is not above the highest level.",
+        "wholeNumber": "Enter a whole number from {{min}} to {{max}}.",
+        "yanaDefault": "Yana default: {{value}}"
       },
       "groups": {
         "account": "Your account",
         "server": "This server"
       },
+      "laterStep": "This comes in a later step.",
       "pages": {
         "account": {
           "aboutYou": "About you",
@@ -199,6 +298,101 @@ export default interface Resources {
           "usage": "Usage",
           "vault": "Vault"
         }
+      },
+      "people": {
+        "add": "Add a person",
+        "admin": "Admin",
+        "confirmBody": "Their spaces, assistants, vault and everything else of theirs are deleted. This cannot be undone.",
+        "confirmTitle": "Delete {{name}}?",
+        "delete": "Delete person",
+        "dialog": {
+          "add": "Add person",
+          "addTitle": "Add a person",
+          "editTitle": "Edit person",
+          "email": "Email address",
+          "emailHint": "They sign in with it. No email is sent.",
+          "name": "Name",
+          "password": "Password",
+          "passwordHint": "At least 8 characters. Tell it to them; they can change it later."
+        },
+        "edit": "Edit",
+        "intro": "Everyone who can sign in to this server. Each person has their own spaces, assistants and vault. Tell a new person their email address and password; they can change the password after signing in.",
+        "loading": "Loading people…",
+        "moreActions": "More actions for {{name}}",
+        "reset": {
+          "password": "New password",
+          "passwordHint": "At least 8 characters.",
+          "submit": "Reset password",
+          "text": "They are signed out everywhere. Tell them the new password.",
+          "title": "Reset {{name}}'s password"
+        },
+        "resetPassword": "Reset password",
+        "twoStepOff": "Two-step off",
+        "twoStepOn": "Two-step on"
+      },
+      "profile": {
+        "admin": "Admin of this server",
+        "email": "Email address",
+        "emailHintAdmin": "You sign in with it. Change it in People.",
+        "emailHintMember": "You sign in with it. Ask the admin to change it.",
+        "member": "Member of this server",
+        "name": "Your name",
+        "nameHint": "Your assistants call you by it.",
+        "photo": "Your photo",
+        "save": "Save profile",
+        "serverTimeZone": "The server's time zone ({{zone}})",
+        "timeZone": "Time zone",
+        "timeZoneHint": "Used for times and routines, unless a space chooses another."
+      },
+      "saved": "Saved.",
+      "security": {
+        "password": {
+          "change": "Change password",
+          "changed": "Password changed.",
+          "current": "Current password",
+          "mismatch": "The passwords do not match.",
+          "new": "New password",
+          "newHint": "At least 8 characters.",
+          "noMatch": "The new passwords do not match.",
+          "repeat": "Repeat new password",
+          "signOutOthers": "Sign out of other devices",
+          "signOutOthersText": "Other browsers and phones signed in to your account will need the new password.",
+          "title": "Password",
+          "tooShort": "Use at least 8 characters for the new password."
+        },
+        "twoStep": {
+          "off": "Off",
+          "on": "On",
+          "onText": "You enter a code from your authenticator app when you sign in.",
+          "password": "Password",
+          "passwordHint": "To confirm it's you.",
+          "required": "This server requires two-step sign-in, so it cannot be turned off.",
+          "title": "Two-step sign-in",
+          "turnOff": "Turn off two-step sign-in"
+        }
+      },
+      "server": {
+        "loading": "Loading server details…",
+        "name": "Server name",
+        "nameHint": "People see this name when they sign in.",
+        "requireText": "People without it must set it up the next time they use Yana.",
+        "requireTextOwnFirst": "People without it must set it up the next time they use Yana. Turn it on for your own account first, in Two-step sign-in.",
+        "requireTwoStep": "Require two-step sign-in for everyone",
+        "timeZone": "Default time zone",
+        "timeZoneHint": "For people and spaces that choose none."
+      },
+      "space": {
+        "confirmBody": "Its assistants, their chats, memory and instructions, and its vault are deleted. This cannot be undone.",
+        "confirmLabel": "Delete space",
+        "confirmTitle": "Delete {{name}}?",
+        "deleteText": "Its assistants, their instructions and its vault are deleted.",
+        "deleteTitle": "Delete this space",
+        "name": "Name",
+        "nameHint": "Just for you, to know what the space is about.",
+        "photo": "Space photo",
+        "timeZone": "Time zone",
+        "timeZoneHint": "Routines and times of this space's assistants use it.",
+        "yourTimeZone": "Your time zone ({{zone}})"
       },
       "title": "Settings"
     },
