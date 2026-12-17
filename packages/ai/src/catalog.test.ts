@@ -30,6 +30,7 @@ const CATALOG = parsed({
   'claude-haiku-5-5': {
     litellm_provider: 'anthropic',
     mode: 'chat',
+    max_input_tokens: 200000,
     supports_reasoning: true,
     supports_low_reasoning_effort: true,
     default_reasoning_effort: 'medium',
@@ -39,6 +40,7 @@ const CATALOG = parsed({
   'gemini/gemini-3-flash-preview': {
     litellm_provider: 'gemini',
     mode: 'chat',
+    max_input_tokens: 1048576,
     supports_reasoning: true,
     supports_minimal_reasoning_effort: true,
   },
@@ -92,9 +94,20 @@ describe('parseModelCatalog', () => {
     expect(CATALOG.lookup('google', 'gemini-x')).toBeUndefined();
   });
 
-  it('gives nothing for a file without models of OpenAI, Anthropic and Google', () => {
+  it('gives nothing for a file without windows and effort levels for OpenAI, Anthropic and Google', () => {
     expect(parseModelCatalog('litellm', 'nonsense')).toBeNull();
     expect(parseModelCatalog('litellm', { 'gpt-4.1-nano': { litellm_provider: 'openai', mode: 'chat' } })).toBeNull();
+    const row = (provider: string) => ({
+      litellm_provider: provider,
+      max_input_tokens: 1000,
+      supports_high_reasoning_effort: true,
+    });
+    const file = { a: row('openai'), b: row('anthropic'), c: row('gemini') };
+    expect(parseModelCatalog('litellm', file)).not.toBeNull();
+    expect(parseModelCatalog('litellm', { ...file, c: { ...row('gemini'), max_input_tokens: undefined } })).toBeNull();
+    expect(
+      parseModelCatalog('litellm', { ...file, c: { ...row('gemini'), supports_high_reasoning_effort: undefined } }),
+    ).toBeNull();
   });
 });
 

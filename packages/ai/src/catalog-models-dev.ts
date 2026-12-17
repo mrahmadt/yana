@@ -2,7 +2,8 @@ import type { CatalogEntry, CatalogRow } from './catalog';
 import { explicitLevels, REASONING_EFFORT_LEVELS } from './effort';
 import { isRecord } from './errors';
 
-// models.dev's names for the hosted providers that Yana knows. Its ChatGPT plan is `openai-codex`.
+// models.dev's names for the hosted providers that Yana knows. Yana's ChatGPT plan is OpenAI's sign-in for open-source
+// apps, which models.dev calls `openai-chatgpt`; `openai-codex` is another host.
 const PROVIDERS: Readonly<Record<string, string>> = {
   anthropic: 'anthropic',
   cerebras: 'cerebras',
@@ -13,7 +14,7 @@ const PROVIDERS: Readonly<Record<string, string>> = {
   groq: 'groq',
   mistral: 'mistral',
   openai: 'openai',
-  'openai-codex': 'chatgpt',
+  'openai-chatgpt': 'chatgpt',
   openrouter: 'openrouter',
   togetherai: 'together',
   xai: 'xai',
@@ -29,9 +30,10 @@ function flag(value: unknown): boolean | undefined {
   return typeof value === 'boolean' ? value : undefined;
 }
 
-// A price in US dollars per million tokens, as a price per token.
+// A price in US dollars per million tokens, as a price per token. A price in another unit (characters) is not one.
 function perToken(side: unknown): number | undefined {
-  const { price } = record(side);
+  const { price, unit } = record(side);
+  if (unit !== undefined && unit !== 'token') return undefined;
   return typeof price === 'number' && Number.isFinite(price) ? price / 1_000_000 : undefined;
 }
 
@@ -58,7 +60,7 @@ function entryOf(model: Record<string, unknown>): CatalogEntry {
     maxOutputTokens: positive(limit.output),
     inputCostPerToken: perToken(text.input),
     outputCostPerToken: perToken(text.output),
-    supportsVision: media?.some((type) => type.startsWith('image/')),
+    supportsVision: media?.some((type) => type === 'image' || type.startsWith('image/')),
     supportsPdfInput: media?.includes('application/pdf'),
     supportsFunctionCalling: flag(record(capabilities.tools).supported),
   };

@@ -70,7 +70,7 @@ export class ModelCatalogService implements OnApplicationShutdown {
       this.fetchedAt = fetchedAt.getTime();
     } catch (error) {
       this.logger.warn(
-        `The model information could not be downloaded (${error instanceof Error ? error.message : 'unknown error'}). Yana tries again in an hour.`,
+        `The model information from ${this.source} could not be updated (${error instanceof Error ? error.message : 'unknown error'}). Yana keeps the last copy and tries again in an hour.`,
       );
     }
   }

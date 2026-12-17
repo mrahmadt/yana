@@ -11,15 +11,23 @@ const ENV = {
 describe('loadConfig', () => {
   it('takes model information from models.dev unless LiteLLM is chosen', () => {
     expect(loadConfig(ENV).MODEL_CATALOG_SOURCE).toBe('models.dev');
-    for (const value of ['', 'off', 'on', 'modelsdev', 'openrouter', 'Models.dev']) {
+    for (const value of ['', 'off', 'on', 'modelsdev', 'openrouter']) {
       expect(loadConfig({ ...ENV, MODEL_CATALOG_SOURCE: value }).MODEL_CATALOG_SOURCE).toBe('models.dev');
     }
     expect(loadConfig({ ...ENV, MODEL_CATALOG_SOURCE: 'litellm' }).MODEL_CATALOG_SOURCE).toBe('litellm');
-    expect(loadConfig({ ...ENV, MODEL_CATALOG_SOURCE: ' LiteLLM ' }).MODEL_CATALOG_SOURCE).toBe('litellm');
   });
 
-  it('keeps MODEL_CATALOG as the switch for the download', () => {
+  it('keeps MODEL_CATALOG as the switch for the download, on unless it says off', () => {
     expect(loadConfig(ENV).MODEL_CATALOG).toBe('on');
     expect(loadConfig({ ...ENV, MODEL_CATALOG: 'off' }).MODEL_CATALOG).toBe('off');
+    for (const value of ['', 'no', 'false', 'yes']) {
+      expect(loadConfig({ ...ENV, MODEL_CATALOG: value }).MODEL_CATALOG).toBe('on');
+    }
+  });
+
+  it('ignores capitals and spaces in both settings', () => {
+    expect(loadConfig({ ...ENV, MODEL_CATALOG_SOURCE: ' LiteLLM ' }).MODEL_CATALOG_SOURCE).toBe('litellm');
+    expect(loadConfig({ ...ENV, MODEL_CATALOG_SOURCE: 'Models.dev' }).MODEL_CATALOG_SOURCE).toBe('models.dev');
+    expect(loadConfig({ ...ENV, MODEL_CATALOG: ' OFF ' }).MODEL_CATALOG).toBe('off');
   });
 });
