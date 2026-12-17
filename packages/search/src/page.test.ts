@@ -186,18 +186,44 @@ describe('the pictures of a page', () => {
     ]);
   });
 
-  it('finds lazy pictures and the copies in <noscript>', () => {
+  it('finds lazy pictures, also behind a placeholder', () => {
     const { pictures } = readableText(
       page(
         '',
-        `${WORDS}<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="/lazy.webp" alt="Lazy">${WORDS}<img srcset="/set-400.jpg 400w, /set-800.jpg 800w" alt="Set"><p>${WORDS}</p><img class="lazy" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="Hidden"><noscript><img src="/noscript.jpg" alt="Hidden"></noscript>`,
+        `${WORDS}<img src="/blank.gif" data-original="/photo/12345" alt="No extension"><img data-lazy-src="/lazy.avif"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="/lazy.webp" alt="Lazy">${WORDS}<img srcset="/set-400.jpg 400w, /set-800.jpg 800w" alt="Set">`,
       ),
       PAGE_URL,
     );
     expect(pictures.map((picture) => picture.url)).toEqual([
+      'https://food.example/photo/12345',
+      'https://food.example/lazy.avif',
       'https://food.example/lazy.webp',
       'https://food.example/set-400.jpg',
-      'https://food.example/noscript.jpg',
+    ]);
+  });
+
+  it('takes the copy in <noscript> of a picture that a script would load', () => {
+    const { pictures } = readableText(
+      page(
+        '',
+        `${WORDS}<img class="lazy" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="Hidden"><noscript><img src="/noscript.jpg" alt="Hidden"></noscript>`,
+      ),
+      PAGE_URL,
+    );
+    expect(pictures.map((picture) => picture.url)).toEqual(['https://food.example/noscript.jpg']);
+  });
+
+  it('takes the first preview picture that can be kept, and reads only sizes in pixels', () => {
+    const { pictures } = readableText(
+      page(
+        '<meta property="og:image" content="data:image/png;base64,AAAA"><meta name="twitter:image" content="/card.jpg">',
+        `${WORDS}<img src="/wide.jpg" width="40%"><img src="/small.jpg" height="20px">`,
+      ),
+      PAGE_URL,
+    );
+    expect(pictures.map((picture) => picture.url)).toEqual([
+      'https://food.example/card.jpg',
+      'https://food.example/wide.jpg',
     ]);
   });
 
@@ -228,6 +254,23 @@ describe('the pictures of a page', () => {
       'https://food.example/c.jpg',
       'https://food.example/d.jpg',
     ]);
+  });
+
+  it('puts the kept pictures in the text at their place, and the preview picture at the top', () => {
+    const { text } = readableText(
+      page(
+        '<meta property="og:image" content="https://cdn.example/share.jpg">',
+        `<p>Before the plate.</p>${WORDS}<img src="/plate (1).jpg" alt="A [big] plate"><p>After the plate.</p><img src="/pixel.gif" width="1"><img src="/share.jpg#x">`,
+      ),
+      PAGE_URL,
+    );
+    expect(text.startsWith('![](<https://cdn.example/share.jpg>)\n\n')).toBe(true);
+    const marker = '![A \\[big\\] plate](<https://food.example/plate%20(1).jpg>)';
+    expect(text).toContain(`\n\n${marker}\n\n`);
+    expect(text.indexOf('Before the plate')).toBeLessThan(text.indexOf(marker));
+    expect(text.indexOf(marker)).toBeLessThan(text.indexOf('After the plate'));
+    expect(text).not.toContain('pixel.gif');
+    expect(text.match(/!\[/g)).toHaveLength(3);
   });
 
   it('has none for a page without pictures, nor for text or JSON', async () => {

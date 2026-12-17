@@ -1846,9 +1846,23 @@ describe('the web', () => {
       links: [{ title: 'Kabsa', url: `${site}/kabsa`, pictures }],
     });
     expect(toolOutput('web_fetch').pictures).toBe(2);
+    expect(ai.requests.at(-1)?.messages[0]?.content).toContain("To show a page's picture in your answer");
     // Saved with the reply, so the chat shows them when it is opened again.
     const { rows } = await yana.db.pool.query('select tools from messages where id = $1', [ended.id]);
     expect(rows[0].tools[0].links[0].pictures).toEqual(pictures);
+    // The model reads each picture at its place in the text, and a part never ends inside one.
+    ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/kabsa` }] });
+    await say('Read all of it');
+    const whole = toolOutput('web_fetch').text as string;
+    const marker = `![A plate of kabsa](<${site}/pictures/plate.jpg>)`;
+    expect(whole.startsWith(`<page>\n![](<${site}/share.jpg>)\n\n`)).toBe(true);
+    const at = whole.indexOf(marker) - '<page>\n'.length;
+    expect(at).toBeGreaterThan(0);
+    ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/kabsa`, offset: at - 50, maxChars: 100 }] });
+    await say('Read on from the plate');
+    expect(toolOutput('web_fetch').text).toContain(
+      `${marker}\n[The page goes on: read more with offset ${at + marker.length}]`,
+    );
     // A picture's address is not one that a page read may open.
     const before = hits.length;
     ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/pictures/plate.jpg` }] });

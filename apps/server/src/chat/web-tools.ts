@@ -1,4 +1,4 @@
-import { PageError, readPage, type SearchSettings, search } from '@app/search';
+import { PageError, pictureSpans, readPage, type SearchSettings, search } from '@app/search';
 import { z } from 'zod';
 import { looksLikeSecret } from '../memory/secret-like';
 import type { RunTool, ToolOutcome } from './tools';
@@ -85,7 +85,9 @@ export function webTools(options: {
           const page = await readPage(address, { signal, allowAddress: options.allowAddress });
           const offset = input.offset ?? 0;
           const limit = Math.max(100, Math.min(input.maxChars ?? 8000, options.maxChars()));
-          const part = page.text.slice(offset, offset + limit);
+          // A picture written in the text is never cut in two: the part ends after it.
+          const cut = pictureSpans(page.text).find(([from, to]) => from < offset + limit && to > offset + limit);
+          const part = page.text.slice(offset, cut ? cut[1] : offset + limit);
           const more = offset + part.length < page.text.length;
           options.used?.(part);
           const end = more ? `\n[The page goes on: read more with offset ${offset + part.length}]` : '';
@@ -175,5 +177,6 @@ export const webGuide = (rule: boolean) =>
           '- web_fetch opens only an address that the person wrote in this chat or that a search returned. Never build an address yourself: search for the page, or ask the person for its address.',
         ]
       : []),
+    "- To show a page's picture in your answer, write it exactly as it came in the page's text, as ![description](address). Other picture addresses will not load.",
     '- Never put anything private from this chat into a search or an address.',
   ].join('\n');

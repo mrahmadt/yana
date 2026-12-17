@@ -1,5 +1,16 @@
 import { Check, CircleAlert, Copy } from 'lucide-react';
-import { Children, type ComponentProps, isValidElement, memo, type ReactNode, useEffect, useId, useState } from 'react';
+import {
+  Children,
+  type ComponentProps,
+  createContext,
+  isValidElement,
+  memo,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -73,9 +84,29 @@ function ExternalLink({ node: _node, href, children }: ComponentProps<'a'> & { n
   );
 }
 
-// An image that a reply names, as a link to it. The browser never loads it by itself: the address of an image can
-// carry what the person wrote to another server, if a page that the assistant read tells it to put it there.
+// The addresses of the pictures that Yana's page reader found on the pages that this chat read: the only pictures that
+// a reply may show.
+const PageAddresses = createContext<ReadonlySet<string>>(new Set());
+
+// An image that a reply names. It loads only when its address is, character for character, one that Yana's page reader
+// found on a page this chat read: the model only chooses among those. Any other is a link to it, which the browser
+// never loads by itself: the address of an image can carry what the person wrote to another server, if a page that
+// the assistant read tells it to put it there. A picture that fails to load becomes the link too.
 function ImageLink({ src, alt }: ComponentProps<'img'> & { node?: unknown }) {
+  const allowed = useContext(PageAddresses);
+  const [failed, setFailed] = useState(false);
+  if (typeof src === 'string' && allowed.has(src) && !failed)
+    return (
+      <img
+        className="reply-picture"
+        src={src}
+        alt={alt ?? ''}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+      />
+    );
   const address = typeof src === 'string' ? safeAddress(src) : null;
   if (!address || address.startsWith('mailto:')) return alt ? <span>{alt}</span> : null;
   return (
@@ -195,14 +226,25 @@ const components = { pre: CodeBlock, a: ExternalLink, img: ImageLink };
 const remarkPlugins = [remarkGfm];
 const rehypePlugins = [directBlocks];
 
+const NO_PICTURES: ReadonlySet<string> = new Set();
+
 // What an assistant writes, as Markdown. Raw HTML in it is shown as text, never run. Parsed again only when its text
-// changes: while one reply streams, the others on the page stay as they are.
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+// or the chat's page pictures change: while one reply streams, the others on the page stay as they are. `pictures`:
+// the addresses of the pictures found on the pages that the chat read, which it may show.
+export const Markdown = memo(function Markdown({
+  text,
+  pictures = NO_PICTURES,
+}: {
+  text: string;
+  pictures?: ReadonlySet<string>;
+}) {
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components}>
-        {text}
-      </ReactMarkdown>
+      <PageAddresses.Provider value={pictures}>
+        <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components}>
+          {text}
+        </ReactMarkdown>
+      </PageAddresses.Provider>
     </div>
   );
 });

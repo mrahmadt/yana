@@ -15,7 +15,16 @@ import {
   Square,
   Volume2,
 } from 'lucide-react';
-import { type FormEvent, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { useOutletContext } from 'react-router';
 import { api } from '../api';
@@ -84,6 +93,12 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   const newest = chat.messages.at(-1);
   // The reply being written, which may be above the person's newest messages: those wait for it.
   const writing = chat.messages.findLast((message) => message.role === 'assistant' && message.status === 'streaming');
+  // The pictures found on the pages that the chat's loaded replies read: the only pictures a reply may show. The same
+  // set while they stay the same, so that the replies are not drawn again.
+  const pictureList = chat.messages
+    .flatMap((message) => message.tools.flatMap((call) => pagePicturesOf(call).map((picture) => picture.url)))
+    .join('\n');
+  const pictures = useMemo(() => new Set(pictureList ? pictureList.split('\n') : []), [pictureList]);
   const onItsWay = sending && (newest?.seq ?? 0) <= sending.after ? sending.text : null;
   // A message can be sent while a reply is being written: it joins the reply's task, or waits for it.
   const canSend = chat.phase === 'ready' && !chat.busy && draft.trim() !== '';
@@ -266,6 +281,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                       <Reply
                         message={message}
                         name={assistant.name}
+                        pictures={pictures}
                         onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
                         onKeepGoing={
                           message === newest && message.continuable ? () => void chat.keepGoing(message) : undefined
@@ -374,12 +390,15 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
 function Reply({
   message,
   name,
+  pictures,
   onRetry,
   onKeepGoing,
   busy = false,
 }: {
   message: ChatMessage;
   name: string;
+  // The addresses of the pictures that the chat's page reads found, which the reply may show.
+  pictures: ReadonlySet<string>;
   onRetry?: () => void;
   onKeepGoing?: () => void;
   // A request of the chat is on its way: Keep going shows that it is.
@@ -387,8 +406,15 @@ function Reply({
 }) {
   const { t } = useTranslation();
   const pieces = replyPieces(message.text, message.tools);
-  // When the reply read several pages with pictures, their pictures wait to be asked for.
-  const pagesWithPictures = message.tools.filter((call) => pagePicturesOf(call).length > 0).length;
+  // A page's pictures show under its first read in the reply. While the reply is written, and when it read several
+  // pages with pictures, they wait to be asked for.
+  const galleries = new Map<string, string>();
+  for (const call of message.tools) {
+    const page = pagePicturesOf(call).length > 0 ? call.links?.[0]?.url : undefined;
+    if (page && !galleries.has(page)) galleries.set(page, call.id);
+  }
+  const shownWith = new Set(galleries.values());
+  const folded = message.status === 'streaming' || galleries.size > 1;
   // Still writing, with nothing that shows it: no text since the last call, and no call running.
   const waiting =
     message.status === 'streaming' &&
@@ -399,12 +425,16 @@ function Reply({
       {pieces.map((piece, index) =>
         piece.kind === 'text' ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of a reply only grow at the end.
-          <Markdown key={index} text={piece.text} />
+          <Markdown key={index} text={piece.text} pictures={pictures} />
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: as above.
           <ul key={index} className="tool-lines">
             {piece.calls.map((call) => (
-              <ToolLine key={call.id} call={call} picturesFolded={pagesWithPictures > 1} />
+              <ToolLine
+                key={call.id}
+                call={call}
+                pictures={shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none'}
+              />
             ))}
           </ul>
         ),
@@ -581,11 +611,8 @@ export function pagePicturesOf(call: ToolCall): PagePicture[] {
     : [];
 }
 
-// A picture from the web, loaded from its site with no referrer when it comes near the screen; one that fails to load
-// is not shown.
-function WebPicture({ picture }: { picture: PagePicture }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) return null;
+// A picture from the web, loaded from its site with no referrer when it comes near the screen.
+function WebPicture({ picture, onError }: { picture: PagePicture; onError: () => void }) {
   return (
     <figure className="web-picture">
       <img
@@ -594,9 +621,9 @@ function WebPicture({ picture }: { picture: PagePicture }) {
         loading="lazy"
         decoding="async"
         referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
+        onError={onError}
       />
-      <figcaption>
+      <figcaption dir={dirOf(picture.alt)}>
         {picture.alt && (
           <>
             <bdi>{picture.alt}</bdi>
@@ -609,17 +636,25 @@ function WebPicture({ picture }: { picture: PagePicture }) {
   );
 }
 
-// The pictures of a page read: the first one large and the rest on request, or all on request when `folded`.
+// The pictures of a page read: the first one large and the rest on request, or all on request when `folded`. One that
+// fails to load is left out, and the next takes its place.
 function PagePictures({ pictures, folded }: { pictures: PagePicture[]; folded: boolean }) {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const listId = useId();
-  const shown = all ? pictures : folded ? [] : pictures.slice(0, 1);
-  const hidden = pictures.length - shown.length;
+  const loadable = pictures.filter((picture) => !failed.has(picture.url));
+  const shown = all ? loadable : folded ? [] : loadable.slice(0, 1);
+  const hidden = loadable.length - shown.length;
+  if (loadable.length === 0) return null;
   return (
     <div id={listId} className="tool-line-pictures">
       {shown.map((picture) => (
-        <WebPicture key={picture.url} picture={picture} />
+        <WebPicture
+          key={picture.url}
+          picture={picture}
+          onError={() => setFailed((before) => new Set(before).add(picture.url))}
+        />
       ))}
       {hidden > 0 && (
         <TextToggle
@@ -634,8 +669,15 @@ function PagePictures({ pictures, folded }: { pictures: PagePicture[]; folded: b
 }
 
 // One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page and shows
-// its pictures; a search opens to what it found. `picturesFolded`: the page's pictures wait to be asked for.
-export function ToolLine({ call, picturesFolded = false }: { call: ToolCall; picturesFolded?: boolean }) {
+// its pictures (`pictures`: shown, waiting to be asked for, or under another read of the page); a search opens to
+// what it found.
+export function ToolLine({
+  call,
+  pictures: picturesShown = 'open',
+}: {
+  call: ToolCall;
+  pictures?: 'open' | 'folded' | 'none';
+}) {
   const { t } = useTranslation();
   const Icon =
     call.status === 'running'
@@ -652,7 +694,7 @@ export function ToolLine({ call, picturesFolded = false }: { call: ToolCall; pic
   const links = call.links ?? [];
   const page = call.name === 'web_fetch' && links.length === 1 ? links[0] : undefined;
   const found = !page && links.length > 0;
-  const pictures = pagePicturesOf(call);
+  const pictures = picturesShown === 'none' ? [] : pagePicturesOf(call);
   // A search whose line shows only the start of its query opens to all of it, also when it found nothing.
   const more = found || Boolean(call.query);
   const [open, setOpen] = useState(false);
@@ -695,7 +737,7 @@ export function ToolLine({ call, picturesFolded = false }: { call: ToolCall; pic
           )}
         </div>
       )}
-      {pictures.length > 0 && <PagePictures pictures={pictures} folded={picturesFolded} />}
+      {pictures.length > 0 && <PagePictures pictures={pictures} folded={picturesShown === 'folded'} />}
     </li>
   );
 }
