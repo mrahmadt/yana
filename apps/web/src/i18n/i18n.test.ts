@@ -115,3 +115,15 @@ describe('check-text', () => {
     ).toEqual([]);
   });
 });
+
+describe('formatBytes', () => {
+  beforeAll(() => startI18n(['en']));
+
+  it('writes a size as before, in steps of 1000', async () => {
+    const { formatBytes } = await import('./format');
+    expect(formatBytes(512)).toBe('512 bytes');
+    expect(formatBytes(1500)).toBe('1.5 KB');
+    expect(formatBytes(12_000_000)).toBe('12 MB');
+    expect(formatBytes(2_500_000_000_000_000)).toBe('2500 TB');
+  });
+});
