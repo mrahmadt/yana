@@ -1,4 +1,4 @@
-import { LITELLM_CATALOG_URL, type ModelCatalog, parseModelCatalog } from '@app/ai';
+import { CATALOG_URLS, type ModelCatalog, parseModelCatalog } from '@app/ai';
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db';
@@ -29,7 +29,7 @@ export class ModelCatalogService implements OnApplicationShutdown {
   async start(fetchImpl: typeof fetch = fetch): Promise<void> {
     const [row] = await this.db.select().from(modelCatalog).where(eq(modelCatalog.id, 1));
     if (row) {
-      this.catalog = parseModelCatalog(row.data);
+      this.catalog = parseModelCatalog('litellm', row.data);
       this.fetchedAt = row.fetchedAt.getTime();
     }
     const tick = () => {
@@ -49,12 +49,13 @@ export class ModelCatalogService implements OnApplicationShutdown {
 
   private async download(fetchImpl: typeof fetch) {
     try {
-      const response = await fetchImpl(LITELLM_CATALOG_URL, { signal: AbortSignal.timeout(60_000) });
+      const response = await fetchImpl(CATALOG_URLS.litellm, { signal: AbortSignal.timeout(60_000) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const text = await response.text();
       if (text.length > MAX_BYTES) throw new Error('the file is too large');
       const data: unknown = JSON.parse(text);
-      const catalog = parseModelCatalog(data);
+      const catalog = parseModelCatalog('litellm', data);
+      if (!catalog) throw new Error('the file holds no models of OpenAI, Anthropic or Google');
       const fetchedAt = new Date();
       await this.db
         .insert(modelCatalog)
