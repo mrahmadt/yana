@@ -132,111 +132,122 @@ export default interface Resources {
       "take": "Take a photo"
     },
     "setup": {
-      "ai": {
-        "add": {
-          "apiKey": "API key",
-          "apiKeyOptional": "API key (if the server needs one)",
-          "back": "Back",
-          "checking": "Checking the connection and reading its models…",
-          "connect": "Connect",
-          "connectTo": "Connect {{name}}",
-          "groups": {
-            "apiKey": "API key",
-            "server": "Your own model server",
-            "subscription": "Use a plan you pay for"
-          },
-          "serverAddress": "Server address",
-          "serverAddressHint": "An OpenAI-compatible address, such as http://192.168.1.20:11434/v1."
+      "footer": {
+        "back": "Back",
+        "later": "Set up later"
+      },
+      "page": {
+        "done": "Done",
+        "loading": "Loading setup…",
+        "onlyAdmin": "Only the admin can set up this server. You’re signed in as {{email}}.",
+        "progress": "Setup progress",
+        "protect": "Protect your account",
+        "stepOf": "Step {{step}} of {{total}}: {{name}}",
+        "steps": {
+          "account": "Your account",
+          "ai": "Connect your AI",
+          "assistant": "Meet your assistant",
+          "checks": "System check",
+          "memory": "Assistant memory",
+          "remote": "Access from anywhere",
+          "review": "Review and finish",
+          "search": "Web search",
+          "server": "Your server",
+          "welcome": "Welcome"
         },
-        "addConnection": "Add a connection",
-        "chatgpt": {
-          "address": "Address of the page that did not load",
-          "addressHint": "It starts with {{url}}",
-          "finish": "Finish sign-in",
-          "intro": "Uses your ChatGPT plan. Sign in at OpenAI in a new tab. When it finishes, that tab shows a page that does not load: copy its whole address and paste it here.",
-          "signIn": "Sign in with ChatGPT ↗",
-          "tabDidNotOpen": "The tab didn’t open? <page>Open the OpenAI sign-in ↗</page>"
+        "welcome": "Welcome to {{name}}"
+      },
+      "remote": {
+        "approval": {
+          "approve": "Approve this server",
+          "cancel": "Cancel approval",
+          "checkCode": "Check that Cloud shows the code above",
+          "code": "Approval code",
+          "expires": "Expires at {{time}}",
+          "newAccount": "A new account confirms its email first, then comes back to this approval.",
+          "open": "Open Yana Cloud to approve this server. Keep this page open.",
+          "openCloud": "Open Yana Cloud",
+          "openCloudAgain": "Open Yana Cloud again",
+          "opened": "Yana Cloud opened in a new tab. Keep this page open.",
+          "signIn": "Sign in, or create a free account",
+          "title": "Finish in Yana Cloud",
+          "waiting": "Waiting for your approval in Yana Cloud. This page updates by itself."
         },
-        "chooseModelsLater": "Choose your models after adding a connection.",
-        "connection": {
-          "connected_one": "Connected · {{count}} model",
-          "connected_other": "Connected · {{count}} models",
-          "moreActions": "More actions for {{name}}",
-          "refresh": "Refresh models",
-          "remove": "Remove",
-          "updating": "Updating…"
+        "benefitAccount": "Works with a new or existing Yana Cloud account",
+        "benefitData": "Your assistants and data stay on this server",
+        "cloudText": "A free, secure link to this server. Recommended for most people.",
+        "connected": {
+          "change": "Change",
+          "connecting": "Connecting to Yana Cloud…",
+          "connectionAddress": "Connection address",
+          "devicesTitle": "Connect another device",
+          "disconnect": "Disconnect from Cloud",
+          "disconnectBody": "This removes the server from your Yana Cloud account and stops remote access. You can still use the local address.",
+          "manage": "Manage connection",
+          "manageAccount": "Manage Cloud account ↗",
+          "off": "Remote access is turned off. Phones and computers can reach this server only on this network.",
+          "paused": "Remote access is paused until the monthly allowance resets. You can still use the local address.",
+          "qrTitle": "Connection QR code",
+          "scan": "On a phone, scan this code in the Yana App, then sign in. On a computer, copy the address into a browser.",
+          "text": "Your phones and computers can reach this server from anywhere.",
+          "title": "Connected through Yana Cloud",
+          "turnOff": "Turn off remote access",
+          "turnOffWarning": "Turning off remote access disconnects phones and computers using the remote address. Keep the local address handy.",
+          "turnOn": "Turn on remote access",
+          "usage": "{{used}} of {{limit}} used · Resets {{date}} UTC",
+          "usageTitle": "Cloud usage",
+          "useLocal": "At home? Use the local address"
         },
-        "connections": "AI connections",
-        "copilot": {
-          "intro": "Uses your GitHub Copilot plan. You approve Yana on GitHub with a short code.",
-          "openAndEnter": "Open <page>{{url}} ↗</page> and enter this code:",
-          "signIn": "Sign in with GitHub",
-          "waiting": "Waiting for GitHub…"
+        "continueCloud": "Continue with Yana Cloud",
+        "copied": "Copied",
+        "copy": "Copy",
+        "customHint": "Use an HTTPS address you already route to this server. This does not buy a domain, set up DNS or certificates, or configure a reverse proxy.",
+        "customLabel": "Your HTTPS address",
+        "customNow": "My own address: {{address}}",
+        "customPlaceholder": "https://yana.example.com",
+        "customText": "Advanced: an address you already route to this server.",
+        "customTitle": "My own HTTPS address",
+        "intro": "Reach this server from your phone and other computers, wherever you are.",
+        "legend": "How to reach this server",
+        "linkStops": "The Yana Cloud link stops working until you choose Yana Cloud again. Your account keeps this server.",
+        "linked": "This server is linked to Yana Cloud at <address>{{address}}</address>. Switch back to use that address again.",
+        "loading": "Loading remote access…",
+        "localAddress": "Local address",
+        "localAlways": "Always works on the same network as this server.",
+        "localText": "Use it at home or at work, on the same network as this server.",
+        "localTitle": "Only on this network",
+        "now": "Now",
+        "opensCloud": "Opens Yana Cloud, where you can sign in or create a free account. It’s separate from the account you use here.",
+        "otherWays": "Other ways",
+        "recommended": "· Recommended",
+        "saveContinue": "Save and continue",
+        "saveMethod": "Save access method",
+        "serverName": "Server name: {{name}}",
+        "useCloudAgain": "Use Yana Cloud again",
+        "yanaCloud": "Yana Cloud"
+      },
+      "review": {
+        "finish": "Finish setup",
+        "intro": "Check what is set up. Anything left for later can be set up in Settings.",
+        "mobileText": "Use Yana on your iPhone or Android phone. Scan the code with your phone’s camera to open the download page.",
+        "mobileTitle": "Get the mobile app",
+        "openDownload": "Open the download page ↗",
+        "outcome": {
+          "done": "Ready",
+          "later": "Left for later",
+          "pending": "Not set up"
         },
-        "effort": {
-          "label": "Reasoning effort",
-          "names": {
-            "high": "High",
-            "low": "Low",
-            "max": "Maximum",
-            "medium": "Medium",
-            "minimal": "Minimal",
-            "none": "None",
-            "xhigh": "Extra high"
-          },
-          "noSetting": "This model has no effort setting.",
-          "providerDefault": "Provider default"
+        "qrTitle": "Mobile app download page",
+        "review": "Review",
+        "rows": {
+          "ai": "AI connection and models",
+          "assistant": "Your first assistant",
+          "memory": "Assistant memory",
+          "remote": "Access from anywhere",
+          "search": "Web search",
+          "server": "Your server"
         },
-        "intro": "Connect an AI you already use, then choose your models. Every assistant on this server uses these connections.",
-        "loading": "Loading AI connections…",
-        "models": {
-          "assistant": "Default assistant model",
-          "assistantHint": "New assistants and their routines use this model.",
-          "background": "Background work",
-          "backgroundHint": "Memory and conversation summaries. A small, fast model keeps costs down.",
-          "choose": "Choose a model",
-          "judge": "Safety check",
-          "judgeHint": "When someone lets assistants act on their own (Auto), this model checks which actions are safe.",
-          "recommended": "Recommended ({{name}})",
-          "recommendedNone": "Recommended (none of your connections offers a trusted model yet)",
-          "sameAsAssistant": "Same as the assistant model",
-          "title": "Your models"
-        },
-        "noConnections": "No AI connections yet.",
-        "saveAndContinue": "Save and continue",
-        "test": {
-          "answered": "The model answered in {{seconds}} seconds.",
-          "intro": "Sends one short test message to the provider, which may charge for it. No chat is saved.",
-          "model": "Model to test",
-          "noToolUse": "It did not use the test tool. Assistants need a model that uses tools to do work.",
-          "run": "Run test",
-          "running": "Running test…",
-          "title": "Test a model",
-          "toolUse": "It can use tools, which assistants need to do work."
-        },
-        "voice": {
-          "automatic": "Automatic",
-          "defaultVoice": "Default voice",
-          "dictation": "Dictation",
-          "dictationDevice": "The phone’s or browser’s own",
-          "dictationHint": "Turns what people say into text in the chat.",
-          "noSpeakers": "None of your connections can read aloud yet. Google, xAI, Groq, Mistral and OpenRouter can, and so can each phone or computer.",
-          "off": "Off",
-          "readAloud": "Read aloud",
-          "readAloudDevice": "The phone’s or computer’s own",
-          "readAloudHint": "Reads replies out loud.",
-          "sample": "Hello! This is how I sound when I read a reply aloud.",
-          "standardVoice": "Standard voice",
-          "title": "Voice"
-        },
-        "windows": {
-          "done": "Done",
-          "hint": "Tokens, such as 32768",
-          "intro": "How many tokens each model of your server can read at once. Enter it when your server holds less than Yana assumes, so that long chats are summarized in time. Leave it empty for the server's own figure, or 32,000.",
-          "notANumber": "Enter a number of tokens",
-          "saved": "Saved",
-          "title": "Context windows"
-        }
+        "setUp": "Set up"
       }
     },
     "signIn": {

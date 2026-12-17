@@ -3,10 +3,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Check, Copy } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Loading, Waiting } from '../components/loading';
 import { Disclosure } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
+import { formatDate } from '../i18n/format';
 import { StepFooter, type StepProps } from './footer';
 
 type Choice = 'cloud' | 'custom' | 'local';
@@ -23,6 +25,7 @@ function formatBytes(bytes: number): string {
 }
 
 export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const remote = useQuery({ queryKey: ['remote'], queryFn: () => api<RemoteState>('GET', '/api/remote') });
   const [choice, setChoice] = useState<Choice | null>(null);
@@ -72,7 +75,7 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     }
   };
 
-  if (remote.isPending || !state || choice === null) return <Loading label="Loading remote access…" page />;
+  if (remote.isPending || !state || choice === null) return <Loading label={t('setup.remote.loading')} page />;
   if (remote.error) return <Notice tone="error">{remote.error.message}</Notice>;
 
   const linked = state.cloud;
@@ -122,25 +125,25 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
         <>
           {inSettings ? (
             <div className="current-way">
-              <span className="supporting">Now</span>
+              <span className="supporting">{t('setup.remote.now')}</span>
               <span className="label">
                 {state.mode === 'cloud'
-                  ? 'Yana Cloud'
+                  ? t('setup.remote.yanaCloud')
                   : state.mode === 'custom'
-                    ? `My own address: ${state.customUrl}`
-                    : 'Only on this network'}
+                    ? t('setup.remote.customNow', { address: state.customUrl ?? '' })
+                    : t('setup.remote.localTitle')}
               </span>
               {changing && (
                 <Button variant="quiet" onClick={() => setChanging(false)}>
-                  Cancel
+                  {t('common.cancel')}
                 </Button>
               )}
             </div>
           ) : (
-            <p className="supporting">Reach this server from your phone and other computers, wherever you are.</p>
+            <p className="supporting">{t('setup.remote.intro')}</p>
           )}
           <fieldset className="plain-fieldset stack">
-            <legend className="visually-hidden">How to reach this server</legend>
+            <legend className="visually-hidden">{t('setup.remote.legend')}</legend>
             <div className={`option-card ${choice === 'cloud' ? 'selected' : ''}`}>
               <label className="row">
                 <input
@@ -150,22 +153,25 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
                   onChange={() => setChoice('cloud')}
                   disabled={Boolean(state.link)}
                 />
-                <span className="label">Yana Cloud</span>
-                <span className="supporting">· Recommended</span>
+                <span className="label">{t('setup.remote.yanaCloud')}</span>
+                <span className="supporting">{t('setup.remote.recommended')}</span>
               </label>
-              <p className="supporting">A free, secure link to this server. Recommended for most people.</p>
+              <p className="supporting">{t('setup.remote.cloudText')}</p>
               {choice === 'cloud' &&
                 (state.link ? (
                   <Approval state={state} opened={opened} busy={busy} call={call} />
                 ) : linked ? (
                   <div className="stack-8">
                     <p>
-                      This server is linked to Yana Cloud at <span className="code">{linked.publicUrl}</span>. Switch
-                      back to use that address again.
+                      <Trans
+                        i18nKey="setup.remote.linked"
+                        values={{ address: linked.publicUrl }}
+                        components={{ address: <span className="code" /> }}
+                      />
                     </p>
                     <div>
                       <Button variant="primary" busy={busy === 'save'} onClick={save}>
-                        Use Yana Cloud again
+                        {t('setup.remote.useCloudAgain')}
                       </Button>
                     </div>
                   </div>
@@ -174,26 +180,23 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
                     <ul className="list-plain stack-8">
                       <li className="benefit">
                         <Check size={16} className="success-icon" aria-hidden="true" />
-                        Your assistants and data stay on this server
+                        {t('setup.remote.benefitData')}
                       </li>
                       <li className="benefit">
                         <Check size={16} className="success-icon" aria-hidden="true" />
-                        Works with a new or existing Yana Cloud account
+                        {t('setup.remote.benefitAccount')}
                       </li>
                     </ul>
-                    <p className="supporting">Server name: {state.serverName}</p>
+                    <p className="supporting">{t('setup.remote.serverName', { name: state.serverName })}</p>
                     <Button variant="primary" className="full" busy={busy === 'link'} onClick={startLink}>
-                      Continue with Yana Cloud
+                      {t('setup.remote.continueCloud')}
                       <ArrowUpRight size={16} aria-hidden="true" />
                     </Button>
-                    <p className="supporting centered">
-                      Opens Yana Cloud, where you can sign in or create a free account. It’s separate from the account
-                      you use here.
-                    </p>
+                    <p className="supporting centered">{t('setup.remote.opensCloud')}</p>
                   </div>
                 ))}
             </div>
-            <p className="label supporting">Other ways</p>
+            <p className="label supporting">{t('setup.remote.otherWays')}</p>
             <label className="choice">
               <input
                 type="radio"
@@ -203,8 +206,8 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
                 disabled={Boolean(state.link)}
               />
               <span className="stack-8">
-                <span className="label">Only on this network</span>
-                <span className="supporting">Use it at home or at work, on the same network as this server.</span>
+                <span className="label">{t('setup.remote.localTitle')}</span>
+                <span className="supporting">{t('setup.remote.localText')}</span>
               </span>
             </label>
             <label className="choice">
@@ -216,32 +219,25 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
                 disabled={Boolean(state.link)}
               />
               <span className="stack-8">
-                <span className="label">My own HTTPS address</span>
-                <span className="supporting">Advanced: an address you already route to this server.</span>
+                <span className="label">{t('setup.remote.customTitle')}</span>
+                <span className="supporting">{t('setup.remote.customText')}</span>
               </span>
             </label>
             {choice === 'custom' && (
-              <Field
-                label="Your HTTPS address"
-                hint="Use an HTTPS address you already route to this server. This does not buy a domain, set up DNS or certificates, or configure a reverse proxy."
-              >
+              <Field label={t('setup.remote.customLabel')} hint={t('setup.remote.customHint')}>
                 {(props) => (
                   <input
                     {...props}
                     className="input"
                     type="url"
-                    placeholder="https://yana.example.com"
+                    placeholder={t('setup.remote.customPlaceholder')}
                     value={customUrl}
                     onChange={(event) => setCustomUrl(event.target.value)}
                   />
                 )}
               </Field>
             )}
-            {choice === 'local' && linked && (
-              <p className="supporting">
-                The Yana Cloud link stops working until you choose Yana Cloud again. Your account keeps this server.
-              </p>
-            )}
+            {choice === 'local' && linked && <p className="supporting">{t('setup.remote.linkStops')}</p>}
           </fieldset>
         </>
       )}
@@ -252,22 +248,22 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
           {!showConnected && choice !== 'cloud' && unsaved && (
             <div>
               <Button variant="primary" onClick={save} busy={busy === 'save'} disabled={!ready}>
-                Save access method
+                {t('setup.remote.saveMethod')}
               </Button>
             </div>
           )}
           <section className="stack-8" aria-labelledby="local-title">
-            <h2 id="local-title">Local address</h2>
+            <h2 id="local-title">{t('setup.remote.localAddress')}</h2>
             <p>
               <a href={state.localUrl}>{state.localUrl}</a>
             </p>
-            <p className="supporting">Always works on the same network as this server.</p>
+            <p className="supporting">{t('setup.remote.localAlways')}</p>
           </section>
         </>
       ) : (
         <StepFooter onBack={onBack} later={usingCloud ? undefined : onLater}>
           <Button variant="primary" onClick={save} busy={busy === 'save'} disabled={!showConnected && !ready}>
-            Save and continue
+            {t('setup.remote.saveContinue')}
           </Button>
         </StepFooter>
       )}
@@ -288,25 +284,22 @@ function Approval({
   busy: string | null;
   call: Call;
 }) {
+  const { t } = useTranslation();
   const link = state.link;
   if (!link) return null;
-  const expires = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date(link.expiresAt));
+  const expires = formatDate(link.expiresAt, { timeStyle: 'short' });
   return (
     <section className="stack" aria-labelledby="finish-title">
       <div className="stack-8">
-        <h2 id="finish-title">Finish in Yana Cloud</h2>
-        <p className="supporting">
-          {opened
-            ? 'Yana Cloud opened in a new tab. Keep this page open.'
-            : 'Open Yana Cloud to approve this server. Keep this page open.'}
-        </p>
+        <h2 id="finish-title">{t('setup.remote.approval.title')}</h2>
+        <p className="supporting">{opened ? t('setup.remote.approval.opened') : t('setup.remote.approval.open')}</p>
       </div>
       <div className="code-box">
         <div className="stack-8">
-          <span className="supporting">Approval code</span>
+          <span className="supporting">{t('setup.remote.approval.code')}</span>
           <span className="user-code">{link.userCode}</span>
         </div>
-        <span className="supporting">Expires at {expires}</span>
+        <span className="supporting">{t('setup.remote.approval.expires', { time: expires })}</span>
       </div>
       <ol className="list-plain stack">
         <li className="numbered">
@@ -314,29 +307,27 @@ function Approval({
             1
           </span>
           <span className="stack-8">
-            Sign in, or create a free account
-            <span className="supporting">
-              A new account confirms its email first, then comes back to this approval.
-            </span>
+            {t('setup.remote.approval.signIn')}
+            <span className="supporting">{t('setup.remote.approval.newAccount')}</span>
           </span>
         </li>
         <li className="numbered">
           <span className="number" aria-hidden="true">
             2
           </span>
-          Check that Cloud shows the code above
+          {t('setup.remote.approval.checkCode')}
         </li>
         <li className="numbered">
           <span className="number" aria-hidden="true">
             3
           </span>
-          Approve this server
+          {t('setup.remote.approval.approve')}
         </li>
       </ol>
-      <Waiting label="Waiting for your approval in Yana Cloud. This page updates by itself." />
+      <Waiting label={t('setup.remote.approval.waiting')} />
       <div className="row">
         <a className="button" href={link.verificationUrl} target="_blank" rel="noreferrer">
-          {opened ? 'Open Yana Cloud again' : 'Open Yana Cloud'}
+          {opened ? t('setup.remote.approval.openCloudAgain') : t('setup.remote.approval.openCloud')}
           <ArrowUpRight size={16} aria-hidden="true" />
         </a>
         <Button
@@ -344,7 +335,7 @@ function Approval({
           busy={busy === 'cancel'}
           onClick={() => call('cancel', 'POST', '/api/remote/cloud/cancel')}
         >
-          Cancel approval
+          {t('setup.remote.approval.cancel')}
         </Button>
       </div>
     </section>
@@ -362,6 +353,7 @@ function Connected({
   call: Call;
   onChange: () => void;
 }) {
+  const { t } = useTranslation();
   const cloud = state.cloud;
   const [local, setLocal] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -376,51 +368,52 @@ function Connected({
             <Check size={16} />
           </span>
           <div className="stack-8 grow" role="status">
-            <span className="label">Connected through Yana Cloud</span>
-            <span className="supporting">Your phones and computers can reach this server from anywhere.</span>
+            <span className="label">{t('setup.remote.connected.title')}</span>
+            <span className="supporting">{t('setup.remote.connected.text')}</span>
           </div>
-          <Button onClick={onChange}>Change</Button>
+          <Button onClick={onChange}>{t('setup.remote.connected.change')}</Button>
         </div>
       ) : (
         <Notice tone={cloud.status === 'connecting' ? 'information' : 'warning'}>
           <p>
             {cloud.status === 'connecting'
-              ? 'Connecting to Yana Cloud…'
+              ? t('setup.remote.connected.connecting')
               : cloud.status === 'off'
-                ? 'Remote access is turned off. Phones and computers can reach this server only on this network.'
-                : 'Remote access is paused until the monthly allowance resets. You can still use the local address.'}
+                ? t('setup.remote.connected.off')
+                : t('setup.remote.connected.paused')}
           </p>
           <div>
-            <Button onClick={onChange}>Change</Button>
+            <Button onClick={onChange}>{t('setup.remote.connected.change')}</Button>
           </div>
         </Notice>
       )}
 
       <section className="stack" aria-labelledby="devices-title">
-        <h2 id="devices-title">Connect another device</h2>
+        <h2 id="devices-title">{t('setup.remote.connected.devicesTitle')}</h2>
         <div className="row top">
           <div className="qr">
-            <QRCodeSVG value={address} size={150} marginSize={4} title="Connection QR code" />
+            <QRCodeSVG value={address} size={150} marginSize={4} title={t('setup.remote.connected.qrTitle')} />
           </div>
-          <p className="supporting grow">
-            On a phone, scan this code in the Yana App, then sign in. On a computer, copy the address into a browser.
-          </p>
+          <p className="supporting grow">{t('setup.remote.connected.scan')}</p>
         </div>
-        <CopyField value={address} label={local ? 'Local address' : 'Connection address'} />
+        <CopyField
+          value={address}
+          label={local ? t('setup.remote.localAddress') : t('setup.remote.connected.connectionAddress')}
+        />
         <label className="check">
           <input type="checkbox" checked={local} onChange={(event) => setLocal(event.target.checked)} />
-          <span>At home? Use the local address</span>
+          <span>{t('setup.remote.connected.useLocal')}</span>
         </label>
       </section>
 
       {usage && (
         <section className="stack-8" aria-labelledby="usage-title">
-          <h2 id="usage-title">Cloud usage</h2>
+          <h2 id="usage-title">{t('setup.remote.connected.usageTitle')}</h2>
           {/* biome-ignore lint/a11y/useSemanticElements: the native meter cannot take the Clarity look in every browser. */}
           <div
             className="meter"
             role="meter"
-            aria-label="Cloud usage"
+            aria-label={t('setup.remote.connected.usageTitle')}
             aria-valuemin={0}
             aria-valuemax={usage.limitBytes}
             aria-valuenow={usage.usedBytes}
@@ -430,16 +423,16 @@ function Connected({
             />
           </div>
           <p className="supporting">
-            {formatBytes(usage.usedBytes)} of {formatBytes(usage.limitBytes)} used · Resets{' '}
-            {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(
-              new Date(usage.resetAt),
-            )}{' '}
-            UTC
+            {t('setup.remote.connected.usage', {
+              used: formatBytes(usage.usedBytes),
+              limit: formatBytes(usage.limitBytes),
+              date: formatDate(usage.resetAt, { dateStyle: 'medium', timeZone: 'UTC' }),
+            })}
           </p>
         </section>
       )}
 
-      <Disclosure label="Manage connection">
+      <Disclosure label={t('setup.remote.connected.manage')}>
         <div className="stack">
           {cloud.status === 'off' ? (
             <div>
@@ -447,39 +440,33 @@ function Connected({
                 busy={busy === 'enable'}
                 onClick={() => call('enable', 'POST', '/api/remote/cloud/enabled', { enabled: true })}
               >
-                Turn on remote access
+                {t('setup.remote.connected.turnOn')}
               </Button>
             </div>
           ) : (
             <div className="stack-8">
-              <p className="supporting">
-                Turning off remote access disconnects phones and computers using the remote address. Keep the local
-                address handy.
-              </p>
+              <p className="supporting">{t('setup.remote.connected.turnOffWarning')}</p>
               <div>
                 <Button
                   busy={busy === 'enable'}
                   onClick={() => call('enable', 'POST', '/api/remote/cloud/enabled', { enabled: false })}
                 >
-                  Turn off remote access
+                  {t('setup.remote.connected.turnOff')}
                 </Button>
               </div>
             </div>
           )}
           <p>
             <a href={state.manageUrl} target="_blank" rel="noreferrer">
-              Manage Cloud account ↗
+              {t('setup.remote.connected.manageAccount')}
             </a>
           </p>
           {confirming ? (
             <div className="card stack-8">
-              <p>
-                This removes the server from your Yana Cloud account and stops remote access. You can still use the
-                local address.
-              </p>
+              <p>{t('setup.remote.connected.disconnectBody')}</p>
               <div className="row">
                 <Button variant="quiet" onClick={() => setConfirming(false)}>
-                  Cancel
+                  {t('common.cancel')}
                 </Button>
                 <Button
                   variant="danger"
@@ -488,14 +475,14 @@ function Connected({
                     if (await call('disconnect', 'POST', '/api/remote/cloud/disconnect')) setConfirming(false);
                   }}
                 >
-                  Disconnect from Cloud
+                  {t('setup.remote.connected.disconnect')}
                 </Button>
               </div>
             </div>
           ) : (
             <div>
               <Button variant="danger-outline" onClick={() => setConfirming(true)}>
-                Disconnect from Cloud
+                {t('setup.remote.connected.disconnect')}
               </Button>
             </div>
           )}
@@ -507,6 +494,7 @@ function Connected({
 
 // An address with a Copy button. Over plain HTTP the clipboard API is unavailable, so the text is selected and copied.
 function CopyField({ value, label }: { value: string; label: string }) {
+  const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -524,7 +512,7 @@ function CopyField({ value, label }: { value: string; label: string }) {
       <input ref={input} className="input code" aria-label={label} value={value} readOnly />
       <Button onClick={copy}>
         <Copy size={16} aria-hidden="true" />
-        {copied ? 'Copied' : 'Copy'}
+        {copied ? t('setup.remote.copied') : t('setup.remote.copy')}
       </Button>
     </div>
   );
