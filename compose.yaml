@@ -28,6 +28,8 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL in .env}
       EXTRA_ORIGINS: ${EXTRA_ORIGINS:-}
       SERVER_NAME: ${SERVER_NAME:-Yana}
+      MODEL_CATALOG: ${MODEL_CATALOG:-on}
+      MODEL_CATALOG_SOURCE: ${MODEL_CATALOG_SOURCE:-models.dev}
       PORT: 3000
     ports:
       - "${YANA_PORT:-3000}:3000"

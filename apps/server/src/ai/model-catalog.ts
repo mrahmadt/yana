@@ -1,4 +1,4 @@
-import { CATALOG_URLS, type ModelCatalog, parseModelCatalog } from '@app/ai';
+import { CATALOG_URLS, type CatalogSource, type ModelCatalog, parseModelCatalog } from '@app/ai';
 import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db';
@@ -9,12 +9,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_BYTES = 30 * 1024 * 1024;
 
-// LiteLLM's model file, downloaded at first start and then once a day, kept in the database and read from memory. When a
-// download fails, the last copy stays and the next try is an hour later.
+// The model information file of the chosen source (models.dev or LiteLLM), downloaded at first start and then once a
+// day, kept in the database and read from memory. When a download fails or gives a file that cannot be read, the last
+// copy stays and the next try is an hour later. A saved copy of the other source answers until the new file arrives.
 @Injectable()
 export class ModelCatalogService implements OnApplicationShutdown {
   private readonly logger = new Logger('ModelCatalog');
   private catalog: ModelCatalog | null = null;
+  private source: CatalogSource = 'models.dev';
   private fetchedAt = 0;
   private timer: NodeJS.Timeout | undefined;
   private running: Promise<void> | null = null;
@@ -26,11 +28,13 @@ export class ModelCatalogService implements OnApplicationShutdown {
   }
 
   // Loads the saved copy and starts the refresh timer. The first download runs in the background.
-  async start(fetchImpl: typeof fetch = fetch): Promise<void> {
+  async start(source: CatalogSource, fetchImpl: typeof fetch = fetch): Promise<void> {
+    this.source = source;
     const [row] = await this.db.select().from(modelCatalog).where(eq(modelCatalog.id, 1));
     if (row) {
-      this.catalog = parseModelCatalog('litellm', row.data);
-      this.fetchedAt = row.fetchedAt.getTime();
+      this.catalog = parseModelCatalog(row.source, row.data);
+      // A copy of the other source, or one that cannot be read, is replaced at once.
+      if (row.source === source && this.catalog) this.fetchedAt = row.fetchedAt.getTime();
     }
     const tick = () => {
       if (Date.now() - this.fetchedAt >= DAY_MS) void this.refresh(fetchImpl);
@@ -49,18 +53,19 @@ export class ModelCatalogService implements OnApplicationShutdown {
 
   private async download(fetchImpl: typeof fetch) {
     try {
-      const response = await fetchImpl(CATALOG_URLS.litellm, { signal: AbortSignal.timeout(60_000) });
+      const { source } = this;
+      const response = await fetchImpl(CATALOG_URLS[source], { signal: AbortSignal.timeout(60_000) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const text = await response.text();
       if (text.length > MAX_BYTES) throw new Error('the file is too large');
       const data: unknown = JSON.parse(text);
-      const catalog = parseModelCatalog('litellm', data);
+      const catalog = parseModelCatalog(source, data);
       if (!catalog) throw new Error('the file holds no models of OpenAI, Anthropic or Google');
       const fetchedAt = new Date();
       await this.db
         .insert(modelCatalog)
-        .values({ id: 1, data, fetchedAt })
-        .onConflictDoUpdate({ target: modelCatalog.id, set: { data, fetchedAt } });
+        .values({ id: 1, source, data, fetchedAt })
+        .onConflictDoUpdate({ target: modelCatalog.id, set: { source, data, fetchedAt } });
       this.catalog = catalog;
       this.fetchedAt = fetchedAt.getTime();
     } catch (error) {

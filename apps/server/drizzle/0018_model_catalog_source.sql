@@ -1,0 +1,1 @@
+ALTER TABLE "model_catalog" ADD COLUMN "source" text DEFAULT 'litellm' NOT NULL;

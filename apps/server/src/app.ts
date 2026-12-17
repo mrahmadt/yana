@@ -64,7 +64,7 @@ export async function createApp(config: Config, db: Db): Promise<NestFastifyAppl
   if (existsSync(join(webDir, 'index.html'))) await serveWeb(fastify, webDir);
   await app.get(SettingsStore).ensure(config.SERVER_NAME);
   await app.get(RemoteAccessService).start();
-  if (config.MODEL_CATALOG !== 'off') await app.get(ModelCatalogService).start();
+  if (config.MODEL_CATALOG !== 'off') await app.get(ModelCatalogService).start(config.MODEL_CATALOG_SOURCE);
   app.enableShutdownHooks();
   await app.init();
   return app;
