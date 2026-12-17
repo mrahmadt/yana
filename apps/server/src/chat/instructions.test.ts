@@ -50,6 +50,41 @@ describe('conversationOf', () => {
     createdAt: at(time),
   });
 
+  it('keeps a task’s messages first, then what fits of the rest, and cuts what earlier replies’ tools gave', () => {
+    const steps = (output: string) => [{ text: '', calls: [{ name: 'web_fetch', input: { url: 'u' }, output }] }];
+    const saved = [
+      message('user', 'old question', '08:00'),
+      message('assistant', 'old answer', '08:00'),
+      { ...message('user', 'TASK', '09:00'), required: true },
+      { ...message('assistant', '', '09:01'), steps: steps('x'.repeat(300)) },
+      { ...message('user', 'CHANGE', '09:02'), required: true },
+      { ...message('assistant', '', '09:03'), steps: steps('y'.repeat(300)) },
+      { ...message('user', 'MORE', '09:04'), required: true },
+    ];
+    const turns = conversationOf(saved, 'UTC', 450, new Set(['web_fetch']));
+    const text = JSON.stringify(turns);
+    for (const kept of ['TASK', 'CHANGE', 'MORE']) expect(text).toContain(kept);
+    // What fits stays; the rest gives way, shortened first.
+    expect(text).toContain('y'.repeat(300));
+    expect(text).not.toContain('x'.repeat(300));
+    const size = turns.reduce(
+      (sum, turn) =>
+        sum +
+        turn.content.length +
+        (turn.role === 'assistant' ? (turn.tools ?? []) : []).reduce(
+          (all, call) => all + call.name.length + call.result.length + JSON.stringify(call.input ?? null).length,
+          0,
+        ),
+      0,
+    );
+    // Within the room, give or take the line breaks that join two messages of the person that came together.
+    expect(size).toBeLessThanOrEqual(450 + 4);
+    // The task's messages are marked for the reply's later calls; older ones are not.
+    const marked = turns.filter((turn) => turn.role === 'user' && turn.keep).map((turn) => turn.content);
+    expect(marked.join(' ')).toMatch(/TASK[\s\S]*CHANGE[\s\S]*MORE/);
+    expect(marked.join(' ')).not.toContain('old question');
+  });
+
   it('gives the person’s messages under their times, in the given time zone', () => {
     expect(stampOf(at('21:30'), 'Asia/Riyadh')).toBe('[Wed 2026-12-09 00:30]');
     expect(

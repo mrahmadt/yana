@@ -58,19 +58,23 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   const box = useRef<HTMLTextAreaElement>(null);
   // A screen reader is told when a message sent during a reply waits for it or joins its task; not for the messages
   // that were there when the chat opened.
-  const deliveries = useRef<Map<string, ChatMessage['delivery']> | null>(null);
+  const deliveries = useRef<{ seen: Map<string, ChatMessage['delivery']>; newest: number } | null>(null);
   useEffect(() => {
     if (chat.phase !== 'ready') return;
-    const now = new Map(
-      chat.messages.filter((message) => message.role === 'user').map((message) => [message.id, message.delivery]),
-    );
+    const people = chat.messages.filter((message) => message.role === 'user');
     const before = deliveries.current;
-    deliveries.current = now;
+    deliveries.current = {
+      seen: new Map(people.map((message) => [message.id, message.delivery])),
+      newest: Math.max(before?.newest ?? 0, ...people.map((message) => message.seq)),
+    };
     if (!before) return;
-    for (const [id, delivery] of now) {
-      const was = before.get(id);
-      if (delivery === 'waiting' && was === undefined) setAnnounce('Your message waits for the current reply');
-      else if (delivery === 'joined' && was !== 'joined') setAnnounce('Your message was added to the current task');
+    for (const message of people) {
+      const was = before.seen.get(message.id);
+      // A message just sent that waits, or one that waited and joined; earlier messages loaded later are not news.
+      if (message.delivery === 'waiting' && was === undefined && message.seq > before.newest)
+        setAnnounce('Your message waits for the current reply');
+      else if (message.delivery === 'joined' && was === 'waiting')
+        setAnnounce('Your message was added to the current task');
     }
   }, [chat.phase, chat.messages]);
   // Which button's request is on its way, so that only it shows so.
