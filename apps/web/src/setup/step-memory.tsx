@@ -1,6 +1,7 @@
 import type { AiDefaultsView, MemorySettings, ModelRef } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { Button, Field, Notice } from '../components/ui';
@@ -12,26 +13,13 @@ const PREFERRED_EMBEDDINGS = ['text-embedding-3-small', 'gemini-embedding-001', 
 
 type Mode = 'off' | 'basic' | 'advanced';
 
-const OFF = {
-  id: 'off' as const,
-  title: 'Off',
-  text: 'Assistants remember nothing between conversations, apart from their instructions and About you.',
-};
+// The choices; their words are under setup.memory.modes.
+const OFF = 'off' as const;
 
-const MODES: { id: Mode; title: string; text: string }[] = [
-  {
-    id: 'basic',
-    title: 'Basic',
-    text: 'Each assistant keeps short notes about what matters to you. You can read and edit them. Works with any AI.',
-  },
-  {
-    id: 'advanced',
-    title: 'Advanced',
-    text: 'Assistants remember facts and find them by meaning. Needs a memory model and an embedding model.',
-  },
-];
+const MODES: Mode[] = ['basic', 'advanced'];
 
 export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const connections = useConnections();
   const saved = useQuery({
@@ -94,19 +82,19 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   };
 
   if (saved.isPending || connections.isPending || defaults.isPending)
-    return <Loading label="Loading memory settings…" page />;
+    return <Loading label={t('setup.memory.loading')} page />;
 
   return (
     <div className="stack-24">
-      <p className="supporting">How assistants remember what matters across conversations. You can change it later.</p>
+      <p className="supporting">{t('setup.memory.intro')}</p>
       <fieldset className="plain-fieldset stack-8">
-        <legend className="visually-hidden">Memory</legend>
+        <legend className="visually-hidden">{t('setup.memory.legend')}</legend>
         {(inSettings ? [...MODES, OFF] : MODES).map((item) => (
-          <label key={item.id} className="choice">
-            <input type="radio" name="memory" checked={mode === item.id} onChange={() => setMode(item.id)} />
+          <label key={item} className="choice">
+            <input type="radio" name="memory" checked={mode === item} onChange={() => setMode(item)} />
             <span className="stack-8">
-              <span className="label">{item.title}</span>
-              <span className="supporting">{item.text}</span>
+              <span className="label">{t(`setup.memory.modes.${item}.title`)}</span>
+              <span className="supporting">{t(`setup.memory.modes.${item}.text`)}</span>
             </span>
           </label>
         ))}
@@ -114,35 +102,32 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
 
       {mode === 'advanced' &&
         (list.length === 0 ? (
-          <Notice tone="warning">Connect an AI first. Advanced memory uses models from your AI connections.</Notice>
+          <Notice tone="warning">{t('setup.memory.connectFirst')}</Notice>
         ) : (
           <div className="stack">
             <ModelFields
-              label="Memory model"
-              hint="Picks out the facts worth keeping. A small, fast model is enough."
-              empty="Choose a model"
+              label={t('setup.memory.memoryModel')}
+              hint={t('setup.memory.memoryModelHint')}
+              empty={t('setup.memory.chooseModel')}
               connections={list}
               value={memoryModel}
               onChange={setMemoryModel}
             />
             {hasEmbeddings ? (
-              <Field label="Embedding model" hint="Finds remembered facts by meaning. Tested when you save.">
+              <Field label={t('setup.memory.embeddingModel')} hint={t('setup.memory.embeddingModelHint')}>
                 {(props) => (
                   <ModelSelect
                     {...props}
                     connections={list}
                     list="embeddingModels"
                     value={embeddingModel}
-                    empty="Choose a model"
+                    empty={t('setup.memory.chooseModel')}
                     onChange={setEmbeddingModel}
                   />
                 )}
               </Field>
             ) : (
-              <Notice tone="warning">
-                None of your AI connections offers an embedding model. Add a connection that does, such as OpenAI or
-                Google, or choose Basic.
-              </Notice>
+              <Notice tone="warning">{t('setup.memory.noEmbeddings')}</Notice>
             )}
           </div>
         ))}
@@ -152,11 +137,11 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
         <Button variant="primary" onClick={save} busy={busy} disabled={!ready}>
           {mode === 'basic'
             ? inSettings
-              ? 'Save'
-              : 'Save and continue'
+              ? t('common.save')
+              : t('setup.memory.saveAndContinue')
             : inSettings
-              ? 'Test and save'
-              : 'Test and continue'}
+              ? t('setup.memory.testAndSave')
+              : t('setup.memory.testAndContinue')}
         </Button>
       </StepFooter>
     </div>

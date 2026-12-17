@@ -281,43 +281,6 @@
     "hardcoded: and enter this code:": 1,
     "hardcoded: seconds.": 1
   },
-  "src/setup/step-assistant.tsx": {
-    "hardcoded: A kite will be chosen when you create your assistant.": 1,
-    "hardcoded: About": 1,
-    "hardcoded: Assistant photo": 1,
-    "hardcoded: Change personality": 1,
-    "hardcoded: Choose a kite": 1,
-    "hardcoded: Choose a personality": 1,
-    "hardcoded: Edit": 1,
-    "hardcoded: For example, planning your week and writing emails. You can change these instructions later.": 1,
-    "hardcoded: How would it tell you about this week’s bills?": 1,
-    "hardcoded: How your other assistants will see": 1,
-    "hardcoded: In your own words": 1,
-    "hardcoded: Kite": 1,
-    "hardcoded: Loading your assistant…": 1,
-    "hardcoded: Name": 1,
-    "hardcoded: No thanks": 1,
-    "hardcoded: Optional": 1,
-    "hardcoded: Or start from one of these": 1,
-    "hardcoded: Personality": 1,
-    "hardcoded: Personality and look": 1,
-    "hardcoded: Photo": 1,
-    "hardcoded: Rewritten from your words. Change anything you like.": 1,
-    "hardcoded: Should it also do this?": 1,
-    "hardcoded: Skip": 1,
-    "hardcoded: Something else…": 1,
-    "hardcoded: Undo": 2,
-    "hardcoded: What should this assistant help you with?": 1,
-    "hardcoded: Writing help needs an AI connection. You can still create your assistant now and connect an AI later.": 1,
-    "hardcoded: Writing…": 1,
-    "hardcoded: Yes adds one line to the instructions above.": 1,
-    "hardcoded: Yes, add it": 1,
-    "hardcoded: Your answer changes the instructions above.": 1,
-    "hardcoded: Your first assistant is the main assistant of your space, Personal. It helps with anything, and later it hands work to other assistants you add there.": 1,
-    "hardcoded: Your other assistants read this to choose who helps.": 2,
-    "hardcoded: of": 1,
-    "hardcoded: · Suggested": 1
-  },
   "src/setup/step-basics.tsx": {
     "hardcoded: 1. Scan this code": 1,
     "hardcoded: 2. Save your recovery codes": 1,
@@ -354,17 +317,6 @@
     "hardcoded: Yana gives you assistants that do real work for you. Set up this server so you and the people you add can use\n        them. It takes a few minutes, and you can leave optional steps for later.": 1,
     "hardcoded: You sign in with this address. No email is sent to it.": 1,
     "hardcoded: Your name": 1
-  },
-  "src/setup/step-memory.tsx": {
-    "hardcoded: Connect an AI first. Advanced memory uses models from your AI connections.": 1,
-    "hardcoded: Embedding model": 1,
-    "hardcoded: Finds remembered facts by meaning. Tested when you save.": 1,
-    "hardcoded: How assistants remember what matters across conversations. You can change it later.": 1,
-    "hardcoded: Loading memory settings…": 1,
-    "hardcoded: Memory": 1,
-    "hardcoded: Memory model": 1,
-    "hardcoded: None of your AI connections offers an embedding model. Add a connection that does, such as OpenAI or\n                Google, or choose Basic.": 1,
-    "hardcoded: Picks out the facts worth keeping. A small, fast model is enough.": 1
   },
   "src/setup/step-remote.tsx": {
     "hardcoded: . Switch\n                      back to use that address again.": 1,
@@ -430,17 +382,5 @@
     "hardcoded: Mobile app download page": 1,
     "hardcoded: Open the download page ↗": 1,
     "hardcoded: Use Yana on your iPhone or Android phone. Scan the code with your phone’s camera to open the download page.": 1
-  },
-  "src/setup/step-search.tsx": {
-    "hardcoded: Backup engine": 1,
-    "hardcoded: Get a key ↗": 1,
-    "hardcoded: How assistants search the web. A backup engine is used when the main one fails.": 1,
-    "hardcoded: Loading web search…": 1,
-    "hardcoded: No backup": 1,
-    "hardcoded: SearXNG address": 1,
-    "hardcoded: Search engine": 1,
-    "hardcoded: Test search": 1,
-    "hardcoded: The address of your SearXNG server, with JSON output turned on.": 1,
-    "hardcoded: Use the AI’s own web search when the model offers it": 1
   }
 }
