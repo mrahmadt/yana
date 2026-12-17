@@ -212,7 +212,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           // The chat scrolls by itself, so the keyboard can reach it, and it has a name.
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable by keyboard.
           tabIndex={0}
-          aria-label={`Chat with ${assistant.name}`}
+          aria-label={t('chat.chatWith', { name: assistant.name })}
           onScroll={(event) => {
             const element = event.currentTarget;
             atEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_END;
@@ -220,7 +220,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           }}
         >
           {chat.phase === 'loading' && (
-            <Loading shape="chat" label={`Opening ${assistant.name}…`} kite={assistant.kite} page />
+            <Loading shape="chat" label={t('chat.opening', { name: assistant.name })} kite={assistant.kite} page />
           )}
           {chat.phase === 'failed' && <Notice tone="error">{chat.error}</Notice>}
           {chat.phase === 'ready' && chat.messages.length === 0 && !onItsWay && (
@@ -233,7 +233,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           {chat.phase === 'ready' && chat.hasEarlier && (
             <div className="chat-earlier">
               <Button busy={chat.loadingEarlier} onClick={showEarlier}>
-                Show earlier messages
+                {t('chat.showEarlier')}
               </Button>
             </div>
           )}
@@ -267,7 +267,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                         message={message}
                         timeZone={me.user.timeZone ?? undefined}
                         readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
-                        onCopied={() => setAnnounce('Copied')}
+                        onCopied={() => setAnnounce(t('chat.copied'))}
                       />
                     </>
                   )}
@@ -275,7 +275,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                 ...(chat.summary?.throughSeq === message.seq
                   ? [
                       <li key="summary" className="chat-divider">
-                        Earlier messages are summarized for {assistant.name}.
+                        {t('chat.summarized', { name: assistant.name })}
                       </li>,
                     ]
                   : []),
@@ -294,8 +294,8 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           <button
             type="button"
             className="icon-button jump-latest"
-            aria-label="Jump to latest"
-            title="Jump to latest"
+            aria-label={t('chat.jumpToLatest')}
+            title={t('chat.jumpToLatest')}
             onClick={() => {
               const element = scroller.current;
               if (!element) return;
@@ -310,7 +310,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
       </div>
       {/* Always there, so that a screen reader hears the words when they come. */}
       <p role="status" className="visually-hidden">
-        {writing ? `${assistant.name} is replying` : ''}
+        {writing ? t('chat.replying', { name: assistant.name }) : ''}
       </p>
       <p role="status" className="visually-hidden">
         {announce}
@@ -324,8 +324,8 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
         <textarea
           ref={box}
           rows={1}
-          aria-label={`Message ${assistant.name}`}
-          placeholder={`Message ${assistant.name}…`}
+          aria-label={t('chat.message', { name: assistant.name })}
+          placeholder={t('chat.messagePlaceholder', { name: assistant.name })}
           enterKeyHint="send"
           // As the bubble will show it: by the script that most of its words are in.
           dir={dirOf(draft)}
@@ -336,7 +336,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
         />
         {stopping ? (
           <Button
-            aria-label="Stop"
+            aria-label={t('chat.stop')}
             title={t('chat.stopHint')}
             busy={chat.busy && acting === 'stop'}
             disabled={chat.busy}
@@ -348,8 +348,8 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           <Button
             type="submit"
             variant="primary"
-            aria-label="Send"
-            title="Send"
+            aria-label={t('chat.send')}
+            title={t('chat.send')}
             busy={chat.busy && acting === 'send'}
             disabled={!canSend}
           >
@@ -376,6 +376,7 @@ function Reply({
   // A request of the chat is on its way: Keep going shows that it is.
   busy?: boolean;
 }) {
+  const { t } = useTranslation();
   const pieces = replyPieces(message.text, message.tools);
   // Still writing, with nothing that shows it: no text since the last call, and no call running.
   const waiting =
@@ -398,7 +399,7 @@ function Reply({
         ),
       )}
       {waiting && (
-        <span className="typing" role="img" aria-label={`${name} is replying`}>
+        <span className="typing" role="img" aria-label={t('chat.replying', { name })}>
           <span />
           <span />
           <span />
@@ -409,24 +410,24 @@ function Reply({
         <div className="row">
           <Button onClick={onKeepGoing} busy={busy}>
             {!busy && <Play size={16} aria-hidden="true" />}
-            Keep going
+            {t('chat.keepGoing')}
           </Button>
         </div>
       )}
       {message.status === 'stopped' && (
         <p className="message-note">
           <Square size={12} fill="currentColor" aria-hidden="true" />
-          Stopped
+          {t('chat.stopped')}
         </p>
       )}
       {message.status === 'failed' && (
         <Notice tone="error">
-          <p>{message.error ?? 'This reply failed.'}</p>
+          <p>{message.error ?? t('chat.failed')}</p>
           {onRetry && (
             <div className="row">
               <Button onClick={onRetry}>
                 <RotateCw size={16} aria-hidden="true" />
-                Try again
+                {t('chat.tryAgain')}
               </Button>
             </div>
           )}
@@ -456,11 +457,12 @@ const siteOf = (url: string) => {
 // The pages the AI's own search cited, under the answer: the first few, then the rest on request.
 const SHOWN_SOURCES = 8;
 function Sources({ sources }: { sources: { title: string; url: string }[] }) {
+  const { t } = useTranslation();
   const [all, setAll] = useState(false);
   const shown = all ? sources : sources.slice(0, SHOWN_SOURCES);
   return (
     <div className="reply-sources">
-      <p className="label">Sources</p>
+      <p className="label">{t('chat.sources')}</p>
       <ol>
         {shown.map((source) => (
           <li key={source.url}>
@@ -470,7 +472,10 @@ function Sources({ sources }: { sources: { title: string; url: string }[] }) {
         ))}
       </ol>
       {!all && sources.length > SHOWN_SOURCES && (
-        <TextToggle label={`Show ${sources.length - SHOWN_SOURCES} more`} onClick={() => setAll(true)} />
+        <TextToggle
+          label={t('chat.showMore', { count: sources.length - SHOWN_SOURCES })}
+          onClick={() => setAll(true)}
+        />
       )}
     </div>
   );
@@ -489,6 +494,7 @@ function ReplyActions({
   readAloud: ReadAloud | null;
   onCopied: () => void;
 }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -509,8 +515,8 @@ function ReplyActions({
       <button
         type="button"
         className={`icon-button ${copied ? 'on' : ''}`}
-        aria-label={copied ? 'Copied' : 'Copy reply'}
-        title={copied ? 'Copied' : 'Copy reply'}
+        aria-label={copied ? t('chat.copied') : t('chat.copyReply')}
+        title={copied ? t('chat.copied') : t('chat.copyReply')}
         onClick={async () => {
           if (!(await copyText(message.text))) return;
           setCopied(true);
@@ -525,8 +531,8 @@ function ReplyActions({
             <button
               type="button"
               className="icon-button on"
-              aria-label="Stop reading"
-              title="Stop reading"
+              aria-label={t('chat.stopReading')}
+              title={t('chat.stopReading')}
               onClick={readAloud.stop}
             >
               <Square size={14} fill="currentColor" aria-hidden="true" />
@@ -542,14 +548,14 @@ function ReplyActions({
           <button
             type="button"
             className="icon-button"
-            aria-label="Read aloud"
-            title="Read aloud"
+            aria-label={t('chat.readAloud')}
+            title={t('chat.readAloud')}
             onClick={() => readAloud.start(message)}
           >
             <Volume2 size={18} aria-hidden="true" />
           </button>
         ))}
-      {readAloud?.failed === message.id && <span className="reply-actions-error">Couldn’t read aloud</span>}
+      {readAloud?.failed === message.id && <span className="reply-actions-error">{t('chat.couldNotRead')}</span>}
       {time}
     </div>
   );
@@ -558,6 +564,7 @@ function ReplyActions({
 // One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page; a search
 // opens to what it found.
 function ToolLine({ call }: { call: ToolCall }) {
+  const { t } = useTranslation();
   const Icon =
     call.status === 'running'
       ? Loader2
@@ -585,7 +592,7 @@ function ToolLine({ call }: { call: ToolCall }) {
             <>
               {' · '}
               <TextToggle
-                label={`${links.length} ${links.length === 1 ? 'result' : 'results'}`}
+                label={t('chat.results', { count: links.length })}
                 expanded={open}
                 controls={listId}
                 onClick={() => setOpen(!open)}

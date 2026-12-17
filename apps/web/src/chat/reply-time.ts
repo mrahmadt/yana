@@ -1,3 +1,5 @@
+import { i18n } from '../i18n';
+
 const DAY_MS = 86_400_000;
 
 // When a reply was written, in the person's time zone: the time today, "Yesterday" and the time, else the date and
@@ -10,7 +12,7 @@ export function replyTime(iso: string, now: Date, timeZone?: string, locale?: st
   const full = new Intl.DateTimeFormat(locale, { timeZone, dateStyle: 'full', timeStyle: 'short' }).format(at);
   const written = day(at);
   if (written === day(now)) return { short: time, full };
-  if (written === day(new Date(now.getTime() - DAY_MS))) return { short: `Yesterday ${time}`, full };
+  if (written === day(new Date(now.getTime() - DAY_MS))) return { short: i18n.t('chat.yesterday', { time }), full };
   const sameYear = written.slice(0, 4) === day(now).slice(0, 4);
   const date = new Intl.DateTimeFormat(locale, {
     timeZone,
@@ -18,5 +20,5 @@ export function replyTime(iso: string, now: Date, timeZone?: string, locale?: st
     day: 'numeric',
     ...(sameYear ? {} : { year: 'numeric' }),
   }).format(at);
-  return { short: `${date}, ${time}`, full };
+  return { short: i18n.t('chat.dateAndTime', { date, time }), full };
 }

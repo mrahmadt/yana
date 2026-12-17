@@ -1,5 +1,6 @@
 import type { ChatEvent, ChatView } from '@app/contracts';
 import { errorText } from '../api';
+import { i18n } from '../i18n';
 import type { ChatAction } from './chat-state';
 
 // How long a chat may take to load before the page stops waiting for it.
@@ -23,10 +24,7 @@ export function chatFeed(options: { load(): Promise<ChatView>; dispatch(action: 
     loading = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const slow = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error('Yana took too long to answer. Check your connection.')),
-        options.loadMs ?? LOAD_MS,
-      );
+      timer = setTimeout(() => reject(new Error(i18n.t('chat.tooSlow'))), options.loadMs ?? LOAD_MS);
     });
     try {
       const view = await Promise.race([options.load(), slow]);

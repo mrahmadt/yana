@@ -35,19 +35,12 @@ After changing `en.json`, run `pnpm --filter @app/web run text:types`, which wri
 ## The checks
 
 - `pnpm check`: a key that does not exist, or a text that needs a value and gets none, fails the type check.
-- `pnpm lint`: text written in a screen fails `i18next-cli lint` or `scripts/check-text.ts`, and a stale
+- `pnpm lint`: text written in a screen fails `i18next-cli lint` or `scripts/check-text.ts` (which also reads the
+  props of our own components whose names end in `Label`, `Text`, `Title` or `Message`), and a stale
   `resources.d.ts` fails `i18next-cli types --ci`.
 
-While screens are being converted, `apps/web/i18next-lint-baseline.json` and `apps/web/text-baseline.json` list the
-English not converted yet, so that only new text fails. After converting a screen, update them:
-
-```sh
-cd apps/web
-npx i18next-cli lint --update-baseline
-node scripts/check-text.ts --update-baseline
-```
-
-Both files go away when the last screen is converted.
+Every file of the web app is checked; there is no list of exceptions. A name or a command that the checks take
+for text gets `{/* i18next-instrument-ignore: a name, not text */}` on the line before it.
 
 ## Adding a language
 

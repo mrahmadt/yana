@@ -1,5 +1,6 @@
 import { speechPieces, type Voice, type VoiceChoice } from '@app/contracts';
 import { useEffect, useState } from 'react';
+import { i18n } from '../i18n';
 
 // How much the device reads at once: some browsers stop a long text early, so a reply is read sentence by sentence.
 const PIECE = 250;
@@ -77,7 +78,7 @@ export function speakSample(text: string, voice: SpeechSynthesisVoice | undefine
       stopDevice();
       resolve();
     });
-    speakOnDevice(text, voice, (ok) => (ok ? resolve() : reject(new Error('This device could not read the sample.'))));
+    speakOnDevice(text, voice, (ok) => (ok ? resolve() : reject(new Error(i18n.t('chat.deviceSampleFailed')))));
   });
 }
 

@@ -2,6 +2,7 @@ import { type AiDefaultsView, type AssistantView, activityOf } from '@app/contra
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Settings } from 'lucide-react';
 import { useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api } from '../api';
 import { ChatView } from '../chat/chat-view';
@@ -9,23 +10,25 @@ import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { Notice } from '../components/ui';
 import { MeetForm } from '../setup/step-assistant';
-import { ACTIVITY_WORDS } from './activity';
+import { activityWords } from './activity';
 import { useAssistants } from './data';
 import type { ShellContext } from './shell';
 import { FirstSpace } from './shell';
 
 // A space's address opens its main assistant.
 export function SpaceHome() {
+  const { t } = useTranslation();
   const { space } = useOutletContext<ShellContext>();
   const assistants = useAssistants(space?.id);
   if (!space) return <FirstSpace />;
-  if (assistants.isPending) return <Loading shape="chat" label="Opening your assistant…" page />;
+  if (assistants.isPending) return <Loading shape="chat" label={t('pages.openingAssistant')} page />;
   const first = assistants.data?.[0];
   if (!first) return <Navigate to={`/s/${space.id}/new-assistant`} replace />;
   return <Navigate to={`/s/${space.id}/a/${first.id}`} replace />;
 }
 
 export function AssistantPage() {
+  const { t } = useTranslation();
   const { assistantId = '' } = useParams();
   const { space } = useOutletContext<ShellContext>();
   const assistant = useQuery({
@@ -35,24 +38,25 @@ export function AssistantPage() {
   // What it is doing, and its photo, as the sidebar has them: kept up to date by the chats' events.
   const listed = useAssistants(space?.id).data?.find((item) => item.id === assistantId);
 
-  if (assistant.isPending) return <Loading shape="chat" label="Opening the chat…" kite={listed?.kite} page />;
-  if (!assistant.data || !space) return <Notice tone="error">{assistant.error?.message ?? 'Not found'}</Notice>;
+  if (assistant.isPending) return <Loading shape="chat" label={t('pages.openingChat')} kite={listed?.kite} page />;
+  if (!assistant.data || !space)
+    return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
   const view = listed ?? assistant.data;
-  const words = ACTIVITY_WORDS[activityOf(view.newest)];
+  const words = activityWords(activityOf(view.newest));
 
   return (
     <>
       <header className="page-head">
         <AssistantMark key={view.id} assistant={view} size="small" />
         <h1>{view.name}</h1>
-        {view.isMain && <span className="badge">Main</span>}
+        {view.isMain && <span className="badge">{t('pages.main')}</span>}
         {words && <span className="supporting">{words}</span>}
         <span className="grow" />
         <Link
           to={`/settings/assistant/${view.id}/profile`}
           className="icon-button"
-          aria-label={`Settings for ${view.name}`}
-          title={`Settings for ${view.name}`}
+          aria-label={t('pages.settingsFor', { name: view.name })}
+          title={t('pages.settingsFor', { name: view.name })}
         >
           <Settings size={18} aria-hidden="true" />
         </Link>
@@ -63,6 +67,7 @@ export function AssistantPage() {
 }
 
 export function NewAssistantPage() {
+  const { t } = useTranslation();
   const { space } = useOutletContext<ShellContext>();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -72,15 +77,15 @@ export function NewAssistantPage() {
   });
   const created = useRef<AssistantView | null>(null);
   if (!space) return <FirstSpace />;
-  if (defaults.isPending) return <Loading label="Getting ready…" page />;
+  if (defaults.isPending) return <Loading label={t('pages.gettingReady')} page />;
   return (
     <div className="page stack-24">
-      <h1>New assistant</h1>
+      <h1>{t('pages.newAssistant')}</h1>
       <MeetForm
         saved={null}
         aiReady={Boolean(defaults.data?.defaults)}
-        intro={`A new assistant in ${space.name}. Your main assistant can hand it work that fits what it does.`}
-        submitLabel="Create assistant"
+        intro={t('pages.newAssistantIntro', { space: space.name })}
+        submitLabel={t('pages.createAssistant')}
         suggestName={false}
         save={async (body) => {
           created.current = await api<AssistantView>('POST', `/api/spaces/${space.id}/assistants`, body);
@@ -94,12 +99,13 @@ export function NewAssistantPage() {
 }
 
 export function ComingLater({ title, text }: { title: string; text: string }) {
+  const { t } = useTranslation();
   return (
     <div className="page stack">
       <h1>{title}</h1>
       <p className="supporting">{text}</p>
       <Notice>
-        <p>This comes in a later step.</p>
+        <p>{t('pages.later')}</p>
       </Notice>
     </div>
   );

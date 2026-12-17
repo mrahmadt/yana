@@ -15,13 +15,14 @@ import {
   UserRound,
 } from 'lucide-react';
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { authClient } from '../auth';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { MenuButton } from '../components/overlay';
 import { Logo } from '../components/ui';
-import { ACTIVITY_WORDS } from './activity';
+import { activityState } from './activity';
 import { spaceTone, useAssistants } from './data';
 import { NewSpaceDialog } from './new-space';
 
@@ -43,6 +44,7 @@ export function PersonMark({ name, photo, large }: { name: string; photo?: strin
 
 // The person who is signed in, with the way to their settings and to sign out.
 export function AccountMenu({ me }: { me: Me }) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const signOut = async () => {
     await authClient.signOut();
@@ -51,7 +53,7 @@ export function AccountMenu({ me }: { me: Me }) {
   };
   return (
     <MenuButton
-      label={`Account menu for ${me.user.name}`}
+      label={t('sidebar.accountMenu', { name: me.user.name })}
       className="nav-row"
       placement="up"
       trigger={
@@ -66,18 +68,18 @@ export function AccountMenu({ me }: { me: Me }) {
           <p className="menu-label">{me.user.email}</p>
           <Link role="menuitem" className="menu-item" to="/settings/account/profile" onClick={close}>
             <UserRound size={16} aria-hidden="true" />
-            Your account
+            {t('settings.groups.account')}
           </Link>
           {me.user.role === 'admin' && (
             <Link role="menuitem" className="menu-item" to="/settings/server/people" onClick={close}>
               <Server size={16} aria-hidden="true" />
-              Server settings
+              {t('sidebar.serverSettings')}
             </Link>
           )}
           <hr className="menu-separator" />
           <button type="button" role="menuitem" className="menu-item" onClick={signOut}>
             <LogOut size={16} aria-hidden="true" />
-            Sign out
+            {t('sidebar.signOut')}
           </button>
         </>
       )}
@@ -86,12 +88,13 @@ export function AccountMenu({ me }: { me: Me }) {
 }
 
 function SpaceSwitcher({ me, space }: { me: Me; space: SpaceView }) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [making, setMaking] = useState(false);
   return (
     <>
       <MenuButton
-        label={`Switch space, current: ${space.name}`}
+        label={t('sidebar.switchSpace', { name: space.name })}
         className="nav-row switcher"
         placement="down"
         trigger={
@@ -106,7 +109,7 @@ function SpaceSwitcher({ me, space }: { me: Me; space: SpaceView }) {
       >
         {(close) => (
           <>
-            <p className="menu-label">Your spaces</p>
+            <p className="menu-label">{t('sidebar.yourSpaces')}</p>
             {me.spaces.map((item) => (
               <button
                 key={item.id}
@@ -120,7 +123,7 @@ function SpaceSwitcher({ me, space }: { me: Me; space: SpaceView }) {
               >
                 <SpaceMark space={item} />
                 <span className="nav-name">{item.name}</span>
-                {item.id === space.id && <Check size={16} aria-label="Current space" />}
+                {item.id === space.id && <Check size={16} aria-label={t('sidebar.currentSpace')} />}
               </button>
             ))}
             <hr className="menu-separator" />
@@ -134,11 +137,11 @@ function SpaceSwitcher({ me, space }: { me: Me; space: SpaceView }) {
               }}
             >
               <Plus size={16} aria-hidden="true" />
-              New space
+              {t('newSpace.title')}
             </button>
             <Link role="menuitem" className="menu-item" to={`/settings/space/${space.id}/details`} onClick={close}>
               <Settings size={16} aria-hidden="true" />
-              Space settings
+              {t('sidebar.spaceSettings')}
             </Link>
           </>
         )}
@@ -149,6 +152,7 @@ function SpaceSwitcher({ me, space }: { me: Me; space: SpaceView }) {
 }
 
 export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
+  const { t } = useTranslation();
   const assistants = useAssistants(space.id);
   const { pathname } = useLocation();
   const base = `/s/${space.id}`;
@@ -157,9 +161,9 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
     <>
       <Logo />
       <SpaceSwitcher me={me} space={space} />
-      <nav className="stack-8" aria-label={`${space.name}: assistants`}>
-        <p className="nav-section">Assistants</p>
-        {assistants.isPending && <Loading shape="rows" label="Loading assistants…" />}
+      <nav className="stack-8" aria-label={t('sidebar.assistantsOf', { name: space.name })}>
+        <p className="nav-section">{t('sidebar.assistants')}</p>
+        {assistants.isPending && <Loading shape="rows" label={t('sidebar.loadingAssistants')} />}
         {assistants.data?.map((assistant) => {
           const to = `${base}/a/${assistant.id}`;
           const activity = activityOf(assistant.newest);
@@ -168,12 +172,12 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
           const main = assistant.isMain && many;
           const words = [
             assistant.name,
-            main && 'main assistant',
-            ACTIVITY_WORDS[activity]?.replace('…', '').toLowerCase(),
-            unread && 'new reply',
+            main && t('sidebar.state.main'),
+            activityState(activity),
+            unread && t('sidebar.state.newReply'),
           ].filter(Boolean);
           return (
-            <NavLink key={assistant.id} to={to} className="nav-row" aria-label={words.join(', ')}>
+            <NavLink key={assistant.id} to={to} className="nav-row" aria-label={words.join(t('sidebar.listSeparator'))}>
               <AssistantMark assistant={assistant} size="small" />
               <span className="nav-name">{assistant.name}</span>
               {(main || unread || activity === 'couldnt-finish' || activity === 'paused') && (
@@ -190,26 +194,26 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
       </nav>
       <div className="grow" />
       <hr className="nav-rule" />
-      <nav className="stack-8" aria-label={`${space.name} navigation`}>
+      <nav className="stack-8" aria-label={t('sidebar.navigation', { name: space.name })}>
         <NavLink to={`${base}/new-assistant`} className="nav-row">
           <Plus size={16} aria-hidden="true" />
-          New assistant
+          {t('sidebar.newAssistant')}
         </NavLink>
         <NavLink to={`${base}/groups`} className="nav-row">
           <MessagesSquare size={16} aria-hidden="true" />
-          New group
+          {t('sidebar.newGroup')}
         </NavLink>
         <NavLink to={`/settings/space/${space.id}/vault`} className="nav-row">
           <KeyRound size={16} aria-hidden="true" />
-          Vault
+          {t('later.vault.title')}
         </NavLink>
         <NavLink to={`${base}/plugins`} className="nav-row">
           <Blocks size={16} aria-hidden="true" />
-          Plugins
+          {t('later.plugins.title')}
         </NavLink>
         <NavLink to={`/settings/space/${space.id}/details`} className="nav-row">
           <Settings size={16} aria-hidden="true" />
-          Settings
+          {t('settings.title')}
         </NavLink>
       </nav>
       <hr className="nav-rule" />

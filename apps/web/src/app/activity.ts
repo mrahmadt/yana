@@ -11,14 +11,21 @@ import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { listenToChats } from '../chat/events';
 import { playDone } from '../components/kite';
+import { i18n } from '../i18n';
 
-// The words for what an assistant is doing, which its moving kite or outline only adds to.
-export const ACTIVITY_WORDS: Record<AssistantActivity, string | null> = {
-  ready: null,
-  working: 'Working…',
-  'couldnt-finish': 'Couldn’t finish',
-  paused: 'Paused',
-};
+// The words for what an assistant is doing, which its moving kite or outline only adds to. `state`: the same, as one
+// item of a list of states (the sidebar's names for screen readers).
+const ACTIVITY_KEYS = {
+  working: 'working',
+  'couldnt-finish': 'couldntFinish',
+  paused: 'paused',
+} as const satisfies Partial<Record<AssistantActivity, string>>;
+export function activityWords(activity: AssistantActivity): string | null {
+  return activity === 'ready' ? null : i18n.t(`activity.${ACTIVITY_KEYS[activity]}`);
+}
+export function activityState(activity: AssistantActivity): string | null {
+  return activity === 'ready' ? null : i18n.t(`sidebar.state.${ACTIVITY_KEYS[activity]}`);
+}
 
 // What the events have said of each assistant since the page opened. A list that is loaded is merged with it, so an
 // answer that left the server before an event arrived does not take the event back.

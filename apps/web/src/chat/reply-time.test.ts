@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { startI18n } from '../i18n';
 import { replyTime } from './reply-time';
 
 // 17 December 2026, 10:42 in Riyadh (UTC+3).
 const now = new Date('2026-12-17T07:42:00Z');
 const at = (iso: string) => replyTime(iso, now, 'Asia/Riyadh', 'en-GB').short;
+
+beforeAll(() => startI18n(['en']));
 
 describe('replyTime', () => {
   it('shows only the time for a reply of today, in the person’s time zone', () => {

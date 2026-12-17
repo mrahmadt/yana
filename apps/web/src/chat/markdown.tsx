@@ -1,5 +1,6 @@
 import { Check, CircleAlert, Copy } from 'lucide-react';
 import { Children, type ComponentProps, isValidElement, memo, type ReactNode, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { copyText } from './clipboard';
@@ -39,20 +40,22 @@ function ImageLink({ src, alt }: ComponentProps<'img'> & { node?: unknown }) {
 }
 
 function CopyButton({ text }: { text: string }) {
+  const { t } = useTranslation();
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
   useEffect(() => {
     if (state === 'idle') return;
     const timer = setTimeout(() => setState('idle'), 2000);
     return () => clearTimeout(timer);
   }, [state]);
-  const shown = state === 'copied' ? 'Copied' : state === 'failed' ? 'Could not copy' : 'Copy code';
+  const shown =
+    state === 'copied' ? t('chat.copied') : state === 'failed' ? t('chat.couldNotCopy') : t('chat.copyCode');
   const Icon = state === 'copied' ? Check : state === 'failed' ? CircleAlert : Copy;
   return (
     <>
       <button
         type="button"
         className="icon-button"
-        aria-label="Copy code"
+        aria-label={t('chat.copyCode')}
         title={shown}
         onClick={() => void copyText(text).then((copied) => setState(copied ? 'copied' : 'failed'))}
       >
@@ -68,6 +71,7 @@ function CopyButton({ text }: { text: string }) {
 
 // A block of code: its language, a button that copies it, and the code, which always reads left to right.
 function CodeBlock({ children }: { children?: ReactNode }) {
+  const { t } = useTranslation();
   const [code] = Children.toArray(children);
   const props = isValidElement<ComponentProps<'code'>>(code) ? code.props : undefined;
   const language = props?.className?.match(/(?:^|\s)language-(\S+)/)?.[1] ?? '';
@@ -75,7 +79,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   return (
     <figure className="code-block">
       <figcaption>
-        <span dir="ltr">{language || 'Code'}</span>
+        <span dir="ltr">{language || t('chat.code')}</span>
         <CopyButton text={text.replace(/\n$/, '')} />
       </figcaption>
       <pre dir="ltr">

@@ -2,15 +2,13 @@
 // in JSX (`{ok ? 'Done' : 'Failed'}`, `{busy && 'Saving…'}`, `{`${n} items`}`), in JSX children and in the props that
 // hold text. Every interface text comes from `t()` or `Trans` (docs/design/clarity.md, "Interface text").
 //
-//   node scripts/check-text.ts                    fails on text that `text-baseline.json` does not list
-//   node scripts/check-text.ts --update-baseline  writes the texts found today into `text-baseline.json`
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+//   node scripts/check-text.ts   fails on any such text
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
 
 const ROOT = join(import.meta.dirname, '..');
 const SOURCE = join(ROOT, 'src');
-const BASELINE = join(ROOT, 'text-baseline.json');
 
 // The props that hold text a person reads or hears. Others (`className`, `href`, `type`…) are technical.
 const TEXT_PROPS = new Set([
@@ -34,6 +32,10 @@ const TEXT_PROPS = new Set([
   'caption',
   'summary',
 ]);
+
+// A prop of our own components whose name says it holds text: `submitLabel`, `emptyText`, `dialogTitle`… (`enterKeyHint` is a browser setting)
+const TEXT_PROP_NAME = /^[a-z][A-Za-z]*(Label|Text|Title|Message)$/;
+const isTextProp = (name: string) => TEXT_PROPS.has(name) || TEXT_PROP_NAME.test(name);
 
 // Names, which are not translated (docs/design/clarity.md, "Interface text").
 const NAMES = new Set(['Yana']);
@@ -94,7 +96,7 @@ export function findText(fileName: string, source: string): Finding[] {
     else if (ts.isJsxExpression(node) && node.expression) {
       const parent = node.parent;
       const attribute = ts.isJsxAttribute(parent) ? parent.name.getText(file) : null;
-      if (attribute === null || TEXT_PROPS.has(attribute)) {
+      if (attribute === null || isTextProp(attribute)) {
         const found: ts.Node[] = [];
         shown(node.expression, found);
         for (const literal of found)
@@ -104,7 +106,7 @@ export function findText(fileName: string, source: string): Finding[] {
           );
       }
     } else if (ts.isJsxAttribute(node) && node.initializer && ts.isStringLiteral(node.initializer)) {
-      if (TEXT_PROPS.has(node.name.getText(file))) report(node.initializer, node.initializer.text);
+      if (isTextProp(node.name.getText(file))) report(node.initializer, node.initializer.text);
     }
     ts.forEachChild(node, visit);
   };
@@ -120,34 +122,18 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-const key = (finding: Pick<Finding, 'file' | 'text'>) => `${finding.file}\u0000${finding.text}`;
-
 function main(): void {
   const findings = sourceFiles(SOURCE).flatMap((path) =>
     findText(relative(ROOT, path).split('\\').join('/'), readFileSync(path, 'utf8')),
   );
-  if (process.argv.includes('--update-baseline')) {
-    const listed = [...new Map(findings.map((f) => [key(f), { file: f.file, text: f.text }])).values()];
-    writeFileSync(BASELINE, `${JSON.stringify(listed, null, 2)}\n`);
-    console.log(`Wrote ${listed.length} texts to text-baseline.json.`);
-    return;
-  }
-  let allowed = new Set<string>();
-  try {
-    allowed = new Set((JSON.parse(readFileSync(BASELINE, 'utf8')) as Finding[]).map(key));
-  } catch {}
-  const fresh = findings.filter((finding) => !allowed.has(key(finding)));
-  for (const finding of fresh) console.error(`${finding.file}:${finding.line}  text outside t(): "${finding.text}"`);
-  if (fresh.length > 0) {
+  for (const finding of findings) console.error(`${finding.file}:${finding.line}  text outside t(): "${finding.text}"`);
+  if (findings.length > 0) {
     console.error(
-      `\n${fresh.length} interface text(s) written in a screen. Put them in src/locales/en.json and use t().`,
+      `\n${findings.length} interface text(s) written in a screen. Put them in src/locales/en.json and use t().`,
     );
     process.exit(1);
   }
-  const stale = allowed.size - new Set(findings.map(key)).size;
-  console.log(
-    `No new interface text in screens.${stale > 0 ? ` ${stale} baseline entries are gone: run --update-baseline.` : ''}`,
-  );
+  console.log('No interface text written in screens.');
 }
 
 if (import.meta.main) main();

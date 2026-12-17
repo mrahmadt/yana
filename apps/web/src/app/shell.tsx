@@ -2,6 +2,7 @@ import type { Me, SpaceView } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { Menu, Plus, X } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Navigate, Outlet, useLocation, useParams } from 'react-router';
 import { AppLoading, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
@@ -28,6 +29,7 @@ function currentSpace(me: Me, id: string | undefined): SpaceView | null {
 // The signed-in frame: the side with the space and its assistants (or the settings menu), and the page beside it. On a
 // narrow screen the side opens as a drawer.
 export function AppShell() {
+  const { t } = useTranslation();
   const status = useSetupStatus();
   const session = useSession();
   const me = useMe();
@@ -49,7 +51,7 @@ export function AppShell() {
   if (!session.user) return <Navigate to={`/sign-in?next=${encodeURIComponent(location.pathname)}`} replace />;
   if (status.data?.state === 'in-progress' && session.user.role === 'admin') return <Navigate to="/setup" replace />;
   if (me.isPending) return <AppLoading />;
-  if (!me.data) return <Notice tone="error">{me.error?.message ?? 'Yana could not load your account.'}</Notice>;
+  if (!me.data) return <Notice tone="error">{me.error?.message ?? t('shell.loadFailed')}</Notice>;
   if (me.data.mfaRequired && !me.data.user.twoFactorEnabled) return <RequiredTwoStep />;
   if (spaceId && space && space.id !== spaceId) return <Navigate to={`/s/${space.id}`} replace />;
 
@@ -71,7 +73,7 @@ export function AppShell() {
     <div className="app">
       <ActivityFeed />
       <a className="skip-link button" href="#main">
-        Skip to content
+        {t('shell.skip')}
       </a>
       {open && <div className="drawer-backdrop" aria-hidden="true" onClick={() => setDrawer(null)} />}
       <aside
@@ -89,8 +91,8 @@ export function AppShell() {
             <button
               type="button"
               className="icon-button"
-              aria-label="Close the menu"
-              title="Close the menu"
+              aria-label={t('shell.closeMenu')}
+              title={t('shell.closeMenu')}
               onClick={() => setDrawer(null)}
             >
               <X size={18} aria-hidden="true" />
@@ -104,8 +106,8 @@ export function AppShell() {
           <button
             type="button"
             className="icon-button"
-            aria-label="Open the menu"
-            title="Open the menu"
+            aria-label={t('shell.openMenu')}
+            title={t('shell.openMenu')}
             onClick={() => setDrawer(location.pathname)}
           >
             <Menu size={18} aria-hidden="true" />
@@ -116,7 +118,7 @@ export function AppShell() {
               <span className="label">{space.name}</span>
             </>
           ) : (
-            <span className="label">{settingsMode ? 'Settings' : me.data.serverName}</span>
+            <span className="label">{settingsMode ? t('settings.title') : me.data.serverName}</span>
           )}
         </div>
         <main id="main" tabIndex={-1} className="page-area">
@@ -139,16 +141,15 @@ function NoSpaceSide({ me }: { me: Me }) {
 
 // A person without spaces: their first one, with its main assistant.
 export function FirstSpace() {
+  const { t } = useTranslation();
   const [making, setMaking] = useState(false);
   return (
     <div className="chat-empty">
-      <h1>Create your first space</h1>
-      <p className="supporting">
-        A space groups assistants for one part of your life, such as Personal or Work. It starts with a main assistant.
-      </p>
+      <h1>{t('shell.firstSpaceTitle')}</h1>
+      <p className="supporting">{t('shell.firstSpaceText')}</p>
       <button type="button" className="button primary" onClick={() => setMaking(true)}>
         <Plus size={16} aria-hidden="true" />
-        New space
+        {t('newSpace.title')}
       </button>
       <NewSpaceDialog open={making} onClose={() => setMaking(false)} />
     </div>
@@ -157,13 +158,14 @@ export function FirstSpace() {
 
 // The admin requires two-step sign-in, and this account has none yet.
 function RequiredTwoStep() {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const session = useSession();
   return (
     <main className="auth-frame">
       <Logo />
-      <h1>Set up two-step sign-in</h1>
-      <p>This server requires two-step sign-in for everyone. Set it up to continue.</p>
+      <h1>{t('shell.twoStepTitle')}</h1>
+      <p>{t('shell.twoStepText')}</p>
       <TwoStepStep
         required
         onNext={async () => {
