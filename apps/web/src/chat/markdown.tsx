@@ -188,6 +188,8 @@ type Counted = { code: boolean; inner: boolean };
 
 function wordsOf(node: TreeNode, counted: Counted, root = true): string {
   if (node.type === 'text') return node.value ?? '';
+  // A picture's description counts as words, so that a paragraph of a picture alone takes its direction.
+  if (node.type === 'element' && node.tagName === 'img') return String(node.properties?.alt ?? '');
   if (node.type === 'element' && node.tagName !== undefined) {
     if (!root && !counted.inner && NESTED_BLOCKS.has(node.tagName)) return '';
     if (!counted.code && (node.tagName === 'code' || node.tagName === 'pre')) return '';

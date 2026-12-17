@@ -15,6 +15,11 @@ describe('Markdown directions', () => {
     expect(html).toMatch(/<ol dir="ltr">\s*<li dir="ltr">/);
   });
 
+  it('gives a paragraph of a picture alone the direction of its description', () => {
+    const html = render('مرحبا بك هنا في الدليل\n\n![A plate of kabsa](https://food.example/a.jpg)\n\nوهذا هو الطبق');
+    expect(html).toMatch(/<p dir="ltr"><a /);
+  });
+
   it('keeps the direction of each item in a list of both', () => {
     const html = render('- مرحبا بك هنا\n- Hello there');
     expect(html).toContain('<li dir="rtl">مرحبا بك هنا</li>');
