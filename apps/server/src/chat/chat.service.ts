@@ -425,10 +425,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const content = await this.files.textOf(row);
     const multiplier = multiplierOf(await this.calibration({ chatId: chat.id, model }));
     // The files of the messages that wait, and of the task being written, can go into the same reply: they count too.
-    const [settled] = await this.db
-      .select({ seq: max(messages.seq) })
+    // The task being written is the reply that streams and the replies it took on; the files after the newest reply of
+    // another task are the ones it answers, as `request()` counts them.
+    const replies = await this.db
+      .select({ id: messages.id, seq: messages.seq, status: messages.status, continues: messages.continues })
       .from(messages)
-      .where(and(eq(messages.chatId, chat.id), eq(messages.role, 'assistant'), ne(messages.status, 'streaming')));
+      .where(and(eq(messages.chatId, chat.id), eq(messages.role, 'assistant')))
+      .orderBy(desc(messages.seq))
+      .limit(HISTORY_PAGE);
+    const task = new Set<string>();
+    for (let at = replies.find((row) => row.status === 'streaming')?.id; at && !task.has(at); ) {
+      task.add(at);
+      at = replies.find((row) => row.id === at)?.continues ?? undefined;
+    }
+    const settled = replies.find((row) => !task.has(row.id));
     const waiting = await this.db
       .select({ file: messageFiles.fileId, name: messageFiles.name })
       .from(messageFiles)
