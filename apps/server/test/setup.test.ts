@@ -157,6 +157,119 @@ describe('setup', () => {
   });
 });
 
+describe('Cloud approval', () => {
+  const remote = () => yana.app.get(RemoteAccessService);
+  const start = () =>
+    Response.json({
+      deviceCode: crypto.randomUUID(),
+      userCode: crypto.randomUUID(),
+      verificationUrl: 'http://cloud.invalid/connect',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      pollAfterMs: 5000,
+    });
+  const approved = (id: string) =>
+    Response.json({
+      status: 'approved',
+      installation: {
+        id,
+        publicUrl: `http://connect-${id}.localhost:1`,
+        name: 'Home',
+        enabled: true,
+        createdAt: new Date().toISOString(),
+      },
+      credential: 'test-installation',
+      tunnelUrl: 'http://connect.localhost:1',
+    });
+
+  it('keeps a cancellation when the approval reply arrives afterwards', async () => {
+    const api = vi.spyOn(globalThis, 'fetch');
+    const reply = Promise.withResolvers<Response>();
+    const id = crypto.randomUUID();
+    const settings = yana.app.get(SettingsStore);
+    try {
+      api
+        .mockResolvedValueOnce(start())
+        .mockReturnValueOnce(reply.promise)
+        .mockImplementation(async () => Response.json({}));
+      const before = await remote().startCloudLink();
+      const polling = remote().pollCloudLink();
+      expect(await remote().cancelCloudLink()).toMatchObject({ mode: before.mode, cloud: null, link: null });
+      reply.resolve(approved(id));
+      expect(await polling).toMatchObject({ mode: before.mode, cloud: null, link: null });
+      expect(await settings.secret('cloud.credential')).toBeNull();
+      expect((await remote().state()).cloud).toBeNull();
+    } finally {
+      if (await settings.secret('cloud.credential')) await remote().disconnectCloud();
+      api.mockRestore();
+    }
+  });
+
+  it('returns the saved connection if cancellation comes after saving has begun', async () => {
+    const id = crypto.randomUUID();
+    const api = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(start())
+      .mockResolvedValueOnce(approved(id))
+      .mockImplementation(async () => Response.json({}));
+    const settings = yana.app.get(SettingsStore);
+    const save = settings.setSecret.bind(settings);
+    const saving = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const delay = vi.spyOn(settings, 'setSecret').mockImplementationOnce(async (...args) => {
+      saving.resolve();
+      await finish.promise;
+      await save(...args);
+    });
+    try {
+      await remote().startCloudLink();
+      const polling = remote().pollCloudLink();
+      await saving.promise;
+      const cancel = remote().cancelCloudLink();
+      finish.resolve();
+      expect(await cancel).toMatchObject({
+        mode: 'cloud',
+        link: null,
+        cloud: { publicUrl: `http://connect-${id}.localhost:1` },
+      });
+      expect(await polling).toEqual(await cancel);
+    } finally {
+      finish.resolve();
+      delay.mockRestore();
+      await remote().disconnectCloud();
+      api.mockRestore();
+    }
+  });
+
+  it('shares the same collection between two tabs and ignores an old expiry after cancellation', async () => {
+    const api = vi.spyOn(globalThis, 'fetch');
+    const reply = Promise.withResolvers<Response>();
+    try {
+      api
+        .mockResolvedValueOnce(start())
+        .mockReturnValueOnce(reply.promise)
+        .mockImplementation(async () => Response.json({}, { status: 410 }));
+      const first = await remote().startCloudLink();
+      const twoTabs = Promise.all([remote().pollCloudLink(), remote().pollCloudLink()]);
+      reply.resolve(Response.json({ status: 'pending' }));
+      expect((await twoTabs).map((view) => view.link)).toEqual([first.link, first.link]);
+      expect(first.link).toMatchObject({ pollAfterMs: 5000 });
+
+      const old = Promise.withResolvers<Response>();
+      api.mockReturnValueOnce(old.promise).mockImplementation(async () => Response.json({}));
+      const polling = remote().pollCloudLink();
+      await remote().cancelCloudLink();
+      api.mockResolvedValueOnce(start());
+      const next = await remote().startCloudLink();
+      old.resolve(Response.json({}, { status: 410 }));
+      expect((await polling).link).toEqual(next.link);
+      expect((await remote().state()).link).toEqual(next.link);
+    } finally {
+      await remote().cancelCloudLink();
+      api.mockRestore();
+    }
+  });
+});
+
 describe('people and spaces', () => {
   it('lets the admin add people, who see only their own spaces and assistants', async () => {
     const admin = browser();
