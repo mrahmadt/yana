@@ -165,6 +165,8 @@ type Run = {
   imageBytes?: Map<string, { data: Uint8Array; mediaType: string } | null>;
   // Whether its model sees pictures, and whether its route takes one in a tool's result, as it chose them.
   images?: { sees: boolean; tools: boolean };
+  // The occurrences whose pictures its request carried, to leave the view when the request is refused for its size.
+  pictured?: string[];
   // The assistant's name, for the line when its model refuses pictures.
   assistantName?: string;
   // Whether a file that the reply answers goes only in part, as its first request decided.
@@ -268,6 +270,8 @@ const TOOLS_NEEDED =
 const LONG_START = 2000;
 const TOO_MANY_IMAGES = `At most ${MESSAGE_IMAGES_MAX} pictures on one message.`;
 const cannotSeePictures = (name: string) => `${name}'s current model can't see pictures.`;
+const cannotOpenPictures = (name: string) =>
+  `${name}'s current model can't open pictures from Files inside a reply. Try again: it will be told in words.`;
 const messageTooLong = (model: string) =>
   `This message is too long for ${model}. Shorten it, or choose a model with a larger context window.`;
 // The most calls of the model in one reply, its tool calls between them.
@@ -1333,6 +1337,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         await this.finish(run, 'failed', cannotSeePictures(run.assistantName ?? 'The assistant'));
         return;
       }
+      // None in a tool's result: learned, and file_read answers in words from the next reply on.
+      if (error instanceof AiError && error.code === 'tool_images') {
+        await this.ai.learnNoImages(run.model.ref, 'noToolImages').catch(() => {});
+        await this.finish(run, 'failed', cannotOpenPictures(run.assistantName ?? 'The assistant'));
+        return;
+      }
+      // Refused for its size: nothing is learned of the model, and its pictures are not sent again.
+      if (error instanceof AiError && error.code === 'too_large')
+        await this.picturesLeave(run).catch((failure) =>
+          this.logger.warn(`Pictures could not leave the view: ${kindOf(failure)}`),
+        );
       const known = error instanceof AiError || error instanceof HttpException;
       if (!known) this.logger.error(`A reply failed: ${kindOf(error)}`);
       if (error instanceof AiError && error.code === 'context') run.tooLong = true;
@@ -1352,6 +1367,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       attempt: run.attempt,
       workflowId: run.workflowId || null,
       estimate: request.estimate,
+      images: request.pictures,
     };
     for await (const part of this.ai.streamReply(run.model.ref, request, run.controller.signal, meta)) {
       if (run.ended) break;
@@ -1530,6 +1546,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       shorter: request.fit.shorter,
       maxOutputTokens: request.maxOutputTokens,
       estimate: request.estimate,
+      pictures: request.pictures,
       counted: request.counted,
       withoutTools: request.withoutTools ?? null,
     }));
@@ -1541,6 +1558,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       maxOutputTokens: saved.maxOutputTokens,
       fit: { ...request.fit, shorter: saved.shorter },
       estimate: saved.estimate,
+      pictures: saved.pictures ?? 0,
       counted: saved.counted,
       ...(saved.withoutTools === false && { withoutTools: false as const, toolsRefused: TOOLS_NEEDED }),
     };
@@ -1774,15 +1792,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // pixels. One count for the fitting, the check and the estimate.
     const pictures = (images: ImageRef[] | undefined) =>
       (images ?? []).reduce((sum, each) => sum + imageTokens(each), 0);
-    const turnCost = (turn: ChatTurn, of: (text: string) => number) =>
+    const turnCost = (turn: ChatTurn, of: (text: string) => number, withPictures = true) =>
       of(turn.content) +
       PER_MESSAGE +
-      (turn.role === 'user' ? pictures(turn.images) : 0) +
+      (turn.role === 'user' && withPictures ? pictures(turn.images) : 0) +
       (turn.role === 'assistant' ? (turn.tools ?? []) : []).reduce(
         (sum, call) =>
           sum +
           of(`${call.name}${call.result}${call.input === undefined ? '' : JSON.stringify(call.input)}`) +
-          pictures(call.images),
+          (withPictures ? pictures(call.images) : 0),
         0,
       );
     // The person's newest message is always sent, with its memory block.
@@ -1862,9 +1880,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     pageRoom = Math.max(400, Math.floor(leftAfter / 2 / multiplier) * 4);
     const last = conversation.at(-1);
     if (block && last?.role === 'user') last.content = `${last.content}\n\n${block}`;
-    // Yana's own count of what is sent, before any multiplier, for the usage row and the next multiplier.
+    // Yana's own count of the text sent, before any multiplier, for the usage row and the next multiplier; the pictures
+    // apart (the newest IMAGES_IN_VIEW, as many as go), never multiplied nor calibrated.
     const raw =
-      rawTokens(system) + rawTokens(toolsText) + conversation.reduce((sum, turn) => sum + turnCost(turn, rawTokens), 0);
+      rawTokens(system) +
+      rawTokens(toolsText) +
+      conversation.reduce((sum, turn) => sum + turnCost(turn, rawTokens, false), 0);
+    const sentPictures = pictures(
+      conversation
+        .flatMap((turn) =>
+          turn.role === 'user' ? (turn.images ?? []) : (turn.tools ?? []).flatMap((call) => call.images ?? []),
+        )
+        .slice(-IMAGES_IN_VIEW),
+    );
     return {
       system,
       systemWithoutTools: instructions(false, summaryText),
@@ -1875,8 +1903,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...(attached.partial && { withoutTools: false as const, toolsRefused: TOOLS_NEEDED }),
       messages: conversation,
       durable: durableReply,
-      // The pictures that the messages and the tools' results name, read as the request is sent.
+      // The pictures that the messages and the tools' results name, read as the request is sent; at most
+      // IMAGES_IN_VIEW in each call, also with the pictures that the reply reads.
       images: (image: ImageRef) => this.loadImage(run, image),
+      imageLimit: {
+        max: IMAGES_IN_VIEW,
+        reference: (image: { fileId: string; name: string }) => fileReference(image.name, false, image.fileId, true),
+      },
       // After each step that called tools: whether the person's messages wait to join, saved once as a step.
       ...(run.boundaries && {
         boundary: (steps: number) => savedOnce(`boundary:${steps}`, () => this.waiting(run)),
@@ -1893,14 +1926,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // Each later call of the reply is fitted again with what the tools gave back.
       fit: { room: room - cost(toolsText), size: cost, shorter: instructions(true, '') },
       estimate: raw,
-      counted: Math.ceil(raw * multiplier),
+      pictures: sentPictures,
+      counted: Math.ceil(raw * multiplier) + sentPictures,
     };
   }
 
   // The provider's count of the newest reply's first call in this chat on this model, with Yana's estimate of it.
   private async calibration(run: Pick<Run, 'chatId' | 'model'>, db: Reader = this.db) {
     const [row] = await db
-      .select({ estimate: aiUsage.estimate, input: aiUsage.input })
+      .select({ estimate: aiUsage.estimate, input: aiUsage.input, images: aiUsage.images })
       .from(aiUsage)
       .where(
         and(
@@ -1915,7 +1949,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       )
       .orderBy(desc(aiUsage.createdAt))
       .limit(1);
-    return row;
+    // The pictures of that call are taken out of the provider's count: the multiplier is the text's alone.
+    return row && { estimate: row.estimate, input: row.input === null ? null : row.input - (row.images ?? 0) };
   }
 
   // The address that a page read opens for the one the model asked for, or null: only an address that the person
@@ -2079,33 +2114,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ),
         modelChanged: Boolean(previous?.model && previous.model !== model),
       });
-      for (const id of decided.leaving.filter((each) => !each.startsWith('read|'))) {
-        const [messageId = '', position = '0'] = id.split(':');
-        await this.db
-          .update(messageFiles)
-          .set({ leftViewAt: new Date() })
-          .where(
-            and(
-              eq(messageFiles.messageId, messageId),
-              eq(messageFiles.position, Number(position)),
-              isNull(messageFiles.leftViewAt),
-            ),
-          );
-      }
-      for (const id of decided.leaving.filter((each) => each.startsWith('read|'))) {
-        const [, messageId = '', workflowId = '', callId = ''] = id.split('|');
-        await this.db
-          .update(fileReads)
-          .set({ leftViewAt: new Date() })
-          .where(
-            and(
-              eq(fileReads.messageId, messageId),
-              eq(fileReads.workflowId, workflowId),
-              eq(fileReads.callId, callId),
-              isNull(fileReads.leftViewAt),
-            ),
-          );
-      }
+      await this.leave(decided.leaving);
       return decided;
     });
     const kept = new Set(run.files.kept);
@@ -2124,6 +2133,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               name: each.name,
               width: file.width ?? 0,
               height: file.height ?? 0,
+              ...(each.callId === undefined && { label: photoLine(each.name, file.id) }),
             });
             continue;
           }
@@ -2165,6 +2175,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const pieces: { messageId: string; position: number; text: string; image?: ImageRef }[] = [];
     // At most IMAGES_IN_VIEW pictures go, the newest; the others are named, as text that does not fit.
     let pictured = 0;
+    const went: string[] = [];
     for (const each of [...occurrences].sort((a, b) => b.seq - a.seq || b.order - a.order)) {
       const picture = pictures.get(each.id);
       if (picture) {
@@ -2174,7 +2185,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           if (size > older) goes = false;
           else older -= size;
         }
-        if (goes) pictured += 1;
+        if (goes) {
+          pictured += 1;
+          went.push(each.id);
+        }
         if (each.callId === undefined)
           pieces.push({
             messageId: each.messageId,
@@ -2217,6 +2231,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           [each.callId]: block ?? `Read ${each.name} (the file has since been deleted).`,
         });
     }
+    run.pictured = went;
+    // A read of a file deleted since: only the line that says so, also for a read that went before.
+    const gone = await this.files.existing(
+      replies.flatMap((row) => (row.tools as ToolCall[]).flatMap((call) => (call.file?.id ? [call.file.id] : []))),
+    );
+    for (const row of replies)
+      for (const call of row.tools as ToolCall[])
+        if (call.name === 'file_read' && call.status === 'done' && call.file?.id && !gone.has(call.file.id))
+          reads.set(row.id, { ...reads.get(row.id), [call.id]: `${call.file.name} has since been deleted.` });
     // A message's files, in their order, before its words; its pictures in the same order.
     for (const piece of [...pieces].sort((a, b) => a.position - b.position)) {
       texts.set(
@@ -2236,6 +2259,54 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     );
     const partial = run.filePartial;
     return { texts, reads, images, readImages, inView: run.files.kept.length > 0, partial };
+  }
+
+  // Occurrences that leave the view for good: attachments (`message` or `message:position`) and reads (`read|…`).
+  private async leave(ids: string[]): Promise<void> {
+    for (const id of ids.filter((each) => !each.startsWith('read|'))) {
+      const [messageId = '', position = '0'] = id.split(':');
+      await this.db
+        .update(messageFiles)
+        .set({ leftViewAt: new Date() })
+        .where(
+          and(
+            eq(messageFiles.messageId, messageId),
+            eq(messageFiles.position, Number(position)),
+            isNull(messageFiles.leftViewAt),
+          ),
+        );
+    }
+    for (const id of ids.filter((each) => each.startsWith('read|'))) {
+      const [, messageId = '', workflowId = '', callId = ''] = id.split('|');
+      await this.db
+        .update(fileReads)
+        .set({ leftViewAt: new Date() })
+        .where(
+          and(
+            eq(fileReads.messageId, messageId),
+            eq(fileReads.workflowId, workflowId),
+            eq(fileReads.callId, callId),
+            isNull(fileReads.leftViewAt),
+          ),
+        );
+    }
+  }
+
+  // A request refused for its size while it carried pictures: they leave the view for good (those of the messages and
+  // earlier reads, and those this reply read), so the next message does not send them again; they stay in Files.
+  private async picturesLeave(run: Run): Promise<void> {
+    await this.leave(run.pictured ?? []);
+    await this.db
+      .update(fileReads)
+      .set({ leftViewAt: new Date() })
+      .where(
+        and(
+          eq(fileReads.messageId, run.id),
+          eq(fileReads.workflowId, run.workflowId),
+          isNull(fileReads.leftViewAt),
+          inArray(fileReads.fileId, this.db.select({ id: files.id }).from(files).where(eq(files.kind, 'image'))),
+        ),
+      );
   }
 
   // A picture's resized copy as a request sends it, read once for the reply and never kept beyond it. A file deleted

@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { BUSY, imageTypeOf, isHeic, makeCopies, WAITING } from './images';
+import { BUSY, imageTypeOf, isHeic, makeCopies, queueEnd, WAITING } from './images';
 
 describe('pictures', () => {
   it('knows the four kinds and HEIC by their bytes, not their names', async () => {
@@ -40,5 +40,20 @@ describe('pictures', () => {
     expect((refused[0] as PromiseRejectedResult).reason).toMatchObject({ status: 503, message: BUSY });
     // Once they are made, the next is taken again.
     expect((await makeCopies(large)).width).toBe(1568);
+    // The end of the queue holds nothing of what was made.
+    expect(await queueEnd()).toBeUndefined();
+  });
+
+  it('keeps a JPEG copy for a picture without an alpha channel, and a PNG copy for one with it', async () => {
+    const opaque = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#123' } })
+      .png()
+      .toBuffer();
+    const clear = await sharp({
+      create: { width: 8, height: 8, channels: 4, background: { r: 1, g: 2, b: 3, alpha: 0.2 } },
+    })
+      .webp()
+      .toBuffer();
+    expect((await makeCopies(opaque)).sizedName).toBe('.sized.jpg');
+    expect((await makeCopies(clear)).sizedName).toBe('.sized.png');
   });
 });

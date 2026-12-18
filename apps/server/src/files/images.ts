@@ -48,7 +48,8 @@ export const THUMBNAIL = '.thumb.jpg';
 
 export type Copies = { sized: Buffer; sizedName: string; thumb: Buffer; width: number; height: number };
 
-let busy: Promise<unknown> = Promise.resolve();
+// The end of the queue: it holds nothing of the pictures made.
+let busy: Promise<void> = Promise.resolve();
 // The uploads whose picture is being made or waits.
 let pending = 0;
 
@@ -58,7 +59,10 @@ export async function makeCopies(bytes: Buffer): Promise<Copies> {
   if (pending > WAITING) throw new ServiceUnavailableException(BUSY);
   pending += 1;
   const turn = busy.then(() => copiesOf(bytes));
-  busy = turn.catch(() => undefined);
+  busy = turn.then(
+    () => undefined,
+    () => undefined,
+  );
   try {
     return await turn;
   } finally {
@@ -66,12 +70,16 @@ export async function makeCopies(bytes: Buffer): Promise<Copies> {
   }
 }
 
+// The queue, once what is in it is done: for a test that nothing made is held.
+export const queueEnd = () => busy;
+
 async function copiesOf(bytes: Buffer): Promise<Copies> {
   try {
     const input = () => sharp(bytes, { failOn: 'warning', limitInputPixels: MAX_PIXELS, autoOrient: true });
-    const stats = await input().stats();
+    // Transparency, from the header: a JPEG has none, and no picture is read whole to find out.
+    const opaque = !(await input().metadata()).hasAlpha;
     const fit = { width: SIZED, height: SIZED, fit: 'inside' as const, withoutEnlargement: true };
-    const sized = stats.isOpaque
+    const sized = opaque
       ? await input().resize(fit).jpeg({ quality: 82 }).toBuffer({ resolveWithObject: true })
       : await input().resize(fit).png().toBuffer({ resolveWithObject: true });
     const thumb = await sharp(sized.data)
@@ -81,7 +89,7 @@ async function copiesOf(bytes: Buffer): Promise<Copies> {
       .toBuffer();
     return {
       sized: sized.data,
-      sizedName: stats.isOpaque ? SIZED_JPEG : SIZED_PNG,
+      sizedName: opaque ? SIZED_JPEG : SIZED_PNG,
       thumb,
       width: sized.info.width,
       height: sized.info.height,

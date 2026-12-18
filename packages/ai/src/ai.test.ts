@@ -9,6 +9,7 @@ import {
   generateReply,
   imageTokens,
   isStuck,
+  limitImages,
   messageSize,
   ownSearchTools,
   streamReply,
@@ -771,10 +772,16 @@ describe('pictures', () => {
   it('sends the pictures of a message before its words, read by the loader, or the line of one that is gone', async () => {
     const { fetch, calls } = stubFetch(() => sse([chunk({ role: 'assistant', content: 'Ok' }), chunk({}, 'stop')]));
     const image = { fileId: 'f1', name: 'receipt.jpg', width: 2, height: 2 };
-    const gone = { fileId: 'f2', name: 'old.jpg', width: 2, height: 2 };
+    const gone = { fileId: 'f2', name: 'old.jpg', width: 2, height: 2, label: '[Photo: old.jpg]' };
     const request = {
       system: 'You are Kite.',
-      messages: [{ role: 'user' as const, content: '[Photo: receipt.jpg]\nThe total?', images: [image, gone] }],
+      messages: [
+        {
+          role: 'user' as const,
+          content: '[Photo: receipt.jpg]\n[Photo: old.jpg]\nThe total?',
+          images: [image, gone],
+        },
+      ],
       images: async (each: typeof image) =>
         each.fileId === 'f1'
           ? { data: new Uint8Array([1, 2, 3]), mediaType: 'image/jpeg' }
@@ -788,8 +795,8 @@ describe('pictures', () => {
         role: 'user',
         content: [
           { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AQID' } },
-          { type: 'text', text: '[old.jpg has since been deleted.]' },
-          { type: 'text', text: '[Photo: receipt.jpg]\nThe total?' },
+          // A deleted picture: its line alone, in the place of the one that named it.
+          { type: 'text', text: '[Photo: receipt.jpg]\n[old.jpg has since been deleted.]\nThe total?' },
         ],
       },
     ]);
@@ -799,8 +806,58 @@ describe('pictures', () => {
     }
     expect(bodyOf(calls[1]).messages).toEqual([
       { role: 'system', content: 'You are Kite.' },
-      { role: 'user', content: '[Photo: receipt.jpg]\nThe total?' },
+      { role: 'user', content: '[Photo: receipt.jpg]\n[Photo: old.jpg]\nThe total?' },
     ]);
+  });
+
+  it('sends at most so many pictures in each call, the newest, the older ones and those over the room as their lines', () => {
+    const header = (width: number, height: number) => png(width, height).subarray(0, 24);
+    const picture = (id: string) => ({
+      type: 'file' as const,
+      data: header(1500, 750),
+      mediaType: 'image/png',
+      providerOptions: { yana: { fileId: id, name: `${id}.png`, label: `[Photo: ${id}.png]` } },
+    });
+    const first = {
+      role: 'user' as const,
+      content: [picture('a'), picture('b'), { type: 'text' as const, text: '[Photo: a.png]\n[Photo: b.png]\nLook' }],
+    };
+    const read = {
+      role: 'tool' as const,
+      content: [
+        {
+          type: 'tool-result' as const,
+          toolCallId: 'r',
+          toolName: 'file_read',
+          output: {
+            type: 'content' as const,
+            value: [
+              { type: 'text' as const, text: 'c.png, a photo:' },
+              {
+                type: 'file' as const,
+                mediaType: 'image/png',
+                data: { type: 'data' as const, data: Buffer.from(header(1500, 750)).toString('base64') },
+                providerOptions: { yana: { fileId: 'c', name: 'c.png', label: '' } },
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const kept = new WeakSet<object>([first]);
+    const limit = { max: 2, reference: (image: { name: string }) => `[${image.name}: not included here]` };
+    const out = limitImages([first, read], limit, { room: Number.POSITIVE_INFINITY, size: () => 0, kept });
+    expect(out[0]?.content).toEqual([
+      picture('b'),
+      { type: 'text', text: '[a.png: not included here]\n[Photo: b.png]\nLook' },
+    ]);
+    expect(kept.has(out[0] as object)).toBe(true);
+    expect(out[1]).toBe(read);
+    // Over the room: the oldest of the newest two gives way too.
+    const size = (text: string) => text.length;
+    const lighter = limitImages([first, read], limit, { room: 2200, size });
+    expect(JSON.stringify(lighter[0]?.content)).not.toContain('"file"');
+    expect(JSON.stringify(lighter[1]?.content)).toContain('"file"');
   });
 
   it('counts a picture by its pixels, never its bytes as text, also when a later call is fitted', () => {

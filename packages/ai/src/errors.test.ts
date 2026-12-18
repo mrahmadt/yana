@@ -1,6 +1,7 @@
+import { APICallError } from 'ai';
 import { describe, expect, it } from 'vitest';
 import { listModels } from './ai';
-import { AiError, httpError, toAiError } from './errors';
+import { AiError, cleanError, httpError, toAiError } from './errors';
 import { json, stubFetch } from './test-helpers';
 
 describe('httpError', () => {
@@ -25,8 +26,38 @@ describe('httpError', () => {
       'Image input is not supported for this model',
     ])
       expect(httpError(400, text, 'OpenRouter').code).toBe('images');
-    for (const text of ['Image is too large: at most 5 MB', 'Could not process image', 'Too many images: at most 20'])
+    for (const text of [
+      'Image is too large: at most 5 MB',
+      'This model does not support images larger than 5 MB',
+      'Could not process image',
+      'Too many images: at most 20',
+      'This model does not support images in tool results',
+    ])
       expect(httpError(400, text, 'OpenRouter').code).not.toBe('images');
+    // Pictures in a tool's result, and a picture too large, are told apart; damage and count say nothing.
+    expect(httpError(400, 'Image content is not supported in tool messages', 'X').code).toBe('tool_images');
+    expect(httpError(400, 'This model does not support images in tool results', 'X').code).toBe('tool_images');
+    expect(httpError(400, 'This model does not support images larger than 5 MB', 'X').code).toBe('too_large');
+    expect(httpError(400, 'Could not process image', 'X').code).toBe('provider');
+    expect(httpError(413, 'Request Entity Too Large', 'X').code).toBe('too_large');
+  });
+
+  it('keeps nothing of the request in a failure, and no long run of encoded data', () => {
+    const picture = 'A'.repeat(5000);
+    const failure = new APICallError({
+      message: `Bad image data:image/jpeg;base64,${picture}`,
+      url: 'https://api.example/v1',
+      requestBodyValues: { messages: [{ content: [{ image_url: `data:image/jpeg;base64,${picture}` }] }] },
+      statusCode: 400,
+      responseBody: `{"error":"bad ${picture}"}`,
+    });
+    const clean = cleanError(failure);
+    expect(APICallError.isInstance(clean)).toBe(true);
+    expect(JSON.stringify(clean)).not.toContain('AAAAAAAAAA');
+    expect(JSON.stringify({ ...(clean as object) })).not.toContain('AAAAAAAAAA');
+    expect(clean).toMatchObject({ statusCode: 400, requestBodyValues: {} });
+    const plain = cleanError(Object.assign(new Error(`stream ${picture}`), { statusCode: 400 }));
+    expect(plain).toMatchObject({ statusCode: 400, message: 'stream [data]' });
   });
 
   it('never copies what the provider said', () => {

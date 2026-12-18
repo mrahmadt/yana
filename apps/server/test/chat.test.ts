@@ -56,8 +56,9 @@ function startFakeAi() {
     release: () => {},
     // What the provider reports a reply's request took; null: nothing, as some servers do.
     promptTokens: null as number | null,
-    // The next requests of replies are refused with these errors (HTTP 400), one each.
+    // The next requests of replies are refused with these errors (HTTP 400, or `refuseStatus`), one each.
     refuse: [] as string[],
+    refuseStatus: 400,
     // A request that follows a tool call is refused with this error (HTTP 400).
     refuseAfterTool: null as string | null,
     // What the writer of a chat's summary answers ('' fails it, as an empty summary does), and what it was asked.
@@ -167,7 +168,7 @@ function startFakeAi() {
         state.refuse.shift() ??
         (parsed.messages.some((message: { role: string }) => message.role === 'tool') ? state.refuseAfterTool : null);
       if (refusal) {
-        response.statusCode = 400;
+        response.statusCode = state.refuseStatus;
         response.setHeader('content-type', 'application/json');
         response.end(JSON.stringify({ error: { message: refusal } }));
         return;
@@ -3263,7 +3264,7 @@ describe('images', () => {
     const copy = (await admin.raw('GET', `/api/files/${note.id}/sized`)).body.toString('base64');
     expect(readResult()).toEqual([
       { type: 'text', text: 'wifi-note.jpg, a photo:' },
-      { type: 'file', mediaType: 'image/jpeg', data: { type: 'data', data: copy } },
+      expect.objectContaining({ type: 'file', mediaType: 'image/jpeg', data: { type: 'data', data: copy } }),
     ]);
     const reads = await yana.db.pool.query('select start, "end" from file_reads where file_id = $1', [note.id]);
     expect(reads.rows).toEqual([{ start: 0, end: 0 }]);
@@ -3271,7 +3272,7 @@ describe('images', () => {
     await say('And the guest network name?');
     expect(readResult()).toEqual([
       { type: 'text', text: 'wifi-note.jpg, a photo:' },
-      { type: 'file', mediaType: 'image/jpeg', data: { type: 'data', data: copy } },
+      expect.objectContaining({ type: 'file', mediaType: 'image/jpeg', data: { type: 'data', data: copy } }),
     ]);
     // A route that takes no pictures in a tool's result, and a model that does not see, are told in words.
     await route('openrouter');
@@ -3293,7 +3294,7 @@ describe('images', () => {
     const copy = (await admin.raw('GET', `/api/files/${note.id}/sized`)).body.toString('base64');
     const parts = [
       { type: 'text', text: 'code-note.jpg, a photo:' },
-      { type: 'file', mediaType: 'image/jpeg', data: { type: 'data', data: copy } },
+      expect.objectContaining({ type: 'file', mediaType: 'image/jpeg', data: { type: 'data', data: copy } }),
     ];
     await effortOf(2);
     try {
@@ -3409,5 +3410,168 @@ describe('images', () => {
       .limits;
     expect(after['test-model']).toEqual({ learned: 9000 });
     await yana.db.pool.query(`update ai_connections set limits = '{}'::jsonb where id = $1`, [connectionId]);
+  });
+  it('saves nothing of a picture when a request that carried it fails', async () => {
+    await route('openai');
+    const card = (await upload('id-card.jpg', await photo(500, 300, '#4422aa'))).json;
+    const copy = (await admin.raw('GET', `/api/files/${card.id}/sized`)).body.toString('base64');
+    ai.refuse.push('Something about this request was wrong.');
+    const failed = await say('Read my ID card', [card.id]);
+    expect(failed.ended.status).toBe('failed');
+    const saved = await yana.db.pool.query(
+      `select coalesce(output, '') || coalesce(error, '') as kept from dbos.operation_outputs
+       where workflow_uuid = (select workflow_id from messages where id = $1)`,
+      [failed.ended.id],
+    );
+    const kept = saved.rows.map((row) => String(row.kept)).join('\n');
+    expect(kept).toContain('Something about this request was wrong.');
+    expect(kept).not.toContain(copy.slice(0, 200));
+    expect(kept).not.toContain('data:image');
+  });
+
+  it('sends at most 8 pictures in every call, with those the reply reads and those a saved step read', async () => {
+    await route('openai');
+    // A quiet hour: earlier pictures leave.
+    await yana.db.pool.query(
+      `update messages set ended_at = now() - interval '2 hours' where chat_id = $1 and role = 'assistant'`,
+      [chat],
+    );
+    const eight: string[] = [];
+    for (let index = 0; index < 8; index += 1)
+      eight.push((await upload(`eight-${index}.jpg`, await photo(40, 30, `#0${index}0000`))).json.id);
+    const ninth = (await upload('ninth.jpg', await photo(40, 30, '#00aa00'))).json;
+    // Pictures in a call: the person's, and those in tools' results (written as text by this test server).
+    const counted = () =>
+      pictures().length +
+      sentOf()
+        .filter((message) => message.role === 'tool')
+        .reduce((sum, message) => sum + (textOf(message.content).match(/"type":"file"/g) ?? []).length, 0);
+    ai.calls.push({ name: 'file_read', args: [{ id: ninth.id }] });
+    await say('Compare these with the ninth', eight);
+    expect(counted()).toBe(8);
+    expect(readResult()).toEqual([
+      { type: 'text', text: 'ninth.jpg, a photo:' },
+      expect.objectContaining({ type: 'file', mediaType: 'image/jpeg' }),
+    ]);
+    // The oldest gave way: its reference line in the place of the line that named it.
+    const words = asked()
+      .map((turn) => textOf(turn.content))
+      .join('\n');
+    expect(words).toContain(
+      `[A file was attached here: eight-0.jpg (id ${eight[0]}). It is in Files, not included here`,
+    );
+    expect(words).not.toContain(`[Photo: eight-0.jpg (id ${eight[0]})]`);
+    // Keep going after a read: the saved read and the message's eight still make 8.
+    await yana.db.pool.query(
+      `update messages set ended_at = now() - interval '2 hours' where chat_id = $1 and role = 'assistant'`,
+      [chat],
+    );
+    await effortOf(2);
+    try {
+      ai.calls.push({ name: 'file_read', args: [{ id: ninth.id }] });
+      const paused = (await say('Again, all nine', eight)).ended;
+      expect(paused.continuable).toBe(true);
+      const page = await listen(admin);
+      await admin.post(`/api/chats/${chat}/messages/${paused.id}/continue`, { attempt: paused.attempt });
+      await page.ended(paused.id, paused.attempt + 1);
+      page.close();
+      expect(counted()).toBe(8);
+      expect(JSON.stringify(sentOf())).toContain('ninth.jpg, a photo:');
+    } finally {
+      await effortOf(16);
+    }
+  });
+
+  it('learns only a refusal of all pictures; one in tools only turns those off, and one for size sends them no more', async () => {
+    await route('openai');
+    await yana.db.pool.query(
+      `update messages set ended_at = now() - interval '2 hours' where chat_id = $1 and role = 'assistant'`,
+      [chat],
+    );
+    const limits = async () =>
+      (await yana.db.pool.query('select limits from ai_connections where id = $1', [connectionId])).rows[0].limits[
+        'test-model'
+      ] ?? {};
+    const big = (await upload('big-scan.jpg', await photo(900, 600, '#998877'))).json;
+    // Too large: nothing is learned, and the next message carries no picture.
+    ai.refuse.push('This model does not support images larger than 5 MB');
+    expect((await say('What is this?', [big.id])).ended.status).toBe('failed');
+    expect(await limits()).toEqual({});
+    await say('Just say hello');
+    expect(pictures()).toEqual([]);
+    // A generic 413 too.
+    const other = (await upload('other-scan.jpg', await photo(900, 600, '#887766'))).json;
+    ai.refuse.push('Request Entity Too Large');
+    ai.refuseStatus = 413;
+    try {
+      expect((await say('And this?', [other.id])).ended.status).toBe('failed');
+    } finally {
+      ai.refuseStatus = 400;
+    }
+    await say('Hello again');
+    expect(pictures()).toEqual([]);
+    expect(await limits()).toEqual({});
+    // Refused in a tool's result: only that is learned; file_read then answers in words, and pictures still go.
+    ai.calls.push({ name: 'file_read', args: [{ id: big.id }] });
+    ai.refuseAfterTool = 'This model does not support images in tool results';
+    try {
+      const refused = await say('Open the scan');
+      expect(refused.ended).toMatchObject({
+        status: 'failed',
+        error:
+          "Pics's current model can't open pictures from Files inside a reply. Try again: it will be told in words.",
+      });
+    } finally {
+      ai.refuseAfterTool = null;
+    }
+    expect(await limits()).toEqual({ noToolImages: true });
+    ai.calls.push({ name: 'file_read', args: [{ id: big.id }] });
+    await say('Open it now');
+    expect(readResult().error).toContain("This route can't open pictures from Files inside a reply.");
+    await say('Look at this one', [other.id]);
+    expect(pictures()).toHaveLength(1);
+  });
+
+  it('calibrates on the text alone: the pictures are kept apart in the usage row', async () => {
+    await route('openai');
+    await yana.db.pool.query(
+      `update messages set ended_at = now() - interval '2 hours' where chat_id = $1 and role = 'assistant'`,
+      [chat],
+    );
+    const shot = (await upload('calibrate.jpg', await photo(1200, 1600, '#556677'))).json;
+    const tokens = Math.ceil((shot.width * shot.height) / 750);
+    ai.promptTokens = 10_000 + tokens;
+    try {
+      const sent = await say('What is in it?', [shot.id]);
+      const usage = (
+        await yana.db.pool.query('select estimate, images, input from ai_usage where message_id = $1 and step = 0', [
+          sent.ended.id,
+        ])
+      ).rows[0];
+      expect(usage.images).toBe(tokens);
+      expect(usage.estimate).toBeLessThan(10_000);
+      const service = yana.app.get(ChatService);
+      const calibration = await Reflect.get(service, 'calibration').call(service, {
+        chatId: chat,
+        model: { ref: { connectionId, model: 'test-model' } },
+      });
+      expect(calibration).toEqual({ estimate: usage.estimate, input: 10_000 });
+    } finally {
+      ai.promptTokens = null;
+    }
+  });
+
+  it('gives only the deletion line for a picture read before and deleted since', async () => {
+    await route('openai');
+    const gone = (await upload('gone-note.jpg', await photo(200, 100, '#111111'))).json;
+    ai.calls.push({ name: 'file_read', args: [{ id: gone.id }] });
+    await say('Read the note');
+    expect((await admin.request('DELETE', `/api/files/${gone.id}`)).status).toBe(204);
+    await say('What did it say?');
+    const results = sentOf()
+      .filter((message) => message.role === 'tool')
+      .map((message) => textOf(message.content));
+    expect(results.at(-1)).toBe('gone-note.jpg has since been deleted.');
+    expect(JSON.stringify(sentOf())).not.toContain('gone-note.jpg, a photo:');
   });
 });

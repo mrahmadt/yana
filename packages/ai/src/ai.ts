@@ -13,7 +13,6 @@ import {
   type ModelMessage,
   stepCountIs,
   streamText,
-  type TextPart,
   type ToolResultPart,
   type ToolSet,
   tool,
@@ -30,7 +29,7 @@ import {
   listOpenAiStyleModels,
   type ModelKind,
 } from './list-models';
-import { withAnthropicCache, withParams, withProviderOptions } from './middleware';
+import { withAnthropicCache, withCleanErrors, withParams, withProviderOptions } from './middleware';
 import { KEY_PROVIDERS, type KeyProvider } from './providers';
 import type { AiOptions, ChatGptCredential, CopilotCredential, Credential, KeyCredential, ListedModel } from './types';
 
@@ -378,8 +377,9 @@ export async function generateReply(
 }
 
 // A picture that a request carries, by reference: what a reply saves holds this, never the bytes, which are read when
-// the request is built. `width` and `height` are those of the copy that is sent, for the count.
-export type ImageRef = { fileId: string; name: string; width: number; height: number };
+// the request is built. `width` and `height` are those of the copy that is sent, for the count; `label`: the line of
+// the message's words that names it, which gives way to the line that replaces the picture.
+export type ImageRef = { fileId: string; name: string; width: number; height: number; label?: string };
 
 // What a picture counts, in tokens (Anthropic's published rule; OpenAI counts less), apart from the text calibration.
 export const imageTokens = (image: { width: number; height: number }) => Math.ceil((image.width * image.height) / 750);
@@ -403,32 +403,113 @@ export type ChatTurn =
 
 type ToolPart = Extract<ToolResultPart['output'], { type: 'content' }>['value'][number];
 
-// The pictures as parts of the person's message, each read by `load`.
-function messageImages(images: ImageRef[], load: ImageLoader): Promise<(TextPart | FilePart)[]> {
-  return Promise.all(
-    images.map(async (image): Promise<TextPart | FilePart> => {
-      const loaded = await load(image);
-      return 'text' in loaded
-        ? { type: 'text', text: loaded.text }
-        : { type: 'file', data: loaded.data, mediaType: loaded.mediaType };
-    }),
-  );
+// Which picture a part of a request is, under a name no provider reads, so that a picture over the limit can give way
+// to its reference line in a later call of the reply.
+const TAG = 'yana';
+const tagOf = (image: ImageRef) => ({ [TAG]: { fileId: image.fileId, name: image.name, label: image.label ?? '' } });
+
+// The person's message with its pictures before its words, each read by `load`. A picture that can no longer be read
+// is its line alone, in the place of the line that named it.
+async function userContent(turn: { content: string; images: ImageRef[] }, load: ImageLoader) {
+  let text = turn.content;
+  const parts: FilePart[] = [];
+  for (const image of turn.images) {
+    const loaded = await load(image);
+    if ('text' in loaded)
+      text =
+        image.label && text.includes(image.label) ? text.replace(image.label, loaded.text) : `${loaded.text}\n${text}`;
+    else parts.push({ type: 'file', data: loaded.data, mediaType: loaded.mediaType, providerOptions: tagOf(image) });
+  }
+  return parts.length > 0 ? [...parts, { type: 'text' as const, text }] : text;
 }
 
-// The same as parts of a tool's result.
-function toolImages(images: ImageRef[], load: ImageLoader): Promise<ToolPart[]> {
-  return Promise.all(
-    images.map(async (image): Promise<ToolPart> => {
-      const loaded = await load(image);
-      return 'text' in loaded
-        ? { type: 'text', text: loaded.text }
-        : {
-            type: 'file',
-            mediaType: loaded.mediaType,
-            data: { type: 'data', data: Buffer.from(loaded.data).toString('base64') },
-          };
-    }),
-  );
+// What a tool's result gives: its words and its pictures, or only the line of a picture that can no longer be read.
+async function toolContent(text: string, images: ImageRef[], load: ImageLoader): Promise<ToolResultPart['output']> {
+  const parts: ToolPart[] = [];
+  const gone: string[] = [];
+  for (const image of images) {
+    const loaded = await load(image);
+    if ('text' in loaded) gone.push(loaded.text);
+    else
+      parts.push({
+        type: 'file',
+        mediaType: loaded.mediaType,
+        data: { type: 'data', data: Buffer.from(loaded.data).toString('base64') },
+        providerOptions: tagOf(image),
+      });
+  }
+  return gone.length > 0
+    ? { type: 'text', value: gone.join('\n') }
+    : { type: 'content', value: [{ type: 'text', text }, ...parts] };
+}
+
+// The pictures of the messages beyond `max`, the oldest first, and then, while the messages count more than `room`
+// (by `size`), more of the oldest, each as its reference line (`reference`) in place of the line that named it. The
+// messages that `kept` holds stay held in their new form.
+export function limitImages(
+  messages: ModelMessage[],
+  limit: { max: number; reference: (image: { fileId: string; name: string }) => string },
+  fit?: { room: number; size: (text: string) => number; kept?: WeakSet<object> },
+): ModelMessage[] {
+  const places: { message: number; part: number; result?: number }[] = [];
+  messages.forEach((message, at) => {
+    if (!Array.isArray(message.content)) return;
+    message.content.forEach((part, index) => {
+      if (part.type === 'file' && part.providerOptions?.[TAG]) places.push({ message: at, part: index });
+      if (part.type === 'tool-result' && part.output.type === 'content')
+        part.output.value.forEach((inner, result) => {
+          if (inner.type === 'file' && inner.providerOptions?.[TAG]) places.push({ message: at, part: index, result });
+        });
+    });
+  });
+  const total = (list: ModelMessage[]) =>
+    list.reduce((sum, message) => sum + messageSize(message, fit?.size ?? (() => 0)), 0);
+  let out = messages;
+  const drop = (place: (typeof places)[number]) => {
+    const message = out[place.message];
+    if (!message || !Array.isArray(message.content)) return;
+    const content = [...message.content] as Array<(typeof message.content)[number]>;
+    const part = content[place.part];
+    if (!part) return;
+    if (place.result === undefined && part.type === 'file') {
+      const tag = part.providerOptions?.[TAG] as { fileId: string; name: string; label: string };
+      const line = limit.reference(tag);
+      const words = content.findIndex((each) => each.type === 'text' && tag.label && each.text.includes(tag.label));
+      const named = content[words];
+      if (named?.type === 'text') {
+        content[words] = { ...named, text: named.text.replace(tag.label, line) };
+        content.splice(place.part, 1, { type: 'text', text: '' });
+      } else content[place.part] = { type: 'text', text: line };
+    } else if (part.type === 'tool-result' && part.output.type === 'content' && place.result !== undefined) {
+      const inner = part.output.value[place.result];
+      const tag = (inner?.providerOptions?.[TAG] ?? {}) as { fileId: string; name: string };
+      content[place.part] = { ...part, output: { type: 'text', value: limit.reference(tag) } };
+    }
+    const changed = { ...message, content } as ModelMessage;
+    if (fit?.kept?.has(message)) fit.kept.add(changed);
+    out = out.map((each, at) => (at === place.message ? changed : each));
+  };
+  // Newest last: those before the newest `max` give way.
+  for (const place of places.slice(0, Math.max(0, places.length - limit.max))) drop(place);
+  if (fit)
+    for (const place of places.slice(Math.max(0, places.length - limit.max))) {
+      if (total(out) <= fit.room) break;
+      drop(place);
+    }
+  // Empty text parts left where a picture was.
+  return out === messages
+    ? messages
+    : out.map((message) => {
+        if (message === messages[out.indexOf(message)] || !Array.isArray(message.content)) return message;
+        const tidy = {
+          ...message,
+          content: (message.content as { type: string; text?: string }[]).filter(
+            (part) => part.type !== 'text' || part.text !== '',
+          ),
+        } as ModelMessage;
+        if (fit?.kept?.has(message)) fit.kept.add(tidy);
+        return tidy;
+      });
 }
 
 // The conversation as the AI SDK takes it. `withTools`: earlier tool calls are given only when the request offers
@@ -448,10 +529,7 @@ async function modelMessages(
     if (turn.role === 'user') {
       const message: ModelMessage =
         load && turn.images?.length
-          ? {
-              role: 'user',
-              content: [...(await messageImages(turn.images, load)), { type: 'text', text: turn.content }],
-            }
+          ? { role: 'user', content: await userContent({ content: turn.content, images: turn.images }, load) }
           : { role: 'user', content: turn.content };
       if (turn.keep) kept?.add(message);
       out.push(message);
@@ -472,10 +550,7 @@ async function modelMessages(
           toolName: call.name,
           output:
             load && call.images?.length
-              ? {
-                  type: 'content',
-                  value: [{ type: 'text', text: call.result }, ...(await toolImages(call.images, load))],
-                }
+              ? await toolContent(call.result, call.images, load)
               : { type: 'text', value: call.result },
         }),
       ),
@@ -691,10 +766,7 @@ function sdkTools(tools: Record<string, ChatTool>, step: () => number, load?: Im
             // Its pictures are read now, also when a recovered reply replays the call from its saved result.
             const content = load ? chatTool.forModelContent?.(output) : null;
             if (!content || !load) return json(chatTool, output);
-            return {
-              type: 'content' as const,
-              value: [{ type: 'text' as const, text: content.text }, ...(await toolImages(content.images, load))],
-            };
+            return toolContent(content.text, content.images, load);
           },
         }),
         execute: async (input: unknown, { toolCallId }: { toolCallId: string }) => {
@@ -744,6 +816,9 @@ export async function* streamReply(
     ownSearch?: { tools: Record<string, unknown>; replaces: string[] };
     // Reads the pictures that the messages and the tools' results name; without it, none are sent.
     images?: ImageLoader;
+    // The most pictures in each model call, the newest, with what an older one is replaced by. A later call also turns
+    // its oldest pictures into their lines before it leaves out messages to fit.
+    imageLimit?: { max: number; reference: (image: { fileId: string; name: string }) => string };
   },
   options: AiOptions = {},
 ): AsyncGenerator<ReplyPart> {
@@ -753,7 +828,10 @@ export async function* streamReply(
   let gave = false;
   for (;;) {
     try {
-      const plain = await languageModel(credential, modelId, options);
+      // A failure is cleaned before the durable wrapper saves it: never the request, which holds the pictures.
+      const plain = withCleanErrors(
+        (await languageModel(credential, modelId, options)) as Parameters<typeof withCleanErrors>[0],
+      );
       const model = request.durable ? request.durable.model(plain) : plain;
       let current = 0;
       let lastTurn = false;
@@ -777,7 +855,7 @@ export async function* streamReply(
         maxRetries: 1,
         onError: quiet,
         maxOutputTokens: request.maxOutputTokens,
-        ...((request.fit || effort) && {
+        ...((request.fit || effort || request.imageLimit) && {
           prepareStep: ({ stepNumber, messages, steps }) => {
             current = stepNumber;
             const fit = request.fit;
@@ -790,11 +868,19 @@ export async function* streamReply(
             );
             const ending: ModelMessage[] = lastTurn && effort ? [{ role: 'user', content: effort.lastLine }] : [];
             const last = lastTurn ? { toolChoice: 'none' as const } : {};
-            if (stepNumber === 0 || !fit) return { ...last, ...(lastTurn && { messages: [...messages, ...ending] }) };
+            // One count of pictures for the whole call: the person's, the restored reads' and those the reply read.
+            const limit = request.imageLimit;
+            const capped = limit
+              ? limitImages(messages, limit, { room: Number.POSITIVE_INFINITY, size: () => 0, kept: keep })
+              : messages;
+            if (stepNumber === 0 || !fit)
+              return { ...last, ...((lastTurn || capped !== messages) && { messages: [...capped, ...ending] }) };
             for (const instructions of [system, fit.shorter].filter((each) => each !== undefined)) {
               const room =
                 fit.room - fit.size(instructions) - ending.reduce((sum, m) => sum + fit.size(String(m.content)), 0);
-              const fits = fitted(messages, { room, size: fit.size, kept: keep });
+              // Pictures give way first, the oldest first, then whole messages.
+              const lighter = limit ? limitImages(capped, limit, { room, size: fit.size, kept: keep }) : capped;
+              const fits = fitted(lighter, { room, size: fit.size, kept: keep });
               if (fits.reduce((sum, message) => sum + messageSize(message, fit.size), 0) <= room)
                 return { ...last, instructions, messages: [...fits, ...ending] };
             }
