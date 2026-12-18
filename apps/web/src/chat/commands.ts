@@ -1,4 +1,9 @@
-import { isCommandDraft } from '@app/contracts';
+import { type ChatTokens, isCommandDraft } from '@app/contracts';
+
+// Cache activity is already part of input. A missing count makes the total unknown, not zero.
+export function usageTotal({ input, output }: ChatTokens): number | null {
+  return input === null || output === null ? null : input + output;
+}
 
 // In picker and help order. Custom text is only accepted by /find.
 export const commands = [
