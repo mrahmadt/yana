@@ -448,6 +448,7 @@ export default interface Resources {
       "minimum": "Reminders must be at least 5 minutes apart.",
       "missed_one": "Missed {{count}}",
       "missed_other": "Missed {{count}}",
+      "missingEnd": "Choose an end time.",
       "monthDay": "Day of the month",
       "moreActions": "More actions for {{name}}",
       "name": "Name (optional)",
@@ -494,6 +495,7 @@ export default interface Resources {
       },
       "until": "Until",
       "when": "{{date}} · {{time}}",
+      "wholeNumber": "Enter a whole number above zero.",
       "window": "Limit to part of the day",
       "zone": "Times in {{zone}}"
     },

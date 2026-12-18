@@ -150,7 +150,13 @@ export function RepeatFields({ repeat, busy, set }: Fields) {
           <div className="routine-when">
             <Field
               label={t('routines.every')}
-              error={repeat.unit === 'minutes' && repeat.every > 0 && repeat.every < 5 ? t('routines.minimum') : null}
+              error={
+                !Number.isInteger(repeat.every) || repeat.every <= 0
+                  ? t('routines.wholeNumber')
+                  : repeat.unit === 'minutes' && repeat.every < 5
+                    ? t('routines.minimum')
+                    : null
+              }
             >
               {(props) => (
                 <input

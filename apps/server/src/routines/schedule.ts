@@ -4,7 +4,7 @@ import { dueInstant, localMinute } from './clock';
 
 const MINUTE = 60000;
 const DAY = 1440 * MINUTE;
-export const minutesOf = (rule: Extract<Repeat, { kind: 'interval' }>) =>
+const minutesOf = (rule: Extract<Repeat, { kind: 'interval' }>) =>
   rule.every * { minutes: 1, hours: 60, days: 1440 }[rule.unit];
 
 // Calendar arithmetic takes place on a local, uniform clock. Convert to an instant only in the space's zone.
@@ -17,6 +17,15 @@ const instant = (ms: number, zone: string) => {
   const { date, time } = parts(ms);
   return dueInstant(date, time, zone).getTime();
 };
+
+// The first implicit interval advances the same local clock as all later intervals. Converting
+// elapsed UTC time back to a repeated hour would run it an hour early.
+export function intervalStart(sent: Date, rule: Extract<Repeat, { kind: 'interval' }>, zone: string) {
+  const local = Date.parse(`${localMinute(sent, zone).replace(' ', 'T')}Z`);
+  const first = local + minutesOf(rule) * MINUTE;
+  if (first >= Date.parse('9999-12-31')) throw new BadRequestException('Choose a shorter repeat.');
+  return parts(first);
+}
 
 function matches(date: Date, rule: Repeat) {
   const weekday = date.getUTCDay();
@@ -53,7 +62,9 @@ function* batches(start: LocalMinute, rule: Repeat, zone: string, from: string) 
     const count = Math.ceil((day + end - first) / step);
     const at = instant(first, zone);
     const span = (count - 1) * step;
-    if (!span || instant(first + span, zone) === at + span) {
+    const until = rule.kind === 'interval' ? rule.until : undefined;
+    const allowed = (stamp: number) => !until || localMinute(new Date(stamp), zone).slice(11) < until;
+    if ((!span || instant(first + span, zone) === at + span) && allowed(at + span)) {
       yield { first, at, count, step };
       continue;
     }
@@ -62,7 +73,12 @@ function* batches(start: LocalMinute, rule: Repeat, zone: string, from: string) 
       const local = first + i * step;
       times.set(instant(local, zone), local);
     }
-    for (const [time, local] of [...times].sort(([a], [b]) => a - b)) yield { first: local, at: time, count: 1, step };
+    let previous = Number.NEGATIVE_INFINITY;
+    for (const [time, local] of [...times].sort(([a], [b]) => a - b)) {
+      if (time - previous < 5 * MINUTE || !allowed(time)) continue;
+      previous = time;
+      yield { first: local, at: time, count: 1, step };
+    }
   }
 }
 

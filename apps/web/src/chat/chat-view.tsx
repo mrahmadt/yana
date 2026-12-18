@@ -484,7 +484,7 @@ export function ChatView({
                             message={message}
                             scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
                             savedId={saved ? (saved.get(message.id) ?? null) : undefined}
-                            timeZone={me.user.timeZone ?? undefined}
+                            timeZone={message.routine?.timeZone ?? me.user.timeZone ?? undefined}
                             readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
                             announce={setAnnounce}
                           />

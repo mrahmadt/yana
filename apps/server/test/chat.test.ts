@@ -1411,6 +1411,22 @@ describe('chat reminders', () => {
     expect(await list()).toHaveLength(2);
   });
 
+  it('keeps the date and hour on conversion to daily and requires a start for new windows', async () => {
+    const { path, list, say } = await create();
+    const original = { date: '2099-01-01', time: '18:00', message: 'Call Dad' };
+    const saved = (await admin.post(path, original)).json;
+    const changed = await say('Make that daily', { action: 'save', id: saved.id, repeat: { kind: 'daily' } });
+    expect(changed.call?.status).toBe('done');
+    expect(await list()).toMatchObject([{ ...original, repeat: { kind: 'daily' } }]);
+    const window = await say('Repeat until noon', {
+      action: 'save',
+      message: 'Piano',
+      repeat: { kind: 'interval', every: 15, unit: 'minutes', days: [1], until: '12:00' },
+    });
+    expect(window.call?.status).toBe('failed');
+    expect(await list()).toHaveLength(1);
+  });
+
   it('keeps a committed save and its Undo if the rest of the reply failed and is retried', async () => {
     const { chat, path, say, list } = await create();
     ai.refuseAfterTool = 'Bad response after a tool';

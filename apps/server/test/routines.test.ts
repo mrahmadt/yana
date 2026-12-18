@@ -420,6 +420,18 @@ describe('assistant routines', () => {
     expect(resumed.json.date).toBe(after.date);
   });
 
+  it('never silently replaces an expired preview with a later first run', async () => {
+    const { path } = await space('Preview');
+    const input = { ...draft, repeat: { kind: 'daily' } };
+    const expectedNext = '2020-01-01T06:00:00.000Z';
+    expect((await owner.post(path, { ...input, expectedNext })).status).toBe(409);
+    expect((await owner.get(path)).json.routines).toHaveLength(0);
+    const created = await owner.post(path, { ...input, expectedNext: '2099-03-07T06:00:00.000Z' });
+    expect(created.status).toBe(201);
+    expect((await owner.put(`${path}/${created.json.id}`, { ...input, time: '09:30', expectedNext })).status).toBe(409);
+    expect((await owner.get(path)).json.routines[0].time).toBe('09:00');
+  });
+
   it('removes the right reminders with an assistant, space or account', async () => {
     const home = await space('Cleanup');
     const second = (

@@ -21,7 +21,7 @@ import { parseBody } from '../http';
 import { looksLikeSecret } from '../memory/secret-like';
 import { DB } from '../tokens';
 import { dueInstant, localMinute } from './clock';
-import { minutesOf, pattern, schedule } from './schedule';
+import { intervalStart, pattern, schedule } from './schedule';
 import type { RoutineCommand } from './tool';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -97,6 +97,13 @@ function definition(row: Reminder | null, draft: ReminderDraft, clock: Clock) {
   if (!same && draft.version && draft.version !== row?.occurrenceId) throw stale();
   if (repeat) parseBody(RoutinePreviewSchema, { ...start, repeat });
   const when = same && row ? { date: row.date, time: row.time } : nextTime(start, repeat, clock);
+  if (
+    !same &&
+    repeat &&
+    draft.expectedNext &&
+    Date.parse(draft.expectedNext) !== dueInstant(when.date, when.time, clock.timeZone).getTime()
+  )
+    throw new ConflictException('The next time changed. Check the new dates and save again.');
   return {
     ...when,
     repeat,
@@ -347,20 +354,23 @@ export class RoutinesService {
         }
         const repeat =
           input.repeat === undefined ? (before?.repeat ?? null) : parseBody(RepeatSchema.nullable(), input.repeat);
-        const previous = repeat ? before?.start : before;
+        const previous = repeat ? (before?.start ?? before) : before;
+        if (repeat?.kind === 'interval' && repeat.until && !input.time && !previous)
+          throw new BadRequestException('Ask what time the repeating window starts.');
         if (input.minutes && (input.date || input.time || repeat))
           throw new BadRequestException('Choose either a date and time, a repeat or a one-time delay.');
-        const relative = repeat?.kind === 'interval' && !repeat.until && !previous && !input.time;
-        const delay = relative ? minutesOf(repeat) : input.minutes;
-        const at = new Date(call.sentAt.getTime() + (delay ?? 0) * 60000);
-        if (!Number.isFinite(at.getTime())) throw new BadRequestException('Choose a shorter repeat.');
-        const stamp = localMinute(at, timeZone);
+        const initial =
+          repeat?.kind === 'interval' && !repeat.until && !previous && !input.time
+            ? intervalStart(call.sentAt, repeat, timeZone)
+            : previous;
+        const stamp = localMinute(new Date(call.sentAt.getTime() + (input.minutes ?? 0) * 60000), timeZone);
         const draft = parseBody(ReminderInputSchema, {
           name: input.name ?? before?.name,
           message: input.message ?? before?.message,
-          date:
-            input.date ?? (delay ? stamp.slice(0, 10) : (previous?.date ?? (repeat ? stamp.slice(0, 10) : undefined))),
-          time: input.time ?? (delay ? stamp.slice(11) : (previous?.time ?? (repeat ? '09:00' : undefined))),
+          date: input.minutes
+            ? stamp.slice(0, 10)
+            : (input.date ?? initial?.date ?? (repeat ? stamp.slice(0, 10) : undefined)),
+          time: input.minutes ? stamp.slice(11) : (input.time ?? initial?.time ?? (repeat ? '09:00' : undefined)),
           repeat,
         });
         if (sensitive(draft)) throw new BadRequestException('Keep passwords and codes out of reminders.');
