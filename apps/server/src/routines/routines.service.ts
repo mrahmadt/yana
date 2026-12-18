@@ -20,6 +20,7 @@ export type ChatWrite = RoutineOwner & {
   callId: string;
   sentAt: Date;
   signal: AbortSignal;
+  listBudget?: () => number;
 };
 type Changes = Omit<Reminder, 'id' | 'enabled' | 'done'> | { enabled: boolean };
 const fields = {
@@ -36,6 +37,7 @@ export const mine = ({ userId, assistantId }: RoutineOwner) =>
 export const missing = () => new NotFoundException('This reminder no longer exists.');
 const stale = () => new ConflictException('This reminder has already run or changed. Check Routines.');
 const match = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
+const sensitive = (row: Pick<Reminder, 'name' | 'message'>) => looksLikeSecret(`${row.name ?? ''} ${row.message}`);
 const requireFuture = (input: Pick<Reminder, 'date' | 'time'>, now: string) => {
   if (`${input.date} ${input.time}` <= now) throw new BadRequestException('Choose a date and time in the future.');
 };
@@ -167,11 +169,30 @@ export class RoutinesService {
   async fromChat(call: ChatWrite, input: RoutineCommand): Promise<ToolOutcome> {
     if (input.action === 'list') {
       const { timeZone, routines: rows } = await this.list(call);
-      const reminders = rows.map((r) => ({ ...r, name: r.name?.slice(0, 100), message: r.message.slice(0, 300) }));
+      const offset = input.offset ?? 0;
+      const visible = rows.filter((row) => !sensitive(row)).slice(offset);
+      const reminders = [];
+      let budget = Math.min(3200, call.listBudget?.() ?? 3200);
+      for (const row of visible) {
+        const preview = (row.name?.length ?? 0) > 100 || row.message.length > 300;
+        const item = {
+          ...row,
+          name: row.name?.slice(0, 100),
+          message: row.message.slice(0, 300),
+          ...(preview && { preview }),
+        };
+        budget -= Buffer.byteLength(JSON.stringify(item)) + 1;
+        if (budget < 0 && reminders.length) break;
+        reminders.push(item);
+      }
       return {
         status: 'done',
         summary: 'Checked reminders',
-        output: { timeZone, reminders: reminders.filter((r) => !looksLikeSecret(`${r.name ?? ''} ${r.message}`)) },
+        output: {
+          timeZone,
+          reminders,
+          ...(reminders.length < visible.length && { nextOffset: offset + reminders.length }),
+        },
       };
     }
     return this.db.transaction(async (tx) => {
@@ -196,8 +217,6 @@ export class RoutinesService {
       let saved: Reminder;
       call.signal.throwIfAborted();
       if (input.action === 'save') {
-        if (looksLikeSecret(`${input.name ?? ''} ${input.message ?? ''}`))
-          throw new BadRequestException('Keep passwords and codes out of reminders.');
         const stamp = input.minutes
           ? localMinute(new Date(call.sentAt.getTime() + input.minutes * 60000), timeZone)
           : null;
@@ -205,9 +224,9 @@ export class RoutinesService {
           throw new BadRequestException('Choose either a date and time or a delay.');
         const draft = parseBody(ReminderInputSchema, {
           name: input.name,
-          message: input.message,
-          date: stamp?.slice(0, 10) ?? input.date,
-          time: stamp?.slice(11) ?? input.time,
+          message: input.message ?? before?.message,
+          date: stamp?.slice(0, 10) ?? input.date ?? before?.date,
+          time: stamp?.slice(11) ?? input.time ?? before?.time,
         });
         if (!input.id) {
           const rows = await tx.select(fields).from(routines).where(mine(call)).for('update');
@@ -223,6 +242,7 @@ export class RoutinesService {
           before = matches[0] ?? null;
         }
         if (before && input.name === undefined) draft.name = before.name;
+        if (sensitive(draft)) throw new BadRequestException('Keep passwords and codes out of reminders.');
         if (
           before &&
           before.date === draft.date &&
@@ -242,7 +262,12 @@ export class RoutinesService {
           saved = before;
           summary = 'Deleted reminder';
         } else {
-          saved = await this.apply(tx, call, before, { enabled: input.action === 'resume' }, now, occurrenceId);
+          const enabled = input.action === 'resume';
+          if (before.enabled === enabled) {
+            const same = `Reminder already ${before.done ? 'finished' : enabled ? 'on' : 'paused'}`;
+            return { status: 'done' as const, summary: same, output: { id: before.id, result: same } };
+          }
+          saved = await this.apply(tx, call, before, { enabled }, now, occurrenceId);
           summary = saved.enabled
             ? `Resumed reminder for ${saved.date} ${saved.time} (${timeZone})`
             : 'Paused reminder';

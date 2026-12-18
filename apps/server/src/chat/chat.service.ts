@@ -150,6 +150,7 @@ type Run = {
   learn?: LearnJob;
   // Whether a tool has begun to run: after that, a refused request is not sent again.
   toolStarted: boolean;
+  outsideRead?: boolean;
   // The DBOS workflow that writes this try.
   workflowId: string;
   // The pages the AI's own search cited; whether the effort limits ended it, and the steps to go on from.
@@ -331,6 +332,10 @@ const view = messageView;
 // The calls that had not ended when their reply did, as failed.
 const withEnded = (tools: ToolCall[]): ToolCall[] =>
   tools.map((call) => (call.status === 'running' ? { ...call, status: 'failed', summary: CUT_SHORT } : call));
+
+// Some providers count calls from zero again in each step. The workflow ID stays the same across recovery.
+const toolId = (run: Run, step: number, id: string) =>
+  run.choices?.reminderAt ? `${run.workflowId}:${step}:${id}` : id;
 
 // The same line for the live page and the saved reply, even if the reply stopped as the result arrived.
 const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
@@ -1495,6 +1500,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // One request of the reply: tells the pages each piece and each tool call as it comes.
   private async stream(run: Run, request: Built): Promise<void> {
     let saved = Date.now();
+    let step = 0;
     const meta = {
       kind: 'reply' as const,
       userId: run.userId,
@@ -1509,7 +1515,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     };
     for await (const part of this.ai.streamReply(run.model.ref, request, run.controller.signal, meta)) {
       if (run.ended) break;
-      if (part.type === 'usage') continue;
+      if (part.type === 'usage') {
+        step = part.step + 1;
+        continue;
+      }
       if (part.type === 'source') {
         if (
           /^https?:\/\//i.test(part.url) &&
@@ -1542,6 +1551,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         });
         run.text += part.text;
       } else if (part.type === 'search-queries') {
+        run.outsideRead = true;
         this.setCall(run, {
           id: `google-search:${run.attempt}:${part.step}`,
           name: 'google_search',
@@ -1550,9 +1560,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           ...searchLine(WEB_ACTIONS.search, part.queries),
         });
       } else if (part.type === 'tool-call') {
+        if (part.own || outsideCall(part.name)) run.outsideRead = true;
         const tool = part.own ? undefined : request.runTools[part.name];
         this.setCall(run, {
-          id: part.id,
+          id: toolId(run, step, part.id),
           name: part.name,
           offset: run.text.length,
           status: 'running',
@@ -1563,9 +1574,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       } else {
         // A tool's whole outcome comes with its result, also when DBOS replays a saved step without running it. The
         // provider may only say what it did with its result.
-        if (part.type === 'tool-result' && !run.outcomes.has(part.id)) {
+        const id = toolId(run, step, part.id);
+        if (part.type === 'tool-result' && !run.outcomes.has(id)) {
           const outcome = part.output as (ToolOutcome & { name?: string }) | undefined;
-          const call = run.tools.find((call) => call.id === part.id);
+          const call = run.tools.find((call) => call.id === id);
           const name = call?.name ?? '';
           if (part.own) {
             const queries = [...(part.queries ?? [])];
@@ -1575,16 +1587,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               : queries.length
                 ? WEB_ACTIONS.search
                 : 'Used the web';
-            run.outcomes.set(part.id, {
+            run.outcomes.set(id, {
               output: null,
               status: 'done',
               ...searchLine(action, queries),
               name,
             });
           } else if (outcome && typeof outcome === 'object' && 'status' in outcome && 'summary' in outcome)
-            run.outcomes.set(part.id, { ...outcome, name });
+            run.outcomes.set(id, { ...outcome, name });
         }
-        this.settleCall(run, part.id);
+        this.settleCall(run, id);
       }
       if (Date.now() - saved >= CHECKPOINT_MS) {
         saved = Date.now();
@@ -1659,7 +1671,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             const image = outcome?.image;
             return image ? { text: photoResult(image.name), images: [image] } : null;
           },
-          run: async (input: unknown, { id, step }: { id: string; step: number }) => {
+          run: async (input: unknown, { id: rawId, step }: { id: string; step: number }) => {
+            const id = toolId(run, step, rawId);
             // Calls past the limit of one model call do not run.
             const calls = (run.callsInStep.get(step) ?? 0) + 1;
             run.callsInStep.set(step, calls);
@@ -1679,6 +1692,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                 summary: '',
               };
             run.toolStarted = true;
+            if (outsideCall(name)) run.outsideRead = true;
             const running = tool.run(input, { signal: run.controller.signal, callId: id, step });
             run.running.add(running);
             try {
@@ -1814,6 +1828,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .orderBy(desc(chatSummaries.throughSeq))
       .limit(1);
     const before = await this.readBack(run, summary?.throughSeq ?? 0, room, cost);
+    const undone = await this.routines.undone(run.userId, run.assistantId, [
+      ...run.tools,
+      ...before.flatMap((row) => row.tools),
+    ]);
+    const outcome = (call: ToolCall) =>
+      call.reminder?.receiptId && undone.has(call.reminder.receiptId) ? 'Reminder change undone.' : call.summary;
+    // Try again only retries the answer. A previous attempt may already have made changes, even if later undone.
+    const committed = run.from
+      ? []
+      : run.tools.filter((call) => call.reminder && !call.id.startsWith(`${run.workflowId}:`));
+    const retry = committed.length
+      ? `Reminder actions from the earlier attempt (do not repeat): ${committed.map(outcome).join('; ')}. List to check the current state.`
+      : null;
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
@@ -1885,13 +1912,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             replyId: run.id,
             workflowId: run.workflowId,
             sentAt: new Date(run.choices.reminderAt),
+            listBudget: () => pageRoom,
           },
           () =>
-            taskHasAttachment ||
-            earlierRead ||
-            run.sources.length > 0 ||
-            run.tools.some(outside) ||
-            [...run.outcomes.values()].some(outside),
+            retry ??
+            (taskHasAttachment || earlierRead || run.outsideRead || run.sources.length || run.tools.some(outside)
+              ? 'Ask the person to request this change separately, without reading outside material.'
+              : null),
         ),
       }),
       ...webTools({
@@ -1931,8 +1958,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                 pageRoom - Math.ceil(pdfCost((await this.files.pdfText(row)).pages, cost) / multiplier) * 4,
               );
             await this.db.transaction(async (tx) => {
-              // A model that names two calls of one try alike (some local models count from zero each step): the newest read
-              // counts, as the page shows the newest call of that name.
               await tx
                 .insert(fileReads)
                 .values({
@@ -2013,7 +2038,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .join('\n');
     // The facts that fit go with the person's newest message, in this request only: in the instructions they would
     // change the start of every request, and the provider's cache of the conversation would be lost.
-    const block = memory?.kind === 'advanced' ? recallBlock(firstName, memory.recalled.map(factLine)) : '';
+    const block = [memory?.kind === 'advanced' ? recallBlock(firstName, memory.recalled.map(factLine)) : '', retry]
+      .filter(Boolean)
+      .join('\n\n');
     // The person's attached files: their content in their messages while in view, a reference line afterwards.
     const attached = await this.attachedFiles(
       run,
@@ -2033,7 +2060,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     for (const row of before)
       if (task.has(row.id)) {
         const steps = (row.continuation as Continuation | null)?.steps;
-        if (steps) taskSteps.set(row.id, await this.readSteps(run, steps, cost));
+        if (steps) taskSteps.set(row.id, await this.readSteps(run, steps, cost, undone));
       }
     const saved = before.map((row) => {
       const steps = taskSteps.get(row.id);
@@ -2045,6 +2072,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const readDocuments = attached.readDocuments.get(row.id);
       return {
         ...row,
+        tools: row.tools.map((call) => ({ ...call, summary: outcome(call) })),
         ...(file !== undefined && { text: withFile(file, row.text) }),
         ...(reads && { results: reads }),
         ...(images && { images }),
@@ -2108,7 +2136,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // left: what the oldest calls gave is left out first, then the oldest steps.
     const going: ChatTurn[] = [];
     if (run.from) {
-      for (const step of await this.readSteps(run, run.from.steps, cost))
+      for (const step of await this.readSteps(run, run.from.steps, cost, undone))
         going.push({
           role: 'assistant',
           content: step.text,
@@ -2762,12 +2790,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // Saved steps as they are sent again: a part of a file that a step read is read again from where it was, or said to
   // be deleted; a picture, a PDF as itself and pictures of a PDF's pages go so again, by reference, where the model and
   // its route take them (`cost` counts a PDF's text).
-  private async readSteps(run: Run, steps: SavedStep[], cost: (text: string) => number): Promise<SavedStep[]> {
+  private async readSteps(
+    run: Run,
+    steps: SavedStep[],
+    cost: (text: string) => number,
+    undone: Set<string>,
+  ): Promise<SavedStep[]> {
     const out: SavedStep[] = [];
     const sight = run.images ?? { sees: false, tools: false };
     for (const step of steps) {
       const calls: SavedStep['calls'] = [];
       for (const call of step.calls) {
+        const receipt = (call.output as ToolOutcome | null)?.reminder?.receiptId;
+        if (receipt && undone.has(receipt)) {
+          calls.push({ ...call, output: { result: 'Reminder change undone.' } });
+          continue;
+        }
         const kept = (
           call.output as {
             fileRead?: {

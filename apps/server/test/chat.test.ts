@@ -38,6 +38,7 @@ function startFakeAi() {
     cut: false,
     // Tool calls that the next answers make, one answer each, before the answers with text.
     calls: [] as { name: string; args: (Record<string, unknown> | ((history: string) => Record<string, unknown>))[] }[],
+    reuseCallId: false,
     // Refuse a request that offers tools, as a model server without tool support does.
     refuseTools: false,
     // Wait before answering a request that follows a tool call, until `release` is called.
@@ -219,7 +220,7 @@ function startFakeAi() {
           role: 'assistant',
           tool_calls: next.args.map((args, index) => ({
             index,
-            id: `call_${state.requests.length}_${index}`,
+            id: state.reuseCallId ? `call_${index}` : `call_${state.requests.length}_${index}`,
             type: 'function',
             function: {
               name: next.name,
@@ -1238,6 +1239,52 @@ describe('chat reminders', () => {
     expect(await list()).toEqual([]);
     expect((await messagesOf(admin, id))[1]?.tools[0]?.reminder?.undone).toBe(true);
     expect((await admin.post(undo)).status).toBe(409);
+    await say('Is this still set?', { action: 'list' });
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('Reminder change undone');
+  });
+
+  it('keeps separate Undo actions when the provider reuses call IDs', async () => {
+    const { list, say } = await create();
+    ai.reuseCallId = true;
+    try {
+      const first = { action: 'save', message: 'Call Lee', minutes: 30 };
+      ai.calls.push({ name: 'routine', args: [first] });
+      const { reply } = await say('Set two reminders', { ...first, message: 'Call Kim' });
+      expect(reply.tools.filter((t) => t.reminder?.receiptId)).toHaveLength(2);
+      expect(await list()).toHaveLength(2);
+    } finally {
+      ai.reuseCallId = false;
+      ai.calls = [];
+    }
+  });
+
+  it('keeps a long message on a time-only edit, skips hidden credentials and budgets large lists', async () => {
+    const { path, list, say } = await create();
+    const message = `Bring the following items: ${'several words '.repeat(40)}end`;
+    const draft = { message, date: '2099-01-01', time: '09:00' };
+    const r = (await admin.post(path, draft)).json;
+    const hidden = (await admin.post(path, { ...draft, name: `${'x'.repeat(102)} PIN 4901`, message: 'private draft' }))
+      .json;
+    for (let i = 0; i < 10; i++) await admin.post(path, { ...draft, name: `Task ${i}` });
+    await say('List reminders', { action: 'list' });
+    const output = JSON.stringify(ai.requests.at(-1)?.messages.at(-1));
+    expect(output).not.toContain('private draft');
+    expect(output).toContain('nextOffset');
+    expect(
+      (await say('Change its time', { action: 'save', id: r.id, date: draft.date, time: '12:00' })).call?.status,
+    ).toBe('done');
+    expect((await list()).find((row: { id: string }) => row.id === r.id)).toMatchObject({ message, time: '12:00' });
+    expect(
+      (
+        await say('Edit the private one', {
+          action: 'save',
+          id: hidden.id,
+          date: draft.date,
+          time: '15:00',
+          message: 'Changed',
+        })
+      ).call?.status,
+    ).toBe('failed');
   });
 
   it('updates by name, undoes only the latest version, pauses, resumes and cancels', async () => {
@@ -1251,15 +1298,18 @@ describe('chat reminders', () => {
     expect((await undo(moved.call)).status).toBe(204);
     const [saved] = await list();
     expect(saved.time).toBe('12:00');
-    await say('Pause lunch', { action: 'pause', id: saved.id });
+    const pause = await say('Pause lunch', { action: 'pause', id: saved.id });
+    await say('Pause lunch again', { action: 'pause', id: saved.id });
     expect((await list())[0].enabled).toBe(false);
+    expect((await undo(pause.call)).status).toBe(204);
+    await say('Pause lunch', { action: 'pause', id: saved.id });
     await say('Resume lunch', { action: 'resume', id: saved.id });
     expect((await list())[0].enabled).toBe(true);
     await say('Cancel lunch', { action: 'delete', id: saved.id });
     expect(await list()).toEqual([]);
   });
 
-  it('refuses another assistant’s id, secrets and changes based on a file or web read, then accepts a direct request', async () => {
+  it('refuses another assistant’s id, secrets and changes based on a file read, then accepts a direct request', async () => {
     const other = await create();
     const { id, say, list } = await create();
     const input = { action: 'save', minutes: 8, message: 'Water plants' };
@@ -1296,21 +1346,19 @@ describe('chat reminders', () => {
     await admin.put(`${path}/${r.id}`, { date: '2099-09-10', time: '09:00', message: 'Keep this' });
     const { RoutinesService } = await import('../src/routines/routines.service');
     const userId = (await admin.get('/api/me')).json.user.id;
-    const replay = await yana.app
-      .get(RoutinesService)
-      .fromChat(
-        {
-          userId,
-          assistantId: id,
-          replyId: reply.id,
-          workflowId: change.workflow_id,
-          step: change.step,
-          callId: change.call_id,
-          sentAt: new Date(0),
-          signal: new AbortController().signal,
-        },
-        { action: 'save', minutes: 120, message: 'Tea' },
-      );
+    const replay = await yana.app.get(RoutinesService).fromChat(
+      {
+        userId,
+        assistantId: id,
+        replyId: reply.id,
+        workflowId: change.workflow_id,
+        step: change.step,
+        callId: change.call_id,
+        sentAt: new Date(0),
+        signal: new AbortController().signal,
+      },
+      { action: 'save', minutes: 120, message: 'Tea' },
+    );
     expect(replay.summary).toBe(call?.summary);
     expect(await list()).toMatchObject([{ message: 'Keep this' }]);
     const again = await say('Remind me to drink tea', { action: 'save', minutes: 20, message: 'Tea' });
@@ -1342,6 +1390,25 @@ describe('chat reminders', () => {
     expect(end.tools[0]?.reminder?.receiptId).toBe(failed.call?.reminder?.receiptId);
     expect((await admin.post(`${path}/undo/${end.tools[0]?.reminder?.receiptId}`)).status).toBe(204);
     expect(await list()).toEqual([]);
+  });
+
+  it('cannot bring back an undone reminder when the model repeats its write on Try again', async () => {
+    const { chat, path, say, list } = await create();
+    const input = { action: 'save', minutes: 60, message: 'Call Kim' };
+    ai.refuseAfterTool = 'Bad response after a tool';
+    const failed = await say('Remind me in an hour to call Kim', input).finally(() => {
+      ai.refuseAfterTool = null;
+    });
+    expect((await admin.post(`${path}/undo/${failed.call?.reminder?.receiptId}`)).status).toBe(204);
+    ai.calls.push({ name: 'routine', args: [input] });
+    const page = await listen(admin);
+    const next = await admin.post(`/api/chats/${chat}/messages/${failed.reply.id}/retry`, {
+      attempt: failed.reply.attempt,
+    });
+    await page.ended(failed.reply.id, next.json.reply.attempt);
+    page.close();
+    expect(await list()).toEqual([]);
+    expect(JSON.stringify(ai.requests.at(-2)?.messages)).toContain('Reminder change undone');
   });
 });
 
@@ -1587,6 +1654,8 @@ describe('long chats', () => {
   });
 
   it('fits a small window, keeps the newest messages, and uses the chat’s own count once it has one', async () => {
+    // Start uncalibrated even when the preceding usage test reported its artificial 1,234 tokens.
+    await yana.db.pool.query('delete from ai_usage where chat_id = $1', [longChat]);
     await fill(40, 400);
     await windowIs(16_000);
     await say('How many do you see?');
@@ -2194,6 +2263,26 @@ describe('the web', () => {
     const ended = await say('Open the second source');
     expect(JSON.stringify(ai.requests[asked]?.messages)).not.toContain('source=2');
     expect(ended.tools[0]).toMatchObject({ status: 'done', links: [{ url: `${site}/landing?source=2` }] });
+  });
+
+  it('blocks a reminder after a successful page read even across reused call IDs', async () => {
+    ai.reuseCallId = true;
+    try {
+      ai.calls.push(
+        { name: 'web_fetch', args: [{ url: `${site}/node` }] },
+        { name: 'routine', args: [{ action: 'list' }] },
+        { name: 'routine', args: [{ action: 'save', message: 'Do not add me', minutes: 30 }] },
+      );
+      const ended = await say(`Read ${site}/node and check my reminders`);
+      expect(ended.tools.map((t) => [t.name, t.status])).toEqual([
+        ['web_fetch', 'done'],
+        ['routine', 'done'],
+        ['routine', 'failed'],
+      ]);
+    } finally {
+      ai.reuseCallId = false;
+      ai.calls = [];
+    }
   });
 
   it('shows and saves the provider’s actual searches and page actions', async () => {
