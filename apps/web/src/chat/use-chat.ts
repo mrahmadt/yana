@@ -51,15 +51,14 @@ export function useChat(assistantId: string) {
   }, []);
 
   const send = useCallback(
-    (text: string) =>
+    // `files`: the ids of the files that go with the message, from the assistant's Files.
+    (text: string, files: string[] = []) =>
       act(async () => {
         // `reply` is null when the message waits for a reply that is being written.
         const sent = await api<{ message: ChatMessage; reply: ChatMessage | null }>(
           'POST',
           `/api/chats/${chatId}/messages`,
-          {
-            text,
-          },
+          files.length > 0 ? { text, files } : { text },
         );
         return [sent.message, sent.reply];
       }),

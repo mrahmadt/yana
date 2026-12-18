@@ -1,0 +1,117 @@
+import type { FileView } from '@app/contracts';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { FileRow } from '../app/files-page';
+import { startI18n } from '../i18n';
+import { AttachChip, FileBody, FileCard } from './files';
+
+beforeAll(() => startI18n(['en']));
+
+const ARABIC = 'خطة-رمضان.md';
+const nothing = () => {};
+
+describe('FileCard', () => {
+  it('shows the name, which opens the preview', () => {
+    const html = renderToStaticMarkup(
+      createElement(FileCard, { file: { id: 'f1', name: 'car-policy.txt', kind: 'text' }, onOpen: nothing }),
+    );
+    expect(html).toContain('<button type="button" class="file-card" aria-label="Preview car-policy.txt"');
+    expect(html).toContain('<bdi class="file-name">car-policy.txt</bdi>');
+    expect(html).not.toContain('KB');
+  });
+
+  it('keeps an Arabic name in its own direction', () => {
+    const html = renderToStaticMarkup(createElement(FileCard, { file: { id: 'f1', name: ARABIC, kind: 'markdown' } }));
+    expect(html).toContain(`aria-label="Preview ${ARABIC}"`);
+    expect(html).toContain(`<bdi class="file-name">${ARABIC}</bdi>`);
+  });
+
+  it('shows a deleted file as its name and File removed, not as a button', () => {
+    const html = renderToStaticMarkup(createElement(FileCard, { file: { id: null, name: ARABIC, kind: 'text' } }));
+    expect(html).toContain('class="file-card removed"');
+    expect(html).toContain(`<bdi>${ARABIC}</bdi> · File removed`);
+    expect(html).not.toContain('<button');
+  });
+});
+
+describe('AttachChip', () => {
+  it('shows the name and a × that names it', () => {
+    const html = renderToStaticMarkup(
+      createElement(AttachChip, { name: ARABIC, kind: 'markdown', uploading: false, onRemove: nothing }),
+    );
+    expect(html).toContain(`<bdi class="file-name">${ARABIC}</bdi>`);
+    expect(html).toContain(`aria-label="Remove ${ARABIC}"`);
+    expect(html).not.toContain('Uploading');
+  });
+
+  it('says that it is uploading', () => {
+    const html = renderToStaticMarkup(
+      createElement(AttachChip, { name: 'car-policy.txt', kind: null, uploading: true, onRemove: nothing }),
+    );
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('Uploading…');
+  });
+});
+
+describe('FileRow', () => {
+  const file: FileView = { id: 'f1', name: ARABIC, kind: 'csv', size: 3200, createdAt: '2026-12-17T10:00:00Z' };
+  const row = () =>
+    renderToStaticMarkup(createElement(FileRow, { file, onView: nothing, onUse: nothing, onDelete: nothing }));
+
+  it('shows the name as the main target and the kind, size and date', () => {
+    const html = row();
+    expect(html).toContain(`<button type="button" class="file-row-name"><bdi>${ARABIC}</bdi></button>`);
+    expect(html).toMatch(/CSV · 3\.2 KB · added [^<]*2026/);
+  });
+
+  it('names each action with the file, and has a ⋯ menu for narrow screens', () => {
+    const html = row();
+    for (const label of [`Use ${ARABIC} in chat`, `View ${ARABIC}`, `Download ${ARABIC}`, `Delete ${ARABIC}`])
+      expect(html).toContain(`aria-label="${label}"`);
+    expect(html).toContain('href="/api/files/f1/content"');
+    expect(html).toContain(`aria-label="More actions for ${ARABIC}"`);
+  });
+
+  it('shows the same in English', () => {
+    const english = renderToStaticMarkup(
+      createElement(FileRow, {
+        file: { ...file, name: 'car-policy.txt', kind: 'text', size: 12_000 },
+        onView: nothing,
+        onUse: nothing,
+        onDelete: nothing,
+      }),
+    );
+    expect(english).toMatch(/Text · 12 KB · added/);
+    expect(english).toContain('aria-label="Delete car-policy.txt"');
+  });
+});
+
+describe('FileBody', () => {
+  const render = (file: Parameters<typeof FileBody>[0]['file']) =>
+    renderToStaticMarkup(createElement(FileBody, { file }));
+
+  it('shows plain text in its own direction and code left to right', () => {
+    expect(render({ id: 'f', name: 'a.txt', kind: 'text', text: 'مرحبا', truncated: false })).toContain(
+      '<pre class="file-text" dir="auto">مرحبا</pre>',
+    );
+    expect(render({ id: 'f', name: 'a.py', kind: 'code', text: 'x = 1', truncated: false })).toContain(
+      '<pre class="file-text" dir="ltr">x = 1</pre>',
+    );
+  });
+
+  it('formats Markdown', () => {
+    expect(render({ id: 'f', name: 'a.md', kind: 'markdown', text: '# Plan\n\n**now**', truncated: false })).toContain(
+      '<strong>now</strong>',
+    );
+  });
+
+  it('shows CSV as a table, at most 200 rows, and says when it shows only the start', () => {
+    const text = ['Date,km', ...Array.from({ length: 300 }, (_, index) => `d${index},${index}`)].join('\n');
+    const html = render({ id: 'f', name: 'log.csv', kind: 'csv', text, truncated: true });
+    expect(html).toContain('<th dir="auto">Date</th>');
+    expect(html).toContain('Showing 200 of 300 rows');
+    expect(html.match(/<tr>/g)).toHaveLength(201);
+    expect(html).toContain('This preview shows the start of the file.');
+  });
+});

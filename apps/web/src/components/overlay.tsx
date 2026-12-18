@@ -8,13 +8,16 @@ export function Dialog({
   title,
   onClose,
   className,
+  actions,
   children,
 }: {
   open: boolean;
-  title: string;
+  title: ReactNode;
   onClose: () => void;
   // `sheet`: a bottom sheet on a phone, a small dialog on wider screens.
   className?: string;
+  // Buttons in the header, before Close.
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -32,6 +35,7 @@ export function Dialog({
         <div className="stack">
           <div className="dialog-header">
             <h2 id={titleId}>{title}</h2>
+            {actions}
             <button
               type="button"
               className="icon-button"

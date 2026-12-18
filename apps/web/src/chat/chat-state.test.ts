@@ -128,3 +128,30 @@ describe('reduceChat', () => {
     ).toBe(state);
   });
 });
+
+describe('the files of a person message', () => {
+  const card = { id: 'f1', name: 'car-policy.txt', kind: 'text' as const };
+  const person = (over: Partial<ChatMessage> = {}) =>
+    reply({ id: 'u1', seq: 1, role: 'user', text: 'When?', status: 'complete', ...over });
+  const loaded = (messages: ChatMessage[]) =>
+    reduceChat(emptyChat, { type: 'loaded', view: { chatId: 'c1', messages, hasEarlier: false, summary: null } });
+
+  it('keeps the cards when the message is sent again without them', () => {
+    const state = loaded([person({ delivery: 'waiting', files: [card] })]);
+    const next = reduceChat(state, {
+      type: 'event',
+      event: { type: 'message', chatId: 'c1', assistantId: 'a1', message: person({ delivery: 'joined' }) },
+    });
+    expect(next.messages[0]?.delivery).toBe('joined');
+    expect(next.messages[0]?.files).toEqual([card]);
+  });
+
+  it('shows a file as removed when the chat is loaded again after a delete', () => {
+    const state = loaded([person({ files: [card] })]);
+    const next = reduceChat(state, {
+      type: 'loaded',
+      view: { chatId: 'c1', messages: [person({ files: [{ ...card, id: null }] })], hasEarlier: false, summary: null },
+    });
+    expect(next.messages[0]?.files).toEqual([{ ...card, id: null }]);
+  });
+});

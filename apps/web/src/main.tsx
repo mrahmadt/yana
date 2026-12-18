@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { useTranslation } from 'react-i18next';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AssistantInstructionsPage, AssistantModelPage, AssistantProfilePage } from './app/assistant-settings';
+import { FilesPage } from './app/files-page';
 import { MemoryPage } from './app/memory-page';
 import { AssistantPage, ComingLater, NewAssistantPage, SpaceHome } from './app/pages';
 import {
@@ -46,6 +47,7 @@ function App() {
             <Route path="s/:spaceId">
               <Route index element={<SpaceHome />} />
               <Route path="a/:assistantId" element={<AssistantPage />} />
+              <Route path="a/:assistantId/files" element={<FilesPage />} />
               <Route path="new-assistant" element={<NewAssistantPage />} />
               <Route
                 path="groups"

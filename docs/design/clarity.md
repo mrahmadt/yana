@@ -150,6 +150,11 @@ Every tappable control looks tappable at rest.
 7. Phone header actions are icons with names (⋯ Options), never a word in the title's color beside the title.
 8. One primary button per task: the one that commits it.
 
+**Exception: file rows.** On an assistant's Files screen, a file row's name opens its preview, and on a wide screen
+its other actions (Use in chat, View, Download, Delete) show as icon buttons at the row's end, each with a specific
+accessible name and a tooltip with the same words ("Delete *name*"). Delete still asks for a confirmation that names
+the file. On a narrow screen the same actions are in the ⋯ menu, with Delete last, red, after a separator.
+
 Icons come from one family, Lucide, on every platform.
 
 ## Components

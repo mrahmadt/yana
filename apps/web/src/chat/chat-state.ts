@@ -42,6 +42,19 @@ export const emptyChat: ChatState = {
   summary: null,
 };
 
+// The messages with `incoming` merged in. The files of a person's message come from the newest copy that has them: a
+// message that the server sends again only for its other fields leaves them out, and the page keeps the cards it has.
+export function mergeWithFiles(messages: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+  const merged = mergeMessages(messages, incoming);
+  const sent = new Map(incoming.filter((message) => message.files).map((message) => [message.id, message.files]));
+  const had = new Map(messages.filter((message) => message.files).map((message) => [message.id, message.files]));
+  if (sent.size === 0 && had.size === 0) return merged;
+  return merged.map((message) => {
+    const files = sent.get(message.id) ?? had.get(message.id);
+    return files && message.files !== files ? { ...message, files } : message;
+  });
+}
+
 export function reduceChat(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case 'loaded': {
@@ -50,7 +63,7 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       const keptEarlier = state.messages.some((message) => message.seq < oldest);
       return {
         chatId: action.view.chatId,
-        messages: mergeMessages(state.messages, action.view.messages),
+        messages: mergeWithFiles(state.messages, action.view.messages),
         phase: 'ready',
         error: null,
         stale: false,
@@ -62,7 +75,7 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       if (action.view.chatId !== state.chatId) return state;
       return {
         ...state,
-        messages: mergeMessages(state.messages, action.view.messages),
+        messages: mergeWithFiles(state.messages, action.view.messages),
         hasEarlier: action.view.hasEarlier,
         summary: laterSummary(state.summary, action.view.summary),
       };
@@ -70,14 +83,14 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       // A chat that is on screen stays there when loading it again fails.
       return state.phase === 'ready' ? state : { ...state, phase: 'failed', error: action.error };
     case 'merge':
-      return { ...state, messages: mergeMessages(state.messages, action.messages) };
+      return { ...state, messages: mergeWithFiles(state.messages, action.messages) };
     case 'reloading':
       return { ...state, stale: false };
     case 'event': {
       const { event } = action;
       // The stream carries every chat of the person.
       if (event.type === 'ping' || event.type === 'read' || event.chatId !== state.chatId) return state;
-      if (event.type === 'message') return { ...state, messages: mergeMessages(state.messages, [event.message]) };
+      if (event.type === 'message') return { ...state, messages: mergeWithFiles(state.messages, [event.message]) };
       if (event.type === 'summary') return { ...state, summary: laterSummary(state.summary, event.summary) };
       const { messages, gap } =
         event.type === 'tool' ? applyTool(state.messages, event) : applyDelta(state.messages, event);

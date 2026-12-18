@@ -15,6 +15,7 @@ import {
   Copy,
   Globe,
   Loader2,
+  Paperclip,
   Play,
   RotateCw,
   Search,
@@ -34,14 +35,15 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useOutletContext } from 'react-router';
-import { api } from '../api';
+import { useLocation, useNavigate, useOutletContext } from 'react-router';
+import { api, errorText } from '../api';
 import { sawReply } from '../app/activity';
 import type { ShellContext } from '../app/shell';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { TextToggle } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
+import { AttachChip, type AttachState, FileCard, FilePreview, type FileRef, uploadFile } from '../files/files';
 import { copyText } from './clipboard';
 import { dirOf } from './direction';
 import { listenToChats } from './events';
@@ -62,7 +64,15 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   const [behind, setBehind] = useState(false);
   // A message on its way to the server, shown at once: through a remote address the answer takes a moment. `after`
   // is the newest message when it was sent; a newer one means that the chat has it.
-  const [sending, setSending] = useState<{ text: string; after: number } | null>(null);
+  const [sending, setSending] = useState<{ text: string; file: FileRef | null; after: number } | null>(null);
+  // The file that goes with the next message: `file` is null while it uploads.
+  const [attached, setAttached] = useState<{ name: string; file: FileRef | null } | null>(null);
+  // Why the file picked could not be attached.
+  const [attachProblem, setAttachProblem] = useState<string | null>(null);
+  // Counts the files picked, so that an upload that ends after another pick or a removal is not attached.
+  const uploads = useRef(0);
+  const picker = useRef<HTMLInputElement>(null);
+  const [previewing, setPreviewing] = useState<FileRef | null>(null);
   const scroller = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
   // Where the chat was scrolled to last, to tell the person moving up from the chat growing.
@@ -109,14 +119,58 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     .flatMap((message) => message.tools.flatMap((call) => pagePicturesOf(call).map((picture) => picture.url)))
     .join('\n');
   const pictures = useMemo(() => new Set(pictureList ? pictureList.split('\n') : []), [pictureList]);
-  const onItsWay = sending && (newest?.seq ?? 0) <= sending.after ? sending.text : null;
-  // A message can be sent while a reply is being written: it joins the reply's task, or waits for it.
-  const canSend = chat.phase === 'ready' && !chat.busy && draft.trim() !== '';
+  const onItsWay = sending && (newest?.seq ?? 0) <= sending.after ? sending : null;
+  const ready = attached?.file ?? null;
+  // A message can be sent while a reply is being written: it joins the reply's task, or waits for it. A file alone is
+  // a message too; a file still uploading is waited for.
+  const canSend =
+    chat.phase === 'ready' &&
+    !chat.busy &&
+    (attached === null || ready !== null) &&
+    (draft.trim() !== '' || ready !== null);
+
+  const queryClient = useQueryClient();
+
+  // A file picked in the box is added to the assistant's Files at once, and waits there for the message.
+  async function attach(file: File | undefined) {
+    if (!file) return;
+    uploads.current += 1;
+    const turn = uploads.current;
+    setAttachProblem(null);
+    setAttached({ name: file.name, file: null });
+    try {
+      const view = await uploadFile(assistant.id, file);
+      if (uploads.current !== turn) return;
+      setAttached({ name: view.name, file: { id: view.id, name: view.name, kind: view.kind } });
+      void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
+    } catch (cause) {
+      if (uploads.current !== turn) return;
+      setAttached(null);
+      setAttachProblem(errorText(cause));
+    }
+  }
+  const putOnMessage = (file: FileRef) => {
+    uploads.current += 1;
+    setAttachProblem(null);
+    setAttached({ name: file.name, file });
+    box.current?.focus();
+  };
+
+  // Use in chat, from the assistant's Files: the file waits in the box. The address keeps no state, so that going back
+  // or reloading does not attach it again.
+  const location = useLocation();
+  const navigate = useNavigate();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the page is opened with a file.
+  useEffect(() => {
+    const waiting = (location.state as Partial<AttachState> | null)?.attach;
+    if (!waiting || waiting.assistantId !== assistant.id) return;
+    putOnMessage({ id: waiting.id, name: waiting.name, kind: waiting.kind });
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.state]);
 
   // The newest reply, once it has ended, has been seen while this chat is on screen: the sidebar and the person's
   // other pages stop showing it as new. A read that did not reach the server is sent again when the page shows again
   // or the stream starts again.
-  const queryClient = useQueryClient();
   const reply = chat.messages.findLast((message) => message.role === 'assistant');
   const sentRead = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the newest reply or what was seen changes.
@@ -204,16 +258,23 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     event?.preventDefault();
     if (!canSend) return;
     const text = draft.trim();
+    const file = ready;
     atEnd.current = true;
-    // The box empties at once, for the next message. A message that was not sent comes back, unless more was written.
+    // The box empties at once, for the next message. A message that was not sent comes back, unless more was written,
+    // and so does its file, unless another was attached.
     setDraft('');
+    setAttached(null);
+    setAttachProblem(null);
     box.current?.focus();
-    setSending({ text, after: newest?.seq ?? 0 });
+    setSending({ text, file, after: newest?.seq ?? 0 });
     setActing('send');
-    const sent = await chat.send(text);
+    const sent = await chat.send(text, file ? [file.id] : []);
     setActing(null);
     setSending(null);
-    if (!sent) setDraft((written) => written || text);
+    if (!sent) {
+      setDraft((written) => written || text);
+      if (file) setAttached((now) => now ?? { name: file.name, file });
+    }
   }
 
   async function stop() {
@@ -237,7 +298,8 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
 
   // One button: Stop while a reply is being written and the box is empty, Send otherwise (a message sent while a reply
   // is written joins its task or waits for it).
-  const stopping = writing && draft.trim() === '' && acting !== 'send';
+  const stopping = writing && draft.trim() === '' && attached === null && acting !== 'send';
+  const problem = attachProblem ?? chat.problem;
 
   return (
     <div className="chat">
@@ -285,9 +347,19 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                   <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
                     {message.role === 'user' ? (
                       <>
-                        <div className="bubble">
-                          <p dir={dirOf(message.text)}>{message.text}</p>
-                        </div>
+                        {message.files?.map((file, index) => (
+                          <FileCard
+                            // biome-ignore lint/suspicious/noArrayIndexKey: a message's files do not change order.
+                            key={index}
+                            file={file}
+                            onOpen={() => file.id && setPreviewing({ id: file.id, name: file.name, kind: file.kind })}
+                          />
+                        ))}
+                        {message.text !== '' && (
+                          <div className="bubble">
+                            <p dir={dirOf(message.text)}>{message.text}</p>
+                          </div>
+                        )}
                         {message.delivery && (
                           <p className="message-note">
                             {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
@@ -324,9 +396,12 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                 ])}
                 {onItsWay && (
                   <li className="message user">
-                    <div className="bubble">
-                      <p dir={dirOf(onItsWay)}>{onItsWay}</p>
-                    </div>
+                    {onItsWay.file && <FileCard file={onItsWay.file} />}
+                    {onItsWay.text !== '' && (
+                      <div className="bubble">
+                        <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
+                      </div>
+                    )}
                   </li>
                 )}
               </ol>
@@ -358,12 +433,47 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
       <p role="status" className="visually-hidden">
         {announce}
       </p>
-      {chat.problem && (
+      {problem && (
         <p className="field-error composer-problem" role="alert">
-          {chat.problem}
+          {problem}
         </p>
       )}
-      <form className="composer" onSubmit={submit}>
+      <form className={`composer ${attached ? 'with-file' : ''}`} onSubmit={submit}>
+        {attached && (
+          <div className="composer-file">
+            <AttachChip
+              name={attached.name}
+              kind={attached.file?.kind ?? null}
+              uploading={attached.file === null}
+              onRemove={() => {
+                uploads.current += 1;
+                setAttached(null);
+                box.current?.focus();
+              }}
+            />
+          </div>
+        )}
+        <button
+          type="button"
+          className="icon-button composer-attach"
+          aria-label={t('files.attach')}
+          title={t('files.attach')}
+          disabled={chat.phase !== 'ready'}
+          onClick={() => picker.current?.click()}
+        >
+          <Paperclip size={18} aria-hidden="true" />
+        </button>
+        <input
+          ref={picker}
+          type="file"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            // The same file can be picked again.
+            event.target.value = '';
+            void attach(file);
+          }}
+        />
         <textarea
           ref={box}
           rows={1}
@@ -400,6 +510,14 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           </Button>
         )}
       </form>
+      <FilePreview
+        file={previewing}
+        onClose={() => setPreviewing(null)}
+        onUse={(file) => {
+          setPreviewing(null);
+          putOnMessage(file);
+        }}
+      />
     </div>
   );
 }
