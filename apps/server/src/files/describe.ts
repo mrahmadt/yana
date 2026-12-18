@@ -393,8 +393,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
     if (!assistant) throw new NotFoundException('This assistant no longer exists');
     const [text, pictures] = await Promise.all([this.modelFor(assistantId, false), this.modelFor(assistantId, true)]);
     const name = async (ref: ModelRef | null) => (ref ? this.ai.modelName(ref) : null);
-    const view = { on: assistant.on, text: await name(text), pictures: await name(pictures) };
-    return { ...view, model: view.text };
+    return { on: assistant.on, text: await name(text), pictures: await name(pictures) };
   }
 
   // The switch was turned off: the files that waited are not described.
