@@ -3010,3 +3010,343 @@ describe('files', () => {
     expect(left).not.toContain('00000000-0000-4000-8000-000000000000');
   });
 });
+
+describe('chat commands', () => {
+  const fresh = async () => {
+    const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
+    const assistant = (
+      await admin.post(`/api/spaces/${spaceId}/assistants`, {
+        name: 'River',
+        personality: null,
+        kite: null,
+        instructions: '',
+        about: '',
+      })
+    ).json.id as string;
+    const chat = (await admin.get(`/api/assistants/${assistant}/chat`)).json.chatId as string;
+    return { assistant, chat, path: `/api/chats/${chat}` };
+  };
+  const summarized = async (chat: string, text: string) => {
+    const old = await yana.db.pool.query(
+      "insert into messages (chat_id,role,text) values ($1,'user',$2) returning seq",
+      [chat, text],
+    );
+    await yana.db.pool.query(
+      `insert into chat_summaries (chat_id, through_seq, text, period_start, period_end, model)
+       values ($1, $2, 'Old discussion', now(), now(), 'test')`,
+      [chat, old.rows[0].seq],
+    );
+  };
+
+  it('never stores or queues slash drafts, even during a reply, and leaves slashes inside prose alone', async () => {
+    const { assistant, path } = await fresh();
+    const page = await listen(admin);
+    const before = ai.requests.length;
+    ai.hold = true;
+    const sent = await admin.post(`${path}/messages`, { text: 'Explain /help please' });
+    try {
+      await page.until((event) => event.type === 'delta' && event.messageId === sent.json.reply.id);
+      for (const text of ['/', ' \n/hhh', '/compact', '/find private text', '/reset-messages']) {
+        expect((await admin.post(`${path}/messages`, { text })).status).toBe(400);
+      }
+      expect((await admin.post(`${path}/compact`)).status).toBe(409);
+      expect((await admin.get(`${path}/reset-messages`)).status).toBe(409);
+      expect(await messagesOf(admin, assistant)).toHaveLength(2);
+    } finally {
+      ai.hold = false;
+      ai.release();
+      await page.ended(sent.json.reply.id);
+      page.close();
+    }
+    expect((await admin.post(`${path}/messages`, { text: '/about' })).status).toBe(400);
+    expect(ai.requests).toHaveLength(before + 1);
+  });
+
+  it('reports effective models and estimates the current conversation, not the entire saved transcript', async () => {
+    const { assistant, chat, path } = await fresh();
+    const before = ai.requests.length;
+    await yana.db.pool.query("update assistants set effort_level = 'quick' where id = $1", [assistant]);
+    await summarized(chat, 'old words '.repeat(2000));
+    await yana.db.pool.query("insert into messages (chat_id,role,text) values ($1,'user','What next?')", [chat]);
+    expect((await sara.get(`${path}/about`)).status).toBe(404);
+    const about = await admin.get(`${path}/about`);
+    expect(about.status).toBe(200);
+    expect(about.json).toMatchObject({
+      replyModel: 'test-model',
+      backgroundModel: 'test-model',
+      effort: 'quick',
+      memory: 'off',
+    });
+    expect(about.json.contextWindow).toBeGreaterThan(0);
+    expect(about.json.chatTokens).toBeGreaterThan(0);
+    expect(about.json.chatTokens).toBeLessThan(100);
+    expect(ai.requests).toHaveLength(before);
+  });
+
+  it('totals the recorded tokens of just this chat for today and all time, including the summary', async () => {
+    const { chat, path } = await fresh();
+    await yana.db.pool.query(
+      `insert into ai_usage (created_at,chat_id,kind,model,input,output,cache_read,cache_write) values
+       (now() - interval '2 days',$1,'reply','example',70,8,25,10),
+       (now(),$1,'reply','example',100,20,60,null), (now(),$1,'summary','writer',40,10,null,null),
+       (now(),$2,'reply','example',999,999,999,999)`,
+      [chat, chatId],
+    );
+    expect((await sara.get(`${path}/usage`)).status).toBe(404);
+    const usage = await admin.get(`${path}/usage`);
+    expect(usage.status).toBe(200);
+    expect(usage.json).toMatchObject({
+      timeZone: 'Asia/Riyadh',
+      today: { input: 140, output: 30, cacheRead: 60, cacheWrite: null },
+      overall: { input: 210, output: 38, cacheRead: 85, cacheWrite: 10 },
+    });
+  });
+
+  it('finds literal text on both sides of a summary, including unloaded pages, without an AI call', async () => {
+    const { chat, path } = await fresh();
+    const before = ai.requests.length;
+    await summarized(chat, '100%_Old');
+    await yana.db.pool.query(
+      "insert into messages (chat_id,role,text) select $1,'user','100 more' from generate_series(1,220)",
+      [chat],
+    );
+    await yana.db.pool.query(
+      "insert into messages (chat_id,role,text) values ($1,'assistant','100%_NEW'),($2,'user','100%_Other')",
+      [chat, chatId],
+    );
+    const text = '100%_';
+    expect((await sara.post(`${path}/find`, { text })).status).toBe(404);
+    expect((await admin.post(`${path}/find`, { text: '  ' })).status).toBe(400);
+    const found = await admin.post(`${path}/find`, { text });
+    expect(found.status).toBe(200);
+    expect(found.json.matches.map((m: ChatMessage) => m.text)).toEqual(['100%_NEW', '100%_Old']);
+    const page = await admin.post(`${path}/find`, { text: '100' });
+    expect(page.json.hasEarlier).toBe(true);
+    const next = await admin.post(`${path}/find`, { text: 'old', before: page.json.matches.at(-1).seq });
+    expect(next.json.matches).toMatchObject([{ role: 'user', text: '100%_Old' }]);
+    expect(ai.requests).toHaveLength(before);
+  });
+
+  // Enough to benefit from a shorter context, below the automatic threshold.
+  const conversation = async (chat: string) => {
+    await yana.db.pool.query(
+      `insert into messages (chat_id, role, text) values
+       ($1,'user',repeat('Earlier details. ',400)),($1,'assistant','Noted.'),
+       ($1,'user','What happens next?'),($1,'assistant','We leave at six.')`,
+      [chat],
+    );
+  };
+
+  it('compacts early with the normal Basic save and divider, keeps the messages and skips a second call', async () => {
+    const { assistant, chat, path } = await fresh();
+    const page = await listen(admin);
+    const summaries = ai.summaryRequests.length;
+    const saves = ai.saveRequests.length;
+    const replies = ai.requests.length;
+    await admin.put('/api/settings/memory', { mode: 'basic' });
+    ai.summary = 'The earlier plan was agreed.';
+    try {
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'nothing' });
+      await conversation(chat);
+      const original = await messagesOf(admin, assistant);
+      expect((await sara.post(`${path}/compact`)).status).toBe(404);
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'compacted' });
+      const mark = await page.until((event) => event.type === 'summary' && event.chatId === chat && event.summary);
+      expect(mark.throughSeq).toBe(original[1]?.seq);
+      expect(await messagesOf(admin, assistant)).toEqual(original);
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'nothing' });
+      expect(ai.requests).toHaveLength(replies);
+      expect(ai.summaryRequests).toHaveLength(summaries + 1);
+      expect(ai.saveRequests).toHaveLength(saves + 1);
+      expect(JSON.stringify(ai.summaryRequests.at(-1))).not.toContain('/compact');
+      const sent = await admin.post(`${path}/messages`, { text: 'And after that?' });
+      await page.ended(sent.json.reply.id);
+      const input = ai.requests
+        .at(-1)
+        ?.messages.map((m) => m.content)
+        .join(' ');
+      expect(input).toContain(ai.summary);
+      expect(input).toContain('We leave at six.');
+      expect(input).not.toContain('Earlier details.');
+    } finally {
+      page.close();
+      ai.summary = '';
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
+  it('rejects duplicate compaction and drops an outdated result when a correction arrives', async () => {
+    const { assistant, chat, path } = await fresh();
+    await conversation(chat);
+    await yana.db.pool.query("update messages set created_at = now() - interval '25 hours' where chat_id = $1", [chat]);
+    const preview = await admin.get(`${path}/reset-messages`);
+    const before = ai.summaryRequests.length;
+    ai.summary = 'A superseded summary.';
+    ai.holdSummary = true;
+    const pending = admin.post(`${path}/compact`);
+    try {
+      await vi.waitFor(() => expect(ai.summaryRequests).toHaveLength(before + 1));
+      expect((await admin.post(`${path}/compact`)).status).toBe(409);
+      expect((await admin.post(`${path}/reset-messages`, { ...preview.json, confirm: true })).status).toBe(409);
+      const page = await listen(admin);
+      const sent = await admin.post(`${path}/messages`, { text: 'Correction: we leave at eight.' });
+      await page.ended(sent.json.reply.id);
+      page.close();
+    } finally {
+      ai.holdSummary = false;
+      ai.releaseSummary();
+      await pending;
+      ai.summary = '';
+    }
+    expect((await pending).json).toEqual({ status: 'changed' });
+    await yana.app.get(SummaryService).settled(chat);
+    expect((await admin.get(`/api/assistants/${assistant}/chat`)).json.summary).toBeNull();
+    expect(ai.summaryRequests).toHaveLength(before + 1);
+  });
+
+  it('can save Basic notes on an earlier complete exchange when the latest reply stopped', async () => {
+    const { assistant, chat, path } = await fresh();
+    await conversation(chat);
+    await yana.db.pool.query(
+      "update messages set status='stopped' where chat_id=$1 and seq=(select max(seq) from messages where chat_id=$1)",
+      [chat],
+    );
+    await admin.put('/api/settings/memory', { mode: 'basic' });
+    ai.summary = 'The travel details were discussed.';
+    ai.saveCalls = [{ content: 'Prefers the train' }];
+    try {
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'compacted' });
+      expect((await admin.get(`/api/assistants/${assistant}/memory`)).json.notes).toContain('Prefers the train');
+      expect((await messagesOf(admin, assistant))[1]?.tools).toMatchObject([{ name: 'learned' }]);
+    } finally {
+      ai.summary = '';
+      ai.saveCalls = [];
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
+  it('refuses a stale reset when another tab retried a reply in place after the preview', async () => {
+    const { assistant, chat, path } = await fresh();
+    await conversation(chat);
+    const last = (await messagesOf(admin, assistant)).at(-1);
+    await yana.db.pool.query("update messages set created_at=now()-interval '2 days' where chat_id=$1", [chat]);
+    await yana.db.pool.query("update messages set status='failed' where id=$1", [last?.id]);
+    const preview = await admin.get(`${path}/reset-messages`);
+    expect(preview.json).toMatchObject({ remove: 4, keep: 0 });
+    const page = await listen(admin);
+    const retry = await admin.post(`${path}/messages/${last?.id}/retry`, { attempt: 1 });
+    const ended = await page.ended(retry.json.reply.id, 2);
+    page.close();
+    expect(ended.status).toBe('complete');
+    await yana.app.get(SummaryService).settled(chat);
+    expect((await admin.post(`${path}/reset-messages`, { ...preview.json, confirm: true })).status).toBe(409);
+    expect((await messagesOf(admin, assistant)).at(-1)?.text).toBe(ended.text);
+  });
+
+  it('skips the extra Basic call if no completed reply can accept notes', async () => {
+    const { chat, path } = await fresh();
+    await conversation(chat);
+    await yana.db.pool.query("update messages set status='failed' where chat_id=$1 and role='assistant'", [chat]);
+    await admin.put('/api/settings/memory', { mode: 'basic' });
+    const saves = ai.saveRequests.length;
+    ai.summary = 'Travel details.';
+    try {
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'compacted' });
+      expect(ai.saveRequests).toHaveLength(saves);
+    } finally {
+      ai.summary = '';
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
+  it('resets only confirmed older history, including summaries and saved copies, without losing memory, usage or files', async () => {
+    const { assistant, chat, path } = await fresh();
+    const file = await admin.upload(`/api/assistants/${assistant}/files`, 'plans.txt', Buffer.from('Our schedule'));
+    const page = await listen(admin);
+    const old = await admin.post(`${path}/messages`, { text: 'Old itinerary', files: [file.json.id] });
+    await page.ended(old.json.reply.id);
+    await yana.app.get(SummaryService).settled(chat);
+    const db = yana.db.pool;
+    await db.query("update messages set created_at = now() - interval '25 hours' where chat_id = $1", [chat]);
+    await db.query(
+      `insert into memory_notes (assistant_id,user_id,content) select assistant_id,user_id,'Saved fact' from chats where id=$1`,
+      [chat],
+    );
+    await db.query(
+      `insert into speech_cache (message_id,piece,key,mime_type,audio) values ($1,0,'key','audio/wav','audio')`,
+      [old.json.reply.id],
+    );
+    await db.query(
+      `insert into messages (chat_id,role,text,created_at) values ($1,'user','Recent question',now()-interval '23 hours'),
+       ($1,'assistant','Recent answer',now()-interval '23 hours')`,
+      [chat],
+    );
+    // The newest summary also covers a retained message. Any part of that summary can contain removed history.
+    await db.query(
+      `insert into chat_summaries (chat_id,through_seq,text,period_start,period_end,model)
+       select chat_id,seq,'Old context',now(),now(),'test' from messages where chat_id=$1 and role='assistant'`,
+      [chat],
+    );
+    const calls = [ai.requests.length, ai.summaryRequests.length, ai.saveRequests.length];
+    const reset = `${path}/reset-messages`;
+    const preview = await admin.get(reset);
+    expect(preview.status).toBe(200);
+    expect(preview.json).toMatchObject({ remove: 2, keep: 2, throughSeq: old.json.reply.seq });
+    expect((await sara.get(reset)).status).toBe(404);
+    const confirmed = { ...preview.json, confirm: true };
+    expect((await sara.post(reset, confirmed)).status).toBe(404);
+    expect((await admin.post(reset, preview.json)).status).toBe(400);
+    expect((await admin.post(reset, { ...confirmed, throughSeq: old.json.reply.seq + 1 })).status).toBe(409);
+    expect(await messagesOf(admin, assistant)).toHaveLength(4);
+    const result = await admin.post(reset, confirmed);
+    expect(result.status).toBe(200);
+    const event = await page.until((event) => event.type === 'reset' && event.chatId === chat && event);
+    expect(event.deletedThrough).toBe(old.json.reply.seq);
+    const current = (await admin.get(`/api/assistants/${assistant}/chat`)).json;
+    expect(current).toMatchObject({ summary: null, deletedThrough: old.json.reply.seq, hasEarlier: false });
+    expect(current.messages.map((m: ChatMessage) => m.text)).toEqual(['Recent question', 'Recent answer']);
+    expect((await admin.post(`${path}/find`, { text: 'itinerary' })).json.matches).toEqual([]);
+    expect((await admin.get(`/api/files/${file.json.id}/text`)).status).toBe(200);
+    expect(
+      (await db.query('select content from memory_notes where assistant_id=$1', [assistant])).rows[0].content,
+    ).toBe('Saved fact');
+    expect((await db.query('select id from ai_usage where chat_id=$1', [chat])).rows.length).toBeGreaterThan(0);
+    expect((await db.query('select 1 from speech_cache where message_id=$1', [old.json.reply.id])).rowCount).toBe(0);
+    expect(
+      (await db.query('select 1 from dbos.operation_outputs where workflow_uuid=$1', [`reply:${old.json.reply.id}:1`]))
+        .rowCount,
+    ).toBe(0);
+    expect([ai.requests.length, ai.summaryRequests.length, ai.saveRequests.length]).toEqual(calls);
+    const sent = await admin.post(`${path}/messages`, { text: 'Remind me.' });
+    await page.ended(sent.json.reply.id);
+    page.close();
+    const input = JSON.stringify(ai.requests.at(-1)?.messages);
+    expect(input).toContain('Recent question');
+    expect(input).not.toMatch(/Old itinerary|Old context|Our schedule/);
+  });
+
+  it('requires a fresh preview when the 24-hour boundary moves and can leave an inactive chat empty', async () => {
+    const { assistant, chat, path } = await fresh();
+    const reset = `${path}/reset-messages`;
+    await conversation(chat);
+    expect((await admin.get(reset)).json).toMatchObject({ remove: 0, keep: 4 });
+    await yana.db.pool.query(
+      "update messages set created_at=now()-interval '25 hours' where chat_id=$1 and role='user'",
+      [chat],
+    );
+    const before = await admin.get(reset);
+    await yana.db.pool.query("update messages set created_at=now()-interval '2 days' where chat_id=$1", [chat]);
+    expect((await admin.post(reset, { ...before.json, confirm: true })).status).toBe(409);
+    expect(await messagesOf(admin, assistant)).toHaveLength(4);
+    const all = await admin.get(reset);
+    expect(all.json).toMatchObject({ remove: 4, keep: 0 });
+    expect((await admin.post(reset, { ...all.json, confirm: true })).status).toBe(200);
+    expect(await messagesOf(admin, assistant)).toEqual([]);
+    expect((await admin.get(`/api/assistants/${assistant}`)).json).toMatchObject({
+      chatId: chat,
+      newest: null,
+      deletedThrough: all.json.throughSeq,
+    });
+    expect((await admin.get(reset)).json).toMatchObject({ remove: 0, keep: 0 });
+  });
+});
