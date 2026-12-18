@@ -33,6 +33,58 @@ const ended: ChatEvent = {
 };
 
 describe('reduceChat', () => {
+  it('still offers earlier retained messages when a tab with more than one page reconnects after reset', () => {
+    const rows = [5, 8, 10].map((seq) => reply({ id: String(seq), seq, status: 'complete' }));
+    const view = { chatId: 'c1', messages: rows, hasEarlier: true, summary: null };
+    const initial = reduceChat(emptyChat, { type: 'loaded', view });
+    const loaded = reduceChat(initial, {
+      type: 'loaded',
+      view: { ...view, messages: rows.slice(1), deletedThrough: 2 },
+    });
+    expect(loaded.messages).toEqual(rows);
+    expect(loaded.hasEarlier).toBe(true);
+    const all = reduceChat(initial, {
+      type: 'loaded',
+      view: { ...view, messages: rows.slice(1), deletedThrough: 5, hasEarlier: false },
+    });
+    expect(all.hasEarlier).toBe(false);
+  });
+
+  it('forgets removed pages and their summary on reset, even if a load or an event arrives late', () => {
+    const old = reply({ id: 'old', seq: 1, text: 'Earlier', status: 'complete' });
+    const kept = reply({ seq: 10, text: 'Recent', status: 'complete' });
+    const view = {
+      chatId: 'c1',
+      messages: [old, kept],
+      hasEarlier: false,
+      summary: { throughSeq: 8, createdAt: old.createdAt },
+    };
+    const initial = reduceChat(emptyChat, { type: 'loaded', view });
+    const reset = reduceChat(initial, {
+      type: 'event',
+      event: { type: 'reset', chatId: 'c1', assistantId: 'a1', deletedThrough: 4, keep: 1 },
+    });
+    expect(reset.messages).toEqual([kept]);
+    expect(reset.summary).toBeNull();
+    const late = reduceChat(reset, { type: 'earlier', view });
+    const merged = reduceChat(late, { type: 'merge', messages: [old] });
+    const event = reduceChat(merged, {
+      type: 'event',
+      event: { type: 'message', chatId: 'c1', assistantId: 'a1', message: old },
+    });
+    expect(reduceChat(event, { type: 'loaded', view })).toMatchObject({ messages: [kept], summary: null });
+    const summary = { type: 'summary' as const, chatId: 'c1', assistantId: 'a1', summary: view.summary };
+    expect(reduceChat(event, { type: 'event', event: summary }).summary).toBeNull();
+    expect(reduceChat(event, { type: 'event', event: { ...summary, deletedThrough: 4 } }).summary).toEqual(
+      view.summary,
+    );
+    const reconnected = reduceChat(initial, {
+      type: 'loaded',
+      view: { ...view, messages: [], deletedThrough: 10, summary: null },
+    });
+    expect(reconnected).toMatchObject({ messages: [], summary: null, hasEarlier: false });
+  });
+
   it('ends right when the chat that was loaded first is answered last', () => {
     // The chat was read when the reply had "abc"; its pieces and its end overtook the answer.
     let state = reduceChat(emptyChat, {

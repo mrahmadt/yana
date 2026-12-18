@@ -1934,6 +1934,153 @@ a {
   margin-block-end: var(--space-8);
 }
 
+/* The list floats over the conversation, never over the message box or its pending files. */
+.menu.command-list {
+  inset-block: auto var(--space-8);
+  inset-inline: 0;
+  inline-size: min(var(--width-reading), calc(100% - 2 * var(--gutter-narrow)));
+  margin-inline: auto;
+  min-inline-size: 0;
+  max-block-size: min(
+    calc(100% - var(--space-16)),
+    calc(var(--command-room, 100dvh) - var(--space-16)),
+    calc(var(--space-48) * 9)
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.command-help,
+.command-matches {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.command-row {
+  display: grid;
+  grid-template-columns: calc(var(--width-auth) / 3) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4) var(--space-12);
+  padding-block: var(--space-8);
+  flex: none;
+  overflow-wrap: anywhere;
+}
+
+.command-row > bdi {
+  justify-self: start;
+}
+
+.command-list .command-row {
+  min-block-size: var(--control-touch-target);
+}
+
+.command-row[aria-selected="true"] {
+  background: var(--color-selection);
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.command-row:disabled {
+  color: var(--button-disabled-ink);
+  cursor: default;
+}
+
+.command-row + .command-row.danger {
+  margin-block-start: var(--space-4);
+  position: relative;
+}
+
+.command-row + .command-row.danger::before {
+  content: "";
+  position: absolute;
+  inset-inline: var(--space-8);
+  inset-block-start: calc(-1 * var(--space-4) / 2);
+  border-block-start: 1px solid var(--color-separator);
+}
+
+.command-row .badge {
+  justify-self: end;
+}
+
+.command-details {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: 0;
+  gap: var(--space-12) var(--space-24);
+}
+
+.command-details dt,
+.command-usage th {
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-line-height);
+}
+
+.command-details dd {
+  margin: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.command-usage {
+  border-collapse: collapse;
+  table-layout: fixed;
+  inline-size: 100%;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.command-usage :is(th, td) {
+  padding: var(--space-8) var(--space-4);
+  border-block-end: 1px solid var(--color-separator);
+  text-align: end;
+}
+
+.command-usage th[scope="row"] {
+  text-align: start;
+}
+
+.command-matches p {
+  white-space: pre-wrap;
+}
+
+.command-matches mark {
+  background: var(--color-selection);
+  color: var(--color-ink);
+  font-weight: var(--text-label-weight);
+}
+
+.command-matches .button {
+  align-self: flex-start;
+}
+
+.command-matches > :where(li + li) {
+  border-block-start: 1px solid var(--color-separator);
+  padding-block-start: var(--space-16);
+}
+
+@media (max-width: 47.99rem) {
+  .command-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .command-description {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .command-details {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+
+  .command-details dd {
+    text-align: start;
+    margin-block-end: var(--space-8);
+  }
+}
+
 .composer {
   display: flex;
   align-items: flex-end;
