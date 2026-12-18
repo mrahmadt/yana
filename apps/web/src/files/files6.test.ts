@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DescribeFiles, saveDescribeFiles } from '../app/assistant-settings';
-import { DescribingLine, FileRow, filesChanged } from '../app/files-page';
+import { DescribingLine, describingNotice, FileRow, filesChanged } from '../app/files-page';
 import { startI18n } from '../i18n';
 import { uploadFile } from './files';
 
@@ -87,16 +87,37 @@ describe('Describe new files, in the assistant’s settings', () => {
 });
 
 describe('the line on the Files page', () => {
-  it('names the model that it sends to, with a link to the settings', () => {
-    const html = app(createElement(DescribingLine, { assistantId: 'a1', name: 'Nora', model: 'GPT-5.5 mini' }));
-    expect(html).toContain('by sending parts of it (or the picture) to GPT-5.5 mini. Turn it off in Nora’s');
-    expect(html).toContain('<a href="/settings/assistant/a1/profile" data-discover="true">settings</a>');
+  const line = (text: string | null, pictures: string | null) =>
+    app(createElement(DescribingLine, { assistantId: 'a1', name: 'Nora', text, pictures }));
+  const end =
+    'Turn it off in Nora’s <a href="/settings/assistant/a1/profile" data-discover="true">settings</a>. A picture is sent as it is.';
+
+  it('names the one model that it sends to, with a link to the settings', () => {
+    for (const html of [line('GPT-5.5 mini', 'GPT-5.5 mini'), line('GPT-5.5 mini', null)]) {
+      expect(html).toContain('by sending parts of it (or the picture) to GPT-5.5 mini. ');
+      expect(html).toContain(end);
+    }
   });
 
-  it('leaves the model out when there is none', () => {
-    const html = app(createElement(DescribingLine, { assistantId: 'a1', name: 'Nora', model: null }));
+  it('names both models when pictures go to another', () => {
+    const html = line('GPT-5.5 mini', 'Claude Sonnet 5.5');
+    expect(html).toContain('by sending parts of it to GPT-5.5 mini (pictures to Claude Sonnet 5.5). ');
+    expect(html).toContain(end);
+  });
+
+  it('leaves the models out when there is none', () => {
+    const html = line(null, null);
     expect(html).toContain('by sending parts of it (or the picture). Turn it off');
     expect(html).not.toContain(' to ');
+  });
+
+  it('shows from the start, without names, while describing is on and the models are not known', () => {
+    expect(describingNotice(undefined, true)).toEqual({ text: null, pictures: null });
+    expect(describingNotice(undefined, undefined)).toEqual({ text: null, pictures: null });
+    expect(describingNotice(undefined, false)).toBeNull();
+    expect(describingNotice({ on: true, text: 'A', pictures: 'B' }, true)).toEqual({ text: 'A', pictures: 'B' });
+    // The server's answer decides once it came.
+    expect(describingNotice({ on: false, text: null, pictures: null }, true)).toBeNull();
   });
 });
 
@@ -111,12 +132,12 @@ describe('uploads', () => {
     expect(fetch).toHaveBeenCalledWith('/api/assistants/a1/files?from=chat', expect.anything());
   });
 
-  it('from the Files page do not', async () => {
+  it('from the Files page say so too', async () => {
     const fetch = answer();
     vi.stubGlobal('fetch', fetch);
     storage();
-    await uploadFile('a1', new File(['x'], 'a.txt'));
-    expect(fetch).toHaveBeenCalledWith('/api/assistants/a1/files', expect.anything());
+    await uploadFile('a1', new File(['x'], 'a.txt'), 'files');
+    expect(fetch).toHaveBeenCalledWith('/api/assistants/a1/files?from=files', expect.anything());
   });
 });
 
