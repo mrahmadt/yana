@@ -4504,4 +4504,25 @@ describe('pdfs', () => {
     expect(JSON.stringify(sentOf())).not.toContain('Section 2');
     expect(JSON.stringify(sentOf())).toContain('deleted-3.pdf has since been deleted.');
   });
+  it('gives back a file text with $ in it exactly as it is when a saved request runs again', async () => {
+    await route('openai');
+    await quiet();
+    const { DBOS } = await import('@dbos-inc/dbos-sdk');
+    const literal = "Price: $$x$$ and Currency ('$') and $& and $1.";
+    const priced = (await upload('prices.txt', Buffer.from(`${literal}\n`))).json;
+    await say('Here are the prices', [priced.id]);
+    const later = (await say('What does it say?')).ended;
+    expect(JSON.stringify(sentOf())).toContain(JSON.stringify(literal).slice(1, -1));
+    const workflowId = (await yana.db.pool.query('select workflow_id from messages where id = $1', [later.id])).rows[0]
+      .workflow_id as string;
+    const steps = (await DBOS.listWorkflowSteps(workflowId)) ?? [];
+    const request = steps.find((each) => each.name === 'request');
+    expect(JSON.stringify(request?.output)).not.toContain('$$x$$');
+    await yana.db.pool.query(`update messages set status = 'streaming', ended_at = null where id = $1`, [later.id]);
+    const page = await listen(admin);
+    await DBOS.forkWorkflow(workflowId, (request?.functionID ?? 0) + 1, { newWorkflowID: `${workflowId}:dollars` });
+    await page.ended(later.id, later.attempt + 1);
+    page.close();
+    expect(JSON.stringify(sentOf())).toContain(JSON.stringify(literal).slice(1, -1));
+  });
 });

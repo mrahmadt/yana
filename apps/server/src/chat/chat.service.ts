@@ -1731,9 +1731,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         );
       }
       const once = JSON.stringify(block).slice(1, -1);
-      json = json
-        .replaceAll(`⟦file ${index} 2⟧`, JSON.stringify(once).slice(1, -1))
-        .replaceAll(`⟦file ${index} 1⟧`, once);
+      const twice = JSON.stringify(once).slice(1, -1);
+      // Callbacks, so that a "$" in the file's text is kept as it is, never read as a replacement pattern.
+      json = json.replaceAll(`⟦file ${index} 2⟧`, () => twice).replaceAll(`⟦file ${index} 1⟧`, () => once);
     }
     return JSON.parse(json) as ChatTurn[];
   }
