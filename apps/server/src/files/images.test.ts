@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { BUSY, imageTypeOf, isHeic, makeCopies, queueEnd, WAITING } from './images';
+import { BUSY, heavy, imageTypeOf, isHeic, makeCopies, queueEnd, WAITING } from './images';
+import { readPdf } from './pdf';
 
 describe('pictures', () => {
   it('knows the four kinds and HEIC by their bytes, not their names', async () => {
@@ -55,5 +56,29 @@ describe('pictures', () => {
       .toBuffer();
     expect((await makeCopies(opaque)).sizedName).toBe('.sized.jpg');
     expect((await makeCopies(clear)).sizedName).toBe('.sized.png');
+  });
+
+  it('keeps the slot of a PDF whose time ran out until its document is really closed', async () => {
+    const { readFileSync } = await import('node:fs');
+    let closed = 0;
+    let refused = 0;
+    const first = heavy(
+      (hold) =>
+        readPdf(readFileSync(new URL('../../test/fixtures/long.pdf', import.meta.url)), { ms: 1 }, (work) =>
+          hold(work.finally(() => (closed = performance.now())).catch(() => undefined)),
+        ),
+      BUSY,
+    ).catch(() => {
+      refused = performance.now();
+    });
+    let started = 0;
+    const second = heavy(async () => {
+      started = performance.now();
+    }, BUSY);
+    await Promise.all([first, second]);
+    // The upload is answered at its time; the next job starts only once the document is closed.
+    expect(refused).toBeGreaterThan(0);
+    expect(closed).toBeGreaterThanOrEqual(refused);
+    expect(started).toBeGreaterThanOrEqual(closed);
   });
 });

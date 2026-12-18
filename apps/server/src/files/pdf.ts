@@ -127,7 +127,12 @@ export const TEXT_STOPS = '[The text stops here: the PDF has more text than Yana
 // A PDF's text page by page, and its thumbnail (null when page 1 cannot be drawn: the upload still succeeds). Bounded:
 // a PDF that takes longer than `ms` to open and read is refused as unreadable (what it was doing stops, and the
 // document is destroyed), and text past `maxChars` is not kept.
-export async function readPdf(bytes: Uint8Array, bounds: { ms?: number; maxChars?: number } = {}): Promise<ReadPdf> {
+// `hold`: told of the work, which may go on after a refusal for time, until the document is really closed.
+export async function readPdf(
+  bytes: Uint8Array,
+  bounds: { ms?: number; maxChars?: number } = {},
+  hold?: (work: Promise<unknown>) => void,
+): Promise<ReadPdf> {
   const maxChars = bounds.maxChars ?? PDF_MAX_CHARS;
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
@@ -157,6 +162,7 @@ export async function readPdf(bytes: Uint8Array, bounds: { ms?: number; maxChars
   });
   // The work is awaited also when it lost the race, so that nothing of it is left unhandled.
   work.catch(() => undefined);
+  hold?.(work);
   try {
     return await Promise.race([late, work]);
   } catch (error) {

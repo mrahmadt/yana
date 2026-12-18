@@ -57,15 +57,23 @@ let pending = 0;
 // frame of an animation, without its metadata (sharp writes none unless told).
 export const makeCopies = (bytes: Buffer): Promise<Copies> => heavy(() => copiesOf(bytes), BUSY);
 
-// The work of a heavy file, a picture or a PDF as it arrives: one at a time; a 503 when too many wait.
-export async function heavy<T>(work: () => Promise<T>, busyLine: string): Promise<T> {
+// The work of a heavy file, a picture or a PDF as it arrives: one at a time; a 503 when too many wait. `hold` keeps the
+// queue's slot for work that goes on after the answer, as a PDF still opening when its time ran out.
+export async function heavy<T>(
+  work: (hold: (more: Promise<unknown>) => void) => Promise<T>,
+  busyLine: string,
+): Promise<T> {
   if (pending > WAITING) throw new ServiceUnavailableException(busyLine);
   pending += 1;
-  const turn = busy.then(work);
-  busy = turn.then(
-    () => undefined,
-    () => undefined,
-  );
+  const held: Promise<unknown>[] = [];
+  const turn = busy.then(() => work((more) => held.push(more)));
+  busy = turn
+    .then(
+      () => undefined,
+      () => undefined,
+    )
+    .then(() => Promise.allSettled(held))
+    .then(() => undefined);
   try {
     return await turn;
   } finally {

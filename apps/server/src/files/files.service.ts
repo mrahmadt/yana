@@ -170,7 +170,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     if (same) return fileView(same);
     const copies = imageType ? await makeCopies(bytes) : null;
     // A PDF: its text by page and its thumbnail, read from a copy of the bytes (the original stays as it came).
-    const read = pdf ? await heavy(() => readPdf(bytes), BUSY_PDF) : null;
+    const read = pdf ? await heavy((hold) => readPdf(bytes, {}, hold), BUSY_PDF) : null;
     const kept = read && keptText(read.pages);
     const id = randomUUID();
     const textKind = kindOf(name);

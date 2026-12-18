@@ -162,6 +162,10 @@ export const photoLine = (name: string, id: string, blind = false) =>
 // What file_read gives the model before a picture.
 export const photoResult = (name: string) => `${name}, a photo:`;
 
+// What stands for a picture of a PDF's page that one call cannot send among its pictures.
+export const pictureNotShown = (name: string) =>
+  `[${name} is not shown here: at most ${IMAGES_IN_VIEW} pictures go in one call. Look at it again with file_read when it is needed.]`;
+
 // The most pictures in view in one request: the newest; older ones go as their reference line.
 export const IMAGES_IN_VIEW = 8;
 
