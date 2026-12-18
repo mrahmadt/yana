@@ -902,6 +902,8 @@ export async function* streamReply(
     images?: ImageLoader;
     // The most pictures in each model call, the newest, with what an older one is replaced by. A later call also turns
     // its oldest pictures into their lines before it leaves out messages to fit.
+    // How often the AI SDK tries a failed call again by itself (1 unless said): 0 where the caller retries.
+    maxRetries?: number;
     // PDFs too: at most `pdfs`, and `pdfBytes` of originals together.
     imageLimit?: {
       max: number;
@@ -942,7 +944,7 @@ export async function* streamReply(
         system: tools || !request.tools ? request.system : (request.systemWithoutTools ?? request.system),
         messages: await modelMessages(request.messages, Boolean(tools), keep, request.images),
         abortSignal: options.signal,
-        maxRetries: 1,
+        maxRetries: request.maxRetries ?? 1,
         onError: quiet,
         maxOutputTokens: request.maxOutputTokens,
         ...((request.fit || effort || request.imageLimit) && {

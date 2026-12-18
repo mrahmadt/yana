@@ -52,9 +52,10 @@ export const MESSAGE_FILES_MAX = 10;
 // The most pictures on one message.
 export const MESSAGE_IMAGES_MAX = 8;
 
-// Whether an assistant describes new files, and the model it sends their start (or the picture) to, by its name: for the
-// line on the Files page. `model` is null when it has none that can.
-export type DescribingView = { on: boolean; model: string | null };
+// Whether an assistant describes new files, and the models it sends them to, by their names: `text` for a text's start,
+// `pictures` for pictures and scans; null where it has none that can. `model`: the same as `text`, kept for a while for
+// pages of before.
+export type DescribingView = { on: boolean; text: string | null; pictures: string | null; model?: string | null };
 
 // What Files tells the person in an assistant's chat: its files reached 100 MB, or which it has not used for 3 months.
 export type FileNotice =

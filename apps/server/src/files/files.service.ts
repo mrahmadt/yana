@@ -418,6 +418,9 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     });
     if (!row) throw new NotFoundException(GONE);
     if (changes.keep) await this.refreshUnused(userId, row.assistantId);
+    // Written by the assistant: an open Files page reads its list again, as after a description it wrote by itself.
+    if (changes.description !== undefined && describedBy === 'assistant')
+      this.events.publish(userId, { type: 'notices', assistantId: row.assistantId, files: true });
     return fileView(row);
   }
 

@@ -30,6 +30,8 @@ export class AiError extends Error {
     super(message);
     this.name = 'AiError';
   }
+  // The provider's HTTP status, when it answered with one.
+  status?: number;
 }
 
 // A refusal of a request because what was sent is more than the model takes. A rate, a quota or an output limit is not
@@ -170,6 +172,10 @@ function isTimeout(error: unknown): boolean {
 // The error for an HTTP answer that is not a success. `text` is what the provider said; it is read only to tell kinds
 // of failure apart and is never copied into the message.
 export function httpError(status: number, text: string, label: string): AiError {
+  return Object.assign(classify(status, text, label), { status });
+}
+
+function classify(status: number, text: string, label: string): AiError {
   const pictures = status >= 400 && status < 500 && status !== 429 ? pictureError(text, label) : null;
   if (pictures) return pictures;
   const context = status !== 429 ? contextRefusal(text) : null;
