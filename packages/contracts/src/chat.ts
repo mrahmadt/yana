@@ -26,7 +26,10 @@ export type ToolCall = {
   // first pictures, as Yana's page reader found them: the only pictures that the page loads.
   links?: { title: string; url: string; pictures?: { url: string; alt: string }[] }[];
   // A search's whole query, when `summary` holds only its start.
+  // Kept for short queries too, so the page can tell which way the query reads.
   query?: string;
+  // The provider's queries in order, when it gave several or the call has not finished.
+  queries?: string[];
 };
 
 export type ChatMessage = {

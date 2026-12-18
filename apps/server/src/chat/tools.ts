@@ -9,7 +9,10 @@ export type ToolOutcome = {
   // Pages the call found or read, which the page links; a page read's link holds the page's first pictures.
   links?: { title: string; url: string; pictures?: { url: string; alt: string }[] }[];
   // A search's whole query, when `summary` holds only its start.
+  // Kept for short queries too, so the page can tell which way the query reads.
   query?: string;
+  // When the provider ran several searches in one call, all their queries in order.
+  queries?: string[];
 };
 
 // A tool of a reply, as the chat runs it. `pending` is the line the page shows while it runs.

@@ -1,4 +1,5 @@
 import { anthropic } from '@ai-sdk/anthropic';
+import { google } from '@ai-sdk/google';
 import { openai } from '@ai-sdk/openai';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -525,19 +526,31 @@ describe('streamReply', () => {
     const credential = { provider: 'anthropic', apiKey: 'k' };
     for await (const part of streamReply(credential, 'claude-haiku-5-5', request, { fetch }))
       if (part.type !== 'usage') parts.push(part);
-    expect(parts).toContainEqual({ type: 'tool-call', id: 'srv_1', name: 'web_search', own: true, query: 'node lts' });
+    expect(parts).toContainEqual({
+      type: 'tool-call',
+      id: 'srv_1',
+      name: 'web_search',
+      own: true,
+      queries: ['node lts'],
+    });
     expect(parts).toContainEqual(expect.objectContaining({ type: 'tool-result', id: 'srv_1', own: true }));
     expect(parts).toContainEqual({ type: 'source', url: 'https://nodejs.org/en/blog', title: 'Node blog' });
     expect(parts.at(-1)).toEqual({ type: 'text', text: 'Node 26.' });
   });
 
-  it('gives the query of OpenAI’s own search, which comes only with its result', async () => {
-    const item = {
-      type: 'web_search_call',
-      id: 'ws_1',
-      status: 'completed',
-      action: { type: 'search', query: 'node lts' },
-    };
+  it.each([
+    { action: { type: 'search', query: 'node lts' }, expected: { action: 'search', queries: ['node lts'] } },
+    {
+      action: { type: 'search', query: 'node lts', queries: ['node lts', 'node releases'] },
+      expected: { action: 'search', queries: ['node lts', 'node releases'] },
+    },
+    { action: { type: 'open_page', url: 'https://example.org' }, expected: { action: 'openPage' } },
+    {
+      action: { type: 'find_in_page', url: 'https://example.org', pattern: 'version' },
+      expected: { action: 'findInPage', queries: ['version'] },
+    },
+  ])('reports OpenAI web activity received with the result: $action', async ({ action, expected }) => {
+    const item = { type: 'web_search_call', id: 'ws_1', status: 'completed', action };
     const message = { type: 'message', id: 'msg_1', role: 'assistant', status: 'completed', content: [] };
     const events = [
       { type: 'response.created', response: { id: 'resp_1', created_at: 0, model: 'gpt-6.3-astra' } },
@@ -568,10 +581,38 @@ describe('streamReply', () => {
     const parts = [];
     for await (const part of streamReply({ provider: 'openai', apiKey: 'k' }, 'gpt-6.3-astra', request, { fetch }))
       if (part.type !== 'usage') parts.push(part);
-    expect(parts).toContainEqual(
-      expect.objectContaining({ type: 'tool-result', id: 'ws_1', own: true, query: 'node lts' }),
-    );
+    expect(parts).toContainEqual(expect.objectContaining({ type: 'tool-result', id: 'ws_1', own: true, ...expected }));
   });
+
+  it.each([false, true])(
+    'reports Google searches once, including metadata-only ones (tool call: %s)',
+    async (called) => {
+      const tools = called
+        ? [
+            { toolCall: { toolType: 'GOOGLE_SEARCH', id: 'a', args: { queries: ['node lts'] } } },
+            { toolResponse: { toolType: 'GOOGLE_SEARCH', id: 'a', response: {} } },
+          ]
+        : [];
+      const candidate = {
+        content: { role: 'model', parts: [...tools, { text: 'Node 26.' }] },
+        finishReason: 'STOP',
+        groundingMetadata: { webSearchQueries: ['node lts', 'node versions'] },
+      };
+      const { fetch } = stubFetch(() => sse([{ candidates: [candidate] }]));
+      const request = {
+        system: '',
+        messages: [{ role: 'user' as const, content: 'Newest Node?' }],
+        ownSearch: { tools: { google_search: google.tools.googleSearch({}) }, replaces: ['web_search'] },
+      };
+      const parts = [];
+      for await (const part of streamReply({ provider: 'google', apiKey: 'k' }, 'gemini-3-pro', request, { fetch }))
+        if (part.type !== 'usage') parts.push(part);
+      expect(parts.flatMap((part) => ('queries' in part ? (part.queries ?? []) : []))).toEqual([
+        'node lts',
+        'node versions',
+      ]);
+    },
+  );
 
   it('goes on with the engines’ search in the same reply when the provider refuses its own', async () => {
     const { fetch, calls } = stubFetch(() =>
