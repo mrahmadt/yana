@@ -122,10 +122,6 @@
       "title": "Vault",
       "text": "API keys, website logins and cards for this space's assistants. They use them without seeing the values."
     },
-    "spaceUsage": {
-      "title": "Usage",
-      "text": "The AI use of this space's assistants."
-    },
     "approvals": {
       "title": "Approvals",
       "text": "Choose when assistants ask before they act: Ask, Auto (a safety check decides) or Never ask."
@@ -145,10 +141,6 @@
     "updates": {
       "title": "Updates",
       "text": "A daily check for a new version of Yana, and Install."
-    },
-    "serverUsage": {
-      "title": "Usage",
-      "text": "The AI use of the whole server."
     }
   },
   "setup": {
@@ -1237,5 +1229,72 @@
       "fileUsed": "{{size}} · last used {{used}}",
       "fileAdded": "{{size}} · added {{date}}"
     }
+  },
+  "usage": {
+    "period": "Usage period",
+    "periods": {
+      "today": "Today",
+      "30d": "Last 30 days",
+      "all": "All time"
+    },
+    "dates": "{{range}} · {{zone}}",
+    "loading": "Loading usage…",
+    "empty": "No AI usage for this period.",
+    "tokens": "Total tokens",
+    "input": "Input",
+    "output": "Output",
+    "cost": "Estimated cost",
+    "partialCost": "Partial estimate",
+    "api": "API keys",
+    "plans": "Plans",
+    "noPrice": "No price",
+    "lessThan": "Less than {{amount}}",
+    "rates": "Estimates are in USD. Plan estimates use token prices, not subscription fees.",
+    "unpriced_one": "{{amount}} call has no price. Its tokens still count.",
+    "unpriced_other": "{{amount}} calls have no price. Their tokens still count.",
+    "group": "Group usage by",
+    "views": {
+      "models": "Models",
+      "activity": "Activity",
+      "people": "People",
+      "assistants": "Assistants"
+    },
+    "subject": {
+      "models": "Model",
+      "activity": "Activity",
+      "people": "Person",
+      "assistants": "Assistant"
+    },
+    "tokenHeading": "Tokens",
+    "costHeading": "Est. cost",
+    "partial": "Partial",
+    "missingCount": "—",
+    "countUnavailable": "Not reported",
+    "deleted": "Deleted assistants",
+    "unassigned": "Unassigned",
+    "kinds": {
+      "reply": "Replies",
+      "learn": "Learning from chats",
+      "memory-save": "Saving notes",
+      "summary": "Chat summaries",
+      "embed": "Indexing and finding memories",
+      "draft": "Assistant drafts",
+      "about-you": "Help writing About you",
+      "describe": "File descriptions"
+    },
+    "route": {
+      "chatgpt": "ChatGPT · OpenAI API rates",
+      "own": "Your own model server",
+      "gone": "Deleted connection"
+    },
+    "calculation": "How usage is calculated",
+    "tokenRule": "Input is what the model reads. Output includes reasoning. Cache reads and writes are already part of input, so they count only once.",
+    "cacheRead": "Read from cache",
+    "cacheWrite": "Written to cache",
+    "priceTitle": "Token prices",
+    "priceRule": "Yana prices each call separately, including rates for cached tokens and long inputs. It adds the estimates before rounding, so the displayed rows can differ from the total by a cent.",
+    "chatgptRule": "ChatGPT uses the matching model’s OpenAI API price. GitHub Copilot uses its own catalog price. These amounts let you compare plans with API keys.",
+    "exceptions": "Your bill may differ. Estimates exclude subscription fees, discounts and separate tool charges.",
+    "earlier": "For calls made before Yana saved prices, the estimate uses the first available prices after the update. Later price changes don’t affect it."
   }
 }

@@ -12,6 +12,18 @@ export function formatDate(iso: string | Date, options: Intl.DateTimeFormatOptio
   return new Intl.DateTimeFormat(locale, options).format(typeof iso === 'string' ? new Date(iso) : iso);
 }
 
+// Two dates as one range, in a time zone: "Nov 19 – Dec 18, 2026".
+export function formatDateRange(from: string, to: string, timeZone: string): string {
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone }).formatRange(new Date(from), new Date(to));
+}
+
+// An amount of US dollars; one under a cent, but not none, says so rather than rounding to nothing.
+export function formatUsd(amount: string | number): string {
+  const value = Number(amount);
+  const money = (each: number) => new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD' }).format(each);
+  return value > 0 && value < 0.005 ? i18n.t('usage.lessThan', { amount: money(0.01) }) : money(value);
+}
+
 const BYTE_UNITS = ['bytes', 'kilobytes', 'megabytes', 'gigabytes', 'terabytes'] as const;
 
 // A size, in steps of 1000: "512 bytes", "1.5 MB", "12 GB".
