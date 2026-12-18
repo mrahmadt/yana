@@ -19,7 +19,7 @@ export function useCommandMenu(
   box: RefObject<HTMLTextAreaElement | null>,
   draft: string,
   setDraft: (text: string) => void,
-  disabled: boolean,
+  disabled: (command: Command | null) => boolean,
   run: (command: Command, argument: string) => void,
 ) {
   const { t } = useTranslation();
@@ -63,9 +63,10 @@ export function useCommandMenu(
   }
 
   function submit(picked?: Command) {
-    if (!match || disabled) return;
-    box.current?.focus();
+    if (!match) return;
     const command = picked ?? selected ?? match.command;
+    if (disabled(command)) return;
+    box.current?.focus();
     if (!command) {
       // Enter on /co completes the name. It takes another Enter to spend a model call.
       if (options.length === 1) change(`/${options[0]}`);
@@ -101,6 +102,7 @@ export function useCommandMenu(
   const error = match && !match.command && !options.length ? t('chat.commands.unknown') : null;
   return {
     isCommand: match !== null,
+    disabled: disabled(selected ?? match?.command ?? null),
     keyDown,
     change,
     submit,
@@ -133,7 +135,7 @@ export function useCommandMenu(
               className={`menu-item command-row ${command === 'reset-messages' ? 'danger' : ''}`}
               aria-selected={selected === command}
               tabIndex={-1}
-              disabled={disabled}
+              disabled={disabled(command)}
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => submit(command)}
             >

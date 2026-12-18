@@ -3204,6 +3204,61 @@ describe('chat commands', () => {
     expect(ai.summaryRequests).toHaveLength(before + 1);
   });
 
+  it('can save Basic notes on an earlier complete exchange when the latest reply stopped', async () => {
+    const { assistant, chat, path } = await fresh();
+    await conversation(chat);
+    await yana.db.pool.query(
+      "update messages set status='stopped' where chat_id=$1 and seq=(select max(seq) from messages where chat_id=$1)",
+      [chat],
+    );
+    await admin.put('/api/settings/memory', { mode: 'basic' });
+    ai.summary = 'The travel details were discussed.';
+    ai.saveCalls = [{ content: 'Prefers the train' }];
+    try {
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'compacted' });
+      expect((await admin.get(`/api/assistants/${assistant}/memory`)).json.notes).toContain('Prefers the train');
+      expect((await messagesOf(admin, assistant))[1]?.tools).toMatchObject([{ name: 'learned' }]);
+    } finally {
+      ai.summary = '';
+      ai.saveCalls = [];
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
+  it('refuses a stale reset when another tab retried a reply in place after the preview', async () => {
+    const { assistant, chat, path } = await fresh();
+    await conversation(chat);
+    const last = (await messagesOf(admin, assistant)).at(-1);
+    await yana.db.pool.query("update messages set created_at=now()-interval '2 days' where chat_id=$1", [chat]);
+    await yana.db.pool.query("update messages set status='failed' where id=$1", [last?.id]);
+    const preview = await admin.get(`${path}/reset-messages`);
+    expect(preview.json).toMatchObject({ remove: 4, keep: 0 });
+    const page = await listen(admin);
+    const retry = await admin.post(`${path}/messages/${last?.id}/retry`, { attempt: 1 });
+    const ended = await page.ended(retry.json.reply.id, 2);
+    page.close();
+    expect(ended.status).toBe('complete');
+    await yana.app.get(SummaryService).settled(chat);
+    expect((await admin.post(`${path}/reset-messages`, { ...preview.json, confirm: true })).status).toBe(409);
+    expect((await messagesOf(admin, assistant)).at(-1)?.text).toBe(ended.text);
+  });
+
+  it('skips the extra Basic call if no completed reply can accept notes', async () => {
+    const { chat, path } = await fresh();
+    await conversation(chat);
+    await yana.db.pool.query("update messages set status='failed' where chat_id=$1 and role='assistant'", [chat]);
+    await admin.put('/api/settings/memory', { mode: 'basic' });
+    const saves = ai.saveRequests.length;
+    ai.summary = 'Travel details.';
+    try {
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'compacted' });
+      expect(ai.saveRequests).toHaveLength(saves);
+    } finally {
+      ai.summary = '';
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
   it('resets only confirmed older history, including summaries and saved copies, without losing memory, usage or files', async () => {
     const { assistant, chat, path } = await fresh();
     const file = await admin.upload(`/api/assistants/${assistant}/files`, 'plans.txt', Buffer.from('Our schedule'));

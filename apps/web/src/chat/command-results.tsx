@@ -35,19 +35,21 @@ export function useCommandResults(
   const [seen, setSeen] = useState(deletedThrough);
   // A reset from another page also invalidates open results. A late response has the old boundary.
   const shown = seen === deletedThrough ? result : null;
-  const close = () => setResult(null);
+  // The browser can deliver a dialog's close event after the command's feedback has arrived.
+  const closeDialog = () =>
+    setResult((current) => (current?.kind === 'notice' || current?.kind === 'error' ? current : null));
   const notice = (text: string) => {
     setSeen(deletedThrough);
     setResult({ kind: 'notice', text });
   };
   const clearNotice = () => {
-    if (result?.kind === 'notice' || result?.kind === 'error') close();
+    if (result?.kind === 'notice' || result?.kind === 'error') setResult(null);
   };
 
   async function run(command: Inspect, argument: string) {
     if (busy || !chatId) return;
     setSeen(deletedThrough);
-    close();
+    setResult(null);
     if (command === 'help') {
       setResult({ kind: 'help' });
       return;
@@ -85,6 +87,8 @@ export function useCommandResults(
   }
 
   async function confirm(preview: ResetPreview) {
+    // After confirmation the request cannot be cancelled. Replace the choices with progress.
+    setResult(null);
     setDeleting(true);
     try {
       await reset(preview);
@@ -124,21 +128,22 @@ export function useCommandResults(
     notice,
     clearNotice,
     busy: busy !== null || deleting,
-    feedback: busy ? (
-      <div className="composer-problem">
-        <Waiting label={waiting} kite={assistant.kite} />
-      </div>
-    ) : shown?.kind === 'notice' || shown?.kind === 'error' ? (
-      <div className="composer-problem">
-        <Notice tone={shown.kind === 'error' ? 'error' : 'information'}>{shown.text}</Notice>
-      </div>
-    ) : null,
+    feedback:
+      busy || deleting ? (
+        <div className="composer-problem">
+          <Waiting label={deleting ? t('chat.commands.reset.deleting') : waiting} kite={assistant.kite} />
+        </div>
+      ) : shown?.kind === 'notice' || shown?.kind === 'error' ? (
+        <div className="composer-problem">
+          <Notice tone={shown.kind === 'error' ? 'error' : 'information'}>{shown.text}</Notice>
+        </div>
+      ) : null,
     dialogs: (
       <>
         <Dialog
           open={shown?.kind === 'help' || shown?.kind === 'about' || shown?.kind === 'usage' || shown?.kind === 'find'}
           title={title}
-          onClose={close}
+          onClose={closeDialog}
         >
           {shown?.kind === 'help' && (
             <>
@@ -163,9 +168,8 @@ export function useCommandResults(
           open={!!preview}
           title={all ? t('chat.commands.reset.allTitle', { name }) : t('chat.commands.reset.title', { name })}
           confirmLabel={all ? t('chat.commands.reset.confirmAll') : t('chat.commands.reset.confirm')}
-          busy={deleting}
           onConfirm={() => preview && void confirm(preview)}
-          onClose={close}
+          onClose={closeDialog}
           body={
             preview && (
               <>
@@ -301,17 +305,21 @@ function Matches({
 function MatchText({ text, query }: { text: string; query: string }) {
   const { t } = useTranslation();
   const [full, setFull] = useState(false);
-  const at = text.toLowerCase().indexOf(query.toLowerCase());
+  // Use offsets in the original text: lowercasing can expand a character before the hit (such as İ).
+  const hit = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu').exec(text);
+  if (!hit) return <p dir={dirOf(text)}>{text}</p>;
+  const at = hit.index;
+  const after = at + hit[0].length;
   const start = Math.max(0, at - 90);
-  const end = at + query.length + 120;
+  const end = after + 120;
   const long = start > 0 || end < text.length;
   return (
     <>
       <p dir={dirOf(text)}>
         {!full && start > 0 && '…'}
         {text.slice(full ? 0 : start, at)}
-        <mark>{text.slice(at, at + query.length)}</mark>
-        {text.slice(at + query.length, full ? undefined : end)}
+        <mark>{hit[0]}</mark>
+        {text.slice(after, full ? undefined : end)}
         {!full && end < text.length && '…'}
       </p>
       {long && (

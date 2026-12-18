@@ -33,6 +33,23 @@ const ended: ChatEvent = {
 };
 
 describe('reduceChat', () => {
+  it('still offers earlier retained messages when a tab with more than one page reconnects after reset', () => {
+    const rows = [5, 8, 10].map((seq) => reply({ id: String(seq), seq, status: 'complete' }));
+    const view = { chatId: 'c1', messages: rows, hasEarlier: true, summary: null };
+    const initial = reduceChat(emptyChat, { type: 'loaded', view });
+    const loaded = reduceChat(initial, {
+      type: 'loaded',
+      view: { ...view, messages: rows.slice(1), deletedThrough: 2 },
+    });
+    expect(loaded.messages).toEqual(rows);
+    expect(loaded.hasEarlier).toBe(true);
+    const all = reduceChat(initial, {
+      type: 'loaded',
+      view: { ...view, messages: rows.slice(1), deletedThrough: 5, hasEarlier: false },
+    });
+    expect(all.hasEarlier).toBe(false);
+  });
+
   it('forgets removed pages and their summary on reset, even if a load or an event arrives late', () => {
     const old = reply({ id: 'old', seq: 1, text: 'Earlier', status: 'complete' });
     const kept = reply({ seq: 10, text: 'Recent', status: 'complete' });
