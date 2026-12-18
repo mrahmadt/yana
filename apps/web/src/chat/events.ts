@@ -12,6 +12,7 @@ type Listener = {
   // The stream has begun, the first time or again: events before this moment may have been missed.
   onOpen(): void;
   onPause?(pause: AccessPause): void;
+  onAuthRequired?(): void;
 };
 
 const RETRY_MS = 2000;
@@ -31,19 +32,20 @@ function connect(): () => void {
     if (!closed) timer = setTimeout(() => void read(), ms);
   };
 
-  function pause(message: string, retryMs: number | null) {
+  type Pause = { message: string; resetAt: number | null };
+  function pause(previous: Pause) {
+    const { message, resetAt } = previous;
     let waiting = true;
     const retry = () => {
       if (closed || !waiting) return;
       waiting = false;
       clearTimeout(timer);
-      void read();
+      void read(previous);
     };
-    if (retryMs !== null) {
+    if (resetAt !== null) {
       // A month can be longer than the largest delay a browser timer accepts.
-      const at = Date.now() + retryMs;
       const schedule = () => {
-        const remaining = at - Date.now();
+        const remaining = resetAt - Date.now();
         if (remaining <= 0) retry();
         else timer = setTimeout(schedule, Math.min(remaining, 2_147_483_647));
       };
@@ -52,7 +54,14 @@ function connect(): () => void {
     for (const listener of listeners) listener.onPause?.({ message, retry });
   }
 
-  async function read(): Promise<void> {
+  async function read(previous?: Pause): Promise<void> {
+    // An unsuccessful early check does not lift a known pause or move its reset time.
+    const unavailable = () => {
+      if (closed) return;
+      if (!previous) return later(RETRY_MS);
+      const { resetAt } = previous;
+      pause(resetAt !== null && resetAt <= Date.now() ? { ...previous, resetAt: Date.now() + RETRY_MS } : previous);
+    };
     controller = new AbortController();
     let response: Response;
     try {
@@ -63,26 +72,23 @@ function connect(): () => void {
         signal: controller.signal,
       });
     } catch {
-      later(RETRY_MS);
-      return;
+      return unavailable();
     }
     if (closed) return;
-    // Signed out, or two-step sign-in is needed first: the page's own requests say so. Asking again would not help;
-    // the next listener, as after two-step sign-in has been set up, connects again.
+    // A long pause can outlast the sign-in. Let the app check it and any two-step requirement again.
     if (response.status === 401 || response.status === 403) {
       if (close === stop) close = null;
+      for (const listener of listeners) listener.onAuthRequired?.();
       return;
     }
     if (response.status === 503) {
       const data = await response.json().catch(() => null);
       if (closed) return;
       const reason = remotePause(response, data?.error);
-      if (reason) return pause(reason.message, reason.retryMs);
+      if (reason)
+        return pause({ message: reason.message, resetAt: reason.retryMs ? Date.now() + reason.retryMs : null });
     }
-    if (!response.ok || !response.body) {
-      later(RETRY_MS);
-      return;
-    }
+    if (!response.ok || !response.body) return unavailable();
     open = true;
     for (const listener of [...listeners]) listener.onOpen();
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -126,11 +132,14 @@ export function listenToChats(listener: Listener): () => void {
   else if (open) listener.onOpen();
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) {
-      close?.();
-      close = null;
-    }
+    if (listeners.size === 0) stopChatStream();
   };
+}
+
+// Also stop reconnecting when the admin has deliberately closed the address this tab is using.
+export function stopChatStream() {
+  close?.();
+  close = null;
 }
 
 export const chatsStreamOpen = () => open;

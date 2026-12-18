@@ -40,6 +40,7 @@ class CloudError extends Error {
 export class RemoteAccessService implements OnApplicationShutdown {
   private readonly logger = new Logger('RemoteAccess');
   private link: PendingLink | null = null;
+  private linkGeneration = 0;
   private connector: ReturnType<typeof startTunnelConnector> | null = null;
   private status: ConnectorStatus = { state: 'offline' };
   // The extra addresses that sign-in accepts, kept in step with the settings.
@@ -120,11 +121,16 @@ export class RemoteAccessService implements OnApplicationShutdown {
   }
 
   async startCloudLink(): Promise<RemoteState> {
+    // Two starts can both see no pending link. A late reply must not revive the earlier one.
+    const generation = ++this.linkGeneration;
     const previous = this.link;
     const { name, remote } = await this.settings.get();
     if (previous?.saving || (remote as StoredRemote | null)?.cloud) return this.state();
     const link = LinkStartSchema.parse(await this.call('POST', '/api/installation-links', { name }, false));
-    if (this.link !== previous || previous?.saving) return this.state();
+    if (generation !== this.linkGeneration || this.link !== previous || previous?.saving) {
+      await this.release(link);
+      return this.state();
+    }
     this.link = link;
     if (previous) await this.release(previous);
     return this.state();
@@ -175,9 +181,9 @@ export class RemoteAccessService implements OnApplicationShutdown {
     return this.state();
   }
 
-  async cancelCloudLink(): Promise<RemoteState> {
+  async cancelCloudLink(userCode: string): Promise<RemoteState> {
     const link = this.link;
-    if (!link || link.saving) return this.state();
+    if (!link || link.userCode !== userCode || link.saving) return this.state();
     this.link = null;
     await this.release(link);
     return this.state();
@@ -191,8 +197,20 @@ export class RemoteAccessService implements OnApplicationShutdown {
     }
   }
 
-  async useLocal(replyPort?: number): Promise<RemoteState> {
+  // Choosing another address supersedes an earlier approval, including one still being requested in another tab.
+  private async leaveCloud(replyPort?: number) {
+    this.linkGeneration++;
+    const link = this.link;
+    if (link?.saving) await link.polling;
+    else if (link) {
+      this.link = null;
+      await this.release(link);
+    }
     await this.disconnect(replyPort);
+  }
+
+  async useLocal(replyPort?: number): Promise<RemoteState> {
+    await this.leaveCloud(replyPort);
     await this.save({ ...(await this.stored()), mode: 'local' });
     return this.state();
   }
@@ -200,7 +218,7 @@ export class RemoteAccessService implements OnApplicationShutdown {
   async useCustom(customUrl: string, replyPort?: number): Promise<RemoteState> {
     const url = new URL(customUrl);
     if (url.protocol !== 'https:') throw new BadRequestException('Enter an address that starts with https://');
-    await this.disconnect(replyPort);
+    await this.leaveCloud(replyPort);
     await this.save({ ...(await this.stored()), mode: 'custom', customUrl: url.origin });
     return this.state();
   }
