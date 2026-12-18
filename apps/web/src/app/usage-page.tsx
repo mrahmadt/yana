@@ -65,6 +65,8 @@ function Usage({ scope }: { scope: Scope }) {
   // The person, the scope and the period name the report: a late answer for another one never shows here.
   const report = useQuery({
     queryKey: ['usage', me.user.id, path, period],
+    // Offline, the read fails and offers Try again rather than waiting without end.
+    networkMode: 'always',
     queryFn: () => api<Report>('GET', `${path}?period=${period}`),
   });
   const data = report.data;
@@ -325,11 +327,11 @@ function Calculation({ data }: { data: Report }) {
       <div className="stack-8">
         <h2 className="usage-heading">{t('usage.tokenHeading')}</h2>
         <p>{t('usage.tokenRule')}</p>
-        <dl className="usage-cache">
-          <Line label={t('usage.cacheRead')} className="usage-line usage-cache-line">
+        <dl className="usage-cachelist">
+          <Line label={t('usage.cacheRead')} className="usage-line usage-cachelist-line">
             <Count value={data.total.cacheRead} />
           </Line>
-          <Line label={t('usage.cacheWrite')} className="usage-line usage-cache-line">
+          <Line label={t('usage.cacheWrite')} className="usage-line usage-cachelist-line">
             <Count value={data.total.cacheWrite} />
           </Line>
         </dl>

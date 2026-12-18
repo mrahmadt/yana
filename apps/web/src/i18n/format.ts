@@ -21,7 +21,7 @@ export function formatDateRange(from: string, to: string, timeZone: string): str
 export function formatUsd(amount: string | number): string {
   const value = Number(amount);
   const money = (each: number) => new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD' }).format(each);
-  return value > 0 && value < 0.005 ? i18n.t('usage.lessThan', { amount: money(0.01) }) : money(value);
+  return value > 0 && value < 0.01 ? i18n.t('usage.lessThan', { amount: money(0.01) }) : money(value);
 }
 
 const BYTE_UNITS = ['bytes', 'kilobytes', 'megabytes', 'gigabytes', 'terabytes'] as const;
