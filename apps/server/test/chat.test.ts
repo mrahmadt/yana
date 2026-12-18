@@ -4649,7 +4649,6 @@ describe('descriptions', () => {
       on: true,
       text: 'Background Model',
       pictures: null,
-      model: 'Background Model',
     });
     const page = await listen(admin);
     const before = ai.describeRequests.length;

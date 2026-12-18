@@ -1,6 +1,7 @@
 import {
   type AssistantDetail,
   type ChatEvent,
+  type DescribingView,
   FILE_DESCRIPTION_MAX,
   FILE_FOLDER_MAX,
   type FileView,
@@ -815,7 +816,7 @@ export const filesChanged = (event: ChatEvent, assistantId: string) =>
 
 // Whether the assistant describes new files, and the names of the models it sends to: one for text, one for pictures
 // and scans (null when none can).
-export type Describing = { on: boolean; text: string | null; pictures: string | null };
+export type Describing = DescribingView;
 
 // The line above the list: with the models' names once known, without them before (or when they could not be read),
 // as long as the assistant describes; null when it does not.
