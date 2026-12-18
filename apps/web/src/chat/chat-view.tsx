@@ -5,12 +5,14 @@ import {
   MESSAGE_FILES_MAX,
   type MessageFile,
   type ReadMark,
+  type SavedReplyMark,
   speakable,
   type ToolCall,
 } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDown,
+  Bookmark,
   BookmarkCheck,
   Check,
   CircleAlert,
@@ -41,8 +43,9 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useOutletContext } from 'react-router';
-import { api, errorText } from '../api';
+import { ApiError, api, errorText } from '../api';
 import { sawReply } from '../app/activity';
+import { removeSavedReply, saveReply } from '../app/saved-replies';
 import type { ShellContext } from '../app/shell';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
@@ -84,9 +87,10 @@ import { type ReadAloud, useReadAloud } from './use-read-aloud';
 const NEAR_END = 80;
 
 // The chat with an assistant: its messages, and the box that the person writes in.
-export function ChatView({ assistant }: { assistant: AssistantView }) {
+export function ChatView({ assistant, marks }: { assistant: AssistantView; marks: SavedReplyMark[] | undefined }) {
   const { t } = useTranslation();
   const chat = useChat(assistant.id);
+  const saved = useMemo(() => marks && new Map(marks.map((mark) => [mark.messageId, mark.id])), [marks]);
   const [draft, setDraft] = useState(() => draftOf(assistant.id).text);
   const [behind, setBehind] = useState(false);
   // A message on its way to the server, shown at once: through a remote address the answer takes a moment. `after`
@@ -415,9 +419,11 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                           />
                           <ReplyActions
                             message={message}
+                            spaceId={assistant.spaceId}
+                            savedId={saved ? (saved.get(message.id) ?? null) : undefined}
                             timeZone={me.user.timeZone ?? undefined}
                             readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
-                            onCopied={() => setAnnounce(t('chat.copied'))}
+                            announce={setAnnounce}
                           />
                         </>
                       )}
@@ -680,7 +686,7 @@ const siteOf = (url: string) => {
 
 // The pages the AI's own search cited, under the answer: the first few, then the rest on request.
 const SHOWN_SOURCES = 8;
-function Sources({ sources }: { sources: { title: string; url: string }[] }) {
+export function Sources({ sources }: { sources: { title: string; url: string }[] }) {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
   const shown = all ? sources : sources.slice(0, SHOWN_SOURCES);
@@ -708,20 +714,28 @@ function Sources({ sources }: { sources: { title: string; url: string }[] }) {
   );
 }
 
-// Under a reply that has ended: copy it, read it aloud, and when it was written. A failed reply shows only the time.
+// Under a reply that has ended: copy it, save it, read it aloud, and when it was written.
 function ReplyActions({
   message,
+  spaceId,
+  savedId,
   timeZone,
   readAloud,
-  onCopied,
+  announce,
 }: {
   message: ChatMessage;
+  spaceId: string;
+  // undefined until the space's bookmarks are known; null for an unsaved reply.
+  savedId: string | null | undefined;
   timeZone?: string;
   // null: replies cannot be read aloud here.
   readAloud: ReadAloud | null;
-  onCopied: () => void;
+  announce: (text: string) => void;
 }) {
   const { t } = useTranslation();
+  const client = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -737,6 +751,23 @@ function ReplyActions({
   );
   if (message.status === 'failed' || !message.text.trim()) return <div className="reply-actions">{time}</div>;
   const reading = readAloud?.reading?.id === message.id;
+  const action = savedId ? t('savedReplies.remove') : t('savedReplies.save');
+  const toggle = async () => {
+    if (saving || savedId === undefined) return;
+    setSaving(true);
+    setSaveError('');
+    try {
+      if (savedId) await removeSavedReply(client, spaceId, savedId);
+      else await saveReply(client, spaceId, message);
+      announce(savedId ? t('savedReplies.removed') : t('savedReplies.saved'));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setSaveError(savedId ? t('savedReplies.openToRemove') : t('savedReplies.changed'));
+      } else setSaveError(savedId ? t('savedReplies.removeFailed') : t('savedReplies.saveFailed'));
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <div className="reply-actions">
       <button
@@ -747,10 +778,26 @@ function ReplyActions({
         onClick={async () => {
           if (!(await copyText(message.text))) return;
           setCopied(true);
-          onCopied();
+          announce(t('chat.copied'));
         }}
       >
         {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
+      </button>
+      <button
+        type="button"
+        className={`icon-button ${savedId ? 'on' : ''}`}
+        aria-label={action}
+        title={action}
+        aria-pressed={Boolean(savedId)}
+        aria-busy={saving || undefined}
+        disabled={saving || savedId === undefined}
+        onClick={toggle}
+      >
+        {saving ? (
+          <Loader2 className="spinner" size={18} aria-hidden="true" />
+        ) : (
+          <Bookmark size={18} fill={savedId ? 'currentColor' : 'none'} aria-hidden="true" />
+        )}
       </button>
       {readAloud &&
         speakable(message.text) !== '' &&
@@ -785,6 +832,11 @@ function ReplyActions({
         ))}
       {readAloud?.failed === message.id && <span className="reply-actions-error">{t('chat.couldNotRead')}</span>}
       {time}
+      {saveError && (
+        <span className="field-error" role="alert">
+          {saveError}
+        </span>
+      )}
     </div>
   );
 }

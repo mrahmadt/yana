@@ -1,6 +1,6 @@
 import { type AiDefaultsView, type AssistantView, activityOf } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FolderOpen, Settings } from 'lucide-react';
+import { Bookmark, FolderOpen, Settings } from 'lucide-react';
 import { useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
@@ -9,10 +9,11 @@ import { ChatView } from '../chat/chat-view';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { RowMenu } from '../components/overlay';
-import { Notice } from '../components/ui';
+import { Button, Notice } from '../components/ui';
 import { MeetForm } from '../setup/step-assistant';
 import { activityWords } from './activity';
 import { useAssistants } from './data';
+import { useSavedMarks } from './saved-replies';
 import type { ShellContext } from './shell';
 import { FirstSpace } from './shell';
 
@@ -39,9 +40,10 @@ export function AssistantPage() {
   });
   // What it is doing, and its photo, as the sidebar has them: kept up to date by the chats' events.
   const listed = useAssistants(space?.id).data?.find((item) => item.id === assistantId);
+  const saved = useSavedMarks(space?.id ?? '');
 
   if (assistant.isPending) return <Loading shape="chat" label={t('pages.openingChat')} kite={listed?.kite} page />;
-  if (!assistant.data || !space)
+  if (!assistant.data || !space || assistant.data.spaceId !== space.id)
     return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
   const view = listed ?? assistant.data;
   const words = activityWords(activityOf(view.newest));
@@ -77,6 +79,15 @@ export function AssistantPage() {
               icon: <FolderOpen size={18} aria-hidden="true" />,
               onSelect: () => navigate(`/s/${space.id}/a/${view.id}/files`),
             },
+            ...(saved.data?.some((mark) => mark.assistantId === view.id)
+              ? [
+                  {
+                    label: t('savedReplies.title'),
+                    icon: <Bookmark size={18} aria-hidden="true" />,
+                    onSelect: () => navigate(`/s/${space.id}/saved-replies?assistant=${view.id}`),
+                  },
+                ]
+              : []),
             {
               label: t('pages.settings'),
               icon: <Settings size={18} aria-hidden="true" />,
@@ -85,7 +96,15 @@ export function AssistantPage() {
           ]}
         />
       </header>
-      <ChatView key={view.id} assistant={view} />
+      {saved.isError && !saved.data && (
+        <Notice tone="error">
+          <p>{t('savedReplies.loadFailed')}</p>
+          <Button onClick={() => void saved.refetch()} busy={saved.isFetching}>
+            {t('chat.tryAgain')}
+          </Button>
+        </Notice>
+      )}
+      <ChatView key={view.id} assistant={view} marks={saved.data} />
     </>
   );
 }
