@@ -1,3 +1,4 @@
+import { FileUpdateSchema } from '@app/contracts';
 import { z } from 'zod';
 import type { files } from '../db/schema';
 import { type FilesService, searchWords, shownName } from '../files/files.service';
@@ -36,14 +37,9 @@ const ShareInput = z.object({ id: z.uuid().describe('The id of the file to give 
 const OrganizeInput = z
   .object({
     id: z.uuid().describe('The id of the file.'),
-    folder: z
-      .string()
-      .trim()
-      .max(40)
-      .optional()
-      .describe(
-        'The folder to move it to (one level; empty takes it out of its folder). Leave it out to keep its folder.',
-      ),
+    folder: FileUpdateSchema.shape.folder.describe(
+      'The folder to move it to (one level, no /; empty takes it out of its folder). Leave it out to keep its folder.',
+    ),
     name: z
       .string()
       .trim()
