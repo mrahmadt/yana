@@ -6,6 +6,7 @@ import { AssistantsController } from './assistants/assistants.controller';
 import { createAuth } from './auth';
 import { ChatController } from './chat/chat.controller';
 import { ChatService } from './chat/chat.service';
+import { ChatCommands } from './chat/commands';
 import { ChatEvents } from './chat/events';
 import { SummaryService } from './chat/summary';
 import type { Config } from './config';
@@ -71,6 +72,7 @@ export class AppModule {
         ChatEvents,
         FilesService,
         ChatService,
+        ChatCommands,
         SummaryService,
         MemoryService,
         FactsService,

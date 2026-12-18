@@ -1,7 +1,11 @@
 import {
+  type ChatAbout,
   type ChatEvent,
+  type ChatMatches,
   type ChatMessage,
+  type ChatUsage,
   type ChatView,
+  FindMessagesSchema,
   type ReadMark,
   ReadSchema,
   ReplyAttemptSchema,
@@ -30,6 +34,7 @@ import { AiService } from '../ai/ai.service';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { ChatService } from './chat.service';
+import { ChatCommands } from './commands';
 import { ChatEvents } from './events';
 
 // A line that carries nothing keeps the stream open through proxies that close a quiet connection.
@@ -45,6 +50,7 @@ const userId = (request: AuthedRequest) => request.user?.id ?? '';
 export class ChatController {
   constructor(
     @Inject(ChatService) private readonly chat: ChatService,
+    @Inject(ChatCommands) private readonly commands: ChatCommands,
     @Inject(ChatEvents) private readonly chatEvents: ChatEvents,
     @Inject(AiService) private readonly ai: AiService,
   ) {}
@@ -69,6 +75,27 @@ export class ChatController {
   ): Promise<{ message: ChatMessage; reply: ChatMessage | null }> {
     const { text, files } = parseBody(SendMessageSchema, body);
     return this.chat.send(userId(request), id, text, files);
+  }
+
+  @Get('chats/:id/about')
+  about(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<ChatAbout> {
+    return this.commands.about(userId(request), id);
+  }
+
+  @Get('chats/:id/usage')
+  usage(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<ChatUsage> {
+    return this.commands.usage(userId(request), id);
+  }
+
+  // The search words stay out of the URL.
+  @Post('chats/:id/find')
+  @HttpCode(200)
+  find(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<ChatMatches> {
+    return this.commands.find(userId(request), id, parseBody(FindMessagesSchema, body));
   }
 
   // The person saw this try of a reply. Answers with what they have seen in the chat, which never goes back.

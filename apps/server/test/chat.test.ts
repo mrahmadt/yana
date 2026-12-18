@@ -3010,3 +3010,118 @@ describe('files', () => {
     expect(left).not.toContain('00000000-0000-4000-8000-000000000000');
   });
 });
+
+describe('chat commands', () => {
+  const fresh = async () => {
+    const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
+    const assistant = (
+      await admin.post(`/api/spaces/${spaceId}/assistants`, {
+        name: 'River',
+        personality: null,
+        kite: null,
+        instructions: '',
+        about: '',
+      })
+    ).json.id as string;
+    const chat = (await admin.get(`/api/assistants/${assistant}/chat`)).json.chatId as string;
+    return { assistant, chat, path: `/api/chats/${chat}` };
+  };
+  const summarized = async (chat: string, text: string) => {
+    const old = await yana.db.pool.query(
+      "insert into messages (chat_id,role,text) values ($1,'user',$2) returning seq",
+      [chat, text],
+    );
+    await yana.db.pool.query(
+      `insert into chat_summaries (chat_id, through_seq, text, period_start, period_end, model)
+       values ($1, $2, 'Old discussion', now(), now(), 'test')`,
+      [chat, old.rows[0].seq],
+    );
+  };
+
+  it('never stores or queues slash drafts, even during a reply, and leaves slashes inside prose alone', async () => {
+    const { assistant, path } = await fresh();
+    const page = await listen(admin);
+    const before = ai.requests.length;
+    ai.hold = true;
+    const sent = await admin.post(`${path}/messages`, { text: 'Explain /help please' });
+    try {
+      await page.until((event) => event.type === 'delta' && event.messageId === sent.json.reply.id);
+      for (const text of ['/', ' \n/hhh', '/compact', '/find private text', '/reset-messages']) {
+        expect((await admin.post(`${path}/messages`, { text })).status).toBe(400);
+      }
+      expect(await messagesOf(admin, assistant)).toHaveLength(2);
+    } finally {
+      ai.hold = false;
+      ai.release();
+      await page.ended(sent.json.reply.id);
+      page.close();
+    }
+    expect((await admin.post(`${path}/messages`, { text: '/about' })).status).toBe(400);
+    expect(ai.requests).toHaveLength(before + 1);
+  });
+
+  it('reports effective models and estimates the current conversation, not the entire saved transcript', async () => {
+    const { assistant, chat, path } = await fresh();
+    const before = ai.requests.length;
+    await yana.db.pool.query("update assistants set effort_level = 'quick' where id = $1", [assistant]);
+    await summarized(chat, 'old words '.repeat(2000));
+    await yana.db.pool.query("insert into messages (chat_id,role,text) values ($1,'user','What next?')", [chat]);
+    expect((await sara.get(`${path}/about`)).status).toBe(404);
+    const about = await admin.get(`${path}/about`);
+    expect(about.status).toBe(200);
+    expect(about.json).toMatchObject({
+      replyModel: 'test-model',
+      backgroundModel: 'test-model',
+      effort: 'quick',
+      memory: 'off',
+    });
+    expect(about.json.contextWindow).toBeGreaterThan(0);
+    expect(about.json.chatTokens).toBeGreaterThan(0);
+    expect(about.json.chatTokens).toBeLessThan(100);
+    expect(ai.requests).toHaveLength(before);
+  });
+
+  it('totals the recorded tokens of just this chat for today and all time, including the summary', async () => {
+    const { chat, path } = await fresh();
+    await yana.db.pool.query(
+      `insert into ai_usage (created_at,chat_id,kind,model,input,output,cache_read,cache_write) values
+       (now() - interval '2 days',$1,'reply','example',70,8,25,10),
+       (now(),$1,'reply','example',100,20,60,null), (now(),$1,'summary','writer',40,10,null,null),
+       (now(),$2,'reply','example',999,999,999,999)`,
+      [chat, chatId],
+    );
+    expect((await sara.get(`${path}/usage`)).status).toBe(404);
+    const usage = await admin.get(`${path}/usage`);
+    expect(usage.status).toBe(200);
+    expect(usage.json).toMatchObject({
+      timeZone: 'Asia/Riyadh',
+      today: { input: 140, output: 30, cacheRead: 60, cacheWrite: null },
+      overall: { input: 210, output: 38, cacheRead: 85, cacheWrite: 10 },
+    });
+  });
+
+  it('finds literal text on both sides of a summary, including unloaded pages, without an AI call', async () => {
+    const { chat, path } = await fresh();
+    const before = ai.requests.length;
+    await summarized(chat, '100%_Old');
+    await yana.db.pool.query(
+      "insert into messages (chat_id,role,text) select $1,'user','100 more' from generate_series(1,220)",
+      [chat],
+    );
+    await yana.db.pool.query(
+      "insert into messages (chat_id,role,text) values ($1,'assistant','100%_NEW'),($2,'user','100%_Other')",
+      [chat, chatId],
+    );
+    const text = '100%_';
+    expect((await sara.post(`${path}/find`, { text })).status).toBe(404);
+    expect((await admin.post(`${path}/find`, { text: '  ' })).status).toBe(400);
+    const found = await admin.post(`${path}/find`, { text });
+    expect(found.status).toBe(200);
+    expect(found.json.matches.map((m: ChatMessage) => m.text)).toEqual(['100%_NEW', '100%_Old']);
+    const page = await admin.post(`${path}/find`, { text: '100' });
+    expect(page.json.hasEarlier).toBe(true);
+    const next = await admin.post(`${path}/find`, { text: 'old', before: page.json.matches.at(-1).seq });
+    expect(next.json.matches).toMatchObject([{ role: 'user', text: '100%_Old' }]);
+    expect(ai.requests).toHaveLength(before);
+  });
+});

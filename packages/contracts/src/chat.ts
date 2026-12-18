@@ -1,12 +1,19 @@
 import { z } from 'zod';
 import type { MessageFile } from './files';
+import type { EffortLevel, MemorySettings } from './index';
 
 // The assistant chat: its messages, what a page is told while it is open, and how a page puts the two together.
 
 export const MESSAGE_MAX = 50_000;
+// Includes an unfinished or unknown command. None of these are messages, even with attachments.
+export const isCommandDraft = (text: string) => text.trimStart().startsWith('/');
 export const SendMessageSchema = z
   .object({
-    text: z.string().trim().max(MESSAGE_MAX, 'This message is too long'),
+    text: z
+      .string()
+      .trim()
+      .max(MESSAGE_MAX, 'This message is too long')
+      .refine((text) => !isCommandDraft(text), 'Use chat commands in the message box.'),
     // A file of the assistant's Files that goes with the message: one at most, for now.
     files: z
       .array(z.uuid())
@@ -15,6 +22,35 @@ export const SendMessageSchema = z
       .optional(),
   })
   .refine((body) => body.text !== '' || (body.files?.length ?? 0) > 0, { message: 'Write a message', path: ['text'] });
+
+export type ChatAbout = {
+  replyModel: string | null;
+  backgroundModel: string | null;
+  contextWindow: number | null;
+  // Estimated text of the latest summary and the conversation since it, excluding tools, instructions and files.
+  chatTokens: number;
+  effort: EffortLevel;
+  memory: MemorySettings['mode'];
+};
+
+// Null where no provider reported the count. Cache reads and writes can already be included in input.
+export type ChatTokens = {
+  input: number | null;
+  output: number | null;
+  cacheRead: number | null;
+  cacheWrite: number | null;
+};
+export type ChatUsage = { timeZone: string; today: ChatTokens; overall: ChatTokens };
+
+export const FindMessagesSchema = z.object({
+  text: z.string().trim().min(1).max(MESSAGE_MAX),
+  before: z.number().int().positive().optional(),
+});
+export type FindMessages = z.output<typeof FindMessagesSchema>;
+export type ChatMatches = {
+  matches: Pick<ChatMessage, 'seq' | 'role' | 'text' | 'createdAt'>[];
+  hasEarlier: boolean;
+};
 
 // Stop and Try again name the try of the reply that the person saw, so that a late request cannot act on a later one.
 export const ReplyAttemptSchema = z.object({ attempt: z.number().int().min(1) });
