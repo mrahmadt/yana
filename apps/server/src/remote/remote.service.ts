@@ -1,3 +1,4 @@
+import type { Socket } from 'node:net';
 import {
   type ConnectorStatus,
   InstallationViewSchema,
@@ -6,6 +7,7 @@ import {
   type LinkStart,
   LinkStartSchema,
   startTunnelConnector,
+  TUNNEL_IDLE_MS,
 } from '@app/cloud-protocol';
 import type { CloudUsage, RemoteState } from '@app/contracts';
 import { BadRequestException, Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
@@ -54,6 +56,13 @@ export class RemoteAccessService implements OnApplicationShutdown {
 
   trustedOrigins(): string[] {
     return [this.config.PUBLIC_URL, ...this.config.EXTRA_ORIGINS, ...this.origins];
+  }
+
+  // Let the gateway close its spare first. A matching Host header alone does not identify a tunnel.
+  keepTunnelAlive(socket: Socket) {
+    if (socket.remoteAddress === '127.0.0.1' && socket.remotePort && this.connector?.ownsLocalPort(socket.remotePort)) {
+      socket.setTimeout(TUNNEL_IDLE_MS + 30_000);
+    }
   }
 
   private async stored(): Promise<StoredRemote> {
