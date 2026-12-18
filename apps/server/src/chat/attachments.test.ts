@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cutAt,
   cutAtLeast,
+  documentsSent,
   exchangesOf,
   FOLLOW_UPS,
   fileBlock,
@@ -105,5 +106,18 @@ describe('cutAt', () => {
     expect(cutAtLeast(text, 0, 2300, 2000)).toBe(2300);
     expect(cutAt('ab😀cd', 0, 3)).toBe(2);
     expect(cutAt('short', 0, 99)).toBe(5);
+  });
+});
+
+describe('documentsSent', () => {
+  it('counts the newest PDFs as themselves within their count and bytes, and the others as their line', () => {
+    const pdf = (cost: number, bytes: number) => ({ cost, bytes });
+    const line = () => 10;
+    const MB = 1024 * 1024;
+    expect(documentsSent([pdf(100, MB), pdf(200, MB)], line)).toBe(300);
+    // Five: the oldest as its line.
+    expect(documentsSent([pdf(1, MB), pdf(2, MB), pdf(3, MB), pdf(4, MB), pdf(5, MB)], line)).toBe(10 + 2 + 3 + 4 + 5);
+    // Over 20 MB together: the older ones as their line.
+    expect(documentsSent([pdf(1000, 9 * MB), pdf(2000, 9 * MB), pdf(3000, 9 * MB)], line)).toBe(10 + 2000 + 3000);
   });
 });

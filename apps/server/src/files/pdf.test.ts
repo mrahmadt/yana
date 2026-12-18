@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { isPdf, lineText, pageText, readPdf } from './pdf';
+import { isPdf, keptText, lineText, pageText, readPdf, shownPdf, TEXT_STOPS } from './pdf';
 
 const fixture = (name: string) => readFileSync(new URL(`../../test/fixtures/${name}`, import.meta.url));
 // A piece of a line as PDF.js gives it.
@@ -31,6 +31,31 @@ describe('PDFs', () => {
     );
     // A left-to-right line is left as it is.
     expect(lineText([item('Total', 0), item(' 42', 30)])).toBe('Total 42');
+  });
+
+  it('keeps a number whole in a right-to-left line: Arabic and Western digits with their separators', () => {
+    const word = (text: string, from: number) => [...text].reverse().map((glyph, at) => item(glyph, from + at * 6));
+    const glyphs = (text: string, from: number) => [...text].map((glyph, at) => item(glyph, from + at * 6));
+    // "المبلغ ١٢٣٫٤٥" and "المبلغ 1,234.50", drawn glyph by glyph, left to right on the page.
+    expect(lineText([...glyphs('١٢٣٫٤٥', 10), item(' ', 50), ...word('المبلغ', 60)])).toBe('المبلغ ١٢٣٫٤٥');
+    expect(lineText([...glyphs('١٬٢٣٤', 10), item(' ', 50), ...word('المبلغ', 60)])).toBe('المبلغ ١٬٢٣٤');
+    expect(lineText([...glyphs('1,234.50', 10), item(' ', 70), ...word('المبلغ', 80)])).toBe('المبلغ 1,234.50');
+    // A number in one piece stays as it is.
+    expect(lineText([item('١٢٣٫٤٥', 10), item(' ', 50), ...word('المبلغ', 60)])).toBe('المبلغ ١٢٣٫٤٥');
+  });
+
+  it('refuses a PDF that takes too long to open and read, and says where its text stops when it has too much', async () => {
+    await expect(readPdf(fixture('long.pdf'), { ms: 1 })).rejects.toMatchObject({
+      message: 'This PDF could not be read.',
+    });
+    const cut = await readPdf(fixture('three.pdf'), { maxChars: 50 });
+    expect(cut.pages[0]).toMatch(/^Harbourline home appliance warranty/);
+    expect(cut.pages[0]?.endsWith(TEXT_STOPS)).toBe(true);
+    expect(cut.pages.slice(1)).toEqual([TEXT_STOPS, TEXT_STOPS]);
+    const kept = keptText(cut.pages);
+    const shown = shownPdf(kept.text, kept.starts).text;
+    expect(shown).toContain(`[Page 2]\n${TEXT_STOPS}`);
+    expect(shown).not.toContain('no text, a scan');
   });
 
   it('keeps a page in ordinary letters (NFKC), without NUL characters', () => {

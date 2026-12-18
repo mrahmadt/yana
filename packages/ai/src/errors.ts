@@ -83,7 +83,7 @@ export function pictureRefusal(text: string): 'none' | 'tools' | 'size' | null {
 
 // The same for a PDF, named as one, as a document or as a file input: its size or pages first (`size`, nothing learned),
 // a damaged one nothing, then no PDF at all (`none`) or none in a tool's result (`tools`).
-const PDF_WORDS = /\bpdf\b|document|file input|file content|file part/i;
+const PDF_WORDS = /\bpdfs?\b|document|file input|file content|file part/i;
 const PDF_DAMAGED =
   /corrupt|invalid (pdf|document|file)|could not (process|decode|read|parse)|unable to (process|decode|read|parse)|password|encrypted/i;
 const NO_PDF =
@@ -103,11 +103,12 @@ export function pdfRefusal(text: string): 'none' | 'tools' | 'size' | null {
 
 function pictureError(text: string, label: string): AiError | null {
   // A refusal that names a PDF is of PDFs, also when it says "file" beside "image".
-  const pdf = /\bpdf\b|application\/pdf/i.test(text) || !PICTURE_WORDS.test(text) ? pdfRefusal(text) : null;
+  const named = /\bpdfs?\b|application\/pdf/i.test(text);
+  const pdf = named || !PICTURE_WORDS.test(text) ? pdfRefusal(text) : null;
   if (pdf === 'none') return new AiError('pdf', `${label} says the model cannot read PDFs as they are.`);
   if (pdf === 'tools') return new AiError('tool_pdf', `${label} says the model cannot take a PDF in a tool's result.`);
   if (pdf === 'size') return new AiError('too_large', `${label} refused the PDFs as too large or too long.`);
-  if (/\bpdf\b|application\/pdf/i.test(text)) return null;
+  if (named) return null;
   const kind = pictureRefusal(text);
   if (kind === 'none') return new AiError('images', `${label} says the model cannot see pictures.`);
   if (kind === 'tools')

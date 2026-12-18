@@ -4366,4 +4366,90 @@ describe('pdfs', () => {
     }
     expect(await limits()).toEqual({ noToolPdf: true });
   });
+  it('reads pages within the room, goes on exactly inside a page, and keeps no page text in what it saves', async () => {
+    await route('openai');
+    await quiet();
+    const long = (await upload('minutes-3.pdf', fixture('long.pdf'))).json;
+    ai.calls.push({ name: 'file_read', args: [{ id: long.id, pages: '1-5', maxChars: 1500 }] });
+    await say('The first pages');
+    const part = JSON.parse(lastResult());
+    expect(part.text.length).toBeLessThan(2200);
+    expect(part.text).toContain('[Page 1]');
+    // Inside a page larger than the room: where it goes on, which file_read takes.
+    ai.calls.push({ name: 'file_read', args: [{ id: long.id, pages: '1', maxChars: 300 }] });
+    await say('Only a little of page 1');
+    const inside = JSON.parse(lastResult()).text as string;
+    const next = new RegExp(
+      `\\[The file goes on inside page 1, to page 30\\. Read on with file_read, id ${long.id}, offset (\\d+)\\.\\]`,
+    ).exec(inside);
+    expect(next).not.toBeNull();
+    ai.calls.push({ name: 'file_read', args: [{ id: long.id, offset: Number(next?.[1]), maxChars: 300 }] });
+    await say('Read on');
+    const after = JSON.parse(lastResult());
+    expect(after.start).toBe(Number(next?.[1]));
+    expect(after.text).not.toContain('[Page 1]');
+    // Page 23: its text goes to the model, never into the saved result.
+    ai.calls.push({ name: 'file_read', args: [{ id: long.id, pages: '23' }] });
+    const read = (await say('And page 23?')).ended;
+    expect(JSON.parse(lastResult()).text).toContain('Section 23');
+    const workflowId = (await yana.db.pool.query('select workflow_id from messages where id = $1', [read.id])).rows[0]
+      .workflow_id as string;
+    const { DBOS } = await import('@dbos-inc/dbos-sdk');
+    const steps = (await DBOS.listWorkflowSteps(workflowId)) ?? [];
+    expect(JSON.stringify(steps.map((step) => step.output))).not.toContain('Section 23');
+    // Deleted, then the reply runs again from its saved steps: only the line that says so.
+    expect((await admin.request('DELETE', `/api/files/${long.id}`)).status).toBe(204);
+    const tool = steps.find((step) => step.name.startsWith('file_read.'));
+    await yana.db.pool.query(`update messages set status = 'streaming', ended_at = null where id = $1`, [read.id]);
+    const page = await listen(admin);
+    await DBOS.forkWorkflow(workflowId, (tool?.functionID ?? 0) + 1, { newWorkflowID: `${workflowId}:fork` });
+    await page.ended(read.id, read.attempt + 1);
+    page.close();
+    expect(lastResult()).toBe('minutes-3.pdf has since been deleted.');
+    expect(JSON.stringify(sentOf())).not.toContain('Section 23');
+  });
+
+  it('gives the text of a page read again on Keep going', async () => {
+    await route('openai');
+    await quiet();
+    await effortOf(2);
+    try {
+      const long = (await upload('minutes-4.pdf', fixture('long.pdf'))).json;
+      ai.calls.push({ name: 'file_read', args: [{ id: long.id, pages: '23' }] });
+      const paused = (await say('Read page 23 and plan')).ended;
+      expect(paused.continuable).toBe(true);
+      const page = await listen(admin);
+      await admin.post(`/api/chats/${chat}/messages/${paused.id}/continue`, { attempt: paused.attempt });
+      await page.ended(paused.id, paused.attempt + 1);
+      page.close();
+      expect(JSON.stringify(sentOf())).toContain('Section 23');
+    } finally {
+      await effortOf(16);
+    }
+  });
+
+  it('keeps the text of pages looked at, and names the pictures over the 8 that one call sends', async () => {
+    await route('openai');
+    await quiet();
+    const long = (await upload('minutes-5.pdf', fixture('long.pdf'))).json;
+    await yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || '{"contextWindow": 200000}'::jsonb else m end) from jsonb_array_elements(models) m) where id = $1`,
+      [connectionId],
+    );
+    try {
+      ai.calls.push({ name: 'file_read', args: [{ id: long.id, pages: '1-9', look: true, maxChars: 50000 }] });
+      await say('Look at the first nine pages');
+    } finally {
+      await yana.db.pool.query(
+        `update ai_connections set models = (select jsonb_agg(m || '{"contextWindow": null}'::jsonb) from jsonb_array_elements(models) m) where id = $1`,
+        [connectionId],
+      );
+    }
+    const parts = JSON.parse(lastResult()) as { type: string; text?: string; mediaType?: string }[];
+    expect(parts.filter((each) => each.type === 'file')).toHaveLength(8);
+    expect(parts[0]?.text).toContain('Section 9');
+    expect(parts.map((each) => each.text ?? '').join('\n')).toContain(
+      '[minutes-5.pdf, page 1 is not shown here: at most 8 pictures go in one call.',
+    );
+  });
 });

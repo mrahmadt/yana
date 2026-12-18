@@ -321,11 +321,15 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return shownPdf(kept.text, kept.pages);
   }
 
-  // What follows a part of a file's text that ends at `next`: for a PDF, the page it goes on from.
+  // What follows a part of a file's text that ends at `next`: for a PDF, the page it goes on from (and where in it,
+  // when the part ends inside a page).
   async goesOn(row: FileRow, next: number, total: number): Promise<More> {
     if (row.kind !== 'pdf') return { id: row.id, next, total };
     const shown = await this.pdfText(row);
-    return { id: row.id, next, total, pages: { from: shown.pageAt(next), of: shown.pages.length } };
+    // The blank line before a page belongs to it; a part that ends inside a page goes on from where it ends.
+    const from = shown.pageAt(next + 2);
+    const inside = next > (shown.starts[from - 1] ?? 0);
+    return { id: row.id, next, total, pages: { from, of: shown.pages.length, ...(inside && { offset: next }) } };
   }
 
   // Keeps the text of files that were uploaded before it was kept (step 1).

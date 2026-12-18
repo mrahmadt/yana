@@ -426,13 +426,14 @@ type ToolPart = Extract<ToolResultPart['output'], { type: 'content' }>['value'][
 // Which picture a part of a request is, under a name no provider reads, so that a picture over the limit can give way
 // to its reference line in a later call of the reply.
 const TAG = 'yana';
-type Tag = { fileId: string; name: string; label: string; pdf?: { cost: number; bytes: number } };
+type Tag = { fileId: string; name: string; label: string; page?: number; pdf?: { cost: number; bytes: number } };
 const isPdf = (file: ImageRef | PdfRef): file is PdfRef => 'cost' in file;
 const tagOf = (file: ImageRef | PdfRef) => ({
   [TAG]: {
     fileId: file.fileId,
     name: file.name,
     label: file.label ?? '',
+    ...('page' in file && file.page !== undefined && { page: file.page }),
     ...(isPdf(file) && { pdf: { cost: file.cost, bytes: file.bytes } }),
   },
 });
@@ -501,7 +502,7 @@ export function limitImages(
     max: number;
     pdfs?: number;
     pdfBytes?: number;
-    reference: (file: { fileId: string; name: string; pdf?: unknown }) => string;
+    reference: (file: { fileId: string; name: string; page?: number; pdf?: unknown }) => string;
   },
   fit?: { room: number; size: (text: string) => number; kept?: WeakSet<object> },
 ): ModelMessage[] {
@@ -537,9 +538,12 @@ export function limitImages(
         content.splice(place.part, 1, { type: 'text', text: '' });
       } else content[place.part] = { type: 'text', text: line };
     } else if (part.type === 'tool-result' && part.output.type === 'content' && place.result !== undefined) {
+      // Only that file of the result gives way, to its line: the result's words and its other files stay.
       const inner = part.output.value[place.result];
       const tag = (inner?.providerOptions?.[TAG] ?? {}) as Tag;
-      content[place.part] = { ...part, output: { type: 'text', value: limit.reference(tag) } };
+      const value = [...part.output.value];
+      value[place.result] = { type: 'text', text: limit.reference(tag) };
+      content[place.part] = { ...part, output: { type: 'content', value } };
     }
     const changed = { ...message, content } as ModelMessage;
     if (fit?.kept?.has(message)) fit.kept.add(changed);
@@ -695,7 +699,13 @@ export type ChatTool = {
   // What of `run`'s result the model is given; all of it when absent. The rest is for Yana.
   forModel?: (result: unknown) => unknown;
   // A result that gives the model words and pictures, as file_read on a picture: null for one that goes by `forModel`.
-  forModelContent?: (result: unknown) => { text: string; images: ImageRef[]; documents?: PdfRef[] } | null;
+  // It may read what it gives (as the text of a PDF's pages, kept by reference in the saved result).
+  forModelContent?: (
+    result: unknown,
+  ) =>
+    | { text: string; images: ImageRef[]; documents?: PdfRef[] }
+    | null
+    | Promise<{ text: string; images: ImageRef[]; documents?: PdfRef[] } | null>;
 };
 
 // What a reply gives, in the order it comes: pieces of its text, its tool calls with what each gave back, and after
@@ -835,9 +845,12 @@ function sdkTools(tools: Record<string, ChatTool>, step: () => number, load?: Im
         ...((chatTool.forModel || chatTool.forModelContent) && {
           toModelOutput: async ({ output }: { output: unknown }) => {
             // Its pictures are read now, also when a recovered reply replays the call from its saved result.
-            const content = load ? chatTool.forModelContent?.(output) : null;
+            const content = load ? await chatTool.forModelContent?.(output) : null;
             if (!content || !load) return json(chatTool, output);
-            return toolContent(content.text, [...(content.documents ?? []), ...content.images], load);
+            const files = [...(content.documents ?? []), ...content.images];
+            return files.length > 0
+              ? toolContent(content.text, files, load)
+              : { type: 'text' as const, value: content.text };
           },
         }),
         execute: async (input: unknown, { toolCallId }: { toolCallId: string }) => {
@@ -894,7 +907,7 @@ export async function* streamReply(
       max: number;
       pdfs?: number;
       pdfBytes?: number;
-      reference: (file: { fileId: string; name: string; pdf?: unknown }) => string;
+      reference: (file: { fileId: string; name: string; page?: number; pdf?: unknown }) => string;
     };
   },
   options: AiOptions = {},
