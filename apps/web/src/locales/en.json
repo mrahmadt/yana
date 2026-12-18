@@ -610,7 +610,7 @@
     "commands": {
       "title": "Chat commands",
       "run": "Run command",
-      "choose": "Use the arrow keys to choose a command and Enter to run it. Escape closes the list.",
+      "choose": "Use the arrow keys to choose a command. Press Enter to insert it and Enter again to run it. Escape closes the list.",
       "unknown": "Unknown command. Type /help to see available commands.",
       "findHint": "Type the words to find after /find.",
       "descriptions": {
@@ -624,8 +624,8 @@
         "compact": "Summarize older messages for future replies",
         "reset-messages": "Delete messages older than 24 hours"
       },
-      "helpIntro": "Type / to choose a command. To search, type /find followed by the words you want to find.",
-      "helpAI": "Only /compact uses AI. It sends chat text to the background model, sometimes in several parts. Basic memory may also use the reply model to save notes first. Your messages stay in the chat.",
+      "helpIntro": "Type / and choose a command to put it in the message box. For /find, add the words to search for. Press Enter or Send to run the command.",
+      "helpAI": "Only /compact uses AI. After you confirm, it sends chat text to the background model, sometimes in several parts. Basic memory may also use the reply model to save notes first. Your messages stay in the chat.",
       "details": "Chat details",
       "about": "About",
       "replyModel": "Replies",
@@ -666,6 +666,10 @@
       "checking": "Checking which messages would be deleted…",
       "compacting": "Summarizing older messages with AI…",
       "compact": {
+        "title": "Summarize older messages?",
+        "body": "<assistant>{{name}}</assistant> will use AI to make a summary for future replies. You can still read the full chat.",
+        "memory": "With Basic memory on, {{name}} may save notes first.",
+        "confirm": "Summarize",
         "compacted": "Older messages summarized. You can still read the full chat.",
         "nothing": "There’s too little new history to summarize.",
         "changed": "The chat changed. Run /compact again to include your latest messages.",

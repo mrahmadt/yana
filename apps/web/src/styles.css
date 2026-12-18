@@ -2066,12 +2066,22 @@ a {
   border-block-start: 1px solid var(--color-separator);
 }
 
+.dialog.compact-confirm {
+  inline-size: var(--width-auth);
+  padding-block-start: var(--space-12);
+}
+
+.compact-confirm .dialog-header {
+  margin-inline-end: calc(-1 * var(--space-12));
+}
+
 .dialog.chat-details {
   inline-size: var(--width-auth);
   container: chat-details / inline-size;
 }
 
 @media (prefers-color-scheme: dark) {
+  .compact-confirm::backdrop,
   .chat-details::backdrop {
     background: color-mix(in srgb, var(--color-canvas) 65%, transparent);
   }

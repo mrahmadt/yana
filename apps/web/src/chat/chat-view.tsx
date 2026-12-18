@@ -314,13 +314,7 @@ export function ChatView({ assistant, marks }: { assistant: AssistantView; marks
     element.style.blockSize = `${element.scrollHeight}px`;
   }, [draft]);
 
-  const results = useCommandResults(
-    chat.chatId,
-    assistant,
-    chat.deletedThrough,
-    chat.reset,
-    me.user.timeZone ?? undefined,
-  );
+  const results = useCommandResults(chat.chatId, assistant, chat.deletedThrough, chat.reset, me);
   const pickerMenu = useCommandMenu(
     box,
     draft,
