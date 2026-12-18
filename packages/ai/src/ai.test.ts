@@ -3,7 +3,16 @@ import { google } from '@ai-sdk/google';
 import { openai } from '@ai-sdk/openai';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { embedTexts, fitted, generateReply, isStuck, streamReply, testEmbedding, testModel } from './ai';
+import {
+  embedTexts,
+  fitted,
+  generateReply,
+  isStuck,
+  ownSearchTools,
+  streamReply,
+  testEmbedding,
+  testModel,
+} from './ai';
 import { PROVIDERS } from './providers';
 import { type Call, chunk, json, sse, stubFetch } from './test-helpers';
 
@@ -763,5 +772,15 @@ describe('isStuck', () => {
     expect(isStuck([step({ q: 1 }, {}), step({ q: 1 }, {}), step({ q: 1 }, {})], effort)).toBe(true);
     expect(isStuck([step({ q: 1 }, { ok: false }), step({ q: 2 }, { ok: false })], effort)).toBe(true);
     expect(isStuck([step({ q: 1 }, { ok: false }), step({ q: 2 }, {})], effort)).toBe(false);
+  });
+});
+
+describe('ownSearchTools', () => {
+  it('asks OpenAI’s own search for pages it already holds only, when told to', () => {
+    type Search = { web_search: { args: Record<string, unknown> } };
+    const cached = ownSearchTools({ provider: 'openai', apiKey: 'k' }, 'gpt-6.3-astra', 3, true) as Search;
+    expect(cached.web_search.args).toMatchObject({ externalWebAccess: false });
+    const live = ownSearchTools({ provider: 'openai', apiKey: 'k' }, 'gpt-6.3-astra', 3) as Search;
+    expect(live.web_search.args.externalWebAccess).toBeUndefined();
   });
 });

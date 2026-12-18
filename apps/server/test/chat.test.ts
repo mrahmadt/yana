@@ -2695,6 +2695,40 @@ describe('files', () => {
     expect((await admin.post(`/api/chats/${chat}/messages`, { text: 'x', files: [elsewhere.id] })).status).toBe(404);
   });
 
+  it('lets an older file leave when the model changes', async () => {
+    const file = (await upload('plan.txt', 'Plan: Riyadh on Friday.\n')).json;
+    const first = await say('Where on Friday?', [file.id]);
+    expect(asked().at(-1)).toContain('Riyadh on Friday');
+    await yana.db.pool.query(`update messages set model = 'another:model' where id = $1`, [first.ended.id]);
+    await say('And then?');
+    expect(asked().join('\n')).not.toContain('Riyadh on Friday');
+    expect(asked().join('\n')).toContain('[A file was attached here: plan.txt.');
+  });
+
+  it('keeps a file on a message that waited for the running reply, and answers it with the file', async () => {
+    const file = (await upload('menu.md', '# Menu\n- kabsa on Thursday\n')).json;
+    const page = await listen(admin);
+    ai.hold = true;
+    const sent = await admin.post(`/api/chats/${chat}/messages`, { text: 'A long one' });
+    await page.until((event) => event.type === 'delta' && event.messageId === sent.json.reply.id);
+    const waiting = await admin.post(`/api/chats/${chat}/messages`, { text: 'What is on Thursday?', files: [file.id] });
+    expect(waiting.json).toMatchObject({ reply: null, message: { delivery: 'waiting', files: [{ id: file.id }] } });
+    ai.hold = false;
+    ai.release();
+    await page.ended(sent.json.reply.id);
+    const next = await page.until(
+      (event) =>
+        event.type === 'message' &&
+        event.message.role === 'assistant' &&
+        event.message.id !== sent.json.reply.id &&
+        event.message.status === 'complete' &&
+        event.message,
+    );
+    page.close();
+    expect(next).toBeTruthy();
+    expect(asked().join('\n')).toContain('kabsa on Thursday');
+  });
+
   it('sweeps folders that no file has, and keeps the others', async () => {
     const { mkdir, utimes, readdir } = await import('node:fs/promises');
     const { join } = await import('node:path');
