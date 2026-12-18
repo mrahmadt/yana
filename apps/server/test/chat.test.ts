@@ -4879,6 +4879,14 @@ describe('descriptions', () => {
     ai.describeFailStatus = 503;
     expect(await fileOf(refused.id)).toMatchObject({ description_state: 'skipped', description_tries: 1 });
     ai.describeFail = 0;
+    // Out of credit (402) is not a passing failure either.
+    ai.describeFail = 1;
+    ai.describeFailStatus = 402;
+    const unpaid = (await upload('unpaid.txt', 'Unpaid.\n')).json;
+    await settle();
+    ai.describeFailStatus = 503;
+    expect(await fileOf(unpaid.id)).toMatchObject({ description_state: 'skipped', description_tries: 1 });
+    ai.describeFail = 0;
     // A claim left by a process that stopped is taken again after 15 minutes.
     const stale = (await upload('stale.txt', 'Stale.\n')).json;
     await settle();

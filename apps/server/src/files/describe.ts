@@ -178,7 +178,8 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
         const passing =
           !(error instanceof AiError) ||
           error.code === 'network' ||
-          error.code === 'rate_limited' ||
+          // Out of credit or quota is not passing: only a limit on requests is.
+          (error.code === 'rate_limited' && error.status !== 402 && !/out of credit or quota/.test(error.message)) ||
           (error.status ?? 0) >= 500 ||
           error.message === EMPTY;
         await this.db

@@ -33,7 +33,11 @@ const ACCOUNT = /(?:account (?:number|no\.?|#)|acct\.? ?(?:no\.?|#)?|رقم (?:�
 const CARD = /(?<![\d])(?:\d[ -]?){12,18}\d(?![\d])/;
 
 export function describeSecret(text: string): boolean {
-  const plain = text.normalize('NFKC');
+  // Arabic-Indic and Persian digits read as 0–9, so that every number pattern sees them.
+  const plain = text
+    .normalize('NFKC')
+    .replace(/[\u0660-\u0669]/g, (digit) => String(digit.charCodeAt(0) - 0x660))
+    .replace(/[\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) - 0x6f0));
   return (
     LABELLED.test(plain) ||
     BARE.test(plain) ||
