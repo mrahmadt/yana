@@ -3816,7 +3816,8 @@ describe('chat commands', () => {
       await yana.db.pool.query(
         `insert into messages (chat_id,role,text) values
          ($1,'user','I changed my password'),($1,'user','Password 6789'),($1,'assistant','Voucher 100%_A: use 6789'),
-         ($1,'user','Voucher 100%_A ref 2468'),($1,'user','Thanks'),($1,'assistant','Your PIN is 2468')`,
+         ($1,'user','Voucher 100%_A ref 2468'),($1,'user','Thanks'),($1,'assistant','Your PIN is 2468'),
+         ($1,'user','Door PIN:'),($1,'user','1357'),($1,'assistant','Voucher 100%_A saved with 1357')`,
         [chat],
       );
       // A reply that handed its task on, and the reply that went on with it, share the first message.
@@ -3864,6 +3865,14 @@ describe('chat commands', () => {
       expect((await ask(chat, 'train', { role: 'user' })).result.matches).toEqual([
         expect.objectContaining({ text: 'Train question' }),
       ]);
+    });
+
+    it('keeps a reference at the very end of a long message in its excerpt', async () => {
+      const { chat } = await fresh();
+      await summarized(chat, `${'lead '.repeat(140)}code ZX-42`);
+      const [match] = (await ask(chat, 'ZX-42')).result.matches;
+      expect(match.text.endsWith('code ZX-42')).toBe(true);
+      expect(match.text.length).toBeLessThanOrEqual(700);
     });
 
     it('honours Off for this assistant only and keeps the person’s /find available', async () => {

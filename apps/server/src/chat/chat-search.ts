@@ -41,13 +41,17 @@ const endsTask = (reply: string) =>
   `coalesce((select n.continues from messages n where n.chat_id = ${reply}.chat_id and n.role = 'assistant'
     and n.seq > ${reply}.seq order by n.seq limit 1) <> ${reply}.id, true)`;
 const otherHalf = sql<string[] | null>`(select array_agg(o.text order by o.seq) from messages o
-  where o.chat_id = messages.chat_id and o.id <> messages.id
+  where o.chat_id = messages.chat_id
     and o.seq > coalesce((select p.seq from messages p where p.chat_id = messages.chat_id and p.role = 'assistant'
       and p.seq < messages.seq and ${sql.raw(endsTask('p'))} order by p.seq desc limit 1), 0)
     and o.seq <= coalesce((select q.seq from messages q where q.chat_id = messages.chat_id and q.role = 'assistant'
       and q.seq >= messages.seq and ${sql.raw(endsTask('q'))} order by q.seq limit 1), 9223372036854775807))`;
-// Each message on its own: joined, one label can hide the next.
-const safe = (row: { text: string; other: string[] | null }) => ![row.text, ...(row.other ?? [])].some(looksLikeSecret);
+// The whole exchange, this message included. Each message on its own, as one label can swallow the next when joined;
+// and joined, as a label and its value can come in two messages.
+const safe = (row: { text: string; other: string[] | null }) => {
+  const exchange = row.other ?? [row.text];
+  return !exchange.some(looksLikeSecret) && !looksLikeSecret(exchange.join('\n'));
+};
 const pick = {
   id: messages.id,
   role: messages.role,
@@ -101,8 +105,9 @@ function excerpt(hit: Hit, query: string) {
   const lower = text.toLowerCase();
   const at = lower.indexOf(query);
   const match = at >= 0 ? at : lower.indexOf(query.split(/\s+/)[0] ?? '');
-  const start = Math.min(text.length - EXCERPT, hit.start ?? Math.max(0, match - 220));
-  // The ellipses count toward the limit. Take them from the far end so a part found by meaning keeps its first word.
+  const start = hit.start ?? Math.max(0, match - 220);
+  // The ellipses count toward the limit. A window that reaches the end shows the end whole.
+  if (start + EXCERPT - (start ? 1 : 0) >= text.length) return `…${text.slice(text.length - EXCERPT + 1)}`;
   const end = start + EXCERPT - (start ? 2 : 1);
   return `${start ? '…' : ''}${text.slice(start, end)}…`;
 }
