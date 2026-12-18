@@ -126,8 +126,12 @@ type Run = {
   boundaries: boolean;
   // The reply whose task it took on, when the person's messages joined that one.
   continues: string | null;
-  // Which attached files stay in view for this reply and which leave, as its workflow saved it.
+  // Which attached files stay in view for this reply and which leave, as its workflow saved it; and their content as
+  // the first request read it, which a smaller try of the same request reuses (a file deleted meanwhile included).
   files?: { kept: string[]; leaving: string[] };
+  fileContents?: Map<string, string>;
+  // Whether its workflow takes the step of the files (false for a workflow that began on a build without it).
+  fileStep?: boolean;
   // The addresses that the chat's saved messages let a page read open, read at the reply's first page read.
   addresses?: Promise<AllowedAddresses>;
 };
@@ -164,6 +168,8 @@ const LAST_LINE =
 const MAX_SOURCES = 20;
 // The patch of the reply workflow that adds the step boundaries where the person's messages join.
 const JOIN_PATCH = 'join-boundary';
+// The patch that adds the step that decides which attached files are in view.
+const FILES_PATCH = 'files-in-view';
 const LEFT_OUT = '(left out to fit the window)';
 
 // What one request of a reply holds, and what it is counted as.
@@ -418,12 +424,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const row = await this.files.row(chat.userId, file.id, chat.assistantId);
     const content = await this.files.textOf(row);
     const multiplier = multiplierOf(await this.calibration({ chatId: chat.id, model }));
-    // The files of messages that wait now go into the same reply, so they count too.
+    // The files of the messages that wait, and of the task being written, can go into the same reply: they count too.
+    const [settled] = await this.db
+      .select({ seq: max(messages.seq) })
+      .from(messages)
+      .where(and(eq(messages.chatId, chat.id), eq(messages.role, 'assistant'), ne(messages.status, 'streaming')));
     const waiting = await this.db
       .select({ file: messageFiles.fileId, name: messageFiles.name })
       .from(messageFiles)
       .innerJoin(messages, eq(messages.id, messageFiles.messageId))
-      .where(and(eq(messages.chatId, chat.id), eq(messages.delivery, 'waiting'), isNotNull(messageFiles.fileId)));
+      .where(
+        and(
+          eq(messages.chatId, chat.id),
+          gt(messages.seq, settled?.seq ?? 0),
+          isNull(messageFiles.leftViewAt),
+          isNotNull(messageFiles.fileId),
+        ),
+      );
     let together = fileBlock(file.name, content) + text;
     for (const each of waiting) {
       const other = each.file && (await this.files.row(chat.userId, each.file, chat.assistantId).catch(() => null));
@@ -844,6 +861,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (live?.workflowId === workflowId) {
       await savedOnce('model', async () => live.model.ref);
       live.boundaries = await patched(JOIN_PATCH);
+      live.fileStep = await patched(FILES_PATCH);
       return this.write(live);
     }
     const [found] = await this.db
@@ -909,6 +927,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
     const run = (claimed && this.runs.get(messageId)) || this.register(found.chat, messageId, model, workflowId);
     run.boundaries = await patched(JOIN_PATCH);
+    run.fileStep = await patched(FILES_PATCH);
     run.continues = found.row.continues;
     if (claimed) {
       run.seq = claimed.seq;
@@ -1677,7 +1696,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       name: row.name,
       left: row.leftViewAt !== null,
     }));
-    // Always a step of the workflow, also with no file, so that a recovered reply takes its steps in the same order.
+    // A workflow that began on a build without files takes no such step, so that it recovers as it was saved.
+    if (run.fileStep === false) return { texts, inView: false };
+    // Otherwise always a step, also with no file, so that a recovered reply takes its steps in the same order.
     run.files ??= await savedOnce('files', async () => {
       if (occurrences.length === 0) return { kept: [], leaving: [] };
       const replies = exchangesOf(before, run.id, task);
@@ -1699,19 +1720,27 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       return decided;
     });
     const kept = new Set(run.files.kept);
-    const contents = new Map<string, string>();
-    for (const each of occurrences)
-      if (kept.has(each.messageId) && each.fileId) {
-        const file = await this.files.row(run.userId, each.fileId, run.assistantId).catch(() => null);
-        const text = file && (await this.files.textOf(file).catch(() => null));
-        if (typeof text === 'string') contents.set(each.messageId, fileBlock(each.name, text));
-      }
+    if (!run.fileContents) {
+      const contents = new Map<string, string>();
+      for (const each of occurrences)
+        if (kept.has(each.messageId) && each.fileId) {
+          const file = await this.files.row(run.userId, each.fileId, run.assistantId).catch(() => null);
+          const text = file && (await this.files.textOf(file).catch(() => null));
+          if (typeof text === 'string') contents.set(each.messageId, fileBlock(each.name, text));
+        }
+      run.fileContents = contents;
+    }
+    const contents = run.fileContents;
     // The files of the messages this reply answers always go; older ones share half of the room that is left, newest
     // first, and the rest are sent as their reference line this time.
-    const required = occurrences.filter((each) => each.seq > answered);
-    let older = Math.floor(
-      (room - required.reduce((sum, each) => sum + cost(contents.get(each.messageId) ?? ''), 0)) / 2,
-    );
+    const requiredCost =
+      occurrences
+        .filter((each) => each.seq > answered)
+        .reduce((sum, each) => sum + cost(contents.get(each.messageId) ?? ''), 0) +
+      before
+        .filter((row) => row.role === 'user' && row.seq > answered)
+        .reduce((sum, row) => sum + cost(row.text) + PER_MESSAGE, 0);
+    let older = Math.floor(Math.max(0, room - requiredCost) / 2);
     for (const each of [...occurrences].sort((a, b) => b.seq - a.seq)) {
       let block = contents.get(each.messageId) ?? null;
       if (block !== null && each.seq <= answered) {
