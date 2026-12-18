@@ -15,7 +15,7 @@ import { NewSpaceDialog } from './new-space';
 import { SettingsNav } from './settings-nav';
 import { AccountMenu, Sidebar, SpaceMark } from './sidebar';
 
-export type ShellContext = { me: Me; space: SpaceView | null; accessPaused: boolean };
+export type ShellContext = { me: Me; space: SpaceView | null; drawerButton: ReactNode; accessPaused: boolean };
 
 // The space a page belongs to: the one in the address, else the last one used, else the first.
 function currentSpace(me: Me, id: string | undefined): SpaceView | null {
@@ -58,6 +58,17 @@ export function AppShell() {
   if (spaceId && space && space.id !== spaceId) return <Navigate to={`/s/${space.id}`} replace />;
 
   const open = drawer === location.pathname;
+  const drawerButton = (
+    <button
+      type="button"
+      className="icon-button drawer-button"
+      aria-label={t('shell.openMenu')}
+      title={t('shell.openMenu')}
+      onClick={() => setDrawer(location.pathname)}
+    >
+      <Menu size={18} aria-hidden="true" />
+    </button>
+  );
   const side: ReactNode = settingsMode ? (
     <SettingsNav
       me={me.data}
@@ -105,15 +116,7 @@ export function AppShell() {
       </aside>
       <div className="app-main">
         <div className="mobile-bar">
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t('shell.openMenu')}
-            title={t('shell.openMenu')}
-            onClick={() => setDrawer(location.pathname)}
-          >
-            <Menu size={18} aria-hidden="true" />
-          </button>
+          {drawerButton}
           {space && !settingsMode ? (
             <>
               <SpaceMark space={space} />
@@ -132,7 +135,7 @@ export function AppShell() {
           </Notice>
         )}
         <main id="main" tabIndex={-1} className="page-area">
-          <Outlet context={{ me: me.data, space, accessPaused: Boolean(pause) } satisfies ShellContext} />
+          <Outlet context={{ me: me.data, space, drawerButton, accessPaused: Boolean(pause) } satisfies ShellContext} />
         </main>
       </div>
     </div>
