@@ -1,4 +1,20 @@
-import { isCommandDraft } from '@app/contracts';
+import { type ChatMessage, type ChatTokens, isCommandDraft, withoutEmphasis } from '@app/contracts';
+
+// Cache activity is already part of input. A missing count makes the total unknown, not zero.
+export function usageTotal({ input, output }: ChatTokens): number | null {
+  return input === null || output === null ? null : input + output;
+}
+
+// Search returns the original message. Hide emphasis in a reply unless the person searched for the markup itself.
+export function messageMatch({ text, role }: Pick<ChatMessage, 'text' | 'role'>, query: string) {
+  // Match in place: lowercasing first can change the length of a character before the hit (such as İ).
+  const literal = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu');
+  const plain = role === 'assistant' ? withoutEmphasis(text) : text;
+  const source = plain !== text && !literal.test(plain) ? text : plain;
+  const match = literal.exec(source);
+  if (!match) return { before: '', hit: '', after: source };
+  return { before: source.slice(0, match.index), hit: match[0], after: source.slice(match.index + match[0].length) };
+}
 
 // In picker and help order. Custom text is only accepted by /find.
 export const commands = [

@@ -1,32 +1,31 @@
-import type { AssistantView, ChatAbout, ChatMatches, ChatUsage, CompactResult, ResetPreview } from '@app/contracts';
+import type { AssistantView, ChatMatches, CompactResult, Me, ResetPreview } from '@app/contracts';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog } from '../components/overlay';
-import { Button, Notice } from '../components/ui';
-import { formatDate, formatNumber } from '../i18n/format';
+import { Notice } from '../components/ui';
+import { formatNumber } from '../i18n/format';
+import { ChatDetails, ChatDetailsTitle } from './chat-details';
+import { ChatSearch, ChatSearchTitle } from './chat-search';
 import { CommandDescription } from './command-menu';
 import { type Command, commands } from './commands';
-import { dirOf } from './direction';
 
 type Result =
-  | { kind: 'help' }
-  | { kind: 'about'; data: ChatAbout }
-  | { kind: 'usage'; data: ChatUsage }
+  | { kind: 'help' | 'usage' | 'about' | 'compact' }
   | { kind: 'find'; data: ChatMatches; query: string }
   | { kind: 'reset'; data: ResetPreview }
   | { kind: 'notice' | 'error'; text: string };
 
 type Inspect = Exclude<Command, 'files' | 'settings' | 'stop'>;
 
-// Run actions from the person's selection, never from rendering a dialog or opening a saved draft.
+// Run actions on submission, never from a suggestion, a render or a saved draft.
 export function useCommandResults(
   chatId: string | null,
   assistant: AssistantView,
   deletedThrough: number,
   reset: (preview: ResetPreview) => Promise<void>,
-  timeZone?: string,
+  me: Me,
 ) {
   const { t } = useTranslation();
   const [result, setResult] = useState<Result | null>(null);
@@ -46,24 +45,21 @@ export function useCommandResults(
     if (result?.kind === 'notice' || result?.kind === 'error') setResult(null);
   };
 
-  async function run(command: Inspect, argument: string) {
+  function run(command: Inspect, argument: string) {
     if (busy || !chatId) return;
     setSeen(deletedThrough);
+    // /compact only opens the question. Its confirm button starts the request.
+    if (command === 'find' || command === 'reset-messages') return request(command, argument);
+    setResult({ kind: command });
+  }
+
+  async function request(command: 'find' | 'reset-messages' | 'compact', argument = '') {
+    if (busy || !chatId) return;
     setResult(null);
-    if (command === 'help') {
-      setResult({ kind: 'help' });
-      return;
-    }
     setBusy(command);
     const path = `/api/chats/${chatId}/${command}`;
     try {
       switch (command) {
-        case 'about':
-          setResult({ kind: command, data: await api<ChatAbout>('GET', path) });
-          break;
-        case 'usage':
-          setResult({ kind: command, data: await api<ChatUsage>('GET', path) });
-          break;
         case 'find':
           setResult({ kind: command, query: argument, data: await api<ChatMatches>('POST', path, { text: argument }) });
           break;
@@ -107,14 +103,8 @@ export function useCommandResults(
   const preview = shown?.kind === 'reset' ? shown.data : null;
   const all = preview?.keep === 0;
   const name = assistant.name;
-  const title =
-    shown?.kind === 'about'
-      ? t('chat.commands.about', { name })
-      : shown?.kind === 'usage'
-        ? t('chat.commands.usage', { name })
-        : shown?.kind === 'find'
-          ? t('chat.commands.find', { query: shown.query })
-          : t('chat.commands.title');
+  const details = shown?.kind === 'about' || shown?.kind === 'usage' ? shown.kind : null;
+  const search = shown?.kind === 'find' ? shown : null;
   const waiting =
     busy === 'compact'
       ? t('chat.commands.compacting')
@@ -141,8 +131,17 @@ export function useCommandResults(
     dialogs: (
       <>
         <Dialog
-          open={shown?.kind === 'help' || shown?.kind === 'about' || shown?.kind === 'usage' || shown?.kind === 'find'}
-          title={title}
+          open={shown?.kind === 'help' || !!details || !!search}
+          className={details ? 'chat-details' : search ? 'chat-search' : undefined}
+          title={
+            details ? (
+              <ChatDetailsTitle assistant={assistant} />
+            ) : search ? (
+              <ChatSearchTitle query={search.query} data={search.data} />
+            ) : (
+              t('chat.commands.title')
+            )
+          }
           onClose={closeDialog}
         >
           {shown?.kind === 'help' && (
@@ -158,12 +157,36 @@ export function useCommandResults(
               <p className="supporting">{t('chat.commands.helpAI')}</p>
             </>
           )}
-          {shown?.kind === 'about' && <About data={shown.data} />}
-          {shown?.kind === 'usage' && <Usage data={shown.data} />}
-          {shown?.kind === 'find' && (
-            <Matches name={name} results={shown.data} query={shown.query} chatId={chatId} timeZone={timeZone} />
+          {details && chatId && <ChatDetails chatId={chatId} initial={details} />}
+          {search && chatId && (
+            <ChatSearch
+              assistant={assistant}
+              data={search.data}
+              query={search.query}
+              chatId={chatId}
+              timeZone={me.user.timeZone ?? undefined}
+              // A late page belongs only to the search that asked for it.
+              onChange={(data) => setResult((current) => (current === search ? { ...search, data } : current))}
+            />
           )}
         </Dialog>
+        <ConfirmDialog
+          open={shown?.kind === 'compact'}
+          className="compact-confirm"
+          variant="primary"
+          title={t('chat.commands.compact.title')}
+          confirmLabel={t('chat.commands.compact.confirm')}
+          onConfirm={() => void request('compact')}
+          onClose={closeDialog}
+          body={
+            <>
+              <p>
+                <Trans i18nKey="chat.commands.compact.body" values={{ name }} components={{ assistant: <bdi /> }} />
+              </p>
+              {me.memoryMode === 'basic' && <p className="supporting">{t('chat.commands.compact.memory', { name })}</p>}
+            </>
+          }
+        />
         <ConfirmDialog
           open={!!preview}
           title={all ? t('chat.commands.reset.allTitle', { name }) : t('chat.commands.reset.title', { name })}
@@ -189,144 +212,4 @@ export function useCommandResults(
       </>
     ),
   };
-}
-
-function About({ data }: { data: ChatAbout }) {
-  const { t } = useTranslation();
-  const tokens = (count: number) => t('chat.commands.tokens', { count, amount: formatNumber(count) });
-  return (
-    <>
-      <dl className="command-details">
-        <dt>{t('chat.commands.replyModel')}</dt>
-        <dd dir="auto">{data.replyModel ?? t('chat.commands.noModel')}</dd>
-        <dt>{t('chat.commands.backgroundModel')}</dt>
-        <dd dir="auto">{data.backgroundModel ?? t('chat.commands.noModel')}</dd>
-        <dt>{t('chat.commands.contextWindow')}</dt>
-        <dd>{data.contextWindow ? tokens(data.contextWindow) : t('chat.commands.noModel')}</dd>
-        <dt>{t('chat.commands.estimate')}</dt>
-        <dd>{tokens(data.chatTokens)}</dd>
-        <dt>{t('chat.commands.effort')}</dt>
-        <dd>{t(`settings.effort.levels.${data.effort}.name`)}</dd>
-        <dt>{t('chat.commands.memory')}</dt>
-        <dd>{t(`setup.memory.modes.${data.memory}.title`)}</dd>
-      </dl>
-      <p className="supporting">{t('chat.commands.estimateHint')}</p>
-    </>
-  );
-}
-
-function Usage({ data }: { data: ChatUsage }) {
-  const { t } = useTranslation();
-  const count = (n: number | null) => (n === null ? t('chat.commands.unreported') : formatNumber(n));
-  return (
-    <>
-      <table className="command-usage">
-        <thead>
-          <tr>
-            <td />
-            <th scope="col">{t('chat.commands.today')}</th>
-            <th scope="col">{t('chat.commands.overall')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(['input', 'output', 'cacheRead', 'cacheWrite'] as const).map((key) => (
-            <tr key={key}>
-              <th scope="row">{t(`chat.commands.${key}`)}</th>
-              <td>{count(data.today[key])}</td>
-              <td>{count(data.overall[key])}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="supporting">{t('chat.commands.usageHint', { zone: data.timeZone })}</p>
-    </>
-  );
-}
-
-function Matches({
-  name,
-  results,
-  query,
-  chatId,
-  timeZone,
-}: {
-  name: string;
-  results: ChatMatches;
-  query: string;
-  chatId: string | null;
-  timeZone?: string;
-}) {
-  const { t } = useTranslation();
-  const [page, setPage] = useState(results);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const earlier = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const next = await api<ChatMatches>('POST', `/api/chats/${chatId}/find`, {
-        text: query,
-        before: page.matches.at(-1)?.seq,
-      });
-      setPage({ ...next, matches: [...page.matches, ...next.matches] });
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-  if (!page.matches.length) return <p>{t('chat.commands.noMatches')}</p>;
-  return (
-    <>
-      <ol className="command-matches stack">
-        {page.matches.map((message) => (
-          <li key={message.seq} className="stack-8">
-            <div className="row spread">
-              <bdi className="label">{message.role === 'user' ? t('chat.commands.you') : name}</bdi>
-              <time className="supporting" dateTime={message.createdAt}>
-                {formatDate(message.createdAt, { dateStyle: 'medium', timeStyle: 'short', timeZone })}
-              </time>
-            </div>
-            <MatchText text={message.text} query={query} />
-          </li>
-        ))}
-      </ol>
-      {error && <Notice tone="error">{error}</Notice>}
-      {page.hasEarlier && (
-        <Button busy={busy} onClick={() => void earlier()}>
-          {t('chat.commands.earlier')}
-        </Button>
-      )}
-    </>
-  );
-}
-
-// Plain text only: a match in an old message never reloads its pictures or runs its markup.
-function MatchText({ text, query }: { text: string; query: string }) {
-  const { t } = useTranslation();
-  const [full, setFull] = useState(false);
-  // Use offsets in the original text: lowercasing can expand a character before the hit (such as İ).
-  const hit = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu').exec(text);
-  if (!hit) return <p dir={dirOf(text)}>{text}</p>;
-  const at = hit.index;
-  const after = at + hit[0].length;
-  const start = Math.max(0, at - 90);
-  const end = after + 120;
-  const long = start > 0 || end < text.length;
-  return (
-    <>
-      <p dir={dirOf(text)}>
-        {!full && start > 0 && '…'}
-        {text.slice(full ? 0 : start, at)}
-        <mark>{hit[0]}</mark>
-        {text.slice(after, full ? undefined : end)}
-        {!full && end < text.length && '…'}
-      </p>
-      {long && (
-        <Button variant="tonal" aria-expanded={full} onClick={() => setFull(!full)}>
-          {full ? t('chat.commands.less') : t('chat.commands.more')}
-        </Button>
-      )}
-    </>
-  );
 }

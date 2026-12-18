@@ -401,11 +401,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // The chat of one of the person's assistants, made the first time it is opened, with its newest messages, or the
   // messages before `before`.
-  async open(userId: string, assistantId: string, before?: number): Promise<ChatView> {
+  async open(userId: string, assistantId: string, before?: number, spaceId?: string): Promise<ChatView> {
+    // The web page opens the chat alongside the assistant. Check its address before creating a chat.
     const [assistant] = await this.db
       .select({ id: assistants.id })
       .from(assistants)
-      .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
+      .where(
+        and(
+          eq(assistants.id, assistantId),
+          eq(assistants.userId, userId),
+          spaceId === undefined ? undefined : eq(assistants.spaceId, spaceId),
+        ),
+      );
     if (!assistant) throw new NotFoundException('This assistant no longer exists');
     await this.db.insert(chats).values({ userId, assistantId }).onConflictDoNothing();
     const [chat] = await this.db

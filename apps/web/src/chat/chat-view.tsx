@@ -87,16 +87,23 @@ import { Markdown, PictureAddresses } from './markdown';
 import { readPaste } from './paste';
 import { replyPieces } from './reply-pieces';
 import { replyTime } from './reply-time';
-import { useChat } from './use-chat';
+import type { useChat } from './use-chat';
 import { type ReadAloud, useReadAloud } from './use-read-aloud';
 
 // How near the end of the chat still counts as reading its end, in pixels.
 const NEAR_END = 80;
 
 // The chat with an assistant: its messages, and the box that the person writes in.
-export function ChatView({ assistant, marks }: { assistant: AssistantView; marks: SavedReplyMark[] | undefined }) {
+export function ChatView({
+  assistant,
+  marks,
+  chat,
+}: {
+  assistant: AssistantView;
+  marks: SavedReplyMark[] | undefined;
+  chat: ReturnType<typeof useChat>;
+}) {
   const { t } = useTranslation();
-  const chat = useChat(assistant.id);
   const saved = useMemo(() => marks && new Map(marks.map((mark) => [mark.messageId, mark.id])), [marks]);
   const [draft, setDraft] = useState(() => draftOf(assistant.id).text);
   const [behind, setBehind] = useState(false);
@@ -302,10 +309,11 @@ export function ChatView({ assistant, marks }: { assistant: AssistantView; marks
 
   // And when the messages change height by themselves, as when a picture loads or fails, or a picture's line comes.
   const followList = useCallback((list: HTMLOListElement | null) => {
-    const element = scroller.current;
-    if (!list || !element) return;
+    if (!list) return;
     const observer = new ResizeObserver(() => {
-      if (atEnd.current) element.scrollTop = element.scrollHeight;
+      // A chat already loaded on mount attaches its list before the surrounding scroller.
+      const element = scroller.current;
+      if (element && atEnd.current) element.scrollTop = element.scrollHeight;
     });
     observer.observe(list);
     return () => observer.disconnect();
@@ -320,13 +328,7 @@ export function ChatView({ assistant, marks }: { assistant: AssistantView; marks
     element.style.blockSize = `${element.scrollHeight}px`;
   }, [draft]);
 
-  const results = useCommandResults(
-    chat.chatId,
-    assistant,
-    chat.deletedThrough,
-    chat.reset,
-    me.user.timeZone ?? undefined,
-  );
+  const results = useCommandResults(chat.chatId, assistant, chat.deletedThrough, chat.reset, me);
   const pickerMenu = useCommandMenu(
     box,
     draft,

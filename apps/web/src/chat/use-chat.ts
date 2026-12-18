@@ -7,16 +7,17 @@ import { chatsStreamOpen, listenToChats } from './events';
 import { onFileRemoved } from './removed-files';
 
 // The chat with one assistant: its messages, kept up to date while the page is open, and what the person can do in it.
-// Mount it with the assistant's id as `key`, so that another assistant starts from nothing.
-export function useChat(assistantId: string) {
+// Key its owner by user, space and assistant so a different chat starts from nothing.
+export function useChat(assistantId: string, spaceId: string) {
   const [state, dispatch] = useReducer(reduceChat, emptyChat);
   const [busy, setBusy] = useState(false);
   // Why the last send, stop or try again did not work.
   const [problem, setProblem] = useState<string | null>(null);
   const reload = useRef<() => void>(() => {});
+  const path = `/api/assistants/${assistantId}/chat?spaceId=${spaceId}`;
 
   useEffect(() => {
-    const feed = chatFeed({ load: () => api<ChatView>('GET', `/api/assistants/${assistantId}/chat`), dispatch });
+    const feed = chatFeed({ load: () => api<ChatView>('GET', path), dispatch });
     reload.current = feed.load;
     // Whatever happened before the stream began is in the chat that is loaded when it begins.
     const stop = listenToChats({ onOpen: feed.load, onEvent: feed.event });
@@ -26,7 +27,7 @@ export function useChat(assistantId: string) {
       feed.close();
       stop();
     };
-  }, [assistantId]);
+  }, [path]);
 
   // A file deleted elsewhere on this page shows removed at once, in every message loaded.
   useEffect(() => onFileRemoved((fileId) => dispatch({ type: 'file-removed', fileId })), []);
@@ -115,14 +116,14 @@ export function useChat(assistantId: string) {
     try {
       dispatch({
         type: 'earlier',
-        view: await api<ChatView>('GET', `/api/assistants/${assistantId}/chat?before=${oldest}`),
+        view: await api<ChatView>('GET', `${path}&before=${oldest}`),
       });
     } catch (error) {
       setProblem(errorText(error));
     } finally {
       setLoadingEarlier(false);
     }
-  }, [assistantId, oldest]);
+  }, [path, oldest]);
 
   // Reads the chat again, as after a file of its messages was deleted elsewhere.
   const reloadChat = useCallback(() => reload.current(), []);
