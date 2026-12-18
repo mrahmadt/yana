@@ -35,7 +35,7 @@ export type Repeat = z.output<typeof RepeatSchema>;
 export type LocalMinute = { date: string; time: string };
 
 // A local date and minute in the assistant's space. The browser never supplies an offset or an owner.
-const schedule = { date: z.iso.date(), time: minute, repeat: RepeatSchema.nullish() };
+const schedule = { date: z.iso.date(), time: minute, repeat: RepeatSchema.nullish(), version: z.uuid().optional() };
 const validWindow = ({ time, repeat }: { time: string; repeat?: Repeat | null }) =>
   repeat?.kind !== 'interval' || !repeat.until || repeat.until > time;
 const windowError = 'Choose an end time after the start time.';
@@ -52,7 +52,6 @@ export const ReminderInputSchema = z
       .max(MESSAGE_MAX)
       .refine((value) => value.trim().length > 0, 'Write a reminder'),
     ...schedule,
-    version: z.uuid().optional(),
   })
   .refine(validWindow, windowError);
 export const RoutineSwitchSchema = z.object({ enabled: z.boolean() });

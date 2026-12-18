@@ -3848,6 +3848,30 @@ a.file-row-name:hover {
   padding-inline: var(--space-8);
 }
 
+.routine-window {
+  grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 33rem) {
+  .routine-window {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .routine-window > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.routine-days .check {
+  min-block-size: var(--control-touch-target);
+  padding-inline-end: var(--space-8);
+}
+
+.routine-times {
+  gap: var(--space-4) var(--space-16);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 23.99rem) {
   .routine-when {
     grid-template-columns: minmax(0, 1fr);
