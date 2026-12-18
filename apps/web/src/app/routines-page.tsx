@@ -64,7 +64,12 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
   const [deleting, setDeleting] = useState<Reminder | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedId, setFailedId] = useState<string>();
   const failure = assistant.error ?? list.error;
+  const retry = () => {
+    void assistant.refetch();
+    void list.refetch();
+  };
   const missing = failure instanceof ApiError && (failure.status === 404 || failure.status === 403);
   if (missing) return <Notice tone="error">{t('common.notFound')}</Notice>;
   if (!list.data || !assistant.data) {
@@ -72,14 +77,7 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
       return (
         <Notice tone="error">
           {errorText(failure)}
-          <Button
-            onClick={() => {
-              void assistant.refetch();
-              void list.refetch();
-            }}
-          >
-            {t('chat.tryAgain')}
-          </Button>
+          <Button onClick={retry}>{t('chat.tryAgain')}</Button>
         </Notice>
       );
     return <Loading shape="rows" label={t('routines.loading')} page />;
@@ -100,12 +98,23 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
     if (busy) return;
     setBusy(true);
     setError(null);
+    setFailedId(undefined);
     try {
-      await api(method, id ? `${path}/${id}` : path, data);
-      await client.invalidateQueries({ queryKey });
-      close();
+      const saved = await api<Reminder | undefined>(method, id ? `${path}/${id}` : path, data);
+      // Keep the confirmed write even if the following refresh fails.
+      await client.cancelQueries({ queryKey });
+      client.setQueryData<RoutinesView>(queryKey, (view) => {
+        if (!view) return view;
+        const rows = view.routines.filter((row) => row.id !== (saved?.id ?? id));
+        if (saved) rows.push(saved);
+        rows.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.id.localeCompare(b.id));
+        return { ...view, routines: rows };
+      });
+      void client.invalidateQueries({ queryKey });
+      if (method !== 'PATCH') close();
     } catch (e) {
       setError(errorText(e));
+      if (method === 'PATCH') setFailedId(id);
       if (e instanceof ApiError && e.status === 404) void list.refetch();
     } finally {
       setBusy(false);
@@ -138,10 +147,10 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
         {failure && (
           <Notice tone="error">
             {errorText(failure)}
-            <Button onClick={() => void list.refetch()}>{t('chat.tryAgain')}</Button>
+            <Button onClick={retry}>{t('chat.tryAgain')}</Button>
           </Notice>
         )}
-        {!editing && !deleting && problem}
+        {!editing && !deleting && !failedId && problem}
         {routines.length === 0 ? (
           <section className="stack-8 centered routines-empty">
             <CalendarPlus className="routines-empty-icon" size={32} aria-hidden="true" />
@@ -152,14 +161,18 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
           <ul className="list routines-list">
             {routines.map((r) => (
               <li key={r.id}>
-                <Switch
-                  label={titleOf(r)}
-                  checked={r.enabled}
-                  busy={busy}
-                  description={<When reminder={r} timeZone={timeZone} paused={!r.enabled} />}
-                  onChange={(enabled) => void change('PATCH', r.id, { enabled })}
-                />
+                <div className="grow stack-8">
+                  <Switch
+                    label={titleOf(r)}
+                    checked={r.enabled}
+                    busy={busy}
+                    description={<When reminder={r} timeZone={timeZone} paused={!r.enabled} />}
+                    onChange={(enabled) => void change('PATCH', r.id, { enabled })}
+                  />
+                  {failedId === r.id && problem}
+                </div>
                 <RowMenu
+                  disabled={busy}
                   label={t('routines.moreActions', { name: titleOf(r) })}
                   items={[
                     {
@@ -186,7 +199,12 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
           </ul>
         )}
       </div>
-      <Dialog open={editing !== null} title={t(editing === 'new' ? 'routines.add' : 'routines.edit')} onClose={close}>
+      <Dialog
+        open={editing !== null}
+        busy={busy}
+        title={t(editing === 'new' ? 'routines.add' : 'routines.edit')}
+        onClose={close}
+      >
         {editing && (
           <Editor
             reminder={editing}

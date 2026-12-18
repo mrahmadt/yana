@@ -3818,7 +3818,6 @@ a.file-row-name:hover {
 
 .routines-list .switch-row {
   min-inline-size: 0;
-  flex: 1;
   gap: var(--space-8);
 }
 
