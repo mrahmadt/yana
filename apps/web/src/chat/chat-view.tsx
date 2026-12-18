@@ -484,7 +484,7 @@ export function ChatView({
                             message={message}
                             scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
                             savedId={saved ? (saved.get(message.id) ?? null) : undefined}
-                            timeZone={message.routine?.timeZone ?? me.user.timeZone ?? undefined}
+                            timeZone={me.user.timeZone ?? undefined}
                             readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
                             announce={setAnnounce}
                           />
@@ -685,7 +685,7 @@ export function Reply({
   // The files the assistant handed back, as cards under what it wrote.
   const shared = sharedFiles(message);
   const openFile = useContext(OpenFile);
-  if (message.routine) {
+  if (message.routine?.kind === 'reminder') {
     const { dueAt, timeZone } = message.routine;
     const late = Date.parse(message.createdAt) >= Date.parse(dueAt) + 60_000;
     return (
@@ -712,6 +712,14 @@ export function Reply({
     !message.tools.some((call) => call.status === 'running');
   return (
     <>
+      {message.routine?.kind === 'work' && (
+        <p className="message-note">
+          <Play size={16} aria-hidden="true" />
+          <span className="reminder-text">
+            {message.routine.name ? t('routines.namedResult', { name: message.routine.name }) : t('routines.result')}
+          </span>
+        </p>
+      )}
       {pieces.map((piece, index) =>
         piece.kind === 'text' ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of a reply only grow at the end.
@@ -856,7 +864,8 @@ function ReplyActions({
     return () => clearTimeout(timer);
   }, [copied]);
   if (message.status === 'streaming') return null;
-  const when = replyTime(message.createdAt, new Date(), timeZone);
+  const zone = message.routine?.timeZone;
+  const when = replyTime(message.createdAt, new Date(), zone ?? timeZone);
   const time = (
     <time className="reply-time" dateTime={message.createdAt} title={when.full}>
       {when.short}
@@ -945,6 +954,9 @@ function ReplyActions({
         ))}
       {readAloud?.failed === message.id && <span className="reply-actions-error">{t('chat.couldNotRead')}</span>}
       {time}
+      {zone && zone !== (timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone) && (
+        <bdi className="reply-time">{zone}</bdi>
+      )}
       {saveError && (
         <span className="field-error" role="alert">
           {saveError}
