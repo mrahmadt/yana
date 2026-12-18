@@ -175,10 +175,11 @@ export async function readPdf(
 
 // Pages of a PDF drawn for a model that sees pictures, from one opened document: each fits in 1568 × 1568, JPEG; null
 // for a page not drawn.
-export async function drawPages(bytes: Uint8Array, pages: number[]): Promise<(Buffer | null)[]> {
+// `side`: a smaller square, as for a file's description.
+export async function drawPages(bytes: Uint8Array, pages: number[], side = PAGE): Promise<(Buffer | null)[]> {
   return withDocument(bytes, async (document) => {
     const out: (Buffer | null)[] = [];
-    for (const page of pages) out.push(page <= document.numPages ? await drawn(document, page, PAGE, 0.82) : null);
+    for (const page of pages) out.push(page <= document.numPages ? await drawn(document, page, side, 0.82) : null);
     return out;
   });
 }
