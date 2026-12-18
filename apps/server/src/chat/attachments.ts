@@ -105,10 +105,11 @@ export function cutAtLeast(text: string, start: number, end: number, least: numb
 }
 
 // What stays in place of a file whose content is no longer in view.
-export function fileReference(name: string, removed: boolean, id?: string | null): string {
+export function fileReference(name: string, removed: boolean, id?: string | null, notIncluded = false): string {
   const named = id ? `${name} (id ${id})` : name;
-  return removed
-    ? `[A file was attached here: ${name}. It has since been deleted.]`
+  if (removed) return `[A file was attached here: ${name}. It has since been deleted.]`;
+  return notIncluded
+    ? `[A file was attached here: ${named}. It is in Files, not included here: open it with file_read.]`
     : `[A file was attached here: ${named}. Its content is no longer in view; open it again with file_read when it is needed.]`;
 }
 

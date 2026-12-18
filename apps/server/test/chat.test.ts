@@ -448,7 +448,9 @@ describe('chat', () => {
     const own = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Mine' });
     await adminPage.ended(own.json.reply.id);
     const heard = (page: typeof adminPage) =>
-      new Set(page.events.flatMap((event) => (event.type === 'ping' ? [] : [event.chatId])));
+      new Set(
+        page.events.flatMap((event) => (event.type === 'ping' || event.type === 'notices' ? [] : [event.chatId])),
+      );
     expect([...heard(adminPage)]).toEqual([chatId]);
     expect([...heard(saraPage)]).toEqual([saras.chatId]);
     adminPage.close();
@@ -2867,6 +2869,116 @@ describe('files', () => {
     page.close();
     expect(offeredIn(ai.requests.at(-1))).not.toContain('files_find');
     expect(ai.requests.at(-1)?.messages[0]?.content).not.toContain('files_find');
+  });
+
+  it('moves files into folders of one level, renames them without touching the disk, and finds them by folder', async () => {
+    const car = (await upload('scan-1.txt', 'Toyota policy, ends 14 March 2027.\n')).json;
+    const second = (await upload('scan-2.txt', 'Service of the Toyota.\n')).json;
+    expect((await admin.patch(`/api/files/${car.id}`, { folder: 'Car' })).json.folder).toBe('Car');
+    // Another spelling of a folder in use is that folder.
+    expect((await admin.patch(`/api/files/${second.id}`, { folder: ' car ' })).json.folder).toBe('Car');
+    expect((await admin.patch(`/api/files/${second.id}`, { folder: 'a/b' })).status).toBe(400);
+    // Renamed: the list, the download and new cards use the new name; the original is read as before.
+    const renamed = await admin.patch(`/api/files/${car.id}`, { name: 'Car policy 2026.txt' });
+    expect(renamed.json).toMatchObject({ name: 'Car policy 2026.txt', folder: 'Car' });
+    const download = await admin.raw('GET', `/api/files/${car.id}/content`);
+    expect(download.body.toString()).toContain('14 March 2027');
+    expect(download.headers['content-disposition']).toContain('Car%20policy%202026.txt');
+    ai.calls.push({ name: 'files_find', args: [{ query: 'car' }] });
+    await say('Which files are about the car?');
+    const found = toolResult('files_find').files.filter((file: { folder: string | null }) => file.folder === 'Car');
+    expect(found.map((file: { name: string }) => file.name).sort()).toEqual(['Car policy 2026.txt', 'scan-2.txt']);
+    // Out of its folder: a folder that no file has is gone.
+    expect((await admin.patch(`/api/files/${second.id}`, { folder: '' })).json.folder).toBeNull();
+    // The assistant moves or renames on request, and cannot reach another assistant's file.
+    ai.calls.push({ name: 'file_organize', args: [{ id: second.id, folder: 'Service', name: 'Toyota service.txt' }] });
+    const organized = await say('Put the service file in a folder called Service and name it Toyota service.txt');
+    expect(organized.ended.tools[0]).toMatchObject({
+      status: 'done',
+      summary: expect.stringContaining('Moved Toyota service.txt to Service'),
+    });
+    const listed = (await admin.get(`/api/assistants/${assistant}/files`)).json;
+    expect(listed.find((file: { id: string }) => file.id === second.id)).toMatchObject({
+      name: 'Toyota service.txt',
+      folder: 'Service',
+    });
+    const elsewhere = (await upload('theirs.txt', 'x\n', other)).json;
+    ai.calls.push({ name: 'file_organize', args: [{ id: elsewhere.id, folder: 'Mine' }] });
+    expect((await say('Move that one')).ended.tools[0]).toMatchObject({ status: 'failed' });
+  });
+
+  it('sends several files with one message, in order, and names those that do not fit', async () => {
+    const one = (await upload('one.txt', 'First file: apples.\n')).json;
+    const two = (await upload('two.txt', 'Second file: bananas.\n')).json;
+    const sent = await say('Compare these', [one.id, two.id]);
+    expect(sent.sent.message.files.map((file: { name: string }) => file.name)).toEqual(['one.txt', 'two.txt']);
+    const turn = asked().at(-1) ?? '';
+    expect(turn.indexOf('apples')).toBeLessThan(turn.indexOf('bananas'));
+    expect(turn.indexOf('bananas')).toBeLessThan(turn.indexOf('Compare these'));
+    expect((await admin.post(`/api/chats/${chat}/messages`, { text: 'x', files: [one.id, one.id] })).status).toBe(400);
+    // A small model: the first long file goes as its start, the one after it is only named.
+    const big = (await upload('big.txt', 'line of the big file\n'.repeat(4000))).json;
+    await windowIs(16_000);
+    try {
+      await say('Read both', [big.id, two.id]);
+      const small = asked().at(-1) ?? '';
+      expect(small).toContain('[The file goes on:');
+      expect(small).toContain(`two.txt (id ${two.id}). It is in Files, not included here`);
+      expect(small).not.toContain('bananas');
+      const rows = await yana.db.pool.query(
+        'select position, included, "end" from message_files where message_id = (select message_id from message_files where file_id = $1) order by position',
+        [big.id],
+      );
+      expect(rows.rows).toEqual([
+        expect.objectContaining({ position: 0, included: true }),
+        { position: 1, included: false, end: null },
+      ]);
+    } finally {
+      await windowIs(null);
+    }
+  });
+
+  it('tells about 100 MB once a month, and asks about files the assistant has not used for 3 months', async () => {
+    const { FilesService } = await import('../src/files/files.service');
+    const service = yana.app.get(FilesService);
+    const notices = async () => (await admin.get(`/api/assistants/${assistant}/notices`)).json;
+    // The total crosses 100 MB: one notice, also when the next upload crosses it again.
+    await yana.db.pool.query('update files set size = 104857600 where assistant_id = $1 and name = $2', [
+      assistant,
+      'one.txt',
+    ]);
+    const page = await listen(admin);
+    await upload('after.txt', 'after\n');
+    await page.until((event) => event.type === 'notices' && event.assistantId === assistant);
+    page.close();
+    await upload('after-2.txt', 'after 2\n');
+    expect((await notices()).filter((notice: { kind: string }) => notice.kind === 'storage')).toHaveLength(1);
+    const storage = (await notices()).find((notice: { kind: string }) => notice.kind === 'storage');
+    expect((await admin.post(`/api/notices/${storage.id}/close`)).status).toBe(204);
+    await upload('after-3.txt', 'after 3\n');
+    expect((await notices()).filter((notice: { kind: string }) => notice.kind === 'storage')).toHaveLength(0);
+    // Three months unused (never used counts from when it was added): one card, at most once a month.
+    const old = (await upload('old-a.txt', 'old a\n')).json;
+    const used = (await upload('old-b.txt', 'old b\n')).json;
+    await yana.db.pool.query(
+      `update files set created_at = now() - interval '4 months', last_used_at = null where id = any($1::uuid[])`,
+      [[old.id, used.id]],
+    );
+    await service.checkUnused();
+    await service.checkUnused();
+    const cards = (await notices()).filter((notice: { kind: string }) => notice.kind === 'unused');
+    expect(cards).toHaveLength(1);
+    expect(cards[0].files.map((file: { id: string }) => file.id)).toEqual(expect.arrayContaining([old.id, used.id]));
+    // Used since: it drops off the card. Kept: it drops off and is not asked about again.
+    await yana.db.pool.query('update files set last_used_at = now() where id = $1', [used.id]);
+    expect((await admin.patch(`/api/files/${old.id}`, { keep: true })).status).toBe(200);
+    expect((await notices()).filter((notice: { kind: string }) => notice.kind === 'unused')).toHaveLength(0);
+    // Not again within a month, even with new candidates.
+    const later = (await upload('old-c.txt', 'old c\n')).json;
+    await yana.db.pool.query(`update files set created_at = now() - interval '4 months' where id = $1`, [later.id]);
+    await service.checkUnused();
+    expect((await notices()).filter((notice: { kind: string }) => notice.kind === 'unused')).toHaveLength(0);
+    expect((await sara.get(`/api/assistants/${assistant}/notices`)).status).toBe(404);
   });
 
   it('sweeps folders that no file has, and keeps the others', async () => {

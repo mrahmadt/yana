@@ -8,7 +8,11 @@ export const SendMessageSchema = z
   .object({
     text: z.string().trim().max(MESSAGE_MAX, 'This message is too long'),
     // A file of the assistant's Files that goes with the message: one at most, for now.
-    files: z.array(z.uuid()).max(1, 'Attach one file at a time').optional(),
+    files: z
+      .array(z.uuid())
+      .max(10, 'Attach at most 10 files to one message')
+      .refine((ids) => new Set(ids).size === ids.length, 'Each file once')
+      .optional(),
   })
   .refine((body) => body.text !== '' || (body.files?.length ?? 0) > 0, { message: 'Write a message', path: ['text'] });
 
@@ -99,6 +103,8 @@ export type ChatEvent =
   | { type: 'message'; chatId: string; assistantId: string; message: ChatMessage }
   | { type: 'read'; chatId: string; assistantId: string; read: ReadMark }
   | { type: 'summary'; chatId: string; assistantId: string; summary: SummaryMark }
+  // An assistant's notices of Files changed: the page reads them again.
+  | { type: 'notices'; assistantId: string }
   | ChatDelta
   | ChatToolEvent
   | { type: 'ping' };
