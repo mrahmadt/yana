@@ -26,33 +26,45 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const state = remote.data;
 
   useEffect(() => {
-    if (state && choice === null) {
-      setChoice(!inSettings && state.mode === 'local' && !state.cloud && !state.customUrl ? 'cloud' : state.mode);
+    if (state && (choice === null || (state.link && choice !== 'cloud'))) {
+      const starting = !inSettings && state.mode === 'local' && !state.cloud && !state.customUrl;
+      setChoice(state.link || starting ? 'cloud' : state.mode);
       setCustomUrl(state.customUrl ?? '');
     }
   }, [state, choice, inSettings]);
 
-  // While the admin approves the link on Yana Cloud, ask every few seconds; a connecting tunnel is asked about too.
-  const waiting = Boolean(state?.link) || (state?.mode === 'cloud' && state.cloud?.status === 'connecting');
+  // Wait for each reply before scheduling another poll. A later action, such as Cancel, takes precedence.
+  const link = state?.link;
+  const waiting = Boolean(link) || (state?.mode === 'cloud' && state.cloud?.status === 'connecting');
   useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(async () => {
+    if (!waiting || busy) return;
+    const delay = link ? (link.pollAfterMs ?? 5000) : 4000;
+    let current = true;
+    const poll = async () => {
       try {
-        const next = state?.link
+        const next = link
           ? await api<RemoteState>('POST', '/api/remote/cloud/poll')
           : await api<RemoteState>('GET', '/api/remote');
+        if (!current) return;
+        if (next.link || next.cloud) setError(null);
         queryClient.setQueryData(['remote'], next);
       } catch (cause) {
-        setError(errorText(cause));
+        if (current) setError(errorText(cause));
       }
-    }, 4000);
-    return () => clearInterval(timer);
-  }, [waiting, state?.link, queryClient]);
+      if (current) timer = setTimeout(poll, delay);
+    };
+    let timer = setTimeout(poll, delay);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [waiting, busy, link, queryClient]);
 
   const call = async (name: string, method: string, path: string, body?: unknown) => {
     setBusy(name);
     setError(null);
     try {
+      await queryClient.cancelQueries({ queryKey: ['remote'] });
       const next = await api<RemoteState>(method, path, body);
       queryClient.setQueryData(['remote'], next);
       return next;
