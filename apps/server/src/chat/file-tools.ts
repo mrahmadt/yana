@@ -102,7 +102,7 @@ export function fileTools(options: {
         const row = await own(input.id);
         if (!row) return { output: { error: NOT_IN_FILES }, status: 'failed', summary: 'Couldn’t read a file' };
         const text = await files.textOf(row);
-        if ((input.offset ?? 0) >= text.length && text.length > 0)
+        if ((input.offset ?? 0) > 0 && (input.offset ?? 0) >= text.length)
           return {
             output: { error: `This file has ${text.length} characters; the offset is past its end.` },
             status: 'failed',

@@ -253,7 +253,10 @@ export function conversationOf(
   const callsOf = (message: Saved) =>
     (message.tools ?? [])
       .filter((call) => call.status !== 'running' && tools.has(call.name))
-      .map((call) => ({ name: call.name, result: (call.id && message.results?.[call.id]) || call.summary }));
+      .map((call) => ({
+        name: call.name,
+        result: (call.name === 'file_read' && call.id && message.results?.[call.id]) || call.summary,
+      }));
   const turnsOf = (message: Saved): ChatTurn[] =>
     (message.steps ?? []).map((step) => {
       const calls = step.calls
