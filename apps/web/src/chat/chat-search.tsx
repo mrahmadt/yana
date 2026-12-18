@@ -70,8 +70,10 @@ export function ChatSearch({
   const [listing, setListing] = useState(false);
   const [loading, setLoading] = useState<'list' | 'reader' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const list = useRef<HTMLOListElement>(null);
   const row = useRef<HTMLButtonElement>(null);
   const reader = useRef<HTMLElement>(null);
+  const pageFocus = useRef<{ trigger: HTMLButtonElement; anchor: HTMLElement; firstNew?: number } | null>(null);
   const matches = useMemo(() => {
     const day = (when: string | Date) => formatDate(when, { dateStyle: 'medium', timeZone });
     const today = day(new Date());
@@ -102,6 +104,7 @@ export function ChatSearch({
   // Appending older results must not move the list back to the selected row.
   useLayoutEffect(() => {
     if (selected?.seq === undefined) return;
+    if (reader.current) reader.current.scrollTop = 0;
     // The native dialog opens after layout. Wait for its first visible frame before measuring a deep match.
     const frame = requestAnimationFrame(() => {
       row.current?.scrollIntoView({ block: 'nearest' });
@@ -114,8 +117,31 @@ export function ChatSearch({
     return () => cancelAnimationFrame(frame);
   }, [selected?.seq]);
 
-  async function earlier(from: 'list' | 'reader') {
+  function step(to: number) {
+    // The arrow at the end of the results becomes disabled and cannot keep focus.
+    if (to === 0 || (to === matches.length - 1 && !data.hasEarlier)) reader.current?.focus({ preventScroll: true });
+    setIndex(to);
+  }
+
+  useLayoutEffect(() => {
+    if (loading || !pageFocus.current) return;
+    const { trigger, anchor, firstNew } = pageFocus.current;
+    pageFocus.current = null;
+    // Don't take focus back if the person moved on while waiting. On failure the trigger is ready to retry.
+    if (document.activeElement !== anchor) return;
+    const added = firstNew === undefined ? null : list.current?.children[firstNew]?.querySelector('button');
+    if (added) added.focus();
+    else if (!trigger.disabled) trigger.focus();
+  }, [loading]);
+
+  async function earlier(from: 'list' | 'reader', trigger: HTMLButtonElement) {
     if (loading || !data.hasEarlier) return;
+    // Keep focus in the active pane while the button is busy, even if this is the last page.
+    const anchor = from === 'list' ? list.current?.lastElementChild?.querySelector('button') : reader.current;
+    if (anchor && document.activeElement === trigger) {
+      pageFocus.current = { trigger, anchor, firstNew: from === 'list' ? matches.length : undefined };
+      anchor.focus({ preventScroll: true });
+    }
     setLoading(from);
     setError(null);
     try {
@@ -140,7 +166,7 @@ export function ChatSearch({
       {error && <Notice tone="error">{error}</Notice>}
       <div className={`search-panes${listing ? ' listing' : ''}`}>
         <div className="search-results">
-          <ol className="list-plain" aria-label={t('chat.commands.results')}>
+          <ol ref={list} className="list-plain" aria-label={t('chat.commands.results')}>
             {matches.map((message, i) => (
               <li key={message.seq}>
                 <button
@@ -170,7 +196,7 @@ export function ChatSearch({
               className="full"
               busy={loading === 'list'}
               disabled={!!loading}
-              onClick={() => void earlier('list')}
+              onClick={(event) => void earlier('list', event.currentTarget)}
             >
               {t('chat.commands.earlier')}
             </Button>
@@ -179,7 +205,6 @@ export function ChatSearch({
         <div className="search-reader">
           <section
             className="search-message"
-            key={selected.seq}
             ref={reader}
             aria-label={t('chat.commands.messageFrom', { name: selected.name, when: selected.when })}
             // biome-ignore lint/a11y/noNoninteractiveTabindex: the full message scrolls independently of the results.
@@ -215,7 +240,7 @@ export function ChatSearch({
               aria-label={t('chat.commands.newer')}
               title={t('chat.commands.newer')}
               disabled={index === 0}
-              onClick={() => setIndex(index - 1)}
+              onClick={() => step(index - 1)}
             >
               <ChevronLeft size={20} className="flip-rtl" aria-hidden="true" />
             </Button>
@@ -225,7 +250,7 @@ export function ChatSearch({
               title={t('chat.commands.older')}
               disabled={last && (!data.hasEarlier || !!loading)}
               busy={loading === 'reader'}
-              onClick={() => (last ? void earlier('reader') : setIndex(index + 1))}
+              onClick={(event) => (last ? void earlier('reader', event.currentTarget) : step(index + 1))}
             >
               {loading !== 'reader' && <ChevronRight size={20} className="flip-rtl" aria-hidden="true" />}
             </Button>
