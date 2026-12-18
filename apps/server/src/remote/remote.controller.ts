@@ -1,8 +1,11 @@
-import { CloudEnabledSchema, RemoteModeSchema } from '@app/contracts';
-import { Body, Controller, Get, Inject, Post, Put, UseGuards } from '@nestjs/common';
-import { AdminGuard } from '../guards';
+import { CloudEnabledSchema, CloudLinkCancelSchema, RemoteModeSchema } from '@app/contracts';
+import { Body, Controller, Get, Inject, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { AdminGuard, type AuthedRequest } from '../guards';
 import { parseBody } from '../http';
 import { RemoteAccessService } from './remote.service';
+
+// The connector reaches us on loopback. Only the actual socket can identify the channel carrying this reply.
+const replyPort = ({ socket }: AuthedRequest) => (socket.remoteAddress === '127.0.0.1' ? socket.remotePort : undefined);
 
 @Controller('api/remote')
 @UseGuards(AdminGuard)
@@ -15,9 +18,10 @@ export class RemoteAccessController {
   }
 
   @Put()
-  set(@Body() body: unknown) {
+  set(@Body() body: unknown, @Req() request: AuthedRequest) {
     const input = parseBody(RemoteModeSchema, body);
-    return input.mode === 'local' ? this.remote.useLocal() : this.remote.useCustom(input.customUrl);
+    const port = replyPort(request);
+    return input.mode === 'local' ? this.remote.useLocal(port) : this.remote.useCustom(input.customUrl, port);
   }
 
   @Post('cloud')
@@ -36,8 +40,8 @@ export class RemoteAccessController {
   }
 
   @Post('cloud/cancel')
-  cancel() {
-    return this.remote.cancelCloudLink();
+  cancel(@Body() body: unknown) {
+    return this.remote.cancelCloudLink(parseBody(CloudLinkCancelSchema, body).userCode);
   }
 
   @Post('cloud/enabled')
@@ -46,7 +50,7 @@ export class RemoteAccessController {
   }
 
   @Post('cloud/disconnect')
-  disconnect() {
-    return this.remote.disconnectCloud();
+  disconnect(@Req() request: AuthedRequest) {
+    return this.remote.disconnectCloud(replyPort(request));
   }
 }

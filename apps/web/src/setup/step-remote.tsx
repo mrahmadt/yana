@@ -4,7 +4,10 @@ import { ArrowUpRight, Check, Copy } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { api, errorText } from '../api';
+import { useOutletContext } from 'react-router';
+import { ApiError, api, errorText } from '../api';
+import type { ShellContext } from '../app/shell';
+import { stopChatStream } from '../chat/events';
 import { Loading, Waiting } from '../components/loading';
 import { Disclosure } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
@@ -16,54 +19,105 @@ type Choice = 'cloud' | 'custom' | 'local';
 export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const remote = useQuery({ queryKey: ['remote'], queryFn: () => api<RemoteState>('GET', '/api/remote') });
+  const paused = useOutletContext<ShellContext | null>()?.accessPaused;
+  const remote = useQuery({
+    queryKey: ['remote'],
+    queryFn: () => api<RemoteState>('GET', '/api/remote'),
+    enabled: !paused,
+  });
   const [choice, setChoice] = useState<Choice | null>(null);
   const [changing, setChanging] = useState(false);
   const [customUrl, setCustomUrl] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
+  const [handoff, setHandoff] = useState<RemoteState | null>(null);
   const state = remote.data;
+  const viaCloud = state?.cloud && state.cloud.publicUrl === window.location.origin;
 
   useEffect(() => {
-    if (state && choice === null) {
-      setChoice(!inSettings && state.mode === 'local' && !state.cloud && !state.customUrl ? 'cloud' : state.mode);
+    if (state && (choice === null || (state.link && choice !== 'cloud'))) {
+      const starting = !inSettings && state.mode === 'local' && !state.cloud && !state.customUrl;
+      setChoice(state.link || starting ? 'cloud' : state.mode);
       setCustomUrl(state.customUrl ?? '');
     }
   }, [state, choice, inSettings]);
 
-  // While the admin approves the link on Yana Cloud, ask every few seconds; a connecting tunnel is asked about too.
-  const waiting = Boolean(state?.link) || (state?.mode === 'cloud' && state.cloud?.status === 'connecting');
+  // Wait for each reply before scheduling another poll. A later action, such as Cancel, takes precedence.
+  const link = state?.link;
+  const waiting = Boolean(link) || (state?.mode === 'cloud' && state.cloud?.status === 'connecting');
   useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(async () => {
+    if (!waiting || busy || paused) return;
+    const delay = link ? (link.pollAfterMs ?? 5000) : 4000;
+    let current = true;
+    const poll = async () => {
       try {
-        const next = state?.link
+        const next = link
           ? await api<RemoteState>('POST', '/api/remote/cloud/poll')
           : await api<RemoteState>('GET', '/api/remote');
+        if (!current) return;
+        if (next.link || next.cloud) setError(null);
         queryClient.setQueryData(['remote'], next);
       } catch (cause) {
-        setError(errorText(cause));
+        if (current) setError(errorText(cause));
       }
-    }, 4000);
-    return () => clearInterval(timer);
-  }, [waiting, state?.link, queryClient]);
+      if (current) timer = setTimeout(poll, delay);
+    };
+    let timer = setTimeout(poll, delay);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [waiting, busy, link, queryClient, paused]);
 
   const call = async (name: string, method: string, path: string, body?: unknown) => {
+    const leaving = viaCloud && (name === 'save' || name === 'disconnect' || name === 'enable');
     setBusy(name);
     setError(null);
     try {
+      await queryClient.cancelQueries({ queryKey: ['remote'] });
       const next = await api<RemoteState>(method, path, body);
+      if (leaving && (next.mode !== 'cloud' || next.cloud?.status === 'off')) {
+        stopChatStream();
+        setHandoff(next);
+      }
       queryClient.setQueryData(['remote'], next);
       return next;
     } catch (cause) {
-      setError(errorText(cause));
+      // The tunnel can close between the response headers and the last byte of the saved state.
+      const lost = !(cause instanceof ApiError) || cause.status === 0 || cause.status === 503;
+      setError(leaving && lost ? t('setup.remote.unconfirmed') : errorText(cause));
       return null;
     } finally {
       setBusy(null);
     }
   };
 
+  // While the gateway is paused the last live status and controls are stale. The app frame explains why.
+  if (paused) return state ? <LocalAddress url={state.localUrl} /> : null;
+  if (handoff) {
+    return (
+      <div className="stack-24">
+        <Notice tone="success">
+          {handoff.mode === 'custom' ? (
+            <>
+              <p>{t('setup.remote.customSaved')}</p>
+              {handoff.customUrl && (
+                <a href={handoff.customUrl}>
+                  {handoff.customUrl} <ArrowUpRight size={16} aria-hidden="true" />
+                </a>
+              )}
+            </>
+          ) : handoff.cloud ? (
+            t('setup.remote.localSaved')
+          ) : (
+            t('setup.remote.disconnected')
+          )}
+        </Notice>
+        <LocalAddress url={handoff.localUrl} />
+      </div>
+    );
+  }
   if (remote.isPending || !state || choice === null) return <Loading label={t('setup.remote.loading')} page />;
   if (remote.error) return <Notice tone="error">{remote.error.message}</Notice>;
 
@@ -97,7 +151,7 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
         : await call('save', 'PUT', '/api/remote', { mode: 'local' });
     if (next) {
       setChanging(false);
-      onNext();
+      if (!viaCloud) onNext();
     }
   };
 
@@ -246,13 +300,7 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
               </Button>
             </div>
           )}
-          <section className="stack-8" aria-labelledby="local-title">
-            <h2 id="local-title">{t('setup.remote.localAddress')}</h2>
-            <p>
-              <a href={state.localUrl}>{state.localUrl}</a>
-            </p>
-            <p className="supporting">{t('setup.remote.localAlways')}</p>
-          </section>
+          <LocalAddress url={state.localUrl} />
         </>
       ) : (
         <StepFooter onBack={onBack} later={usingCloud ? undefined : onLater}>
@@ -262,6 +310,19 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
         </StepFooter>
       )}
     </div>
+  );
+}
+
+function LocalAddress({ url }: { url: string }) {
+  const { t } = useTranslation();
+  return (
+    <section className="stack-8" aria-labelledby="local-title">
+      <h2 id="local-title">{t('setup.remote.localAddress')}</h2>
+      <p>
+        <a href={url}>{url}</a>
+      </p>
+      <p className="supporting">{t('setup.remote.localAlways')}</p>
+    </section>
   );
 }
 
@@ -327,7 +388,7 @@ function Approval({
         <Button
           variant="quiet"
           busy={busy === 'cancel'}
-          onClick={() => call('cancel', 'POST', '/api/remote/cloud/cancel')}
+          onClick={() => call('cancel', 'POST', '/api/remote/cloud/cancel', { userCode: link.userCode })}
         >
           {t('setup.remote.approval.cancel')}
         </Button>

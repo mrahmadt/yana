@@ -4,7 +4,8 @@ import { Menu, Plus, X } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Outlet, useLocation, useParams } from 'react-router';
-import { AppLoading, Logo, Notice } from '../components/ui';
+import type { AccessPause } from '../chat/events';
+import { AppLoading, Button, Logo, Notice } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 import { NeedsSetupLink } from '../pages/home';
 import { TwoStepStep } from '../setup/step-basics';
@@ -14,7 +15,7 @@ import { NewSpaceDialog } from './new-space';
 import { SettingsNav } from './settings-nav';
 import { AccountMenu, Sidebar, SpaceMark } from './sidebar';
 
-export type ShellContext = { me: Me; space: SpaceView | null };
+export type ShellContext = { me: Me; space: SpaceView | null; drawerButton: ReactNode; accessPaused: boolean };
 
 // The space a page belongs to: the one in the address, else the last one used, else the first.
 function currentSpace(me: Me, id: string | undefined): SpaceView | null {
@@ -36,6 +37,7 @@ export function AppShell() {
   const location = useLocation();
   const { spaceId, assistantId } = useParams();
   const [drawer, setDrawer] = useState<string | null>(null);
+  const [pause, setPause] = useState<AccessPause | null>(null);
   const settingsMode = location.pathname.startsWith('/settings');
   const space = me.data ? currentSpace(me.data, spaceId) : null;
 
@@ -56,6 +58,17 @@ export function AppShell() {
   if (spaceId && space && space.id !== spaceId) return <Navigate to={`/s/${space.id}`} replace />;
 
   const open = drawer === location.pathname;
+  const drawerButton = (
+    <button
+      type="button"
+      className="icon-button drawer-button"
+      aria-label={t('shell.openMenu')}
+      title={t('shell.openMenu')}
+      onClick={() => setDrawer(location.pathname)}
+    >
+      <Menu size={18} aria-hidden="true" />
+    </button>
+  );
   const side: ReactNode = settingsMode ? (
     <SettingsNav
       me={me.data}
@@ -71,7 +84,7 @@ export function AppShell() {
 
   return (
     <div className="app">
-      <ActivityFeed />
+      <ActivityFeed onPause={setPause} />
       <a className="skip-link button" href="#main">
         {t('shell.skip')}
       </a>
@@ -103,15 +116,7 @@ export function AppShell() {
       </aside>
       <div className="app-main">
         <div className="mobile-bar">
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t('shell.openMenu')}
-            title={t('shell.openMenu')}
-            onClick={() => setDrawer(location.pathname)}
-          >
-            <Menu size={18} aria-hidden="true" />
-          </button>
+          {drawerButton}
           {space && !settingsMode ? (
             <>
               <SpaceMark space={space} />
@@ -121,8 +126,16 @@ export function AppShell() {
             <span className="label">{settingsMode ? t('settings.title') : me.data.serverName}</span>
           )}
         </div>
+        {pause && (
+          <Notice tone="warning">
+            <p>{pause.message}</p>
+            <div>
+              <Button onClick={pause.retry}>{t('shell.checkAccess')}</Button>
+            </div>
+          </Notice>
+        )}
         <main id="main" tabIndex={-1} className="page-area">
-          <Outlet context={{ me: me.data, space } satisfies ShellContext} />
+          <Outlet context={{ me: me.data, space, drawerButton, accessPaused: Boolean(pause) } satisfies ShellContext} />
         </main>
       </div>
     </div>

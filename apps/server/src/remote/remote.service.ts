@@ -23,6 +23,7 @@ type StoredRemote = {
 };
 
 type CloudView = { enabled: boolean; usage: CloudUsage } | null;
+type PendingLink = LinkStart & { polling?: Promise<RemoteState>; saving?: boolean };
 
 class CloudError extends Error {
   constructor(
@@ -38,8 +39,9 @@ class CloudError extends Error {
 @Injectable()
 export class RemoteAccessService implements OnApplicationShutdown {
   private readonly logger = new Logger('RemoteAccess');
-  private link: LinkStart | null = null;
-  private connector: { close(): Promise<void> } | null = null;
+  private link: PendingLink | null = null;
+  private linkGeneration = 0;
+  private connector: ReturnType<typeof startTunnelConnector> | null = null;
   private status: ConnectorStatus = { state: 'offline' };
   // The extra addresses that sign-in accepts, kept in step with the settings.
   private origins: string[] = [];
@@ -70,8 +72,9 @@ export class RemoteAccessService implements OnApplicationShutdown {
   }
 
   async state(): Promise<RemoteState> {
+    if (this.link?.saving && this.link.polling) return this.link.polling;
     const stored = await this.stored();
-    if (this.link && Date.parse(this.link.expiresAt) <= Date.now()) this.link = null;
+    if (this.link && !this.link.polling && Date.parse(this.link.expiresAt) <= Date.now()) this.link = null;
     let cloud: RemoteState['cloud'] = null;
     if (stored.cloud) {
       const view = await this.cloudView();
@@ -99,6 +102,7 @@ export class RemoteAccessService implements OnApplicationShutdown {
         userCode: this.link.userCode,
         verificationUrl: this.link.verificationUrl,
         expiresAt: this.link.expiresAt,
+        pollAfterMs: this.link.pollAfterMs,
       },
       cloud,
     };
@@ -117,17 +121,52 @@ export class RemoteAccessService implements OnApplicationShutdown {
   }
 
   async startCloudLink(): Promise<RemoteState> {
-    const name = (await this.settings.get()).name;
-    this.link = LinkStartSchema.parse(await this.call('POST', '/api/installation-links', { name }, false));
+    // Two starts can both see no pending link. A late reply must not revive the earlier one.
+    const generation = ++this.linkGeneration;
+    const previous = this.link;
+    const { name, remote } = await this.settings.get();
+    if (previous?.saving || (remote as StoredRemote | null)?.cloud) return this.state();
+    const link = LinkStartSchema.parse(await this.call('POST', '/api/installation-links', { name }, false));
+    if (generation !== this.linkGeneration || this.link !== previous || previous?.saving) {
+      await this.release(link);
+      return this.state();
+    }
+    this.link = link;
+    if (previous) await this.release(previous);
     return this.state();
   }
 
-  async pollCloudLink(): Promise<RemoteState> {
-    if (!this.link) return this.state();
-    const answer = await this.call('POST', '/api/installation-links/poll', { deviceCode: this.link.deviceCode }, false);
+  // Tabs waiting on the same approval must share the one-time reply.
+  pollCloudLink(): Promise<RemoteState> {
+    const link = this.link;
+    if (!link) return this.state();
+    link.polling ??= this.collect(link).finally(() => {
+      link.polling = undefined;
+    });
+    return link.polling;
+  }
+
+  private async collect(link: PendingLink): Promise<RemoteState> {
+    let answer: unknown;
+    try {
+      answer = await this.cloud('POST', '/api/installation-links/poll', { deviceCode: link.deviceCode }, 15_000, false);
+    } catch (error) {
+      if (this.link !== link) return this.state();
+      if (error instanceof CloudError && (error.status === 404 || error.status === 410)) {
+        this.link = null;
+        // A previous attempt may have reached Cloud but lost its reply.
+        await this.release(link);
+        throw new BadRequestException('This approval has expired. Start again.');
+      }
+      throw this.cloudProblem(error);
+    }
+    if (this.link !== link) return this.state();
     const result = LinkPollSchema.parse(answer);
-    if (result.status === 'approved') {
-      this.link = null;
+    if (result.status === 'pending') return this.state();
+
+    // From here, a cancel must report the outcome of the save, never a provisional local-only state.
+    link.saving = true;
+    try {
       const cloud = {
         installationId: result.installation.id,
         publicUrl: installationOrigin(result.tunnelUrl, result.installation.id),
@@ -136,25 +175,50 @@ export class RemoteAccessService implements OnApplicationShutdown {
       await this.settings.setSecret(CREDENTIAL, result.credential);
       await this.save({ mode: 'cloud', customUrl: (await this.stored()).customUrl ?? null, cloud });
       await this.connect(cloud.tunnelUrl);
+    } finally {
+      this.link = null;
     }
     return this.state();
   }
 
-  async cancelCloudLink(): Promise<RemoteState> {
+  async cancelCloudLink(userCode: string): Promise<RemoteState> {
+    const link = this.link;
+    if (!link || link.userCode !== userCode || link.saving) return this.state();
     this.link = null;
+    await this.release(link);
     return this.state();
   }
 
-  async useLocal(): Promise<RemoteState> {
-    await this.disconnect();
+  private async release(link: LinkStart) {
+    try {
+      await this.cloud('POST', '/api/installation-links/cancel', { deviceCode: link.deviceCode }, 5_000, false);
+    } catch {
+      // Cloud expires unused handoffs itself if it cannot be reached now.
+    }
+  }
+
+  // Choosing another address supersedes an earlier approval, including one still being requested in another tab.
+  private async leaveCloud(replyPort?: number) {
+    this.linkGeneration++;
+    const link = this.link;
+    if (link?.saving) await link.polling;
+    else if (link) {
+      this.link = null;
+      await this.release(link);
+    }
+    await this.disconnect(replyPort);
+  }
+
+  async useLocal(replyPort?: number): Promise<RemoteState> {
+    await this.leaveCloud(replyPort);
     await this.save({ ...(await this.stored()), mode: 'local' });
     return this.state();
   }
 
-  async useCustom(customUrl: string): Promise<RemoteState> {
+  async useCustom(customUrl: string, replyPort?: number): Promise<RemoteState> {
     const url = new URL(customUrl);
     if (url.protocol !== 'https:') throw new BadRequestException('Enter an address that starts with https://');
-    await this.disconnect();
+    await this.leaveCloud(replyPort);
     await this.save({ ...(await this.stored()), mode: 'custom', customUrl: url.origin });
     return this.state();
   }
@@ -176,7 +240,7 @@ export class RemoteAccessService implements OnApplicationShutdown {
   }
 
   // Removes this server from the Yana Cloud account. The local address keeps working.
-  async disconnectCloud(): Promise<RemoteState> {
+  async disconnectCloud(replyPort?: number): Promise<RemoteState> {
     try {
       await this.call('DELETE', '/api/installation');
     } catch (error) {
@@ -184,11 +248,11 @@ export class RemoteAccessService implements OnApplicationShutdown {
       if (!(error instanceof BadRequestException && (error.getResponse() as { status?: number }).status === 401))
         throw error;
     }
-    return this.forget();
+    return this.forget(replyPort);
   }
 
-  private async forget(): Promise<RemoteState> {
-    await this.disconnect();
+  private async forget(replyPort?: number): Promise<RemoteState> {
+    await this.disconnect(replyPort);
     await this.settings.setSecret(CREDENTIAL, null);
     const stored = await this.stored();
     await this.settings.update({
@@ -223,11 +287,13 @@ export class RemoteAccessService implements OnApplicationShutdown {
     });
   }
 
-  private async disconnect() {
+  private async disconnect(replyPort?: number) {
     const connector = this.connector;
     this.connector = null;
     this.status = { state: 'offline' };
-    await connector?.close();
+    // Waiting on this request's own channel would prevent it from returning its result.
+    const closing = connector?.close(replyPort);
+    if (!replyPort) await closing;
   }
 
   async onApplicationShutdown() {
@@ -239,20 +305,19 @@ export class RemoteAccessService implements OnApplicationShutdown {
     try {
       return await this.cloud(method, path, body, 15_000, signed);
     } catch (error) {
-      if (error instanceof CloudError) {
-        if (error.status === 404 || error.status === 410) {
-          this.link = null;
-          throw new BadRequestException('This approval has expired. Start again.');
-        }
-        if (error.status === 401)
-          throw new BadRequestException({ status: 401, message: 'Yana Cloud no longer recognizes this server.' });
-        if (error.status === 409)
-          throw new BadRequestException('A Yana Cloud account can connect up to three servers. Remove one first.');
-        if (error.status === 429) throw new BadRequestException('Too many requests to Yana Cloud. Wait a moment.');
-        throw new BadRequestException(error.message);
-      }
-      throw new BadRequestException('Yana could not reach Yana Cloud. Check this server’s internet connection.');
+      throw this.cloudProblem(error);
     }
+  }
+
+  private cloudProblem(error: unknown) {
+    if (!(error instanceof CloudError))
+      return new BadRequestException('Yana could not reach Yana Cloud. Check this server’s internet connection.');
+    if (error.status === 401)
+      return new BadRequestException({ status: 401, message: 'Yana Cloud no longer recognizes this server.' });
+    if (error.status === 409)
+      return new BadRequestException('A Yana Cloud account can connect up to three servers. Remove one first.');
+    if (error.status === 429) return new BadRequestException('Too many requests to Yana Cloud. Wait a moment.');
+    return new BadRequestException(error.message);
   }
 
   private async cloud(method: string, path: string, body: unknown, timeoutMs: number, signed = true): Promise<unknown> {
