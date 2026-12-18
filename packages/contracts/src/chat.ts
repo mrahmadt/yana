@@ -67,6 +67,18 @@ export type ChatMessage = {
   files?: MessageFile[];
   createdAt: string;
 };
+
+// Chat and the two menus need only the IDs. A saved reply outlives its chat: only messageId is lost with it.
+export type SavedReplyMark = { id: string; messageId: string | null; assistantId: string };
+export type SavedReply = SavedReplyMark & {
+  assistantName: string;
+  kite: string;
+  title: string;
+  text: string;
+  sources: ChatMessage['sources'];
+  savedAt: string;
+};
+
 // Where a chat's newest summary ends: the messages up to `throughSeq` reach the model through it.
 export type SummaryMark = { throughSeq: number; createdAt: string };
 export type ChatView = {
@@ -96,8 +108,8 @@ export type ChatToolEvent = { type: 'tool'; chatId: string; messageId: string; a
 export type ReplyMark = { id: string; seq: number; attempt: number; status: ChatMessage['status'] };
 // The newest try of a reply that the person has seen in its chat; 0 and 0 before any.
 export type ReadMark = { seq: number; attempt: number };
-// The person saw this try of a reply.
-export const ReadSchema = z.object({ messageId: z.uuid(), attempt: z.number().int().min(1) });
+// Mark as read and Save both name the try of a reply that the person saw.
+export const ReplyReferenceSchema = ReplyAttemptSchema.extend({ messageId: z.uuid() });
 
 export type ChatEvent =
   | { type: 'message'; chatId: string; assistantId: string; message: ChatMessage }

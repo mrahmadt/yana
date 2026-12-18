@@ -3,8 +3,8 @@ import {
   type ChatMessage,
   type ChatView,
   type ReadMark,
-  ReadSchema,
   ReplyAttemptSchema,
+  ReplyReferenceSchema,
   type ReplySpeech,
   ReplySpeechSchema,
   SendMessageSchema,
@@ -79,7 +79,7 @@ export class ChatController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ): Promise<ReadMark> {
-    const { messageId, attempt } = parseBody(ReadSchema, body);
+    const { messageId, attempt } = parseBody(ReplyReferenceSchema, body);
     return this.chat.read(userId(request), id, messageId, attempt);
   }
 

@@ -1,0 +1,22 @@
+import { describe, expect, it } from 'vitest';
+import { replyTitle } from './reply-title';
+
+describe('saved reply titles', () => {
+  it('skips sample headings and empty introductions in favor of a useful heading', () => {
+    const text = '```sh\n# A comment\n```\n## Overview\n\n### **Switching plans**\nDetails';
+    expect(replyTitle(text, 'How?')).toBe('Switching plans');
+  });
+
+  it('falls back to a real question or the first useful sentence, not a generic follow-up', () => {
+    expect(replyTitle('Yes.', 'Can we deliver by **Friday**?')).toBe('Can we deliver by Friday?');
+    expect(replyTitle('Of course! Here’s the answer:\n\nThe train leaves at noon. Bring your ticket.', 'Go on')).toBe(
+      'The train leaves at noon.',
+    );
+    expect(replyTitle('الموعد غدًا. أخبرني إن تغير.')).toBe('الموعد غدًا.');
+  });
+
+  it('shortens long questions without breaking a character', () => {
+    const question = `${'🎈'.repeat(90)} Is this too many?`;
+    expect(replyTitle('Yes', question)).toBe(`${'🎈'.repeat(79)}…`);
+  });
+});
