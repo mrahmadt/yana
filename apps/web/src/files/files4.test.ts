@@ -1,9 +1,9 @@
 import { type AssistantView, type FileView, MESSAGE_IMAGES_MAX } from '@app/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createElement, type ReactElement } from 'react';
+import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { FileRow, FilesPage } from '../app/files-page';
 import { type Attachment, addPicked, addReady, imagesFull, readyFiles, settleUpload } from '../chat/drafts';
 import { readPaste } from '../chat/paste';
@@ -244,5 +244,80 @@ describe('a model that cannot see', () => {
     expect(
       showsCannotSee(false, [{ key: 't', name: 'a.txt', file: { id: 't', name: 'a.txt', kind: 'text' }, error: null }]),
     ).toBe(false);
+  });
+});
+
+// Draws a chip and keeps the elements it drew.
+const capturing: { props: Parameters<typeof AttachChip>[0] | null; tree: ReactNode } = { props: null, tree: null };
+function Capture() {
+  capturing.tree = capturing.props && AttachChip(capturing.props);
+  return capturing.tree;
+}
+
+describe('a chip in the message box', () => {
+  // The chip's elements, as drawn, to find its buttons and press them.
+  const drawn = (props: Parameters<typeof AttachChip>[0]) => {
+    capturing.props = props;
+    renderToStaticMarkup(createElement(Capture));
+    const tree = capturing.tree;
+    const buttons: ReactElement<{ className?: string; onClick?: () => void; children?: ReactNode }>[] = [];
+    const walk = (node: ReactNode) => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!isValidElement<{ children?: ReactNode; className?: string }>(node)) return;
+      if (node.type === 'button') buttons.push(node as (typeof buttons)[number]);
+      walk(node.props.children);
+    };
+    walk(tree);
+    return buttons;
+  };
+
+  it('opens the preview of a ready file when tapped, and × beside it only removes it', () => {
+    const onOpen = vi.fn();
+    const onRemove = vi.fn();
+    const props = { name: ARABIC, kind: 'image' as const, fileId: 'f1', uploading: false, onOpen, onRemove };
+    const buttons = drawn(props);
+    const open = buttons.find((button) => button.props.className === 'attach-chip-open');
+    const remove = buttons.find((button) => button.props.className === 'icon-button small');
+    open?.props.onClick?.();
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(onRemove).not.toHaveBeenCalled();
+    remove?.props.onClick?.();
+    expect(onRemove).toHaveBeenCalledOnce();
+    expect(onOpen).toHaveBeenCalledOnce();
+    const html = renderToStaticMarkup(createElement(AttachChip, props));
+    // × is not inside the tap target.
+    expect(html).toMatch(
+      /<button type="button" class="attach-chip-open" aria-label="Preview [^"]+">.*?<\/button><button type="button" class="icon-button small"/,
+    );
+  });
+
+  it('does not open while it uploads or after a refusal', () => {
+    const onOpen = vi.fn();
+    for (const props of [
+      { name: 'a.jpg', kind: null, fileId: null, uploading: true, onOpen, onRemove: nothing },
+      {
+        name: 'a.heic',
+        kind: null,
+        fileId: null,
+        uploading: false,
+        error: 'This is a HEIC photo.',
+        onOpen,
+        onRemove: nothing,
+      },
+    ]) {
+      expect(drawn(props).map((button) => button.props.className)).toEqual(['icon-button small']);
+      expect(renderToStaticMarkup(createElement(AttachChip, props))).not.toContain('attach-chip-open');
+    }
+  });
+
+  it('opens a preview without Use in chat, the file being on the message already', () => {
+    const html = app(createElement(FilePreview, { file: { id: 'f1', name: ARABIC, kind: 'image' }, onClose: nothing }));
+    expect(html).not.toContain('Use in chat');
+    expect(html).not.toContain(`Use ${ARABIC} in chat`);
+    expect(html).toContain('href="/api/files/f1/content"');
+    const offered = app(
+      createElement(FilePreview, { file: { id: 'f1', name: ARABIC, kind: 'image' }, onClose: nothing, onUse: nothing }),
+    );
+    expect(offered).toContain('Use in chat');
   });
 });
