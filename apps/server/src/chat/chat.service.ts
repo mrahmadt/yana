@@ -1516,7 +1516,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           record: async (callId, row, start, end) => {
             if (!callId) return;
             await this.db.transaction(async (tx) => {
-              const [added] = await tx
+              // A model that names two calls of one try alike (some local models count from zero each step): the newest read
+              // counts, as the page shows the newest call of that name.
+              await tx
                 .insert(fileReads)
                 .values({
                   messageId: run.id,
@@ -1527,9 +1529,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                   start,
                   end,
                 })
-                .onConflictDoNothing()
-                .returning({ callId: fileReads.callId });
-              if (added) await tx.update(files).set({ lastUsedAt: new Date() }).where(eq(files.id, row.id));
+                .onConflictDoUpdate({
+                  target: [fileReads.messageId, fileReads.workflowId, fileReads.callId],
+                  set: { fileId: row.id, name: row.name, start, end, leftViewAt: null, createdAt: new Date() },
+                });
+              await tx.update(files).set({ lastUsedAt: new Date() }).where(eq(files.id, row.id));
             });
           },
         })),

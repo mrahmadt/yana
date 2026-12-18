@@ -1024,15 +1024,8 @@
     "loading": "Opening the files…",
     "upload": "Upload",
     "empty": "No files yet. Attach one in the chat, or upload it here.",
-    "meta": "{{kind}} · {{size}} · added {{date}}",
-    "metaUsed": "{{kind}} · {{size}} · added {{date}} · last used {{used}}",
-    "kinds": {
-      "text": "Text",
-      "markdown": "Markdown",
-      "csv": "CSV",
-      "json": "JSON",
-      "code": "Code"
-    },
+    "meta": "{{size}} · added {{date}}",
+    "metaUsed": "{{size}} · added {{date}} · last used {{used}}",
     "useInChat": "Use in chat",
     "useNamedInChat": "Use {{name}} in chat",
     "view": "View",

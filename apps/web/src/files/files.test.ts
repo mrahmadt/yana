@@ -80,10 +80,11 @@ describe('FileRow', () => {
       }),
     );
 
-  it('shows the name as the main target and the kind, size and date', () => {
+  it('shows the name as the main target, the size and the date, and no kind', () => {
     const html = row();
     expect(html).toContain(`<button type="button" class="file-row-name"><bdi>${ARABIC}</bdi></button>`);
-    expect(html).toMatch(/CSV · 3\.2 KB · added [^<]*2026/);
+    expect(html).toMatch(/>3\.2 KB · added [^<]*2026/);
+    expect(html).not.toContain('CSV ·');
   });
 
   it('names each action with the file, and has a ⋯ menu for narrow screens', () => {
@@ -96,7 +97,8 @@ describe('FileRow', () => {
 
   it('shows the same in English', () => {
     const english = row({ name: 'car-policy.txt', kind: 'text', size: 12_000 });
-    expect(english).toMatch(/Text · 12 KB · added/);
+    expect(english).toMatch(/>12 KB · added/);
+    expect(english).not.toContain('Text ·');
     expect(english).toContain('aria-label="Delete car-policy.txt"');
     expect(english).toContain('aria-label="Edit description of car-policy.txt"');
   });
@@ -112,7 +114,7 @@ describe('FileRow', () => {
     const description = 'خطة الشهر: الإفطار مع العائلة كل جمعة، والتبرع في العشر الأواخر.';
     const html = row({ description, lastUsedAt: '2026-12-18T08:00:00Z' });
     expect(html).toContain(`<p class="file-description" dir="auto">${description}</p>`);
-    expect(html).toMatch(/CSV · 3\.2 KB · added [^<]*2026 · last used [^<]*2026/);
+    expect(html).toMatch(/>3\.2 KB · added [^<]*2026 · last used [^<]*2026/);
     expect(html).not.toContain('Add a description');
   });
 });
