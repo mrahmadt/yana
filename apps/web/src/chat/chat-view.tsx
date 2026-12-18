@@ -86,16 +86,23 @@ import { Markdown, PictureAddresses } from './markdown';
 import { readPaste } from './paste';
 import { replyPieces } from './reply-pieces';
 import { replyTime } from './reply-time';
-import { useChat } from './use-chat';
+import type { useChat } from './use-chat';
 import { type ReadAloud, useReadAloud } from './use-read-aloud';
 
 // How near the end of the chat still counts as reading its end, in pixels.
 const NEAR_END = 80;
 
 // The chat with an assistant: its messages, and the box that the person writes in.
-export function ChatView({ assistant, marks }: { assistant: AssistantView; marks: SavedReplyMark[] | undefined }) {
+export function ChatView({
+  assistant,
+  marks,
+  chat,
+}: {
+  assistant: AssistantView;
+  marks: SavedReplyMark[] | undefined;
+  chat: ReturnType<typeof useChat>;
+}) {
   const { t } = useTranslation();
-  const chat = useChat(assistant.id);
   const saved = useMemo(() => marks && new Map(marks.map((mark) => [mark.messageId, mark.id])), [marks]);
   const [draft, setDraft] = useState(() => draftOf(assistant.id).text);
   const [behind, setBehind] = useState(false);

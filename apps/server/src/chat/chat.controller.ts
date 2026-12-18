@@ -65,10 +65,11 @@ export class ChatController {
     @Req() request: AuthedRequest,
     @Param('id', ParseUUIDPipe) id: string,
     @Query('before') before?: string,
+    @Query('spaceId', new ParseUUIDPipe({ optional: true })) spaceId?: string,
   ): Promise<ChatView> {
     const seq = before === undefined ? undefined : Number.parseInt(before, 10);
     if (seq !== undefined && !(seq > 0)) throw new BadRequestException('before is a message’s seq');
-    return this.chat.open(userId(request), id, seq);
+    return this.chat.open(userId(request), id, seq, spaceId);
   }
 
   @Post('chats/:id/messages')
