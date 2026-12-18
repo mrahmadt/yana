@@ -4,7 +4,7 @@ import { ArrowUpRight, Check, Copy } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { api, errorText } from '../api';
+import { ApiError, api, errorText } from '../api';
 import { Loading, Waiting } from '../components/loading';
 import { Disclosure } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
@@ -23,7 +23,9 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
+  const [handoff, setHandoff] = useState<RemoteState | null>(null);
   const state = remote.data;
+  const viaCloud = state?.cloud && state.cloud.publicUrl === window.location.origin;
 
   useEffect(() => {
     if (state && (choice === null || (state.link && choice !== 'cloud'))) {
@@ -61,21 +63,47 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   }, [waiting, busy, link, queryClient]);
 
   const call = async (name: string, method: string, path: string, body?: unknown) => {
+    const leaving = viaCloud && (name === 'save' || name === 'disconnect' || name === 'enable');
     setBusy(name);
     setError(null);
     try {
       await queryClient.cancelQueries({ queryKey: ['remote'] });
       const next = await api<RemoteState>(method, path, body);
+      if (leaving && (next.mode !== 'cloud' || next.cloud?.status === 'off')) setHandoff(next);
       queryClient.setQueryData(['remote'], next);
       return next;
     } catch (cause) {
-      setError(errorText(cause));
+      const lost = cause instanceof ApiError && (cause.status === 0 || cause.status === 503);
+      setError(leaving && lost ? t('setup.remote.unconfirmed') : errorText(cause));
       return null;
     } finally {
       setBusy(null);
     }
   };
 
+  if (handoff) {
+    return (
+      <div className="stack-24">
+        <Notice tone="success">
+          {handoff.mode === 'custom' ? (
+            <>
+              <p>{t('setup.remote.customSaved')}</p>
+              {handoff.customUrl && (
+                <a href={handoff.customUrl}>
+                  {handoff.customUrl} <ArrowUpRight size={16} aria-hidden="true" />
+                </a>
+              )}
+            </>
+          ) : handoff.cloud ? (
+            t('setup.remote.localSaved')
+          ) : (
+            t('setup.remote.disconnected')
+          )}
+        </Notice>
+        <LocalAddress url={handoff.localUrl} />
+      </div>
+    );
+  }
   if (remote.isPending || !state || choice === null) return <Loading label={t('setup.remote.loading')} page />;
   if (remote.error) return <Notice tone="error">{remote.error.message}</Notice>;
 
@@ -109,7 +137,7 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
         : await call('save', 'PUT', '/api/remote', { mode: 'local' });
     if (next) {
       setChanging(false);
-      onNext();
+      if (!viaCloud) onNext();
     }
   };
 
@@ -258,13 +286,7 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
               </Button>
             </div>
           )}
-          <section className="stack-8" aria-labelledby="local-title">
-            <h2 id="local-title">{t('setup.remote.localAddress')}</h2>
-            <p>
-              <a href={state.localUrl}>{state.localUrl}</a>
-            </p>
-            <p className="supporting">{t('setup.remote.localAlways')}</p>
-          </section>
+          <LocalAddress url={state.localUrl} />
         </>
       ) : (
         <StepFooter onBack={onBack} later={usingCloud ? undefined : onLater}>
@@ -274,6 +296,19 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
         </StepFooter>
       )}
     </div>
+  );
+}
+
+function LocalAddress({ url }: { url: string }) {
+  const { t } = useTranslation();
+  return (
+    <section className="stack-8" aria-labelledby="local-title">
+      <h2 id="local-title">{t('setup.remote.localAddress')}</h2>
+      <p>
+        <a href={url}>{url}</a>
+      </p>
+      <p className="supporting">{t('setup.remote.localAlways')}</p>
+    </section>
   );
 }
 
