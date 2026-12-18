@@ -239,6 +239,7 @@ export class SummaryService {
       const target = rows.findLast(
         (row) =>
           row.role === 'assistant' &&
+          !row.routine &&
           row.status === 'complete' &&
           (manual ? row.seq <= job.replySeq : row.id === job.replyId && row.attempt === job.attempt),
       );
@@ -356,7 +357,8 @@ export class SummaryService {
     }
     const pieceRoom = room - cost(system) - Math.floor(room * SHARE) - laterCost - 200;
     if (pieceRoom < 500) return null;
-    const who = (row: MessageRow) => (row.role === 'user' ? job.person : job.assistant);
+    const who = (row: MessageRow) =>
+      row.routine ? `${job.assistant} (routine)` : row.role === 'user' ? job.person : job.assistant;
     const lines = part
       .filter((row) => !looksLikeSecret(row.text))
       .flatMap((row) =>
@@ -423,7 +425,7 @@ export class SummaryService {
     const ref = (await this.ai.assistantModels(job.assistantId)).reply;
     if (!ref) return 'skipped';
     if ((await this.memory.mode()) !== 'basic') return 'skipped';
-    const unsaved = part.filter((row) => row.seq > savedThrough);
+    const unsaved = part.filter((row) => row.seq > savedThrough && !row.routine);
     if (unsaved.length === 0) return 'skipped';
     const { window, maxOutput } = await this.ai.windowOf(ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * job.multiplier);

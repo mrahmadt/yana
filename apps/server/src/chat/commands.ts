@@ -9,7 +9,7 @@ import type {
   ResetPreview,
 } from '@app/contracts';
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, gt, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { aiUsage, chatSummaries, chats, messages } from '../db/schema';
@@ -95,7 +95,7 @@ export class ChatCommands {
       const replies = await tx
         .select({ id: messages.id, attempt: messages.attempt })
         .from(messages)
-        .where(and(eq(messages.chatId, chatId), eq(messages.role, 'assistant')));
+        .where(and(eq(messages.chatId, chatId), eq(messages.role, 'assistant'), isNull(messages.routine)));
       await forgetReplyWorkflows(replies);
       // Summaries are cumulative. Even one ending today can carry yesterday's conversation. Deleting a message
       // also removes its file links, file reads and speech cache; the files themselves belong to the assistant.
@@ -119,7 +119,7 @@ export class ChatCommands {
       const [reply] = await tx
         .select({ id: messages.id, seq: messages.seq, attempt: messages.attempt })
         .from(messages)
-        .where(and(eq(messages.chatId, chatId), eq(messages.role, 'assistant')))
+        .where(and(eq(messages.chatId, chatId), eq(messages.role, 'assistant'), isNull(messages.routine)))
         .orderBy(desc(messages.seq))
         .limit(1);
       if (!reply) return null;

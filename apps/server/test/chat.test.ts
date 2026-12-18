@@ -11,6 +11,7 @@ import { ChatEvents } from '../src/chat/events';
 import { SummaryService } from '../src/chat/summary';
 import { DescribeService } from '../src/files/describe';
 import { FactsService } from '../src/memory/facts';
+import { RoutineScheduler } from '../src/routines/scheduler';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -1193,6 +1194,59 @@ describe('Advanced memory', () => {
     expect((await admin.request('DELETE', `${path()}/facts/${cat?.id}`)).status).toBe(204);
     expect((await admin.request('DELETE', `${path()}/facts/${cat?.id}`)).status).toBe(404);
     expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
+  });
+});
+
+describe('routine delivery', () => {
+  it('remains separate from a streaming reply and the user messages waiting for it', async () => {
+    const space = (await admin.post('/api/spaces', { name: 'Schedule', assistantName: 'Nora' })).json;
+    const id = space.mainAssistantId;
+    const fire = async (message: string) => {
+      const r = await admin.post(`/api/assistants/${id}/routines`, { date: '2099-09-10', time: '09:00', message });
+      await yana.db.pool.query("update routines set date='2025-01-01' where id=$1", [r.json.id]);
+      await yana.app.get(RoutineScheduler).check();
+    };
+    await fire('Call the dentist');
+    const { chatId: chat } = (await admin.get(`/api/assistants/${id}/chat`)).json;
+    const page = await listen(admin);
+    ai.hold = true;
+    try {
+      const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'What did you remind me of?' });
+      const reply = first.json.reply;
+      await page.until((e) => e.type === 'delta' && e.messageId === reply.id);
+      expect(ai.requests.at(-1)?.messages.at(-1)?.content).toContain('Call the dentist');
+      const waiting = await admin.post(`/api/chats/${chat}/messages`, { text: 'Just the name please' });
+      expect(waiting.json.reply).toBeNull();
+      await fire('Collect the parcel');
+      const delivered = (await messagesOf(admin, id)).at(-1);
+      expect(delivered?.text).toBe('Collect the parcel');
+      const seen = await admin.post(`/api/chats/${chat}/read`, { messageId: delivered?.id, attempt: 1 });
+      expect(seen.json).toMatchObject({ seq: 0, routineSeq: delivered?.seq });
+      expect((await admin.get(`/api/assistants/${id}`)).json.newest).toMatchObject({
+        id: reply.id,
+        status: 'streaming',
+      });
+      ai.hold = false;
+      ai.release();
+      await page.ended(reply.id);
+      await page.until(
+        (e) =>
+          e.type === 'message' &&
+          e.message.role === 'assistant' &&
+          e.message.status === 'complete' &&
+          e.message.seq > (delivered?.seq ?? 0),
+      );
+      const latest = ai.requests.at(-1)?.messages.at(-1);
+      expect(latest?.role).toBe('user');
+      expect(latest?.content).toContain('Just the name please');
+      expect(latest?.content).not.toContain('Collect the parcel');
+      const listed = (await admin.get(`/api/assistants/${id}`)).json;
+      expect(isUnread(listed.newest, listed.read)).toBe(true);
+    } finally {
+      ai.hold = false;
+      ai.release();
+      page.close();
+    }
   });
 });
 

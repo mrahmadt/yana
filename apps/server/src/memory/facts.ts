@@ -315,6 +315,7 @@ export class FactsService {
         and(
           eq(messages.chatId, reply.chatId),
           eq(messages.role, 'assistant'),
+          isNull(messages.routine),
           lt(messages.seq, reply.seq),
           // A reply that handed its task on to a later one is part of the same exchange.
           sql`not exists (select 1 from messages later where later.continues = ${messages.id})`,

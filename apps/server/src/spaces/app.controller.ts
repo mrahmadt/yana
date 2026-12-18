@@ -42,7 +42,7 @@ import {
   ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { assistants, chats, messages, spaces, user } from '../db/schema';
@@ -72,7 +72,7 @@ const spaceView = (row: SpaceRow): SpaceView => ({
 });
 
 // What each assistant's chat holds for the sidebar: the chat, its newest reply and what the person has seen.
-type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'deletedThrough'>;
+type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'routineSeq' | 'deletedThrough'>;
 const NO_CHAT: Activity = { chatId: null, newest: null, read: { seq: 0, attempt: 0 } };
 
 const assistantView = (row: AssistantRow, mainId: string | null, activity: Activity = NO_CHAT): AssistantView => ({
@@ -428,6 +428,8 @@ export class AppController {
         chatId: chats.id,
         readSeq: chats.readSeq,
         readAttempt: chats.readAttempt,
+        routineSeq: chats.routineSeq,
+        readRoutineSeq: chats.readRoutineSeq,
         deletedThrough: chats.deletedThrough,
       })
       .from(chats)
@@ -449,6 +451,7 @@ export class AppController {
             rows.map((row) => row.chatId),
           ),
           eq(messages.role, 'assistant'),
+          isNull(messages.routine),
         ),
       )
       .orderBy(messages.chatId, desc(messages.seq));
@@ -458,7 +461,12 @@ export class AppController {
         chatId: row.chatId,
         ...(row.deletedThrough > 0 && { deletedThrough: row.deletedThrough }),
         newest: byChat.get(row.chatId) ?? null,
-        read: { seq: row.readSeq, attempt: row.readAttempt },
+        ...(row.routineSeq > row.deletedThrough && { routineSeq: row.routineSeq }),
+        read: {
+          seq: row.readSeq,
+          attempt: row.readAttempt,
+          ...(row.readRoutineSeq && { routineSeq: row.readRoutineSeq }),
+        },
       });
     return found;
   }

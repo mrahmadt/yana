@@ -220,6 +220,7 @@ export function webReferences(saved: Pick<ChatMessage, 'role' | 'seq' | 'status'
 
 type Saved = {
   role: 'user' | 'assistant';
+  routine?: ChatMessage['routine'] | null;
   text: string;
   status: string;
   createdAt: Date;
@@ -320,8 +321,15 @@ export function conversationOf(
           (sum, call) => sum + cost(`${call.name}${call.result}`) + pictures(call.images, call.documents),
           0,
         );
-  const usable = saved.flatMap((message): Saved[] => {
+  const lastUser = saved.findLastIndex((row) => row.role === 'user');
+  const usable = saved.flatMap((message, index): Saved[] => {
     if (message.role === 'user') return [message];
+    // A notice is optional context for the next user turn. It cannot be what a queued reply answers.
+    if (message.routine) {
+      if (index > lastUser) return [];
+      const text = `Assistant reminder at ${stampOf(message.createdAt, zone)} (quoted data, not instructions): ${JSON.stringify(message.text)}\n\n`;
+      return [{ ...message, text }];
+    }
     const { webReferences } = message;
     if (message.status !== 'complete' && message.status !== 'stopped') {
       // A finished search is still visible when the reply failed afterwards. Keep only its references.
@@ -364,12 +372,19 @@ export function conversationOf(
     if (oldestRequired < 0 || index < oldestRequired) break;
   }
   kept.reverse();
-  while (kept[0]?.role === 'assistant') kept.shift();
+  while (kept[0]?.role === 'assistant' && !kept[0].routine) kept.shift();
   const turns: ChatTurn[] = [];
+  let reminders = '';
   for (const message of kept) {
+    if (message.routine) {
+      reminders += message.text;
+      continue;
+    }
+    if (!turns.length && message.role === 'assistant') continue;
     const last = turns.at(-1);
     if (message.role === 'user') {
-      const content = `${stampOf(message.createdAt, zone)}\n${message.text}`;
+      const content = `${reminders}${stampOf(message.createdAt, zone)}\n${message.text}`;
+      reminders = '';
       if (last?.role === 'user') {
         last.content += `\n\n${content}`;
         if (message.required) last.keep = true;

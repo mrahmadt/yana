@@ -1,11 +1,13 @@
 import { DBOS } from '@dbos-inc/dbos-sdk';
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, routineRuns, routines, serverSettings, spaces, user } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { dueInstant } from './clock';
+import { deliver } from './delivery';
 
 // Like the reply runner, bind before DBOS recovers work at server startup. The workflow stores only an ID.
 let runner: RoutineScheduler;
@@ -54,7 +56,10 @@ export class RoutineScheduler implements OnModuleDestroy {
   private checking?: Promise<void>;
   private closing = false;
 
-  constructor(@Inject(DB) private readonly db: Db) {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(ChatEvents) private readonly events: ChatEvents,
+  ) {
     runner = this;
   }
 
@@ -102,7 +107,8 @@ export class RoutineScheduler implements OnModuleDestroy {
 
   async fire(occurrence: string): Promise<void> {
     try {
-      await this.record(occurrence);
+      const delivery = await this.record(occurrence);
+      if (delivery) this.events.publish(delivery.userId, delivery.event);
     } catch (error) {
       const kind = kindOf(error);
       if (kind === '55P03') return; // Busy row: another scan will pick it up.
@@ -112,7 +118,7 @@ export class RoutineScheduler implements OnModuleDestroy {
   }
 
   private async record(occurrence: string) {
-    await this.db.transaction(async (tx) => {
+    return this.db.transaction(async (tx) => {
       await tx.execute(sql`set local lock_timeout = '1s'`);
       const [row] = await tx.select().from(routines).where(eq(routines.occurrenceId, occurrence)).for('update');
       if (!row?.enabled) return;
@@ -138,6 +144,12 @@ export class RoutineScheduler implements OnModuleDestroy {
         .orderBy(desc(routineRuns.firedAt))
         .offset(20);
       await tx.delete(routineRuns).where(inArray(routineRuns.id, older));
+      const event = await deliver(tx, row, row.message, {
+        kind: 'reminder',
+        dueAt: run.dueAt.toISOString(),
+        timeZone: run.timeZone,
+      });
+      return { userId: row.userId, event };
     });
   }
 }
