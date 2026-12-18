@@ -30,16 +30,18 @@ export function activityState(activity: AssistantActivity): string | null {
 
 // What the events have said of each assistant since the page opened. A list that is loaded is merged with it, so an
 // answer that left the server before an event arrived does not take the event back.
-type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'deletedThrough'>;
+type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'routineSeq' | 'deletedThrough'>;
 const known = new Map<string, Activity>();
 
 function mergeActivity(current: Activity, next: Partial<Activity>): Activity {
   const deletedThrough = Math.max(current.deletedThrough ?? 0, next.deletedThrough ?? 0);
   const newest = next.newest ? laterReply(current.newest, next.newest) : current.newest;
+  const routineSeq = Math.max(current.routineSeq ?? 0, next.routineSeq ?? 0);
   return {
     chatId: current.chatId ?? next.chatId ?? null,
     deletedThrough,
     newest: newest && newest.seq > deletedThrough ? newest : null,
+    routineSeq: routineSeq > deletedThrough ? routineSeq : 0,
     read: next.read ? laterRead(current.read, next.read) : current.read,
   };
 }
@@ -88,6 +90,10 @@ function heard(queryClient: QueryClient, event: ChatEvent) {
     learn(event.assistantId, event);
     // A reset can leave a saved reply open in another tab as the only copy.
     if (event.type === 'reset') void queryClient.invalidateQueries({ queryKey: ['saved-replies'] });
+  } else if (event.type === 'message' && event.message.routine) {
+    learn(event.assistantId, { chatId: event.chatId, routineSeq: event.message.seq });
+    void queryClient.invalidateQueries({ queryKey: ['routines'] });
+    void queryClient.invalidateQueries({ queryKey: ['routine-history'] });
   } else if (event.type === 'message' && event.message.role === 'assistant') {
     const { message } = event;
     // Try again can replace a saved answer under the same message ID.

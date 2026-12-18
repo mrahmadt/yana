@@ -1693,7 +1693,8 @@ a {
   color: var(--color-ink);
 }
 
-.bubble p {
+.bubble p,
+.reminder-text {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
