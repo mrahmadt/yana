@@ -1,0 +1,276 @@
+import { PROVIDERS } from '@app/ai';
+import {
+  defaultKite,
+  PLAN_PROVIDERS,
+  type ServerUsage,
+  type SpaceUsage,
+  type UsageKind,
+  type UsagePeriod,
+  type UsageTotals,
+  usageTokens,
+} from '@app/contracts';
+import { Inject, Injectable } from '@nestjs/common';
+import { and, eq, gte, inArray, lt, type SQL, type SQLWrapper, sql } from 'drizzle-orm';
+import type { Db } from '../db';
+import { aiConnections, aiUsage, assistants, type spaces, user } from '../db/schema';
+import { DB } from '../tokens';
+import { SettingsStore } from './settings-store';
+
+type SpaceRow = typeof spaces.$inferSelect;
+
+const provider = sql<string | null>`${aiUsage.cost}->>'provider'`;
+const priced = sql`${aiUsage.cost}->>'status' = 'priced'`;
+const sum = (column: SQLWrapper) =>
+  sql<number | null>`sum(${column})`.mapWith((value) => (value === null ? null : Number(value)));
+
+// The totals of a group of calls, read the same way for every group.
+const totals = {
+  calls: sql<number>`count(*)`.mapWith(Number),
+  input: sum(aiUsage.input),
+  output: sum(aiUsage.output),
+  cacheRead: sum(aiUsage.cacheRead),
+  cacheWrite: sum(aiUsage.cacheWrite),
+  usd: sql<string | null>`trim_scale(sum((${aiUsage.cost}->>'usd')::numeric) filter (where ${priced}))::text`,
+  unpriced: sql<number>`count(*) filter (where ${aiUsage.cost} is null or not (${priced}))`.mapWith(Number),
+};
+
+const EMPTY: UsageTotals = {
+  calls: 0,
+  input: null,
+  output: null,
+  cacheRead: null,
+  cacheWrite: null,
+  usd: null,
+  unpriced: 0,
+};
+const pick = (row: UsageTotals): UsageTotals => ({
+  calls: row.calls,
+  input: row.input,
+  output: row.output,
+  cacheRead: row.cacheRead,
+  cacheWrite: row.cacheWrite,
+  usd: row.usd,
+  unpriced: row.unpriced,
+});
+
+// Most tokens first; then by name, then by key, so the order never changes between two reads.
+function ordered<T extends UsageTotals>(rows: T[], label: (row: T) => string, key: (row: T) => string): T[] {
+  return rows.sort(
+    (a, b) => usageTokens(b) - usageTokens(a) || label(a).localeCompare(label(b)) || key(a).localeCompare(key(b)),
+  );
+}
+
+// The Usage pages: what the recorded model calls of the server, or of one space, took in a period, in tokens and at
+// the catalog's prices. Read only; nothing here calls a model or prices a call.
+@Injectable()
+export class UsageService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(SettingsStore) private readonly settings: SettingsStore,
+  ) {}
+
+  async server(period: UsagePeriod): Promise<ServerUsage> {
+    const timeZone = (await this.settings.get()).timeZone;
+    return this.snapshot(async (tx) => {
+      const report = await this.report(tx, period, timeZone, undefined);
+      const where = report.where;
+      const [activity, people] = await Promise.all([
+        tx
+          .select({ kind: aiUsage.kind, ...totals })
+          .from(aiUsage)
+          .where(where)
+          .groupBy(aiUsage.kind),
+        tx
+          .select({ userId: aiUsage.userId, ...totals })
+          .from(aiUsage)
+          .where(where)
+          .groupBy(aiUsage.userId),
+      ]);
+      // Names and photos once per person, never inside the grouping.
+      const ids = people.flatMap((row) => (row.userId ? [row.userId] : []));
+      const found = ids.length
+        ? await tx.select({ id: user.id, name: user.name, photo: user.photo }).from(user).where(inArray(user.id, ids))
+        : [];
+      const byId = new Map(found.map((row) => [row.id, row]));
+      return {
+        ...report.body,
+        activity: ordered(
+          activity.map((row) => ({ ...pick(row), kind: row.kind as UsageKind })),
+          (row) => row.kind,
+          (row) => row.kind,
+        ),
+        people: ordered(
+          people.map((row) => {
+            const person = row.userId ? byId.get(row.userId) : undefined;
+            return {
+              ...pick(row),
+              userId: person ? row.userId : null,
+              name: person?.name ?? null,
+              photo: person?.photo ?? null,
+            };
+          }),
+          (row) => row.name ?? '',
+          (row) => row.userId ?? '',
+        ),
+      };
+    });
+  }
+
+  // The space must be the person's own; the caller checks that.
+  async space(space: SpaceRow, period: UsagePeriod): Promise<SpaceUsage> {
+    const [owner] = await this.db.select({ timeZone: user.timeZone }).from(user).where(eq(user.id, space.userId));
+    const timeZone = space.timeZone ?? owner?.timeZone ?? (await this.settings.get()).timeZone;
+    return this.snapshot(async (tx) => {
+      const report = await this.report(tx, period, timeZone, eq(aiUsage.spaceId, space.id));
+      const rows = await tx
+        .select({ assistantId: aiUsage.assistantId, ...totals })
+        .from(aiUsage)
+        .where(report.where)
+        .groupBy(aiUsage.assistantId);
+      const ids = rows.flatMap((row) => (row.assistantId ? [row.assistantId] : []));
+      const found = ids.length
+        ? await tx
+            .select({ id: assistants.id, name: assistants.name, kite: assistants.kite, photo: assistants.photo })
+            .from(assistants)
+            .where(and(inArray(assistants.id, ids), eq(assistants.spaceId, space.id)))
+        : [];
+      const byId = new Map(found.map((row) => [row.id, row]));
+      // A deleted assistant's calls stay in the space, together, as deleted assistants.
+      const merged = new Map<string | null, UsageTotals & { assistantId: string | null }>();
+      for (const row of rows) {
+        const id = row.assistantId && byId.has(row.assistantId) ? row.assistantId : null;
+        const before = merged.get(id);
+        merged.set(id, before ? { ...add(before, pick(row)), assistantId: id } : { ...pick(row), assistantId: id });
+      }
+      return {
+        ...report.body,
+        assistants: ordered(
+          [...merged.values()].map((row) => {
+            const assistant = row.assistantId ? byId.get(row.assistantId) : undefined;
+            return {
+              ...pick(row),
+              assistantId: row.assistantId,
+              name: assistant?.name ?? null,
+              kite: row.assistantId ? (assistant?.kite ?? defaultKite(row.assistantId)) : null,
+              photo: assistant?.photo ?? null,
+            };
+          }),
+          (row) => row.name ?? '\uffff',
+          (row) => row.assistantId ?? '',
+        ),
+      };
+    });
+  }
+
+  // Every query of a report reads the same rows, also while calls are written or priced.
+  private snapshot<T>(read: (tx: Db) => Promise<T>): Promise<T> {
+    return this.db.transaction((tx) => read(tx as unknown as Db), {
+      isolationLevel: 'repeatable read',
+      accessMode: 'read only',
+    });
+  }
+
+  // What both pages share: the period in the time zone, the totals and the models.
+  private async report(db: Db, period: UsagePeriod, timeZone: string, scope: SQL | undefined) {
+    const day = sql`(now() at time zone ${timeZone})::date`;
+    const start =
+      period === 'today'
+        ? localMidnight(timeZone, day)
+        : period === '30d'
+          ? localMidnight(timeZone, sql`${day} - 29`)
+          : sql`null::timestamptz`;
+    const [bounds] = await db
+      .execute<{ from: Date | string | null; to: Date | string }>(sql`select ${start} as "from", now() as "to"`)
+      .then((result) => result.rows);
+    if (!bounds) throw new Error('The period could not be read');
+    const to = new Date(bounds.to);
+    const from = bounds.from === null ? null : new Date(bounds.from);
+    const where = and(scope, from ? gte(aiUsage.createdAt, from) : undefined, lt(aiUsage.createdAt, to));
+    // Written into the query, not passed as values: the same expression must group and select.
+    const plan = sql<boolean>`coalesce(${provider} in (${sql.raw(PLAN_PROVIDERS.map((id) => `'${id}'`).join(', '))}), false)`;
+    const [total, split, models, names, first, earlier] = await Promise.all([
+      db.select(totals).from(aiUsage).where(where),
+      db
+        .select({ plan, ...totals })
+        .from(aiUsage)
+        .where(where)
+        .groupBy(plan),
+      db
+        .select({ provider, model: aiUsage.model, ...totals })
+        .from(aiUsage)
+        .where(where)
+        .groupBy(provider, aiUsage.model),
+      db.select({ provider: aiConnections.provider, models: aiConnections.models }).from(aiConnections),
+      from
+        ? Promise.resolve([])
+        : db
+            .select({ at: sql<Date | null>`min(${aiUsage.createdAt})` })
+            .from(aiUsage)
+            .where(where),
+      db
+        .select({ found: sql<number>`count(*)`.mapWith(Number) })
+        .from(aiUsage)
+        .where(and(where, priced, sql`(${aiUsage.cost}->>'earlier')::boolean`)),
+    ]);
+    // A model's name as a connection of its kind lists it.
+    const named = new Map<string, string>();
+    for (const connection of names)
+      for (const model of connection.models as { id: string; name?: string }[])
+        if (model.name) named.set(`${connection.provider}\n${model.id}`, model.name);
+    const firstCall = first[0]?.at ? new Date(first[0].at) : null;
+    return {
+      where,
+      body: {
+        period,
+        timeZone,
+        from: (from ?? firstCall)?.toISOString() ?? null,
+        to: to.toISOString(),
+        total: total[0] ? pick(total[0]) : EMPTY,
+        api: pick(split.find((row) => !row.plan) ?? EMPTY),
+        plans: pick(split.find((row) => row.plan) ?? EMPTY),
+        models: ordered(
+          models.map((row) => ({
+            ...pick(row),
+            provider: row.provider,
+            providerLabel: PROVIDERS.find((item) => item.id === row.provider)?.label ?? null,
+            model: row.model,
+            name: named.get(`${row.provider}\n${row.model}`) ?? row.model,
+          })),
+          (row) => row.name,
+          (row) => `${row.provider}\n${row.model}`,
+        ),
+        earlierEstimates: (earlier[0]?.found ?? 0) > 0,
+      },
+    };
+  }
+}
+
+// The first instant of a local date: where midnight comes twice (a clock set back an hour), the earlier one.
+export const localMidnight = (timeZone: string, date: SQL) =>
+  sql`(select case when ((m - interval '1 hour') at time zone ${timeZone})::date = ${date} then m - interval '1 hour' else m end from (select (${date})::timestamp at time zone ${timeZone} as m) as midnight)`;
+
+// Two groups' totals together; amounts are added as exact decimals.
+function add(a: UsageTotals, b: UsageTotals): UsageTotals {
+  const plus = (x: number | null, y: number | null) => (x === null && y === null ? null : (x ?? 0) + (y ?? 0));
+  return {
+    calls: a.calls + b.calls,
+    input: plus(a.input, b.input),
+    output: plus(a.output, b.output),
+    cacheRead: plus(a.cacheRead, b.cacheRead),
+    cacheWrite: plus(a.cacheWrite, b.cacheWrite),
+    usd: a.usd === null ? b.usd : b.usd === null ? a.usd : addDecimal(a.usd, b.usd),
+    unpriced: a.unpriced + b.unpriced,
+  };
+}
+
+// Two non-negative decimal numbers written as text, added without rounding.
+function addDecimal(a: string, b: string): string {
+  const [ai = '0', af = ''] = a.split('.');
+  const [bi = '0', bf = ''] = b.split('.');
+  const places = Math.max(af.length, bf.length);
+  const sum = BigInt(ai + af.padEnd(places, '0')) + BigInt(bi + bf.padEnd(places, '0'));
+  const digits = sum.toString().padStart(places + 1, '0');
+  const whole = digits.slice(0, digits.length - places);
+  const fraction = digits.slice(digits.length - places).replace(/0+$/, '');
+  return fraction ? `${whole}.${fraction}` : whole;
+}

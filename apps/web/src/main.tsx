@@ -23,6 +23,7 @@ import {
   StepPage,
 } from './app/settings-pages';
 import { AppShell } from './app/shell';
+import { ServerUsagePage, SpaceUsagePage } from './app/usage-page';
 import { SignInPage } from './pages/sign-in';
 import { SetupPage } from './setup/setup-page';
 import './styles.css';
@@ -76,10 +77,7 @@ function App() {
                   path="vault"
                   element={<SpaceLaterPage title={t('later.vault.title')} text={t('later.vault.text')} />}
                 />
-                <Route
-                  path="usage"
-                  element={<SpaceLaterPage title={t('later.spaceUsage.title')} text={t('later.spaceUsage.text')} />}
-                />
+                <Route path="usage" element={<SpaceUsagePage />} />
               </Route>
               <Route path="account">
                 <Route path="profile" element={<ProfilePage />} />
@@ -151,17 +149,7 @@ function App() {
                     />
                   }
                 />
-                <Route
-                  path="usage"
-                  element={
-                    <LaterPage
-                      group="server"
-                      groupName={server}
-                      title={t('later.serverUsage.title')}
-                      text={t('later.serverUsage.text')}
-                    />
-                  }
-                />
+                <Route path="usage" element={<ServerUsagePage />} />
               </Route>
             </Route>
           </Route>

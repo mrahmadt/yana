@@ -3,6 +3,7 @@ import { explicitLevels, REASONING_EFFORT_LEVELS, type ReasoningEffort, sendable
 import { isRecord } from './errors';
 import { modelKey } from './model-key';
 import type { ListedModel } from './types';
+import { litellmPrice, type PriceRow } from './usage-price';
 
 export type CatalogSource = 'models.dev' | 'litellm';
 
@@ -30,10 +31,15 @@ export type CatalogEntry = {
   supportsFunctionCalling?: boolean;
 };
 
-export type ModelCatalog = { lookup(provider: string, modelId: string): CatalogEntry | undefined };
+// `lookup` finds what a model can do, also through the model's vendor for a subscription. `priceOf` finds only the
+// provider's own price for that model: the ChatGPT plan, whose rows say nothing is charged, is priced as OpenAI's API.
+export type ModelCatalog = {
+  lookup(provider: string, modelId: string): CatalogEntry | undefined;
+  priceOf(provider: string, modelId: string): PriceRow | undefined;
+};
 
 // A model of a source's file, under Yana's name for its provider and the provider's own model id.
-export type CatalogRow = { provider: string; id: string; entry: CatalogEntry };
+export type CatalogRow = { provider: string; id: string; entry: CatalogEntry; price?: PriceRow };
 
 // LiteLLM's provider names for the hosted providers that Yana knows. A catalog row never describes the person's own
 // server, whose model ids are its own.
@@ -95,6 +101,7 @@ function entryOf(row: Record<string, unknown>): CatalogEntry {
 }
 
 const keyOf = (provider: string, id: string) => `${provider}\n${id}`;
+const RELEASE_DATE = /-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
 
 // LiteLLM's model_prices_and_context_window.json. Keys often carry the provider's prefix
 // (gemini/gemini-3-flash-preview), which the provider's own API does not use.
@@ -106,7 +113,7 @@ function litellmRows(json: unknown): CatalogRow[] {
     const provider = Object.hasOwn(PROVIDERS, namespace) ? PROVIDERS[namespace] : undefined;
     if (provider === undefined) return [];
     const id = sourceKey.startsWith(`${namespace}/`) ? sourceKey.slice(namespace.length + 1) : sourceKey;
-    return [{ provider, id, entry: entryOf(row) }];
+    return [{ provider, id, entry: entryOf(row), price: litellmPrice(row) }];
   });
 }
 
@@ -124,11 +131,13 @@ export function parseModelCatalog(source: CatalogSource, json: unknown): ModelCa
   if (!readable) return null;
   const exact = new Map<string, CatalogEntry>();
   const byKey = new Map<string, CatalogEntry>();
-  for (const { provider, id, entry } of rows) {
+  const priceExact = new Map<string, PriceRow>();
+  for (const { provider, id, entry, price } of rows) {
     if (!exact.has(keyOf(provider, id))) exact.set(keyOf(provider, id), entry);
     // Of the rows that share a model key, the one whose id is the key itself wins, then the first.
     const key = keyOf(provider, modelKey(id));
     if (!byKey.has(key) || modelKey(id) === id) byKey.set(key, entry);
+    if (price && !priceExact.has(keyOf(provider, id))) priceExact.set(keyOf(provider, id), price);
   }
   return {
     lookup(provider, modelId) {
@@ -139,6 +148,12 @@ export function parseModelCatalog(source: CatalogSource, json: unknown): ModelCa
         if (entry) return entry;
       }
       return undefined;
+    },
+    // The provider's own id, or the same id without a release date (claude-sonnet-5-5-20261001). Never the wider
+    // model key: another offer of a similar name can have another price.
+    priceOf(provider, modelId) {
+      const host = provider === 'chatgpt' ? 'openai' : provider;
+      return priceExact.get(keyOf(host, modelId)) ?? priceExact.get(keyOf(host, modelId.replace(RELEASE_DATE, '')));
     },
   };
 }
