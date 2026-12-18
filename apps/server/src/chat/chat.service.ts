@@ -362,6 +362,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       );
     return {
       chatId: chat.id,
+      ...(chat.deletedThrough > 0 && { deletedThrough: chat.deletedThrough }),
       hasEarlier,
       summary: await this.summaryMark(chat.id),
       messages: rows.reverse().map((row) => {

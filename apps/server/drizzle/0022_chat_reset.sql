@@ -1,0 +1,1 @@
+ALTER TABLE "chats" ADD COLUMN "deleted_through" bigint DEFAULT 0 NOT NULL;

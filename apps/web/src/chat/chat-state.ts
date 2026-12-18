@@ -14,6 +14,7 @@ import {
 // What a page knows of one chat. Answers and events are merged into it, never put in its place (see `mergeMessages`).
 export type ChatState = {
   chatId: string | null;
+  deletedThrough: number;
   messages: ChatMessage[];
   phase: 'loading' | 'ready' | 'failed';
   // Why the chat could not be loaded.
@@ -38,6 +39,7 @@ export type ChatAction =
 
 export const emptyChat: ChatState = {
   chatId: null,
+  deletedThrough: 0,
   messages: [],
   phase: 'loading',
   error: null,
@@ -116,35 +118,49 @@ export function withoutFile(messages: ChatMessage[], fileId: string): ChatMessag
   return changed ? next : messages;
 }
 
+// A reset can arrive as an event, a command response or on reconnect. A summary covering even one old
+// message is invalid, including when its last message was kept.
+function afterReset(state: ChatState, deletedThrough: number, keep?: number): ChatState {
+  if (deletedThrough <= state.deletedThrough) return state;
+  const messages = state.messages.filter((message) => message.seq > deletedThrough);
+  return {
+    ...state,
+    messages,
+    deletedThrough,
+    summary: null,
+    hasEarlier: keep === undefined ? false : messages.length < keep,
+  };
+}
+
 export function reduceChat(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
-    case 'loaded': {
+    case 'loaded':
+    case 'earlier': {
+      if (action.type === 'earlier' && action.view.chatId !== state.chatId) return state;
+      const through = action.view.deletedThrough ?? 0;
+      if (through < state.deletedThrough) return state;
+      const current = afterReset(state, through);
       // Earlier messages that the page loaded stay, and so does whether there are more before them.
       const oldest = action.view.messages[0]?.seq ?? Number.POSITIVE_INFINITY;
-      const keptEarlier = state.messages.some((message) => message.seq < oldest);
+      const keptEarlier = action.type === 'loaded' && current.messages.some((message) => message.seq < oldest);
       return {
+        ...current,
         chatId: action.view.chatId,
-        messages: mergeWithFiles(state.messages, action.view.messages),
+        messages: mergeWithFiles(current.messages, action.view.messages),
         phase: 'ready',
         error: null,
-        stale: false,
-        hasEarlier: keptEarlier ? state.hasEarlier : action.view.hasEarlier,
-        summary: laterSummary(state.summary, action.view.summary),
+        stale: action.type === 'earlier' && state.stale,
+        hasEarlier: keptEarlier ? current.hasEarlier : action.view.hasEarlier,
+        summary: laterSummary(current.summary, action.view.summary),
       };
     }
-    case 'earlier':
-      if (action.view.chatId !== state.chatId) return state;
-      return {
-        ...state,
-        messages: mergeWithFiles(state.messages, action.view.messages),
-        hasEarlier: action.view.hasEarlier,
-        summary: laterSummary(state.summary, action.view.summary),
-      };
     case 'load-failed':
       // A chat that is on screen stays there when loading it again fails.
       return state.phase === 'ready' ? state : { ...state, phase: 'failed', error: action.error };
-    case 'merge':
-      return { ...state, messages: mergeWithFiles(state.messages, action.messages) };
+    case 'merge': {
+      const incoming = action.messages.filter((message) => message.seq > state.deletedThrough);
+      return { ...state, messages: mergeWithFiles(state.messages, incoming) };
+    }
     case 'reloading':
       return { ...state, stale: false };
     case 'file-removed': {
@@ -156,8 +172,12 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       // The stream carries every chat of the person.
       if (event.type === 'ping' || event.type === 'read' || event.type === 'notices' || event.chatId !== state.chatId)
         return state;
-      if (event.type === 'message') return { ...state, messages: mergeWithFiles(state.messages, [event.message]) };
-      if (event.type === 'summary') return { ...state, summary: laterSummary(state.summary, event.summary) };
+      if (event.type === 'reset') return afterReset(state, event.deletedThrough, event.keep);
+      if (event.type === 'message') return reduceChat(state, { type: 'merge', messages: [event.message] });
+      if (event.type === 'summary') {
+        if ((event.deletedThrough ?? 0) < state.deletedThrough) return state;
+        return { ...state, summary: laterSummary(state.summary, event.summary) };
+      }
       const { messages, gap } =
         event.type === 'tool' ? applyTool(state.messages, event) : applyDelta(state.messages, event);
       if (gap) return { ...state, stale: true };

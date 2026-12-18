@@ -3,6 +3,7 @@ import {
   type ChatEvent,
   type ChatMatches,
   type ChatMessage,
+  type ChatReset,
   type ChatUsage,
   type ChatView,
   type CompactResult,
@@ -12,6 +13,8 @@ import {
   ReplyAttemptSchema,
   type ReplySpeech,
   ReplySpeechSchema,
+  ResetMessagesSchema,
+  type ResetPreview,
   SendMessageSchema,
   speakable,
 } from '@app/contracts';
@@ -92,6 +95,21 @@ export class ChatController {
   @HttpCode(200)
   compact(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<CompactResult> {
     return this.commands.compact(userId(request), id);
+  }
+
+  @Get('chats/:id/reset-messages')
+  previewReset(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<ResetPreview> {
+    return this.commands.previewReset(userId(request), id);
+  }
+
+  @Post('chats/:id/reset-messages')
+  @HttpCode(200)
+  reset(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<ChatReset> {
+    return this.commands.reset(userId(request), id, parseBody(ResetMessagesSchema, body));
   }
 
   // The search words stay out of the URL.

@@ -30,19 +30,25 @@ export function activityState(activity: AssistantActivity): string | null {
 
 // What the events have said of each assistant since the page opened. A list that is loaded is merged with it, so an
 // answer that left the server before an event arrived does not take the event back.
-const known = new Map<string, Pick<AssistantView, 'chatId' | 'newest' | 'read'>>();
+type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'deletedThrough'>;
+const known = new Map<string, Activity>();
+
+function mergeActivity(current: Activity, next: Partial<Activity>): Activity {
+  const deletedThrough = Math.max(current.deletedThrough ?? 0, next.deletedThrough ?? 0);
+  const newest = next.newest ? laterReply(current.newest, next.newest) : current.newest;
+  return {
+    chatId: current.chatId ?? next.chatId ?? null,
+    deletedThrough,
+    newest: newest && newest.seq > deletedThrough ? newest : null,
+    read: next.read ? laterRead(current.read, next.read) : current.read,
+  };
+}
 
 // One assistant with what is known of it: the newest reply and what was seen only move forward, so an event that
 // arrives late or again (learning tells a finished reply again) changes nothing.
 function withKnown(assistant: AssistantView): AssistantView {
   const seen = known.get(assistant.id);
-  if (!seen) return assistant;
-  return {
-    ...assistant,
-    chatId: assistant.chatId ?? seen.chatId,
-    newest: seen.newest ? laterReply(assistant.newest, seen.newest) : assistant.newest,
-    read: laterRead(assistant.read, seen.read),
-  };
+  return seen ? { ...assistant, ...mergeActivity(assistant, seen) } : assistant;
 }
 
 // A list of assistants as the server gave it, with what the events have said since; what the list has that is newer
@@ -50,18 +56,14 @@ function withKnown(assistant: AssistantView): AssistantView {
 export function withEvents(list: AssistantView[]): AssistantView[] {
   return list.map((assistant) => {
     const merged = withKnown(assistant);
-    learn(merged.id, { chatId: merged.chatId, newest: merged.newest ?? undefined, read: merged.read });
+    learn(merged.id, merged);
     return merged;
   });
 }
 
-function learn(assistantId: string, change: Partial<Pick<AssistantView, 'chatId' | 'newest' | 'read'>>) {
+function learn(assistantId: string, change: Partial<Activity>) {
   const seen = known.get(assistantId) ?? { chatId: null, newest: null, read: { seq: 0, attempt: 0 } };
-  known.set(assistantId, {
-    chatId: seen.chatId ?? change.chatId ?? null,
-    newest: change.newest ? laterReply(seen.newest, change.newest) : seen.newest,
-    read: change.read ? laterRead(seen.read, change.read) : seen.read,
-  });
+  known.set(assistantId, mergeActivity(seen, change));
 }
 
 // Puts what is known of an assistant into the lists that pages have loaded, without loading them again.
@@ -82,8 +84,8 @@ export function sawReply(queryClient: QueryClient, assistantId: string, read: Re
 }
 
 function heard(queryClient: QueryClient, event: ChatEvent) {
-  if (event.type === 'read') {
-    learn(event.assistantId, { chatId: event.chatId, read: event.read });
+  if (event.type === 'read' || event.type === 'reset') {
+    learn(event.assistantId, event);
   } else if (event.type === 'message' && event.message.role === 'assistant') {
     const { message } = event;
     const mark: ReplyMark = { id: message.id, seq: message.seq, attempt: message.attempt, status: message.status };

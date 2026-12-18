@@ -20,6 +20,15 @@ const assistant = (over: Partial<AssistantView> = {}): AssistantView => ({
 });
 
 describe('assistant activity', () => {
+  it('drops an old reply after a reset, even if an earlier sidebar load arrives later', () => {
+    const old = assistant({ id: 'reset-test' });
+    withEvents([old]);
+    expect(withEvents([{ ...old, newest: null, deletedThrough: 4 }])[0]?.newest).toBeNull();
+    expect(withEvents([old])[0]?.newest).toBeNull();
+    const next = { id: 'next', seq: 8, attempt: 1, status: 'streaming' as const };
+    expect(withEvents([{ ...old, newest: next }])[0]?.newest).toEqual(next);
+  });
+
   it('keeps what was seen when a list that left the server earlier arrives later', () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(['assistants', 's1'], [assistant()]);
