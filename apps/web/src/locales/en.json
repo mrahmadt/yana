@@ -1069,6 +1069,10 @@
     "attachedList_one": "{{count}} file for the message",
     "attachedList_other": "{{count}} files for the message",
     "tooMany": "Attach at most {{max}} files to one message. The others were not added.",
+    "tooManyImages": "At most {{max}} pictures on one message.",
+    "pastedName": "Pasted image {{date}} {{time}}.{{ext}}",
+    "cannotSee": "{{name}}’s current model can’t see pictures. It stays in Files.",
+    "cannotSeeElsewhere": "{{name}}’s current model can’t see pictures. It stays in Files, and you can choose a model that can in <settings>Settings</settings>.",
     "remove": "Remove {{name}}",
     "uploading": "Uploading…",
     "tooLarge": "This file is larger than 10 MB.",
@@ -1077,6 +1081,7 @@
     "opening": "Opening {{name}}…",
     "truncated": "This preview shows the start of the file. Download it to see all of it.",
     "deleted": "This file was deleted.",
+    "imageFailed": "This picture could not be shown. It may have been deleted.",
     "showingRows_one": "Showing {{shown}} of {{count}} row",
     "showingRows_other": "Showing {{shown}} of {{count}} rows",
     "notices": {

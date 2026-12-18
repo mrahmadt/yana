@@ -1,0 +1,187 @@
+import { type AssistantView, type FileView, MESSAGE_IMAGES_MAX } from '@app/contracts';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement, type ReactElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { FileRow } from '../app/files-page';
+import { type Attachment, addPicked, addReady, imagesFull } from '../chat/drafts';
+import { readPaste } from '../chat/paste';
+import { startI18n } from '../i18n';
+import { AttachChip, FILE_ACCEPT, FileCard, FilePreview, previewText } from './files';
+import { CannotSee, showsCannotSee } from './notices';
+
+beforeAll(() => startI18n(['en']));
+
+const nothing = () => {};
+const ARABIC = 'صورة-السيارة.jpg';
+const app = (element: ReactElement, client = new QueryClient()) =>
+  renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(MemoryRouter, null, element)));
+const picture = (id: string): Attachment => ({
+  key: `k${id}`,
+  name: `${id}.jpg`,
+  file: { id, name: `${id}.jpg`, kind: 'image' },
+  error: null,
+  image: true,
+});
+
+describe('the pickers', () => {
+  it('offer the four kinds of picture beside text files', () => {
+    const kinds = FILE_ACCEPT.split(',');
+    for (const kind of ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'text/*', '.md', '.csv', '.json', '.py'])
+      expect(kinds).toContain(kind);
+    expect(kinds).not.toContain('image/heic');
+  });
+});
+
+describe('a paste into the message box', () => {
+  const now = new Date('2026-12-18T15:04:00');
+  const png = new File(['x'], 'image.png', { type: 'image/png' });
+  const jpeg = new File(['y'], 'image.jpg', { type: 'image/jpeg' });
+
+  it('makes a picture alone a file of the message, named for when it was pasted', () => {
+    const { images, keepFromBox } = readPaste([png], '', now);
+    expect(keepFromBox).toBe(true);
+    expect(images).toHaveLength(1);
+    expect(images[0]?.name).toMatch(/^Pasted image .*2026.*\.png$/);
+    expect(images[0]?.type).toBe('image/png');
+  });
+
+  it('leaves a text paste to the box', () => {
+    expect(readPaste([], 'hello', now)).toEqual({ images: [], keepFromBox: false });
+  });
+
+  it('puts the text of a mixed paste in the box and its pictures on the message, each with its own name', () => {
+    const { images, keepFromBox } = readPaste(
+      [png, jpeg, new File(['z'], 'a.heic', { type: 'image/heic' })],
+      'caption',
+      now,
+    );
+    expect(keepFromBox).toBe(false);
+    expect(images.map((file) => file.name.split('.').at(-1))).toEqual(['png', 'jpg']);
+    expect(images[1]?.name).toMatch(/ 2\.jpg$/);
+  });
+});
+
+describe('at most 8 pictures on one message', () => {
+  it('refuses the pictures beyond the 8th before they upload, and still adds text files', () => {
+    const seven = Array.from({ length: 7 }, (_, index) => picture(`p${index}`));
+    const { added, from, imagesLeft, left } = addPicked(seven, [
+      { name: 'a.jpg', image: true },
+      { name: 'notes.txt', image: false },
+      { name: 'b.jpg', image: true },
+    ]);
+    expect(added.map((item) => item.name)).toEqual(['a.jpg', 'notes.txt']);
+    expect(from).toEqual([0, 1]);
+    expect(imagesLeft).toBe(1);
+    expect(left).toBe(0);
+    expect(MESSAGE_IMAGES_MAX).toBe(8);
+  });
+
+  it('does not count a refused picture, and refuses a 9th from Files', () => {
+    const eight = Array.from({ length: 8 }, (_, index) => picture(`p${index}`));
+    const ninth = { id: 'p9', name: 'p9.jpg', kind: 'image' as const };
+    expect(addReady(eight, ninth)).toBe(eight);
+    expect(imagesFull(eight, ninth)).toBe(true);
+    const refused = [...eight.slice(0, 7), { ...picture('bad'), file: null, error: 'This is a HEIC photo.' }];
+    expect(imagesFull(refused, ninth)).toBe(false);
+  });
+});
+
+describe('thumbnails', () => {
+  it('show on a ready picture’s chip, in place of its icon', () => {
+    const html = renderToStaticMarkup(
+      createElement(AttachChip, { name: ARABIC, kind: 'image', fileId: 'f1', uploading: false, onRemove: nothing }),
+    );
+    expect(html).toContain(`<img class="file-thumb" src="/api/files/f1/thumbnail" alt="${ARABIC}" loading="lazy"`);
+    const uploading = renderToStaticMarkup(
+      createElement(AttachChip, { name: ARABIC, kind: null, uploading: true, onRemove: nothing }),
+    );
+    expect(uploading).not.toContain('<img');
+  });
+
+  it('show on the card above a message, and a removed picture says so', () => {
+    expect(
+      renderToStaticMarkup(
+        createElement(FileCard, { file: { id: 'f1', name: ARABIC, kind: 'image' }, onOpen: nothing }),
+      ),
+    ).toContain('src="/api/files/f1/thumbnail"');
+    const removed = renderToStaticMarkup(createElement(FileCard, { file: { id: null, name: ARABIC, kind: 'image' } }));
+    expect(removed).toContain('File removed');
+    expect(removed).not.toContain('<img');
+  });
+
+  it('show on a Files row, and not for text', () => {
+    const file: FileView = {
+      id: 'f1',
+      name: ARABIC,
+      kind: 'image',
+      size: 300_000,
+      createdAt: '2026-12-18T10:00:00Z',
+      folder: null,
+      description: null,
+      lastUsedAt: null,
+      width: 1568,
+      height: 1176,
+    };
+    const row = (over: Partial<FileView>) =>
+      app(
+        createElement(FileRow, {
+          file: { ...file, ...over },
+          onView: nothing,
+          onUse: nothing,
+          onDelete: nothing,
+          onSave: async () => {},
+          onMove: nothing,
+          onRename: nothing,
+        }),
+      );
+    expect(row({})).toMatch(/<span class="file-tile"><img class="file-thumb" src="\/api\/files\/f1\/thumbnail"/);
+    expect(row({ kind: 'text', name: 'a.txt' })).not.toContain('thumbnail');
+  });
+});
+
+describe('the preview of a picture', () => {
+  it('shows the resized copy and offers Download of the original', () => {
+    const html = app(
+      createElement(FilePreview, { file: { id: 'f1', name: ARABIC, kind: 'image' }, onClose: nothing, onUse: nothing }),
+    );
+    expect(html).toContain(`<img class="file-image" src="/api/files/f1/sized" alt="${ARABIC}"`);
+    expect(html).toContain('href="/api/files/f1/content"');
+    expect(html).not.toContain('Opening');
+  });
+
+  it('never asks for a picture’s text, and asks for a text file’s', () => {
+    expect(previewText({ id: 'f1', name: ARABIC, kind: 'image' }).enabled).toBe(false);
+    const text = previewText({ id: 'f2', name: 'a.txt', kind: 'text' });
+    expect(text.enabled).toBe(true);
+    expect(text.queryKey).toEqual(['file-text', 'f2']);
+  });
+});
+
+describe('a model that cannot see', () => {
+  const assistant = { id: 'a1', name: 'Nora' } as AssistantView;
+  const ready = [picture('p1')];
+
+  it('is said above the box when a picture is ready, with Settings when another model sees', () => {
+    expect(showsCannotSee(false, ready)).toBe(true);
+    const html = app(createElement(CannotSee, { assistant, elsewhere: true }));
+    expect(html).toContain('Nora’s current model can’t see pictures. It stays in Files, and you can choose a model');
+    expect(html).toContain('<a href="/settings/assistant/a1/model" data-discover="true">Settings</a>.');
+  });
+
+  it('leaves Settings out when no other model sees', () => {
+    const html = app(createElement(CannotSee, { assistant, elsewhere: false }));
+    expect(html).toContain('Nora’s current model can’t see pictures. It stays in Files.');
+    expect(html).not.toContain('Settings');
+  });
+
+  it('is not said when the model sees, before it is known, or without a ready picture', () => {
+    expect(showsCannotSee(true, ready)).toBe(false);
+    expect(showsCannotSee(undefined, ready)).toBe(false);
+    expect(showsCannotSee(false, [{ ...picture('p2'), file: null }])).toBe(false);
+    expect(
+      showsCannotSee(false, [{ key: 't', name: 'a.txt', file: { id: 't', name: 'a.txt', kind: 'text' }, error: null }]),
+    ).toBe(false);
+  });
+});

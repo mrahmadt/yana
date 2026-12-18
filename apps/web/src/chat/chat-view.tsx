@@ -3,6 +3,7 @@ import {
   type ChatMessage,
   isUnread,
   MESSAGE_FILES_MAX,
+  MESSAGE_IMAGES_MAX,
   type MessageFile,
   type ReadMark,
   speakable,
@@ -51,14 +52,16 @@ import { Button, Notice } from '../components/ui';
 import {
   AttachChip,
   type AttachState,
+  FILE_ACCEPT,
   FileCard,
   FilePreview,
   type FileRef,
+  IMAGE_TYPES,
   MessageFiles,
   OpenFile,
   uploadFile,
 } from '../files/files';
-import { FileNotices } from '../files/notices';
+import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
 import { copyText } from './clipboard';
 import { dirOf } from './direction';
 import {
@@ -67,6 +70,7 @@ import {
   afterRefusal,
   type Draft,
   draftOf,
+  imagesFull,
   isUploading,
   keepDraft,
   readyFiles,
@@ -75,6 +79,7 @@ import {
 } from './drafts';
 import { listenToChats } from './events';
 import { Markdown, PictureAddresses } from './markdown';
+import { readPaste } from './paste';
 import { replyPieces } from './reply-pieces';
 import { replyTime } from './reply-time';
 import { useChat } from './use-chat';
@@ -166,16 +171,24 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     const {
       attached: next,
       added,
+      from,
       left,
+      imagesLeft,
     } = addPicked(
       now.current.attached,
-      picked.map((file) => file.name),
+      picked.map((file) => ({ name: file.name, image: IMAGE_TYPES.includes(file.type) })),
     );
     setAttached(next);
-    setAttachProblem(left > 0 ? t('files.tooMany', { max: MESSAGE_FILES_MAX }) : null);
+    setAttachProblem(
+      left > 0
+        ? t('files.tooMany', { max: MESSAGE_FILES_MAX })
+        : imagesLeft > 0
+          ? t('files.tooManyImages', { max: MESSAGE_IMAGES_MAX })
+          : null,
+    );
     await queue.current.add(
       added.map((chip, index) => async () => {
-        const file = picked[index];
+        const file = picked[from[index] ?? -1];
         if (!file) return;
         try {
           const view = await uploadFile(assistant.id, file);
@@ -188,7 +201,9 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
   }
   const putOnMessage = (file: FileRef) => {
-    setAttachProblem(null);
+    setAttachProblem(
+      imagesFull(now.current.attached, file) ? t('files.tooManyImages', { max: MESSAGE_IMAGES_MAX }) : null,
+    );
     setAttached((list) => addReady(list, file));
     box.current?.focus();
   };
@@ -342,6 +357,8 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   // is written joins its task or waits for it).
   const stopping = writing && draft.trim() === '' && attached.length === 0 && acting !== 'send';
   const problem = attachProblem ?? chat.problem;
+  // A picture waits for a model that cannot see it: the person is told before sending, and may send it anyway.
+  const cannotSee = showsCannotSee(chat.seesImages, attached);
 
   return (
     <div className="chat">
@@ -471,6 +488,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
       <p role="status" className="visually-hidden">
         {announce}
       </p>
+      {cannotSee && <CannotSee assistant={assistant} elsewhere={chat.imagesElsewhere === true} />}
       {problem && (
         <p className="field-error composer-problem" role="alert">
           {problem}
@@ -484,6 +502,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                 <AttachChip
                   name={item.name}
                   kind={item.file?.kind ?? null}
+                  fileId={item.file?.id ?? null}
                   uploading={item.file === null && item.error === null}
                   error={item.error}
                   onRemove={() => {
@@ -508,6 +527,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
         <input
           ref={picker}
           type="file"
+          accept={FILE_ACCEPT}
           multiple
           hidden
           onChange={(event) => {
@@ -529,6 +549,16 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           disabled={chat.phase !== 'ready'}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
+          // Pictures on the clipboard become files of the message; text is pasted as usual, also beside them.
+          onPaste={(event) => {
+            const paste = readPaste(
+              [...event.clipboardData.files],
+              event.clipboardData.getData('text/plain'),
+              new Date(),
+            );
+            if (paste.keepFromBox) event.preventDefault();
+            if (paste.images.length > 0) void attach(paste.images);
+          }}
         />
         {stopping ? (
           <Button

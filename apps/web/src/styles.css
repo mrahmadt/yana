@@ -2845,3 +2845,43 @@ button.file-card:hover {
 .folder-new {
   padding-block-start: var(--space-8);
 }
+
+/* Files, step 4: pictures. A thumbnail takes the place of a file's icon; the preview shows the resized copy whole. */
+.file-thumb {
+  display: block;
+  flex: none;
+  inline-size: var(--control-height);
+  block-size: var(--control-height);
+  border-radius: var(--radius-control);
+  background: var(--color-subtle);
+  object-fit: cover;
+}
+
+.file-tile:has(.file-thumb) {
+  background: none;
+}
+
+.attach-chip:has(.file-thumb) {
+  padding-inline-start: var(--space-4);
+}
+
+.file-card:has(.file-thumb) {
+  padding-inline-start: var(--space-4);
+}
+
+.file-preview-body.image {
+  align-items: center;
+}
+
+.file-image {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: calc(100dvh - 2 * var(--space-48) - 2 * var(--space-24) - var(--control-height));
+  border-radius: var(--radius-card);
+  object-fit: contain;
+}
+
+.composer-notice {
+  inline-size: min(var(--width-reading), calc(100% - 2 * var(--gutter-narrow)));
+  margin: 0 auto var(--space-8);
+}
