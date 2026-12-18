@@ -66,6 +66,7 @@ describe('FileRow', () => {
     kind: 'csv',
     size: 3200,
     createdAt: '2026-12-17T10:00:00Z',
+    folder: null,
     description: null,
     lastUsedAt: null,
   };
@@ -77,6 +78,8 @@ describe('FileRow', () => {
         onUse: nothing,
         onDelete: nothing,
         onSave: saved,
+        onMove: nothing,
+        onRename: nothing,
       }),
     );
 

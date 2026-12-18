@@ -129,7 +129,8 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
     case 'event': {
       const { event } = action;
       // The stream carries every chat of the person.
-      if (event.type === 'ping' || event.type === 'read' || event.chatId !== state.chatId) return state;
+      if (event.type === 'ping' || event.type === 'read' || event.type === 'notices' || event.chatId !== state.chatId)
+        return state;
       if (event.type === 'message') return { ...state, messages: mergeWithFiles(state.messages, [event.message]) };
       if (event.type === 'summary') return { ...state, summary: laterSummary(state.summary, event.summary) };
       const { messages, gap } =

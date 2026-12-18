@@ -1,0 +1,226 @@
+import type { AssistantView, FileNotice, FileView } from '@app/contracts';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement, type ReactElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { FileRow, FolderChips, foldersOf, inFolder, MoveForm, RenameForm } from '../app/files-page';
+import { startI18n } from '../i18n';
+import { AttachChip, MessageFiles } from './files';
+import { FileNoticeCard, FileNotices } from './notices';
+
+beforeAll(() => startI18n(['en']));
+
+const nothing = () => {};
+const later = async () => {};
+const file = (over: Partial<FileView>): FileView => ({
+  id: 'f1',
+  name: 'car-policy.txt',
+  kind: 'text',
+  size: 22_000,
+  createdAt: '2026-12-18T10:00:00Z',
+  folder: null,
+  description: null,
+  lastUsedAt: null,
+  ...over,
+});
+const files = [
+  file({ id: 'f1', folder: 'Car' }),
+  file({ id: 'f2', name: 'خطة-رمضان.md', kind: 'markdown', folder: 'البيت' }),
+  file({ id: 'f3', name: 'service-log.csv', kind: 'csv', folder: 'Car' }),
+  file({ id: 'f4', name: 'notes.txt' }),
+];
+const withApp = (element: ReactElement, client = new QueryClient()) =>
+  renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(MemoryRouter, null, element)));
+
+describe('folder chips', () => {
+  it('lists each folder once with its count, from the list', () => {
+    expect(foldersOf(files)).toEqual([
+      { name: 'Car', count: 2 },
+      { name: 'البيت', count: 1 },
+    ]);
+  });
+
+  it('filter the list without changing it', () => {
+    expect(inFolder(files, null)).toBe(files);
+    expect(inFolder(files, 'Car').map((item) => item.id)).toEqual(['f1', 'f3']);
+  });
+
+  it('show All and each folder, with the chosen one pressed and marked', () => {
+    const html = renderToStaticMarkup(
+      createElement(FolderChips, { folders: foldersOf(files), total: 4, chosen: 'البيت', onChoose: nothing }),
+    );
+    expect(html).toContain('<legend class="visually-hidden">Folders</legend>');
+    expect(html).toMatch(/aria-pressed="false"[^>]*>.*?<bdi>All<\/bdi><span class="folder-chip-count">4 files/);
+    expect(html).toMatch(/class="folder-chip on" aria-pressed="true">.*?lucide-check.*?<bdi>البيت<\/bdi>.*?1 file</);
+  });
+});
+
+describe('a row in a folder', () => {
+  const row = (over: Partial<FileView>) =>
+    withApp(
+      createElement(FileRow, {
+        file: file(over),
+        onView: nothing,
+        onUse: nothing,
+        onDelete: nothing,
+        onSave: later,
+        onMove: nothing,
+        onRename: nothing,
+      }),
+    );
+
+  it('shows the folder before the size, without kind or "added"', () => {
+    const html = row({ folder: 'البيت', lastUsedAt: '2026-12-18T12:00:00Z' });
+    expect(html).toMatch(/<bdi>البيت<\/bdi> · 22 KB · [^<]*2026 · last used [^<]*2026/);
+    expect(html).not.toContain('added');
+  });
+
+  it('has Move to folder and Rename beside the other actions', () => {
+    const html = row({ name: 'خطة.md' });
+    expect(html).toContain('aria-label="Move خطة.md to a folder"');
+    expect(html).toContain('aria-label="Rename خطة.md"');
+  });
+});
+
+describe('Move to folder', () => {
+  const render = (initial?: Parameters<typeof MoveForm>[0]['initial'], over: Partial<FileView> = {}) =>
+    renderToStaticMarkup(
+      createElement(MoveForm, {
+        file: file({ folder: 'Car', ...over }),
+        folders: ['Car', 'البيت'],
+        onClose: nothing,
+        onMove: later,
+        initial,
+      }),
+    );
+
+  it('offers the folders, No folder and a new folder, with the current one chosen', () => {
+    const html = render();
+    expect(html).toMatch(/checked=""[^>]*\/><bdi>Car<\/bdi>/);
+    expect(html).toContain('<bdi>البيت</bdi>');
+    expect(html).toContain('<bdi>No folder</bdi>');
+    expect(html).toContain('<bdi>New folder</bdi>');
+    // Moving to where it is does nothing.
+    expect(html).toMatch(/<button type="submit"[^>]*disabled/);
+  });
+
+  it('asks for the new folder’s name, and shows the server’s words when it refuses', () => {
+    const html = render({ choice: null, name: 'a/b', error: 'A folder name has no / or line break' });
+    expect(html).toContain('Name of the new folder');
+    expect(html).toContain('value="a/b"');
+    expect(html).toContain('A folder name has no / or line break');
+  });
+});
+
+describe('Rename', () => {
+  it('starts from the name, and keeps what was typed beside a refusal', () => {
+    const start = renderToStaticMarkup(
+      createElement(RenameForm, { file: file({}), onClose: nothing, onRename: later }),
+    );
+    expect(start).toContain('value="car-policy.txt"');
+    expect(start).toMatch(/<button type="submit"[^>]*disabled/);
+    const refused = renderToStaticMarkup(
+      createElement(RenameForm, {
+        file: file({}),
+        onClose: nothing,
+        onRename: later,
+        initial: { name: 'تأمين السيارة.txt', error: 'At most 255 characters' },
+      }),
+    );
+    expect(refused).toContain('value="تأمين السيارة.txt"');
+    expect(refused).toContain('At most 255 characters');
+  });
+});
+
+describe('several files on a message', () => {
+  it('shows a refused upload on its own chip, with ×', () => {
+    const html = renderToStaticMarkup(
+      createElement(AttachChip, {
+        name: 'scan.jpg',
+        kind: null,
+        uploading: false,
+        error: 'Only text files can be attached for now.',
+        onRemove: nothing,
+      }),
+    );
+    expect(html).toContain('class="attach-chip failed"');
+    expect(html).toContain('role="alert">Only text files can be attached for now.</span>');
+    expect(html).toContain('aria-label="Remove scan.jpg"');
+  });
+
+  it('shows the cards in order, a removed one among them', () => {
+    const html = renderToStaticMarkup(
+      createElement(MessageFiles, {
+        files: [
+          { id: 'f1', name: 'a.txt', kind: 'text' },
+          { id: null, name: 'خطة.md', kind: 'markdown' },
+          { id: 'f3', name: 'c.csv', kind: 'csv' },
+        ],
+      }),
+    );
+    expect(html).toMatch(/class="message-files">.*a\.txt.*<bdi>خطة\.md<\/bdi> · File removed.*c\.csv/);
+  });
+});
+
+describe('notices of Files', () => {
+  const storage: FileNotice = { id: 'n1', kind: 'storage', createdAt: '2026-12-18T10:00:00Z' };
+  const unused: FileNotice = {
+    id: 'n2',
+    kind: 'unused',
+    createdAt: '2026-12-18T10:00:00Z',
+    files: [
+      file({ id: 'f2', name: 'خطة-رمضان.md', lastUsedAt: '2026-08-01T10:00:00Z' }),
+      file({ id: 'f9', name: 'old.txt' }),
+    ],
+  };
+  const card = (notice: FileNotice, busy: string | null = null) =>
+    renderToStaticMarkup(
+      createElement(FileNoticeCard, {
+        notice,
+        name: 'Nora',
+        busy,
+        error: null,
+        onReview: nothing,
+        onClose: nothing,
+        onKeep: nothing,
+        onDelete: nothing,
+      }),
+    );
+
+  it('says that the files reached 100 MB, with Review files and Not now', () => {
+    const html = card(storage);
+    expect(html).toContain('Nora’s files reached 100 MB.');
+    expect(html).toContain('>Review files</button>');
+    expect(html).toContain('>Not now</button>');
+  });
+
+  it('lists the unused files, each with Keep and Delete, and what each does', () => {
+    const html = card(unused, 'f2');
+    expect(html).toContain('Nora hasn’t used these files for 3 months. Keep them or delete them?');
+    expect(html).toContain('<bdi class="file-name">خطة-رمضان.md</bdi>');
+    expect(html).toMatch(/22 KB · last used [^<]*2026/);
+    expect(html).toContain('aria-label="Keep old.txt"');
+    expect(html).toContain('aria-label="Delete old.txt"');
+    expect(html).toContain('Keep: Nora will not ask about it again. Delete: the file is deleted after you confirm.');
+    // The file whose action is on its way shows so.
+    expect(html).toMatch(/aria-label="Keep خطة-رمضان.md" class="button {2}" disabled="" aria-busy="true"/);
+  });
+
+  it('shows the notices the server has, also before the chat has a message', () => {
+    const client = new QueryClient();
+    client.setQueryData(['notices', 'a1'], [storage, unused]);
+    const assistant = { id: 'a1', spaceId: 's1', name: 'Nora' } as AssistantView;
+    const html = withApp(createElement(FileNotices, { assistant }), client);
+    expect(html).toContain('class="chat-notices"');
+    expect(html).toContain('reached 100 MB');
+    expect(html).toContain('3 months');
+  });
+
+  it('shows nothing when there is no notice', () => {
+    const client = new QueryClient();
+    client.setQueryData(['notices', 'a1'], []);
+    const assistant = { id: 'a1', spaceId: 's1', name: 'Nora' } as AssistantView;
+    expect(withApp(createElement(FileNotices, { assistant }), client)).toBe('');
+  });
+});

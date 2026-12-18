@@ -1,21 +1,51 @@
+import type { FileView } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import { afterRefusal, type Draft, draftOf, emptyDraft, keepDraft } from './drafts';
+import {
+  type Attachment,
+  addPicked,
+  addReady,
+  afterRefusal,
+  type Draft,
+  draftOf,
+  emptyDraft,
+  isUploading,
+  keepDraft,
+  readyFiles,
+  runLimited,
+  settleUpload,
+} from './drafts';
 
 const file = { id: 'f1', name: 'car-policy.txt', kind: 'text' as const };
-const sent: Draft = { text: 'When does it end?', attached: { name: file.name, file } };
+const ready = (id: string, name = `${id}.txt`): Attachment => ({
+  key: `k-${id}`,
+  name,
+  file: { id, name, kind: 'text' },
+  error: null,
+});
+const sent: Draft = { text: 'When does it end?', attached: [ready('f1', file.name)] };
+const view = (id: string, name: string): FileView => ({
+  id,
+  name,
+  kind: 'text',
+  size: 10,
+  createdAt: '2026-12-18T10:00:00Z',
+  folder: null,
+  description: null,
+  lastUsedAt: null,
+});
 
 describe('afterRefusal', () => {
-  it('brings back the words and the file of the refused send together', () => {
+  it('brings back the words and the files of the refused send together', () => {
     expect(afterRefusal(emptyDraft, sent)).toEqual(sent);
   });
 
-  it('keeps what was typed meanwhile, without the old file', () => {
-    const now: Draft = { text: 'Something else', attached: null };
+  it('keeps what was typed meanwhile, without the old files', () => {
+    const now: Draft = { text: 'Something else', attached: [] };
     expect(afterRefusal(now, sent)).toBe(now);
   });
 
-  it('keeps a file attached meanwhile, also while it uploads, without the old words', () => {
-    const now: Draft = { text: '', attached: { name: 'other.txt', file: null } };
+  it('keeps files attached meanwhile, also while they upload, without the old words', () => {
+    const now: Draft = { text: '', attached: [{ key: 'x', name: 'other.txt', file: null, error: null }] };
     expect(afterRefusal(now, sent)).toBe(now);
   });
 });
@@ -23,15 +53,82 @@ describe('afterRefusal', () => {
 describe('keepDraft', () => {
   it('keeps each assistant’s box, and forgets an empty one', () => {
     keepDraft('a1', sent);
-    keepDraft('a2', { text: 'hello', attached: null });
+    keepDraft('a2', { text: 'hello', attached: [] });
     expect(draftOf('a1')).toEqual(sent);
     expect(draftOf('a2').text).toBe('hello');
     keepDraft('a1', emptyDraft);
     expect(draftOf('a1')).toBe(emptyDraft);
   });
 
-  it('does not keep a file that is still uploading', () => {
-    keepDraft('a3', { text: 'x', attached: { name: 'big.txt', file: null } });
-    expect(draftOf('a3')).toEqual({ text: 'x', attached: null });
+  it('keeps only the files that are ready, in order', () => {
+    keepDraft('a3', {
+      text: 'x',
+      attached: [
+        ready('f1'),
+        { key: 'u', name: 'big.txt', file: null, error: null },
+        { key: 'e', name: 'scan.jpg', file: null, error: 'Only text files can be attached for now.' },
+        ready('f2'),
+      ],
+    });
+    expect(draftOf('a3').attached.map((item) => item.file?.id)).toEqual(['f1', 'f2']);
+  });
+});
+
+describe('several files in the box', () => {
+  it('adds the files picked up to 10 in all, and counts the rest', () => {
+    const before = [ready('f1'), ready('f2')];
+    const names = Array.from({ length: 10 }, (_, index) => `n${index}.txt`);
+    const { attached, added, left } = addPicked(before, names);
+    expect(attached).toHaveLength(10);
+    expect(added.map((item) => item.name)).toEqual(names.slice(0, 8));
+    expect(left).toBe(2);
+    expect(new Set(attached.map((item) => item.key)).size).toBe(10);
+    expect(isUploading(attached)).toBe(true);
+  });
+
+  it('settles uploads that end in any order, keeps their order, and shows a refusal on its own chip', () => {
+    const { attached, added } = addPicked([], ['a.txt', 'scan.jpg', 'c.txt']);
+    const [a, b, c] = added.map((item) => item.key) as [string, string, string];
+    let list = settleUpload(attached, c, view('fc', 'c.txt'));
+    list = settleUpload(list, b, { error: 'Only text files can be attached for now.' });
+    expect(isUploading(list)).toBe(true);
+    list = settleUpload(list, a, view('fa', 'a.txt'));
+    expect(isUploading(list)).toBe(false);
+    expect(readyFiles(list).map((item) => item.id)).toEqual(['fa', 'fc']);
+    expect(list[1]).toMatchObject({ name: 'scan.jpg', file: null, error: 'Only text files can be attached for now.' });
+  });
+
+  it('keeps one chip when the same file comes back twice, and ignores a chip removed meanwhile', () => {
+    const { attached, added } = addPicked([], ['a.txt', 'a copy.txt', 'gone.txt']);
+    const [a, copy, gone] = added.map((item) => item.key) as [string, string, string];
+    let list = settleUpload(attached, a, view('fa', 'a.txt'));
+    list = settleUpload(list, copy, view('fa', 'a.txt'));
+    const removed = list.filter((item) => item.key !== gone);
+    expect(settleUpload(removed, gone, view('fg', 'gone.txt'))).toBe(removed);
+    expect(readyFiles(list).map((item) => item.id)).toEqual(['fa']);
+  });
+
+  it('puts a file from Files on the message once', () => {
+    const list = addReady([ready('f1')], file);
+    expect(list).toHaveLength(1);
+    expect(addReady(list, { ...file, id: 'f9' })).toHaveLength(2);
+  });
+});
+
+describe('runLimited', () => {
+  it('runs at most three at a time and runs them all', async () => {
+    let running = 0;
+    let most = 0;
+    const done: number[] = [];
+    const tasks = Array.from({ length: 7 }, (_, index) => async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 7 - index));
+      running -= 1;
+      done.push(index);
+    });
+    await runLimited(tasks, 3);
+    expect(most).toBe(3);
+    expect(done.sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
   });
 });
