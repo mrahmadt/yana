@@ -31,4 +31,8 @@ export type RunTool = {
   pending: string;
   // `signal`: aborts when the reply is stopped; `callId`: the call's id, as the provider named it, in a reply.
   run(input: unknown, context: { signal: AbortSignal; callId?: string }): Promise<ToolOutcome>;
+  // Whether this call needs the person's approval, and what the card says. Null: it runs without asking. Written by code
+  // from the call's input, never by the model, so the card shows what will really run. `action` completes
+  // "{{name}} wants to …" and "Not allowed: …".
+  approval?: (input: unknown) => { action: string; detail?: string } | null;
 };

@@ -31,6 +31,7 @@ services:
       MODEL_CATALOG: ${MODEL_CATALOG:-on}
       MODEL_CATALOG_SOURCE: ${MODEL_CATALOG_SOURCE:-models.dev}
       WEB_ADDRESS_RULE: ${WEB_ADDRESS_RULE:-on}
+      APPROVAL_PRACTICE: ${APPROVAL_PRACTICE:-off}
       PORT: 3000
     volumes:
       - files:/data/files

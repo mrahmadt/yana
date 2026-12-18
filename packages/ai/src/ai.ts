@@ -706,6 +706,9 @@ export type ChatTool = {
     | { text: string; images: ImageRef[]; documents?: PdfRef[] }
     | null
     | Promise<{ text: string; images: ImageRef[]; documents?: PdfRef[] } | null>;
+  // Asks the person before the call runs: it waits for the answer outside the call's saved step, which runs only when
+  // the call is allowed. A denied call gives the model DENIED with the reason, and never runs.
+  approve?: (input: unknown, call: { id: string; step: number }) => Promise<{ allowed: boolean; reason?: string }>;
 };
 
 // What a reply gives, in the order it comes: pieces of its text, its tool calls with what each gave back, and after
@@ -796,6 +799,12 @@ export function isStuck(
 }
 
 const TOOL_FAILED = 'The tool failed. Say so plainly.';
+// What the model is told of a call that the person did not allow.
+export const deniedResult = (reason: string) => ({
+  denied: true,
+  reason,
+  note: 'The person did not allow this. Do not try it again in this reply. Say plainly that you did not do it, and ask what they want instead.',
+});
 
 // The messages of a later model call within the room: the oldest leave first, never the newest message of the person
 // or what follows it, and what is left starts with a message of the person.
@@ -865,6 +874,29 @@ function sdkTools(tools: Record<string, ChatTool>, step: () => number, load?: Im
   );
 }
 
+// The tools whose calls the person approves first: an `execute` around the (durable) one asks, and runs it only when
+// allowed. The wait is outside the call's saved step: a step cannot wait for a message, and a denied call saves none.
+function asking(tools: Record<string, unknown>, chatTools: Record<string, ChatTool>, step: () => number) {
+  return Object.fromEntries(
+    Object.entries(tools).map(([name, definition]) => {
+      const approve = chatTools[name]?.approve;
+      const inner = definition as { execute?: (input: unknown, options: { toolCallId: string }) => unknown };
+      if (!approve || !inner.execute) return [name, definition];
+      const execute = inner.execute;
+      return [
+        name,
+        {
+          ...inner,
+          execute: async (input: unknown, options: { toolCallId: string }) => {
+            const answer = await approve(input, { id: options.toolCallId, step: step() });
+            return answer.allowed ? execute(input, options) : deniedResult(answer.reason ?? '');
+          },
+        },
+      ];
+    }),
+  );
+}
+
 // A reply to a conversation, in the order it comes. With tools, the AI SDK's own loop calls them, one at a time, and
 // goes on, for at most `maxSteps` calls of the model. A model server that refuses tools is asked again without them,
 // with `systemWithoutTools`, before anything came. It ends early, without an error, when `options.signal` aborts; any other failure is thrown as an AiError, also
@@ -902,6 +934,8 @@ export async function* streamReply(
     images?: ImageLoader;
     // The most pictures in each model call, the newest, with what an older one is replaced by. A later call also turns
     // its oldest pictures into their lines before it leaves out messages to fit.
+    // Whether the reply ends after the step that just ended, without another model call.
+    stopNow?: () => boolean;
     // How often the AI SDK tries a failed call again by itself (1 unless said): 0 where the caller retries.
     maxRetries?: number;
     // PDFs too: at most `pdfs`, and `pdfBytes` of originals together.
@@ -937,7 +971,10 @@ export async function* streamReply(
       const local = kept && Object.keys(kept).length > 0 ? sdkTools(kept, () => current, request.images) : undefined;
       const offered: ToolSet | undefined =
         local || ownSearch
-          ? ({ ...(local && (request.durable ? request.durable.tools(local) : local)), ...ownSearch?.tools } as ToolSet)
+          ? ({
+              ...(local && asking(request.durable ? request.durable.tools(local) : local, kept ?? {}, () => current)),
+              ...ownSearch?.tools,
+            } as ToolSet)
           : undefined;
       const result = streamText({
         model,
@@ -983,6 +1020,8 @@ export async function* streamReply(
           tools: offered,
           stopWhen: [
             stepCountIs(effort?.turns ?? request.maxSteps ?? 6),
+            // The reply ends after this step, with no other model call (as after Stop, or a request that no one answered).
+            () => request.stopNow?.() ?? false,
             async ({ steps }) => {
               const boundary = request.boundary;
               const last = steps.at(-1);

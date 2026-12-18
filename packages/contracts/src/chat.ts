@@ -78,8 +78,12 @@ export type ToolCall = {
   id: string;
   name: string;
   offset: number;
-  status: 'running' | 'done' | 'failed';
+  // `waiting`: the call waits for the person's approval, on the card that `approval` describes.
+  status: 'running' | 'waiting' | 'done' | 'failed';
   summary: string;
+  // A call that asks for approval: the request (`POST /api/approvals/:id`) and what the card says, written by Yana's
+  // code: "{{name}} wants to {{action}}", with `detail` under it. It stays once answered, for the card's history.
+  approval?: { id: string; action: string; detail?: string };
   // Pages the call found or read, for the page to link: http and https only. A page read's link holds the page's
   // first pictures, as Yana's page reader found them: the only pictures that the page loads.
   links?: { title: string; url: string; pictures?: { url: string; alt: string }[] }[];
@@ -160,7 +164,8 @@ export type ChatDelta = {
 };
 export type ChatToolEvent = { type: 'tool'; chatId: string; messageId: string; attempt: number; call: ToolCall };
 // Which try of which reply: the newest reply of a chat, with how it stands.
-export type ReplyMark = { id: string; seq: number; attempt: number; status: ChatMessage['status'] };
+// `needsYou`: a call of the streaming reply waits for the person's approval.
+export type ReplyMark = { id: string; seq: number; attempt: number; status: ChatMessage['status']; needsYou?: boolean };
 // The newest try of a reply that the person has seen in its chat; 0 and 0 before any.
 export type ReadMark = { seq: number; attempt: number };
 // Mark as read and Save both name the try of a reply that the person saw.
@@ -178,14 +183,25 @@ export type ChatEvent =
   | ChatToolEvent
   | { type: 'ping' };
 
+// How far a call has come: running, waiting for approval, running once answered (it keeps its `approval`), ended.
+const callStage = (call: ToolCall) =>
+  call.status === 'done' || call.status === 'failed'
+    ? 3
+    : call.status === 'running' && call.approval
+      ? 2
+      : call.status === 'waiting'
+        ? 1
+        : 0;
+
 // The calls of two copies of the same reply, together: each once, in the order they were made. A call that has ended
-// stays ended.
+// stays ended, and one never goes back to an earlier stage.
 function mergeTools(current: ToolCall[], next: ToolCall[]): ToolCall[] {
   const merged = [...current];
   for (const call of next) {
     const index = merged.findIndex((item) => item.id === call.id);
-    if (index === -1) merged.push(call);
-    else if (merged[index]?.status === 'running') merged[index] = call;
+    const was = merged[index];
+    if (!was) merged.push(call);
+    else if (callStage(was) < 3 && callStage(call) >= callStage(was)) merged[index] = call;
   }
   return merged;
 }
@@ -251,6 +267,20 @@ export function applyTool(messages: ChatMessage[], event: ChatToolEvent): { mess
 
 // What an assistant is doing, from its newest reply. "Needs you" comes with approvals.
 export type AssistantActivity = 'ready' | 'working' | 'couldnt-finish' | 'paused';
+
+// The same with Needs you, which wins over Working: a call of the streaming reply waits for the person's approval.
+export type AssistantState = AssistantActivity | 'needs-you';
+
+export function stateOf(newest: ReplyMark | null): AssistantState {
+  return newest?.status === 'streaming' && newest.needsYou ? 'needs-you' : activityOf(newest);
+}
+
+// Whether a reply waits for the person's approval, from its calls (a page builds its mark from the reply it hears of).
+export const needsYouOf = (message: Pick<ChatMessage, 'status' | 'tools'>) =>
+  message.status === 'streaming' && message.tools.some((call) => call.status === 'waiting');
+
+// An answer to a request for approval (`POST /api/approvals/:id`).
+export const ApprovalAnswerSchema = z.object({ decision: z.enum(['allow', 'deny']) });
 
 export function activityOf(newest: ReplyMark | null): AssistantActivity {
   if (newest?.status === 'streaming') return 'working';
