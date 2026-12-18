@@ -119,6 +119,18 @@ export function withoutFile(messages: ChatMessage[], fileId: string): ChatMessag
   return changed ? next : messages;
 }
 
+// A reply that has just failed, as when its model turned out not to see pictures: the chat is read again, so that what
+// the page knows of the model (`seesImages`) is the server's now.
+function afterFailure(before: ChatState, after: ChatState): ChatState {
+  const was = new Map(before.messages.map((message) => [message.id, message]));
+  const failed = after.messages.some((message) => {
+    if (message.role !== 'assistant' || message.status !== 'failed') return false;
+    const earlier = was.get(message.id);
+    return earlier?.status !== 'failed' || earlier.attempt !== message.attempt;
+  });
+  return failed ? { ...after, stale: true } : after;
+}
+
 export function reduceChat(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case 'loaded': {
@@ -150,7 +162,7 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       // A chat that is on screen stays there when loading it again fails.
       return state.phase === 'ready' ? state : { ...state, phase: 'failed', error: action.error };
     case 'merge':
-      return { ...state, messages: mergeWithFiles(state.messages, action.messages) };
+      return afterFailure(state, { ...state, messages: mergeWithFiles(state.messages, action.messages) });
     case 'reloading':
       return { ...state, stale: false };
     case 'file-removed': {
@@ -162,7 +174,8 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       // The stream carries every chat of the person.
       if (event.type === 'ping' || event.type === 'read' || event.type === 'notices' || event.chatId !== state.chatId)
         return state;
-      if (event.type === 'message') return { ...state, messages: mergeWithFiles(state.messages, [event.message]) };
+      if (event.type === 'message')
+        return afterFailure(state, { ...state, messages: mergeWithFiles(state.messages, [event.message]) });
       if (event.type === 'summary') return { ...state, summary: laterSummary(state.summary, event.summary) };
       const { messages, gap } =
         event.type === 'tool' ? applyTool(state.messages, event) : applyDelta(state.messages, event);
