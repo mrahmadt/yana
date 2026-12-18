@@ -399,6 +399,16 @@ export const chatSummaries = pgTable(
   (table) => [uniqueIndex('chat_summaries_chat_through_idx').on(table.chatId, table.throughSeq)],
 );
 
+// The estimate of a call. `provider`: the connection's kind when the call was made (which says plan or API key);
+// `earlier`: priced after the fact, for a call made before Yana kept prices; `pending`: waiting for the model catalog.
+// `usd`: a decimal number as text, set only when `status` is `priced`.
+export type UsageCost = {
+  provider: string | null;
+  earlier: boolean;
+  status: 'priced' | 'no-price' | 'missing-counts' | 'pending';
+  usd: string | null;
+};
+
 // One row for each model call Yana makes: what it was for, and the tokens the provider said it took (null for what it
 // did not say). Never a prompt or what the model wrote.
 export const aiUsage = pgTable(
@@ -408,6 +418,8 @@ export const aiUsage = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
     assistantId: uuid('assistant_id').references(() => assistants.id, { onDelete: 'set null' }),
+    // The space of the assistant when the call was made: it stays when the assistant is deleted.
+    spaceId: uuid('space_id').references(() => spaces.id, { onDelete: 'set null' }),
     chatId: uuid('chat_id').references(() => chats.id, { onDelete: 'set null' }),
     messageId: uuid('message_id'),
     attempt: integer('attempt'),
@@ -429,9 +441,13 @@ export const aiUsage = pgTable(
     cacheRead: integer('cache_read'),
     cacheWrite: integer('cache_write'),
     reasoning: integer('reasoning'),
+    // What the call cost at the catalog's prices, kept so that a later price never changes it (`UsageCost`).
+    cost: jsonb('cost').$type<UsageCost>(),
   },
   (table) => [
     index('ai_usage_chat_idx').on(table.chatId, table.createdAt),
+    index('ai_usage_created_idx').on(table.createdAt),
+    index('ai_usage_space_idx').on(table.spaceId, table.createdAt),
     uniqueIndex('ai_usage_workflow_step_idx')
       .on(table.workflowId, table.step)
       .where(sql`${table.workflowId} is not null`),
