@@ -79,7 +79,7 @@ function acceptUploads(fastify: FastifyInstance) {
 
 // Serves the built web app, and its index page for every other address that is not the API.
 async function serveWeb(fastify: FastifyInstance, dir: string) {
-  await fastify.register(fastifyStatic, { root: dir, wildcard: false });
+  await fastify.register(fastifyStatic, { root: dir, wildcard: false, preCompressed: true });
   fastify.get('/*', (request, reply) => {
     if (request.url.startsWith('/api/')) return reply.status(404).send({ statusCode: 404, message: 'Not found' });
     return reply.sendFile('index.html');
