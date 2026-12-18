@@ -29,7 +29,7 @@ import {
   listOpenAiStyleModels,
   type ModelKind,
 } from './list-models';
-import { withAnthropicCache, withCleanErrors, withParams, withProviderOptions } from './middleware';
+import { withAnthropicCache, withCleanErrors, withOwnCallIds, withParams, withProviderOptions } from './middleware';
 import { KEY_PROVIDERS, type KeyProvider } from './providers';
 import type { AiOptions, ChatGptCredential, CopilotCredential, Credential, KeyCredential, ListedModel } from './types';
 
@@ -812,18 +812,6 @@ export const deniedResult = (reason: string, wrote = false) => ({
     : 'The person did not allow this. Do not try it again in this reply. Say plainly that you did not do it, and ask what they want instead.',
 });
 
-// A call's id as Yana shows it: the provider's, with the number of its occurrence from the second on, as some models
-// give the same id to several calls of a reply. Each of the reply's channels (the calls in the stream, the calls
-// that run, their results) counts on its own: they see the calls in the same order.
-function callIds() {
-  const seen = new Map<string, number>();
-  return (id: string) => {
-    const count = (seen.get(id) ?? 0) + 1;
-    seen.set(id, count);
-    return count === 1 ? id : `${id}~${count}`;
-  };
-}
-
 // The messages of a later model call within the room: the oldest leave first, never the newest message of the person
 // or what follows it, and what is left starts with a message of the person.
 export function fitted(
@@ -892,11 +880,9 @@ function sdkTools(tools: Record<string, ChatTool>, step: () => number, load?: Im
   );
 }
 
-// The tools with Yana's ids and a check before each call: an `execute` around the (durable) one, outside its saved
-// step, gives the call its id and asks `approve` (which may wait for the person); the call runs only when allowed. A
-// call that is not allowed saves no step.
+// The tools with a check before each call: an `execute` around the (durable) one, outside its saved step, asks
+// `approve` (which may wait for the person); the call runs only when allowed. A call that is not allowed saves no step.
 function checked(tools: Record<string, unknown>, chatTools: Record<string, ChatTool>, step: () => number) {
-  const ids = callIds();
   return Object.fromEntries(
     Object.entries(tools).map(([name, definition]) => {
       const approve = chatTools[name]?.approve;
@@ -908,9 +894,10 @@ function checked(tools: Record<string, unknown>, chatTools: Record<string, ChatT
         {
           ...inner,
           execute: async (input: unknown, options: { toolCallId: string }) => {
-            const id = ids(options.toolCallId);
-            const answer = approve ? await approve(input, { id, step: step() }) : { allowed: true as const };
-            return answer.allowed ? execute(input, { ...options, toolCallId: id }) : answer.result;
+            const answer = approve
+              ? await approve(input, { id: options.toolCallId, step: step() })
+              : { allowed: true as const };
+            return answer.allowed ? execute(input, options) : answer.result;
           },
         },
       ];
@@ -955,6 +942,9 @@ export async function* streamReply(
     images?: ImageLoader;
     // The most pictures in each model call, the newest, with what an older one is replaced by. A later call also turns
     // its oldest pictures into their lines before it leaves out messages to fit.
+    // The ids of the reply's calls so far: a later call with a taken id gets one of its own (see withOwnCallIds). Not
+    // set: the provider's ids, as a reply that began before this did.
+    callIds?: string[];
     // Whether the reply ends after the step that just ended, without another model call.
     stopNow?: () => boolean;
     // How often the AI SDK tries a failed call again by itself (1 unless said): 0 where the caller retries.
@@ -979,7 +969,11 @@ export async function* streamReply(
       const plain = withCleanErrors(
         (await languageModel(credential, modelId, options)) as Parameters<typeof withCleanErrors>[0],
       );
-      const model = request.durable ? request.durable.model(plain) : plain;
+      const durable = request.durable ? request.durable.model(plain) : plain;
+      // Each call with an id of its own in the reply, also after Keep going (`callIds`: the ids that it has already).
+      const model = request.callIds
+        ? withOwnCallIds(durable as Parameters<typeof withOwnCallIds>[0], new Set(request.callIds))
+        : durable;
       let current = 0;
       let lastTurn = false;
       let handoff = false;
@@ -1056,8 +1050,6 @@ export async function* streamReply(
         }),
       });
       let step = 0;
-      const shownIds = callIds();
-      const endedIds = callIds();
       // Google can repeat a tool call's queries in the metadata at the end of the same step.
       const reported = new Set<string>();
       for await (const part of result.fullStream) {
@@ -1086,7 +1078,7 @@ export async function* streamReply(
           for (const query of queries) reported.add(query);
           yield {
             type: 'tool-call',
-            id: shownIds(part.toolCallId),
+            id: part.toolCallId,
             name: part.toolName,
             ...(part.providerExecuted && { own: true as const, ...(queries.length && { queries }) }),
           };
@@ -1098,14 +1090,14 @@ export async function* streamReply(
           for (const query of queries) reported.add(query);
           yield {
             type: 'tool-result',
-            id: endedIds(part.toolCallId),
+            id: part.toolCallId,
             output: part.output,
             ...(part.providerExecuted && { own: true as const }),
             ...((kind === 'search' || kind === 'openPage' || kind === 'findInPage') && { action: kind }),
             ...(queries.length && { queries }),
           };
         }
-        if (part.type === 'tool-error') yield { type: 'tool-error', id: endedIds(part.toolCallId) };
+        if (part.type === 'tool-error') yield { type: 'tool-error', id: part.toolCallId };
         if (part.type === 'source' && part.sourceType === 'url')
           yield { type: 'source', url: part.url, title: part.title ?? '' };
         // The provider's answer broke off: what came is not the whole reply.

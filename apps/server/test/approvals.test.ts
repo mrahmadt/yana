@@ -18,8 +18,16 @@ const DENIED_NOTE =
 async function startFakeAi() {
   const state = {
     // `ids`: the calls' ids, as a provider that gives the same id twice.
-    script: [] as ({ calls: { name: string; args: Record<string, unknown> }[]; ids?: string[] } | { text: string })[],
+    script: [] as (
+      | { calls: { name: string; args: Record<string, unknown> }[]; ids?: string[] }
+      | { text: string }
+      | { hold: true }
+    )[],
     requests: [] as { messages: { role: string; content: string }[]; tools?: { function: { name: string } }[] }[],
+    // A request that took a `hold` answer, which never comes (as a model that is slow when the server stops), until
+    // `drop` breaks it off, as the server's end would.
+    held: false,
+    drop: () => {},
   };
   const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
     response.write(
@@ -47,6 +55,11 @@ async function startFakeAi() {
       const reply = String(parsed.messages?.[0]?.content ?? '').includes(INSTRUCTIONS);
       if (reply) state.requests.push(parsed);
       const next = reply ? state.script.shift() : undefined;
+      if (next && 'hold' in next) {
+        state.held = true;
+        state.drop = () => response.destroy();
+        return;
+      }
       if (next && 'calls' in next && parsed.tool_choice !== 'none') {
         send(response, {
           role: 'assistant',
@@ -159,11 +172,12 @@ async function newChat(name = 'Nora', person = admin, space = spaceId) {
         { timeout: 15_000, interval: 50 },
       );
     },
-    async ended(id: string): Promise<ChatMessage> {
+    async ended(id: string, attempt = 1): Promise<ChatMessage> {
       return vi.waitFor(
         async () => {
           const message = await reply(id);
-          if (!message || message.status === 'streaming') throw new Error('Still streaming');
+          if (!message || message.attempt < attempt || message.status === 'streaming')
+            throw new Error('Still streaming');
           return message;
         },
         { timeout: 15_000, interval: 50 },
@@ -207,7 +221,11 @@ describe('approvals', () => {
       name: 'practice_action',
       approval: { action: 'run a practice action', detail: 'It does nothing. It is here to try approvals.' },
     });
-    expect((await chat.listed()).newest).toMatchObject({ id, status: 'streaming', needsYou: true });
+    // The list reads the saved reply, which the card reaches a moment later.
+    await vi.waitFor(
+      async () => expect((await chat.listed()).newest).toMatchObject({ id, status: 'streaming', needsYou: true }),
+      { timeout: 10_000 },
+    );
     expect(await practiceSteps(id)).toBe(0);
 
     expect((await answer(card.approval.id, 'allow')).status).toBe(204);
@@ -469,11 +487,21 @@ describe('approvals', () => {
     let resume = () => {};
     const paused = new Promise<void>((resolve) => (resume = resolve));
     let asking = false;
+    // What the paused request gave, once it went on after Stop: the reply's workflow may end before it does.
+    let gave: (value: unknown) => void = () => {};
+    const opened = new Promise<unknown>((resolve) => (gave = resolve));
     const original = service.openApproval.bind(service);
     const spy = vi.spyOn(service, 'openApproval').mockImplementationOnce(async (...args: unknown[]) => {
       asking = true;
       await paused;
-      return original(...args);
+      try {
+        const result = await original(...args);
+        gave(result);
+        return result;
+      } catch (error) {
+        gave(error);
+        throw error;
+      }
     });
     try {
       ai.script.push({ calls: [PRACTICE] });
@@ -485,6 +513,7 @@ describe('approvals', () => {
       await vi.waitFor(async () => expect((await DBOS.getWorkflowStatus(workflowId))?.status).not.toBe('PENDING'), {
         timeout: 15_000,
       });
+      expect(await opened).toBe('ended');
       const { rows } = await yana.db.pool.query('select state from approvals where message_id = $1', [id]);
       expect(rows).toEqual([]);
       expect(await practiceSteps(id)).toBe(0);
@@ -521,13 +550,84 @@ describe('approvals', () => {
       },
       { timeout: 15_000 },
     );
-    expect(second.id).toBe('call_0~2');
+    expect(second.id).toBe('call_0-2');
     expect((await answer(second.approval?.id ?? '', 'deny')).status).toBe(204);
     const ended = await chat.ended(id);
     expect(ended.tools.map((call) => [call.id, call.status, call.approval?.decision])).toEqual([
       ['call_0', 'done', 'allowed'],
-      ['call_0~2', 'failed', 'denied'],
+      ['call_0-2', 'failed', 'denied'],
     ]);
+  });
+
+  it('fails an answer whose wake-up fails, so that it can be given again', async () => {
+    const chat = await newChat();
+    ai.script.push({ calls: [PRACTICE] }, { text: 'Ran it.' });
+    const id = await chat.say('Try an approval');
+    const card = await chat.card(id);
+    const spy = vi
+      .spyOn(DBOSClient.prototype, 'sendInTransaction')
+      .mockRejectedValueOnce(new Error('Query read timeout'));
+    try {
+      expect((await answer(card.approval.id, 'allow')).status).toBe(500);
+      expect(await rowOf(card.approval.id)).toEqual({ state: 'waiting', how: null });
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await answer(card.approval.id, 'allow')).status).toBe(204);
+    expect(await chat.ended(id)).toMatchObject({ status: 'complete', text: 'Ran it.' });
+  });
+
+  it('gives a call an id of its own after an invalid call with the same id', async () => {
+    const chat = await newChat();
+    ai.script.push(
+      { calls: [{ name: 'web_fetch', args: {} }], ids: ['call_0'] },
+      { calls: [PRACTICE], ids: ['call_0'] },
+      { text: 'Ran it.' },
+    );
+    const id = await chat.say('Try an approval');
+    const card = await chat.card(id);
+    expect(card.id).toBe('call_0-2');
+    expect((await answer(card.approval.id, 'allow')).status).toBe(204);
+    const ended = await chat.ended(id);
+    expect(ended.tools.map((call) => [call.id, call.name, call.status])).toEqual([
+      ['call_0', 'web_fetch', 'failed'],
+      ['call_0-2', 'practice_action', 'done'],
+    ]);
+  });
+
+  it('gives a call an id of its own after Keep going', async () => {
+    const current = (await admin.get('/api/settings/effort')).json;
+    const levels = { ...current.levels, balanced: { ...current.levels.balanced, turns: 2 } };
+    expect((await admin.put('/api/settings/effort', { ...current, levels })).status).toBe(204);
+    try {
+      const chat = await newChat();
+      ai.script.push({ calls: [PRACTICE], ids: ['call_0'] }, { text: 'Paused here.' });
+      const id = await chat.say('Try two approvals');
+      const first = await chat.card(id);
+      expect((await answer(first.approval.id, 'allow')).status).toBe(204);
+      expect(await chat.ended(id)).toMatchObject({ status: 'complete', continuable: true });
+      ai.script.push({ calls: [PRACTICE], ids: ['call_0'] }, { text: 'Both done.' });
+      const going = await admin.post(`/api/chats/${chat.chatId}/messages/${id}/continue`, { attempt: 1 });
+      expect(going.status).toBe(201);
+      const attempt: number = going.json.reply.attempt;
+      const second = await vi.waitFor(
+        async () => {
+          const call = (await chat.reply(id))?.tools.find((each) => each.status === 'waiting');
+          if (!call?.approval) throw new Error('No card yet');
+          return call;
+        },
+        { timeout: 15_000 },
+      );
+      expect(second.id).toBe('call_0-2');
+      expect((await answer(second.approval?.id ?? '', 'allow')).status).toBe(204);
+      const ended = await chat.ended(id, attempt);
+      expect(ended.tools.map((call) => [call.id, call.status, call.approval?.decision])).toEqual([
+        ['call_0', 'done', 'allowed'],
+        ['call_0-2', 'done', 'allowed'],
+      ]);
+    } finally {
+      await admin.put('/api/settings/effort', current);
+    }
   });
 
   it('offers no practice action while it is off', async () => {
@@ -553,7 +653,9 @@ describe('approvals across a restart', () => {
     await yana.restart();
     const again = await chat.card(id);
     expect(again.approval).toEqual(card.approval);
-    expect((await chat.listed()).newest).toMatchObject({ needsYou: true });
+    await vi.waitFor(async () => expect((await chat.listed()).newest).toMatchObject({ needsYou: true }), {
+      timeout: 10_000,
+    });
     expect((await answer(card.approval.id, 'allow')).status).toBe(204);
     const ended = await chat.ended(id);
     expect(ended).toMatchObject({ status: 'complete', text: 'Ran it after the restart.' });
@@ -591,6 +693,57 @@ describe('approvals across a restart', () => {
       ]);
       expect(await practiceSteps(id)).toBe(2);
     } finally {
+      await restore();
+    }
+  });
+
+  it('recovers a reply that began on a build without the check before each call as it ran', async () => {
+    const restore = await callsPerTurn(2);
+    // As on that build: no check before each call, the provider's ids, the calls counted inside their steps.
+    const patch = DBOS.patch.bind(DBOS);
+    const spy = vi
+      .spyOn(DBOS, 'patch')
+      .mockImplementation(async (name: string) => (name === 'calls-checked' ? false : patch(name)));
+    const script = (hold: boolean) =>
+      ai.script.push(
+        // Different calls, so that the reply is not taken as stuck; the third is past the limit.
+        {
+          calls: [PRACTICE, WEB_FETCH, { name: 'web_fetch', args: { url: 'https://example.org/' } }],
+          ids: ['a', 'b', 'c'],
+        },
+        // A later call with an id that was taken.
+        { calls: [PRACTICE], ids: ['a'] },
+        ...(hold ? [{ hold: true as const }] : []),
+        { text: 'Finished.' },
+      );
+    const shape = (message: ChatMessage) => ({
+      text: message.text,
+      status: message.status,
+      tools: message.tools.map((call) => [call.id, call.status, call.summary]),
+    });
+    try {
+      // The same reply without a restart, for what it gives on that build.
+      const plain = await newChat();
+      script(false);
+      const first = await plain.say('Run it thrice');
+      const expected = shape(await plain.ended(first));
+      const plainSteps = await practiceSteps(first);
+      expect(expected.tools).toContainEqual(['c', 'failed', 'Not run: too many calls at once']);
+      expect(expected.text).toBe('Finished.');
+
+      const chat = await newChat();
+      script(true);
+      const id = await chat.say('Run it thrice');
+      // Held at its last model call, after the calls ran: the server stops then.
+      await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 15_000 });
+      ai.held = false;
+      spy.mockRestore();
+      await yana.restart(async () => ai.drop());
+      const ended = await chat.ended(id, 2);
+      expect(shape(ended)).toEqual(expected);
+      expect(await practiceSteps(id)).toBe(plainSteps);
+    } finally {
+      spy.mockRestore();
       await restore();
     }
   });
