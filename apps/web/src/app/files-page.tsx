@@ -7,13 +7,15 @@ import {
   Eye,
   Folder,
   FolderInput,
+  FolderMinus,
+  Loader2,
   MessageCircle,
   Pencil,
   TextCursorInput,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { type FormEvent, useId, useRef, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, errorText } from '../api';
@@ -193,7 +195,7 @@ export function FilesPage() {
       </div>
       <MoveDialog
         file={moving}
-        folders={folders.map((item) => item.name)}
+        folders={folders}
         onClose={() => setMoving(null)}
         onMove={async (file, to) => {
           await change(file, { folder: to });
@@ -509,7 +511,8 @@ export function FolderChips({
   );
 }
 
-// Moves a file: to a folder it has, to a new one, or out of its folder. A refusal shows the server's words.
+// Moves a file: to a folder it has, out of its folder, or to a new folder. Tapping a choice moves it at once; a refusal
+// keeps the dialog open with the server's words.
 export function MoveDialog({
   file,
   folders,
@@ -517,94 +520,138 @@ export function MoveDialog({
   onMove,
 }: {
   file: FileView | null;
-  folders: string[];
+  folders: { name: string; count: number }[];
   onClose: () => void;
   onMove: (file: FileView, folder: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
   return (
-    <Dialog open={file !== null} title={t('files.moveTitle', { name: file?.name ?? '' })} onClose={onClose}>
-      {file && <MoveForm key={file.id} file={file} folders={folders} onClose={onClose} onMove={onMove} />}
+    <Dialog open={file !== null} title={t('files.moveTitle')} onClose={onClose}>
+      {file && <MoveForm key={file.id} file={file} folders={folders} onMove={onMove} />}
     </Dialog>
   );
 }
 
-// The choice is '' for no folder, a folder's name, or null for a new folder written in the field.
+// A folder's name as the person may write it: not empty, at most FILE_FOLDER_MAX characters, without / \ or a line
+// break. The server says the same, in its own words.
+export const folderNameFits = (name: string) => {
+  const trimmed = name.trim();
+  return trimmed !== '' && [...trimmed].length <= FILE_FOLDER_MAX && !/[/\\\n\r]/.test(trimmed);
+};
+
 export function MoveForm({
   file,
   folders,
-  onClose,
   onMove,
   initial,
 }: {
   file: FileView;
-  folders: string[];
-  onClose: () => void;
+  folders: { name: string; count: number }[];
   onMove: (file: FileView, folder: string) => Promise<void>;
-  initial?: { choice: string | null; name: string; error: string | null };
+  // For a test: the state after a refusal, or while a move is on its way.
+  initial?: { name?: string; error?: string | null; busy?: string | null };
 }) {
   const { t } = useTranslation();
-  const [choice, setChoice] = useState<string | null>(initial ? initial.choice : (file.folder ?? ''));
   const [name, setName] = useState(initial?.name ?? '');
-  const [busy, setBusy] = useState(false);
+  // The folder that the file is on its way to ('' for no folder).
+  const [busy, setBusy] = useState<string | null>(initial?.busy ?? null);
   const [error, setError] = useState<string | null>(initial?.error ?? null);
-  const group = useId();
-  const to = choice ?? name.trim();
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
+  const current = file.folder ?? '';
+  const move = async (to: string) => {
+    if (busy !== null || to === current) return;
+    setBusy(to);
     setError(null);
     try {
       await onMove(file, to);
     } catch (cause) {
       setError(errorText(cause));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
-  const option = (value: string | null, label: string) => (
-    <label key={value ?? '\n'} className="check">
-      <input type="radio" name={group} checked={choice === value} onChange={() => setChoice(value)} />
-      <bdi>{label}</bdi>
-    </label>
-  );
+  const fresh = name.trim();
+  const choices = [
+    { value: '', label: t('files.noFolder'), count: null as number | null },
+    ...folders.map((folder) => ({ value: folder.name, label: folder.name, count: folder.count })),
+  ];
   return (
-    <form className="stack" onSubmit={submit} noValidate>
-      <fieldset className="plain-fieldset stack-8">
-        <legend className="label">{t('files.folder')}</legend>
-        {folders.map((folder) => option(folder, folder))}
-        {option('', t('files.noFolder'))}
-        {option(null, t('files.newFolder'))}
-      </fieldset>
-      {choice === null && (
-        <Field label={t('files.newFolderName')} hint={t('files.folderHint', { max: FILE_FOLDER_MAX })} error={error}>
+    <div className="stack">
+      <p className="supporting move-file-name">
+        <bdi>{file.name}</bdi>
+      </p>
+      <ul className="folder-options">
+        {choices.map((choice) => {
+          const here = choice.value === current;
+          const Icon = choice.value === '' ? FolderMinus : Folder;
+          return (
+            <li key={choice.value === '' ? '\n' : choice.value}>
+              <button
+                type="button"
+                className={`folder-option ${here ? 'current' : ''}`}
+                aria-current={here || undefined}
+                aria-busy={busy === choice.value || undefined}
+                disabled={busy !== null && busy !== choice.value}
+                onClick={() => void move(choice.value)}
+              >
+                <Icon size={18} className="file-icon" aria-hidden="true" />
+                <span className="folder-option-text">
+                  <bdi className="file-name">{choice.label}</bdi>
+                  {choice.count !== null && (
+                    <span className="supporting">{t('files.folderCount', { count: choice.count })}</span>
+                  )}
+                </span>
+                {busy === choice.value ? (
+                  <Loader2 size={18} className="spinner" aria-hidden="true" />
+                ) : (
+                  here && (
+                    <>
+                      <Check size={18} aria-hidden="true" />
+                      <span className="visually-hidden">{t('files.currentFolder')}</span>
+                    </>
+                  )
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
+      <form
+        className="stack-8 folder-new"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (folderNameFits(fresh)) void move(fresh);
+        }}
+      >
+        <Field label={t('files.newFolder')} hint={t('files.folderHint', { max: FILE_FOLDER_MAX })}>
           {(props) => (
             <input
               {...props}
               className="input"
               dir="auto"
               value={name}
-              maxLength={FILE_FOLDER_MAX}
+              aria-invalid={(name !== '' && !folderNameFits(name)) || undefined}
               onChange={(event) => setName(event.target.value)}
             />
           )}
         </Field>
-      )}
-      {error && choice !== null && <p className="field-error">{error}</p>}
-      <div className="row spread">
-        <button type="button" className="button quiet" onClick={onClose}>
-          {t('common.cancel')}
-        </button>
-        <Button
-          type="submit"
-          variant="primary"
-          busy={busy}
-          disabled={(choice === null && to === '') || to === (file.folder ?? '')}
-        >
-          {t('files.moveConfirm')}
-        </Button>
-      </div>
-    </form>
+        <div className="row">
+          <Button
+            type="submit"
+            variant="primary"
+            busy={busy !== null && busy === fresh && fresh !== ''}
+            disabled={!folderNameFits(name) || (busy !== null && busy !== fresh)}
+          >
+            {t('files.createAndMove')}
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 }
 
