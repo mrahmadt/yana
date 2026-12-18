@@ -16,7 +16,9 @@ import {
   ProfileSchema,
   type ReplyMark,
   SpaceUpdateSchema,
+  type SpaceUsage,
   type SpaceView,
+  UsagePeriodSchema,
   type VoiceChoice,
   type VoiceList,
   VoiceSampleRequestSchema,
@@ -35,6 +37,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
   ServiceUnavailableException,
   UseGuards,
@@ -48,6 +51,7 @@ import { type AuthedRequest, SessionGuard, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
+import { UsageService } from '../settings/usage.service';
 import { DB } from '../tokens';
 import {
   ABOUT_YOU_HELP_MAX_OUTPUT_TOKENS,
@@ -107,6 +111,7 @@ export class AppController {
     @Inject(AiService) private readonly ai: AiService,
     @Inject(ServerSettingsService) private readonly serverSettings: ServerSettingsService,
     @Inject(DescribeService) private readonly describer: DescribeService,
+    @Inject(UsageService) private readonly usage: UsageService,
   ) {}
 
   // The models a person can choose for an assistant, and the server's defaults. Only each connection's name and chat
@@ -238,6 +243,18 @@ export class AppController {
       .update(user)
       .set({ aboutYou })
       .where(eq(user.id, userId(request)));
+  }
+
+  // The AI use of the person's own space; nobody else's, the admin's neither.
+  @Get('spaces/:id/usage')
+  @UseGuards(SignedInGuard)
+  async spaceUsage(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('period') period: unknown,
+  ): Promise<SpaceUsage> {
+    const parsed = parseBody(UsagePeriodSchema, period);
+    return this.usage.space(await this.ownSpace(request, id), parsed);
   }
 
   @Get('spaces/:id/about-you')

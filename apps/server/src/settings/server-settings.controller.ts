@@ -3,16 +3,28 @@ import {
   EffortSettingsSchema,
   MemorySettingsSchema,
   SearchSettingsInputSchema,
+  type ServerUsage,
+  UsagePeriodSchema,
 } from '@app/contracts';
-import { Body, Controller, Get, HttpCode, Inject, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AdminGuard } from '../guards';
 import { parseBody } from '../http';
 import { ServerSettingsService } from './server-settings.service';
+import { UsageService } from './usage.service';
 
 @Controller('api/settings')
 @UseGuards(AdminGuard)
 export class ServerSettingsController {
-  constructor(@Inject(ServerSettingsService) private readonly service: ServerSettingsService) {}
+  constructor(
+    @Inject(ServerSettingsService) private readonly service: ServerSettingsService,
+    @Inject(UsageService) private readonly usage: UsageService,
+  ) {}
+
+  // The AI use of the whole server.
+  @Get('usage')
+  serverUsage(@Query('period') period: unknown): Promise<ServerUsage> {
+    return this.usage.server(parseBody(UsagePeriodSchema, period));
+  }
 
   @Get('memory')
   async memory() {
