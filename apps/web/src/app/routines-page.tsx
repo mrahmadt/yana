@@ -8,9 +8,9 @@ import {
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Globe2, History, Pencil, Plus, Trash2 } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useOutletContext, useParams } from 'react-router';
+import { useLocation, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
@@ -115,6 +115,11 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedId, setFailedId] = useState<string>();
+  const selected = useLocation().hash.slice(1);
+  const hasSelection = list.data?.routines.some((r) => r.id === selected);
+  useEffect(() => {
+    if (hasSelection) document.getElementById(selected)?.scrollIntoView({ block: 'center' });
+  }, [selected, hasSelection]);
   const failure = assistant.error ?? list.error;
   const retry = () => {
     void assistant.refetch();
@@ -209,7 +214,7 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
         ) : (
           <ul className="list routines-list">
             {routines.map((r) => (
-              <li key={r.id}>
+              <li key={r.id} id={r.id}>
                 <div className="grow stack-8">
                   {r.done ? (
                     <div className="switch-text">

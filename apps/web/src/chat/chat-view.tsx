@@ -44,7 +44,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLocation, useNavigate, useOutletContext } from 'react-router';
+import { Link, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { sawReply } from '../app/activity';
 import { removeSavedReply, type SavedScope, saveReply } from '../app/saved-replies';
@@ -1070,6 +1070,48 @@ function PagePictures({ pictures, folded }: { pictures: PagePicture[]; folded: b
 // One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page and shows
 // its pictures (`pictures`: shown, waiting to be asked for, or under another read of the page); a search opens to
 // what it found.
+function ReminderAction({ action }: { action: NonNullable<ToolCall['reminder']> }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [undone, setUndone] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function undo() {
+    if (busy || !action.receiptId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api('POST', `/api/assistants/${action.assistantId}/routines/undo/${action.receiptId}`);
+      setUndone(true);
+      void client.invalidateQueries({ queryKey: ['routines'] });
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <span className="row">
+      <Link to={`/settings/assistant/${action.assistantId}/routines#${action.id}`}>
+        {t('settings.pages.assistant.routines')}
+      </Link>
+      {action.receiptId &&
+        (undone || action.undone ? (
+          <span role="status">{t('routines.undone')}</span>
+        ) : (
+          <Button variant="tonal" busy={busy} onClick={undo}>
+            {t('routines.undo')}
+          </Button>
+        ))}
+      {error && (
+        <span role="alert" className="field-error">
+          {error}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function ToolLine({
   call,
   pictures: picturesShown = 'open',
@@ -1115,6 +1157,7 @@ export function ToolLine({
           ) : (
             <span dir={dirOf(call.query ?? queries[0] ?? call.summary)}>{call.summary}</span>
           )}
+          {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}
           {more && (
             <>
               {' · '}

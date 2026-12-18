@@ -3817,6 +3817,12 @@ a.file-row-name:hover {
   gap: var(--space-4);
 }
 
+.routines-list > li:target {
+  background: var(--color-selection);
+  border-radius: var(--radius-control);
+  padding-inline: var(--space-8);
+}
+
 .routines-list .switch-row {
   min-inline-size: 0;
   gap: var(--space-8);

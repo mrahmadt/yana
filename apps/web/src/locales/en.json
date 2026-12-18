@@ -110,6 +110,8 @@
     "deleteConfirm": "Delete fact"
   },
   "routines": {
+    "undo": "Undo",
+    "undone": "Undone",
     "loading": "Loading routines…",
     "reminder": "Reminder",
     "lateReminder": "Reminder · Due {{date}} ({{zone}})",
