@@ -170,7 +170,7 @@ Icons come from one family, Lucide, on every platform.
 | Password and code | Allow password managers and paste. One-time codes support autofill and the number keyboard. |
 | Text area | Visible label, readable size, grows or scrolls within bounds. |
 | Choice | Checkbox for independent choices, radio for one of several, switch only for a setting that applies at once. Label and control share one target. |
-| Tabs and navigation | Visible and announced selected state, clear focus, predictable back. |
+| Tabs and navigation | Visible and announced selected state, clear focus, predictable back. `Tabs` in `apps/web/src/components/tabs.tsx` groups related views in equal segments. Tab enters on the selected view. Left and Right follow the visual order; Home and End select the first and last views. |
 | Menu | Labeled trigger, risky actions grouped last, keyboard and touch support. |
 | Page header | One title, optional useful context, one primary action, clearly lesser secondary actions. |
 | List row | Identity, label, optional detail or status, one main tap target and a ⋯ menu. Long text wraps. |
@@ -180,7 +180,7 @@ Icons come from one family, Lucide, on every platform.
 | Loading | `Loading` in `apps/web/src/components/loading.tsx`. Nothing for 300 ms, then a skeleton of the content's shape (chat, rows or form) with a shimmer; on a whole page still waiting after 1 s, the Working kite (the assistant's own when known) and words for what it waits for. An action the person started shows `Waiting`: a small Working kite and specific words. |
 | Refreshing | Content that stays on screen while it reloads keeps showing and gets a thin line moving under the page header instead of a skeleton. Build it with the first screen that refreshes this way. |
 | Dialog and sheet | Title, content, actions, close or back, safe scrolling, focus kept inside and returned on close. |
-| Destructive confirmation | Names the object and the real consequence; the confirm button is solid `danger`, Cancel is distinct. |
+| Confirmation | `ConfirmDialog` names the action and its consequence, with a distinct Cancel. Use solid `danger` for a loss (the default) and `primary` for an action that keeps the person’s data. |
 | Table | Stable headings, aligned values, a narrow-screen alternative or contained horizontal scroll. |
 
 ## Screen layouts
