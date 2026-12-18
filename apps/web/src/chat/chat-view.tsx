@@ -2,6 +2,7 @@ import {
   type AssistantView,
   type ChatMessage,
   isUnread,
+  type MessageFile,
   type ReadMark,
   speakable,
   type ToolCall,
@@ -13,6 +14,8 @@ import {
   Check,
   CircleAlert,
   Copy,
+  FileText,
+  FolderSearch,
   Globe,
   Loader2,
   Paperclip,
@@ -27,6 +30,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -43,7 +47,15 @@ import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { TextToggle } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
-import { AttachChip, type AttachState, FileCard, FilePreview, type FileRef, uploadFile } from '../files/files';
+import {
+  AttachChip,
+  type AttachState,
+  FileCard,
+  FilePreview,
+  type FileRef,
+  OpenFile,
+  uploadFile,
+} from '../files/files';
 import { copyText } from './clipboard';
 import { dirOf } from './direction';
 import { afterRefusal, type Draft, draftOf, keepDraft } from './drafts';
@@ -347,71 +359,73 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
             </div>
           )}
           {(chat.messages.length > 0 || onItsWay) && (
-            <PictureAddresses.Provider value={pictures}>
-              <ol ref={followList} className="chat-messages">
-                {chat.messages.flatMap((message) => [
-                  <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
-                    {message.role === 'user' ? (
-                      <>
-                        {message.files?.map((file, index) => (
-                          <FileCard
-                            // biome-ignore lint/suspicious/noArrayIndexKey: a message's files do not change order.
-                            key={index}
-                            file={file}
-                            onOpen={() => file.id && setPreviewing({ id: file.id, name: file.name, kind: file.kind })}
+            <OpenFile.Provider value={setPreviewing}>
+              <PictureAddresses.Provider value={pictures}>
+                <ol ref={followList} className="chat-messages">
+                  {chat.messages.flatMap((message) => [
+                    <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
+                      {message.role === 'user' ? (
+                        <>
+                          {message.files?.map((file, index) => (
+                            <FileCard
+                              // biome-ignore lint/suspicious/noArrayIndexKey: a message's files do not change order.
+                              key={index}
+                              file={file}
+                              onOpen={() => file.id && setPreviewing({ id: file.id, name: file.name, kind: file.kind })}
+                            />
+                          ))}
+                          {message.text !== '' && (
+                            <div className="bubble">
+                              <p dir={dirOf(message.text)}>{message.text}</p>
+                            </div>
+                          )}
+                          {message.delivery && (
+                            <p className="message-note">
+                              {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <Reply
+                            message={message}
+                            name={assistant.name}
+                            onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
+                            onKeepGoing={
+                              message === newest && message.continuable ? () => void chat.keepGoing(message) : undefined
+                            }
+                            busy={chat.busy}
                           />
-                        ))}
-                        {message.text !== '' && (
-                          <div className="bubble">
-                            <p dir={dirOf(message.text)}>{message.text}</p>
-                          </div>
-                        )}
-                        {message.delivery && (
-                          <p className="message-note">
-                            {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
-                          </p>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <Reply
-                          message={message}
-                          name={assistant.name}
-                          onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
-                          onKeepGoing={
-                            message === newest && message.continuable ? () => void chat.keepGoing(message) : undefined
-                          }
-                          busy={chat.busy}
-                        />
-                        <ReplyActions
-                          message={message}
-                          timeZone={me.user.timeZone ?? undefined}
-                          readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
-                          onCopied={() => setAnnounce(t('chat.copied'))}
-                        />
-                      </>
-                    )}
-                  </li>,
-                  ...(chat.summary?.throughSeq === message.seq
-                    ? [
-                        <li key="summary" className="chat-divider">
-                          {t('chat.summarized', { name: assistant.name })}
-                        </li>,
-                      ]
-                    : []),
-                ])}
-                {onItsWay && (
-                  <li className="message user">
-                    {onItsWay.file && <FileCard file={onItsWay.file} />}
-                    {onItsWay.text !== '' && (
-                      <div className="bubble">
-                        <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
-                      </div>
-                    )}
-                  </li>
-                )}
-              </ol>
-            </PictureAddresses.Provider>
+                          <ReplyActions
+                            message={message}
+                            timeZone={me.user.timeZone ?? undefined}
+                            readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
+                            onCopied={() => setAnnounce(t('chat.copied'))}
+                          />
+                        </>
+                      )}
+                    </li>,
+                    ...(chat.summary?.throughSeq === message.seq
+                      ? [
+                          <li key="summary" className="chat-divider">
+                            {t('chat.summarized', { name: assistant.name })}
+                          </li>,
+                        ]
+                      : []),
+                  ])}
+                  {onItsWay && (
+                    <li className="message user">
+                      {onItsWay.file && <FileCard file={onItsWay.file} />}
+                      {onItsWay.text !== '' && (
+                        <div className="bubble">
+                          <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
+                        </div>
+                      )}
+                    </li>
+                  )}
+                </ol>
+              </PictureAddresses.Provider>
+            </OpenFile.Provider>
           )}
         </section>
         {behind && (
@@ -529,7 +543,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
 }
 
 // What the assistant wrote, and how it ended. `onRetry`: this reply can be tried again now.
-function Reply({
+export function Reply({
   message,
   name,
   onRetry,
@@ -546,6 +560,9 @@ function Reply({
   const { t } = useTranslation();
   const pieces = replyPieces(message.text, message.tools);
   const { shownWith, folded } = pictureGalleries(message);
+  // The files the assistant handed back, as cards under what it wrote.
+  const shared = sharedFiles(message);
+  const openFile = useContext(OpenFile);
   // Still writing, with nothing that shows it: no text since the last call, and no call running.
   const waiting =
     message.status === 'streaming' &&
@@ -576,6 +593,18 @@ function Reply({
           <span />
           <span />
         </span>
+      )}
+      {shared.length > 0 && (
+        <div className="reply-files">
+          {shared.map((file, index) => (
+            <FileCard
+              // biome-ignore lint/suspicious/noArrayIndexKey: a reply's calls only grow at the end.
+              key={index}
+              file={file}
+              onOpen={() => file.id && openFile?.({ id: file.id, name: file.name, kind: file.kind })}
+            />
+          ))}
+        </div>
       )}
       {message.status !== 'streaming' && message.sources.length > 0 && <Sources sources={message.sources} />}
       {message.status === 'complete' && onKeepGoing && (
@@ -737,6 +766,39 @@ function ReplyActions({
   );
 }
 
+// The files that a reply shared with the person, in the order it shared them.
+export function sharedFiles(message: ChatMessage): MessageFile[] {
+  return message.tools.flatMap((call) =>
+    call.name === 'file_share' && call.status === 'done' && call.file ? [call.file] : [],
+  );
+}
+
+// The words of a call about a file ("Read handbook.txt"): the file's name keeps its own direction, so that an Arabic
+// name does not turn the line around.
+function FileSummary({ call }: { call: ToolCall }) {
+  const name = call.file?.name ?? '';
+  if (!name || !call.summary.endsWith(name)) return <>{call.summary}</>;
+  return (
+    <>
+      {call.summary.slice(0, -name.length)}
+      <bdi>{name}</bdi>
+    </>
+  );
+}
+
+// The sign of a call that ended well, by what it did.
+const TOOL_ICONS: Record<string, typeof Check> = {
+  web_search: Globe,
+  web_fetch: Globe,
+  google_search: Globe,
+  memory_search: Search,
+  remember: BookmarkCheck,
+  learned: BookmarkCheck,
+  files_find: FolderSearch,
+  file_read: FileText,
+  file_share: FileText,
+};
+
 type PagePicture = { url: string; alt: string };
 
 // Where a reply shows the pictures of the pages it read: under the first read of each page. While the reply is written,
@@ -829,18 +891,11 @@ export function ToolLine({
 }) {
   const { t } = useTranslation();
   const Icon =
-    call.status === 'running'
-      ? Loader2
-      : call.status === 'failed'
-        ? CircleAlert
-        : call.name === 'web_search' || call.name === 'web_fetch' || call.name === 'google_search'
-          ? Globe
-          : call.name === 'memory_search'
-            ? Search
-            : call.name === 'remember' || call.name === 'learned'
-              ? BookmarkCheck
-              : Check;
+    call.status === 'running' ? Loader2 : call.status === 'failed' ? CircleAlert : (TOOL_ICONS[call.name] ?? Check);
   const links = call.links ?? [];
+  const openFile = useContext(OpenFile);
+  // A file read opens its preview, as a page read links its page; a deleted file is only named.
+  const readFile = call.name === 'file_read' && call.status === 'done' && call.file?.id ? call.file : undefined;
   const page = call.name === 'web_fetch' && links.length === 1 ? links[0] : undefined;
   const found = !page && links.length > 0;
   const pictures = picturesShown === 'none' ? [] : pagePicturesOf(call);
@@ -857,6 +912,18 @@ export function ToolLine({
         <span>
           {page ? (
             <WebLink title={call.summary} url={page.url} />
+          ) : readFile && openFile ? (
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => readFile.id && openFile({ id: readFile.id, name: readFile.name, kind: readFile.kind })}
+            >
+              <FileSummary call={call} />
+            </button>
+          ) : call.file ? (
+            <span>
+              <FileSummary call={call} />
+            </span>
           ) : (
             <span dir={dirOf(call.query ?? queries[0] ?? call.summary)}>{call.summary}</span>
           )}

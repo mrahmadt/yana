@@ -49,10 +49,30 @@ export function mergeWithFiles(messages: ChatMessage[], incoming: ChatMessage[])
   const merged = mergeMessages(messages, incoming);
   const sent = new Map(incoming.filter((message) => message.files).map((message) => [message.id, message.files]));
   const had = new Map(messages.filter((message) => message.files).map((message) => [message.id, message.files]));
-  if (sent.size === 0 && had.size === 0) return merged;
+  // The files of the calls that the page has seen removed, by call: a later copy of the reply keeps them removed.
+  const removedCalls = new Set(
+    messages.flatMap((message) =>
+      message.tools.filter((call) => call.file?.id === null).map((call) => `${message.id}/${call.id}`),
+    ),
+  );
+  if (sent.size === 0 && had.size === 0 && removedCalls.size === 0) return merged;
   return merged.map((message) => {
+    let next = message;
     const files = stayRemoved(had.get(message.id), sent.get(message.id) ?? had.get(message.id));
-    return files && message.files !== files ? { ...message, files } : message;
+    if (files && message.files !== files) next = { ...next, files };
+    if (
+      removedCalls.size > 0 &&
+      message.tools.some((call) => call.file?.id && removedCalls.has(`${message.id}/${call.id}`))
+    )
+      next = {
+        ...next,
+        tools: message.tools.map((call) =>
+          call.file?.id && removedCalls.has(`${message.id}/${call.id}`)
+            ? { ...call, file: { ...call.file, id: null } }
+            : call,
+        ),
+      };
+    return next;
   });
 }
 

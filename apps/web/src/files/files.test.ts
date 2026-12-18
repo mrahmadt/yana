@@ -1,8 +1,10 @@
 import type { FileView } from '@app/contracts';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { FileRow } from '../app/files-page';
+import { DescriptionEditor, FileRow } from '../app/files-page';
 import { startI18n } from '../i18n';
 import { AttachChip, FileBody, FileCard } from './files';
 
@@ -10,6 +12,9 @@ beforeAll(() => startI18n(['en']));
 
 const ARABIC = 'خطة-رمضان.md';
 const nothing = () => {};
+const saved = async () => {};
+const withQueries = (element: ReactElement) =>
+  renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, element));
 
 describe('FileCard', () => {
   it('shows the name, which opens the preview', () => {
@@ -55,9 +60,25 @@ describe('AttachChip', () => {
 });
 
 describe('FileRow', () => {
-  const file: FileView = { id: 'f1', name: ARABIC, kind: 'csv', size: 3200, createdAt: '2026-12-17T10:00:00Z' };
-  const row = () =>
-    renderToStaticMarkup(createElement(FileRow, { file, onView: nothing, onUse: nothing, onDelete: nothing }));
+  const file: FileView = {
+    id: 'f1',
+    name: ARABIC,
+    kind: 'csv',
+    size: 3200,
+    createdAt: '2026-12-17T10:00:00Z',
+    description: null,
+    lastUsedAt: null,
+  };
+  const row = (over: Partial<FileView> = {}) =>
+    withQueries(
+      createElement(FileRow, {
+        file: { ...file, ...over },
+        onView: nothing,
+        onUse: nothing,
+        onDelete: nothing,
+        onSave: saved,
+      }),
+    );
 
   it('shows the name as the main target and the kind, size and date', () => {
     const html = row();
@@ -74,16 +95,64 @@ describe('FileRow', () => {
   });
 
   it('shows the same in English', () => {
-    const english = renderToStaticMarkup(
-      createElement(FileRow, {
-        file: { ...file, name: 'car-policy.txt', kind: 'text', size: 12_000 },
-        onView: nothing,
-        onUse: nothing,
-        onDelete: nothing,
-      }),
-    );
+    const english = row({ name: 'car-policy.txt', kind: 'text', size: 12_000 });
     expect(english).toMatch(/Text · 12 KB · added/);
     expect(english).toContain('aria-label="Delete car-policy.txt"');
+    expect(english).toContain('aria-label="Edit description of car-policy.txt"');
+  });
+
+  it('offers to add a description when there is none, and no last used before a use', () => {
+    const html = row();
+    expect(html).toContain('Add a description');
+    expect(html).not.toContain('last used');
+    expect(html).not.toContain('file-description');
+  });
+
+  it('shows the description in its own direction, and when the file was last used', () => {
+    const description = 'خطة الشهر: الإفطار مع العائلة كل جمعة، والتبرع في العشر الأواخر.';
+    const html = row({ description, lastUsedAt: '2026-12-18T08:00:00Z' });
+    expect(html).toContain(`<p class="file-description" dir="auto">${description}</p>`);
+    expect(html).toMatch(/CSV · 3\.2 KB · added [^<]*2026 · last used [^<]*2026/);
+    expect(html).not.toContain('Add a description');
+  });
+});
+
+describe('DescriptionEditor', () => {
+  const render = (over: Partial<Parameters<typeof DescriptionEditor>[0]> = {}) =>
+    renderToStaticMarkup(
+      createElement(DescriptionEditor, {
+        name: 'car-policy.txt',
+        text: 'Car insurance, valid to March 2027',
+        error: null,
+        busy: false,
+        onChange: nothing,
+        onSave: nothing,
+        onCancel: nothing,
+        ...over,
+      }),
+    );
+
+  it('shows the text with its count, Save and Cancel', () => {
+    const html = render();
+    expect(html).toContain('>Description</label>');
+    expect(html).toContain('34 of 300 characters');
+    expect(html).toContain('Car insurance, valid to March 2027</textarea>');
+    expect(html).toContain('>Save</button>');
+    expect(html).toContain('>Cancel</button>');
+  });
+
+  it('keeps what was typed beside the reason a save failed', () => {
+    const html = render({ text: 'x'.repeat(320), error: 'At most 300 characters' });
+    expect(html).toContain(`${'x'.repeat(320)}</textarea>`);
+    expect(html).toContain('class="field-error">At most 300 characters</p>');
+    expect(html).toContain('aria-invalid="true"');
+    expect(html).toMatch(/<button type="submit"[^>]*disabled/);
+  });
+
+  it('shows that it is saving', () => {
+    const html = render({ busy: true });
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('readOnly');
   });
 });
 

@@ -1,0 +1,113 @@
+import type { ChatMessage, ToolCall } from '@app/contracts';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { OpenFile } from '../files/files';
+import { startI18n } from '../i18n';
+import { emptyChat, reduceChat } from './chat-state';
+import { Reply, sharedFiles, ToolLine } from './chat-view';
+
+beforeAll(() => startI18n(['en']));
+
+const ARABIC = 'دليل-الموظف.txt';
+const call = (over: Partial<ToolCall>): ToolCall => ({
+  id: 'c1',
+  name: 'file_share',
+  offset: 0,
+  status: 'done',
+  summary: `Shared ${ARABIC}`,
+  file: { id: 'f1', name: ARABIC, kind: 'text' },
+  ...over,
+});
+const reply = (tools: ToolCall[], over: Partial<ChatMessage> = {}): ChatMessage => ({
+  id: 'r1',
+  seq: 2,
+  role: 'assistant',
+  text: 'Here is the handbook.',
+  status: 'complete',
+  attempt: 1,
+  error: null,
+  tools,
+  sources: [],
+  continuable: false,
+  delivery: null,
+  createdAt: '2026-12-18T10:00:00.000Z',
+  ...over,
+});
+const opening = (element: ReturnType<typeof createElement>) =>
+  renderToStaticMarkup(createElement(OpenFile.Provider, { value: () => {} }, element));
+
+describe('a shared file under a reply', () => {
+  it('shows the card that opens the preview, after what the reply wrote, and keeps the tool line', () => {
+    const html = opening(createElement(Reply, { message: reply([call({})]), name: 'Nora' }));
+    expect(html).toContain(`aria-label="Preview ${ARABIC}"`);
+    expect(html.indexOf('Here is the handbook.')).toBeLessThan(html.indexOf('class="reply-files"'));
+    expect(html).toContain(`Shared <bdi>${ARABIC}</bdi>`);
+  });
+
+  it('shows a deleted file as removed', () => {
+    const html = opening(
+      createElement(Reply, {
+        message: reply([call({ file: { id: null, name: ARABIC, kind: 'text' } })]),
+        name: 'Nora',
+      }),
+    );
+    expect(html).toContain('class="file-card removed"');
+    expect(html).toContain(`<bdi>${ARABIC}</bdi> · File removed`);
+  });
+
+  it('only counts shares that ended, with a file', () => {
+    expect(sharedFiles(reply([call({ status: 'running' }), call({ id: 'c2', file: undefined })]))).toEqual([]);
+    expect(sharedFiles(reply([call({ name: 'file_read' })]))).toEqual([]);
+  });
+});
+
+describe('the line of a file read', () => {
+  const read = call({ name: 'file_read', summary: `Read ${ARABIC}` });
+
+  it('opens the preview of the file', () => {
+    const html = opening(createElement(ToolLine, { call: read }));
+    expect(html).toContain(`<button type="button" class="link-button">Read <bdi>${ARABIC}</bdi></button>`);
+  });
+
+  it('only names a deleted file', () => {
+    const html = opening(
+      createElement(ToolLine, { call: { ...read, file: { id: null, name: ARABIC, kind: 'text' } } }),
+    );
+    expect(html).not.toContain('link-button');
+    expect(html).toContain(`Read <bdi>${ARABIC}</bdi>`);
+  });
+
+  it('shows a search of Files like a search, with its whole query', () => {
+    const query = `${'travel insurance and the car policy for next year '.repeat(3)}2027`;
+    const html = opening(
+      createElement(ToolLine, {
+        call: {
+          id: 'c3',
+          name: 'files_find',
+          offset: 0,
+          status: 'done',
+          summary: `Looked in Files: ${query.slice(0, 60)}…`,
+          query,
+        },
+      }),
+    );
+    expect(html).toContain('lucide-folder-search');
+    expect(html).toContain('Full search');
+  });
+});
+
+describe('a removed file of a call', () => {
+  it('stays removed when a later copy of the reply still has it', () => {
+    const removed = call({ file: { id: null, name: ARABIC, kind: 'text' } });
+    let state = reduceChat(emptyChat, {
+      type: 'loaded',
+      view: { chatId: 'c1', messages: [reply([removed])], hasEarlier: false, summary: null },
+    });
+    state = reduceChat(state, {
+      type: 'event',
+      event: { type: 'message', chatId: 'c1', assistantId: 'a1', message: reply([call({})], { attempt: 2 }) },
+    });
+    expect(state.messages[0]?.tools[0]?.file?.id).toBeNull();
+  });
+});
