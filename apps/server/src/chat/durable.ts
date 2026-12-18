@@ -81,6 +81,20 @@ export async function isFirstRun(tx: pg.Pool, workflowId: string): Promise<boole
   return rows.length === 0;
 }
 
+// The answer to a request for approval, as a reply's workflow waits for it: sent in the transaction of `tx`, where the
+// request's row is answered too, so an answered request always wakes its workflow (also one that waits again after a
+// restart). Answers that come while the server is down wait for the workflow in the database.
+const approvalTopic = (id: string) => `approval:${id}`;
+export async function wakeApproval(tx: pg.ClientBase, workflowId: string, approvalId: string): Promise<void> {
+  if (!client) throw new Error('Replies are not ready');
+  await client.sendInTransaction(tx, workflowId, { answered: true }, approvalTopic(approvalId));
+}
+
+// Waits in a reply's workflow for that answer, until `deadline` (epoch milliseconds); null when none came by then.
+// DBOS saves what it received, so a recovered reply gets the same answer.
+export const waitApproval = (approvalId: string, deadline: number) =>
+  DBOS.recv<{ answered: true }>(approvalTopic(approvalId), { deadlineEpochMS: deadline });
+
 // Ends a workflow that has not started yet or is running, as when the person stops a queued reply.
 export async function cancelReply(workflowId: string): Promise<void> {
   await DBOS.cancelWorkflow(workflowId);
