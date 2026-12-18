@@ -27,6 +27,11 @@ describe('describeSecret', () => {
       'رقم الحساب: 1234567890',
       'Card 4111 1111 1111 1111',
       '4111-1111-1111-1111',
+      // Arabic-Indic and Persian digits.
+      'رقم الحساب: ١٢٣٤٥٦٧٨٩٠',
+      '٤١١١ ١١١١ ١١١١ ١١١١',
+      '۴۱۱۱۱۱۱۱۱۱۱۱۱۱۱۱',
+      'الرقم السري ٤٤٧١',
     ])
       expect(describeSecret(text), text).toBe(true);
   });
