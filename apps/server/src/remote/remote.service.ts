@@ -40,7 +40,7 @@ class CloudError extends Error {
 export class RemoteAccessService implements OnApplicationShutdown {
   private readonly logger = new Logger('RemoteAccess');
   private link: PendingLink | null = null;
-  private connector: { close(): Promise<void> } | null = null;
+  private connector: ReturnType<typeof startTunnelConnector> | null = null;
   private status: ConnectorStatus = { state: 'offline' };
   // The extra addresses that sign-in accepts, kept in step with the settings.
   private origins: string[] = [];
@@ -191,16 +191,16 @@ export class RemoteAccessService implements OnApplicationShutdown {
     }
   }
 
-  async useLocal(): Promise<RemoteState> {
-    await this.disconnect();
+  async useLocal(replyPort?: number): Promise<RemoteState> {
+    await this.disconnect(replyPort);
     await this.save({ ...(await this.stored()), mode: 'local' });
     return this.state();
   }
 
-  async useCustom(customUrl: string): Promise<RemoteState> {
+  async useCustom(customUrl: string, replyPort?: number): Promise<RemoteState> {
     const url = new URL(customUrl);
     if (url.protocol !== 'https:') throw new BadRequestException('Enter an address that starts with https://');
-    await this.disconnect();
+    await this.disconnect(replyPort);
     await this.save({ ...(await this.stored()), mode: 'custom', customUrl: url.origin });
     return this.state();
   }
@@ -222,7 +222,7 @@ export class RemoteAccessService implements OnApplicationShutdown {
   }
 
   // Removes this server from the Yana Cloud account. The local address keeps working.
-  async disconnectCloud(): Promise<RemoteState> {
+  async disconnectCloud(replyPort?: number): Promise<RemoteState> {
     try {
       await this.call('DELETE', '/api/installation');
     } catch (error) {
@@ -230,11 +230,11 @@ export class RemoteAccessService implements OnApplicationShutdown {
       if (!(error instanceof BadRequestException && (error.getResponse() as { status?: number }).status === 401))
         throw error;
     }
-    return this.forget();
+    return this.forget(replyPort);
   }
 
-  private async forget(): Promise<RemoteState> {
-    await this.disconnect();
+  private async forget(replyPort?: number): Promise<RemoteState> {
+    await this.disconnect(replyPort);
     await this.settings.setSecret(CREDENTIAL, null);
     const stored = await this.stored();
     await this.settings.update({
@@ -269,11 +269,13 @@ export class RemoteAccessService implements OnApplicationShutdown {
     });
   }
 
-  private async disconnect() {
+  private async disconnect(replyPort?: number) {
     const connector = this.connector;
     this.connector = null;
     this.status = { state: 'offline' };
-    await connector?.close();
+    // Waiting on this request's own channel would prevent it from returning its result.
+    const closing = connector?.close(replyPort);
+    if (!replyPort) await closing;
   }
 
   async onApplicationShutdown() {

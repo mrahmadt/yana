@@ -25,14 +25,15 @@ export type ConnectorOptions = {
 
 const HANDSHAKE_MS = 10_000;
 const LOCAL_CONNECT_MS = 5_000;
+const FINAL_REPLY_MS = 10_000;
 const HEARTBEAT_MS = 20_000;
 const MAX_BACKOFF_MS = 30_000;
 
-export function startTunnelConnector(options: ConnectorOptions): { close(): Promise<void> } {
+export function startTunnelConnector(options: ConnectorOptions): { close(replyPort?: number): Promise<void> } {
   const { credential, target, tunnelUrl } = options;
   const gateway = new URL(tunnelUrl);
   const wsOrigin = `${gateway.protocol === 'https:' ? 'wss' : 'ws'}://${gateway.host}`;
-  const streams = new Set<{ stop(): void; closed: Promise<void> }>();
+  const streams = new Set<ReturnType<typeof openDataChannel>>();
   let control: WebSocket | undefined;
   let controlClosed: Promise<void> | undefined;
   let reconnect: NodeJS.Timeout | undefined;
@@ -57,6 +58,7 @@ export function startTunnelConnector(options: ConnectorOptions): { close(): Prom
     });
     socket.on('error', () => socket.terminate());
     socket.on('message', (data, binary) => {
+      if (stopped) return;
       const message = binary ? null : parseControlMessage(String(data));
       if (message?.type === 'hello' && !connected) {
         // The gateway must name this installation's own address on this tunnel.
@@ -97,11 +99,21 @@ export function startTunnelConnector(options: ConnectorOptions): { close(): Prom
   publish({ state: 'offline' });
   connectControl();
   return {
-    async close() {
+    async close(replyPort) {
       stopped = true;
       clearTimeout(reconnect);
+      if (connected) publish({ state: 'offline' });
+      connected = false;
+      // A request to disconnect can itself be coming through the tunnel. Keep just its channel alive until
+      // the gateway receives the reply and closes it. Closing control earlier would abort every channel.
+      const reply = replyPort ? [...streams].find((channel) => channel.localPort() === replyPort) : undefined;
       const closing = Promise.all([controlClosed, ...[...streams].map((channel) => channel.closed)]);
-      for (const channel of streams) channel.stop();
+      for (const channel of streams) if (channel !== reply) channel.stop();
+      if (reply) {
+        const deadline = setTimeout(reply.stop, FINAL_REPLY_MS).unref();
+        await reply.closed;
+        clearTimeout(deadline);
+      }
       control?.terminate();
       await closing;
     },
@@ -156,5 +168,5 @@ function openDataChannel(url: string, ticket: string, target: ConnectorOptions['
     upstream.pipe(stream);
     stream.pipe(upstream);
   });
-  return { stop, closed };
+  return { stop, closed, localPort: () => local?.localPort };
 }
