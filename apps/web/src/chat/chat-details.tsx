@@ -90,7 +90,7 @@ function Usage({ data }: { data: ChatUsage }) {
   const { t } = useTranslation();
   const count = (n: number | null) =>
     n === null ? (
-      <td aria-label={t('chat.commands.unreported')}>{t('chat.commands.missingCount')}</td>
+      <td aria-label={t('chat.commands.countUnavailable')}>{t('chat.commands.missingCount')}</td>
     ) : (
       <td>{formatNumber(n)}</td>
     );
@@ -103,31 +103,29 @@ function Usage({ data }: { data: ChatUsage }) {
   );
   return (
     <>
-      <div className="usage-scroll">
-        <table className="command-usage" aria-label={t('chat.commands.usage')}>
-          <thead>
-            <tr>
-              <th scope="col">{t('chat.commands.tokenHeading')}</th>
-              <th scope="col">{t('chat.commands.today')}</th>
-              <th scope="col">{t('chat.commands.overall')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {row('total')}
-            {row('input')}
-            {row('output')}
-          </tbody>
-          <tbody className="usage-cache">
-            <tr>
-              <th scope="rowgroup" colSpan={3}>
-                {t('chat.commands.cache')}
-              </th>
-            </tr>
-            {row('cacheRead')}
-            {row('cacheWrite')}
-          </tbody>
-        </table>
-      </div>
+      <table className="command-usage" aria-label={t('chat.commands.usage')}>
+        <thead>
+          <tr>
+            <th scope="col">{t('chat.commands.tokenHeading')}</th>
+            <th scope="col">{t('chat.commands.today')}</th>
+            <th scope="col">{t('chat.commands.overall')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {row('total')}
+          {row('input')}
+          {row('output')}
+        </tbody>
+        <tbody className="usage-cache">
+          <tr>
+            <th scope="rowgroup" colSpan={3}>
+              {t('chat.commands.cache')}
+            </th>
+          </tr>
+          {row('cacheRead')}
+          {row('cacheWrite')}
+        </tbody>
+      </table>
       <p className="supporting">{t('chat.commands.usageHint', { zone: data.timeZone })}</p>
     </>
   );

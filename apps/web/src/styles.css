@@ -2153,8 +2153,14 @@ a {
   padding-block-start: var(--space-4);
 }
 
-.usage-scroll {
+/* Tab already focuses the named panel. Let arrow keys scroll wide counts there while the hint stays in view. */
+.chat-details [role="tabpanel"]:has(> .command-usage) {
   overflow-x: auto;
+}
+
+.command-usage + p {
+  position: sticky;
+  inset-inline-start: 0;
 }
 
 .command-usage {
