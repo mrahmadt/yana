@@ -69,7 +69,8 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
 
   const linked = state.cloud;
   const usingCloud = state.mode === 'cloud' && linked;
-  const showConnected = usingCloud && !changing;
+  const suspended = linked?.status === 'suspended';
+  const showConnected = usingCloud && !changing && !suspended;
 
   const startLink = async () => {
     // The tab opens at once, so that the browser allows it, and goes to Yana Cloud when the code is ready.
@@ -101,7 +102,9 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   };
 
   const ready =
-    (choice === 'cloud' && Boolean(linked)) || choice === 'local' || (choice === 'custom' && customUrl.trim() !== '');
+    (choice === 'cloud' && Boolean(linked) && !suspended) ||
+    choice === 'local' ||
+    (choice === 'custom' && customUrl.trim() !== '');
   // In Settings, Save shows once the choice differs from the way in use.
   const unsaved =
     choice !== state.mode || (choice === 'custom' && customUrl.trim().replace(/\/$/, '') !== (state.customUrl ?? ''));
@@ -149,6 +152,8 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
               {choice === 'cloud' &&
                 (state.link ? (
                   <Approval state={state} opened={opened} busy={busy} call={call} />
+                ) : suspended ? (
+                  <Notice tone="warning">{t('setup.remote.connected.suspended')}</Notice>
                 ) : linked ? (
                   <div className="stack-8">
                     <p>
@@ -369,7 +374,9 @@ function Connected({
               ? t('setup.remote.connected.connecting')
               : cloud.status === 'off'
                 ? t('setup.remote.connected.off')
-                : t('setup.remote.connected.paused')}
+                : usage?.limitBytes === 0
+                  ? t('setup.remote.connected.noAllowance')
+                  : t('setup.remote.connected.paused')}
           </p>
           <div>
             <Button onClick={onChange}>{t('setup.remote.connected.change')}</Button>
@@ -395,7 +402,7 @@ function Connected({
         </label>
       </section>
 
-      {usage && (
+      {usage && usage.limitBytes > 0 && (
         <section className="stack-8" aria-labelledby="usage-title">
           <h2 id="usage-title">{t('setup.remote.connected.usageTitle')}</h2>
           {/* biome-ignore lint/a11y/useSemanticElements: the native meter cannot take the Clarity look in every browser. */}
