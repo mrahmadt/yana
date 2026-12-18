@@ -41,6 +41,21 @@ async function exchange(assistant: string, question: string, answer: string) {
 }
 
 describe('saved replies', () => {
+  it('never uses an unrelated question as a saved reminder title, even between a question and its reply', async () => {
+    const work = await space('Errands');
+    const chat = (await owner.get(`/api/assistants/${work.assistant}/chat`)).json.chatId;
+    const { rows } = await yana.db.pool.query(
+      `insert into messages (chat_id,role,text,routine) values
+      ($1,'user','Personal medical question',null),($1,'assistant','Post the letter',$2),($1,'assistant','An answer',null) returning id`,
+      [chat, { kind: 'reminder', dueAt: '2026-11-10T08:00Z', timeZone: 'UTC' }],
+    );
+    for (const row of rows.slice(1)) await owner.post(work.path, { messageId: row.id, attempt: 1 });
+    expect((await owner.get(work.path)).json).toMatchObject([
+      { title: 'Personal medical question' },
+      { title: 'Post the letter' },
+    ]);
+  });
+
   it('saves the original text and links once, even on concurrent saves, and unsaves without losing the chat', async () => {
     const work = await space('Work');
     const text = 'Of course!\n\n## **Friday’s launch**\n\n1. Test **checkout**.\n2. Check refunds.';

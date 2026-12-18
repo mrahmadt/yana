@@ -1626,6 +1626,32 @@ describe('summaries', () => {
     expect((await admin.get(`/api/chats/${chat}/summary?through=${summary?.through_seq}`)).status).toBe(404);
   });
 
+  it('keeps a late reminder separate from a private exchange during compaction', async () => {
+    await fresh();
+    await admin.put('/api/settings/memory', { mode: 'basic' });
+    const start = ai.summaryRequests.length;
+    const saves = ai.saveRequests.length;
+    try {
+      await yana.db.pool.query(
+        `insert into messages (chat_id,role,text,routine) values
+        ($1,'user','My PIN is 4971',null),($1,'assistant','Collect parcel',$2),($1,'assistant','You said 4971',null)`,
+        [chat, { kind: 'reminder', dueAt: '2020-01-04T06:00:00.000Z', timeZone: 'Asia/Riyadh' }],
+      );
+      await fill(30, 300);
+      ai.summary = 'The assistant sent a reminder.';
+      const { page } = await say('What happened?');
+      page.close();
+      const summary = JSON.stringify(ai.summaryRequests.slice(start));
+      expect(summary).not.toContain('4971');
+      expect(summary).toContain('Collect parcel');
+      expect(summary).toContain('2020-01-04 09:00');
+      expect(ai.saveRequests.length).toBeGreaterThan(saves);
+      expect(JSON.stringify(ai.saveRequests.slice(saves))).not.toMatch(/4971|Collect parcel/);
+    } finally {
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
   it('keeps no summary that is empty or not smaller, and tries again only once the chat has grown', async () => {
     await fresh();
     await fill(30, 300);
@@ -2270,6 +2296,11 @@ describe('effort and Keep going', () => {
     expect(last?.messages[0]?.content).toBe(ai.requests.at(-2)?.messages[0]?.content);
     expect(JSON.stringify(last?.messages.at(-1))).toContain('press Keep going');
 
+    // A reminder after the reply is independent; it does not consume Keep going.
+    await yana.db.pool.query(
+      "insert into messages (chat_id,role,text,routine) values ($1,'assistant','Take a break',$2)",
+      [chat, { kind: 'reminder', dueAt: '2020-01-04T06:00:00Z', timeZone: 'Asia/Riyadh' }],
+    );
     // Keep going: the same message goes on, after what it said, from its steps.
     const page = await listen(admin);
     const going = await admin.post(`/api/chats/${chat}/messages/${ended.id}/continue`, { attempt: ended.attempt });

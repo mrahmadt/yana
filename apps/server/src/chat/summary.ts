@@ -10,7 +10,7 @@ import { looksLikeSecret } from '../memory/secret-like';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { ChatEvents } from './events';
-import { dayOf, stampOf } from './instructions';
+import { dayOf, routineContext, stampOf } from './instructions';
 import { messageView } from './message-view';
 import { keepOf, newestLines, outputShare, PER_MESSAGE, rawTokens, roomOf, thresholdOf, UNCALIBRATED } from './size';
 
@@ -226,7 +226,10 @@ export class SummaryService {
     usable.forEach((row, index) => {
       if (!looksLikeSecret(row.text)) return;
       secret.add(index);
-      const other = row.role === 'user' ? index + 1 : index - 1;
+      if (row.routine) return;
+      const direction = row.role === 'user' ? 1 : -1;
+      let other = index + direction;
+      while (usable[other]?.routine) other += direction;
       if (usable[other] && usable[other]?.role !== row.role) secret.add(other);
     });
     const part = usable.slice(0, first).filter((_, index) => !secret.has(index));
@@ -362,7 +365,11 @@ export class SummaryService {
     const lines = part
       .filter((row) => !looksLikeSecret(row.text))
       .flatMap((row) =>
-        chunksOf(row.text, pieceRoom - 50, cost).map((text) => ({
+        chunksOf(
+          row.routine ? routineContext(row.routine, row.createdAt, row.text, job.zone) : row.text,
+          pieceRoom - 50,
+          cost,
+        ).map((text) => ({
           at: dayOf(row.createdAt, job.zone),
           who: who(row),
           text,
