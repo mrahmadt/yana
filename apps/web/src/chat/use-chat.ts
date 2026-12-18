@@ -4,6 +4,7 @@ import { api, errorText } from '../api';
 import { chatFeed } from './chat-feed';
 import { emptyChat, reduceChat } from './chat-state';
 import { chatsStreamOpen, listenToChats } from './events';
+import { onFileRemoved } from './removed-files';
 
 // The chat with one assistant: its messages, kept up to date while the page is open, and what the person can do in it.
 // Mount it with the assistant's id as `key`, so that another assistant starts from nothing.
@@ -26,6 +27,9 @@ export function useChat(assistantId: string) {
       stop();
     };
   }, [assistantId]);
+
+  // A file deleted elsewhere on this page shows removed at once, in every message loaded.
+  useEffect(() => onFileRemoved((fileId) => dispatch({ type: 'file-removed', fileId })), []);
 
   useEffect(() => {
     if (!state.stale) return;

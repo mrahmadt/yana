@@ -6,6 +6,7 @@ import { OpenFile } from '../files/files';
 import { startI18n } from '../i18n';
 import { emptyChat, reduceChat } from './chat-state';
 import { Reply, sharedFiles, ToolLine } from './chat-view';
+import { fileRemoved, onFileRemoved } from './removed-files';
 
 beforeAll(() => startI18n(['en']));
 
@@ -128,5 +129,37 @@ describe('a removed file of a call', () => {
     const other = call({ file: { id: 'f3', name: 'other.txt', kind: 'text' } });
     const state = event(load([reply([removed])]), reply([other], { tools: [other, call({ id: 'c9' })] }));
     expect(state.messages[0]?.tools.find((item) => item.id === 'c1')?.file?.id).toBe('f3');
+  });
+});
+
+describe('a file deleted on this page', () => {
+  it('shows removed in every loaded message, person cards and calls, without a reload', () => {
+    const person: ChatMessage = {
+      ...reply([], { id: 'u1', seq: 1, role: 'user', text: 'Old question' }),
+      files: [
+        { id: 'f1', name: ARABIC, kind: 'text' },
+        { id: 'f2', name: 'other.txt', kind: 'text' },
+      ],
+    };
+    const old = reply([call({ id: 'c1', name: 'file_read' }), call({ id: 'c2' })], { id: 'r0', seq: 2 });
+    const kept = reply([call({ file: { id: 'f2', name: 'other.txt', kind: 'text' } })], { id: 'r9', seq: 900 });
+    let state = reduceChat(emptyChat, {
+      type: 'loaded',
+      view: { chatId: 'c1', messages: [person, old, kept], hasEarlier: false, summary: null },
+    });
+    state = reduceChat(state, { type: 'file-removed', fileId: 'f1' });
+    expect(state.messages[0]?.files?.map((file) => file.id)).toEqual([null, 'f2']);
+    expect(state.messages[1]?.tools.map((item) => item.file?.id)).toEqual([null, null]);
+    expect(state.messages[2]).toBe(kept);
+    expect(reduceChat(state, { type: 'file-removed', fileId: 'f9' })).toBe(state);
+  });
+
+  it('is told to every open chat', () => {
+    const heard: string[] = [];
+    const stop = onFileRemoved((id) => heard.push(id));
+    fileRemoved('f1');
+    stop();
+    fileRemoved('f2');
+    expect(heard).toEqual(['f1']);
   });
 });
