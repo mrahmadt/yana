@@ -37,6 +37,7 @@ import {
   chatSummaries,
   chats,
   fileReads,
+  files,
   messageFiles,
   messages,
   spaces,
@@ -51,7 +52,7 @@ import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
 import {
-  cutAt,
+  cutAtLeast,
   exchangesOf,
   fileBlock,
   fileReference,
@@ -150,6 +151,8 @@ type Run = {
   // the first request read it, which a smaller try of the same request reuses (a file deleted meanwhile included).
   files?: { kept: string[]; leaving: string[] };
   fileContents?: Map<string, string>;
+  // Whether a file that the reply answers goes only in part, as its first request decided.
+  filePartial?: boolean;
   // Whether its workflow takes the step of the files (false for a workflow that began on a build without it).
   fileStep?: boolean;
   // The addresses that the chat's saved messages let a page read open, read at the reply's first page read.
@@ -234,6 +237,9 @@ const fileTooLong = (name: string, model: string) =>
   `${name} is too long for ${model} to read at once. Attach a shorter part of it, or choose a model with a larger context window.`;
 // What the instructions, the tools and the reply's first steps take, at most, before a file is counted.
 const FIXED_ALLOWANCE = 8000;
+// A long file goes in part, and the model's server refuses the tools that read the rest.
+const TOOLS_NEEDED =
+  'This file is longer than the model can read at once, and this model cannot read the rest with tools. Attach a shorter part, or choose another model.';
 // The least of a long file that goes with a message; a model that cannot hold this much refuses the file.
 const LONG_START = 2000;
 const messageTooLong = (model: string) =>
@@ -381,7 +387,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const model = await this.model(chat);
     const file = fileIds[0] ? await this.files.row(userId, fileIds[0], chat.assistantId) : null;
     const end = file ? await this.checkFits(chat, model, file, text) : null;
-    if (file) await this.files.touch([file.id]);
     const card = file ? [{ id: file.id, name: file.name, kind: file.kind as MessageFile['kind'] }] : undefined;
     await this.settleOrphan(chat);
     const run = this.register(chat, randomUUID(), model);
@@ -403,6 +408,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             await tx
               .insert(messageFiles)
               .values({ messageId: waiting[0].id, fileId: file.id, name: file.name, kind: file.kind, end });
+          if (file) await tx.update(files).set({ lastUsedAt: new Date() }).where(eq(files.id, file.id));
           return waiting;
         }
         // Messages that still waited, as after a reply that broke off, are answered by this reply.
@@ -425,6 +431,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           await tx
             .insert(messageFiles)
             .values({ messageId: person.id, fileId: file.id, name: file.name, kind: file.kind, end });
+        if (file) await tx.update(files).set({ lastUsedAt: new Date() }).where(eq(files.id, file.id));
         // A new message: an earlier reply that stopped at its effort limit no longer goes on. Only once the message
         // is saved, so a Send that loses to Keep going leaves the reply going on as it is.
         await tx
@@ -515,7 +522,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const half = Math.floor(free / 2);
     let end = Math.min(content.length, Math.floor((half * 4) / multiplier));
     while (end > 0 && tokensOf(content.slice(0, end)) > half) end = Math.floor(end * 0.9);
-    end = cutAt(content, 0, end);
+    end = cutAtLeast(content, 0, end, LONG_START);
     if (end < LONG_START) throw new BadRequestException(fileTooLong(file.name, model.ref.model));
     return end;
   }
@@ -1394,6 +1401,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       maxOutputTokens: request.maxOutputTokens,
       estimate: request.estimate,
       counted: request.counted,
+      withoutTools: request.withoutTools ?? null,
     }));
     return {
       ...request,
@@ -1404,6 +1412,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       fit: { ...request.fit, shorter: saved.shorter },
       estimate: saved.estimate,
       counted: saved.counted,
+      ...(saved.withoutTools === false && { withoutTools: false as const, toolsRefused: TOOLS_NEEDED }),
     };
   }
 
@@ -1501,19 +1510,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           // The part read, kept with the reply's try, once: a replayed step does not run again.
           record: async (callId, row, start, end) => {
             if (!callId) return;
-            await this.db
-              .insert(fileReads)
-              .values({
-                messageId: run.id,
-                workflowId: run.workflowId,
-                callId,
-                fileId: row.id,
-                name: row.name,
-                start,
-                end,
-              })
-              .onConflictDoNothing();
-            await this.files.touch([row.id]);
+            await this.db.transaction(async (tx) => {
+              const [added] = await tx
+                .insert(fileReads)
+                .values({
+                  messageId: run.id,
+                  workflowId: run.workflowId,
+                  callId,
+                  fileId: row.id,
+                  name: row.name,
+                  start,
+                  end,
+                })
+                .onConflictDoNothing()
+                .returning({ callId: fileReads.callId });
+              if (added) await tx.update(files).set({ lastUsedAt: new Date() }).where(eq(files.id, row.id));
+            });
           },
         })),
     };
@@ -1576,7 +1588,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // The person's messages since the last reply of another task: what this reply answers, never left out to fit.
     const answered = before.findLast((row) => row.role === 'assistant' && !task.has(row.id))?.seq ?? 0;
     // The person's attached files: their content in their messages while in view, a reference line afterwards.
-    const attached = await this.attachedFiles(run, before, answered, task, room, cost);
+    const attached = await this.attachedFiles(
+      run,
+      before,
+      answered,
+      task,
+      Math.max(0, room - cost(instructions(true, '')) - cost(toolsText) - TOOL_ROOM),
+      cost,
+    );
     // While a file is in view, OpenAI's own search reads only pages it already holds (the owner's decision). It follows
     // the saved choice, so a recovered reply searches as the first try did, also after a file was deleted.
     if ((attached.inView || run.choices.fileTools) && ownSearch)
@@ -1693,7 +1712,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       runTools,
       maxSteps: MAX_STEPS,
       // With a file that goes only in part, a server that refuses tools is not asked again without them.
-      ...(attached.partial && { withoutTools: false }),
+      ...(attached.partial && { withoutTools: false as const, toolsRefused: TOOLS_NEEDED }),
       messages: conversation,
       durable: durableReply,
       // After each step that called tools: whether the person's messages wait to join, saved once as a step.
@@ -1808,8 +1827,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       people.length === 0
         ? []
         : await this.db.select().from(messageFiles).where(inArray(messageFiles.messageId, people));
-    // Reads of the try that each reply shows now: a try replaced by Try again has another workflow.
-    const tries = new Map(replies.map((row) => [row.id, row.workflowId ?? '']));
+    // Reads of the calls that each reply shows now: Keep going keeps its calls (in a new workflow), Try again clears
+    // them. When one call id was read by several workflows, the newest counts.
+    const shown = new Map(replies.map((row) => [row.id, new Set((row.tools as ToolCall[]).map((call) => call.id))]));
     const readRows = (
       replies.length === 0
         ? []
@@ -1822,11 +1842,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                 replies.map((row) => row.id),
               ),
             )
-    ).filter((row) => tries.get(row.messageId) === row.workflowId);
+    )
+      .filter((row) => shown.get(row.messageId)?.has(row.callId))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .filter(
+        (row, index, all) =>
+          all.findIndex((each) => each.messageId === row.messageId && each.callId === row.callId) === index,
+      );
     const seqOf = new Map(before.map((row) => [row.id, row.seq]));
     const readId = (row: { messageId: string; workflowId: string; callId: string }) =>
       `read|${row.messageId}|${row.workflowId}|${row.callId}`;
-    const occurrences: (Occurrence & { start: number; end: number | null; callId?: string; messageId: string })[] = [
+    const occurrences: (Occurrence & {
+      start: number;
+      end: number | null;
+      callId?: string;
+      messageId: string;
+      order: number;
+    })[] = [
       ...attached.map((row) => ({
         id: row.messageId,
         messageId: row.messageId,
@@ -1836,6 +1868,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         left: row.leftViewAt !== null,
         start: 0,
         end: row.end,
+        order: 0,
       })),
       ...readRows.map((row) => ({
         id: readId(row),
@@ -1847,6 +1880,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         left: row.leftViewAt !== null,
         start: row.start,
         end: row.end,
+        order: row.createdAt.getTime(),
       })),
     ];
     // A workflow that began on a build without files takes no such step, so that it recovers as it was saved.
@@ -1888,6 +1922,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     });
     const kept = new Set(run.files.kept);
     // The content is read once for the reply: a smaller try of its request, after a file was deleted, sends the same.
+    const fileChars = new Map<string, number>();
     if (!run.fileContents) {
       const contents = new Map<string, string>();
       for (const each of occurrences)
@@ -1895,6 +1930,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           const file = await this.files.row(run.userId, each.fileId, run.assistantId).catch(() => null);
           const text = file && (await this.files.textOf(file).catch(() => null));
           if (typeof text !== 'string') continue;
+          fileChars.set(each.id, text.length);
           const end = Math.min(each.end ?? text.length, text.length);
           contents.set(
             each.id,
@@ -1917,7 +1953,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .filter((row) => row.role === 'user' && row.seq > answered)
         .reduce((sum, row) => sum + cost(row.text) + PER_MESSAGE, 0);
     let older = Math.floor(Math.max(0, room - requiredCost) / 2);
-    for (const each of [...occurrences].sort((a, b) => b.seq - a.seq)) {
+    for (const each of [...occurrences].sort((a, b) => b.seq - a.seq || b.order - a.order)) {
       let block = contents.get(each.id) ?? null;
       if (block !== null && each.seq <= answered) {
         const size = cost(block);
@@ -1933,10 +1969,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         });
     }
     // A file this reply answers that goes only in part: the model must be able to read on.
-    const partial = occurrences.some(
+    // A file this reply answers that goes only in part, by its cut: the model must be able to read on. Decided with the
+    // reply's first request, and saved with the request, so a recovered reply keeps it.
+    run.filePartial ??= occurrences.some(
       (each) =>
-        each.seq > answered && each.callId === undefined && contents.get(each.id)?.includes('\n[The file goes on: '),
+        each.seq > answered &&
+        each.callId === undefined &&
+        kept.has(each.id) &&
+        each.end !== null &&
+        each.end < (fileChars.get(each.id) ?? 0),
     );
+    const partial = run.filePartial;
     return { texts, reads, inView: run.files.kept.length > 0, partial };
   }
 

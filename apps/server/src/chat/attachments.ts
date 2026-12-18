@@ -96,6 +96,14 @@ export function cutAt(text: string, start: number, end: number): number {
   return line >= start + Math.floor(((at - start) * 4) / 5) ? line + 1 : at;
 }
 
+// The same, never shorter than `least` when that much fits: a line break must not make a part too short.
+export function cutAtLeast(text: string, start: number, end: number, least: number): number {
+  const at = cutAt(text, start, end);
+  if (at - start >= least || end - start < least || end >= text.length) return at;
+  const code = text.charCodeAt(end - 1);
+  return code >= 0xd800 && code <= 0xdbff ? end - 1 : end;
+}
+
 // What stays in place of a file whose content is no longer in view.
 export function fileReference(name: string, removed: boolean, id?: string | null): string {
   const named = id ? `${name} (id ${id})` : name;
