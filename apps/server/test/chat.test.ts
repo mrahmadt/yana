@@ -459,6 +459,23 @@ describe('chat', () => {
     saraPage.close();
   });
 
+  it('checks the selected space before opening or creating a chat alongside its assistant', async () => {
+    const work = (await admin.get('/api/me')).json.spaces[0];
+    const other = (await admin.post('/api/spaces', { name: 'Travel', assistantName: 'Guide' })).json;
+    const path = `/api/assistants/${other.mainAssistantId}/chat`;
+    try {
+      expect((await admin.get(`${path}?spaceId=${work.id}`)).status).toBe(404);
+      expect((await sara.get(`${path}?spaceId=${other.id}`)).status).toBe(404);
+      const made = await yana.db.pool.query('select id from chats where assistant_id = $1', [other.mainAssistantId]);
+      expect(made.rowCount).toBe(0);
+      const opened = await admin.get(`${path}?spaceId=${other.id}`);
+      expect(opened.status).toBe(200);
+      expect((await admin.get(path)).json.chatId).toBe(opened.json.chatId);
+    } finally {
+      await admin.request('DELETE', `/api/spaces/${other.id}`);
+    }
+  });
+
   it('reads a reply aloud only when a connection can speak, and only in the person’s own chat', async () => {
     // The test's connection cannot speak, so Read aloud is not offered and a request is refused plainly.
     expect((await admin.get('/api/me')).json.readAloud).toEqual({ mode: 'off', provider: null, voice: null });

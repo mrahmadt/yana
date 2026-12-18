@@ -1,4 +1,4 @@
-import { type AiDefaultsView, type AssistantView, activityOf } from '@app/contracts';
+import { type AiDefaultsView, type AssistantView, activityOf, type SpaceView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, FolderOpen, Settings } from 'lucide-react';
 import { useRef } from 'react';
@@ -6,6 +6,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api } from '../api';
 import { ChatView } from '../chat/chat-view';
+import { useChat } from '../chat/use-chat';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { RowMenu } from '../components/overlay';
@@ -32,18 +33,27 @@ export function SpaceHome() {
 export function AssistantPage() {
   const { t } = useTranslation();
   const { assistantId = '' } = useParams();
-  const { me, space, drawerButton } = useOutletContext<ShellContext>();
+  const { me, space } = useOutletContext<ShellContext>();
+  if (!space) return <Notice tone="error">{t('common.notFound')}</Notice>;
+  return <AssistantChat key={`${me.user.id}:${space.id}:${assistantId}`} assistantId={assistantId} space={space} />;
+}
+
+function AssistantChat({ assistantId, space }: { assistantId: string; space: SpaceView }) {
+  const { t } = useTranslation();
+  const { me, drawerButton } = useOutletContext<ShellContext>();
   const navigate = useNavigate();
+  // Load both on the same visit, but show messages only once the assistant matches the space.
+  const chat = useChat(assistantId, space.id);
   const assistant = useQuery({
     queryKey: ['assistant', assistantId],
     queryFn: () => api<AssistantView>('GET', `/api/assistants/${assistantId}`),
   });
   // What it is doing, and its photo, as the sidebar has them: kept up to date by the chats' events.
-  const listed = useAssistants(space?.id).data?.find((item) => item.id === assistantId);
-  const saved = useSavedMarks({ userId: me.user.id, spaceId: space?.id ?? '' });
+  const listed = useAssistants(space.id).data?.find((item) => item.id === assistantId);
+  const saved = useSavedMarks({ userId: me.user.id, spaceId: space.id });
 
   if (assistant.isPending) return <Loading shape="chat" label={t('pages.openingChat')} kite={listed?.kite} page />;
-  if (!assistant.data || !space || assistant.data.spaceId !== space.id)
+  if (!assistant.data || assistant.data.spaceId !== space.id)
     return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
   const view = listed ?? assistant.data;
   const words = activityWords(activityOf(view.newest));
@@ -104,7 +114,7 @@ export function AssistantPage() {
           </Button>
         </Notice>
       )}
-      <ChatView key={view.id} assistant={view} marks={saved.data} />
+      <ChatView assistant={view} marks={saved.data} chat={chat} />
     </>
   );
 }
