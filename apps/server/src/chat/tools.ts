@@ -30,6 +30,6 @@ export type RunTool = {
   description: string;
   input: z.ZodType;
   pending: string;
-  // `signal`: aborts when the reply is stopped; `callId`: the call's id, as the provider named it, in a reply.
+  // `signal`: aborts when the reply is stopped; `callId`: identifies a call across steps of the reply.
   run(input: unknown, context: { signal: AbortSignal; callId?: string; step?: number }): Promise<ToolOutcome>;
 };

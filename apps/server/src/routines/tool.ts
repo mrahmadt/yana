@@ -5,8 +5,9 @@ import type { ChatWrite, RoutinesService } from './routines.service';
 
 const input = z.object({
   action: z.enum(['list', 'save', 'pause', 'resume', 'delete']),
+  offset: z.number().int().nonnegative().optional().describe('For list, continue at nextOffset.'),
   id: z.uuid().optional().describe('Existing reminder ID from list. Required for pause, resume or delete.'),
-  message: z.string().optional().describe('The exact words to deliver, required for save.'),
+  message: z.string().optional().describe('Exact words. Omit on edits by ID to keep them, never copy a preview.'),
   name: z.string().optional(),
   minutes: z.number().int().positive().max(5256000).optional().describe('For a delay, whole minutes from the request.'),
   date: z.iso.date().optional().describe('Local YYYY-MM-DD, with time instead of minutes.'),
@@ -32,7 +33,7 @@ const refused = (error: string): ToolOutcome => ({
 export function routineTool(
   service: RoutinesService,
   context: Omit<ChatWrite, 'signal' | 'callId' | 'step'>,
-  readOnly: () => boolean,
+  restriction: () => string | null,
 ): RunTool {
   return {
     input,
@@ -41,8 +42,8 @@ export function routineTool(
     pending: 'Checking reminders…',
     async run(raw, { signal, callId, step }) {
       const command = input.parse(raw);
-      if (command.action !== 'list' && readOnly())
-        return refused('Ask the person to request this change separately, without reading outside material.');
+      const reason = restriction();
+      if (command.action !== 'list' && reason) return refused(reason);
       if (!callId || step === undefined) return refused('This reminder was not saved.');
       try {
         return await service.fromChat({ ...context, signal, callId, step }, command);
