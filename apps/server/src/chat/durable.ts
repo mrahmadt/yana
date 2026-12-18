@@ -1,4 +1,4 @@
-import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk';
+import { DBOS, DBOSClient, Error as DBOSErrors } from '@dbos-inc/dbos-sdk';
 import { durableCalls, durableTools } from '@dbos-inc/vercel-ai';
 import { type LanguageModel, wrapLanguageModel } from 'ai';
 import type pg from 'pg';
@@ -89,6 +89,9 @@ export async function wakeApproval(tx: pg.ClientBase, workflowId: string, approv
   if (!client) throw new Error('Replies are not ready');
   await client.sendInTransaction(tx, workflowId, { answered: true }, approvalTopic(approvalId));
 }
+
+// The workflow to wake is gone (an ended reply's, swept).
+export const isMissingWorkflow = (error: unknown) => error instanceof DBOSErrors.DBOSNonExistentWorkflowError;
 
 // Waits in a reply's workflow for that answer, until `deadline` (epoch milliseconds); null when none came by then.
 // DBOS saves what it received, so a recovered reply gets the same answer.

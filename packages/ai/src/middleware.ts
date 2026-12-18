@@ -55,3 +55,50 @@ export function withCleanErrors(model: WrappableModel): LanguageModel {
     },
   });
 }
+
+// A model whose tool calls each have an id of their own in a reply: a call whose id was taken already (some providers
+// give the same id again in a later model call, or after Keep going) gets the next free `<id>-2`, `<id>-3`. Wrapped
+// around the durable wrapper, so that a recovered reply renames its saved calls in the same order. `taken`: the ids of
+// the reply's calls so far; it grows with each call.
+export function withOwnCallIds(model: WrappableModel, taken: Set<string>): LanguageModel {
+  const fresh = (id: string) => {
+    let shown = id;
+    for (let n = 2; taken.has(shown); n++) shown = `${id}-${n}`;
+    taken.add(shown);
+    return shown;
+  };
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      wrapStream: async ({ doStream }) => {
+        const result = await doStream();
+        // The call that each id of this model call stands for: while its input comes, and once it was made.
+        const open = new Map<string, string>();
+        const made = new Map<string, string>();
+        return {
+          ...result,
+          stream: result.stream.pipeThrough(
+            new TransformStream({
+              transform(part, controller) {
+                if (part.type === 'tool-input-start') {
+                  const shown = fresh(part.id);
+                  open.set(part.id, shown);
+                  controller.enqueue({ ...part, id: shown });
+                } else if (part.type === 'tool-input-delta' || part.type === 'tool-input-end') {
+                  controller.enqueue({ ...part, id: open.get(part.id) ?? part.id });
+                } else if (part.type === 'tool-call') {
+                  const shown = open.get(part.toolCallId) ?? fresh(part.toolCallId);
+                  open.delete(part.toolCallId);
+                  made.set(part.toolCallId, shown);
+                  controller.enqueue({ ...part, toolCallId: shown });
+                } else if (part.type === 'tool-result') {
+                  controller.enqueue({ ...part, toolCallId: made.get(part.toolCallId) ?? part.toolCallId });
+                } else controller.enqueue(part);
+              },
+            }),
+          ),
+        };
+      },
+    },
+  });
+}

@@ -95,6 +95,7 @@ import {
   inWorkflow,
   isDurableError,
   isFirstRun,
+  isMissingWorkflow,
   launchDurable,
   patched,
   replyWorkflowId,
@@ -180,6 +181,9 @@ type Run = {
   approvalSeq: number;
   deniedTools: Set<string>;
   stopNow: boolean;
+  // Whether its calls are checked before they run, and have ids of their own (a workflow that began on a build
+  // without this counts its calls inside their steps, with the provider's ids, and keeps its steps as they were saved).
+  checked: boolean;
   // How its request was counted, for the summary of the chat that may follow.
   summary?: SummaryJob;
   // It ended because the provider refused it as too long.
@@ -279,6 +283,9 @@ const MAX_SOURCES = 20;
 const JOIN_PATCH = 'join-boundary';
 // The patch that adds the step that decides which attached files are in view.
 const FILES_PATCH = 'files-in-view';
+// The patch that checks each call before it runs, outside its saved step (approvals, the limit of calls in one step),
+// and gives each call an id of its own in the reply.
+const CALLS_PATCH = 'calls-checked';
 const LEFT_OUT = '(left out to fit the window)';
 
 // Where a part of a file's text in a request is, and what takes its place when the file was deleted.
@@ -1236,6 +1243,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       await savedOnce('model', async () => live.model.ref);
       live.boundaries = await patched(JOIN_PATCH);
       live.fileStep = await patched(FILES_PATCH);
+      live.checked = await patched(CALLS_PATCH);
       return this.write(live);
     }
     const [found] = await this.db
@@ -1302,6 +1310,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const run = (claimed && this.runs.get(messageId)) || this.register(found.chat, messageId, model, workflowId);
     run.boundaries = await patched(JOIN_PATCH);
     run.fileStep = await patched(FILES_PATCH);
+    run.checked = await patched(CALLS_PATCH);
     run.continues = found.row.continues;
     if (claimed) {
       run.seq = claimed.seq;
@@ -1418,6 +1427,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       approvalSeq: 0,
       deniedTools: new Set(),
       stopNow: false,
+      checked: false,
       handoff: null,
       boundaries: false,
       continues: null,
@@ -1728,7 +1738,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           // Before each call, outside its saved step: whether it may run, and the person's answer when it asks first.
           approve: (input: unknown, call: { id: string; step: number }) =>
             this.beforeCall(run, name, tool, input, call),
-          run: async (input: unknown, { id }: { id: string; step: number }) => {
+          run: async (input: unknown, { id, step }: { id: string; step: number }) => {
+            // A reply that began on a build without the check before each call counts its calls here, as it did.
+            if (!run.checked) {
+              const calls = (run.callsInStep.get(step) ?? 0) + 1;
+              run.callsInStep.set(step, calls);
+              if (run.effort && calls > run.effort.callsPerTurn) {
+                const outcome: ToolOutcome = {
+                  output: {
+                    error: `Only ${run.effort.callsPerTurn} tool calls run in one step; this one did not run.`,
+                  },
+                  status: 'failed',
+                  summary: 'Not run: too many calls at once',
+                };
+                run.outcomes.set(id, { ...outcome, name });
+                return outcome;
+              }
+            }
             if (run.ended)
               return {
                 output: { error: 'The reply was stopped, so this did not run.' },
@@ -1766,6 +1792,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     input: unknown,
     call: { id: string; step: number },
   ): Promise<{ allowed: true } | { allowed: false; result: ToolOutcome }> {
+    if (!run.checked) return { allowed: true };
     const refuse = (outcome: ToolOutcome) => {
       run.outcomes.set(call.id, { ...outcome, name });
       return { allowed: false as const, result: outcome };
@@ -1916,7 +1943,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       try {
         await wakeApproval(client, each.workflowId, each.id);
         await client.query('release savepoint wake');
-      } catch {
+      } catch (error) {
+        // Any other failure fails the answer: nothing is saved, and it can be given again.
+        if (!isMissingWorkflow(error)) throw error;
         await client.query('rollback to savepoint wake');
       }
     }
@@ -2473,6 +2502,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       },
       // A request that ended the reply (Stop, no answer): no other model call.
       stopNow: () => run.stopNow,
+      ...(run.checked && { callIds: run.tools.map((call) => call.id) }),
       // After each step that called tools: whether the person's messages wait to join, saved once as a step.
       ...(run.boundaries && {
         boundary: (steps: number) => savedOnce(`boundary:${steps}`, () => this.waiting(run)),
