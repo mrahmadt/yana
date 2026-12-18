@@ -192,7 +192,6 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   async original(userId: string, fileId: string): Promise<{ row: FileRow; bytes: Buffer }> {
     const row = await this.row(userId, fileId);
     const bytes = await this.bytesOf(row);
-    await this.touch([row.id]);
     return { row, bytes };
   }
 
@@ -228,12 +227,6 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         `The texts of earlier files could not be kept: ${error instanceof Error ? error.message : error}`,
       );
     }
-  }
-
-  // Marks files as used now: a view, a download, a use in the chat, or a read by the assistant.
-  async touch(fileIds: string[]): Promise<void> {
-    if (fileIds.length > 0)
-      await this.db.update(files).set({ lastUsedAt: new Date() }).where(inArray(files.id, fileIds));
   }
 
   async describe(userId: string, fileId: string, description: string): Promise<FileView> {
@@ -304,7 +297,6 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   async preview(userId: string, fileId: string): Promise<FileText> {
     const row = await this.row(userId, fileId);
     const text = await this.textOf(row);
-    await this.touch([row.id]);
     return {
       id: row.id,
       name: row.name,

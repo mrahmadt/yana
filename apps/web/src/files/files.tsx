@@ -1,7 +1,7 @@
 import { FILE_MAX_BYTES, type FileKind, type FileText as FileTextView, type FileView } from '@app/contracts';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Code, Download, FileText, FileX, Loader2, MessageCircle, Sheet, X } from 'lucide-react';
-import { createContext, type ReactNode, useEffect } from 'react';
+import { createContext, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, api } from '../api';
 import { Markdown } from '../chat/markdown';
@@ -32,15 +32,6 @@ export async function uploadFile(assistantId: string, file: File): Promise<FileV
     'x-file-name': encodeURIComponent(file.name),
   });
 }
-
-// A download counts as a use: the lists that show when a file was last used are read again once the server has it.
-export function useAfterDownload(): () => void {
-  const queryClient = useQueryClient();
-  return () => {
-    setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['files'] }), DOWNLOAD_SETTLE_MS);
-  };
-}
-const DOWNLOAD_SETTLE_MS = 1000;
 
 // Opens a file's preview from inside a chat: a file that a reply read or shared.
 export const OpenFile = createContext<((file: FileRef) => void) | null>(null);
@@ -188,12 +179,6 @@ export function FilePreview({
     queryKey: ['file-text', file?.id],
     queryFn: () => api<FileTextView>('GET', `/api/files/${file?.id}/text`),
   });
-  // A view counts as a use: the lists that show when a file was last used are read again.
-  const queryClient = useQueryClient();
-  const afterDownload = useAfterDownload();
-  useEffect(() => {
-    if (text.dataUpdatedAt > 0) void queryClient.invalidateQueries({ queryKey: ['files'] });
-  }, [text.dataUpdatedAt, queryClient]);
   const name = file?.name ?? '';
   const gone = text.error instanceof ApiError && text.error.status === 404;
   return (
@@ -228,7 +213,6 @@ export function FilePreview({
               className="icon-button"
               href={downloadAddress(file.id)}
               download={name}
-              onClick={afterDownload}
               aria-label={t('files.downloadNamed', { name })}
               title={t('files.downloadNamed', { name })}
             >
