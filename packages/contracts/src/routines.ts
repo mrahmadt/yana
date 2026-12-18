@@ -20,5 +20,6 @@ export const ReminderInputSchema = z.object({
 export const RoutineSwitchSchema = z.object({ enabled: z.boolean() });
 
 export type ReminderInput = z.input<typeof ReminderInputSchema>;
-export type Reminder = z.output<typeof ReminderInputSchema> & { id: string; enabled: boolean };
+export type Reminder = z.output<typeof ReminderInputSchema> & { id: string; enabled: boolean; done: boolean };
 export type RoutinesView = { timeZone: string; routines: Reminder[] };
+export type RoutineRun = { id: string; dueAt: string; firedAt: string; timeZone: string };
