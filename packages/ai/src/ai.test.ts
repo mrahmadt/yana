@@ -810,6 +810,24 @@ describe('pictures', () => {
     ]);
   });
 
+  it('keeps the class of a structured error that a stream gives, through the cleaning', async () => {
+    const { fetch } = stubFetch(() =>
+      sse([{ error: { message: "This model's maximum context length is 32768 tokens.", code: 400 } }]),
+    );
+    const request = { system: '', messages: [{ role: 'user' as const, content: 'Hi' }] };
+    const run = async () => {
+      for await (const _ of streamReply(server, 'test-model', request, { fetch })) {
+      }
+    };
+    await expect(run()).rejects.toMatchObject({ code: 'context', limit: 32768 });
+    const refused = stubFetch(() => sse([{ error: { message: 'No endpoints found that support image input' } }]));
+    const again = async () => {
+      for await (const _ of streamReply(server, 'test-model', request, { fetch: refused.fetch })) {
+      }
+    };
+    await expect(again()).rejects.toMatchObject({ code: 'images' });
+  });
+
   it('sends at most so many pictures in each call, the newest, the older ones and those over the room as their lines', () => {
     const header = (width: number, height: number) => png(width, height).subarray(0, 24);
     const picture = (id: string) => ({

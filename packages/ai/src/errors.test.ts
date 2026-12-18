@@ -40,6 +40,24 @@ describe('httpError', () => {
     expect(httpError(400, 'This model does not support images larger than 5 MB', 'X').code).toBe('too_large');
     expect(httpError(400, 'Could not process image', 'X').code).toBe('provider');
     expect(httpError(413, 'Request Entity Too Large', 'X').code).toBe('too_large');
+    // Size and count come first and learn nothing of the model; one format the model does not take learns nothing.
+    expect(httpError(413, 'Image in tool result exceeds 5 MB', 'X').code).toBe('too_large');
+    expect(httpError(400, 'This request has 4 images, exceeding the maximum of three images', 'X').code).toBe(
+      'too_large',
+    );
+    expect(httpError(400, 'This model does not support image/png', 'X').code).toBe('provider');
+    expect(httpError(400, 'This model does not support WebP images', 'X').code).toBe('provider');
+  });
+
+  it('keeps the message of a structured streamed failure, and what kind of failure it is', () => {
+    const context = cleanError({ message: "This model's maximum context length is 32768 tokens.", code: 400 });
+    expect(context).toBeInstanceOf(Error);
+    expect((context as Error).message).toBe("This model's maximum context length is 32768 tokens.");
+    expect(toAiError(context, 'OpenRouter')).toMatchObject({ code: 'context', limit: 32768 });
+    const nested = cleanError({ error: { message: 'No endpoints found that support image input', code: 404 } });
+    expect(toAiError(nested, 'OpenRouter').code).toBe('images');
+    const unnamed = cleanError({ code: 'x', detail: 'model does not support images' });
+    expect(toAiError(unnamed, 'OpenRouter').code).toBe('images');
   });
 
   it('keeps nothing of the request in a failure, and no long run of encoded data', () => {

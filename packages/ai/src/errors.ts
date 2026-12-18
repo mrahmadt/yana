@@ -53,23 +53,26 @@ export function contextRefusal(text: string): { limit?: number } | null {
   return {};
 }
 
-// What a provider's refusal says of the pictures in a request: that the model takes none at all (`none`, the words of
-// OpenRouter, Ollama, vLLM, OpenAI, LM Studio), none inside a tool's result (`tools`), or that one is too large
-// (`size`). A picture that is damaged, or too many of them, says nothing of the model: null, as for no picture.
+// What a provider's refusal says of the pictures in a request. First, one that is too large, or too many of them
+// (`size`): it says nothing of the model, and the pictures are not sent again. Then a picture that is damaged or of one
+// format the model does not take: nothing (null). Only then the model's capability, in so many words: no picture
+// input at all (`none`, the words of OpenRouter, Ollama, vLLM, OpenAI, LM Studio), or none in a tool's result
+// (`tools`).
 const PICTURE_WORDS = /image|picture|vision|multimodal/i;
-const IN_TOOL_RESULT = /tool[_ ]?(results?|messages?|outputs?|responses?|content)|function[_ ]?(results?|responses?)/i;
-const TOO_LARGE =
-  /larger|bigger|exceed|too (large|big)|maximum (size|dimension)|dimensions?|resolution|\d+\s*(MB|KB|bytes|pixels|px)\b|file size|size limit/i;
-const DAMAGED_OR_MANY =
-  /too many|at most \d+ images|corrupt|invalid image|could not (process|decode|read)|unable to (process|decode|read)/i;
+const SIZE_OR_COUNT =
+  /larger|bigger|exceed|too (large|big|many)|maximum|at most|more than|limit|dimensions?|resolution|\d+\s*(MB|KB|bytes|pixels|px)\b|file size|\bsize\b/i;
+const DAMAGED_OR_FORMAT =
+  /corrupt|invalid image|could not (process|decode|read)|unable to (process|decode|read)|image\/[a-z]|\b(png|jpe?g|webp|gif|heic|heif|format|mime)\b/i;
+const NO_TOOL_PICTURES =
+  /(image|picture)s? (are |is )?not (supported|allowed) (in|inside|within) (a )?(tool|function)[_ ]?(results?|messages?|outputs?|responses?|content)|(does not|doesn't|do not|cannot) (support|accept|take) (images?|pictures?) (in|inside|within) (a )?(tool|function)[_ ]?(results?|messages?|outputs?|responses?)|(tool|function)[_ ]?(results?|messages?|outputs?)( content)? (do(es)? not|cannot|can't) (support|contain|include) (images?|pictures?)|(image|picture) content is not supported in (tool|function)[_ ]?(results?|messages?)/i;
 const NO_PICTURES =
   /(does not|doesn't|do not|cannot) (support|accept|take) (image|vision)|image (input|content)s? (is |are )?not supported|(image|vision) (input )?(is |are )?not (supported|enabled)|no endpoints found that support image input|not a multimodal model|image_url is only supported by certain models|model does not support images/i;
 
 export function pictureRefusal(text: string): 'none' | 'tools' | 'size' | null {
   if (!PICTURE_WORDS.test(text)) return null;
-  if (IN_TOOL_RESULT.test(text)) return 'tools';
-  if (TOO_LARGE.test(text)) return 'size';
-  if (DAMAGED_OR_MANY.test(text)) return null;
+  if (SIZE_OR_COUNT.test(text)) return 'size';
+  if (DAMAGED_OR_FORMAT.test(text)) return null;
+  if (NO_TOOL_PICTURES.test(text)) return 'tools';
   return NO_PICTURES.test(text) ? 'none' : null;
 }
 
@@ -78,7 +81,7 @@ function pictureError(text: string, label: string): AiError | null {
   if (kind === 'none') return new AiError('images', `${label} says the model cannot see pictures.`);
   if (kind === 'tools')
     return new AiError('tool_images', `${label} says the model cannot take a picture in a tool's result.`);
-  if (kind === 'size') return new AiError('too_large', `${label} refused a picture as too large.`);
+  if (kind === 'size') return new AiError('too_large', `${label} refused the pictures as too large or too many.`);
   return null;
 }
 
@@ -177,7 +180,12 @@ export function cleanError(error: unknown): unknown {
       responseBody: error.responseBody === undefined ? undefined : scrub(error.responseBody),
       isRetryable: error.isRetryable,
     });
-  if (!(error instanceof Error)) return new Error(scrub(String(error)));
+  // A streamed failure may be a plain object, as OpenRouter's: its message, or the whole of it, is what is kept.
+  if (!(error instanceof Error)) {
+    const said = isRecord(error) ? (error.message ?? (isRecord(error.error) ? error.error.message : undefined)) : error;
+    const text = typeof said === 'string' ? said : isRecord(error) ? JSON.stringify(error) : String(error);
+    return new Error(scrub(text));
+  }
   const clean = Object.assign(new Error(scrub(error.message)), { name: error.name });
   const { statusCode, responseBody, code } = error as Error & Record<string, unknown>;
   return Object.assign(clean, {
