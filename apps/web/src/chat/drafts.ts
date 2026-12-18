@@ -52,14 +52,18 @@ export function addReady(list: Attachment[], file: FileRef): Attachment[] {
   return [...list, { key: nextKey(), name: file.name, file, error: null }];
 }
 
-// The box once an upload ended. A chip removed meanwhile stays removed; the same file twice keeps the first chip.
+// The box once an upload ended. A chip removed meanwhile stays removed. The same file twice keeps one chip, at the
+// earliest place it was picked, whichever upload ends first.
 export function settleUpload(list: Attachment[], key: string, result: FileView | { error: string }): Attachment[] {
-  if (!list.some((item) => item.key === key)) return list;
+  const index = list.findIndex((item) => item.key === key);
+  if (index === -1) return list;
   if ('error' in result) return list.map((item) => (item.key === key ? { ...item, error: result.error } : item));
-  if (list.some((item) => item.key !== key && item.file?.id === result.id))
-    return list.filter((item) => item.key !== key);
   const file = { id: result.id, name: result.name, kind: result.kind };
-  return list.map((item) => (item.key === key ? { ...item, name: result.name, file } : item));
+  const same = list.findIndex((item) => item.key !== key && item.file?.id === result.id);
+  if (same !== -1 && same < index) return list.filter((item) => item.key !== key);
+  return list
+    .filter((item, at) => at === index || item.file?.id !== result.id)
+    .map((item) => (item.key === key ? { ...item, name: result.name, file } : item));
 }
 
 // The ids that go with the message, in the order of the chips.
@@ -67,15 +71,41 @@ export const readyFiles = (list: Attachment[]): FileRef[] => list.flatMap((item)
 
 export const isUploading = (list: Attachment[]) => list.some((item) => item.file === null && item.error === null);
 
-// Runs the tasks, at most `limit` at a time, in order of start.
-export async function runLimited(tasks: (() => Promise<void>)[], limit = 3): Promise<void> {
-  let next = 0;
-  const worker = async () => {
-    while (next < tasks.length) {
-      const task = tasks[next];
-      next += 1;
-      await task?.();
+// Runs tasks at most `limit` at a time, in the order they were added, however many batches add them: one queue for
+// a message box or a page.
+export function uploadQueue(limit = 3) {
+  const waiting: (() => Promise<void>)[] = [];
+  let running = 0;
+  const next = () => {
+    while (running < limit && waiting.length > 0) {
+      const task = waiting.shift();
+      if (!task) break;
+      running += 1;
+      void task()
+        .catch(() => {})
+        .finally(() => {
+          running -= 1;
+          next();
+        });
     }
   };
-  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
+  return {
+    // Resolves when these tasks have ended.
+    add(tasks: (() => Promise<void>)[]): Promise<void> {
+      const ended = tasks.map(
+        (task) =>
+          new Promise<void>((resolve) => {
+            waiting.push(() => task().finally(resolve));
+          }),
+      );
+      next();
+      return Promise.all(ended).then(() => {});
+    },
+    get running() {
+      return running;
+    },
+  };
 }
+
+// Runs the tasks, at most `limit` at a time.
+export const runLimited = (tasks: (() => Promise<void>)[], limit = 3) => uploadQueue(limit).add(tasks);

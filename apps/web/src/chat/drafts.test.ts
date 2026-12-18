@@ -13,6 +13,7 @@ import {
   readyFiles,
   runLimited,
   settleUpload,
+  uploadQueue,
 } from './drafts';
 
 const file = { id: 'f1', name: 'car-policy.txt', kind: 'text' as const };
@@ -108,10 +109,54 @@ describe('several files in the box', () => {
     expect(readyFiles(list).map((item) => item.id)).toEqual(['fa']);
   });
 
+  it('keeps a duplicate at the place it was first picked, whichever upload ends first', () => {
+    const { attached, added } = addPicked([], ['a.txt', 'b.txt', 'a.txt']);
+    const [first, b, again] = added.map((item) => item.key) as [string, string, string];
+    let list = settleUpload(attached, again, view('fa', 'a.txt'));
+    list = settleUpload(list, b, view('fb', 'b.txt'));
+    list = settleUpload(list, first, view('fa', 'a.txt'));
+    expect(readyFiles(list).map((item) => item.id)).toEqual(['fa', 'fb']);
+    expect(list.map((item) => item.key)).toEqual([first, b]);
+    expect(isUploading(list)).toBe(false);
+  });
+
   it('puts a file from Files on the message once', () => {
     const list = addReady([ready('f1')], file);
     expect(list).toHaveLength(1);
     expect(addReady(list, { ...file, id: 'f9' })).toHaveLength(2);
+  });
+});
+
+describe('uploadQueue', () => {
+  it('runs at most three at a time across batches picked one after the other', async () => {
+    const queue = uploadQueue(3);
+    let most = 0;
+    const done: string[] = [];
+    const task = (name: string) => async () => {
+      most = Math.max(most, queue.running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      done.push(name);
+    };
+    const one = queue.add(['a', 'b', 'c'].map(task));
+    const two = queue.add(['d', 'e', 'f'].map(task));
+    expect(queue.running).toBe(3);
+    await Promise.all([one, two]);
+    expect(most).toBe(3);
+    expect(done.sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  });
+
+  it('goes on after a task fails', async () => {
+    const queue = uploadQueue(1);
+    const done: string[] = [];
+    await queue.add([
+      async () => {
+        throw new Error('refused');
+      },
+      async () => {
+        done.push('next');
+      },
+    ]);
+    expect(done).toEqual(['next']);
   });
 });
 

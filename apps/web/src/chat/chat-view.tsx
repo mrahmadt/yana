@@ -70,8 +70,8 @@ import {
   isUploading,
   keepDraft,
   readyFiles,
-  runLimited,
   settleUpload,
+  uploadQueue,
 } from './drafts';
 import { listenToChats } from './events';
 import { Markdown, PictureAddresses } from './markdown';
@@ -101,6 +101,8 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   // Why some of the files picked could not be attached.
   const [attachProblem, setAttachProblem] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  // The box's uploads: three at a time, however many times files are picked.
+  const queue = useRef(uploadQueue(3));
   const [previewing, setPreviewing] = useState<FileRef | null>(null);
   const scroller = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
@@ -171,7 +173,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     );
     setAttached(next);
     setAttachProblem(left > 0 ? t('files.tooMany', { max: MESSAGE_FILES_MAX }) : null);
-    await runLimited(
+    await queue.current.add(
       added.map((chip, index) => async () => {
         const file = picked[index];
         if (!file) return;
@@ -442,7 +444,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
               </PictureAddresses.Provider>
             </OpenFile.Provider>
           )}
-          {chat.phase === 'ready' && <FileNotices assistant={assistant} />}
+          {chat.phase === 'ready' && <FileNotices assistant={assistant} onFileDeleted={chat.reload} />}
         </section>
         {behind && (
           <button
