@@ -223,7 +223,7 @@ export function FilePreview({
         {text.isPending && <Loading label={t('files.opening', { name })} />}
         {gone && <Notice>{t('files.deleted')}</Notice>}
         {text.isError && !gone && <Notice tone="error">{text.error.message}</Notice>}
-        {text.data && <FileBody file={text.data} />}
+        {text.data && !text.isError && <FileBody file={text.data} />}
       </div>
     </Dialog>
   );

@@ -43,7 +43,7 @@ export default interface Resources {
         "changeKite": "Change kite",
         "changePersonality": "Change personality",
         "chooseKite": "Choose a kite",
-        "confirmBody": "Its chat, memory, instructions and About are deleted. This cannot be undone.",
+        "confirmBody": "Its chat, memory, files, instructions and About are deleted. This cannot be undone.",
         "confirmDelete": "Delete assistant",
         "confirmTitle": "Delete {{name}}?",
         "defaultVoice": "Default — {{name}}",
