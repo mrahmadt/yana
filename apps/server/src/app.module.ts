@@ -21,6 +21,7 @@ import { MemoryService } from './memory/memory.service';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
 import { RoutinesController } from './routines/routines.controller';
+import { RoutinesService } from './routines/routines.service';
 import { RoutineScheduler } from './routines/scheduler';
 import { SecretBox } from './secret-box';
 import { ServerSettingsController } from './settings/server-settings.controller';
@@ -79,6 +80,7 @@ export class AppModule {
         RemoteAccessService,
         ChatEvents,
         RoutineScheduler,
+        RoutinesService,
         FilesService,
         DescribeService,
         ChatService,

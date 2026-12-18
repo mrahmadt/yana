@@ -61,6 +61,8 @@ import { FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
 import { kindOf } from '../quiet-errors';
+import { RoutinesService } from '../routines/routines.service';
+import { outsideCall, routineTool } from '../routines/tool';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
@@ -160,6 +162,7 @@ type Run = {
   // What the reply chose once, as its workflow saved it.
   choices?: {
     effort: NonNullable<Run['effort']>;
+    reminderAt?: string;
     ownSearch: boolean;
     fileTools?: boolean;
     images?: { sees: boolean; tools: boolean };
@@ -340,6 +343,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.query && { query: outcome.query }),
   ...(outcome.queries && { queries: outcome.queries }),
   ...(outcome.file && { file: outcome.file }),
+  ...(outcome.reminder && { reminder: outcome.reminder }),
 });
 
 // The addresses that a call of a reply lets a page read open: what a search on the engines returned, and the page
@@ -376,6 +380,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(CONFIG) private readonly config: Config,
     @Inject(FilesService) private readonly files: FilesService,
     @Inject(DescribeService) private readonly describer: DescribeService,
+    @Inject(RoutinesService) private readonly routines: RoutinesService,
   ) {
     setReplyRunner(
       (messageId, workflowId) => this.runWorkflow(messageId, workflowId),
@@ -438,9 +443,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       (row.tools as ToolCall[]).flatMap((call) => (call.file?.id ? [call.file.id] : [])),
     );
     const existing = await this.files.existing(named);
+    const undone = await this.routines.undone(
+      userId,
+      assistantId,
+      rows.flatMap((row) => row.tools as ToolCall[]),
+    );
     const marked = (tools: ToolCall[]) =>
       tools.map((call) =>
-        call.file?.id && !existing.has(call.file.id) ? { ...call, file: { ...call.file, id: null } } : call,
+        call.reminder?.receiptId && undone.has(call.reminder.receiptId)
+          ? { ...call, reminder: { ...call.reminder, undone: true } }
+          : call.file?.id && !existing.has(call.file.id)
+            ? { ...call, file: { ...call.file, id: null } }
+            : call,
       );
     // Whether the chat's model sees pictures, for the notice above the message box (the first page only).
     const sight =
@@ -463,7 +477,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         // The row of a reply in progress is behind what its run has.
         const run = this.runs.get(row.id);
         return run && row.status === 'streaming' && run.attempt === row.attempt
-          ? { ...view(row), text: run.text, tools: run.tools }
+          ? { ...view(row), text: run.text, tools: marked(run.tools) }
           : {
               ...view(row, row.role === 'user' ? (cards.get(row.id) ?? []) : undefined),
               tools: marked(row.tools as ToolCall[]),
@@ -880,7 +894,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             status: 'streaming',
             text: '',
             error: null,
-            tools: [],
+            // A committed reminder belongs to the person even if the reply failed afterwards.
+            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder'), '[]'::jsonb)`,
             sources: [],
             continuable: false,
             continuation: null,
@@ -913,6 +928,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
     if (!reply) throw new ConflictException(NOT_RETRYABLE);
     run.continues = reply.continues;
+    run.tools = reply.tools as ToolCall[];
     this.start(run, chat, reply);
     return view(reply);
   }
@@ -1243,7 +1259,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const from = found.row.continuation as Continuation | null;
     run.from = from;
     run.text = from?.text ? `${from.text}\n\n` : '';
-    run.tools = [...(from?.tools ?? [])];
+    run.tools = from ? [...from.tools] : (found.row.tools as ToolCall[]).filter((call) => call.reminder);
     run.sources = [...(from?.sources ?? [])];
     const [row] = await this.db
       .update(messages)
@@ -1663,7 +1679,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                 summary: '',
               };
             run.toolStarted = true;
-            const running = tool.run(input, { signal: run.controller.signal, callId: id });
+            const running = tool.run(input, { signal: run.controller.signal, callId: id, step });
             run.running.add(running);
             try {
               const outcome = await running;
@@ -1818,6 +1834,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // same search, also when the settings changed or the route's refusal was forgotten.
     // The file tools, while the assistant has a file: decided with the other choices, so a recovered reply has the same.
     const hasFiles = await this.files.any(person.id, assistant.id);
+    const asked = before.findLast((row) => row.role === 'user');
+    const task = new Set<string>();
+    for (let at = run.continues; at && !task.has(at); ) {
+      task.add(at);
+      at = before.find((row) => row.id === at)?.continues ?? null;
+    }
+    const answered = before.findLast((row) => row.role === 'assistant' && !row.routine && !task.has(row.id))?.seq ?? 0;
+    const outside = (call: { name: string }) => outsideCall(call.name);
+    const earlierRead = before.some((row) => task.has(row.id) && (row.tools.some(outside) || row.sources.length > 0));
+    let taskHasAttachment = false;
     run.assistantName = assistant.name;
     // Whether the model sees pictures, chosen with the rest: a recovered reply sends the same request.
     const sight = {
@@ -1827,6 +1853,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const pdfRoute = await this.ai.takesPdf(run.model.ref);
     run.choices ??= await savedOnce('choices', async () => ({
       fileTools: hasFiles,
+      reminderAt: asked?.createdAt.toISOString(),
       images: sight,
       pdf: pdfRoute,
       effort: {
@@ -1849,6 +1876,24 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     let pageRoom = 32_000;
     const runTools: Record<string, RunTool> = {
       ...memory?.tools,
+      ...(run.choices.reminderAt && {
+        routine: routineTool(
+          this.routines,
+          {
+            userId: person.id,
+            assistantId: assistant.id,
+            replyId: run.id,
+            workflowId: run.workflowId,
+            sentAt: new Date(run.choices.reminderAt),
+          },
+          () =>
+            taskHasAttachment ||
+            earlierRead ||
+            run.sources.length > 0 ||
+            run.tools.some(outside) ||
+            [...run.outcomes.values()].some(outside),
+        ),
+      }),
       ...webTools({
         settings: searchSettings,
         references: recent?.addresses,
@@ -1943,6 +1988,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         // The request without tools has no web either.
         web: withTools,
         files: withTools && Boolean(run.choices?.fileTools),
+        routines: withTools && Boolean(run.choices?.reminderAt),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         ...(summary &&
           summaryText && {
@@ -1968,14 +2014,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // The facts that fit go with the person's newest message, in this request only: in the instructions they would
     // change the start of every request, and the provider's cache of the conversation would be lost.
     const block = memory?.kind === 'advanced' ? recallBlock(firstName, memory.recalled.map(factLine)) : '';
-    // The replies of this task that handed it on (each reply names the one it continues): their steps go in their place.
-    const task = new Set<string>();
-    for (let at = run.continues; at && !task.has(at); ) {
-      task.add(at);
-      at = before.find((row) => row.id === at)?.continues ?? null;
-    }
-    // The person's messages since the last reply of another task: what this reply answers, never left out to fit.
-    const answered = before.findLast((row) => row.role === 'assistant' && !row.routine && !task.has(row.id))?.seq ?? 0;
     // The person's attached files: their content in their messages while in view, a reference line afterwards.
     const attached = await this.attachedFiles(
       run,
@@ -1985,6 +2023,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       Math.max(0, room - cost(instructions(true, '')) - cost(toolsText) - TOOL_ROOM),
       cost,
     );
+    taskHasAttachment = before.some((row) => row.seq > answered && row.role === 'user' && attached.texts.has(row.id));
     // While a file is in view, OpenAI's own search reads only pages it already holds (the owner's decision). It follows
     // the saved choice, so a recovered reply searches as the first try did, also after a file was deleted.
     if ((attached.inView || run.choices.fileTools) && ownSearch)

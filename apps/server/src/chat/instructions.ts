@@ -1,6 +1,7 @@
 import { type ChatTurn, type ImageRef, imageTokens, type PdfRef } from '@app/ai';
 import type { ChatMessage, Personality, RoutineMessage } from '@app/contracts';
 import { PERSONALITY_STYLES } from '../assistants/drafts';
+import { ROUTINE_GUIDE } from '../routines/tool';
 import { pdfResult, photoResult } from './attachments';
 import { FILES_GUIDE } from './file-tools';
 import { webGuide } from './web-tools';
@@ -23,16 +24,17 @@ const BASE_RULES = [
 
 // What the chat is and what it cannot do yet, while it has no tools for it: each tool that a later step adds takes
 // its part out. `notes`: whether the assistant keeps notes; `web`: whether it can search the web and read pages.
-function limits(notes: boolean, web: boolean, files = false): string {
+function limits(notes: boolean, web: boolean, files = false, routines = false): string {
   const cannot = [
     ...(web && files
       ? []
       : [web ? 'open files' : files ? 'search the web or open links' : 'search the web, open files or links']),
     'use apps or a computer',
-    files ? 'send anything to other people or services' : 'send anything',
-    ...(notes ? ['or set reminders'] : ['set reminders', 'or save notes outside this chat']),
+    files || routines ? 'send anything to other people or services' : 'send anything',
+    ...(!routines ? [notes ? 'or set reminders' : 'set reminders'] : []),
+    ...(!notes ? ['or save notes outside this chat'] : []),
   ].join(', ');
-  return `- This is your one ongoing chat with the person: it is kept, and you are given its recent messages. For now you can only write in it. You cannot ${cannot}. When asked for one of these, say plainly that you cannot do it yet, and help with what you can.`;
+  return `- This is your one ongoing chat with the person: it is kept, and you are given its recent messages. You cannot ${cannot}. When asked for one of these, say plainly that you cannot do it yet, and help with what you can.`;
 }
 
 // How to keep notes with remember. The archive's guide to Basic memory (`apps/api/src/memory/memory-block.ts`),
@@ -141,6 +143,7 @@ export function instructionsFor(input: {
   web?: boolean;
   // Whether the reply has the tools of the assistant's files.
   files?: boolean;
+  routines?: boolean;
   addressRule?: boolean;
 }): string {
   const { assistant, person, zone } = input;
@@ -165,10 +168,11 @@ export function instructionsFor(input: {
         : FACTS_READ_ONLY;
   return [
     frame,
-    `${BASE_RULES}\n${limits(Boolean(memory), Boolean(input.web), Boolean(input.files))}`,
+    `${BASE_RULES}\n${limits(Boolean(memory), Boolean(input.web), Boolean(input.files), input.routines)}`,
     guide,
     input.web ? webGuide(input.addressRule !== false) : '',
     input.files ? FILES_GUIDE : '',
+    input.routines ? ROUTINE_GUIDE : '',
     assistant.personality ? PERSONALITY_STYLES[assistant.personality] : '',
     own && `${INSTRUCTIONS_LEAD}\n${own}`,
     about && `About ${person}, written by ${person}. Every assistant of ${person} reads it:\n${about}`,

@@ -1,5 +1,5 @@
 import type { ImageRef, PdfRef } from '@app/ai';
-import type { MessageFile } from '@app/contracts';
+import type { MessageFile, ToolCall } from '@app/contracts';
 import type { z } from 'zod';
 
 // What a tool did, for the model and for the page. `output` goes to the model only; `summary` is the line the page
@@ -17,6 +17,7 @@ export type ToolOutcome = {
   queries?: string[];
   // The person's file that the call read or handed back.
   file?: MessageFile;
+  reminder?: ToolCall['reminder'];
   // A picture that the call gives the model beside `output`: read when the request is sent, never kept as bytes. And
   // pictures of a PDF's pages, and a PDF as itself, the same way.
   image?: ImageRef;
@@ -30,5 +31,5 @@ export type RunTool = {
   input: z.ZodType;
   pending: string;
   // `signal`: aborts when the reply is stopped; `callId`: the call's id, as the provider named it, in a reply.
-  run(input: unknown, context: { signal: AbortSignal; callId?: string }): Promise<ToolOutcome>;
+  run(input: unknown, context: { signal: AbortSignal; callId?: string; step?: number }): Promise<ToolOutcome>;
 };
