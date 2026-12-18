@@ -4,12 +4,12 @@ import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog } from '../components/overlay';
-import { Button, Notice } from '../components/ui';
-import { formatDate, formatNumber } from '../i18n/format';
+import { Notice } from '../components/ui';
+import { formatNumber } from '../i18n/format';
 import { ChatDetails, ChatDetailsTitle } from './chat-details';
+import { ChatSearch, ChatSearchTitle } from './chat-search';
 import { CommandDescription } from './command-menu';
 import { type Command, commands } from './commands';
-import { dirOf } from './direction';
 
 type Result =
   | { kind: 'help' | 'usage' | 'about' | 'compact' }
@@ -104,7 +104,7 @@ export function useCommandResults(
   const all = preview?.keep === 0;
   const name = assistant.name;
   const details = shown?.kind === 'about' || shown?.kind === 'usage' ? shown.kind : null;
-  const title = shown?.kind === 'find' ? t('chat.commands.find', { query: shown.query }) : t('chat.commands.title');
+  const search = shown?.kind === 'find' ? shown : null;
   const waiting =
     busy === 'compact'
       ? t('chat.commands.compacting')
@@ -131,9 +131,17 @@ export function useCommandResults(
     dialogs: (
       <>
         <Dialog
-          open={shown?.kind === 'help' || !!details || shown?.kind === 'find'}
-          className={details ? 'chat-details' : undefined}
-          title={details ? <ChatDetailsTitle assistant={assistant} /> : title}
+          open={shown?.kind === 'help' || !!details || !!search}
+          className={details ? 'chat-details' : search ? 'chat-search' : undefined}
+          title={
+            details ? (
+              <ChatDetailsTitle assistant={assistant} />
+            ) : search ? (
+              <ChatSearchTitle query={search.query} data={search.data} />
+            ) : (
+              t('chat.commands.title')
+            )
+          }
           onClose={closeDialog}
         >
           {shown?.kind === 'help' && (
@@ -150,13 +158,15 @@ export function useCommandResults(
             </>
           )}
           {details && chatId && <ChatDetails chatId={chatId} initial={details} />}
-          {shown?.kind === 'find' && (
-            <Matches
-              name={name}
-              results={shown.data}
-              query={shown.query}
+          {search && chatId && (
+            <ChatSearch
+              assistant={assistant}
+              data={search.data}
+              query={search.query}
               chatId={chatId}
               timeZone={me.user.timeZone ?? undefined}
+              // A late page belongs only to the search that asked for it.
+              onChange={(data) => setResult((current) => (current === search ? { ...search, data } : current))}
             />
           )}
         </Dialog>
@@ -202,92 +212,4 @@ export function useCommandResults(
       </>
     ),
   };
-}
-
-function Matches({
-  name,
-  results,
-  query,
-  chatId,
-  timeZone,
-}: {
-  name: string;
-  results: ChatMatches;
-  query: string;
-  chatId: string | null;
-  timeZone?: string;
-}) {
-  const { t } = useTranslation();
-  const [page, setPage] = useState(results);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const earlier = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const next = await api<ChatMatches>('POST', `/api/chats/${chatId}/find`, {
-        text: query,
-        before: page.matches.at(-1)?.seq,
-      });
-      setPage({ ...next, matches: [...page.matches, ...next.matches] });
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-  if (!page.matches.length) return <p>{t('chat.commands.noMatches')}</p>;
-  return (
-    <>
-      <ol className="command-matches stack">
-        {page.matches.map((message) => (
-          <li key={message.seq} className="stack-8">
-            <div className="row spread">
-              <bdi className="label">{message.role === 'user' ? t('chat.commands.you') : name}</bdi>
-              <time className="supporting" dateTime={message.createdAt}>
-                {formatDate(message.createdAt, { dateStyle: 'medium', timeStyle: 'short', timeZone })}
-              </time>
-            </div>
-            <MatchText text={message.text} query={query} />
-          </li>
-        ))}
-      </ol>
-      {error && <Notice tone="error">{error}</Notice>}
-      {page.hasEarlier && (
-        <Button busy={busy} onClick={() => void earlier()}>
-          {t('chat.commands.earlier')}
-        </Button>
-      )}
-    </>
-  );
-}
-
-// Plain text only: a match in an old message never reloads its pictures or runs its markup.
-function MatchText({ text, query }: { text: string; query: string }) {
-  const { t } = useTranslation();
-  const [full, setFull] = useState(false);
-  // Use offsets in the original text: lowercasing can expand a character before the hit (such as İ).
-  const hit = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'iu').exec(text);
-  if (!hit) return <p dir={dirOf(text)}>{text}</p>;
-  const at = hit.index;
-  const after = at + hit[0].length;
-  const start = Math.max(0, at - 90);
-  const end = after + 120;
-  const long = start > 0 || end < text.length;
-  return (
-    <>
-      <p dir={dirOf(text)}>
-        {!full && start > 0 && '…'}
-        {text.slice(full ? 0 : start, at)}
-        <mark>{hit[0]}</mark>
-        {text.slice(after, full ? undefined : end)}
-        {!full && end < text.length && '…'}
-      </p>
-      {long && (
-        <Button variant="tonal" aria-expanded={full} onClick={() => setFull(!full)}>
-          {full ? t('chat.commands.less') : t('chat.commands.more')}
-        </Button>
-      )}
-    </>
-  );
 }
