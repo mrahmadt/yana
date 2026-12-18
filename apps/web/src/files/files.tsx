@@ -49,17 +49,8 @@ export const OpenFile = createContext<((file: FileRef) => void) | null>(null);
 
 export const downloadAddress = (id: string) => `/api/files/${id}/content`;
 
-// What the pickers offer: text files of the kinds Yana knows, and JPEG, PNG, WebP and GIF pictures. The server decides
-// by the content in any case.
+// The pictures Yana takes, as a clipboard or a picker names their type. The server decides by the content in any case.
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-export const FILE_ACCEPT = [
-  'text/*',
-  'application/json',
-  ...'.txt .md .markdown .csv .tsv .json .log .js .mjs .cjs .jsx .ts .tsx .py .rb .go .rs .java .kt .kts .swift .c .h .cc .cpp .hpp .cs .php .sh .bash .zsh .ps1 .sql .yaml .yml .toml .ini .xml .html .htm .css .scss .vue .svelte .lua .r .pl .dart'.split(
-    ' ',
-  ),
-  ...IMAGE_TYPES,
-].join(',');
 
 export const thumbnailAddress = (id: string) => `/api/files/${id}/thumbnail`;
 export const sizedAddress = (id: string) => `/api/files/${id}/sized`;

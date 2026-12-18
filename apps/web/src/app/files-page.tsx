@@ -24,15 +24,7 @@ import { fileRemoved } from '../chat/removed-files';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
-import {
-  attachState,
-  downloadAddress,
-  FILE_ACCEPT,
-  FilePreview,
-  type FileRef,
-  FileThumb,
-  uploadFile,
-} from '../files/files';
+import { attachState, downloadAddress, FilePreview, type FileRef, FileThumb, uploadFile } from '../files/files';
 import { formatBytes, formatDate } from '../i18n/format';
 
 // The folders of a list of files, by name, with how many files each holds.
@@ -153,7 +145,6 @@ export function FilesPage() {
         <input
           ref={picker}
           type="file"
-          accept={FILE_ACCEPT}
           multiple
           hidden
           onChange={(event) => {

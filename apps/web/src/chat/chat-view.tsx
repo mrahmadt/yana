@@ -52,7 +52,6 @@ import { Button, Notice } from '../components/ui';
 import {
   AttachChip,
   type AttachState,
-  FILE_ACCEPT,
   FileCard,
   FilePreview,
   type FileRef,
@@ -527,7 +526,6 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
         <input
           ref={picker}
           type="file"
-          accept={FILE_ACCEPT}
           multiple
           hidden
           onChange={(event) => {
