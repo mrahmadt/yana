@@ -42,6 +42,10 @@ describe('httpError', () => {
     expect(httpError(413, 'Request Entity Too Large', 'X').code).toBe('too_large');
     // Size and count come first and learn nothing of the model; one format the model does not take learns nothing.
     expect(httpError(413, 'Image in tool result exceeds 5 MB', 'X').code).toBe('too_large');
+    // A 413 is the model's context only when it names a token limit.
+    expect(httpError(413, 'Input too large', 'X').code).toBe('too_large');
+    expect(toAiError(cleanError({ error: { message: 'Input too large', code: 413 } }), 'X').code).toBe('too_large');
+    expect(httpError(413, 'Input is too long: the maximum context length is 200,000 tokens', 'X').code).toBe('context');
     expect(httpError(400, 'This request has 4 images, exceeding the maximum of three images', 'X').code).toBe(
       'too_large',
     );
