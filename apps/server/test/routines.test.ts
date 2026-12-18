@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { RoutineScheduler } from '../src/routines/scheduler';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -119,6 +120,70 @@ describe('assistant routines', () => {
     expect((await owner.put(item, { ...draft, message: 'Changed' })).status).toBe(200);
     await owner.request('DELETE', item);
     expect((await owner.post(path, draft)).status).toBe(201);
+  });
+
+  it('fires once, preserves the due instant and history on rearming and checks the owner', async () => {
+    const { path, id } = await space('Scheduled');
+    const saved = (await owner.post(path, draft)).json;
+    const item = `${path}/${saved.id}`;
+    expect((await owner.get(`${item}/runs`)).json).toEqual([]);
+    const {
+      rows: [due],
+    } = await yana.db.pool.query(
+      `update routines set date = '2020-01-01', time = '02:00' where id = $1 returning occurrence_id`,
+      [saved.id],
+    );
+    const scheduler = yana.app.get(RoutineScheduler);
+    await scheduler.check();
+    await scheduler.fire(due.occurrence_id);
+    const history = (await owner.get(`${item}/runs`)).json;
+    expect(history).toMatchObject([
+      { id: due.occurrence_id, dueAt: '2019-12-31T23:00:00.000Z', timeZone: 'Asia/Riyadh' },
+    ]);
+    expect((await owner.get(path)).json.routines[0]).toMatchObject({ enabled: false, done: true });
+    expect((await admin.get(`${item}/runs`)).status).toBe(404);
+    const other = await space('Other');
+    expect((await owner.get(`${other.path}/${saved.id}/runs`)).status).toBe(404);
+    const again = await owner.put(item, draft);
+    expect(again.json).toMatchObject({ enabled: true, done: false });
+    await owner.patch(`/api/spaces/${id}`, { name: 'Scheduled', photo: null, timeZone: 'UTC' });
+    expect((await owner.get(`${item}/runs`)).json).toEqual(history);
+  });
+
+  it('rechecks pauses, reschedules, deletion and zone changes before firing a selected occurrence', async () => {
+    const { path, id } = await space('Recheck');
+    const scheduler = yana.app.get(RoutineScheduler);
+    const occurrence = async () => {
+      const saved = (await owner.post(path, draft)).json;
+      const {
+        rows: [row],
+      } = await yana.db.pool.query('select occurrence_id from routines where id=$1', [saved.id]);
+      return { item: `${path}/${saved.id}`, occurrence: row.occurrence_id, id: saved.id };
+    };
+    for (const action of ['pause', 'move', 'delete']) {
+      const r = await occurrence();
+      if (action === 'pause') await owner.patch(r.item, { enabled: false });
+      else if (action === 'move') await owner.put(r.item, { ...draft, time: '20:00' });
+      else await owner.request('DELETE', r.item);
+      await yana.db.pool.query("update routines set date='2020-03-01' where id=$1", [r.id]);
+      await scheduler.fire(r.occurrence);
+      expect((await yana.db.pool.query('select 1 from routine_runs where id=$1', [r.occurrence])).rowCount).toBe(0);
+      await owner.request('DELETE', r.item);
+    }
+    const r = await occurrence();
+    const zone = (timeZone: string) => owner.patch(`/api/spaces/${id}`, { name: 'Recheck', photo: null, timeZone });
+    await zone('UTC');
+    const utc = new Date(Date.now() + 3600000).toISOString();
+    await yana.db.pool.query('update routines set date=$1, time=$2 where id=$3', [
+      utc.slice(0, 10),
+      utc.slice(11, 16),
+      r.id,
+    ]);
+    await scheduler.fire(r.occurrence);
+    expect((await owner.get(`${r.item}/runs`)).json).toEqual([]);
+    await zone('Asia/Riyadh');
+    await scheduler.check();
+    expect((await owner.get(`${r.item}/runs`)).json).toHaveLength(1);
   });
 
   it('removes the right reminders with an assistant, space or account', async () => {

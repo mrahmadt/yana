@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import {
   type Reminder,
   ReminderInputSchema,
   ROUTINE_LIMIT,
+  type RoutineRun,
   RoutineSwitchSchema,
   type RoutinesView,
 } from '@app/contracts';
@@ -22,9 +24,9 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, count, eq, sql } from 'drizzle-orm';
+import { and, count, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { assistants, routines, serverSettings, spaces, user } from '../db/schema';
+import { assistants, routineRuns, routines, serverSettings, spaces, user } from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { DB } from '../tokens';
@@ -36,6 +38,7 @@ const fields = {
   date: routines.date,
   time: routines.time,
   enabled: routines.enabled,
+  done: routines.done,
 };
 const mine = (userId: string, assistantId: string) =>
   and(eq(routines.userId, userId), eq(routines.assistantId, assistantId));
@@ -74,6 +77,30 @@ export class RoutinesController {
       .where(mine(userId, id))
       .orderBy(routines.date, routines.time, routines.id);
     return { timeZone, routines: rows };
+  }
+
+  @Get(':routineId/runs')
+  async history(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('routineId', ParseUUIDPipe) routineId: string,
+  ): Promise<RoutineRun[]> {
+    const target = and(mine(request.user?.id ?? '', id), eq(routines.id, routineId));
+    const [owned] = await this.db.select({ id: routines.id }).from(routines).where(target);
+    if (!owned) throw missing();
+    const rows = await this.db
+      .select({ run: routineRuns })
+      .from(routineRuns)
+      .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+      .where(target)
+      .orderBy(desc(routineRuns.firedAt))
+      .limit(20);
+    return rows.map(({ run }) => ({
+      id: run.id,
+      dueAt: run.dueAt.toISOString(),
+      firedAt: run.firedAt.toISOString(),
+      timeZone: run.timeZone,
+    }));
   }
 
   @Post()
@@ -128,17 +155,22 @@ export class RoutinesController {
     userId: string,
     id: string,
     routineId: string,
-    change: Omit<Reminder, 'enabled' | 'id'> | { enabled: boolean },
+    change: Omit<Reminder, 'enabled' | 'id' | 'done'> | { enabled: boolean },
   ): Promise<Reminder> {
     const target = and(mine(userId, id), eq(routines.id, routineId));
     return this.db.transaction(async (tx) => {
       const [row] = await tx.select(fields).from(routines).where(target).for('update');
       if (!row) throw missing();
       const { now } = await this.clock(tx, userId, id);
+      const moved = 'date' in change && (change.date !== row.date || change.time !== row.time);
       if ('enabled' in change) {
         if (change.enabled) requireFuture(row, now);
-      } else if (change.date !== row.date || change.time !== row.time) requireFuture(change, now);
-      const [saved] = await tx.update(routines).set(change).where(target).returning(fields);
+      } else if (moved) requireFuture(change, now);
+      const [saved] = await tx
+        .update(routines)
+        .set({ ...change, occurrenceId: randomUUID(), ...(moved && row.done && { done: false, enabled: true }) })
+        .where(target)
+        .returning(fields);
       if (!saved) throw missing();
       return saved;
     });

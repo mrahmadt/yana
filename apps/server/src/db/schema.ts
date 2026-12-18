@@ -240,8 +240,25 @@ export const routines = pgTable(
     date: text('date').notNull(),
     time: text('time').notNull(),
     enabled: boolean('enabled').notNull().default(true),
+    done: boolean('done').notNull().default(false),
+    // Only a check of the current occurrence may fire. Edits and switches replace it.
+    occurrenceId: uuid('occurrence_id').notNull().defaultRandom().unique(),
   },
   (table) => [index('routines_assistant_idx').on(table.assistantId)],
+);
+
+export const routineRuns = pgTable(
+  'routine_runs',
+  {
+    id: uuid('id').primaryKey(),
+    routineId: uuid('routine_id')
+      .notNull()
+      .references(() => routines.id, { onDelete: 'cascade' }),
+    dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
+    firedAt: timestamp('fired_at', { withTimezone: true }).notNull().defaultNow(),
+    timeZone: text('time_zone').notNull(),
+  },
+  (table) => [index('routine_runs_history_idx').on(table.routineId, table.firedAt)],
 );
 
 // The model information file of models.dev or LiteLLM: what each model supports and costs. One row, id 1, refreshed
