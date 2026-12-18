@@ -46,6 +46,7 @@ import { Button, Notice } from '../components/ui';
 import { AttachChip, type AttachState, FileCard, FilePreview, type FileRef, uploadFile } from '../files/files';
 import { copyText } from './clipboard';
 import { dirOf } from './direction';
+import { afterRefusal, type Draft, draftOf, keepDraft } from './drafts';
 import { listenToChats } from './events';
 import { Markdown, PictureAddresses } from './markdown';
 import { replyPieces } from './reply-pieces';
@@ -60,13 +61,17 @@ const NEAR_END = 80;
 export function ChatView({ assistant }: { assistant: AssistantView }) {
   const { t } = useTranslation();
   const chat = useChat(assistant.id);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(() => draftOf(assistant.id).text);
   const [behind, setBehind] = useState(false);
   // A message on its way to the server, shown at once: through a remote address the answer takes a moment. `after`
   // is the newest message when it was sent; a newer one means that the chat has it.
   const [sending, setSending] = useState<{ text: string; file: FileRef | null; after: number } | null>(null);
   // The file that goes with the next message: `file` is null while it uploads.
-  const [attached, setAttached] = useState<{ name: string; file: FileRef | null } | null>(null);
+  const [attached, setAttached] = useState<Draft['attached']>(() => draftOf(assistant.id).attached);
+  // The box as it is now, for an answer that comes later; kept for the assistant while the person is on another page.
+  const now = useRef<Draft>({ text: draft, attached });
+  now.current = { text: draft, attached };
+  useEffect(() => keepDraft(assistant.id, { text: draft, attached }), [assistant.id, draft, attached]);
   // Why the file picked could not be attached.
   const [attachProblem, setAttachProblem] = useState<string | null>(null);
   // Counts the files picked, so that an upload that ends after another pick or a removal is not attached.
@@ -260,8 +265,8 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     const text = draft.trim();
     const file = ready;
     atEnd.current = true;
-    // The box empties at once, for the next message. A message that was not sent comes back, unless more was written,
-    // and so does its file, unless another was attached.
+    // The box empties at once, for the next message. A message that was not sent comes back with its file, unless
+    // something was written or attached meanwhile.
     setDraft('');
     setAttached(null);
     setAttachProblem(null);
@@ -272,8 +277,9 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     setActing(null);
     setSending(null);
     if (!sent) {
-      setDraft((written) => written || text);
-      if (file) setAttached((now) => now ?? { name: file.name, file });
+      const back = afterRefusal(now.current, { text, attached: file && { name: file.name, file } });
+      setDraft(back.text);
+      setAttached(back.attached);
     }
   }
 

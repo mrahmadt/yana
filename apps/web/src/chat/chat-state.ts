@@ -5,6 +5,7 @@ import {
   type ChatMessage,
   type ChatView,
   laterSummary,
+  type MessageFile,
   mergeMessages,
   type SummaryMark,
 } from '@app/contracts';
@@ -50,9 +51,23 @@ export function mergeWithFiles(messages: ChatMessage[], incoming: ChatMessage[])
   const had = new Map(messages.filter((message) => message.files).map((message) => [message.id, message.files]));
   if (sent.size === 0 && had.size === 0) return merged;
   return merged.map((message) => {
-    const files = sent.get(message.id) ?? had.get(message.id);
+    const files = stayRemoved(had.get(message.id), sent.get(message.id) ?? had.get(message.id));
     return files && message.files !== files ? { ...message, files } : message;
   });
+}
+
+// A file removed from a message stays removed: a copy of the message that left before the delete (a late event or
+// answer) never brings its card back.
+function stayRemoved(had: MessageFile[] | undefined, next: MessageFile[] | undefined): MessageFile[] | undefined {
+  if (!had || !next || had === next) return next;
+  let changed = false;
+  const files = next.map((file, index) => {
+    const before = had[index];
+    if (before?.id !== null || file.id === null || before.name !== file.name) return file;
+    changed = true;
+    return { ...file, id: null };
+  });
+  return changed ? files : next;
 }
 
 export function reduceChat(state: ChatState, action: ChatAction): ChatState {

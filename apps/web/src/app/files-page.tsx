@@ -58,6 +58,8 @@ export function FilesPage() {
     setError(null);
     try {
       await api('DELETE', `/api/files/${file.id}`);
+      // Its preview is not shown again from what was read before.
+      queryClient.removeQueries({ queryKey: ['file-text', file.id] });
     } catch (cause) {
       setError(errorText(cause));
     }

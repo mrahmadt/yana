@@ -929,7 +929,7 @@
       "deleteLabel": "Delete {{name}}",
       "chooseKite": "Choose a kite",
       "confirmTitle": "Delete {{name}}?",
-      "confirmBody": "Its chat, memory, instructions and About are deleted. This cannot be undone.",
+      "confirmBody": "Its chat, memory, files, instructions and About are deleted. This cannot be undone.",
       "confirmDelete": "Delete assistant"
     },
     "instructions": {

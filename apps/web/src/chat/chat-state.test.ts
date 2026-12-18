@@ -154,4 +154,15 @@ describe('the files of a person message', () => {
     });
     expect(next.messages[0]?.files).toEqual([{ ...card, id: null }]);
   });
+
+  it('never brings a removed card back from a copy that left before the delete', () => {
+    const state = loaded([person({ files: [{ ...card, id: null }] })]);
+    const late = reduceChat(state, {
+      type: 'event',
+      event: { type: 'message', chatId: 'c1', assistantId: 'a1', message: person({ files: [card] }) },
+    });
+    expect(late.messages[0]?.files).toEqual([{ ...card, id: null }]);
+    const answer = reduceChat(late, { type: 'merge', messages: [person({ files: [card] })] });
+    expect(answer.messages[0]?.files).toEqual([{ ...card, id: null }]);
+  });
 });
