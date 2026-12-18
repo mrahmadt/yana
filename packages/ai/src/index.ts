@@ -59,3 +59,9 @@ export type {
   ProviderInfo,
   ProviderKind,
 } from './types';
+export {
+  type PriceInput,
+  type PriceResult,
+  type PriceRow,
+  priceUsage,
+} from './usage-price';

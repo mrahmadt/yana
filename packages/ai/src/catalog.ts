@@ -3,6 +3,7 @@ import { explicitLevels, REASONING_EFFORT_LEVELS, type ReasoningEffort, sendable
 import { isRecord } from './errors';
 import { modelKey } from './model-key';
 import type { ListedModel } from './types';
+import { litellmPrice, type PriceRow } from './usage-price';
 
 export type CatalogSource = 'models.dev' | 'litellm';
 
@@ -30,10 +31,15 @@ export type CatalogEntry = {
   supportsFunctionCalling?: boolean;
 };
 
-export type ModelCatalog = { lookup(provider: string, modelId: string): CatalogEntry | undefined };
+// `lookup` finds what a model can do, also through the model's vendor for a subscription. `priceOf` finds only the
+// provider's own price for that model: the ChatGPT plan, whose rows say nothing is charged, is priced as OpenAI's API.
+export type ModelCatalog = {
+  lookup(provider: string, modelId: string): CatalogEntry | undefined;
+  priceOf(provider: string, modelId: string): PriceRow | undefined;
+};
 
 // A model of a source's file, under Yana's name for its provider and the provider's own model id.
-export type CatalogRow = { provider: string; id: string; entry: CatalogEntry };
+export type CatalogRow = { provider: string; id: string; entry: CatalogEntry; price?: PriceRow };
 
 // LiteLLM's provider names for the hosted providers that Yana knows. A catalog row never describes the person's own
 // server, whose model ids are its own.
@@ -106,7 +112,7 @@ function litellmRows(json: unknown): CatalogRow[] {
     const provider = Object.hasOwn(PROVIDERS, namespace) ? PROVIDERS[namespace] : undefined;
     if (provider === undefined) return [];
     const id = sourceKey.startsWith(`${namespace}/`) ? sourceKey.slice(namespace.length + 1) : sourceKey;
-    return [{ provider, id, entry: entryOf(row) }];
+    return [{ provider, id, entry: entryOf(row), price: litellmPrice(row) }];
   });
 }
 
@@ -124,11 +130,16 @@ export function parseModelCatalog(source: CatalogSource, json: unknown): ModelCa
   if (!readable) return null;
   const exact = new Map<string, CatalogEntry>();
   const byKey = new Map<string, CatalogEntry>();
-  for (const { provider, id, entry } of rows) {
+  const priceExact = new Map<string, PriceRow>();
+  const priceByKey = new Map<string, PriceRow>();
+  for (const { provider, id, entry, price } of rows) {
     if (!exact.has(keyOf(provider, id))) exact.set(keyOf(provider, id), entry);
     // Of the rows that share a model key, the one whose id is the key itself wins, then the first.
     const key = keyOf(provider, modelKey(id));
     if (!byKey.has(key) || modelKey(id) === id) byKey.set(key, entry);
+    if (!price) continue;
+    if (!priceExact.has(keyOf(provider, id))) priceExact.set(keyOf(provider, id), price);
+    if (!priceByKey.has(key) || modelKey(id) === id) priceByKey.set(key, price);
   }
   return {
     lookup(provider, modelId) {
@@ -139,6 +150,10 @@ export function parseModelCatalog(source: CatalogSource, json: unknown): ModelCa
         if (entry) return entry;
       }
       return undefined;
+    },
+    priceOf(provider, modelId) {
+      const host = provider === 'chatgpt' ? 'openai' : provider;
+      return priceExact.get(keyOf(host, modelId)) ?? priceByKey.get(keyOf(host, modelKey(modelId)));
     },
   };
 }
