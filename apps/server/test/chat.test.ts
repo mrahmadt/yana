@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ReplyPart } from '@app/ai';
@@ -2665,7 +2666,9 @@ describe('files', () => {
     expect((await upload('code.py', 'print(1)\n')).json.kind).toBe('code');
     // Bytes that are neither text nor a picture.
     const binary = Buffer.from([0x00, 0x01, 0x02, 0x03, 0x00, 0xfe, 0x10, 0x00, 0, 0, 0, 13]);
-    expect((await upload('notes.txt', binary)).json.message).toContain('Only text files, pictures (JPEG, PNG, WebP and GIF) and PDFs');
+    expect((await upload('notes.txt', binary)).json.message).toContain(
+      'Only text files, pictures (JPEG, PNG, WebP and GIF) and PDFs',
+    );
     // Windows-1256 Arabic: text, but not in an encoding that Yana reads.
     expect((await upload('old.txt', Buffer.from([0xc7, 0xe1, 0xd3, 0xe1, 0xc7, 0xe3, 0x0a]))).json.message).toContain(
       'UTF-8',
@@ -4001,5 +4004,366 @@ describe('chat commands', () => {
       deletedThrough: all.json.throughSeq,
     });
     expect((await admin.get(reset)).json).toMatchObject({ remove: 0, keep: 0 });
+  });
+});
+
+describe('pdfs', () => {
+  let assistant: string;
+  let chat: string;
+  type Part = { type: string; text?: string; file?: { filename?: string; file_data?: string } };
+  type Sent = { role: string; content: string | Part[] | null };
+  const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
+  const say = async (text: string, files?: string[]) => {
+    const page = await listen(admin);
+    const sent = await admin.post(`/api/chats/${chat}/messages`, { text, ...(files && { files }) });
+    expect(sent.status).toBe(201);
+    const ended = await page.ended(sent.json.reply.id);
+    page.close();
+    return { sent: sent.json, ended };
+  };
+  const sentOf = () => (ai.requests.at(-1)?.messages ?? []) as unknown as Sent[];
+  const textOf = (content: Sent['content']) =>
+    typeof content === 'string' ? content : (content ?? []).map((part) => part.text ?? '').join('\n');
+  const asked = () => sentOf().filter((message) => message.role === 'user');
+  // The PDFs the newest request carried as themselves in the person's messages.
+  const pdfsSent = () =>
+    asked().flatMap((message) =>
+      Array.isArray(message.content) ? message.content.filter((part) => part.type === 'file') : [],
+    );
+  // What the newest tool result gave (this test server writes a result's parts as text).
+  const lastResult = () => textOf(sentOf().findLast((message) => message.role === 'tool')?.content ?? '');
+  const upload = (name: string, bytes: Buffer, person = admin) =>
+    person.upload(`/api/assistants/${assistant}/files`, name, bytes);
+  // The test model as a route that takes PDFs (OpenAI's own package), or OpenRouter, which takes their text.
+  const route = (provider: 'openai' | 'openrouter' | 'openai-compatible') =>
+    yana.db.pool.query(`update ai_connections set provider = $2, limits = '{}'::jsonb where id = $1`, [
+      connectionId,
+      provider,
+    ]);
+  const quiet = () =>
+    yana.db.pool.query(
+      `update messages set ended_at = now() - interval '2 hours' where chat_id = $1 and role = 'assistant'`,
+      [chat],
+    );
+  const effortOf = async (turns: number) => {
+    const current = (await admin.get('/api/settings/effort')).json;
+    const levels = { ...current.levels, balanced: { ...current.levels.balanced, turns } };
+    expect((await admin.put('/api/settings/effort', { ...current, levels })).status).toBe(204);
+  };
+  const limits = async () =>
+    (await yana.db.pool.query('select limits from ai_connections where id = $1', [connectionId])).rows[0].limits[
+      'test-model'
+    ] ?? {};
+  // A PDF of empty pages, as long as asked.
+  const blankPdf = (pages: number) => {
+    const objects = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, at) => `${at + 3} 0 R`).join(' ')}] /Count ${pages} >>`,
+      ...Array.from({ length: pages }, () => '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>'),
+    ];
+    let out = '%PDF-1.4\n';
+    const offsets: number[] = [];
+    objects.forEach((object, at) => {
+      offsets.push(out.length);
+      out += `${at + 1} 0 obj\n${object}\nendobj\n`;
+    });
+    const xref = out.length;
+    out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}`;
+    out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    return Buffer.from(out);
+  };
+
+  beforeAll(async () => {
+    const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
+    assistant = (
+      await admin.post(`/api/spaces/${spaceId}/assistants`, {
+        name: 'Docs',
+        personality: null,
+        kite: null,
+        instructions: '',
+        about: '',
+      })
+    ).json.id;
+    chat = (await admin.get(`/api/assistants/${assistant}/chat`)).json.chatId;
+  });
+  afterAll(async () => {
+    await route('openai-compatible');
+  });
+
+  it('knows a PDF by its bytes, keeps its text by page (Arabic in reading order), and refuses locked, broken and long ones', async () => {
+    const three = fixture('three.pdf');
+    const saved = await upload('papers.dat', three);
+    expect(saved.status).toBe(201);
+    expect(saved.json).toMatchObject({ name: 'papers.dat', kind: 'pdf', pages: 3, size: three.length });
+    // The text by page, each under its line; the Arabic page in reading order, in ordinary letters.
+    const text = (await admin.get(`/api/files/${saved.json.id}/text`)).json.text as string;
+    expect(text).toContain('[Page 1]\nHarbourline home appliance warranty');
+    expect(text).toContain('[Page 2]\nAnnex: clinic visits');
+    expect(text).toContain('[Page 3]\nملحق: بيانات الوثيقة\nرقم الوثيقة: AK-7731');
+    expect(text).toContain('تاريخ الانتهاء: ١٤ مارس ٢٠٢٧');
+    // What is kept and searched has no page lines, and says where each page starts.
+    const kept = (await yana.db.pool.query('select text, pages from file_texts where file_id = $1', [saved.json.id]))
+      .rows[0];
+    expect(kept.text).not.toContain('[Page');
+    expect(kept.pages).toHaveLength(3);
+    // The original is kept as it came; the thumbnail is page 1.
+    expect((await admin.raw('GET', `/api/files/${saved.json.id}/content`)).body.equals(three)).toBe(true);
+    const thumb = await admin.raw('GET', `/api/files/${saved.json.id}/thumbnail`);
+    expect(thumb.headers['content-type']).toBe('image/jpeg');
+    const size = await sharp(thumb.body).metadata();
+    expect(Math.max(size.width ?? 0, size.height ?? 0)).toBeLessThanOrEqual(320);
+    // A scan: its page says it has no text.
+    const scan = (await upload('letter.pdf', fixture('scan.pdf'))).json;
+    expect((await admin.get(`/api/files/${scan.id}/text`)).json.text).toBe('[Page 1: no text, a scan or a picture]');
+    // Refused, with their lines.
+    expect((await upload('locked.pdf', fixture('locked.pdf'))).json.message).toBe(
+      'This PDF has a password. Save a copy without the password and add that.',
+    );
+    expect((await upload('broken.pdf', Buffer.from('%PDF-1.4\nnot really a PDF at all\n'))).json.message).toBe(
+      'This PDF could not be read.',
+    );
+    expect((await upload('huge.pdf', blankPdf(501))).json.message).toBe('This PDF has more than 500 pages.');
+  });
+
+  it('opens a PDF in the browser for its owner only, and finds its text, Arabic too, with the page', async () => {
+    const three = (await upload('three.pdf', fixture('three.pdf'))).json;
+    const view = await admin.raw('GET', `/api/files/${three.id}/view`);
+    expect(view.status).toBe(200);
+    expect(view.headers).toMatchObject({
+      'content-type': 'application/pdf',
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'private, no-store',
+      'content-security-policy': "frame-ancestors 'none'",
+    });
+    expect(String(view.headers['content-disposition'])).toMatch(/^inline; filename="three.pdf"/);
+    expect((await sara.raw('GET', `/api/files/${three.id}/view`)).status).toBe(404);
+    const words = (await upload('words.txt', Buffer.from('words\n'))).json;
+    expect((await admin.raw('GET', `/api/files/${words.id}/view`)).status).toBe(404);
+    ai.calls.push({ name: 'files_find', args: [{ query: 'AK-7731' }] });
+    await say('Which file has the policy number?');
+    const found = JSON.parse(lastResult()).files.find((file: { id: string }) => file.id === three.id);
+    expect(found).toMatchObject({ kind: 'pdf', pages: 3, page: 3 });
+    ai.calls.push({ name: 'files_find', args: [{ query: 'الوثيقة' }] });
+    await say('والوثيقة؟');
+    expect(JSON.parse(lastResult()).files[0]).toMatchObject({ id: three.id, page: 3 });
+  });
+
+  it('sends a short PDF as itself before the words on a route that takes PDFs, and its text elsewhere', async () => {
+    await route('openai');
+    await quiet();
+    const three = (await upload('warranty.pdf', fixture('three.pdf'))).json;
+    const sent = await say('How long is the warranty?', [three.id]);
+    const turn = asked().at(-1)?.content as Part[];
+    expect(turn[0]).toMatchObject({ type: 'file', file: { filename: 'warranty.pdf' } });
+    expect(turn[0]?.file?.file_data?.startsWith('data:application/pdf;base64,')).toBe(true);
+    expect(textOf(turn)).toContain(`[PDF: warranty.pdf (id ${three.id}), 3 pages]`);
+    expect(textOf(turn)).not.toContain('Harbourline');
+    // What the reply saved holds the PDF by reference only.
+    const saved = await yana.db.pool.query(
+      `select coalesce(output, '') || coalesce(error, '') as kept from dbos.operation_outputs
+       where workflow_uuid = (select workflow_id from messages where id = $1)`,
+      [sent.ended.id],
+    );
+    const base64 = fixture('three.pdf').toString('base64');
+    expect(saved.rows.map((row) => String(row.kept)).join('\n')).not.toContain(base64.slice(0, 200));
+    // Left out of the calibration: no estimate is kept for it.
+    const usage = await yana.db.pool.query('select estimate from ai_usage where message_id = $1 and step = 0', [
+      sent.ended.id,
+    ]);
+    expect(usage.rows[0]?.estimate ?? null).toBeNull();
+    // OpenRouter: its text by page.
+    await route('openrouter');
+    await quiet();
+    await say('And on OpenRouter?', [three.id]);
+    expect(pdfsSent()).toEqual([]);
+    expect(textOf(asked().at(-1)?.content ?? '')).toContain('[Page 3]\nملحق: بيانات الوثيقة');
+  });
+
+  it('sends a long PDF as its text, cut at a page, with the pages that follow named', async () => {
+    await route('openai');
+    await quiet();
+    const long = (await upload('minutes.pdf', fixture('long.pdf'))).json;
+    expect(long.pages).toBe(30);
+    await yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || '{"contextWindow": 12000}'::jsonb else m end) from jsonb_array_elements(models) m) where id = $1`,
+      [connectionId],
+    );
+    try {
+      await say('Summarize the minutes', [long.id]);
+    } finally {
+      await yana.db.pool.query(
+        `update ai_connections set models = (select jsonb_agg(m || '{"contextWindow": null}'::jsonb) from jsonb_array_elements(models) m) where id = $1`,
+        [connectionId],
+      );
+    }
+    expect(pdfsSent()).toEqual([]);
+    const turn = textOf(asked().at(-1)?.content ?? '');
+    const goesOn =
+      /\[The file goes on: pages (\d+)–30 of 30\. Read them with file_read, id [0-9a-f-]+, pages "(\d+)-(\d+)"\.\]/.exec(
+        turn,
+      );
+    expect(goesOn).not.toBeNull();
+    const next = Number(goesOn?.[1]);
+    // It ends where page `next` starts: the page before it is whole, and nothing of page `next` is there.
+    expect(turn).toContain(`[Page ${next - 1}]`);
+    expect(turn).not.toContain(`[Page ${next}]`);
+    expect(Number(goesOn?.[3])).toBe(Math.min(30, next + 19));
+  });
+
+  it('reads a PDF with file_read: by pages, whole, as itself, and pictures of pages without text', async () => {
+    await route('openai');
+    await quiet();
+    const long = (await upload('minutes-2.pdf', fixture('long.pdf'))).json;
+    const three = (await upload('three-2.pdf', fixture('three.pdf'))).json;
+    const scan = (await upload('letter-2.pdf', fixture('scan.pdf'))).json;
+    ai.calls.push({ name: 'file_read', args: [{ id: long.id, pages: '23' }] });
+    const read = await say('What does page 23 say?');
+    expect(read.ended.tools[0]).toMatchObject({ status: 'done', summary: 'Read minutes-2.pdf' });
+    const pages = JSON.parse(lastResult());
+    expect(pages).toMatchObject({ pages: '23', of: 30 });
+    expect(pages.text).toContain('[Page 23]\nSection 23');
+    expect(pages.text).not.toContain('Section 22');
+    expect(pages.text).toContain('[The file goes on: pages 24–30 of 30.');
+    ai.calls.push({ name: 'file_read', args: [{ id: long.id, pages: '1-25' }] });
+    await say('All of it at once?');
+    expect(JSON.parse(lastResult()).error).toContain('at most 20 at a time');
+    // Whole: too long to fit now.
+    ai.calls.push({ name: 'file_read', args: [{ id: long.id, whole: true }] });
+    await say('The whole of it');
+    expect(JSON.parse(lastResult()).error).toBe(
+      'minutes-2.pdf is too long to send whole now. Read it by pages, at most 20 at a time.',
+    );
+    // A short one, without pages: itself, in the tool's result.
+    ai.calls.push({ name: 'file_read', args: [{ id: three.id }] });
+    await say('Open the short one');
+    const real = JSON.parse(lastResult());
+    expect(real[0]).toEqual({ type: 'text', text: 'three-2.pdf, a PDF:' });
+    expect(real[1]).toMatchObject({ type: 'file', mediaType: 'application/pdf', filename: 'three-2.pdf' });
+    const form = await yana.db.pool.query('select form from file_reads where file_id = $1', [three.id]);
+    expect(form.rows).toEqual([{ form: 'pdf' }]);
+    // A scan's page: its text says it has none, and its picture goes beside it.
+    ai.calls.push({ name: 'file_read', args: [{ id: scan.id, pages: '1' }] });
+    await say('Read the letter');
+    const looked = JSON.parse(lastResult());
+    expect(looked[0].text).toContain('[Page 1: no text, a scan or a picture]');
+    expect(looked[1]).toMatchObject({ type: 'file', mediaType: 'image/jpeg' });
+    // Asked to look at a page with text.
+    ai.calls.push({ name: 'file_read', args: [{ id: three.id, pages: '2', look: true }] });
+    await say('Look at the chart');
+    expect(JSON.parse(lastResult())[1]).toMatchObject({ type: 'file', mediaType: 'image/jpeg' });
+    // OpenRouter: no PDF as itself and no pictures in a tool's result; text, and the gap named.
+    await route('openrouter');
+    ai.calls.push({ name: 'file_read', args: [{ id: scan.id, pages: '1' }] });
+    await say('And now?');
+    expect(JSON.parse(lastResult()).note).toBe(
+      "This model can't see pictures: the pages without text above are not readable here; tell the person.",
+    );
+    ai.calls.push({ name: 'file_read', args: [{ id: three.id, whole: true }] });
+    await say('Whole, please');
+    expect(JSON.parse(lastResult()).error).toBe(
+      "This route can't open three-2.pdf as a PDF. Read it by pages instead.",
+    );
+  });
+
+  it('gives a PDF that a saved step read again on Keep going, and its deletion line once it is deleted', async () => {
+    await route('openai');
+    await quiet();
+    await effortOf(2);
+    try {
+      const three = (await upload('kept.pdf', fixture('three.pdf'))).json;
+      ai.calls.push({ name: 'file_read', args: [{ id: three.id }] });
+      const paused = (await say('Read the PDF and plan')).ended;
+      expect(paused.continuable).toBe(true);
+      const continuation = (await yana.db.pool.query('select continuation from messages where id = $1', [paused.id]))
+        .rows[0].continuation;
+      expect(JSON.stringify(continuation)).toContain('"form":"pdf"');
+      const goOn = async (reply: { id: string; attempt: number }) => {
+        const page = await listen(admin);
+        await admin.post(`/api/chats/${chat}/messages/${reply.id}/continue`, { attempt: reply.attempt });
+        const ended = await page.ended(reply.id, reply.attempt + 1);
+        page.close();
+        return ended;
+      };
+      ai.calls.push({ name: 'file_read', args: [{ id: three.id, pages: '1' }] });
+      const again = await goOn(paused);
+      expect(JSON.stringify(sentOf())).toContain('kept.pdf, a PDF:');
+      expect(JSON.stringify(sentOf())).toContain('application/pdf');
+      // Deleted before the next Keep going: only the line that says so.
+      expect((await admin.request('DELETE', `/api/files/${three.id}`)).status).toBe(204);
+      await goOn(again);
+      const results = sentOf()
+        .filter((message) => message.role === 'tool')
+        .map((message) => textOf(message.content));
+      expect(results.filter((result) => result.includes('kept.pdf has since been deleted.')).length).toBeGreaterThan(0);
+      expect(JSON.stringify(sentOf())).not.toContain('application/pdf');
+    } finally {
+      await effortOf(16);
+    }
+  });
+
+  it('sends at most 4 PDFs as themselves; the fifth goes as its text', async () => {
+    await route('openai');
+    await quiet();
+    const ids: string[] = [];
+    for (let index = 0; index < 5; index += 1)
+      ids.push((await upload(`copy-${index}.pdf`, fixture('three.pdf'))).json.id);
+    // A model with room for all five as themselves.
+    await yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || '{"contextWindow": 200000}'::jsonb else m end) from jsonb_array_elements(models) m) where id = $1`,
+      [connectionId],
+    );
+    try {
+      await say('Compare them', ids);
+    } finally {
+      await yana.db.pool.query(
+        `update ai_connections set models = (select jsonb_agg(m || '{"contextWindow": null}'::jsonb) from jsonb_array_elements(models) m) where id = $1`,
+        [connectionId],
+      );
+    }
+    expect(pdfsSent()).toHaveLength(4);
+    const words = textOf(asked().at(-1)?.content ?? '');
+    expect(words).toContain(`[PDF: copy-0.pdf (id ${ids[0]}), 3 pages]`);
+    expect(words).toContain('<file name="copy-4.pdf">');
+    const forms = await yana.db.pool.query(
+      'select position, form from message_files where file_id = any($1::uuid[]) order by position',
+      [ids],
+    );
+    expect(forms.rows.map((row) => row.form)).toEqual(['pdf', 'pdf', 'pdf', 'pdf', null]);
+    expect(words).not.toContain('<file name="copy-3.pdf">');
+  });
+
+  it('learns a route that takes no PDF; a refusal for size or pages learns nothing, and those PDFs leave view', async () => {
+    await route('openai');
+    await quiet();
+    const three = (await upload('learn.pdf', fixture('three.pdf'))).json;
+    // Too many pages: nothing learned, and the PDF is not sent again.
+    ai.refuse.push('This PDF exceeds the maximum of 100 pages');
+    expect((await say('Read it', [three.id])).ended.status).toBe('failed');
+    expect(await limits()).toEqual({});
+    await say('Hello');
+    expect(pdfsSent()).toEqual([]);
+    // No PDF at all: learned; its text from then on.
+    await quiet();
+    ai.refuse.push('This model does not support PDF input');
+    const refused = await say('Read it again', [three.id]);
+    expect(refused.ended).toMatchObject({
+      status: 'failed',
+      error: "Docs's current model can't read PDFs as they are. Try again: it will get their text.",
+    });
+    expect(await limits()).toEqual({ noPdf: true });
+    await quiet();
+    await say('Once more', [three.id]);
+    expect(pdfsSent()).toEqual([]);
+    expect(textOf(asked().at(-1)?.content ?? '')).toContain('[Page 1]');
+    // In a tool's result only: that alone is learned.
+    await route('openai');
+    ai.calls.push({ name: 'file_read', args: [{ id: three.id }] });
+    ai.refuseAfterTool = 'PDF files are not supported in tool results';
+    try {
+      expect((await say('Open it')).ended.status).toBe('failed');
+    } finally {
+      ai.refuseAfterTool = null;
+    }
+    expect(await limits()).toEqual({ noToolPdf: true });
   });
 });

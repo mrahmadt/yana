@@ -21,11 +21,11 @@ export const isPdf = (bytes: Uint8Array) => Buffer.from(bytes.subarray(0, 1024))
 
 type Item = { str: string; x: number; dir: string; hasEOL: boolean };
 
-const RTL = /[֐-ࣿיִ-﷿ﹰ-﻿]/;
+// Right-to-left letters (Hebrew, Arabic and their presentation forms), without the Arabic-Indic digits.
+const RTL = /[֐-ٟ٪-ۯۺ-ࣿיִ-﷿ﹰ-﻿]/;
 // Letters and digits that read left to right, Arabic-Indic digits among them (a number reads so in Arabic too).
 const LTR = /[\p{L}\p{N}]/u;
-const sideOf = (str: string): 'rtl' | 'ltr' | 'neutral' =>
-  RTL.test(str) ? 'rtl' : LTR.test(str) || /[٠-٩۰-۹]/.test(str) ? 'ltr' : 'neutral';
+const sideOf = (str: string): 'rtl' | 'ltr' | 'neutral' => (RTL.test(str) ? 'rtl' : LTR.test(str) ? 'ltr' : 'neutral');
 
 // One line of a page in reading order. PDF.js gives a line's pieces in the order the PDF draws them, which for
 // Arabic set glyph by glyph is the order on the page, left to right; each piece's own text is already in reading
