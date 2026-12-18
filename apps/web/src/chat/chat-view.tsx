@@ -13,6 +13,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDown,
+  Ban,
   Bookmark,
   BookmarkCheck,
   Check,
@@ -1070,8 +1071,11 @@ function CallLine({
   pictures?: 'open' | 'folded' | 'none';
 }) {
   const { t } = useTranslation();
-  const Icon =
-    call.status === 'running'
+  // A call that was not allowed (denied, stopped, replaced by a message, expired) is not an error: a muted sign says so.
+  const refused = Boolean(call.approval?.decision && call.approval.decision !== 'allowed');
+  const Icon = refused
+    ? Ban
+    : call.status === 'running'
       ? Loader2
       : call.status === 'failed'
         ? CircleAlert
@@ -1092,7 +1096,7 @@ function CallLine({
   const [open, setOpen] = useState(false);
   const listId = useId();
   return (
-    <li className={`tool-line ${call.status}`}>
+    <li className={`tool-line ${refused ? 'refused' : call.status}`}>
       <span className="tool-line-head">
         <Icon size={16} className={call.status === 'running' ? 'spinner' : undefined} aria-hidden="true" />
         <span>
