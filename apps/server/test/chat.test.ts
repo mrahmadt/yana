@@ -3124,4 +3124,78 @@ describe('chat commands', () => {
     expect(next.json.matches).toMatchObject([{ role: 'user', text: '100%_Old' }]);
     expect(ai.requests).toHaveLength(before);
   });
+
+  // Enough to benefit from a shorter context, below the automatic threshold.
+  const conversation = async (chat: string) => {
+    await yana.db.pool.query(
+      `insert into messages (chat_id, role, text) values
+       ($1,'user',repeat('Earlier details. ',400)),($1,'assistant','Noted.'),
+       ($1,'user','What happens next?'),($1,'assistant','We leave at six.')`,
+      [chat],
+    );
+  };
+
+  it('compacts early with the normal Basic save and divider, keeps the messages and skips a second call', async () => {
+    const { assistant, chat, path } = await fresh();
+    const page = await listen(admin);
+    const summaries = ai.summaryRequests.length;
+    const saves = ai.saveRequests.length;
+    const replies = ai.requests.length;
+    await admin.put('/api/settings/memory', { mode: 'basic' });
+    ai.summary = 'The earlier plan was agreed.';
+    try {
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'nothing' });
+      await conversation(chat);
+      const original = await messagesOf(admin, assistant);
+      expect((await sara.post(`${path}/compact`)).status).toBe(404);
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'compacted' });
+      const mark = await page.until((event) => event.type === 'summary' && event.chatId === chat && event.summary);
+      expect(mark.throughSeq).toBe(original[1]?.seq);
+      expect(await messagesOf(admin, assistant)).toEqual(original);
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'nothing' });
+      expect(ai.requests).toHaveLength(replies);
+      expect(ai.summaryRequests).toHaveLength(summaries + 1);
+      expect(ai.saveRequests).toHaveLength(saves + 1);
+      expect(JSON.stringify(ai.summaryRequests.at(-1))).not.toContain('/compact');
+      const sent = await admin.post(`${path}/messages`, { text: 'And after that?' });
+      await page.ended(sent.json.reply.id);
+      const input = ai.requests
+        .at(-1)
+        ?.messages.map((m) => m.content)
+        .join(' ');
+      expect(input).toContain(ai.summary);
+      expect(input).toContain('We leave at six.');
+      expect(input).not.toContain('Earlier details.');
+    } finally {
+      page.close();
+      ai.summary = '';
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
+  it('rejects duplicate compaction and drops an outdated result when a correction arrives', async () => {
+    const { assistant, chat, path } = await fresh();
+    await conversation(chat);
+    const before = ai.summaryRequests.length;
+    ai.summary = 'A superseded summary.';
+    ai.holdSummary = true;
+    const pending = admin.post(`${path}/compact`);
+    try {
+      await vi.waitFor(() => expect(ai.summaryRequests).toHaveLength(before + 1));
+      expect((await admin.post(`${path}/compact`)).status).toBe(409);
+      const page = await listen(admin);
+      const sent = await admin.post(`${path}/messages`, { text: 'Correction: we leave at eight.' });
+      await page.ended(sent.json.reply.id);
+      page.close();
+    } finally {
+      ai.holdSummary = false;
+      ai.releaseSummary();
+      await pending;
+      ai.summary = '';
+    }
+    expect((await pending).json).toEqual({ status: 'changed' });
+    await yana.app.get(SummaryService).settled(chat);
+    expect((await admin.get(`/api/assistants/${assistant}/chat`)).json.summary).toBeNull();
+    expect(ai.summaryRequests).toHaveLength(before + 1);
+  });
 });
