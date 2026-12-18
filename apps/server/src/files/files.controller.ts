@@ -1,6 +1,7 @@
-import type { FileText, FileView } from '@app/contracts';
+import { FileDescriptionSchema, type FileText, type FileView } from '@app/contracts';
 import {
   BadRequestException,
+  Body,
   Controller,
   Delete,
   Get,
@@ -8,6 +9,7 @@ import {
   Inject,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Req,
   Res,
@@ -15,6 +17,7 @@ import {
 } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import { type AuthedRequest, SignedInGuard } from '../guards';
+import { parseBody } from '../http';
 import { FilesService } from './files.service';
 
 const userId = (request: AuthedRequest) => request.user?.id ?? '';
@@ -65,6 +68,15 @@ export class FilesController {
   @Get('files/:id/text')
   text(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileText> {
     return this.files.preview(userId(request), id);
+  }
+
+  @Patch('files/:id')
+  describe(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<FileView> {
+    return this.files.describe(userId(request), id, parseBody(FileDescriptionSchema, body).description);
   }
 
   @Delete('files/:id')

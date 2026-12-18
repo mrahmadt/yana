@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { exchangesOf, FOLLOW_UPS, fileBlock, fileReference, inView, type Occurrence } from './attachments';
 
 const file = (seq: number, more: Partial<Occurrence> = {}): Occurrence => ({
-  messageId: `m${seq}`,
+  id: `m${seq}`,
   seq,
   fileId: `f${seq}`,
   name: 'policy.txt',

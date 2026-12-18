@@ -1,6 +1,7 @@
 import type { ChatTurn } from '@app/ai';
 import type { ChatMessage, Personality } from '@app/contracts';
 import { PERSONALITY_STYLES } from '../assistants/drafts';
+import { FILES_GUIDE } from './file-tools';
 import { webGuide } from './web-tools';
 
 // What an assistant is told before the conversation, and the conversation as the model is given it. The model reads
@@ -21,11 +22,13 @@ const BASE_RULES = [
 
 // What the chat is and what it cannot do yet, while it has no tools for it: each tool that a later step adds takes
 // its part out. `notes`: whether the assistant keeps notes; `web`: whether it can search the web and read pages.
-function limits(notes: boolean, web: boolean): string {
+function limits(notes: boolean, web: boolean, files = false): string {
   const cannot = [
-    web ? 'open files' : 'search the web, open files or links',
+    ...(web && files
+      ? []
+      : [web ? 'open files' : files ? 'search the web or open links' : 'search the web, open files or links']),
     'use apps or a computer',
-    'send anything',
+    files ? 'send anything to other people or services' : 'send anything',
     ...(notes ? ['or set reminders'] : ['set reminders', 'or save notes outside this chat']),
   ].join(', ');
   return `- This is your one ongoing chat with the person: it is kept, and you are given its recent messages. For now you can only write in it. You cannot ${cannot}. When asked for one of these, say plainly that you cannot do it yet, and help with what you can.`;
@@ -126,6 +129,8 @@ export function instructionsFor(input: {
   summary?: { text: string; from: string; to: string };
   // Whether the reply has the web tools, and whether the web address rule holds for them (it does unless false).
   web?: boolean;
+  // Whether the reply has the tools of the assistant's files.
+  files?: boolean;
   addressRule?: boolean;
 }): string {
   const { assistant, person, zone } = input;
@@ -150,9 +155,10 @@ export function instructionsFor(input: {
         : FACTS_READ_ONLY;
   return [
     frame,
-    `${BASE_RULES}\n${limits(Boolean(memory), Boolean(input.web))}`,
+    `${BASE_RULES}\n${limits(Boolean(memory), Boolean(input.web), Boolean(input.files))}`,
     guide,
     input.web ? webGuide(input.addressRule !== false) : '',
+    input.files ? FILES_GUIDE : '',
     assistant.personality ? PERSONALITY_STYLES[assistant.personality] : '',
     own && `${INSTRUCTIONS_LEAD}\n${own}`,
     about && `About ${person}, written by ${person}. Every assistant of ${person} reads it:\n${about}`,
@@ -214,7 +220,9 @@ type Saved = {
   text: string;
   status: string;
   createdAt: Date;
-  tools?: { name: string; status: string; summary: string }[];
+  tools?: { id?: string; name: string; status: string; summary: string }[];
+  // What earlier tool calls gave that is still in view, by call id: the parts of files that file_read gave.
+  results?: Record<string, string>;
   // Ordered references to the last search results and sources shown in the chat.
   webReferences?: string;
   // A reply of the task being written that handed it on: its steps, with what its tools gave back, are sent in its
@@ -245,7 +253,7 @@ export function conversationOf(
   const callsOf = (message: Saved) =>
     (message.tools ?? [])
       .filter((call) => call.status !== 'running' && tools.has(call.name))
-      .map((call) => ({ name: call.name, result: call.summary }));
+      .map((call) => ({ name: call.name, result: (call.id && message.results?.[call.id]) || call.summary }));
   const turnsOf = (message: Saved): ChatTurn[] =>
     (message.steps ?? []).map((step) => {
       const calls = step.calls
