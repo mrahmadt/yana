@@ -34,12 +34,15 @@ const SearchInput = z.object({
 });
 
 // As in a summary, skip the other half of a secret exchange too: a reply can repeat the digits without a label.
+// A reply answers every message the person sent since the previous reply, as when several were queued.
 // Look next to the original message, not next to it in the filtered search results or batch.
 const otherHalf = sql<string | null>`case when ${messages.role} = 'user' then
   (select case when other.role = 'assistant' then other.text end from messages other
    where other.chat_id = messages.chat_id and other.seq > messages.seq order by other.seq limit 1)
-  else (select case when other.role = 'user' then other.text end from messages other
-   where other.chat_id = messages.chat_id and other.seq < messages.seq order by other.seq desc limit 1) end`;
+  else (select string_agg(other.text, E'\n' order by other.seq) from messages other
+   where other.chat_id = messages.chat_id and other.role = 'user' and other.seq < messages.seq
+     and other.seq > coalesce((select max(previous.seq) from messages previous where previous.chat_id = messages.chat_id
+       and previous.role = 'assistant' and previous.seq < messages.seq), 0)) end`;
 const safe = (row: { text: string; other: string | null }) =>
   !looksLikeSecret(row.text) && !looksLikeSecret(row.other ?? '');
 const pick = {
@@ -96,8 +99,10 @@ function excerpt(hit: Hit, query: string) {
   const at = lower.indexOf(query);
   const match = at >= 0 ? at : lower.indexOf(query.split(/\s+/)[0] ?? '');
   const start = Math.min(text.length - EXCERPT, hit.start ?? Math.max(0, match - 220));
-  const end = start + EXCERPT;
-  return `${start ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
+  // The ellipses count toward the limit.
+  const from = start ? start + 1 : 0;
+  const end = Math.min(text.length, start + EXCERPT - (start + EXCERPT < text.length ? 1 : 0));
+  return `${start ? '…' : ''}${text.slice(from, end)}${end < text.length ? '…' : ''}`;
 }
 
 @Injectable()

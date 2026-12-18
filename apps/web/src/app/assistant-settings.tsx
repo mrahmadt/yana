@@ -538,7 +538,11 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
         </section>
         <section className="stack">
           <h2 id="chat-search-title">{t('assistantSettings.chatSearch.title')}</h2>
-          <fieldset className="plain-fieldset stack-8" aria-labelledby="chat-search-title">
+          <fieldset
+            className="plain-fieldset stack-8"
+            aria-labelledby="chat-search-title"
+            aria-describedby={choices.data.semanticChatSearch ? undefined : 'chat-search-unavailable'}
+          >
             {CHAT_SEARCH_MODES.map((mode) => {
               const disabled = mode === 'semantic' && !choices.data.semanticChatSearch;
               return (
@@ -548,7 +552,6 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
                     name="chat-search"
                     checked={draft.chatSearch === mode}
                     disabled={disabled}
-                    aria-describedby={disabled ? 'chat-search-unavailable' : undefined}
                     onChange={() => setDraft({ ...draft, chatSearch: mode })}
                   />
                   <span className="stack-8">
