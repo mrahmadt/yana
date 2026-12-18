@@ -387,7 +387,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const chat = await this.own(userId, chatId);
     const model = await this.model(chat);
     const attached = await Promise.all(fileIds.map((id) => this.files.row(userId, id, chat.assistantId)));
-    const plan = attached.length > 0 ? await this.fitFiles(chat, model, attached, text) : [];
+    // Decided again under the chat's lock below, so two sends at once cannot together exceed the model's room.
+    let plan = attached.length > 0 ? await this.fitFiles(chat, model, attached, text) : [];
     // The rows of the message's files, in order, and their cards; the name is the one shown now, kept for good.
     const fileRows = (messageId: string) =>
       attached.map((row, position) => ({
@@ -410,6 +411,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     try {
       rows = await this.db.transaction(async (tx) => {
         await tx.execute(sql`select id from chats where id = ${chat.id} for update`);
+        if (attached.length > 0) plan = await this.fitFiles(chat, model, attached, text);
         const [writing] = await tx
           .select({ id: messages.id })
           .from(messages)
@@ -456,10 +458,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     } catch (error) {
       this.forget(run);
       if (isUniqueViolation(error) || isDeadlock(error)) throw new ConflictException(STILL_REPLYING);
+      // A file that no longer fits, found under the lock, says so.
+      if (error instanceof HttpException) throw error;
       // The database's error holds the message's text, so it is not passed on to be logged.
       this.logger.error(`A message could not be saved: ${kindOf(error)}`);
       throw new InternalServerErrorException('The message could not be saved. Try again.');
     }
+    // Files used now drop off an open card of unused files.
+    if (attached.length > 0) await this.files.refreshUnused(userId, chat.assistantId);
     const message = rows.find((row) => row.role === 'user');
     const reply = rows.find((row) => row.id === run.id);
     if (message?.delivery === 'waiting') {
@@ -1574,16 +1580,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                   workflowId: run.workflowId,
                   callId,
                   fileId: row.id,
-                  name: row.name,
+                  name: shownName(row),
                   start,
                   end,
                 })
                 .onConflictDoUpdate({
                   target: [fileReads.messageId, fileReads.workflowId, fileReads.callId],
-                  set: { fileId: row.id, name: row.name, start, end, leftViewAt: null, createdAt: new Date() },
+                  set: { fileId: row.id, name: shownName(row), start, end, leftViewAt: null, createdAt: new Date() },
                 });
               await tx.update(files).set({ lastUsedAt: new Date() }).where(eq(files.id, row.id));
             });
+            await this.files.refreshUnused(run.userId, run.assistantId);
           },
         })),
     };

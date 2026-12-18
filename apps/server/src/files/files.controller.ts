@@ -84,6 +84,16 @@ export class FilesController {
     return this.files.notices(userId(request), id);
   }
 
+  @Post('notices/:id/files/:fileId/delete')
+  @HttpCode(204)
+  async deleteUnused(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('fileId', ParseUUIDPipe) fileId: string,
+  ): Promise<void> {
+    await this.files.deleteUnused(userId(request), id, fileId);
+  }
+
   @Post('notices/:id/close')
   @HttpCode(204)
   async close(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<void> {

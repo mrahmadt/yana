@@ -2891,6 +2891,9 @@ describe('files', () => {
     // Out of its folder: a folder that no file has is gone.
     expect((await admin.patch(`/api/files/${second.id}`, { folder: '' })).json.folder).toBeNull();
     // The assistant moves or renames on request, and cannot reach another assistant's file.
+    // The assistant's folders follow the same rule as the person's.
+    ai.calls.push({ name: 'file_organize', args: [{ id: second.id, folder: 'Car/2026' }] });
+    expect((await say('Put it in Car/2026')).ended.tools[0]).toMatchObject({ status: 'failed' });
     ai.calls.push({ name: 'file_organize', args: [{ id: second.id, folder: 'Service', name: 'Toyota service.txt' }] });
     const organized = await say('Put the service file in a folder called Service and name it Toyota service.txt');
     expect(organized.ended.tools[0]).toMatchObject({
@@ -2969,6 +2972,12 @@ describe('files', () => {
     const cards = (await notices()).filter((notice: { kind: string }) => notice.kind === 'unused');
     expect(cards).toHaveLength(1);
     expect(cards[0].files.map((file: { id: string }) => file.id)).toEqual(expect.arrayContaining([old.id, used.id]));
+    // Delete from the card: only while it is on it and still unused.
+    const card = cards[0];
+    await yana.db.pool.query('update files set last_used_at = now() where id = $1', [used.id]);
+    expect((await admin.post(`/api/notices/${card.id}/files/${used.id}/delete`)).status).toBe(409);
+    expect((await admin.get(`/api/files/${used.id}/text`)).status).toBe(200);
+    await yana.db.pool.query("update files set last_used_at = now() - interval '4 months' where id = $1", [used.id]);
     // Used since: it drops off the card. Kept: it drops off and is not asked about again.
     await yana.db.pool.query('update files set last_used_at = now() where id = $1', [used.id]);
     expect((await admin.patch(`/api/files/${old.id}`, { keep: true })).status).toBe(200);

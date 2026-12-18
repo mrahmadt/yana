@@ -13,6 +13,7 @@ import {
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
+  ConflictException,
   Inject,
   Injectable,
   Logger,
@@ -34,6 +35,7 @@ export const NOT_UTF8 =
   'This file is not in a text encoding Yana reads. Save it as UTF-8 text (in most editors: Save as, Encoding, UTF-8) and attach it again.';
 export const TOO_LARGE = 'This file is larger than 10 MB.';
 const GONE = 'This file no longer exists';
+const NO_LONGER_UNUSED = 'This file is no longer on the list: it was used or kept since.';
 // Folders without a row are deleted when they are older than this: an upload in progress has no row yet.
 const SWEEP_AFTER_MS = 60 * 60_000;
 const SWEEP_EVERY_MS = 60 * 60_000;
@@ -154,6 +156,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     const kind = kindOf(name);
     const folder = this.folderOf(id);
     await mkdir(folder, { recursive: true });
+    let kept: FileRow | undefined;
     try {
       const part = join(folder, '.part');
       await writeFile(part, bytes);
@@ -177,13 +180,17 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         if (inserted) await tx.insert(fileTexts).values({ fileId: inserted.id, text: decoded.text });
         return inserted;
       });
-      if (row) {
-        await this.checkStorage(userId, assistantId);
-        return fileView(row);
-      }
+      kept = row;
     } catch (error) {
       await rm(folder, { recursive: true, force: true });
       throw error;
+    }
+    if (kept) {
+      // The file is kept: a failure of the notice is logged, never undone into the upload.
+      await this.checkStorage(userId, assistantId).catch((error) =>
+        this.logger.warn(`The storage notice could not be checked: ${error instanceof Error ? error.message : error}`),
+      );
+      return fileView(kept);
     }
     // The same upload, at the same moment, won.
     await rm(folder, { recursive: true, force: true });
@@ -529,6 +536,35 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return shown;
   }
 
+  // Deletes a file from a card of unused files: only while it is on the card and still unused and not kept, checked
+  // under the assistant's lock with the delete. Else 409, and the page reads the card again.
+  async deleteUnused(userId: string, noticeId: string, fileId: string): Promise<void> {
+    const [notice] = await this.db
+      .select()
+      .from(fileNotices)
+      .where(and(eq(fileNotices.id, noticeId), eq(fileNotices.userId, userId), eq(fileNotices.kind, 'unused')));
+    if (!notice || notice.closedAt || !(notice.fileIds as string[]).includes(fileId))
+      throw new ConflictException(NO_LONGER_UNUSED);
+    const deleted = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${notice.assistantId}))`);
+      return tx
+        .delete(files)
+        .where(
+          and(
+            eq(files.id, fileId),
+            eq(files.userId, userId),
+            eq(files.assistantId, notice.assistantId),
+            eq(files.keep, false),
+            sql`coalesce(${files.lastUsedAt}, ${files.createdAt}) < now() - interval '3 months'`,
+          ),
+        )
+        .returning({ id: files.id });
+    });
+    if (deleted.length === 0) throw new ConflictException(NO_LONGER_UNUSED);
+    await rm(this.folderOf(fileId), { recursive: true, force: true });
+    await this.refreshUnused(userId, notice.assistantId);
+  }
+
   async closeNotice(userId: string, noticeId: string): Promise<void> {
     const [row] = await this.db
       .update(fileNotices)
@@ -539,7 +575,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   }
 
   // A card of unused files after a keep or a delete: told to the pages, which read it again (and it closes when empty).
-  private async refreshUnused(userId: string, assistantId: string): Promise<void> {
+  async refreshUnused(userId: string, assistantId: string): Promise<void> {
     const [open] = await this.db
       .select({ id: fileNotices.id })
       .from(fileNotices)
