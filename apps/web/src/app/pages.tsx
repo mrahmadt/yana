@@ -34,13 +34,35 @@ export function AssistantPage() {
   const { t } = useTranslation();
   const { assistantId = '' } = useParams();
   const { me, space } = useOutletContext<ShellContext>();
-  if (!space) return <Notice tone="error">{t('common.notFound')}</Notice>;
-  return <AssistantChat key={`${me.user.id}:${space.id}:${assistantId}`} assistantId={assistantId} space={space} />;
+  // Keep the sidebar's lists subscribed while switching chats within the same space.
+  const listed = useAssistants(space?.id).data?.find((item) => item.id === assistantId);
+  const saved = useSavedMarks({ userId: me.user.id, spaceId: space?.id ?? '' });
+  if (!space || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(assistantId))
+    return <Notice tone="error">{t('common.notFound')}</Notice>;
+  return (
+    <AssistantChat
+      key={`${me.user.id}:${space.id}:${assistantId}`}
+      assistantId={assistantId}
+      space={space}
+      listed={listed}
+      saved={saved}
+    />
+  );
 }
 
-function AssistantChat({ assistantId, space }: { assistantId: string; space: SpaceView }) {
+function AssistantChat({
+  assistantId,
+  space,
+  listed,
+  saved,
+}: {
+  assistantId: string;
+  space: SpaceView;
+  listed: AssistantView | undefined;
+  saved: ReturnType<typeof useSavedMarks>;
+}) {
   const { t } = useTranslation();
-  const { me, drawerButton } = useOutletContext<ShellContext>();
+  const { drawerButton } = useOutletContext<ShellContext>();
   const navigate = useNavigate();
   // Load both on the same visit, but show messages only once the assistant matches the space.
   const chat = useChat(assistantId, space.id);
@@ -48,10 +70,6 @@ function AssistantChat({ assistantId, space }: { assistantId: string; space: Spa
     queryKey: ['assistant', assistantId],
     queryFn: () => api<AssistantView>('GET', `/api/assistants/${assistantId}`),
   });
-  // What it is doing, and its photo, as the sidebar has them: kept up to date by the chats' events.
-  const listed = useAssistants(space.id).data?.find((item) => item.id === assistantId);
-  const saved = useSavedMarks({ userId: me.user.id, spaceId: space.id });
-
   if (assistant.isPending) return <Loading shape="chat" label={t('pages.openingChat')} kite={listed?.kite} page />;
   if (!assistant.data || assistant.data.spaceId !== space.id)
     return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
