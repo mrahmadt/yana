@@ -222,6 +222,7 @@ export type RemoteState = {
   };
 };
 export const CloudEnabledSchema = z.object({ enabled: z.boolean() });
+export const CloudLinkCancelSchema = z.object({ userCode: z.string().min(1) });
 export const RemoteModeSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('local') }),
   z.object({ mode: z.literal('custom'), customUrl: z.url() }),

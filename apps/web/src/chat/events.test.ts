@@ -18,12 +18,17 @@ const paused = (seconds?: number) =>
     { status: 503, headers: seconds ? { 'retry-after': String(seconds) } : {} },
   );
 
-function listen(first: Response) {
+function listen(first: Response, check?: Response | Error) {
   let requests = 0;
   let opens = 0;
+  let authRequired = false;
   let pause: AccessPause | null = null;
   vi.stubGlobal('fetch', async () => {
     requests++;
+    if (requests === 2 && check) {
+      if (check instanceof Error) throw check;
+      return check;
+    }
     return requests === 1 ? first : new Response('data: {"type":"ping"}\n\n');
   });
   const stop = listenToChats({
@@ -34,11 +39,15 @@ function listen(first: Response) {
     onPause: (state) => {
       pause = state;
     },
+    onAuthRequired: () => {
+      authRequired = true;
+    },
   });
   return {
     stop,
     requests: () => requests,
     opens: () => opens,
+    authRequired: () => authRequired,
     notice: (): AccessPause | null => pause,
   };
 }
@@ -69,6 +78,46 @@ describe('remote chat events', () => {
       stream.notice()?.retry();
       await vi.advanceTimersByTimeAsync(0);
       expect(stream.opens()).toBe(1);
+    } finally {
+      stream.stop();
+    }
+  });
+
+  it('keeps the original reset deadline when a manual check fails offline', async () => {
+    const stream = listen(paused(60), new Error('offline'));
+    try {
+      await vi.advanceTimersByTimeAsync(10_000);
+      stream.notice()?.retry();
+      await vi.advanceTimersByTimeAsync(49_999);
+      expect(stream.requests()).toBe(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(stream.opens()).toBe(1);
+    } finally {
+      stream.stop();
+    }
+  });
+
+  it('allows another manual check after a temporary outage at zero allowance', async () => {
+    const stream = listen(paused(), new Response(null, { status: 503 }));
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      stream.notice()?.retry();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(stream.requests()).toBe(2);
+      stream.notice()?.retry();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stream.opens()).toBe(1);
+    } finally {
+      stream.stop();
+    }
+  });
+
+  it.each([401, 403])('rechecks sign-in if the resumed stream returns %i', async (status) => {
+    const stream = listen(paused(10), new Response(null, { status }));
+    try {
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(stream.authRequired()).toBe(true);
+      expect(stream.opens()).toBe(0);
     } finally {
       stream.stop();
     }

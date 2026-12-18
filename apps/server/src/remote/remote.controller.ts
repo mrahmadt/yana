@@ -1,4 +1,4 @@
-import { CloudEnabledSchema, RemoteModeSchema } from '@app/contracts';
+import { CloudEnabledSchema, CloudLinkCancelSchema, RemoteModeSchema } from '@app/contracts';
 import { Body, Controller, Get, Inject, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { AdminGuard, type AuthedRequest } from '../guards';
 import { parseBody } from '../http';
@@ -40,8 +40,8 @@ export class RemoteAccessController {
   }
 
   @Post('cloud/cancel')
-  cancel() {
-    return this.remote.cancelCloudLink();
+  cancel(@Body() body: unknown) {
+    return this.remote.cancelCloudLink(parseBody(CloudLinkCancelSchema, body).userCode);
   }
 
   @Post('cloud/enabled')

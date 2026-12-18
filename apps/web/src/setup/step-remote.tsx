@@ -7,6 +7,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { useOutletContext } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import type { ShellContext } from '../app/shell';
+import { stopChatStream } from '../chat/events';
 import { Loading, Waiting } from '../components/loading';
 import { Disclosure } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
@@ -76,11 +77,15 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     try {
       await queryClient.cancelQueries({ queryKey: ['remote'] });
       const next = await api<RemoteState>(method, path, body);
-      if (leaving && (next.mode !== 'cloud' || next.cloud?.status === 'off')) setHandoff(next);
+      if (leaving && (next.mode !== 'cloud' || next.cloud?.status === 'off')) {
+        stopChatStream();
+        setHandoff(next);
+      }
       queryClient.setQueryData(['remote'], next);
       return next;
     } catch (cause) {
-      const lost = cause instanceof ApiError && (cause.status === 0 || cause.status === 503);
+      // The tunnel can close between the response headers and the last byte of the saved state.
+      const lost = !(cause instanceof ApiError) || cause.status === 0 || cause.status === 503;
       setError(leaving && lost ? t('setup.remote.unconfirmed') : errorText(cause));
       return null;
     } finally {
@@ -383,7 +388,7 @@ function Approval({
         <Button
           variant="quiet"
           busy={busy === 'cancel'}
-          onClick={() => call('cancel', 'POST', '/api/remote/cloud/cancel')}
+          onClick={() => call('cancel', 'POST', '/api/remote/cloud/cancel', { userCode: link.userCode })}
         >
           {t('setup.remote.approval.cancel')}
         </Button>
