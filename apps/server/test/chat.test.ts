@@ -3813,6 +3813,23 @@ describe('chat commands', () => {
          ($1,'assistant','Voucher 100%_A saved with 5678')`,
         [chat],
       );
+      await yana.db.pool.query(
+        `insert into messages (chat_id,role,text) values
+         ($1,'user','I changed my password'),($1,'user','Password 6789'),($1,'assistant','Voucher 100%_A: use 6789'),
+         ($1,'user','Voucher 100%_A ref 2468'),($1,'user','Thanks'),($1,'assistant','Your PIN is 2468')`,
+        [chat],
+      );
+      // A reply that handed its task on, and the reply that went on with it, share the first message.
+      const handed = await yana.db.pool.query(
+        `insert into messages (chat_id,role,text) values ($1,'user','Gate PIN 4321'),($1,'assistant','Working on it')
+         returning id`,
+        [chat],
+      );
+      await yana.db.pool.query(
+        `insert into messages (chat_id,role,text,continues) values ($1,'user','Also the garage',null),
+         ($1,'assistant','Voucher 100%_A opens with 4321',$2)`,
+        [chat, handed.rows[1].id],
+      );
       await summarized(chat, 'Voucher 100XXA: wrong number');
       await summarized(chat, `${'before '.repeat(300)}Voucher 100%_A: Porto${' after'.repeat(300)}`);
       await yana.db.pool.query("insert into messages (chat_id,role,text) values ($1,'user','Voucher 100%_A: recent')", [
