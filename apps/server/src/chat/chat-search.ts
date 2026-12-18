@@ -33,18 +33,21 @@ const SearchInput = z.object({
   to: day.optional().describe('Last day, YYYY-MM-DD, inclusive.'),
 });
 
-// As in a summary, skip the other half of a secret exchange too: a reply can repeat the digits without a label.
-// A reply answers every message the person sent since the previous reply, as when several were queued.
-// Look next to the original message, not next to it in the filtered search results or batch.
-const otherHalf = sql<string | null>`case when ${messages.role} = 'user' then
-  (select case when other.role = 'assistant' then other.text end from messages other
-   where other.chat_id = messages.chat_id and other.seq > messages.seq order by other.seq limit 1)
-  else (select string_agg(other.text, E'\n' order by other.seq) from messages other
-   where other.chat_id = messages.chat_id and other.role = 'user' and other.seq < messages.seq
-     and other.seq > coalesce((select max(previous.seq) from messages previous where previous.chat_id = messages.chat_id
-       and previous.role = 'assistant' and previous.seq < messages.seq), 0)) end`;
-const safe = (row: { text: string; other: string | null }) =>
-  !looksLikeSecret(row.text) && !looksLikeSecret(row.other ?? '');
+// As in a summary, skip the rest of a secret exchange too: a reply can repeat the digits without a label. An exchange is
+// every message after the previous finished task up to the reply that ends this one, as Advanced memory groups it:
+// queued messages share one reply, and a reply that handed its task on shares it with the reply that went on.
+// Look around the original message, not next to it in the filtered search results or batch.
+const endsTask = (reply: string) =>
+  `coalesce((select n.continues from messages n where n.chat_id = ${reply}.chat_id and n.role = 'assistant'
+    and n.seq > ${reply}.seq order by n.seq limit 1) <> ${reply}.id, true)`;
+const otherHalf = sql<string[] | null>`(select array_agg(o.text order by o.seq) from messages o
+  where o.chat_id = messages.chat_id and o.id <> messages.id
+    and o.seq > coalesce((select p.seq from messages p where p.chat_id = messages.chat_id and p.role = 'assistant'
+      and p.seq < messages.seq and ${sql.raw(endsTask('p'))} order by p.seq desc limit 1), 0)
+    and o.seq <= coalesce((select q.seq from messages q where q.chat_id = messages.chat_id and q.role = 'assistant'
+      and q.seq >= messages.seq and ${sql.raw(endsTask('q'))} order by q.seq limit 1), 9223372036854775807))`;
+// Each message on its own: joined, one label can hide the next.
+const safe = (row: { text: string; other: string[] | null }) => ![row.text, ...(row.other ?? [])].some(looksLikeSecret);
 const pick = {
   id: messages.id,
   role: messages.role,
@@ -53,7 +56,7 @@ const pick = {
   other: otherHalf,
 };
 type Hit = Pick<typeof messages.$inferSelect, 'id' | 'role' | 'text' | 'createdAt'> & {
-  other: string | null;
+  other: string[] | null;
   start?: number;
 };
 const searchable = (chatId: string, through: number) =>
@@ -99,10 +102,9 @@ function excerpt(hit: Hit, query: string) {
   const at = lower.indexOf(query);
   const match = at >= 0 ? at : lower.indexOf(query.split(/\s+/)[0] ?? '');
   const start = Math.min(text.length - EXCERPT, hit.start ?? Math.max(0, match - 220));
-  // The ellipses count toward the limit.
-  const from = start ? start + 1 : 0;
-  const end = Math.min(text.length, start + EXCERPT - (start + EXCERPT < text.length ? 1 : 0));
-  return `${start ? '…' : ''}${text.slice(from, end)}${end < text.length ? '…' : ''}`;
+  // The ellipses count toward the limit. Take them from the far end so a part found by meaning keeps its first word.
+  const end = start + EXCERPT - (start ? 2 : 1);
+  return `${start ? '…' : ''}${text.slice(start, end)}…`;
 }
 
 @Injectable()
