@@ -61,15 +61,18 @@ function acceptUploads(fastify: FastifyInstance) {
       ended = true;
       done(error, body);
     };
+    // Past the limit the rest is read and dropped, so the browser gets the answer; far past it the connection ends.
     payload.on('data', (chunk: Buffer) => {
       size += chunk.length;
-      if (size > limit) {
-        payload.destroy();
-        return end(new PayloadTooLargeException('This file is larger than 10 MB.'));
-      }
-      chunks.push(chunk);
+      if (size > limit * 4) payload.destroy();
+      else if (size <= limit) chunks.push(chunk);
     });
-    payload.on('end', () => end(null, Buffer.concat(chunks, size)));
+    payload.on('end', () =>
+      size > limit
+        ? end(new PayloadTooLargeException('This file is larger than 10 MB.'))
+        : end(null, Buffer.concat(chunks, size)),
+    );
+    payload.on('close', () => size > limit && end(new PayloadTooLargeException('This file is larger than 10 MB.')));
     payload.on('error', (error) => end(error));
   });
 }
