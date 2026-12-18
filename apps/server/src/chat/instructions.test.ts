@@ -133,6 +133,11 @@ describe('conversationOf', () => {
     const turns = conversationOf([reminder, followUp], 'UTC', 1000);
     expect(turns.at(-1)?.content).toContain('Call the dentist');
     expect(turns.at(-1)?.content).toMatch(/assistant reminder/i);
+    const late = {
+      ...reminder,
+      routine: { ...reminder.routine, dueAt: at('03:30').toISOString(), timeZone: 'Asia/Riyadh' },
+    };
+    expect(conversationOf([late, followUp], 'UTC', 1000).at(-1)?.content).toContain('2026-12-08 06:30');
     expect(turns.at(-1)?.content.endsWith('When was that?')).toBe(true);
     expect(conversationOf([reminder, followUp], 'UTC', 40)).toEqual(conversationOf([followUp], 'UTC', 40));
     expect(conversationOf([followUp, reminder], 'UTC', 1000)).toEqual(conversationOf([followUp], 'UTC', 1000));
