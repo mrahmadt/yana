@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
-import { FileRow, FolderChips, foldersOf, inFolder, MoveForm, RenameForm } from '../app/files-page';
+import { FileRow, FolderChips, folderNameFits, foldersOf, inFolder, MoveForm, RenameForm } from '../app/files-page';
 import { startI18n } from '../i18n';
 import { AttachChip, MessageFiles } from './files';
 import { deleteFromCard, FileNoticeCard, FileNotices, noticeAction } from './notices';
@@ -85,32 +85,58 @@ describe('a row in a folder', () => {
 });
 
 describe('Move to folder', () => {
+  const LONG = 'Ahmad_AlTwaijiry_Microsoft_Profile_and_the_rest_of_a_very_long_name_without_spaces.md';
+  const folders = [
+    { name: 'Car', count: 2 },
+    { name: 'البيت', count: 1 },
+    { name: 'Travel_and_holidays_2027_with_the_family', count: 3 },
+  ];
   const render = (initial?: Parameters<typeof MoveForm>[0]['initial'], over: Partial<FileView> = {}) =>
     renderToStaticMarkup(
-      createElement(MoveForm, {
-        file: file({ folder: 'Car', ...over }),
-        folders: ['Car', 'البيت'],
-        onClose: nothing,
-        onMove: later,
-        initial,
-      }),
+      createElement(MoveForm, { file: file({ name: LONG, folder: 'Car', ...over }), folders, onMove: later, initial }),
     );
 
-  it('offers the folders, No folder and a new folder, with the current one chosen', () => {
+  it('names the file under the title, then a row for No folder and each folder with its count', () => {
     const html = render();
-    expect(html).toMatch(/checked=""[^>]*\/><bdi>Car<\/bdi>/);
-    expect(html).toContain('<bdi>البيت</bdi>');
-    expect(html).toContain('<bdi>No folder</bdi>');
-    expect(html).toContain('<bdi>New folder</bdi>');
-    // Moving to where it is does nothing.
-    expect(html).toMatch(/<button type="submit"[^>]*disabled/);
+    expect(html).toContain(`<p class="supporting move-file-name"><bdi>${LONG}</bdi></p>`);
+    const rows = [...html.matchAll(/<bdi class="file-name">([^<]*)<\/bdi>/g)].map((match) => match[1]);
+    expect(rows).toEqual(['No folder', 'Car', 'البيت', 'Travel_and_holidays_2027_with_the_family']);
+    expect(html).toContain('lucide-folder-minus');
+    expect(html).toContain('3 files');
+    expect(html).not.toContain('type="radio"');
   });
 
-  it('asks for the new folder’s name, and shows the server’s words when it refuses', () => {
-    const html = render({ choice: null, name: 'a/b', error: 'A folder name has no / or line break' });
-    expect(html).toContain('Name of the new folder');
-    expect(html).toContain('value="a/b"');
-    expect(html).toContain('A folder name has no / or line break');
+  it('marks the current folder with a check, and No folder when the file has none', () => {
+    const html = render();
+    expect(html).toMatch(
+      /class="folder-option current" aria-current="true">.*?<bdi class="file-name">Car<\/bdi>.*?lucide-check.*?Current folder/,
+    );
+    expect(html.match(/aria-current/g)).toHaveLength(1);
+    expect(render(undefined, { folder: null })).toMatch(
+      /class="folder-option current" aria-current="true">.*?<bdi class="file-name">No folder<\/bdi>/,
+    );
+  });
+
+  it('shows the move on its way on its row, with the other rows held', () => {
+    const html = render({ busy: 'البيت' });
+    expect(html).toMatch(/aria-busy="true">.*?<bdi class="file-name">البيت<\/bdi>.*?lucide-loader/);
+    expect(html.match(/disabled=""/g)?.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps the dialog with the server’s words when a move is refused', () => {
+    const html = render({ error: 'The file could not be moved.' });
+    expect(html).toContain('<p class="field-error" role="alert">The file could not be moved.</p>');
+  });
+
+  it('creates a folder and moves the file only with a name that fits', () => {
+    expect(render()).toMatch(/<button type="submit"[^>]*disabled[^>]*>Create and move/);
+    expect(render({ name: 'مستندات' })).toMatch(/<button type="submit" class="button primary "[^>]*>Create and move/);
+    expect(render({ name: 'مستندات' })).not.toMatch(/<button type="submit"[^>]*disabled/);
+    expect(render({ name: 'a/b' })).toMatch(/<button type="submit"[^>]*disabled/);
+    expect(folderNameFits('x'.repeat(41))).toBe(false);
+    expect(folderNameFits('  Car  ')).toBe(true);
+    expect(folderNameFits('a\nb')).toBe(false);
+    expect(render()).toContain('At most 40 characters, without /');
   });
 });
 
