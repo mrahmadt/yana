@@ -101,6 +101,7 @@ function entryOf(row: Record<string, unknown>): CatalogEntry {
 }
 
 const keyOf = (provider: string, id: string) => `${provider}\n${id}`;
+const RELEASE_DATE = /-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
 
 // LiteLLM's model_prices_and_context_window.json. Keys often carry the provider's prefix
 // (gemini/gemini-3-flash-preview), which the provider's own API does not use.
@@ -131,15 +132,12 @@ export function parseModelCatalog(source: CatalogSource, json: unknown): ModelCa
   const exact = new Map<string, CatalogEntry>();
   const byKey = new Map<string, CatalogEntry>();
   const priceExact = new Map<string, PriceRow>();
-  const priceByKey = new Map<string, PriceRow>();
   for (const { provider, id, entry, price } of rows) {
     if (!exact.has(keyOf(provider, id))) exact.set(keyOf(provider, id), entry);
     // Of the rows that share a model key, the one whose id is the key itself wins, then the first.
     const key = keyOf(provider, modelKey(id));
     if (!byKey.has(key) || modelKey(id) === id) byKey.set(key, entry);
-    if (!price) continue;
-    if (!priceExact.has(keyOf(provider, id))) priceExact.set(keyOf(provider, id), price);
-    if (!priceByKey.has(key) || modelKey(id) === id) priceByKey.set(key, price);
+    if (price && !priceExact.has(keyOf(provider, id))) priceExact.set(keyOf(provider, id), price);
   }
   return {
     lookup(provider, modelId) {
@@ -151,9 +149,11 @@ export function parseModelCatalog(source: CatalogSource, json: unknown): ModelCa
       }
       return undefined;
     },
+    // The provider's own id, or the same id without a release date (claude-sonnet-5-5-20261001). Never the wider
+    // model key: another offer of a similar name can have another price.
     priceOf(provider, modelId) {
       const host = provider === 'chatgpt' ? 'openai' : provider;
-      return priceExact.get(keyOf(host, modelId)) ?? priceByKey.get(keyOf(host, modelKey(modelId)));
+      return priceExact.get(keyOf(host, modelId)) ?? priceExact.get(keyOf(host, modelId.replace(RELEASE_DATE, '')));
     },
   };
 }

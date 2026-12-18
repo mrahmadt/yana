@@ -85,12 +85,23 @@ export function modelsDevPrice(cost: unknown): PriceRow | undefined {
     if (typeof factor === 'number' && Number.isFinite(factor) && factor >= 0)
       multipliers.push({ when: item.when, factor });
   }
-  return { rates, overrides, multipliers };
+  return { rates, overrides: byThreshold(overrides), multipliers };
+}
+
+// Overrides for a long input, smallest threshold first, so that the highest band that applies wins whatever the
+// file's order.
+function byThreshold(overrides: PriceRow['overrides']): PriceRow['overrides'] {
+  const threshold = (when: unknown) => {
+    const context = record(record(when).context);
+    const value = context.gt ?? context.gte;
+    return typeof value === 'number' ? value : 0;
+  };
+  return [...overrides].sort((a, b) => threshold(a.when) - threshold(b.when));
 }
 
 // LiteLLM: prices per token, `_above_<N>k_tokens` for a long input, and a cache write that lasts the provider's
-// default time unless `_above_1hr` names a longer one. A row with off-peak prices depends on a rule Yana does not read:
-// it is priced by no hour, so never at the wrong one.
+// default time unless `_above_1hr` names a longer one. A row with off-peak, scheduled or tiered prices depends on a
+// rule Yana does not read: it is not priced, so never at the wrong rate.
 export function litellmPrice(row: Record<string, unknown>): PriceRow | undefined {
   const perMillion = (value: unknown) => {
     const each = price(value);
@@ -98,12 +109,24 @@ export function litellmPrice(row: Record<string, unknown>): PriceRow | undefined
   };
   const input = perMillion(row.input_cost_per_token);
   if (input === undefined) return undefined;
+  // The base write lasts the provider's default time; with longer ones beside it, the duration must be known.
+  const write = (suffix: string): CacheWrite | undefined => {
+    const base = perMillion(row[`cache_creation_input_token_cost${suffix}`]);
+    const longer = Object.fromEntries(
+      (['1hr', '12hr'] as const).flatMap((hours) => {
+        const value = perMillion(row[`cache_creation_input_token_cost_above_${hours}${suffix}`]);
+        return value === undefined ? [] : [[hours.replace('hr', 'h'), value]];
+      }),
+    );
+    if (base === undefined) return Object.keys(longer).length > 0 ? longer : undefined;
+    return Object.keys(longer).length > 0 ? { default: base, ...longer } : base;
+  };
   const ofBand = (suffix: string) =>
     defined({
       input: perMillion(row[`input_cost_per_token${suffix}`]),
       output: perMillion(row[`output_cost_per_token${suffix}`]),
       cacheRead: perMillion(row[`cache_read_input_token_cost${suffix}`]),
-      cacheWrite: perMillion(row[`cache_creation_input_token_cost${suffix}`]),
+      cacheWrite: write(suffix),
     });
   const rates: Rates = { input, ...ofBand('') };
   const bands = new Set<number>();
@@ -117,7 +140,9 @@ export function litellmPrice(row: Record<string, unknown>): PriceRow | undefined
       when: { context: { gt: thousands * 1000 } },
       rates: ofBand(`_above_${thousands}k_tokens`),
     }));
-  const multipliers = row.off_peak_pricing === undefined ? [] : [{ when: { off_peak: { equals: true } }, factor: 1 }];
+  // Prices that change with the hour, the date or the amount used follow rules that Yana does not read.
+  const unread = ['off_peak_pricing', 'scheduled_pricing', 'tiered_pricing'].some((key) => row[key] !== undefined);
+  const multipliers = unread ? [{ when: { unread: { equals: true } }, factor: 1 }] : [];
   return { rates, overrides, multipliers };
 }
 
@@ -191,11 +216,11 @@ export function holds(when: unknown, facts: Facts): Truth {
 }
 
 // The rate of a cache write: one price, or Anthropic's five-minute default, which is what Yana asks Anthropic for.
+// A price that depends on how long the cache lasts, with no way to tell, gives none.
 function writeRate(write: CacheWrite | undefined, provider: string): number | undefined {
   if (write === undefined || typeof write === 'number') return write;
-  if (provider === 'anthropic' && write['5m'] !== undefined) return write['5m'];
-  const values = Object.values(write);
-  return values.length === 1 ? values[0] : undefined;
+  if (provider === 'anthropic') return write['5m'] ?? write.default;
+  return undefined;
 }
 
 const NO_PRICE = { status: 'no-price', usd: null } as const;
@@ -221,7 +246,9 @@ export function priceUsage(
   if (input === null || (!call.embedding && output === null)) return MISSING;
   const reads = usage?.cacheRead ?? 0;
   const writes = usage?.cacheWrite ?? 0;
-  if (reads + writes > input) return MISSING;
+  const count = (value: number | null | undefined) => value == null || (Number.isSafeInteger(value) && value >= 0);
+  if (![input, output, reads, writes, usage?.reasoning].every(count)) return MISSING;
+  if (reads + writes > input || (usage?.reasoning ?? 0) > (output ?? 0)) return MISSING;
   const facts = { context: input, at: call.at };
   const rates: Rates = { ...row.rates };
   for (const override of row.overrides) {

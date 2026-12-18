@@ -36,7 +36,7 @@ const peak = {
   ],
   not: { holiday: { equals: 'CN' } },
 };
-const MODELS_DEV = parseModelCatalog('models.dev', {
+const MODELS_DEV_SOURCE = {
   openai: {
     models: {
       'gpt-6.3-astra': astra,
@@ -71,7 +71,8 @@ const MODELS_DEV = parseModelCatalog('models.dev', {
       },
     },
   },
-});
+};
+const MODELS_DEV = parseModelCatalog('models.dev', MODELS_DEV_SOURCE);
 
 const LITELLM_ROW = (provider: string) => ({
   litellm_provider: provider,
@@ -95,7 +96,19 @@ const LITELLM = parseModelCatalog('litellm', {
     cache_read_input_token_cost: 1e-7,
     cache_creation_input_token_cost: 2.5e-6,
   },
-  'gemini/gemini-4-neon': LITELLM_ROW('gemini'),
+  'gemini/gemini-4-neon': {
+    ...LITELLM_ROW('gemini'),
+    input_cost_per_token: 7.5e-7,
+    output_cost_per_token: 3e-6,
+    scheduled_pricing: [{ effective_from: '2027-01-01T08:00:00Z', input_cost_per_token: 1.5e-6 }],
+  },
+  'gpt-6.4-astra': {
+    litellm_provider: 'openai',
+    input_cost_per_token: 8e-6,
+    output_cost_per_token: 4e-5,
+    cache_creation_input_token_cost: 1e-5,
+    cache_creation_input_token_cost_above_12hr: 2e-5,
+  },
   'deepseek-flash': {
     litellm_provider: 'deepseek',
     input_cost_per_token: 3e-7,
@@ -175,10 +188,43 @@ describe('priceUsage', () => {
     expect(priceUsage(MODELS_DEV, call('openai', 'gpt-6.3-astra', usage(1000, 10, 0, 100)))).toMatchObject({
       status: 'no-price',
     });
-    // No write price at all.
-    expect(priceUsage(LITELLM, call('openai', 'gpt-6.3-astra', usage(1000, 10, 0, 100)))).toMatchObject({
-      status: 'no-price',
-    });
+    // No write price at all, or two that depend on a duration nobody reported.
+    for (const model of ['gpt-6.3-astra', 'gpt-6.4-astra'])
+      expect(priceUsage(LITELLM, call('openai', model, usage(1000, 10, 0, 100)))).toMatchObject({
+        status: 'no-price',
+      });
+  });
+
+  it('takes the highest band that applies, whatever the order of the file', () => {
+    const banded = (order: number[]) =>
+      parseModelCatalog('models.dev', {
+        openai: {
+          models: {
+            q: {
+              ...VENDOR,
+              cost: {
+                text: {
+                  input: {
+                    price: 0.05,
+                    overrides: order.map((gt) => ({ when: { context: { gt } }, price: gt === 128000 ? 0.1 : 0.2 })),
+                  },
+                  output: { price: 0.1 },
+                },
+              },
+            },
+          },
+        },
+        anthropic: MODELS_DEV_SOURCE.anthropic,
+        google: MODELS_DEV_SOURCE.google,
+      });
+    for (const order of [
+      [128000, 256000],
+      [256000, 128000],
+    ])
+      expect(priceUsage(banded(order), call('openai', 'q', usage(300_000, 0)))).toEqual({
+        status: 'priced',
+        usd: '0.06',
+      });
   });
 
   it('uses the long-input price only above the threshold, for that call', () => {
@@ -208,8 +254,9 @@ describe('priceUsage', () => {
     expect(
       priceUsage(MODELS_DEV, call('deepseek', 'deepseek-flash', counts, { at: new Date('2026-12-16T02:30:00Z') })),
     ).toMatchObject({ status: 'no-price' });
-    // LiteLLM's off-peak rule is not read: never priced at the wrong hour.
+    // LiteLLM's off-peak, scheduled and tiered rules are not read: never priced at the wrong rate.
     expect(priceUsage(LITELLM, call('deepseek', 'deepseek-flash', counts))).toMatchObject({ status: 'no-price' });
+    expect(priceUsage(LITELLM, call('google', 'gemini-4-neon', counts))).toMatchObject({ status: 'no-price' });
   });
 
   it('needs only input for an embedding, and both counts for a reply', () => {
@@ -223,6 +270,26 @@ describe('priceUsage', () => {
     expect(priceUsage(MODELS_DEV, call('openai', 'gpt-6.3-astra', usage(100, 1, 80, 30)))).toMatchObject({
       status: 'missing-counts',
     });
+  });
+
+  it('takes no price from a similar id: only the exact id, or the same id without its release date', () => {
+    expect(priceUsage(MODELS_DEV, call('anthropic', 'claude-sonnet-5-5-20261001', usage(1000, 100)))).toEqual({
+      status: 'priced',
+      usd: '0.003',
+    });
+    expect(priceUsage(MODELS_DEV, call('anthropic', 'claude-sonnet-5.5', usage(1000, 100)))).toMatchObject({
+      status: 'no-price',
+    });
+    expect(priceUsage(MODELS_DEV, call('openai', 'gpt-6.3-astra-latest', usage(1000, 100)))).toMatchObject({
+      status: 'no-price',
+    });
+  });
+
+  it('refuses counts that cannot be', () => {
+    for (const counts of [{ ...usage(1000, 1), reasoning: 1000 }, usage(1000, -5), usage(1000.5, 1), usage(-1, 1)])
+      expect(priceUsage(MODELS_DEV, call('openai', 'gpt-6.3-astra', counts))).toMatchObject({
+        status: 'missing-counts',
+      });
   });
 
   it('keeps free, unknown and no catalog apart', () => {
