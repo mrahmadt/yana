@@ -247,6 +247,8 @@ export const chats = pgTable('chats', {
   // failed, was seen and then succeeded on Try again is news again.
   readSeq: bigint('read_seq', { mode: 'number' }).notNull().default(0),
   readAttempt: integer('read_attempt').notNull().default(0),
+  // The last message removed by a reset, so reconnecting pages can discard older messages and summaries.
+  deletedThrough: bigint('deleted_through', { mode: 'number' }).notNull().default(0),
   // A summary that could not be written after the reply with this seq: the next try waits until the chat has grown.
   summaryFailedSeq: bigint('summary_failed_seq', { mode: 'number' }),
   // Basic memory's save before a summary has read the messages up to this seq.

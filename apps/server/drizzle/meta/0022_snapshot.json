@@ -1,5 +1,5 @@
 {
-  "id": "36ff26ae-ac38-489d-a5c3-51574a7cd9e2",
+  "id": "2d37c66f-78e6-42d2-87f3-1b0849b12ee3",
   "prevId": "f9df6d04-0227-4288-a19c-e5d39eb4163b",
   "version": "7",
   "dialect": "postgresql",
@@ -286,12 +286,6 @@
         },
         "estimate": {
           "name": "estimate",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "images": {
-          "name": "images",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -712,6 +706,13 @@
           "notNull": true,
           "default": 0
         },
+        "deleted_through": {
+          "name": "deleted_through",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "summary_failed_seq": {
           "name": "summary_failed_seq",
           "type": "bigint",
@@ -1085,18 +1086,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
-        },
-        "width": {
-          "name": "width",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "height": {
-          "name": "height",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
         },
         "display_name": {
           "name": "display_name",

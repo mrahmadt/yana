@@ -43,6 +43,15 @@ export const savedOnce = <T>(name: string, work: () => Promise<T>): Promise<T> =
 
 export const replyWorkflowId = (messageId: string, attempt: number) => `reply:${messageId}:${attempt}`;
 
+// A recent reply's request can include earlier messages too. Remove every try of the idle chat's replies without
+// waiting for the periodic sweep. Keep going reads its own saved steps from the reply, not these workflows.
+export async function forgetReplyWorkflows(replies: { id: string; attempt: number }[]): Promise<void> {
+  const ids = replies.flatMap(({ id, attempt }) =>
+    Array.from({ length: attempt }, (_, i) => replyWorkflowId(id, i + 1)),
+  );
+  if (ids.length) await DBOS.deleteWorkflows(ids);
+}
+
 export async function startReply(messageId: string, workflowId: string): Promise<void> {
   await DBOS.startWorkflow(replyWorkflow, { workflowID: workflowId })(messageId, workflowId);
 }

@@ -1,12 +1,19 @@
 import { z } from 'zod';
 import type { MessageFile } from './files';
+import type { EffortLevel, MemorySettings } from './index';
 
 // The assistant chat: its messages, what a page is told while it is open, and how a page puts the two together.
 
 export const MESSAGE_MAX = 50_000;
+// Includes an unfinished or unknown command. None of these are messages, even with attachments.
+export const isCommandDraft = (text: string) => text.trimStart().startsWith('/');
 export const SendMessageSchema = z
   .object({
-    text: z.string().trim().max(MESSAGE_MAX, 'This message is too long'),
+    text: z
+      .string()
+      .trim()
+      .max(MESSAGE_MAX, 'This message is too long')
+      .refine((text) => !isCommandDraft(text), 'Use chat commands in the message box.'),
     // A file of the assistant's Files that goes with the message: one at most, for now.
     files: z
       .array(z.uuid())
@@ -15,6 +22,48 @@ export const SendMessageSchema = z
       .optional(),
   })
   .refine((body) => body.text !== '' || (body.files?.length ?? 0) > 0, { message: 'Write a message', path: ['text'] });
+
+export type ChatAbout = {
+  replyModel: string | null;
+  backgroundModel: string | null;
+  contextWindow: number | null;
+  // Estimated text of the latest summary and the conversation since it, excluding tools, instructions and files.
+  chatTokens: number;
+  effort: EffortLevel;
+  memory: MemorySettings['mode'];
+};
+
+// Null where no provider reported the count. Cache reads and writes can already be included in input.
+export type ChatTokens = {
+  input: number | null;
+  output: number | null;
+  cacheRead: number | null;
+  cacheWrite: number | null;
+};
+export type ChatUsage = { timeZone: string; today: ChatTokens; overall: ChatTokens };
+
+export type CompactResult = { status: 'compacted' | 'nothing' | 'changed' | 'failed' };
+
+// The exact selection the person saw. The server recomputes it under the chat lock before deleting anything.
+export type ResetPreview = { remove: number; keep: number; throughSeq: number; attempts: number };
+export const ResetMessagesSchema = z.object({
+  confirm: z.literal(true),
+  remove: z.number().int().positive(),
+  keep: z.number().int().nonnegative(),
+  throughSeq: z.number().int().positive(),
+  attempts: z.number().int().positive(),
+});
+export type ChatReset = { type: 'reset'; chatId: string; assistantId: string; deletedThrough: number; keep: number };
+
+export const FindMessagesSchema = z.object({
+  text: z.string().trim().min(1).max(MESSAGE_MAX),
+  before: z.number().int().positive().optional(),
+});
+export type FindMessages = z.output<typeof FindMessagesSchema>;
+export type ChatMatches = {
+  matches: Pick<ChatMessage, 'seq' | 'role' | 'text' | 'createdAt'>[];
+  hasEarlier: boolean;
+};
 
 // Stop and Try again name the try of the reply that the person saw, so that a late request cannot act on a later one.
 export const ReplyAttemptSchema = z.object({ attempt: z.number().int().min(1) });
@@ -71,6 +120,8 @@ export type ChatMessage = {
 export type SummaryMark = { throughSeq: number; createdAt: string };
 export type ChatView = {
   chatId: string;
+  // A load that left before a reset must never restore older messages or a summary that covered them.
+  deletedThrough?: number;
   messages: ChatMessage[];
   // Whether the chat has messages older than these.
   hasEarlier: boolean;
@@ -104,9 +155,10 @@ export type ReadMark = { seq: number; attempt: number };
 export const ReadSchema = z.object({ messageId: z.uuid(), attempt: z.number().int().min(1) });
 
 export type ChatEvent =
+  | ChatReset
   | { type: 'message'; chatId: string; assistantId: string; message: ChatMessage }
   | { type: 'read'; chatId: string; assistantId: string; read: ReadMark }
-  | { type: 'summary'; chatId: string; assistantId: string; summary: SummaryMark }
+  | { type: 'summary'; chatId: string; assistantId: string; summary: SummaryMark; deletedThrough?: number }
   // An assistant's notices of Files changed: the page reads them again.
   | { type: 'notices'; assistantId: string }
   | ChatDelta
