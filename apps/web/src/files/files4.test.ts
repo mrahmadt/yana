@@ -117,6 +117,28 @@ describe('at most 8 pictures on one message', () => {
     expect(readyFiles(text)).toHaveLength(9);
   });
 
+  it('frees the place of a .jpg that the server found to be text', () => {
+    const seven = Array.from({ length: 7 }, (_, index) => picture(`p${index}`));
+    const { attached, added } = addPicked(seven, [{ name: 'notes.jpg', image: true }]);
+    const [chip] = added;
+    if (!chip) throw new Error('no chip');
+    // While it uploads, the browser's guess holds the 8th place.
+    expect(addPicked(attached, [{ name: 'real.jpg', image: true }]).imagesLeft).toBe(1);
+    const text: FileView = {
+      id: 't1',
+      name: 'notes.jpg',
+      kind: 'text',
+      size: 1,
+      createdAt: '2026-12-18T10:00:00Z',
+      folder: null,
+      description: null,
+      lastUsedAt: null,
+    };
+    const settled = settleUpload(attached, chip.key, text);
+    expect(addPicked(settled, [{ name: 'real.jpg', image: true }]).imagesLeft).toBe(0);
+    expect(imagesFull(settled, { id: 'p8', name: 'p8.jpg', kind: 'image' })).toBe(false);
+  });
+
   it('does not count a refused picture, and refuses a 9th from Files', () => {
     const eight = Array.from({ length: 8 }, (_, index) => picture(`p${index}`));
     const ninth = { id: 'p9', name: 'p9.jpg', kind: 'image' as const };
