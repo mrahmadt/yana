@@ -2964,3 +2964,24 @@ button.file-card:hover {
   inline-size: min(var(--width-reading), calc(100% - 2 * var(--gutter-narrow)));
   margin: 0 auto var(--space-8);
 }
+
+/* A ready file in the message box opens its preview; × beside it stays its own button. */
+.attach-chip-open {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-inline-size: 0;
+  min-block-size: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.attach-chip-open:hover .file-name {
+  text-decoration: underline;
+}

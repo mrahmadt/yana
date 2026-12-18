@@ -132,6 +132,7 @@ export function AttachChip({
   uploading,
   error = null,
   onRemove,
+  onOpen,
 }: {
   name: string;
   kind: FileKind | null;
@@ -141,10 +142,13 @@ export function AttachChip({
   // Why the file was not added; × takes the chip away.
   error?: string | null;
   onRemove: () => void;
+  // A ready file opens its preview; one uploading or refused has none.
+  onOpen?: () => void;
 }) {
   const { t } = useTranslation();
-  return (
-    <div className={`attach-chip ${error ? 'failed' : ''}`} aria-busy={uploading || undefined}>
+  const open = onOpen && fileId && !uploading && !error ? onOpen : undefined;
+  const body = (
+    <>
       {uploading ? (
         <Loader2 size={16} className="spinner file-icon" aria-hidden="true" />
       ) : error ? (
@@ -161,6 +165,17 @@ export function AttachChip({
           </span>
         )}
       </span>
+    </>
+  );
+  return (
+    <div className={`attach-chip ${error ? 'failed' : ''}`} aria-busy={uploading || undefined}>
+      {open ? (
+        <button type="button" className="attach-chip-open" aria-label={t('files.preview', { name })} onClick={open}>
+          {body}
+        </button>
+      ) : (
+        body
+      )}
       <button
         type="button"
         className="icon-button small"
@@ -248,7 +263,8 @@ export function FilePreview({
 }: {
   file: FileRef | null;
   onClose: () => void;
-  onUse: (file: FileRef) => void;
+  // Use in chat; left out where the file is already on the message.
+  onUse?: (file: FileRef) => void;
 }) {
   const { t } = useTranslation();
   // A picture is shown from its resized copy; it has no text.
@@ -272,19 +288,23 @@ export function FilePreview({
         file &&
         !gone && (
           <>
-            <Button variant="tonal" className="wide-only" onClick={() => onUse(file)}>
-              <MessageCircle size={16} aria-hidden="true" />
-              {t('files.useInChat')}
-            </Button>
-            <button
-              type="button"
-              className="icon-button narrow-only"
-              aria-label={t('files.useNamedInChat', { name })}
-              title={t('files.useNamedInChat', { name })}
-              onClick={() => onUse(file)}
-            >
-              <MessageCircle size={18} aria-hidden="true" />
-            </button>
+            {onUse && (
+              <>
+                <Button variant="tonal" className="wide-only" onClick={() => onUse(file)}>
+                  <MessageCircle size={16} aria-hidden="true" />
+                  {t('files.useInChat')}
+                </Button>
+                <button
+                  type="button"
+                  className="icon-button narrow-only"
+                  aria-label={t('files.useNamedInChat', { name })}
+                  title={t('files.useNamedInChat', { name })}
+                  onClick={() => onUse(file)}
+                >
+                  <MessageCircle size={18} aria-hidden="true" />
+                </button>
+              </>
+            )}
             <a
               className="icon-button"
               href={downloadAddress(file.id)}

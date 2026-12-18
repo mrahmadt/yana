@@ -504,6 +504,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
                   fileId={item.file?.id ?? null}
                   uploading={item.file === null && item.error === null}
                   error={item.error}
+                  onOpen={item.file ? () => item.file && setPreviewing(item.file) : undefined}
                   onRemove={() => {
                     setAttached((list) => list.filter((other) => other.key !== item.key));
                     box.current?.focus();
@@ -584,10 +585,15 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
       <FilePreview
         file={previewing}
         onClose={() => setPreviewing(null)}
-        onUse={(file) => {
-          setPreviewing(null);
-          putOnMessage(file);
-        }}
+        // A file already on the message has nothing to add.
+        onUse={
+          attached.some((item) => item.file?.id === previewing?.id)
+            ? undefined
+            : (file) => {
+                setPreviewing(null);
+                putOnMessage(file);
+              }
+        }
       />
     </div>
   );
