@@ -55,6 +55,17 @@ describe('httpError', () => {
     expect(httpError(400, 'Image input is not supported in tool messages', 'X').code).toBe('tool_images');
   });
 
+  it('tells a model that takes no PDF from a PDF too long or too large, apart from pictures', () => {
+    expect(httpError(400, 'This model does not support PDF input', 'X').code).toBe('pdf');
+    expect(httpError(400, 'File input is not supported for this model', 'X').code).toBe('pdf');
+    expect(httpError(400, 'PDF files are not supported in tool results', 'X').code).toBe('tool_pdf');
+    expect(httpError(400, 'This PDF exceeds the maximum of 100 pages', 'X').code).toBe('too_large');
+    expect(httpError(400, 'PDF is larger than 32 MB', 'X').code).toBe('too_large');
+    expect(httpError(400, 'Could not process the PDF: it is corrupt', 'X').code).toBe('provider');
+    // A picture refusal stays one.
+    expect(httpError(400, 'This model does not support image input.', 'X').code).toBe('images');
+  });
+
   it('keeps the message of a structured streamed failure, and what kind of failure it is', () => {
     const context = cleanError({ message: "This model's maximum context length is 32768 tokens.", code: 400 });
     expect(context).toBeInstanceOf(Error);

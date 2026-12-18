@@ -828,6 +828,46 @@ describe('pictures', () => {
     await expect(again()).rejects.toMatchObject({ code: 'images' });
   });
 
+  it('sends a PDF as a file part with its name, counted by its own cost, at most so many and so large', async () => {
+    const { fetch, calls } = stubFetch(() => sse([chunk({ role: 'assistant', content: 'Ok' }), chunk({}, 'stop')]));
+    const pdf = { fileId: 'p1', name: 'warranty.pdf', pages: 3, cost: 5000, bytes: 1000, label: '[PDF: warranty.pdf]' };
+    const request = {
+      system: 'You are Kite.',
+      messages: [{ role: 'user' as const, content: '[PDF: warranty.pdf]\nHow long?', documents: [pdf] }],
+      images: async () => ({ data: new Uint8Array([37, 80, 68, 70]), mediaType: 'application/pdf' }),
+    };
+    for await (const _ of streamReply(server, 'test-model', request, { fetch })) {
+    }
+    const sent = (bodyOf(calls[0]).messages as { content: unknown }[])[1]?.content as Record<string, unknown>[];
+    expect(sent[0]).toEqual({
+      type: 'file',
+      file: { filename: 'warranty.pdf', file_data: 'data:application/pdf;base64,JVBERg==' },
+    });
+    expect(sent[1]).toEqual({ type: 'text', text: '[PDF: warranty.pdf]\nHow long?' });
+    // Counted by its cost, never as a picture.
+    const part = (fileId: string, bytes: number) => ({
+      type: 'file' as const,
+      data: new Uint8Array(4),
+      mediaType: 'application/pdf',
+      providerOptions: { yana: { fileId, name: `${fileId}.pdf`, label: '', pdf: { cost: 5000, bytes } } },
+    });
+    const size = (text: string) => text.length;
+    const one = { role: 'user' as const, content: [part('a', 10), { type: 'text' as const, text: 'x' }] };
+    expect(messageSize(one, size)).toBe(5000 + size(JSON.stringify([{ type: 'file' }, { type: 'text', text: 'x' }])));
+    // At most two here, and 25 bytes together: the oldest give way.
+    const message = {
+      role: 'user' as const,
+      content: [part('a', 10), part('b', 10), part('c', 10), part('d', 10), { type: 'text' as const, text: 'all' }],
+    };
+    const limit = { max: 8, pdfs: 2, pdfBytes: 25, reference: (file: { name: string }) => `[${file.name}: not here]` };
+    const out = limitImages([message], limit)[0]?.content as { type: string; text?: string }[];
+    expect(out.filter((each) => each.type === 'file')).toHaveLength(2);
+    expect(out.map((each) => each.text ?? '').join('')).toContain('[a.pdf: not here]');
+    expect(out.map((each) => each.text ?? '').join('')).toContain('[b.pdf: not here]');
+    const tight = limitImages([message], { ...limit, pdfBytes: 15 })[0]?.content as { type: string }[];
+    expect(tight.filter((each) => each.type === 'file')).toHaveLength(1);
+  });
+
   it('sends at most so many pictures in each call, the newest, the older ones and those over the room as their lines', () => {
     const header = (width: number, height: number) => png(width, height).subarray(0, 24);
     const picture = (id: string) => ({
