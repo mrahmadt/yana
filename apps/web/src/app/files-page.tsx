@@ -1,15 +1,39 @@
-import { type AssistantView, FILE_DESCRIPTION_MAX, type FileView } from '@app/contracts';
+import { type AssistantView, FILE_DESCRIPTION_MAX, FILE_FOLDER_MAX, type FileView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Download, Eye, MessageCircle, Pencil, Trash2, Upload } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import {
+  ArrowLeft,
+  Check,
+  Download,
+  Eye,
+  Folder,
+  FolderInput,
+  MessageCircle,
+  Pencil,
+  TextCursorInput,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { type FormEvent, useId, useRef, useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, errorText } from '../api';
+import { runLimited } from '../chat/drafts';
 import { Loading } from '../components/loading';
-import { ConfirmDialog, RowMenu } from '../components/overlay';
+import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { attachState, downloadAddress, FileIcon, FilePreview, type FileRef, uploadFile } from '../files/files';
 import { formatBytes, formatDate } from '../i18n/format';
+
+// The folders of a list of files, by name, with how many files each holds.
+export function foldersOf(files: FileView[]): { name: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const file of files) if (file.folder) counts.set(file.folder, (counts.get(file.folder) ?? 0) + 1);
+  return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// The files a folder chip shows: all of them, or those in one folder.
+export const inFolder = (files: FileView[], folder: string | null) =>
+  folder === null ? files : files.filter((file) => file.folder === folder);
 
 // An assistant's files: what was attached in its chat or uploaded here.
 export function FilesPage() {
@@ -28,6 +52,12 @@ export function FilesPage() {
   const picker = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Why some of the files picked were not uploaded, one line each.
+  const [refused, setRefused] = useState<{ name: string; reason: string }[]>([]);
+  // The folder chip chosen; null shows every file.
+  const [folder, setFolder] = useState<string | null>(null);
+  const [moving, setMoving] = useState<FileView | null>(null);
+  const [renaming, setRenaming] = useState<FileView | null>(null);
   const [previewing, setPreviewing] = useState<FileRef | null>(null);
   const [deleting, setDeleting] = useState<FileView | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -39,18 +69,30 @@ export function FilesPage() {
     return <Notice tone="error">{(assistant.error ?? files.error)?.message ?? t('common.notFound')}</Notice>;
   const name = assistant.data.name;
 
-  const upload = async (file: File | undefined) => {
-    if (!file) return;
+  const folders = foldersOf(files.data);
+  // A folder that emptied is no longer a choice.
+  const shownFolder = folder !== null && folders.some((item) => item.name === folder) ? folder : null;
+  const shown = inFolder(files.data, shownFolder);
+
+  // Files picked are uploaded one request each, three at a time.
+  const upload = async (picked: File[]) => {
+    if (picked.length === 0) return;
     setUploading(true);
     setError(null);
-    try {
-      await uploadFile(assistantId, file);
-      await reload();
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setUploading(false);
-    }
+    setRefused([]);
+    const failed: { name: string; reason: string }[] = [];
+    await runLimited(
+      picked.map((file) => async () => {
+        try {
+          await uploadFile(assistantId, file);
+        } catch (cause) {
+          failed.push({ name: file.name, reason: errorText(cause) });
+        }
+      }),
+    );
+    setRefused(failed);
+    setUploading(false);
+    await reload();
   };
 
   const remove = async (file: FileView) => {
@@ -69,8 +111,8 @@ export function FilesPage() {
   };
 
   // The answer is the file as it is now: the list shows it at once, and is read again for when it was last used.
-  const describe = async (file: FileView, description: string) => {
-    const saved = await api<FileView>('PATCH', `/api/files/${file.id}`, { description });
+  const change = async (file: FileView, body: { description?: string; name?: string; folder?: string }) => {
+    const saved = await api<FileView>('PATCH', `/api/files/${file.id}`, body);
     queryClient.setQueryData<FileView[]>(['files', assistantId], (list) =>
       list?.map((item) => (item.id === saved.id ? saved : item)),
     );
@@ -99,35 +141,71 @@ export function FilesPage() {
         <input
           ref={picker}
           type="file"
+          multiple
           hidden
           onChange={(event) => {
-            const file = event.target.files?.[0];
-            // The same file can be picked again.
+            const picked = [...(event.target.files ?? [])];
+            // The same files can be picked again.
             event.target.value = '';
-            void upload(file);
+            void upload(picked);
           }}
         />
       </header>
       <div className="files-content stack">
         <p className="supporting">{t('files.intro', { name })}</p>
         {error && <Notice tone="error">{error}</Notice>}
+        {refused.length > 0 && (
+          <Notice tone="error">
+            {refused.map((item) => (
+              <p key={item.name}>
+                <Trans
+                  i18nKey="files.notUploaded"
+                  values={{ name: item.name, reason: item.reason }}
+                  components={{ name: <bdi /> }}
+                />
+              </p>
+            ))}
+          </Notice>
+        )}
+        {folders.length > 0 && (
+          <FolderChips folders={folders} total={files.data.length} chosen={shownFolder} onChoose={setFolder} />
+        )}
         {files.data.length === 0 ? (
           <p className="files-empty supporting">{t('files.empty')}</p>
         ) : (
           <ul className="file-rows">
-            {files.data.map((file) => (
+            {shown.map((file) => (
               <FileRow
                 key={file.id}
                 file={file}
                 onView={() => setPreviewing(file)}
                 onUse={() => sendToChat(file)}
                 onDelete={() => setDeleting(file)}
-                onSave={(description) => describe(file, description)}
+                onSave={(description) => change(file, { description })}
+                onMove={() => setMoving(file)}
+                onRename={() => setRenaming(file)}
               />
             ))}
           </ul>
         )}
       </div>
+      <MoveDialog
+        file={moving}
+        folders={folders.map((item) => item.name)}
+        onClose={() => setMoving(null)}
+        onMove={async (file, to) => {
+          await change(file, { folder: to });
+          setMoving(null);
+        }}
+      />
+      <RenameDialog
+        file={renaming}
+        onClose={() => setRenaming(null)}
+        onRename={async (file, to) => {
+          await change(file, { name: to });
+          setRenaming(null);
+        }}
+      />
       <FilePreview file={previewing} onClose={() => setPreviewing(null)} onUse={sendToChat} />
       <ConfirmDialog
         open={deleting !== null}
@@ -150,6 +228,8 @@ export function FileRow({
   onUse,
   onDelete,
   onSave,
+  onMove,
+  onRename,
 }: {
   file: FileView;
   onView: () => void;
@@ -157,6 +237,8 @@ export function FileRow({
   onDelete: () => void;
   // Saves the description; a refusal throws with the server's words.
   onSave: (description: string) => Promise<void>;
+  onMove: () => void;
+  onRename: () => void;
 }) {
   const { t } = useTranslation();
   const { name } = file;
@@ -188,10 +270,6 @@ export function FileRow({
       setSaving(false);
     }
   };
-  const meta = {
-    size: formatBytes(file.size),
-    date: formatDate(file.createdAt, { dateStyle: 'medium' }),
-  };
   return (
     <li className="file-row">
       <span className="file-tile">
@@ -202,9 +280,7 @@ export function FileRow({
           <bdi>{name}</bdi>
         </button>
         <span className="supporting">
-          {file.lastUsedAt
-            ? t('files.metaUsed', { ...meta, used: formatDate(file.lastUsedAt, { dateStyle: 'medium' }) })
-            : t('files.meta', meta)}
+          <FileMeta file={file} />
         </span>
         {editing !== null ? (
           <DescriptionEditor
@@ -272,6 +348,24 @@ export function FileRow({
         <button
           type="button"
           className="icon-button"
+          aria-label={t('files.moveNamed', { name })}
+          title={t('files.moveNamed', { name })}
+          onClick={onMove}
+        >
+          <FolderInput size={18} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t('files.renameNamed', { name })}
+          title={t('files.renameNamed', { name })}
+          onClick={onRename}
+        >
+          <TextCursorInput size={18} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="icon-button"
           aria-label={t('files.deleteNamed', { name })}
           title={t('files.deleteNamed', { name })}
           onClick={onDelete}
@@ -287,6 +381,8 @@ export function FileRow({
             { label: t('files.view'), onSelect: onView },
             { label: t('files.download'), onSelect: download },
             { label: t('files.editDescription'), onSelect: edit },
+            { label: t('files.move'), onSelect: onMove },
+            { label: t('files.rename'), onSelect: onRename },
             { label: t('common.delete'), danger: true, onSelect: onDelete },
           ]}
         />
@@ -350,6 +446,232 @@ export function DescriptionEditor({
         <button type="button" className="button quiet" onClick={onCancel}>
           {t('common.cancel')}
         </button>
+      </div>
+    </form>
+  );
+}
+
+// The details of a file: its folder, size, when it was added, and when the assistant last used it.
+function FileMeta({ file }: { file: FileView }) {
+  const values = {
+    size: formatBytes(file.size),
+    date: formatDate(file.createdAt, { dateStyle: 'medium' }),
+    used: file.lastUsedAt ? formatDate(file.lastUsedAt, { dateStyle: 'medium' }) : '',
+    folder: file.folder ?? '',
+  };
+  const key = file.folder
+    ? file.lastUsedAt
+      ? 'files.metaFolderUsed'
+      : 'files.metaFolder'
+    : file.lastUsedAt
+      ? 'files.metaUsed'
+      : 'files.meta';
+  return <Trans i18nKey={key} values={values} components={{ folder: <bdi /> }} />;
+}
+
+// The folder chips above the list: All, then each folder with how many files it holds. They only filter the list.
+export function FolderChips({
+  folders,
+  total,
+  chosen,
+  onChoose,
+}: {
+  folders: { name: string; count: number }[];
+  total: number;
+  chosen: string | null;
+  onChoose: (folder: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  const chip = (folder: string | null, label: string, count: number) => {
+    const on = chosen === folder;
+    return (
+      <button
+        key={folder ?? ''}
+        type="button"
+        className={`folder-chip ${on ? 'on' : ''}`}
+        aria-pressed={on}
+        onClick={() => onChoose(folder)}
+      >
+        {on ? <Check size={16} aria-hidden="true" /> : folder !== null && <Folder size={16} aria-hidden="true" />}
+        <bdi>{label}</bdi>
+        <span className="folder-chip-count">{t('files.folderCount', { count })}</span>
+      </button>
+    );
+  };
+  return (
+    <fieldset className="folder-chips plain-fieldset">
+      <legend className="visually-hidden">{t('files.folders')}</legend>
+      {chip(null, t('files.allFiles'), total)}
+      {folders.map((folder) => chip(folder.name, folder.name, folder.count))}
+    </fieldset>
+  );
+}
+
+// Moves a file: to a folder it has, to a new one, or out of its folder. A refusal shows the server's words.
+export function MoveDialog({
+  file,
+  folders,
+  onClose,
+  onMove,
+}: {
+  file: FileView | null;
+  folders: string[];
+  onClose: () => void;
+  onMove: (file: FileView, folder: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open={file !== null} title={t('files.moveTitle', { name: file?.name ?? '' })} onClose={onClose}>
+      {file && <MoveForm key={file.id} file={file} folders={folders} onClose={onClose} onMove={onMove} />}
+    </Dialog>
+  );
+}
+
+// The choice is '' for no folder, a folder's name, or null for a new folder written in the field.
+export function MoveForm({
+  file,
+  folders,
+  onClose,
+  onMove,
+  initial,
+}: {
+  file: FileView;
+  folders: string[];
+  onClose: () => void;
+  onMove: (file: FileView, folder: string) => Promise<void>;
+  initial?: { choice: string | null; name: string; error: string | null };
+}) {
+  const { t } = useTranslation();
+  const [choice, setChoice] = useState<string | null>(initial ? initial.choice : (file.folder ?? ''));
+  const [name, setName] = useState(initial?.name ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(initial?.error ?? null);
+  const group = useId();
+  const to = choice ?? name.trim();
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await onMove(file, to);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const option = (value: string | null, label: string) => (
+    <label key={value ?? '\n'} className="check">
+      <input type="radio" name={group} checked={choice === value} onChange={() => setChoice(value)} />
+      <bdi>{label}</bdi>
+    </label>
+  );
+  return (
+    <form className="stack" onSubmit={submit} noValidate>
+      <fieldset className="plain-fieldset stack-8">
+        <legend className="label">{t('files.folder')}</legend>
+        {folders.map((folder) => option(folder, folder))}
+        {option('', t('files.noFolder'))}
+        {option(null, t('files.newFolder'))}
+      </fieldset>
+      {choice === null && (
+        <Field label={t('files.newFolderName')} hint={t('files.folderHint', { max: FILE_FOLDER_MAX })} error={error}>
+          {(props) => (
+            <input
+              {...props}
+              className="input"
+              dir="auto"
+              value={name}
+              maxLength={FILE_FOLDER_MAX}
+              onChange={(event) => setName(event.target.value)}
+            />
+          )}
+        </Field>
+      )}
+      {error && choice !== null && <p className="field-error">{error}</p>}
+      <div className="row spread">
+        <button type="button" className="button quiet" onClick={onClose}>
+          {t('common.cancel')}
+        </button>
+        <Button
+          type="submit"
+          variant="primary"
+          busy={busy}
+          disabled={(choice === null && to === '') || to === (file.folder ?? '')}
+        >
+          {t('files.moveConfirm')}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+// Renames a file: the name it shows in Files, in the chat and to the assistant. A refusal shows the server's words.
+export function RenameDialog({
+  file,
+  onClose,
+  onRename,
+}: {
+  file: FileView | null;
+  onClose: () => void;
+  onRename: (file: FileView, name: string) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open={file !== null} title={t('files.renameTitle', { name: file?.name ?? '' })} onClose={onClose}>
+      {file && <RenameForm key={file.id} file={file} onClose={onClose} onRename={onRename} />}
+    </Dialog>
+  );
+}
+
+export function RenameForm({
+  file,
+  onClose,
+  onRename,
+  initial,
+}: {
+  file: FileView;
+  onClose: () => void;
+  onRename: (file: FileView, name: string) => Promise<void>;
+  initial?: { name: string; error: string | null };
+}) {
+  const { t } = useTranslation();
+  const [name, setName] = useState(initial?.name ?? file.name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(initial?.error ?? null);
+  const to = name.trim();
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await onRename(file, to);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="stack" onSubmit={submit} noValidate>
+      <Field label={t('files.name')} error={error}>
+        {(props) => (
+          <input
+            {...props}
+            className="input"
+            dir="auto"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        )}
+      </Field>
+      <div className="row spread">
+        <button type="button" className="button quiet" onClick={onClose}>
+          {t('common.cancel')}
+        </button>
+        <Button type="submit" variant="primary" busy={busy} disabled={to === '' || to === file.name}>
+          {t('files.renameConfirm')}
+        </Button>
       </div>
     </form>
   );

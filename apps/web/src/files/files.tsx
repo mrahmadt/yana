@@ -1,6 +1,6 @@
 import { FILE_MAX_BYTES, type FileKind, type FileText as FileTextView, type FileView } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { Code, Download, FileText, FileX, Loader2, MessageCircle, Sheet, X } from 'lucide-react';
+import { CircleAlert, Code, Download, FileText, FileX, Loader2, MessageCircle, Sheet, X } from 'lucide-react';
 import { createContext, type ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, api } from '../api';
@@ -69,28 +69,63 @@ export function FileCard({
   );
 }
 
+// The files of a person's message, above its bubble, in order; several wrap.
+export function MessageFiles({
+  files,
+  onOpen,
+}: {
+  files: { id: string | null; name: string; kind: FileKind }[];
+  onOpen?: (file: FileRef) => void;
+}) {
+  if (files.length === 0) return null;
+  return (
+    <div className="message-files">
+      {files.map((file, index) => (
+        <FileCard
+          // biome-ignore lint/suspicious/noArrayIndexKey: a message's files do not change order.
+          key={index}
+          file={file}
+          onOpen={() => file.id && onOpen?.({ id: file.id, name: file.name, kind: file.kind })}
+        />
+      ))}
+    </div>
+  );
+}
+
 // The file waiting to go with the next message. While it uploads it shows so; × only takes it off the message.
 export function AttachChip({
   name,
   kind,
   uploading,
+  error = null,
   onRemove,
 }: {
   name: string;
   kind: FileKind | null;
   uploading: boolean;
+  // Why the file was not added; × takes the chip away.
+  error?: string | null;
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
   return (
-    <div className="attach-chip" aria-busy={uploading || undefined}>
+    <div className={`attach-chip ${error ? 'failed' : ''}`} aria-busy={uploading || undefined}>
       {uploading ? (
         <Loader2 size={16} className="spinner file-icon" aria-hidden="true" />
+      ) : error ? (
+        <CircleAlert size={16} className="file-icon" aria-hidden="true" />
       ) : (
         <FileIcon kind={kind ?? 'text'} size={16} />
       )}
-      <bdi className="file-name">{name}</bdi>
-      {uploading && <span className="supporting">{t('files.uploading')}</span>}
+      <span className="attach-chip-text">
+        <bdi className="file-name">{name}</bdi>
+        {uploading && <span className="supporting">{t('files.uploading')}</span>}
+        {error && (
+          <span className="attach-chip-error" role="alert">
+            {error}
+          </span>
+        )}
+      </span>
       <button
         type="button"
         className="icon-button small"

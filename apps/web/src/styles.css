@@ -2203,7 +2203,7 @@ a {
 
 .delete-row-text {
   display: flex;
-  flex: 1 1 12rem;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--space-4);
   color: var(--color-danger);
@@ -2350,8 +2350,19 @@ button.file-card:hover {
 }
 
 .composer-file {
+  display: flex;
+  flex-wrap: wrap;
   flex-basis: 100%;
+  gap: var(--space-8);
   min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.composer-chip {
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .attach-chip {
@@ -2603,4 +2614,125 @@ button.file-card:hover {
   text-decoration: underline;
   overflow-wrap: anywhere;
   cursor: pointer;
+}
+
+/* Files, step 3: several files on a message, a refused upload, folder chips and the notices of Files */
+
+.message-files {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-8);
+}
+
+.attach-chip-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-8);
+  min-inline-size: 0;
+}
+
+.attach-chip.failed {
+  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.attach-chip-error {
+  color: var(--color-danger);
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+}
+
+/* Folder chips filter the list; on a narrow page they scroll sideways. */
+.folder-chips {
+  display: flex;
+  min-inline-size: 0;
+  gap: var(--space-8);
+  overflow-x: auto;
+  padding-block: var(--space-4);
+}
+
+.folder-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-8);
+  min-block-size: var(--control-height);
+  padding-inline: var(--space-12);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: var(--text-label-weight);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.folder-chip:hover {
+  background: var(--button-tonal-hover-fill);
+}
+
+.folder-chip.on {
+  border-color: var(--color-ink);
+  background: var(--color-selection);
+}
+
+.folder-chip-count {
+  color: var(--color-ink-muted);
+  font-size: var(--text-supporting-size);
+  font-weight: var(--text-body-weight);
+}
+
+/* The notices of Files at the end of the chat. */
+.chat-notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  inline-size: 100%;
+  max-inline-size: var(--width-reading);
+  margin: var(--space-24) auto 0;
+}
+
+.chat-notices .notice > .stack-8 {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.notice-files {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notice-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-12);
+  padding-block: var(--space-8);
+  border-block-end: 1px solid var(--color-separator);
+}
+
+.notice-file-main {
+  display: flex;
+  flex: 1 1 calc(var(--width-auth) / 2);
+  align-items: flex-start;
+  gap: var(--space-8);
+  min-inline-size: 0;
+}
+
+.notice-file-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-inline-size: 0;
+}
+
+.notice-file-actions {
+  display: flex;
+  gap: var(--space-8);
 }
