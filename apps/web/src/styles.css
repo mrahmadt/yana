@@ -2017,8 +2017,7 @@ a {
   overscroll-behavior: contain;
 }
 
-.command-help,
-.command-matches {
+.command-help {
   padding: 0;
   margin: 0;
   list-style: none;
@@ -2082,6 +2081,7 @@ a {
 
 @media (prefers-color-scheme: dark) {
   .compact-confirm::backdrop,
+  .chat-search::backdrop,
   .chat-details::backdrop {
     background: color-mix(in srgb, var(--color-canvas) 65%, transparent);
   }
@@ -2217,23 +2217,198 @@ a {
   color: var(--color-ink-muted);
 }
 
-.command-matches p {
-  white-space: pre-wrap;
+/* Chat search: the query, Close and the reader controls stay put while either pane scrolls. */
+.dialog.chat-search {
+  padding: 0;
+  overflow: hidden;
+  inline-size: var(--width-auth);
 }
 
-.command-matches mark {
-  background: var(--color-selection);
+.dialog.chat-search:has(.search-panes) {
+  inline-size: min(calc(var(--width-form) + var(--width-auth)), calc(100% - 2 * var(--gutter-wide)));
+  block-size: calc(11 * var(--space-48) + var(--space-8));
+}
+
+.chat-search > .stack {
+  block-size: 100%;
+  gap: 0;
+}
+
+.chat-search .dialog-header {
+  padding: var(--space-8);
+  padding-inline-start: var(--space-16);
+  border-block-end: 1px solid var(--color-separator);
+}
+
+.chat-search-title,
+.search-result,
+.search-author {
+  display: flex;
+  gap: var(--space-12);
+  align-items: center;
+}
+
+.chat-search-title > bdi {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chat-search-title .supporting {
+  flex: none;
+  font-weight: var(--text-supporting-weight);
+}
+
+.chat-search-icon {
+  flex: none;
+  color: var(--color-ink-muted);
+}
+
+.search-empty {
+  padding: var(--space-24);
+}
+
+.search-panes {
+  flex: 1;
+  min-block-size: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.search-results,
+.search-message {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.search-results {
+  padding: var(--space-8);
+  border-inline-end: 1px solid var(--color-separator);
+}
+
+.search-results :where(li + li),
+.search-results .button {
+  margin-block-start: var(--space-4);
+}
+
+.search-result {
+  inline-size: 100%;
+  padding: var(--space-12);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
   color: var(--color-ink);
-  font-weight: var(--text-label-weight);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
-.command-matches .button {
-  align-self: flex-start;
+.search-result:hover {
+  background: var(--color-subtle);
 }
 
-.command-matches > :where(li + li) {
+.search-result[aria-current="true"] {
+  border-color: var(--color-control-border);
+  background: var(--color-selection);
+}
+
+.search-result time {
+  font-size: var(--text-metadata-size);
+  font-weight: var(--text-metadata-weight);
+  line-height: var(--text-metadata-line-height);
+  color: var(--color-ink-muted);
+}
+
+.search-result .label,
+.search-author bdi {
+  font-weight: var(--text-section-title-weight);
+}
+
+.match-text {
+  display: block;
+  white-space: pre-wrap;
+  /* Each line takes its own direction, so “1. File.txt” stays in order below an Arabic paragraph. */
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+
+.search-result .match-text {
+  display: -webkit-box;
+  margin-block-start: var(--space-4);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.match-text mark {
+  border-radius: var(--radius-bubble-tail);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  font-weight: var(--text-section-title-weight);
+}
+
+.search-reader {
+  display: flex;
+  flex-direction: column;
+}
+
+.search-message {
+  flex: 1;
+  padding: var(--gutter-wide);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.search-author {
+  margin-block-end: var(--space-24);
+}
+
+.search-author time {
+  display: block;
+}
+
+.search-author .assistant-mark,
+.search-person {
+  inline-size: var(--control-height);
+  block-size: var(--control-height);
+}
+
+.search-person {
+  display: grid;
+  place-items: center;
+  background: var(--color-tonal);
+  border-radius: var(--radius-control);
+}
+
+.search-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  padding: var(--space-12) var(--space-16);
   border-block-start: 1px solid var(--color-separator);
-  padding-block-start: var(--space-16);
+}
+
+.search-controls .supporting {
+  margin-inline-end: var(--space-8);
+  font-variant-numeric: tabular-nums;
+}
+
+.search-controls .show-results {
+  display: none;
+  margin-inline-end: auto;
+}
+
+.chat-search .icon-button,
+.search-controls .button {
+  min-block-size: var(--control-touch-target);
+}
+
+.search-controls .button[aria-label] {
+  inline-size: var(--control-touch-target);
+  padding: 0;
 }
 
 @media (max-width: 47.99rem) {
@@ -2244,11 +2419,57 @@ a {
   .dialog.chat-details {
     padding: var(--space-16);
   }
+
+  .dialog.chat-search:has(.search-panes) {
+    inline-size: calc(100% - 2 * var(--gutter-compact));
+  }
+
+  .search-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .search-results {
+    border-inline-end: none;
+  }
+
+  .search-panes.listing .search-reader,
+  .search-panes:not(.listing) .search-results {
+    display: none;
+  }
+
+  .search-message {
+    padding: var(--space-16) var(--gutter-narrow) var(--space-24);
+  }
+
+  .search-author {
+    margin-block-end: var(--space-16);
+  }
+
+  .search-controls .show-results {
+    display: inline-flex;
+  }
 }
 
 @media (max-width: 22.49rem) {
   .dialog.chat-details {
     max-inline-size: calc(100vw - 2 * var(--space-8));
+    padding-inline: var(--space-8);
+  }
+
+  .dialog.chat-search:has(.search-panes) {
+    inline-size: calc(100% - 2 * var(--space-8));
+    max-inline-size: none;
+  }
+
+  .chat-search-title {
+    gap: var(--space-8);
+  }
+
+  .search-message {
+    padding-inline: var(--space-16);
+  }
+
+  .search-controls {
     padding-inline: var(--space-8);
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commandDraft, usageTotal } from './commands';
+import { commandDraft, messageMatch, usageTotal } from './commands';
 
 describe('private chat commands', () => {
   it('counts cached input only once and distinguishes missing usage from an empty day', () => {
@@ -29,5 +29,28 @@ describe('private chat commands', () => {
     });
     expect(commandDraft('/find  ')).toMatchObject({ command: 'find', argument: '', options: [] });
     expect(commandDraft('/fi')?.options).toEqual(['find', 'files']);
+  });
+
+  it('keeps the exact hit after a letter that expands when lowercased, including literal punctuation', () => {
+    expect(messageMatch({ role: 'assistant', text: 'İzmir **Price?** Today.' }, 'price?')).toEqual({
+      before: 'İzmir ',
+      hit: 'Price?',
+      after: ' Today.',
+    });
+  });
+
+  it('preserves numbered filenames, line breaks and the original search when it includes markup', () => {
+    const message = { role: 'assistant' as const, text: 'الملف الأول:\n1. `Work_A+B_Profile.md`\n2. Notes.txt' };
+    expect(messageMatch(message, 'a+b')).toEqual({
+      before: 'الملف الأول:\n1. Work_',
+      hit: 'A+B',
+      after: '_Profile.md\n2. Notes.txt',
+    });
+    expect(messageMatch(message, '`Work_A+B_Profile.md`').hit).toBe('`Work_A+B_Profile.md`');
+    expect(messageMatch({ role: 'user', text: 'Use **this**' }, 'this')).toEqual({
+      before: 'Use **',
+      hit: 'this',
+      after: '**',
+    });
   });
 });
