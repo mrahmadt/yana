@@ -185,7 +185,7 @@ export default interface Resources {
       "rename": "Rename",
       "renameConfirm": "Rename",
       "renameNamed": "Rename {{name}}",
-      "renameTitle": "Rename {{name}}",
+      "renameTitle": "Rename file",
       "showingRows_one": "Showing {{shown}} of {{count}} row",
       "showingRows_other": "Showing {{shown}} of {{count}} rows",
       "title": "{{name}}’s files",

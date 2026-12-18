@@ -1055,7 +1055,7 @@
     "folderCount_other": "{{count}} files",
     "rename": "Rename",
     "renameNamed": "Rename {{name}}",
-    "renameTitle": "Rename {{name}}",
+    "renameTitle": "Rename file",
     "renameConfirm": "Rename",
     "name": "Name",
     "addDescription": "Add a description",
