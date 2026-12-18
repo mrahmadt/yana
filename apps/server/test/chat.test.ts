@@ -7,6 +7,7 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AiService } from '../src/ai/ai.service';
 import { ChatService } from '../src/chat/chat.service';
+import { ChatSearch } from '../src/chat/chat-search';
 import { ChatEvents } from '../src/chat/events';
 import { SummaryService } from '../src/chat/summary';
 import { DescribeService } from '../src/files/describe';
@@ -14,10 +15,13 @@ import { FactsService } from '../src/memory/facts';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
-// An embedding by the words of a text: texts that share words are close.
+// An embedding by words, with one known synonym pair for testing a match with no shared words.
 function embeddingOf(text: string): number[] {
   const vector = Array.from({ length: 32 }, () => 0);
-  for (const word of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+  for (const word of text
+    .toLowerCase()
+    .replaceAll('lodging', 'inn')
+    .match(/[\p{L}\p{N}]+/gu) ?? []) {
     let hash = 0;
     for (const char of word) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 32;
     vector[hash] = (vector[hash] ?? 0) + 1;
@@ -46,6 +50,7 @@ function startFakeAi() {
     learnRequests: [] as { messages: { role: string; content: string }[] }[],
     // Embeddings fail, as when the embedding model cannot be reached.
     failEmbed: false,
+    embedRequests: [] as string[],
     // Wait before the memory model answers, until `releaseLearn` is called.
     holdLearn: false,
     releaseLearn: () => {},
@@ -128,6 +133,7 @@ function startFakeAi() {
           return;
         }
         const inputs: string[] = Array.isArray(parsed.input) ? parsed.input : [parsed.input];
+        state.embedRequests.push(...inputs);
         response.end(
           JSON.stringify({
             object: 'list',
@@ -3755,6 +3761,24 @@ describe('chat commands', () => {
   };
 
   describe('assistant chat search', () => {
+    const settled = (assistant: string) => yana.app.get(ChatSearch).settled(assistant);
+    const advanced = async () => {
+      const saved = await admin.put('/api/settings/memory', {
+        mode: 'advanced',
+        memoryModel: { connectionId, model: 'test-model' },
+        embeddingModel: { connectionId, model: 'text-embedding-test' },
+      });
+      expect(saved.status).toBe(204);
+    };
+    const indexed = async (chat: string) =>
+      (
+        await yana.db.pool.query(
+          `select distinct m.text from message_embeddings e join messages m on m.id = e.message_id
+         where m.chat_id = $1 order by m.text`,
+          [chat],
+        )
+      ).rows.map((row) => row.text);
+
     const ask = async (chat: string, query?: string, filters: Record<string, string> = {}) => {
       const page = await listen(admin);
       const first = ai.requests.length;
@@ -3779,6 +3803,10 @@ describe('chat commands', () => {
       expect((await ask(chat)).offered).not.toContain('chat_search');
       await summarized(other.chat, 'Voucher 100%_A: someone else');
       await summarized(chat, 'Voucher 100%_A: PIN 1234');
+      await yana.db.pool.query(
+        "insert into messages (chat_id,role,text) values ($1,'assistant','Voucher 100%_A: 1234')",
+        [chat],
+      );
       await summarized(chat, 'Voucher 100XXA: wrong number');
       await summarized(chat, `${'before '.repeat(300)}Voucher 100%_A: Porto${' after'.repeat(300)}`);
       await yana.db.pool.query("insert into messages (chat_id,role,text) values ($1,'user','Voucher 100%_A: recent')", [
@@ -3832,15 +3860,18 @@ describe('chat commands', () => {
       expect((await ask(chat)).offered).toContain('chat_search');
     });
 
-    it('can look past a window cut before a summary exists and drops the tool after reset', async () => {
-      const { chat, path } = await fresh();
-      await yana.db.pool.query(
+    const overflow = (chat: string) =>
+      yana.db.pool.query(
         `insert into messages (chat_id,role,text,created_at)
          select $1, case when n%2=1 then 'user' else 'assistant' end,
-            case when n=1 then 'Record: AB-421' else repeat('older text ', 100) end, now()-interval '2 days'
+            case when n=1 then 'Record: AB-421' when n=64 then 'Still in view' else repeat('older text ', 100) end, now()-interval '2 days'
          from generate_series(1,64) n`,
         [chat],
       );
+
+    it('can look past a window cut before a summary exists and drops the tool after reset', async () => {
+      const { chat, path } = await fresh();
+      await overflow(chat);
       const { offered, result } = await ask(chat, 'AB-421');
       expect(offered).toContain('chat_search');
       expect(result.matches[0].text).toBe('Record: AB-421');
@@ -3848,6 +3879,150 @@ describe('chat commands', () => {
       const preview = await admin.get(reset);
       expect((await admin.post(reset, { ...preview.json, confirm: true })).status).toBe(200);
       expect((await ask(chat)).offered).not.toContain('chat_search');
+    });
+
+    it('backfills an earlier window cut without a summary, leaving recent messages alone', async () => {
+      const { chat, assistant } = await fresh();
+      await overflow(chat);
+      await ask(chat);
+      expect((await yana.db.pool.query('select 1 from chat_summaries where chat_id=$1', [chat])).rows).toHaveLength(0);
+      await advanced();
+      try {
+        expect((await admin.patch(`/api/assistants/${assistant}`, { chatSearch: 'semantic' })).status).toBe(200);
+        await settled(assistant);
+        expect(await indexed(chat)).toContain('Record: AB-421');
+        expect(await indexed(chat)).not.toContain('Still in view');
+      } finally {
+        await admin.put('/api/settings/memory', { mode: 'off' });
+      }
+    });
+
+    it('only accepts semantic search with a configured embedding model and keeps the choice during fallback', async () => {
+      const { chat, assistant } = await fresh();
+      const path = `/api/assistants/${assistant}`;
+      await admin.put('/api/settings/memory', { mode: 'basic' });
+      expect((await admin.get('/api/models')).json.semanticChatSearch).toBe(false);
+      expect((await admin.patch(path, { chatSearch: 'semantic' })).status).toBe(400);
+      await advanced();
+      expect((await admin.get('/api/models')).json.semanticChatSearch).toBe(true);
+      expect((await admin.patch(path, { chatSearch: 'semantic' })).status).toBe(200);
+      // A refresh can remove the configured model even though Memory still says Advanced.
+      const db = yana.db.pool;
+      const { rows } = await db.query('select embedding_models from ai_connections where id=$1', [connectionId]);
+      try {
+        await db.query("update ai_connections set embedding_models='[]' where id=$1", [connectionId]);
+        expect((await admin.get('/api/models')).json.semanticChatSearch).toBe(false);
+        expect((await admin.patch(path, { chatSearch: 'semantic' })).status).toBe(400);
+      } finally {
+        await db.query('update ai_connections set embedding_models=$2 where id=$1', [
+          connectionId,
+          JSON.stringify(rows[0].embedding_models),
+        ]);
+      }
+      await admin.put('/api/settings/memory', { mode: 'off' });
+      await summarized(chat, 'Sunday lunch');
+      expect((await admin.get(path)).json.chatSearch).toBe('semantic');
+      expect((await admin.get('/api/models')).json.semanticChatSearch).toBe(false);
+      const first = ai.embedRequests.length;
+      expect((await ask(chat, 'lunch')).result.matches[0].text).toBe('Sunday lunch');
+      expect(ai.embedRequests).toHaveLength(first);
+    });
+
+    it('stops sending a long message when the person turns semantic search off during backfill', async () => {
+      const { assistant, chat } = await fresh();
+      const path = `/api/assistants/${assistant}`;
+      await advanced();
+      await summarized(chat, `${'Earlier notes. '.repeat(3000)}Last part of my notes`);
+      const service = yana.app.get(AiService);
+      const embed = service.embed.bind(service);
+      const sending = vi.spyOn(service, 'embed').mockImplementationOnce(async (...args) => {
+        const result = await embed(...args);
+        await admin.patch(path, { chatSearch: 'off' });
+        return result;
+      });
+      try {
+        expect((await admin.patch(path, { chatSearch: 'semantic' })).status).toBe(200);
+        await settled(assistant);
+        expect((await admin.get(path)).json.chatSearch).toBe('off');
+        expect(ai.embedRequests.some((text) => text.includes('Last part of my notes'))).toBe(false);
+        expect(await indexed(chat)).toEqual([]);
+      } finally {
+        sending.mockRestore();
+        await admin.put('/api/settings/memory', { mode: 'off' });
+      }
+    });
+
+    it('backfills only this assistant’s older messages, blends synonyms and literals, and forgets deleted messages', async () => {
+      const { chat, assistant, path } = await fresh();
+      const other = await fresh();
+      await advanced();
+      const first = ai.embedRequests.length;
+      await summarized(other.chat, 'Another inn');
+      await summarized(chat, 'PIN 1234');
+      await yana.db.pool.query("insert into messages (chat_id,role,text) values ($1,'assistant','Noted: 1234')", [
+        chat,
+      ]);
+      await summarized(chat, 'Harbour Inn');
+      await summarized(chat, 'Lodging reference IN-45');
+      await yana.db.pool.query("update messages set created_at = now() - interval '2 days' where chat_id = $1", [chat]);
+      await yana.db.pool.query("insert into messages (chat_id,role,text) values ($1,'user','Recent hotel')", [chat]);
+      const settings = `/api/assistants/${assistant}`;
+      try {
+        expect((await admin.patch(settings, { chatSearch: 'semantic' })).status).toBe(200);
+        await settled(assistant);
+        expect(await indexed(chat)).toEqual(['Harbour Inn', 'Lodging reference IN-45']);
+        expect(ai.embedRequests.slice(first).sort()).toEqual(['Harbour Inn', 'Lodging reference IN-45']);
+        expect((await admin.patch(`/api/assistants/${other.assistant}`, { chatSearch: 'semantic' })).status).toBe(200);
+        await settled(other.assistant);
+        expect(await indexed(other.chat)).toEqual(['Another inn']);
+        const { result } = await ask(chat, 'lodging');
+        expect(result.matches.map((row: { text: string }) => row.text)).toEqual([
+          'Lodging reference IN-45',
+          'Harbour Inn',
+        ]);
+        expect((await ask(chat, 'lodging', { role: 'assistant' })).result.matches).toEqual([]);
+        expect(ai.embedRequests.slice(first).filter((text) => text === 'Harbour Inn')).toHaveLength(1);
+        const usage = await yana.db.pool.query(
+          "select * from ai_usage where kind='embed' and chat_id=$1 and assistant_id=$2",
+          [chat, assistant],
+        );
+        expect(usage.rows.length).toBeGreaterThanOrEqual(2);
+        await admin.patch(settings, { chatSearch: 'keyword' });
+        expect((await ask(chat, 'lodging')).result.matches).toHaveLength(1);
+        const reset = `${path}/reset-messages`;
+        const preview = await admin.get(reset);
+        expect((await admin.post(reset, { ...preview.json, confirm: true })).status).toBe(200);
+        expect(
+          (
+            await yana.db.pool.query(
+              'select 1 from message_embeddings e left join messages m on e.message_id = m.id where m.id is null',
+            )
+          ).rows,
+        ).toHaveLength(0);
+        expect(await indexed(chat)).toEqual([]);
+      } finally {
+        await admin.put('/api/settings/memory', { mode: 'off' });
+      }
+    });
+
+    it('indexes the newly summarized part only and still finds exact references when embeddings fail', async () => {
+      const { chat, assistant, path } = await fresh();
+      await advanced();
+      await conversation(chat);
+      ai.summary = 'Travel plans.';
+      try {
+        await admin.patch(`/api/assistants/${assistant}`, { chatSearch: 'semantic' });
+        expect((await admin.post(`${path}/compact`)).json.status).toBe('compacted');
+        await settled(assistant);
+        expect(await indexed(chat)).toEqual(['Earlier details. '.repeat(400), 'Noted.']);
+        ai.failEmbed = true;
+        const { result } = await ask(chat, 'Noted');
+        expect(result.matches).toEqual([expect.objectContaining({ role: 'assistant', text: 'Noted.' })]);
+      } finally {
+        ai.failEmbed = false;
+        ai.summary = '';
+        await admin.put('/api/settings/memory', { mode: 'off' });
+      }
     });
   });
 

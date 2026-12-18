@@ -44,6 +44,7 @@ import {
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
+import { ChatSearch } from '../chat/chat-search';
 import type { Db } from '../db';
 import { assistants, chats, messages, spaces, user } from '../db/schema';
 import { DescribeService } from '../files/describe';
@@ -112,6 +113,7 @@ export class AppController {
     @Inject(AiService) private readonly ai: AiService,
     @Inject(ServerSettingsService) private readonly serverSettings: ServerSettingsService,
     @Inject(DescribeService) private readonly describer: DescribeService,
+    @Inject(ChatSearch) private readonly search: ChatSearch,
     @Inject(UsageService) private readonly usage: UsageService,
   ) {}
 
@@ -126,6 +128,7 @@ export class AppController {
       this.serverSettings.effort(),
     ]);
     return {
+      semanticChatSearch: Boolean(await this.search.embeddingModel(connections)),
       connections: connections.map(({ id, label, models }) => ({ id, label, models })),
       defaults: {
         model: defaults?.assistantModel ?? null,
@@ -385,11 +388,8 @@ export class AppController {
     if (input.model) await this.ai.requireModel(input.model, 'models');
     if (input.backgroundModel) await this.ai.requireModel(input.backgroundModel, 'models');
     if (input.voice) await this.ai.requireVoice(input.voice);
-    if (input.chatSearch === 'semantic') {
-      const memory = await this.serverSettings.memory();
-      if (memory?.mode !== 'advanced') throw new BadRequestException('Semantic search needs an embedding model.');
-      await this.ai.requireModel(memory.embeddingModel, 'embeddingModels');
-    }
+    if (input.chatSearch === 'semantic' && !(await this.search.embeddingModel()))
+      throw new BadRequestException('Semantic search needs an embedding model.');
     if (input.effortLevel) {
       const { highestLevel } = await this.serverSettings.effort();
       if (EFFORT_LEVELS.indexOf(input.effortLevel) > EFFORT_LEVELS.indexOf(highestLevel))
@@ -402,6 +402,7 @@ export class AppController {
     if (!updated) throw new NotFoundException('This assistant no longer exists');
     // Turned off: the files that waited to be described are not.
     if (input.describeFiles === false) await this.describer.cancel(row.id);
+    if (input.chatSearch === 'semantic') this.search.schedule(row.id);
     return assistantView(updated, space.mainAssistantId, (await this.activity([row.id])).get(row.id));
   }
 
