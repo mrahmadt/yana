@@ -1,6 +1,7 @@
 import { activityOf, isUnread, type Me, type SpaceView } from '@app/contracts';
 import {
   Blocks,
+  Bookmark,
   Check,
   ChevronsUpDown,
   CircleAlert,
@@ -25,6 +26,7 @@ import { Logo } from '../components/ui';
 import { activityState } from './activity';
 import { spaceTone, useAssistants } from './data';
 import { NewSpaceDialog } from './new-space';
+import { useSavedMarks } from './saved-replies';
 
 export function SpaceMark({ space, large }: { space: Pick<SpaceView, 'id' | 'name' | 'photo'>; large?: boolean }) {
   return (
@@ -154,6 +156,7 @@ function SpaceSwitcher({ me, space }: { me: Me; space: SpaceView }) {
 export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
   const { t } = useTranslation();
   const assistants = useAssistants(space.id);
+  const saved = useSavedMarks(space.id);
   const { pathname } = useLocation();
   const base = `/s/${space.id}`;
   const many = (assistants.data?.length ?? 0) > 1;
@@ -203,6 +206,12 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
           <MessagesSquare size={16} aria-hidden="true" />
           {t('sidebar.newGroup')}
         </NavLink>
+        {Boolean(saved.data?.length) && (
+          <NavLink to={`${base}/saved-replies`} className="nav-row">
+            <Bookmark size={16} aria-hidden="true" />
+            {t('savedReplies.title')}
+          </NavLink>
+        )}
         <NavLink to={`/settings/space/${space.id}/vault`} className="nav-row">
           <KeyRound size={16} aria-hidden="true" />
           {t('later.vault.title')}

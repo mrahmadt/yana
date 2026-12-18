@@ -1457,7 +1457,7 @@ a {
 
 @media (max-width: 47.99rem) {
   /* Until the chat header is ready, the space bar still gives access to the drawer. */
-  .app-main:has(.chat-head) > .mobile-bar,
+  .app-main:has(.chat-head, .saved-reader-head) > .mobile-bar,
   .chat-head > .badge,
   .chat-head > .supporting,
   .chat-head > .grow {
@@ -1649,7 +1649,7 @@ a {
   margin-block-start: var(--space-8);
 }
 
-/* Under a reply: copy it, read it aloud, and when it was written. The icons are quiet until used. */
+/* Under a reply: copy, bookmark, read aloud and the time. The icons are quiet until used. */
 .reply-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1671,6 +1671,11 @@ a {
 .reply-actions .icon-button.on {
   background: var(--color-selection);
   color: var(--color-ink);
+}
+
+.reply-actions .icon-button:disabled {
+  color: var(--button-disabled-ink);
+  cursor: default;
 }
 
 .reply-time,
@@ -2923,4 +2928,167 @@ button.file-card:hover {
 
 .folder-new {
   padding-block-start: var(--space-8);
+}
+
+/* Saved replies: the space list, also filtered to an assistant, and its reader. */
+.saved-page {
+  min-block-size: 0;
+  overflow-y: auto;
+}
+
+.saved-head,
+.saved-reader-head {
+  min-block-size: calc(var(--control-height) + 2 * var(--space-8));
+}
+
+.saved-reader-head {
+  padding-inline-start: var(--space-12);
+  gap: var(--space-8);
+  font-size: var(--text-section-title-size);
+  font-weight: var(--text-section-title-weight);
+  line-height: var(--text-section-title-line-height);
+}
+
+.saved-content {
+  max-inline-size: calc(var(--width-reading) + 2 * var(--gutter-narrow));
+  margin-inline: auto;
+  padding: var(--space-24) var(--gutter-narrow) calc(var(--space-32) + env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+}
+
+article.saved-content {
+  padding-block-start: var(--space-32);
+}
+
+.saved-content .delete-row {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.saved-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.saved-search-icon {
+  position: absolute;
+  inset-inline-start: var(--space-12);
+  color: var(--color-ink-muted);
+  pointer-events: none;
+}
+
+.saved-search .input {
+  min-inline-size: 0;
+  min-height: var(--control-touch-target);
+  padding-inline: var(--control-height) var(--control-touch-target);
+}
+
+.saved-search .input::placeholder {
+  color: var(--color-ink-muted);
+  opacity: 1;
+}
+
+.saved-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.saved-search .icon-button {
+  position: absolute;
+  inset-inline-end: 0;
+}
+
+.saved-filter {
+  align-self: flex-start;
+  min-height: var(--control-touch-target);
+  max-inline-size: 100%;
+  gap: var(--space-8);
+  border-color: var(--color-ink);
+  background: var(--color-selection);
+}
+
+.saved-filter-icon,
+.saved-row > .kite,
+.saved-arrow {
+  flex: none;
+}
+
+.saved-list > li + li {
+  border-block-start: 1px solid var(--color-separator);
+}
+
+.saved-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding-block: var(--space-16);
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.saved-row > .kite {
+  margin-block-start: var(--space-4);
+}
+
+.saved-arrow {
+  align-self: center;
+  color: var(--color-ink-muted);
+}
+
+.saved-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.saved-title {
+  font-weight: var(--text-section-title-weight);
+}
+
+.saved-row:hover .saved-title,
+.saved-row:focus-visible .saved-title {
+  text-decoration: underline;
+}
+
+.saved-row:active {
+  background: var(--color-selection);
+}
+
+.saved-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.saved-row mark {
+  background: var(--color-warning-soft);
+  color: var(--color-ink);
+  font-weight: var(--text-section-title-weight);
+}
+
+.saved-empty {
+  padding-block: var(--space-48);
+  align-items: center;
+  text-align: center;
+}
+
+@media (max-width: 47.99rem) {
+  .saved-content {
+    padding-block-start: var(--space-16);
+  }
+
+  article.saved-content {
+    padding-block-start: var(--space-24);
+  }
+}
+
+@media (max-width: 22.49rem) {
+  .saved-content {
+    padding-inline: var(--gutter-compact);
+  }
+
+  .saved-row {
+    gap: var(--space-8);
+  }
 }

@@ -7,6 +7,7 @@ import { AssistantInstructionsPage, AssistantModelPage, AssistantProfilePage } f
 import { FilesPage } from './app/files-page';
 import { MemoryPage } from './app/memory-page';
 import { AssistantPage, ComingLater, NewAssistantPage, SpaceHome } from './app/pages';
+import { SavedRepliesPage } from './app/saved-replies-page';
 import {
   AboutYouPage,
   ComputerSettingsPage,
@@ -48,6 +49,7 @@ function App() {
               <Route index element={<SpaceHome />} />
               <Route path="a/:assistantId" element={<AssistantPage />} />
               <Route path="a/:assistantId/files" element={<FilesPage />} />
+              <Route path="saved-replies" element={<SavedRepliesPage />} />
               <Route path="new-assistant" element={<NewAssistantPage />} />
               <Route
                 path="groups"
