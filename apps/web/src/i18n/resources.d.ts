@@ -1000,6 +1000,7 @@ export default interface Resources {
       }
     },
     "shell": {
+      "checkAccess": "Check remote access again",
       "closeMenu": "Close the menu",
       "firstSpaceText": "A space groups assistants for one part of your life, such as Personal or Work. It starts with a main assistant.",
       "firstSpaceTitle": "Create your first space",

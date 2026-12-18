@@ -980,6 +980,7 @@
   },
   "shell": {
     "loadFailed": "Yana could not load your account.",
+    "checkAccess": "Check remote access again",
     "skip": "Skip to content",
     "closeMenu": "Close the menu",
     "openMenu": "Open the menu",

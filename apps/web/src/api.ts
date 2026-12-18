@@ -10,6 +10,15 @@ export class ApiError extends Error {
   }
 }
 
+// Only a monthly pause has a Retry-After. With a zero allowance an admin must restore access first.
+export function remotePause(response: Response, code: unknown) {
+  if (response.status !== 503 || code !== 'remote_access_paused') return null;
+  const seconds = Number(response.headers.get('retry-after'));
+  const retryMs = seconds > 0 && Number.isFinite(seconds) ? seconds * 1000 : null;
+  const message = retryMs ? i18n.t('setup.remote.connected.paused') : i18n.t('setup.remote.connected.noAllowance');
+  return { message, retryMs };
+}
+
 const SETUP_TOKEN_KEY = 'yana.setupToken';
 
 // The token of the one-time setup link, kept for this browser tab until the admin account exists.
@@ -45,9 +54,9 @@ export async function api<T = void>(
   if (!response.ok) {
     let message: string = i18n.t('common.failed');
     try {
-      const data = (await response.json()) as { message?: string | string[] };
+      const data = (await response.json()) as { message?: string | string[]; error?: unknown };
       const text = Array.isArray(data.message) ? data.message[0] : data.message;
-      if (text) message = text;
+      message = remotePause(response, data.error)?.message ?? (text || message);
     } catch {}
     throw new ApiError(message, response.status);
   }

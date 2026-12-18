@@ -4,7 +4,9 @@ import { ArrowUpRight, Check, Copy } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { useOutletContext } from 'react-router';
 import { ApiError, api, errorText } from '../api';
+import type { ShellContext } from '../app/shell';
 import { Loading, Waiting } from '../components/loading';
 import { Disclosure } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
@@ -16,7 +18,12 @@ type Choice = 'cloud' | 'custom' | 'local';
 export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const remote = useQuery({ queryKey: ['remote'], queryFn: () => api<RemoteState>('GET', '/api/remote') });
+  const paused = useOutletContext<ShellContext | null>()?.accessPaused;
+  const remote = useQuery({
+    queryKey: ['remote'],
+    queryFn: () => api<RemoteState>('GET', '/api/remote'),
+    enabled: !paused,
+  });
   const [choice, setChoice] = useState<Choice | null>(null);
   const [changing, setChanging] = useState(false);
   const [customUrl, setCustomUrl] = useState('');
@@ -39,7 +46,7 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const link = state?.link;
   const waiting = Boolean(link) || (state?.mode === 'cloud' && state.cloud?.status === 'connecting');
   useEffect(() => {
-    if (!waiting || busy) return;
+    if (!waiting || busy || paused) return;
     const delay = link ? (link.pollAfterMs ?? 5000) : 4000;
     let current = true;
     const poll = async () => {
@@ -60,7 +67,7 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
       current = false;
       clearTimeout(timer);
     };
-  }, [waiting, busy, link, queryClient]);
+  }, [waiting, busy, link, queryClient, paused]);
 
   const call = async (name: string, method: string, path: string, body?: unknown) => {
     const leaving = viaCloud && (name === 'save' || name === 'disconnect' || name === 'enable');
@@ -81,6 +88,8 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     }
   };
 
+  // While the gateway is paused the last live status and controls are stale. The app frame explains why.
+  if (paused) return state ? <LocalAddress url={state.localUrl} /> : null;
   if (handoff) {
     return (
       <div className="stack-24">
