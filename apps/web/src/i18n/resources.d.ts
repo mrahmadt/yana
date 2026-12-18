@@ -50,6 +50,9 @@ export default interface Resources {
         "deleteLabel": "Delete {{name}}",
         "deleteText": "Its chat, memory, files, instructions and About are deleted. Saved replies stay in the space.",
         "deleteTitle": "Delete this assistant",
+        "describeFiles": "Describe new files",
+        "describeFilesText": "{{name}} writes a short description of each new file with its AI model, so you can find it later.",
+        "filesTitle": "Files",
         "isMain": "{{name}} is the main assistant of {{space}}. It hands work to the other assistants there.",
         "isMainHere": "{{name}} is the main assistant of this space. It hands work to the other assistants there.",
         "kite": "Kite",
@@ -235,6 +238,8 @@ export default interface Resources {
       "deleteNamed": "Delete {{name}}",
       "deleteTitle": "Delete {{name}}?",
       "deleted": "This file was deleted.",
+      "describing": "{{name}} writes a short description of each new file you add, by sending parts of it (or the picture). Turn it off in {{name}}’s <settings>settings</settings>.",
+      "describingTo": "{{name}} writes a short description of each new file you add, by sending parts of it (or the picture) to {{model}}. Turn it off in {{name}}’s <settings>settings</settings>.",
       "description": "Description",
       "descriptionHint": "{{used}} of {{max}} characters",
       "download": "Download",
@@ -297,7 +302,8 @@ export default interface Resources {
       "useInChat": "Use in chat",
       "useNamedInChat": "Use {{name}} in chat",
       "view": "View",
-      "viewNamed": "View {{name}}"
+      "viewNamed": "View {{name}}",
+      "writtenBy": "Written by {{name}}"
     },
     "kite": {
       "automatic": "Automatic kite",

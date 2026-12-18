@@ -212,7 +212,7 @@ export function ChatView({
         const file = picked[from[index] ?? -1];
         if (!file) return;
         try {
-          const view = await uploadFile(assistant.id, file);
+          const view = await uploadFile(assistant.id, file, 'chat');
           setAttached((list) => settleUpload(list, chip.key, view));
         } catch (cause) {
           setAttached((list) => settleUpload(list, chip.key, { error: errorText(cause) }));

@@ -169,6 +169,7 @@ Icons come from one family, Lucide, on every platform.
 | Text field | Visible label, input, optional useful hint and a field error linked to it. Correct input type, autofill and keyboard. |
 | Password and code | Allow password managers and paste. One-time codes support autofill and the number keyboard. |
 | Text area | Visible label, readable size, grows or scrolls within bounds. |
+| Switch | `Switch` in `apps/web/src/components/ui.tsx`. A setting that applies at once: its label, an optional line about it, and the switch at the row's end; the whole row is the target. A checkbox with `role="switch"` and its state exposed; off is an outlined track, on a filled `ink` track. Only for a setting that applies at once (Choice). |
 | Choice | Checkbox for independent choices, radio for one of several, switch only for a setting that applies at once. Label and control share one target. |
 | Tabs and navigation | Visible and announced selected state, clear focus, predictable back. `Tabs` in `apps/web/src/components/tabs.tsx` groups related views in equal segments. Tab enters on the selected view. Left and Right follow the visual order; Home and End select the first and last views. |
 | Menu | Labeled trigger, risky actions grouped last, keyboard and touch support. |

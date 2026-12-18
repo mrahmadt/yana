@@ -20,7 +20,7 @@ import { AssistantMark, Kite, KitePicker, kiteName } from '../components/kite';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog } from '../components/overlay';
 import { PhotoPicker } from '../components/photo-picker';
-import { Button, Field, Notice } from '../components/ui';
+import { Button, Field, Notice, Switch } from '../components/ui';
 import { type HearVoice, playSound, VoiceSelect } from '../components/voice-select';
 import { ModelFields } from '../setup/step-ai';
 import { PERSONALITY, PersonalityDialog, WritingHelp } from '../setup/step-assistant';
@@ -206,6 +206,8 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
         {notice}
         <SaveBar busy={busy} dirty={Object.keys(changes).length > 0} disabled={!draft.name.trim()} />
       </form>
+
+      <DescribeFiles assistant={assistant} />
 
       <section className="stack-8">
         <h2>{t('assistantSettings.profile.mainTitle')}</h2>
@@ -539,3 +541,41 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
     </Page>
   );
 });
+
+// Turns the assistant's descriptions of new files on or off; the server answers with nothing to show but the change.
+export const saveDescribeFiles = (assistantId: string, describeFiles: boolean, request: typeof api = api) =>
+  request('PATCH', `/api/assistants/${assistantId}`, { describeFiles });
+
+// Files: whether the assistant writes a short description of each new file. It applies at once.
+export function DescribeFiles({ assistant }: { assistant: AssistantDetail }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const change = async (on: boolean) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await saveDescribeFiles(assistant.id, on);
+      await queryClient.invalidateQueries({ queryKey: ['assistant', assistant.id] });
+      await queryClient.invalidateQueries({ queryKey: ['describing', assistant.id] });
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="stack-8">
+      <h2>{t('assistantSettings.profile.filesTitle')}</h2>
+      <Switch
+        label={t('assistantSettings.profile.describeFiles')}
+        description={t('assistantSettings.profile.describeFilesText', { name: assistant.name })}
+        checked={assistant.describeFiles !== false}
+        busy={busy}
+        onChange={(on) => void change(on)}
+      />
+      {error && <Notice tone="error">{error}</Notice>}
+    </section>
+  );
+}

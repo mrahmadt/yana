@@ -116,7 +116,9 @@ describe('FileRow', () => {
   it('shows the description in its own direction, and when the file was last used', () => {
     const description = 'خطة الشهر: الإفطار مع العائلة كل جمعة، والتبرع في العشر الأواخر.';
     const html = row({ description, lastUsedAt: '2026-12-18T08:00:00Z' });
-    expect(html).toContain(`<p class="file-description" dir="auto">${description}</p>`);
+    expect(html).toContain(
+      `<p class="file-description"><span class="file-description-text" dir="auto">${description}</span></p>`,
+    );
     expect(html).toMatch(/>3\.2 KB · [^<]*2026 · last used [^<]*2026/);
     expect(html).not.toContain('Add a description');
   });

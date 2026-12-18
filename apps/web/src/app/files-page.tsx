@@ -1,4 +1,11 @@
-import { type AssistantView, FILE_DESCRIPTION_MAX, FILE_FOLDER_MAX, type FileView } from '@app/contracts';
+import {
+  type AssistantView,
+  type ChatEvent,
+  type DescribingView,
+  FILE_DESCRIPTION_MAX,
+  FILE_FOLDER_MAX,
+  type FileView,
+} from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -15,11 +22,12 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { type FormEvent, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { runLimited } from '../chat/drafts';
+import { listenToChats } from '../chat/events';
 import { fileRemoved } from '../chat/removed-files';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
@@ -62,6 +70,24 @@ export function FilesPage() {
     queryKey: ['files', assistantId],
     queryFn: () => api<FileView[]>('GET', `/api/assistants/${assistantId}/files`),
   });
+  // Whether the assistant describes new files, and with which model: said above the list while it does.
+  const describing = useQuery({
+    queryKey: ['describing', assistantId],
+    queryFn: () => api<DescribingView>('GET', `/api/assistants/${assistantId}/describing`),
+  });
+  // A description written meanwhile: the list is read again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: listens for as long as the page is open.
+  useEffect(
+    () =>
+      listenToChats({
+        onOpen: () => {},
+        onEvent: (event) => {
+          if (filesChanged(event, assistantId))
+            void queryClient.invalidateQueries({ queryKey: ['files', assistantId] });
+        },
+      }),
+    [assistantId],
+  );
   const picker = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -167,6 +193,7 @@ export function FilesPage() {
       </header>
       <div className="files-content stack">
         <p className="supporting">{t('files.intro', { name })}</p>
+        {describing.data?.on && <DescribingLine assistantId={assistantId} name={name} model={describing.data.model} />}
         {error && <Notice tone="error">{error}</Notice>}
         {refused.length > 0 && (
           <Notice tone="error">
@@ -198,6 +225,7 @@ export function FilesPage() {
                 onSave={(description) => change(file, { description })}
                 onMove={() => setMoving(file)}
                 onRename={() => setRenaming(file)}
+                assistantName={name}
               />
             ))}
           </ul>
@@ -244,6 +272,7 @@ export function FileRow({
   onSave,
   onMove,
   onRename,
+  assistantName = '',
 }: {
   file: FileView;
   onView: () => void;
@@ -253,6 +282,8 @@ export function FileRow({
   onSave: (description: string) => Promise<void>;
   onMove: () => void;
   onRename: () => void;
+  // Whose description it may be: "Written by {{name}}".
+  assistantName?: string;
 }) {
   const { t } = useTranslation();
   const { name } = file;
@@ -321,8 +352,13 @@ export function FileRow({
             }}
           />
         ) : file.description ? (
-          <p className="file-description" dir="auto">
-            {file.description}
+          <p className="file-description">
+            <span className="file-description-text" dir="auto">
+              {file.description}
+            </span>
+            {file.descriptionBy === 'assistant' && (
+              <span className="file-description-by">{t('files.writtenBy', { name: assistantName })}</span>
+            )}
           </p>
         ) : (
           <div className="row">
@@ -768,5 +804,31 @@ export function RenameForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+// Whether an event of the stream says that an assistant's files changed, as when it wrote a description.
+export const filesChanged = (event: ChatEvent, assistantId: string) =>
+  event.type === 'notices' && event.assistantId === assistantId && event.files === true;
+
+// Above the list, while the assistant describes new files: what it sends, to which model, and where to turn it off.
+export function DescribingLine({
+  assistantId,
+  name,
+  model,
+}: {
+  assistantId: string;
+  name: string;
+  model: string | null;
+}) {
+  const settings = <Link to={`/settings/assistant/${assistantId}/profile`} />;
+  return (
+    <p className="supporting">
+      {model ? (
+        <Trans i18nKey="files.describingTo" values={{ name, model }} components={{ settings }} />
+      ) : (
+        <Trans i18nKey="files.describing" values={{ name }} components={{ settings }} />
+      )}
+    </p>
   );
 }

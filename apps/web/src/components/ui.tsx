@@ -102,3 +102,43 @@ export function AppLoading() {
     </div>
   );
 }
+
+// A setting that applies at once: its words, an optional line about it, and the switch. The whole row is its target.
+export function Switch({
+  label,
+  description,
+  checked,
+  busy = false,
+  onChange,
+}: {
+  label: string;
+  description?: ReactNode;
+  checked: boolean;
+  busy?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <label className="switch-row">
+      <span className="switch-text">
+        <span className="label">{label}</span>
+        {description && (
+          <span id={`${id}-description`} className="supporting">
+            {description}
+          </span>
+        )}
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        className="switch"
+        checked={checked}
+        aria-checked={checked}
+        disabled={busy}
+        aria-busy={busy || undefined}
+        aria-describedby={description ? `${id}-description` : undefined}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+    </label>
+  );
+}
