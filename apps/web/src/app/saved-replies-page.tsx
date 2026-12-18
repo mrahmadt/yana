@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Bookmark, BookmarkMinus, ChevronRight, Search, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Link, useOutletContext, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { ApiError } from '../api';
 import { Sources } from '../chat/chat-view';
 import { dirOf } from '../chat/direction';
@@ -14,7 +14,14 @@ import { ConfirmDialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { useAssistants } from './data';
-import { matchingReplies, removeSavedReply, replyBody, replyExcerpt, useSavedReplies } from './saved-replies';
+import {
+  matchingReplies,
+  removeSavedReply,
+  replyBody,
+  replyExcerpt,
+  type SavedScope,
+  useSavedReplies,
+} from './saved-replies';
 import { FirstSpace, type ShellContext } from './shell';
 
 export function SavedRepliesPage() {
@@ -25,14 +32,17 @@ export function SavedRepliesPage() {
 // One list for both entry points. Only IDs go in the address; the search stays here while a reply is open.
 function SavedReplies({ space }: { space: SpaceView }) {
   const { t } = useTranslation();
-  const { drawerButton } = useOutletContext<ShellContext>();
+  const { me, drawerButton } = useOutletContext<ShellContext>();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [params, setParams] = useSearchParams();
   const assistantId = params.get('assistant');
   const replyId = params.get('reply');
   const [search, setSearch] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const assistants = useAssistants(space.id);
-  const copies = useSavedReplies(space.id);
+  const scope = { userId: me.user.id, spaceId: space.id };
+  const copies = useSavedReplies(scope);
   const base = `/s/${space.id}/saved-replies`;
   const list = assistantId ? `${base}?assistant=${encodeURIComponent(assistantId)}` : base;
   const replies = copies.data;
@@ -49,26 +59,27 @@ function SavedReplies({ space }: { space: SpaceView }) {
 
   if (replyId) {
     const reply = replies.find((item) => item.id === replyId);
+    // Return to the existing list entry, or open the list directly for a bookmarked reader URL.
+    const back = () => {
+      if (location.state?.fromSavedList === list) navigate(-1);
+      else navigate(list, { replace: true });
+    };
     return (
       <div className="saved-page" key={replyId}>
         <header className="page-head saved-reader-head">
-          <Link
+          <button
+            type="button"
             className="icon-button"
-            to={list}
-            replace
+            onClick={back}
             aria-label={t('savedReplies.back')}
             title={t('savedReplies.back')}
           >
             <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
-          </Link>
+          </button>
           <span>{t('savedReplies.title')}</span>
         </header>
         {reply ? (
-          <Reader
-            reply={reply}
-            spaceId={space.id}
-            onRemoved={() => setParams(assistantId ? { assistant: assistantId } : {}, { replace: true })}
-          />
+          <Reader reply={reply} scope={scope} onRemoved={back} />
         ) : (
           <p className="saved-content">{t('savedReplies.missing')}</p>
         )}
@@ -156,7 +167,11 @@ function SavedReplies({ space }: { space: SpaceView }) {
           <ul className="list-plain saved-list">
             {shown.map((reply) => (
               <li key={reply.id}>
-                <Link className="saved-row" to={`${list}${assistantId ? '&' : '?'}reply=${reply.id}`}>
+                <Link
+                  className="saved-row"
+                  to={`${list}${assistantId ? '&' : '?'}reply=${reply.id}`}
+                  state={{ fromSavedList: list }}
+                >
                   <Kite kite={reply.kite} size="small" />
                   <span className="grow saved-summary">
                     <span className="saved-title" dir={dirOf(reply.title)}>
@@ -219,7 +234,7 @@ function SavedMeta({ reply, full = false }: { reply: SavedReply; full?: boolean 
   );
 }
 
-function Reader({ reply, spaceId, onRemoved }: { reply: SavedReply; spaceId: string; onRemoved: () => void }) {
+function Reader({ reply, scope, onRemoved }: { reply: SavedReply; scope: SavedScope; onRemoved: () => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [confirm, setConfirm] = useState(false);
@@ -229,7 +244,7 @@ function Reader({ reply, spaceId, onRemoved }: { reply: SavedReply; spaceId: str
     setFailed(false);
     setBusy(true);
     try {
-      await removeSavedReply(client, spaceId, reply.id, confirmed);
+      await removeSavedReply(client, scope, reply.id, confirmed);
       onRemoved();
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) setConfirm(true);

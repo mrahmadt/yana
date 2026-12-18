@@ -156,7 +156,7 @@ function SpaceSwitcher({ me, space }: { me: Me; space: SpaceView }) {
 export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
   const { t } = useTranslation();
   const assistants = useAssistants(space.id);
-  const saved = useSavedMarks(space.id);
+  const saved = useSavedMarks({ userId: me.user.id, spaceId: space.id });
   const { pathname } = useLocation();
   const base = `/s/${space.id}`;
   const many = (assistants.data?.length ?? 0) > 1;

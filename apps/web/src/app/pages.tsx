@@ -32,7 +32,7 @@ export function SpaceHome() {
 export function AssistantPage() {
   const { t } = useTranslation();
   const { assistantId = '' } = useParams();
-  const { space, drawerButton } = useOutletContext<ShellContext>();
+  const { me, space, drawerButton } = useOutletContext<ShellContext>();
   const navigate = useNavigate();
   const assistant = useQuery({
     queryKey: ['assistant', assistantId],
@@ -40,7 +40,7 @@ export function AssistantPage() {
   });
   // What it is doing, and its photo, as the sidebar has them: kept up to date by the chats' events.
   const listed = useAssistants(space?.id).data?.find((item) => item.id === assistantId);
-  const saved = useSavedMarks(space?.id ?? '');
+  const saved = useSavedMarks({ userId: me.user.id, spaceId: space?.id ?? '' });
 
   if (assistant.isPending) return <Loading shape="chat" label={t('pages.openingChat')} kite={listed?.kite} page />;
   if (!assistant.data || !space || assistant.data.spaceId !== space.id)

@@ -2,50 +2,52 @@ import { type ChatMessage, type SavedReply, type SavedReplyMark, speakable } fro
 import { type QueryClient, useQuery } from '@tanstack/react-query';
 import { ApiError, api } from '../api';
 
-const path = (spaceId: string) => `/api/spaces/${spaceId}/saved-replies`;
-const marksKey = (spaceId: string) => ['saved-replies', spaceId, 'marks'];
-const copiesKey = (spaceId: string) => ['saved-replies', spaceId, 'copies'];
+export type SavedScope = { userId: string; spaceId: string };
+const path = ({ spaceId }: SavedScope) => `/api/spaces/${spaceId}/saved-replies`;
+const marksKey = (scope: SavedScope) => ['saved-replies', scope, 'marks'];
+const copiesKey = (scope: SavedScope) => ['saved-replies', scope, 'copies'];
 
 // The sidebar, the assistant menu and chat share just the IDs, including saves older than the visible chat.
-export function useSavedMarks(spaceId: string) {
+export function useSavedMarks(scope: SavedScope) {
   return useQuery({
-    queryKey: marksKey(spaceId),
-    queryFn: () => api<SavedReplyMark[]>('GET', `${path(spaceId)}/marks`),
-    enabled: Boolean(spaceId),
+    queryKey: marksKey(scope),
+    queryFn: () => api<SavedReplyMark[]>('GET', `${path(scope)}/marks`),
+    enabled: Boolean(scope.spaceId),
     refetchOnWindowFocus: true,
   });
 }
 
-export function useSavedReplies(spaceId: string) {
+export function useSavedReplies(scope: SavedScope) {
   return useQuery({
-    queryKey: copiesKey(spaceId),
-    queryFn: () => api<SavedReply[]>('GET', path(spaceId)),
-    enabled: Boolean(spaceId),
+    queryKey: copiesKey(scope),
+    queryFn: () => api<SavedReply[]>('GET', path(scope)),
     refetchOnWindowFocus: true,
   });
 }
 
-export async function saveReply(client: QueryClient, spaceId: string, message: ChatMessage) {
-  const mark = await api<SavedReplyMark>('POST', path(spaceId), { messageId: message.id, attempt: message.attempt });
-  await client.cancelQueries({ queryKey: marksKey(spaceId) });
-  client.setQueryData<SavedReplyMark[]>(marksKey(spaceId), (rows = []) => [
+export async function saveReply(client: QueryClient, scope: SavedScope, message: ChatMessage) {
+  const mark = await api<SavedReplyMark>('POST', path(scope), { messageId: message.id, attempt: message.attempt });
+  await client.cancelQueries({ queryKey: ['saved-replies', scope] });
+  client.setQueryData<SavedReplyMark[]>(marksKey(scope), (rows = []) => [
     mark,
     ...rows.filter((row) => row.id !== mark.id),
   ]);
-  void client.invalidateQueries({ queryKey: copiesKey(spaceId) });
+  void client.invalidateQueries({ queryKey: copiesKey(scope) });
 }
 
-export async function removeSavedReply(client: QueryClient, spaceId: string, id: string, confirm = false) {
+export async function removeSavedReply(client: QueryClient, scope: SavedScope, id: string, confirm = false) {
   try {
-    await api('DELETE', `${path(spaceId)}/${id}${confirm ? '?confirm=true' : ''}`);
+    await api('DELETE', `${path(scope)}/${id}${confirm ? '?confirm=true' : ''}`);
   } catch (error) {
     // A different page may already have removed this copy.
     if (!(error instanceof ApiError && error.status === 404)) throw error;
   }
   // An older response in flight must not put the bookmark back.
-  await client.cancelQueries({ queryKey: ['saved-replies', spaceId] });
-  client.setQueryData<SavedReplyMark[]>(marksKey(spaceId), (rows) => rows?.filter((row) => row.id !== id));
-  client.setQueryData<SavedReply[]>(copiesKey(spaceId), (rows) => rows?.filter((row) => row.id !== id));
+  await client.cancelQueries({ queryKey: ['saved-replies', scope] });
+  client.setQueryData<SavedReplyMark[]>(marksKey(scope), (rows) => rows?.filter((row) => row.id !== id));
+  client.setQueryData<SavedReply[]>(copiesKey(scope), (rows) => rows?.filter((row) => row.id !== id));
+  // If this was a first load, there were no cached rows to update. Restart that load for any open page.
+  void client.invalidateQueries({ queryKey: ['saved-replies', scope], predicate: (query) => !query.state.data });
 }
 
 export function matchingReplies(replies: SavedReply[], assistantId: string | null, search: string) {
@@ -53,21 +55,35 @@ export function matchingReplies(replies: SavedReply[], assistantId: string | nul
   return replies.filter(
     (reply) =>
       (!assistantId || reply.assistantId === assistantId) &&
-      (!query || [reply.title, reply.assistantName, reply.text].some((value) => value.toLowerCase().includes(query))),
+      (!query ||
+        reply.title.toLowerCase().includes(query) ||
+        reply.assistantName.toLowerCase().includes(query) ||
+        replyText(reply).toLowerCase().includes(query)),
   );
 }
 
 // The reader already shows the title. Don't repeat the first heading if it supplied exactly those words.
 export function replyBody(reply: SavedReply): string {
-  const heading = reply.text.match(/^\s*#{1,6}[ \t]+(.+)(?:\r?\n|$)/);
-  return heading && heading[1]?.trim() === reply.title ? reply.text.slice(heading[0].length).trimStart() : reply.text;
+  const heading = reply.text.match(/^(?:[ \t]*\r?\n)* {0,3}#{1,6}[ \t]+.+(?:\r?\n|$)/)?.[0];
+  return heading && !heading.includes('](') && speakable(heading) === reply.title
+    ? reply.text.slice(heading.length)
+    : reply.text;
+}
+
+// Use the same words for the search and excerpt. In a fenced block the code itself is searchable.
+function replyText(reply: SavedReply): string {
+  return replyBody(reply)
+    .split(/^ {0,3}(?:`{3,}|~{3,}).*$/gm)
+    .map((part, index) => (index % 2 === 0 ? speakable(part) : part))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export function replyExcerpt(reply: SavedReply, search: string): string {
-  const body = replyBody(reply);
+  const body = replyText(reply);
   const match = search.trim() ? body.toLowerCase().indexOf(search.trim().toLowerCase()) : 0;
   const start = Math.max(0, match - 35);
   const piece = body.slice(start, start + 320);
-  const plain = speakable(piece).replace(/\s+/g, ' ');
-  return start > 0 ? `…${plain}` : plain;
+  return start > 0 ? `…${piece}` : piece;
 }

@@ -33,13 +33,13 @@ export function AppShell() {
   const { t } = useTranslation();
   const status = useSetupStatus();
   const session = useSession();
-  const me = useMe();
+  const me = useMe(session.user?.id);
   const location = useLocation();
   const { spaceId, assistantId } = useParams();
   const [drawer, setDrawer] = useState<string | null>(null);
   const [pause, setPause] = useState<AccessPause | null>(null);
   const settingsMode = location.pathname.startsWith('/settings');
-  const space = me.data ? currentSpace(me.data, spaceId) : null;
+  const space = me.data && me.data.user.id === session.user?.id ? currentSpace(me.data, spaceId) : null;
 
   useEffect(() => {
     if (space && !settingsMode) {
@@ -53,7 +53,8 @@ export function AppShell() {
   if (!session.user) return <Navigate to={`/sign-in?next=${encodeURIComponent(location.pathname)}`} replace />;
   if (status.data?.state === 'in-progress' && session.user.role === 'admin') return <Navigate to="/setup" replace />;
   if (me.isPending) return <AppLoading />;
-  if (!me.data) return <Notice tone="error">{me.error?.message ?? t('shell.loadFailed')}</Notice>;
+  if (!me.data || me.data.user.id !== session.user.id)
+    return <Notice tone="error">{me.error?.message ?? t('shell.loadFailed')}</Notice>;
   if (me.data.mfaRequired && !me.data.user.twoFactorEnabled) return <RequiredTwoStep />;
   if (spaceId && space && space.id !== spaceId) return <Navigate to={`/s/${space.id}`} replace />;
 
