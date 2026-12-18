@@ -15,6 +15,7 @@ import {
   ownSearchTools,
   PROVIDERS,
   pollCopilotSignIn,
+  priceUsage,
   type ReplyPart,
   SPEECH_PROVIDERS,
   speak,
@@ -46,7 +47,7 @@ import {
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, asc, eq, gt, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { aiConnections, aiUsage, assistants, speechCache } from '../db/schema';
+import { aiConnections, aiUsage, assistants, speechCache, type UsageCost } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import type { SecretBox } from '../secret-box';
 import { SettingsStore } from '../settings/settings-store';
@@ -732,7 +733,7 @@ export class AiService {
     signal: AbortSignal,
     meta: UsageMeta & { estimate?: number },
   ): AsyncGenerator<ReplyPart> {
-    const { credential, save } = await this.credential(ref.connectionId);
+    const { row, credential, save } = await this.credential(ref.connectionId);
     for await (const part of streamReply(credential(), ref.model, request, {
       onCredentialChange: save,
       reasoningEffort: ref.effort ?? undefined,
@@ -741,6 +742,7 @@ export class AiService {
       if (part.type === 'usage')
         this.record(
           ref,
+          row.provider,
           part.step === 0 ? meta : { ...meta, images: undefined },
           part.step,
           part.usage,
@@ -765,34 +767,57 @@ export class AiService {
     request: { system: string; prompt: string; maxOutputTokens?: number; timeoutMs?: number },
     meta: UsageMeta,
   ): Promise<GeneratedReply> {
-    const { credential, save } = await this.credential(ref.connectionId);
+    const { row, credential, save } = await this.credential(ref.connectionId);
     const reply = await generateReply(credential(), ref.model, request, {
       onCredentialChange: save,
       reasoningEffort: ref.effort ?? undefined,
     });
-    this.record(ref, meta, 0, reply.usage);
+    this.record(ref, row.provider, meta, 0, reply.usage);
     return reply;
   }
 
   // The embeddings of texts with a chosen embedding model. Throws an AiError when the provider fails or is slow.
   async embed(ref: ModelRef, texts: string[], meta: UsageMeta, timeoutMs?: number): Promise<number[][]> {
-    const { credential, save } = await this.credential(ref.connectionId);
+    const { row, credential, save } = await this.credential(ref.connectionId);
     const { embeddings, tokens } = await embedTexts(credential(), ref.model, texts, {
       onCredentialChange: save,
       timeoutMs,
     });
-    this.record(ref, meta, 0, { input: tokens, output: null, cacheRead: null, cacheWrite: null, reasoning: null });
+    this.record(ref, row.provider, meta, 0, {
+      input: tokens,
+      output: null,
+      cacheRead: null,
+      cacheWrite: null,
+      reasoning: null,
+    });
     return embeddings;
   }
 
-  // Records a model call; a row that cannot be written is logged and changes nothing else.
-  private record(ref: ModelRef, meta: UsageMeta, step: number, usage: Usage | null, estimate?: number): void {
+  // Records a model call with its price at the catalog's rates; a row that cannot be written is logged and changes
+  // nothing else. The space, and the person when the caller does not say, are the assistant's.
+  private record(
+    ref: ModelRef,
+    provider: string,
+    meta: UsageMeta,
+    step: number,
+    usage: Usage | null,
+    estimate?: number,
+  ): void {
+    const at = new Date();
+    const assistantId = meta.assistantId ?? null;
+    const owner = sql`(select ${assistants.userId} from ${assistants} where ${assistants.id} = ${assistantId})`;
+    const space = meta.userId
+      ? sql`(select ${assistants.spaceId} from ${assistants} where ${assistants.id} = ${assistantId} and ${assistants.userId} = ${meta.userId})`
+      : sql`(select ${assistants.spaceId} from ${assistants} where ${assistants.id} = ${assistantId})`;
     void this.db
       .insert(aiUsage)
       .values({
+        createdAt: at,
         kind: meta.kind,
-        userId: meta.userId ?? null,
-        assistantId: meta.assistantId ?? null,
+        userId: meta.userId ?? (assistantId ? owner : null),
+        assistantId,
+        spaceId: assistantId ? space : null,
+        cost: this.costOf(provider, ref.model, at, meta.kind === 'embed', usage),
         chatId: meta.chatId ?? null,
         messageId: meta.messageId ?? null,
         attempt: meta.attempt ?? null,
@@ -810,6 +835,22 @@ export class AiService {
       })
       .onConflictDoNothing()
       .catch((error) => this.logger.warn(`AI use was not recorded: ${kindOf(error)}`));
+  }
+
+  // Before the catalog is read, the price waits for it.
+  private costOf(provider: string, model: string, at: Date, embedding: boolean, usage: Usage | null): UsageCost {
+    try {
+      const price = priceUsage(this.catalog.current(), { provider, model, at, embedding, usage });
+      return {
+        provider,
+        earlier: false,
+        status: price.status === 'no-catalog' ? 'pending' : price.status,
+        usd: price.usd,
+      };
+    } catch (error) {
+      this.logger.warn(`AI use was not priced: ${kindOf(error)}`);
+      return { provider, earlier: false, status: 'no-price', usd: null };
+    }
   }
 
   // The stored credential, and a way to keep a refreshed one.

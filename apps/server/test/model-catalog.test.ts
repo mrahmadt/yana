@@ -1,5 +1,6 @@
 import { CATALOG_URLS, type CatalogSource } from '@app/ai';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ModelCatalogService } from '../src/ai/model-catalog';
 import { createDb, migrateDb } from '../src/db';
@@ -114,6 +115,19 @@ describe('ModelCatalogService', () => {
     expect(urls).toEqual([CATALOG_URLS['models.dev']]);
     expect(await saved()).toMatchObject({ source: 'models.dev', data: FILES['models.dev'] });
     expect(knows('models.dev')).toBe(true);
+  });
+
+  it('prices the calls that waited for it once a catalog is read', async () => {
+    await db.db.execute(
+      sql`insert into ai_usage (kind, model, input, output, cost) values ('reply', 'gpt-6.3-astra', 10, 1, '{"provider":"openai","earlier":true,"status":"pending","usd":null}')`,
+    );
+    await save('models.dev', HOUR_MS);
+    await service.start('models.dev', fakeFetch().fetchImpl);
+    await service.priceWaiting();
+    const { rows } = await db.pool.query(`select cost->>'status' as status from ai_usage`);
+    // The trimmed file has no prices: the call is settled as unpriced, not left waiting.
+    expect(rows).toEqual([{ status: 'no-price' }]);
+    await db.pool.query('delete from ai_usage');
   });
 
   it('does not download again a copy of the same source saved within the day', async () => {
