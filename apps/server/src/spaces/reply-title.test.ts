@@ -19,4 +19,10 @@ describe('saved reply titles', () => {
     const question = `${'🎈'.repeat(90)} Is this too many?`;
     expect(replyTitle('Yes', question)).toBe(`${'🎈'.repeat(79)}…`);
   });
+
+  it('keeps literal codes and identifiers when removing Markdown from a title', () => {
+    expect(replyTitle('## Use `SUMMER_20_OFF`\n\nAt checkout.')).toBe('Use SUMMER_20_OFF');
+    expect(replyTitle('The name is `__init__`.')).toBe('The name is __init__.');
+    expect(replyTitle('Here it is.', 'What is order_line_id?')).toBe('What is order_line_id?');
+  });
 });

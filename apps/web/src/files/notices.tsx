@@ -1,15 +1,16 @@
 import type { AssistantView, FileNotice, FileView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router';
+import { Trans, useTranslation } from 'react-i18next';
+import { Link, useNavigate } from 'react-router';
 import { api, errorText } from '../api';
+import type { Attachment } from '../chat/drafts';
 import { listenToChats } from '../chat/events';
 import { fileRemoved } from '../chat/removed-files';
 import { ConfirmDialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import { formatBytes, formatDate } from '../i18n/format';
-import { FileIcon } from './files';
+import { FileThumb } from './files';
 
 // What Files tells the person at the end of an assistant's chat: its files reached 100 MB, or which it has not used
 // for 3 months. Read when the chat opens, when the server says they changed, and when the event stream starts again.
@@ -174,7 +175,7 @@ export function FileNoticeCard({
         {notice.files.map((file) => (
           <li key={file.id} className="notice-file">
             <span className="notice-file-main">
-              <FileIcon kind={file.kind} />
+              <FileThumb file={file} />
               <span className="notice-file-text">
                 <bdi className="file-name">{file.name}</bdi>
                 <span className="supporting">
@@ -218,5 +219,31 @@ export function FileNoticeCard({
         </button>
       </div>
     </Notice>
+  );
+}
+
+// Whether the box says that the chat's model cannot see: only when the server said so, and a picture is ready to go.
+export const showsCannotSee = (seesImages: boolean | undefined, attached: Attachment[]) =>
+  seesImages === false && attached.some((item) => item.file?.kind === 'image');
+
+// Above the message box: the chat's model cannot see the pictures waiting there. They go anyway, as references, and
+// stay in Files; when another model of the server sees pictures, Settings is where to choose it.
+export function CannotSee({ assistant, elsewhere }: { assistant: AssistantView; elsewhere: boolean }) {
+  return (
+    <div className="composer-notice">
+      <Notice>
+        <p>
+          {elsewhere ? (
+            <Trans
+              i18nKey="files.cannotSeeElsewhere"
+              values={{ name: assistant.name }}
+              components={{ settings: <Link to={`/settings/assistant/${assistant.id}/model`} /> }}
+            />
+          ) : (
+            <Trans i18nKey="files.cannotSee" values={{ name: assistant.name }} />
+          )}
+        </p>
+      </Notice>
+    </div>
   );
 }

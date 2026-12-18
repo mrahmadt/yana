@@ -22,9 +22,11 @@ import {
   startCopilotSignIn,
   streamReply,
   TRUSTED_JUDGE_MODELS,
+  takesToolImages,
   testEmbedding,
   testModel,
   type Usage,
+  vendorRoute,
 } from '@app/ai';
 import {
   type AddConnection,
@@ -63,14 +65,18 @@ export type UsageMeta = {
   messageId?: string | null;
   attempt?: number | null;
   workflowId?: string | null;
+  // What the pictures of the first call count, apart from `estimate`.
+  images?: number;
 };
 
 // The size of a model's context window that Yana counts, in tokens, and the most it may write when the catalog says.
 export type ModelWindow = { window: number; maxOutput: number | null };
 // A window that nothing tells: what a local server holds safely. A refusal for length, or the admin, corrects it.
 export const UNKNOWN_WINDOW = 32_000;
-// A model's limits beyond its list: learned from a refusal for length, and entered by the admin for their own server.
-type Limits = Record<string, { learned?: number; entered?: number }>;
+// A model's limits beyond its list: learned from a refusal for length, and entered by the admin for their own server;
+// `noImages`: the provider refused a picture, saying the model takes none; `noToolImages`: it refused one in a tool's
+// result (both forgotten when the list is refreshed).
+type Limits = Record<string, { learned?: number; entered?: number; noImages?: boolean; noToolImages?: boolean }>;
 type Pending<T> = { attempt: T; expiresAt: number };
 
 const ATTEMPT_LIFETIME_MS = 20 * 60 * 1000;
@@ -238,9 +244,16 @@ export class AiService {
         () => [],
       );
       this.voices.delete(row.id);
+      // What was learned about pictures is asked again: the list may say otherwise now.
+      const limits = Object.fromEntries(
+        Object.entries(row.limits as Limits).map(([model, { noImages: _, noToolImages: __, ...rest }]) => [
+          model,
+          rest,
+        ]),
+      );
       const [updated] = await this.db
         .update(aiConnections)
-        .set({ models, embeddingModels, transcriptionModels })
+        .set({ models, embeddingModels, transcriptionModels, limits })
         .where(eq(aiConnections.id, row.id))
         .returning();
       return this.view(updated ?? row);
@@ -568,6 +581,56 @@ export class AiService {
     };
   }
 
+  // Whether a model sees a picture in the person's message: not after the provider refused one for it, not on the
+  // person's own server (for now), else as the connection's own list says, else as the catalog says; a model that
+  // neither describes sees on a vendor's own route (a refusal is learned), and not elsewhere.
+  async seesImages(ref: ModelRef): Promise<boolean> {
+    const [row] = await this.db
+      .select({ provider: aiConnections.provider, models: aiConnections.models, limits: aiConnections.limits })
+      .from(aiConnections)
+      .where(eq(aiConnections.id, ref.connectionId));
+    return row ? this.sees(row, ref.model) : false;
+  }
+
+  private sees(row: Pick<Row, 'provider' | 'models' | 'limits'>, model: string): boolean {
+    if ((row.limits as Limits)[model]?.noImages || row.provider === 'openai-compatible') return false;
+    const listed = (row.models as ListedModel[]).find((item) => item.id === model);
+    if (typeof listed?.vision === 'boolean') return listed.vision;
+    return this.catalog.current()?.lookup(row.provider, model)?.supportsVision ?? vendorRoute(row.provider);
+  }
+
+  // Whether a model's route sends a picture inside a tool's result, as file_read gives one.
+  // Not after the provider refused one there for it.
+  async toolImages(ref: ModelRef): Promise<boolean> {
+    const [row] = await this.db
+      .select({ provider: aiConnections.provider, limits: aiConnections.limits })
+      .from(aiConnections)
+      .where(eq(aiConnections.id, ref.connectionId));
+    return row ? !(row.limits as Limits)[ref.model]?.noToolImages && takesToolImages(row.provider, ref.model) : false;
+  }
+
+  // Whether a chat model of the server other than `ref` sees pictures.
+  async otherSeesImages(ref: ModelRef | null): Promise<boolean> {
+    const rows = await this.db.select().from(aiConnections);
+    return rows.some((row) =>
+      (row.models as ListedModel[]).some(
+        (model) => !(row.id === ref?.connectionId && model.id === ref.model) && this.sees(row, model.id),
+      ),
+    );
+  }
+
+  // The provider refused a picture, saying the model takes none (`noImages`: its replies get references instead) or
+  // none in a tool's result (`noToolImages`: file_read answers in words).
+  async learnNoImages(ref: ModelRef, which: 'noImages' | 'noToolImages' = 'noImages'): Promise<void> {
+    const model = ref.model;
+    await this.db
+      .update(aiConnections)
+      .set({
+        limits: sql`${aiConnections.limits} || jsonb_build_object(${model}::text, coalesce(${aiConnections.limits} -> ${model}::text, '{}'::jsonb) || jsonb_build_object(${which}::text, true))`,
+      })
+      .where(eq(aiConnections.id, ref.connectionId));
+  }
+
   // A model's context window as the admin entered it, on a connection to their own server only.
   async enterWindow(id: string, input: { model: string; tokens: number | null }): Promise<Connection> {
     const { row } = await this.credential(id);
@@ -638,7 +701,13 @@ export class AiService {
       signal,
     })) {
       if (part.type === 'usage')
-        this.record(ref, meta, part.step, part.usage, part.step === 0 ? meta.estimate : undefined);
+        this.record(
+          ref,
+          part.step === 0 ? meta : { ...meta, images: undefined },
+          part.step,
+          part.usage,
+          part.step === 0 ? meta.estimate : undefined,
+        );
       yield part;
     }
   }
@@ -694,6 +763,7 @@ export class AiService {
         model: ref.model,
         step,
         estimate: estimate ?? null,
+        images: meta.images ?? null,
         input: usage?.input ?? null,
         output: usage?.output ?? null,
         cacheRead: usage?.cacheRead ?? null,

@@ -278,6 +278,7 @@ export async function listCopilotModels(tokens: CopilotTokens, options: AiOption
         name: typeof entry.name === 'string' && entry.name ? entry.name : entry.id,
         contextWindow: typeof window === 'number' && Number.isInteger(window) && window > 0 ? window : null,
         ...(levels && { reasoningEffortLevels: levels }),
+        ...(isRecord(supports) && typeof supports.vision === 'boolean' && { vision: supports.vision }),
       },
     ];
   });

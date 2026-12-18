@@ -66,15 +66,29 @@ describe('the space’s saved replies', () => {
     const reply = { ...first, text: '## **Friday’s launch**\n\n    total = 1' };
     expect(replyBody(reply)).toBe('\n    total = 1');
     expect(replyExcerpt(reply, '')).not.toContain('Friday’s launch');
+    const numbered = { ...first, text: '## 1. Friday’s launch\n\nThe first phase.' };
+    expect(replyBody(numbered)).toBe(numbered.text);
   });
 
-  it('finishes the first list load when removal from the chat succeeds during that load', async () => {
+  it('keeps literal codes searchable in a heading or in the body of a saved reply', () => {
+    const text = '## Use `SUMMER_20_OFF`\n\nSet `DISCOUNT_CODE_ID` to the code above.';
+    const copy = { ...deleted, title: 'Use SUMMER20OFF', text };
+    // A title that changed the code must never replace the original heading in the reader.
+    expect(replyBody(copy)).toBe(text);
+    expect(matchingReplies([copy], null, 'SUMMER_20_OFF')).toEqual([copy]);
+    expect(replyExcerpt(copy, 'discount_code_id')).toContain('DISCOUNT_CODE_ID');
+  });
+
+  it.each(['first load', 'refresh'])('keeps newer saves when a removal interrupts the list’s %s', async (load) => {
     const client = new QueryClient();
     const scope = { userId: 'sam', spaceId: 'work' };
+    const queryKey = ['saved-replies', scope, 'copies'];
+    // The open list may already have an older result that predates the second save.
+    if (load === 'refresh') client.setQueryData(queryKey, [first]);
     const old = Promise.withResolvers<SavedReply[]>();
     let initial = true;
     const list = new QueryObserver(client, {
-      queryKey: ['saved-replies', scope, 'copies'],
+      queryKey,
       queryFn: async () => {
         if (!initial) return [other];
         initial = false;

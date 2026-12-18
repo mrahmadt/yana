@@ -125,7 +125,15 @@ export async function listOpenAiStyleModels(request: ListRequest, kind: ModelKin
   return items.flatMap((item) => {
     if (!isRecord(item) || typeof item.id !== 'string' || item.id === '' || !wanted(item, item.id)) return [];
     const window = item.context_length ?? item.context_window ?? item.max_context_length;
-    return [listed(item.id, item.name, window, kind === 'chat' ? listedEfforts(request.provider, item) : undefined)];
+    const model = listed(
+      item.id,
+      item.name,
+      window,
+      kind === 'chat' ? listedEfforts(request.provider, item) : undefined,
+    );
+    // OpenRouter says which inputs a model takes: pictures among them or not.
+    const inputs = isRecord(item.architecture) ? item.architecture.input_modalities : undefined;
+    return [kind === 'chat' && Array.isArray(inputs) ? { ...model, vision: inputs.includes('image') } : model];
   });
 }
 

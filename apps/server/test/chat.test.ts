@@ -2,6 +2,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ReplyPart } from '@app/ai';
 import { type AssistantView, type ChatEvent, type ChatMessage, isUnread } from '@app/contracts';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AiService } from '../src/ai/ai.service';
 import { ChatService } from '../src/chat/chat.service';
@@ -55,8 +56,9 @@ function startFakeAi() {
     release: () => {},
     // What the provider reports a reply's request took; null: nothing, as some servers do.
     promptTokens: null as number | null,
-    // The next requests of replies are refused with these errors (HTTP 400), one each.
+    // The next requests of replies are refused with these errors (HTTP 400, or `refuseStatus`), one each.
     refuse: [] as string[],
+    refuseStatus: 400,
     // A request that follows a tool call is refused with this error (HTTP 400).
     refuseAfterTool: null as string | null,
     // What the writer of a chat's summary answers ('' fails it, as an empty summary does), and what it was asked.
@@ -166,7 +168,7 @@ function startFakeAi() {
         state.refuse.shift() ??
         (parsed.messages.some((message: { role: string }) => message.role === 'tool') ? state.refuseAfterTool : null);
       if (refusal) {
-        response.statusCode = 400;
+        response.statusCode = state.refuseStatus;
         response.setHeader('content-type', 'application/json');
         response.end(JSON.stringify({ error: { message: refusal } }));
         return;
@@ -2661,8 +2663,9 @@ describe('files', () => {
     expect(arabic.json).toMatchObject({ name: 'خطة-رمضان.md', kind: 'markdown' });
     expect((await admin.get(`/api/files/${arabic.json.id}/text`)).json.text).toBe('خطة رمضان\n');
     expect((await upload('code.py', 'print(1)\n')).json.kind).toBe('code');
-    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
-    expect((await upload('notes.txt', png)).json.message).toContain('Only text files');
+    // Bytes that are neither text nor a picture.
+    const binary = Buffer.from([0x00, 0x01, 0x02, 0x03, 0x00, 0xfe, 0x10, 0x00, 0, 0, 0, 13]);
+    expect((await upload('notes.txt', binary)).json.message).toContain('Only text files and pictures');
     // Windows-1256 Arabic: text, but not in an encoding that Yana reads.
     expect((await upload('old.txt', Buffer.from([0xc7, 0xe1, 0xd3, 0xe1, 0xc7, 0xe3, 0x0a]))).json.message).toContain(
       'UTF-8',
@@ -3045,5 +3048,958 @@ describe('files', () => {
     expect(left).toContain(kept);
     expect(left).toContain('00000000-0000-4000-8000-000000000001');
     expect(left).not.toContain('00000000-0000-4000-8000-000000000000');
+  });
+});
+
+describe('images', () => {
+  let assistant: string;
+  let chat: string;
+  type Part = { type: string; text?: string; image_url?: { url: string } };
+  type Sent = { role: string; content: string | Part[]; tool_call_id?: string };
+  const say = async (text: string, files?: string[]) => {
+    const page = await listen(admin);
+    const sent = await admin.post(`/api/chats/${chat}/messages`, { text, ...(files && { files }) });
+    expect(sent.status).toBe(201);
+    const ended = await page.ended(sent.json.reply.id);
+    page.close();
+    return { sent: sent.json, ended };
+  };
+  const sentOf = (request = ai.requests.at(-1)) => (request?.messages ?? []) as unknown as Sent[];
+  const textOf = (content: Sent['content']) =>
+    typeof content === 'string' ? content : content.map((part) => part.text ?? '').join('\n');
+  // The person's turns of the newest request; and the pictures it carried, in order.
+  const asked = () => sentOf().filter((message) => message.role === 'user');
+  const pictures = (request = ai.requests.at(-1)) =>
+    sentOf(request).flatMap((message) =>
+      !Array.isArray(message.content)
+        ? []
+        : message.content.flatMap((part) => (part.type === 'image_url' ? [part.image_url?.url ?? ''] : [])),
+    );
+  // What the newest call of file_read gave the model: the parts of a picture, or the text of a refusal.
+  const readResult = () => {
+    const tool = sentOf().findLast((message) => message.role === 'tool');
+    return JSON.parse(textOf(tool?.content ?? 'null'));
+  };
+  const upload = (name: string, bytes: Buffer, person = admin) =>
+    person.upload(`/api/assistants/${assistant}/files`, name, bytes);
+  const photo = (width: number, height: number, background = '#c03020') =>
+    sharp({ create: { width, height, channels: 3, background } })
+      .jpeg()
+      .toBuffer();
+  // The test model as a route that sees pictures (OpenAI's own package, which sends them in tools' results too), or
+  // as the person's own server, which does not. `sees`: what the list says of the test model; `elsewhere`: another
+  // model of the server that sees.
+  const route = async (
+    provider: 'openai' | 'openrouter' | 'openai-compatible',
+    sees: boolean | null = true,
+    elsewhere = false,
+  ) => {
+    await yana.db.pool.query(
+      `update ai_connections set provider = $2, limits = '{}'::jsonb,
+         models = (select jsonb_agg(case when m->>'id' <> 'test-model' then m when $3::boolean is null then m - 'vision' else m || jsonb_build_object('vision', $3::boolean) end)
+           from jsonb_array_elements(models) m where m->>'id' <> 'vision-model')
+           || (case when $4 then '[{"id": "vision-model", "name": "vision-model", "contextWindow": null, "vision": true}]'::jsonb else '[]'::jsonb end)
+       where id = $1`,
+      [connectionId, provider, sees, elsewhere],
+    );
+  };
+  const effortOf = async (turns: number) => {
+    const current = (await admin.get('/api/settings/effort')).json;
+    const levels = { ...current.levels, balanced: { ...current.levels.balanced, turns } };
+    expect((await admin.put('/api/settings/effort', { ...current, levels })).status).toBe(204);
+  };
+
+  beforeAll(async () => {
+    const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
+    assistant = (
+      await admin.post(`/api/spaces/${spaceId}/assistants`, {
+        name: 'Pics',
+        personality: null,
+        kite: null,
+        instructions: '',
+        about: '',
+      })
+    ).json.id;
+    chat = (await admin.get(`/api/assistants/${assistant}/chat`)).json.chatId;
+  });
+  afterAll(async () => {
+    await route('openai-compatible');
+    await yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(m - 'vision') from jsonb_array_elements(models) m) where id = $1`,
+      [connectionId],
+    );
+  });
+
+  it('knows a picture by its bytes, makes its copies as it arrives, and refuses HEIC, broken and huge pictures', async () => {
+    const png = await sharp({ create: { width: 60, height: 40, channels: 3, background: '#2050c0' } })
+      .png()
+      .toBuffer();
+    // A picture named as text is a picture; text named as a picture is text.
+    const scan = await upload('scan.txt', png);
+    expect(scan.status).toBe(201);
+    expect(scan.json).toMatchObject({ name: 'scan.txt', kind: 'image', size: png.length, width: 60, height: 40 });
+    expect((await upload('photo.jpg', Buffer.from('Just words.\n'))).json.kind).toBe('text');
+    const heic = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic'), Buffer.alloc(16)]);
+    expect((await upload('IMG_0001.HEIC', heic)).json.message).toBe(
+      'This is a HEIC photo. Yana takes JPEG, PNG, WebP and GIF for now. Export it as JPEG, or send a screenshot of it.',
+    );
+    const broken = Buffer.concat([png.subarray(0, 40), Buffer.alloc(200, 7)]);
+    const refused = await upload('broken.png', broken);
+    expect(refused.status).toBe(400);
+    expect(refused.json.message).toBe('This picture could not be read.');
+    const huge = await sharp({ create: { width: 7000, height: 6000, channels: 3, background: '#ffffff' } })
+      .png()
+      .toBuffer();
+    expect((await upload('huge.png', huge)).json.message).toBe('This picture is larger than 40 megapixels.');
+    // A picture has no text: the preview of its text and the text backfill leave it.
+    expect((await admin.get(`/api/files/${scan.json.id}/text`)).status).toBe(400);
+    const { FilesService } = await import('../src/files/files.service');
+    await yana.app.get(FilesService).fillTexts();
+    expect((await yana.db.pool.query('select 1 from file_texts where file_id = $1', [scan.json.id])).rows).toEqual([]);
+    // The original is kept as it came, and Download gives it.
+    expect((await admin.raw('GET', `/api/files/${scan.json.id}/content`)).body.equals(png)).toBe(true);
+  });
+
+  it('makes an upright copy without metadata, a PNG copy for transparency, and the first frame of an animation', async () => {
+    // A camera's photo, 40 × 20 as stored, to be turned upright (EXIF orientation 6), with a note in its metadata.
+    const rotated = await sharp({ create: { width: 40, height: 20, channels: 3, background: '#808080' } })
+      .jpeg()
+      .withExif({ IFD0: { Copyright: 'Somewhere secret' } })
+      .withMetadata({ orientation: 6 })
+      .toBuffer();
+    const stored = await sharp(rotated).metadata();
+    expect(stored.orientation).toBe(6);
+    expect(stored.exif?.includes('Somewhere secret')).toBe(true);
+    const upright = (await upload('camera.jpg', rotated)).json;
+    expect(upright).toMatchObject({ width: 20, height: 40 });
+    const sized = await admin.raw('GET', `/api/files/${upright.id}/sized`);
+    expect(sized.headers['content-type']).toBe('image/jpeg');
+    const meta = await sharp(sized.body).metadata();
+    expect(meta).toMatchObject({ width: 20, height: 40 });
+    expect(meta.exif).toBeUndefined();
+    expect(meta.orientation).toBeUndefined();
+    // Transparency keeps a PNG copy; the thumbnail is a JPEG.
+    const clear = await sharp({
+      create: { width: 30, height: 30, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0.5 } },
+    })
+      .png()
+      .toBuffer();
+    const glass = (await upload('glass.png', clear)).json;
+    expect((await admin.raw('GET', `/api/files/${glass.id}/sized`)).headers['content-type']).toBe('image/png');
+    expect((await admin.raw('GET', `/api/files/${glass.id}/thumbnail`)).headers['content-type']).toBe('image/jpeg');
+    // An animated GIF of two frames, 10 × 10 each: the copy is its first frame.
+    const frame = (background: string) =>
+      sharp({ create: { width: 10, height: 10, channels: 3, background } })
+        .png()
+        .toBuffer();
+    const frames = await sharp([await frame('#ff0000'), await frame('#00ff00')], { join: { animated: true } })
+      .gif()
+      .toBuffer();
+    expect((await sharp(frames).metadata()).pages).toBe(2);
+    expect((await upload('wave.gif', frames)).json).toMatchObject({ kind: 'image', width: 10, height: 10 });
+    // A large photo: its copy fits in 1568 × 1568, its thumbnail in 320 × 320.
+    const large = (await upload('large.jpg', await photo(2000, 1000))).json;
+    expect(large).toMatchObject({ width: 1568, height: 784 });
+    const thumb = await admin.raw('GET', `/api/files/${large.id}/thumbnail`);
+    expect(await sharp(thumb.body).metadata()).toMatchObject({ width: 320, height: 160 });
+  });
+
+  it('serves the thumbnail and the copy to their owner only, never cached', async () => {
+    const file = (await upload('mine.jpg', await photo(50, 50))).json;
+    for (const which of ['thumbnail', 'sized']) {
+      const answer = await admin.raw('GET', `/api/files/${file.id}/${which}`);
+      expect(answer.status).toBe(200);
+      expect(answer.headers).toMatchObject({
+        'content-type': 'image/jpeg',
+        'cache-control': 'private, no-store',
+        'x-content-type-options': 'nosniff',
+      });
+      expect((await sara.raw('GET', `/api/files/${file.id}/${which}`)).status).toBe(404);
+    }
+    const text = (await upload('words.txt', Buffer.from('words\n'))).json;
+    expect((await admin.raw('GET', `/api/files/${text.id}/thumbnail`)).status).toBe(404);
+  });
+
+  it('sends a picture before the words to a model that sees, and its line with a note to one that does not', async () => {
+    const receipt = (await upload('receipt.jpg', await photo(1200, 1600))).json;
+    // The person's own server: the line only.
+    expect((await admin.get(`/api/assistants/${assistant}/chat`)).json).toMatchObject({
+      seesImages: false,
+      imagesElsewhere: false,
+    });
+    await say('What is the total?', [receipt.id]);
+    expect(pictures()).toEqual([]);
+    expect(textOf(asked().at(-1)?.content ?? '')).toContain(
+      `[Photo: receipt.jpg (id ${receipt.id})] (this model can't see pictures)`,
+    );
+    await route('openai', false, true);
+    expect((await admin.get(`/api/assistants/${assistant}/chat`)).json).toMatchObject({
+      seesImages: false,
+      imagesElsewhere: true,
+    });
+    // A model that sees: the copy, then the line and the words.
+    await route('openai');
+    expect((await admin.get(`/api/assistants/${assistant}/chat`)).json.seesImages).toBe(true);
+    const sent = await say('What is the total on this one?', [receipt.id]);
+    const turn = asked().at(-1)?.content as Part[];
+    expect(turn[0]).toMatchObject({ type: 'image_url' });
+    expect(turn[0]?.image_url?.url.startsWith('data:image/jpeg;base64,')).toBe(true);
+    expect(textOf(turn)).toContain(`[Photo: receipt.jpg (id ${receipt.id})]\n`);
+    expect(textOf(turn)).toContain('What is the total on this one?');
+    const copy = (await admin.raw('GET', `/api/files/${receipt.id}/sized`)).body.toString('base64');
+    expect(turn[0]?.image_url?.url).toBe(`data:image/jpeg;base64,${copy}`);
+    // What the reply's workflow saved holds the picture by reference, never its bytes.
+    const saved = await yana.db.pool.query(
+      `select output from dbos.operation_outputs where workflow_uuid = (select workflow_id from messages where id = $1)`,
+      [sent.ended.id],
+    );
+    const outputs = saved.rows.map((row) => String(row.output)).join('\n');
+    expect(outputs).toContain(receipt.id);
+    expect(outputs).not.toContain(copy.slice(0, 200));
+    // A follow-up: the picture stays in view, in its place.
+    await say('And the date?');
+    expect(pictures().length).toBeGreaterThanOrEqual(1);
+    expect((asked().at(-2)?.content as Part[] | undefined)?.[0]).toMatchObject({ type: 'image_url' });
+  });
+
+  it('leaves a picture as its line when it leaves view, and names one deleted between replies', async () => {
+    await route('openai');
+    const note = (await upload('fridge-note.jpg', await photo(300, 200, '#ffee00'))).json;
+    const first = await say('Keep this note', [note.id]);
+    expect(pictures().length).toBeGreaterThanOrEqual(1);
+    await yana.db.pool.query(`update messages set ended_at = now() - interval '2 hours' where id = $1`, [
+      first.ended.id,
+    ]);
+    await say('Anything else?');
+    expect(pictures()).toEqual([]);
+    expect(
+      asked()
+        .map((turn) => textOf(turn.content))
+        .join('\n'),
+    ).toContain(`[A file was attached here: fridge-note.jpg (id ${note.id}).`);
+    // Sent again, then deleted before the next reply: its line says so, and no picture goes.
+    await say('Look again', [note.id]);
+    expect(pictures()).toHaveLength(1);
+    expect((await admin.request('DELETE', `/api/files/${note.id}`)).status).toBe(204);
+    await say('And now?');
+    expect(pictures()).toEqual([]);
+    expect(
+      asked()
+        .map((turn) => textOf(turn.content))
+        .join('\n'),
+    ).toContain('fridge-note.jpg. It has since been deleted.');
+  });
+
+  it('opens an older picture with file_read: the picture goes in the result and stays in view', async () => {
+    await route('openai');
+    const note = (await upload('wifi-note.jpg', await photo(400, 300, '#3366aa'))).json;
+    ai.calls.push({ name: 'file_read', args: [{ id: note.id }] });
+    const read = await say('What was the Wi-Fi password on the note I sent?');
+    expect(read.ended.tools[0]).toMatchObject({
+      name: 'file_read',
+      status: 'done',
+      summary: 'Read wifi-note.jpg',
+      file: { id: note.id, kind: 'image' },
+    });
+    // This test server takes no pictures in a tool's result, so its package writes them as text: the parts show.
+    const copy = (await admin.raw('GET', `/api/files/${note.id}/sized`)).body.toString('base64');
+    expect(readResult()).toEqual([
+      { type: 'text', text: 'wifi-note.jpg, a photo:' },
+      expect.objectContaining({ type: 'file', mediaType: 'image/jpeg', data: { type: 'data', data: copy } }),
+    ]);
+    const reads = await yana.db.pool.query('select start, "end" from file_reads where file_id = $1', [note.id]);
+    expect(reads.rows).toEqual([{ start: 0, end: 0 }]);
+    // The next reply has it in view, in the read's place.
+    await say('And the guest network name?');
+    expect(readResult()).toEqual([
+      { type: 'text', text: 'wifi-note.jpg, a photo:' },
+      expect.objectContaining({ type: 'file', mediaType: 'image/jpeg', data: { type: 'data', data: copy } }),
+    ]);
+    // A route that takes no pictures in a tool's result, and a model that does not see, are told in words.
+    await route('openrouter');
+    ai.calls.push({ name: 'file_read', args: [{ id: note.id }] });
+    await say('Open it again');
+    expect(readResult().error).toBe(
+      "This route can't open pictures from Files inside a reply. Ask the person to press Use in chat on wifi-note.jpg.",
+    );
+    await route('openai-compatible');
+    ai.calls.push({ name: 'file_read', args: [{ id: note.id }] });
+    await say('And again');
+    expect(readResult().error).toBe("This model can't see pictures. The file is wifi-note.jpg; tell the person.");
+    expect(pictures()).toEqual([]);
+  });
+
+  it('gives a picture that a saved step read again, on Keep going and after a restart of the reply', async () => {
+    await route('openai');
+    const note = (await upload('code-note.jpg', await photo(320, 240, '#aa5500'))).json;
+    const copy = (await admin.raw('GET', `/api/files/${note.id}/sized`)).body.toString('base64');
+    const parts = [
+      { type: 'text', text: 'code-note.jpg, a photo:' },
+      expect.objectContaining({ type: 'file', mediaType: 'image/jpeg', data: { type: 'data', data: copy } }),
+    ];
+    await effortOf(2);
+    try {
+      ai.calls.push({ name: 'file_read', args: [{ id: note.id }] });
+      const paused = (await say('Read the code on the note and plan with it')).ended;
+      expect(paused.continuable).toBe(true);
+      const continuation = (await yana.db.pool.query('select continuation from messages where id = $1', [paused.id]))
+        .rows[0].continuation;
+      expect(JSON.stringify(continuation)).toContain('"image":true');
+      expect(JSON.stringify(continuation)).not.toContain(copy.slice(0, 200));
+      const page = await listen(admin);
+      const going = await admin.post(`/api/chats/${chat}/messages/${paused.id}/continue`, {
+        attempt: paused.attempt,
+      });
+      expect(going.status).toBe(201);
+      await page.ended(paused.id, paused.attempt + 1);
+      page.close();
+      expect(readResult()).toEqual(parts);
+    } finally {
+      await effortOf(16);
+    }
+
+    // A restart in the middle of a reply: its workflow is run again from its saved steps. The saved read gives the
+    // picture again, read now; the saved steps hold no bytes.
+    ai.calls.push({ name: 'file_read', args: [{ id: note.id }] });
+    const done = (await say('Read it once more')).ended;
+    const workflowId = (await yana.db.pool.query('select workflow_id from messages where id = $1', [done.id])).rows[0]
+      .workflow_id as string;
+    const { DBOS } = await import('@dbos-inc/dbos-sdk');
+    const steps = (await DBOS.listWorkflowSteps(workflowId)) ?? [];
+    const tool = steps.find((step) => step.name.startsWith('file_read.'));
+    expect(tool).toBeTruthy();
+    expect(JSON.stringify(steps.map((step) => step.output))).not.toContain(copy.slice(0, 200));
+    await yana.db.pool.query(`update messages set status = 'streaming', ended_at = null where id = $1`, [done.id]);
+    const before = ai.requests.length;
+    const page = await listen(admin);
+    // From the step after the tool's: the model call that read its result is made again.
+    await DBOS.forkWorkflow(workflowId, (tool?.functionID ?? 0) + 1, { newWorkflowID: `${workflowId}:fork` });
+    await page.ended(done.id, done.attempt + 1);
+    page.close();
+    expect(ai.requests.length).toBe(before + 1);
+    expect(readResult()).toEqual(parts);
+  });
+
+  it('takes at most 8 pictures on a message, keeps the newest 8 in view, and names a picture that does not fit', async () => {
+    await route('openai');
+    const colors = ['#100000', '#200000', '#300000', '#400000', '#500000', '#600000', '#700000', '#800000', '#900000'];
+    const many: string[] = [];
+    for (const [index, color] of colors.entries())
+      many.push((await upload(`shot-${index}.jpg`, await photo(64, 48, color))).json.id);
+    const nine = await admin.post(`/api/chats/${chat}/messages`, { text: 'All of them', files: many });
+    expect(nine.status).toBe(400);
+    expect(nine.json.message).toBe('At most 8 pictures on one message.');
+    await say('These five', many.slice(0, 5));
+    expect(pictures()).toHaveLength(5);
+    await say('And these four', many.slice(5, 9));
+    expect(pictures()).toHaveLength(8);
+    // The older message's last is named, as a file that does not fit; its first four go.
+    const words = asked()
+      .map((turn) => textOf(turn.content))
+      .join('\n');
+    expect(words).toContain(`[A file was attached here: shot-4.jpg (id ${many[4]}). It is in Files, not included here`);
+    expect(words).toContain(`[Photo: shot-0.jpg (id ${many[0]})]`);
+    // A small model: a large picture is named, never cut, and the message is still sent.
+    const poster = (await upload('poster.jpg', await photo(1600, 1600, '#336633'))).json;
+    await yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || '{"contextWindow": 5000}'::jsonb else m end) from jsonb_array_elements(models) m) where id = $1`,
+      [connectionId],
+    );
+    try {
+      const sent = await admin.post(`/api/chats/${chat}/messages`, { text: 'This poster', files: [poster.id] });
+      expect(sent.status).toBe(201);
+      const page = await listen(admin);
+      await page.ended(sent.json.reply.id);
+      page.close();
+      const rows = await yana.db.pool.query('select included from message_files where file_id = $1', [poster.id]);
+      expect(rows.rows).toEqual([{ included: false }]);
+    } finally {
+      await route('openai');
+      await yana.db.pool.query(
+        `update ai_connections set models = (select jsonb_agg(m - 'contextWindow' || '{"contextWindow": null}'::jsonb) from jsonb_array_elements(models) m) where id = $1`,
+        [connectionId],
+      );
+    }
+  });
+
+  it("learns a model that refuses pictures, says so, and asks again when the connection's models are refreshed", async () => {
+    await route('openai');
+    // Joined pictures of earlier messages would go too: this one starts after a quiet hour.
+    await yana.db.pool.query(
+      `update messages set ended_at = now() - interval '2 hours' where chat_id = $1 and role = 'assistant'`,
+      [chat],
+    );
+    const card = (await upload('card.jpg', await photo(80, 50))).json;
+    ai.refuse.push('No endpoints found that support image input');
+    const refused = await say('What does the card say?', [card.id]);
+    expect(refused.ended).toMatchObject({ status: 'failed', error: "Pics's current model can't see pictures." });
+    const limits = (await yana.db.pool.query('select limits from ai_connections where id = $1', [connectionId])).rows[0]
+      .limits;
+    expect(limits['test-model']).toMatchObject({ noImages: true });
+    expect((await admin.get(`/api/assistants/${assistant}/chat`)).json.seesImages).toBe(false);
+    // Now its line goes with the note, and the reply is written.
+    await say('Then just tell me hello', [card.id]);
+    expect(pictures()).toEqual([]);
+    expect(textOf(asked().at(-1)?.content ?? '')).toContain("(this model can't see pictures)");
+    // A refresh of the connection's models forgets it.
+    await yana.db.pool.query(
+      `update ai_connections set limits = limits || '{"test-model": {"noImages": true, "learned": 9000}}'::jsonb where id = $1`,
+      [connectionId],
+    );
+    expect((await admin.post(`/api/ai/connections/${connectionId}/refresh`)).status).toBe(201);
+    const after = (await yana.db.pool.query('select limits from ai_connections where id = $1', [connectionId])).rows[0]
+      .limits;
+    expect(after['test-model']).toEqual({ learned: 9000 });
+    await yana.db.pool.query(`update ai_connections set limits = '{}'::jsonb where id = $1`, [connectionId]);
+  });
+  it('saves nothing of a picture when a request that carried it fails', async () => {
+    await route('openai');
+    const card = (await upload('id-card.jpg', await photo(500, 300, '#4422aa'))).json;
+    const copy = (await admin.raw('GET', `/api/files/${card.id}/sized`)).body.toString('base64');
+    ai.refuse.push('Something about this request was wrong.');
+    const failed = await say('Read my ID card', [card.id]);
+    expect(failed.ended.status).toBe('failed');
+    const saved = await yana.db.pool.query(
+      `select coalesce(output, '') || coalesce(error, '') as kept from dbos.operation_outputs
+       where workflow_uuid = (select workflow_id from messages where id = $1)`,
+      [failed.ended.id],
+    );
+    const kept = saved.rows.map((row) => String(row.kept)).join('\n');
+    expect(kept).toContain('Something about this request was wrong.');
+    expect(kept).not.toContain(copy.slice(0, 200));
+    expect(kept).not.toContain('data:image');
+  });
+
+  it('sends at most 8 pictures in every call, with those the reply reads and those a saved step read', async () => {
+    await route('openai');
+    // A quiet hour: earlier pictures leave.
+    await yana.db.pool.query(
+      `update messages set ended_at = now() - interval '2 hours' where chat_id = $1 and role = 'assistant'`,
+      [chat],
+    );
+    const eight: string[] = [];
+    for (let index = 0; index < 8; index += 1)
+      eight.push((await upload(`eight-${index}.jpg`, await photo(40, 30, `#0${index}0000`))).json.id);
+    const ninth = (await upload('ninth.jpg', await photo(40, 30, '#00aa00'))).json;
+    // Pictures in a call: the person's, and those in tools' results (written as text by this test server).
+    const counted = () =>
+      pictures().length +
+      sentOf()
+        .filter((message) => message.role === 'tool')
+        .reduce((sum, message) => sum + (textOf(message.content).match(/"type":"file"/g) ?? []).length, 0);
+    ai.calls.push({ name: 'file_read', args: [{ id: ninth.id }] });
+    await say('Compare these with the ninth', eight);
+    expect(counted()).toBe(8);
+    expect(readResult()).toEqual([
+      { type: 'text', text: 'ninth.jpg, a photo:' },
+      expect.objectContaining({ type: 'file', mediaType: 'image/jpeg' }),
+    ]);
+    // The oldest gave way: its reference line in the place of the line that named it.
+    const words = asked()
+      .map((turn) => textOf(turn.content))
+      .join('\n');
+    expect(words).toContain(
+      `[A file was attached here: eight-0.jpg (id ${eight[0]}). It is in Files, not included here`,
+    );
+    expect(words).not.toContain(`[Photo: eight-0.jpg (id ${eight[0]})]`);
+    // Keep going after a read: the saved read and the message's eight still make 8.
+    await yana.db.pool.query(
+      `update messages set ended_at = now() - interval '2 hours' where chat_id = $1 and role = 'assistant'`,
+      [chat],
+    );
+    await effortOf(2);
+    try {
+      ai.calls.push({ name: 'file_read', args: [{ id: ninth.id }] });
+      const paused = (await say('Again, all nine', eight)).ended;
+      expect(paused.continuable).toBe(true);
+      const page = await listen(admin);
+      await admin.post(`/api/chats/${chat}/messages/${paused.id}/continue`, { attempt: paused.attempt });
+      await page.ended(paused.id, paused.attempt + 1);
+      page.close();
+      expect(counted()).toBe(8);
+      expect(JSON.stringify(sentOf())).toContain('ninth.jpg, a photo:');
+    } finally {
+      await effortOf(16);
+    }
+  });
+
+  it('learns only a refusal of all pictures; one in tools only turns those off, and one for size sends them no more', async () => {
+    await route('openai');
+    await yana.db.pool.query(
+      `update messages set ended_at = now() - interval '2 hours' where chat_id = $1 and role = 'assistant'`,
+      [chat],
+    );
+    const limits = async () =>
+      (await yana.db.pool.query('select limits from ai_connections where id = $1', [connectionId])).rows[0].limits[
+        'test-model'
+      ] ?? {};
+    const big = (await upload('big-scan.jpg', await photo(900, 600, '#998877'))).json;
+    // Too large: nothing is learned, and the next message carries no picture.
+    ai.refuse.push('This model does not support images larger than 5 MB');
+    expect((await say('What is this?', [big.id])).ended.status).toBe('failed');
+    expect(await limits()).toEqual({});
+    await say('Just say hello');
+    expect(pictures()).toEqual([]);
+    // A generic 413 too.
+    const other = (await upload('other-scan.jpg', await photo(900, 600, '#887766'))).json;
+    ai.refuse.push('Request Entity Too Large');
+    ai.refuseStatus = 413;
+    try {
+      expect((await say('And this?', [other.id])).ended.status).toBe('failed');
+    } finally {
+      ai.refuseStatus = 400;
+    }
+    await say('Hello again');
+    expect(pictures()).toEqual([]);
+    expect(await limits()).toEqual({});
+    // Too many: four pictures refused for a limit of three; nothing learned, and none go with the next question.
+    const four: string[] = [];
+    for (let index = 0; index < 4; index += 1)
+      four.push((await upload(`four-${index}.jpg`, await photo(30, 30, `#00${index}0aa`))).json.id);
+    ai.refuse.push('This request has 4 images, exceeding the maximum of three images');
+    expect((await say('Compare all four', four)).ended.status).toBe('failed');
+    await say('Which day is it?');
+    expect(pictures()).toEqual([]);
+    expect(await limits()).toEqual({});
+    // One format the model does not take: nothing learned.
+    ai.refuse.push('This model does not support image/png');
+    expect((await say('And this one?', [four[0] ?? ''])).ended.status).toBe('failed');
+    expect(await limits()).toEqual({});
+    // A picture in a tool's result too large (HTTP 413): nothing learned either.
+    ai.calls.push({ name: 'file_read', args: [{ id: big.id }] });
+    ai.refuseAfterTool = 'Image in tool result exceeds 5 MB';
+    ai.refuseStatus = 413;
+    try {
+      expect((await say('Open the scan, please')).ended.status).toBe('failed');
+    } finally {
+      ai.refuseAfterTool = null;
+      ai.refuseStatus = 400;
+    }
+    expect(await limits()).toEqual({});
+    // Refused in a tool's result: only that is learned; file_read then answers in words, and pictures still go.
+    ai.calls.push({ name: 'file_read', args: [{ id: big.id }] });
+    ai.refuseAfterTool = 'This model does not support images in tool results';
+    try {
+      const refused = await say('Open the scan');
+      expect(refused.ended).toMatchObject({
+        status: 'failed',
+        error:
+          "Pics's current model can't open pictures from Files inside a reply. Try again: it will be told in words.",
+      });
+    } finally {
+      ai.refuseAfterTool = null;
+    }
+    expect(await limits()).toEqual({ noToolImages: true });
+    ai.calls.push({ name: 'file_read', args: [{ id: big.id }] });
+    await say('Open it now');
+    expect(readResult().error).toContain("This route can't open pictures from Files inside a reply.");
+    await say('Look at this one', [other.id]);
+    expect(pictures()).toHaveLength(1);
+  });
+
+  it('calibrates on the text alone: the pictures are kept apart in the usage row', async () => {
+    await route('openai');
+    await yana.db.pool.query(
+      `update messages set ended_at = now() - interval '2 hours' where chat_id = $1 and role = 'assistant'`,
+      [chat],
+    );
+    const shot = (await upload('calibrate.jpg', await photo(1200, 1600, '#556677'))).json;
+    const tokens = Math.ceil((shot.width * shot.height) / 750);
+    ai.promptTokens = 10_000 + tokens;
+    try {
+      const sent = await say('What is in it?', [shot.id]);
+      const usage = (
+        await yana.db.pool.query('select estimate, images, input from ai_usage where message_id = $1 and step = 0', [
+          sent.ended.id,
+        ])
+      ).rows[0];
+      expect(usage.images).toBe(tokens);
+      expect(usage.estimate).toBeLessThan(10_000);
+      const service = yana.app.get(ChatService);
+      // The multiplier is worked out on the provider's count without the pictures' tokens.
+      const { multiplierOf } = await import('../src/chat/size');
+      expect(await service.multiplier(chat, { connectionId, model: 'test-model' })).toBe(
+        multiplierOf({ estimate: usage.estimate, input: 10_000 }),
+      );
+    } finally {
+      ai.promptTokens = null;
+    }
+  });
+
+  it('gives only the deletion line for a picture read before and deleted since', async () => {
+    await route('openai');
+    const gone = (await upload('gone-note.jpg', await photo(200, 100, '#111111'))).json;
+    ai.calls.push({ name: 'file_read', args: [{ id: gone.id }] });
+    await say('Read the note');
+    expect((await admin.request('DELETE', `/api/files/${gone.id}`)).status).toBe(204);
+    await say('What did it say?');
+    const results = sentOf()
+      .filter((message) => message.role === 'tool')
+      .map((message) => textOf(message.content));
+    expect(results.at(-1)).toBe('gone-note.jpg has since been deleted.');
+    expect(JSON.stringify(sentOf())).not.toContain('gone-note.jpg, a photo:');
+  });
+  it("takes a model that nothing describes to see pictures on a vendor's own route only, unless something says no", async () => {
+    const sight = async () => (await admin.get(`/api/assistants/${assistant}/chat`)).json.seesImages;
+    // This server has no catalog (MODEL_CATALOG off), and the list says nothing of the model.
+    await route('openai', null);
+    expect(await sight()).toBe(true);
+    expect(await yana.app.get(AiService).toolImages({ connectionId, model: 'test-model' })).toBe(true);
+    await route('openrouter', null);
+    expect(await sight()).toBe(false);
+    await route('openai-compatible', null);
+    expect(await sight()).toBe(false);
+    // A catalog that says no wins.
+    const { ModelCatalogService } = await import('../src/ai/model-catalog');
+    const catalog = vi
+      .spyOn(yana.app.get(ModelCatalogService), 'current')
+      .mockReturnValue({ lookup: () => ({ supported: [], unsupported: [], supportsVision: false }) });
+    try {
+      await route('openai', null);
+      expect(await sight()).toBe(false);
+    } finally {
+      catalog.mockRestore();
+    }
+    await route('openai');
+  });
+});
+
+describe('chat commands', () => {
+  const fresh = async () => {
+    const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
+    const assistant = (
+      await admin.post(`/api/spaces/${spaceId}/assistants`, {
+        name: 'River',
+        personality: null,
+        kite: null,
+        instructions: '',
+        about: '',
+      })
+    ).json.id as string;
+    const chat = (await admin.get(`/api/assistants/${assistant}/chat`)).json.chatId as string;
+    return { assistant, chat, path: `/api/chats/${chat}` };
+  };
+  const summarized = async (chat: string, text: string) => {
+    const old = await yana.db.pool.query(
+      "insert into messages (chat_id,role,text) values ($1,'user',$2) returning seq",
+      [chat, text],
+    );
+    await yana.db.pool.query(
+      `insert into chat_summaries (chat_id, through_seq, text, period_start, period_end, model)
+       values ($1, $2, 'Old discussion', now(), now(), 'test')`,
+      [chat, old.rows[0].seq],
+    );
+  };
+
+  it('never stores or queues slash drafts, even during a reply, and leaves slashes inside prose alone', async () => {
+    const { assistant, path } = await fresh();
+    const page = await listen(admin);
+    const before = ai.requests.length;
+    ai.hold = true;
+    const sent = await admin.post(`${path}/messages`, { text: 'Explain /help please' });
+    try {
+      await page.until((event) => event.type === 'delta' && event.messageId === sent.json.reply.id);
+      for (const text of ['/', ' \n/hhh', '/compact', '/find private text', '/reset-messages']) {
+        expect((await admin.post(`${path}/messages`, { text })).status).toBe(400);
+      }
+      expect((await admin.post(`${path}/compact`)).status).toBe(409);
+      expect((await admin.get(`${path}/reset-messages`)).status).toBe(409);
+      expect(await messagesOf(admin, assistant)).toHaveLength(2);
+    } finally {
+      ai.hold = false;
+      ai.release();
+      await page.ended(sent.json.reply.id);
+      page.close();
+    }
+    expect((await admin.post(`${path}/messages`, { text: '/about' })).status).toBe(400);
+    expect(ai.requests).toHaveLength(before + 1);
+  });
+
+  it('reports effective models and estimates the current conversation, not the entire saved transcript', async () => {
+    const { assistant, chat, path } = await fresh();
+    const before = ai.requests.length;
+    await yana.db.pool.query("update assistants set effort_level = 'quick' where id = $1", [assistant]);
+    await summarized(chat, 'old words '.repeat(2000));
+    await yana.db.pool.query("insert into messages (chat_id,role,text) values ($1,'user','What next?')", [chat]);
+    expect((await sara.get(`${path}/about`)).status).toBe(404);
+    const about = await admin.get(`${path}/about`);
+    expect(about.status).toBe(200);
+    expect(about.json).toMatchObject({
+      replyModel: 'test-model',
+      backgroundModel: 'test-model',
+      effort: 'quick',
+      memory: 'off',
+    });
+    expect(about.json.contextWindow).toBeGreaterThan(0);
+    expect(about.json.chatTokens).toBeGreaterThan(0);
+    expect(about.json.chatTokens).toBeLessThan(100);
+    expect(ai.requests).toHaveLength(before);
+  });
+
+  it('totals the recorded tokens of just this chat for today and all time, including the summary', async () => {
+    const { chat, path } = await fresh();
+    await yana.db.pool.query(
+      `insert into ai_usage (created_at,chat_id,kind,model,input,output,cache_read,cache_write) values
+       (now() - interval '2 days',$1,'reply','example',70,8,25,10),
+       (now(),$1,'reply','example',100,20,60,null), (now(),$1,'summary','writer',40,10,null,null),
+       (now(),$2,'reply','example',999,999,999,999)`,
+      [chat, chatId],
+    );
+    expect((await sara.get(`${path}/usage`)).status).toBe(404);
+    const usage = await admin.get(`${path}/usage`);
+    expect(usage.status).toBe(200);
+    expect(usage.json).toMatchObject({
+      timeZone: 'Asia/Riyadh',
+      today: { input: 140, output: 30, cacheRead: 60, cacheWrite: null },
+      overall: { input: 210, output: 38, cacheRead: 85, cacheWrite: 10 },
+    });
+  });
+
+  it('finds literal text on both sides of a summary, including unloaded pages, without an AI call', async () => {
+    const { chat, path } = await fresh();
+    const before = ai.requests.length;
+    await summarized(chat, '100%_Old');
+    await yana.db.pool.query(
+      "insert into messages (chat_id,role,text) select $1,'user','100 more' from generate_series(1,220)",
+      [chat],
+    );
+    await yana.db.pool.query(
+      "insert into messages (chat_id,role,text) values ($1,'assistant','100%_NEW'),($2,'user','100%_Other')",
+      [chat, chatId],
+    );
+    const text = '100%_';
+    expect((await sara.post(`${path}/find`, { text })).status).toBe(404);
+    expect((await admin.post(`${path}/find`, { text: '  ' })).status).toBe(400);
+    const found = await admin.post(`${path}/find`, { text });
+    expect(found.status).toBe(200);
+    expect(found.json.matches.map((m: ChatMessage) => m.text)).toEqual(['100%_NEW', '100%_Old']);
+    const page = await admin.post(`${path}/find`, { text: '100' });
+    expect(page.json.hasEarlier).toBe(true);
+    const next = await admin.post(`${path}/find`, { text: 'old', before: page.json.matches.at(-1).seq });
+    expect(next.json.matches).toMatchObject([{ role: 'user', text: '100%_Old' }]);
+    expect(ai.requests).toHaveLength(before);
+  });
+
+  // Enough to benefit from a shorter context, below the automatic threshold.
+  const conversation = async (chat: string) => {
+    await yana.db.pool.query(
+      `insert into messages (chat_id, role, text) values
+       ($1,'user',repeat('Earlier details. ',400)),($1,'assistant','Noted.'),
+       ($1,'user','What happens next?'),($1,'assistant','We leave at six.')`,
+      [chat],
+    );
+  };
+
+  it('compacts early with the normal Basic save and divider, keeps the messages and skips a second call', async () => {
+    const { assistant, chat, path } = await fresh();
+    const page = await listen(admin);
+    const summaries = ai.summaryRequests.length;
+    const saves = ai.saveRequests.length;
+    const replies = ai.requests.length;
+    await admin.put('/api/settings/memory', { mode: 'basic' });
+    ai.summary = 'The earlier plan was agreed.';
+    try {
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'nothing' });
+      await conversation(chat);
+      const original = await messagesOf(admin, assistant);
+      expect((await sara.post(`${path}/compact`)).status).toBe(404);
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'compacted' });
+      const mark = await page.until((event) => event.type === 'summary' && event.chatId === chat && event.summary);
+      expect(mark.throughSeq).toBe(original[1]?.seq);
+      expect(await messagesOf(admin, assistant)).toEqual(original);
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'nothing' });
+      expect(ai.requests).toHaveLength(replies);
+      expect(ai.summaryRequests).toHaveLength(summaries + 1);
+      expect(ai.saveRequests).toHaveLength(saves + 1);
+      expect(JSON.stringify(ai.summaryRequests.at(-1))).not.toContain('/compact');
+      const sent = await admin.post(`${path}/messages`, { text: 'And after that?' });
+      await page.ended(sent.json.reply.id);
+      const input = ai.requests
+        .at(-1)
+        ?.messages.map((m) => m.content)
+        .join(' ');
+      expect(input).toContain(ai.summary);
+      expect(input).toContain('We leave at six.');
+      expect(input).not.toContain('Earlier details.');
+    } finally {
+      page.close();
+      ai.summary = '';
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
+  it('rejects duplicate compaction and drops an outdated result when a correction arrives', async () => {
+    const { assistant, chat, path } = await fresh();
+    await conversation(chat);
+    await yana.db.pool.query("update messages set created_at = now() - interval '25 hours' where chat_id = $1", [chat]);
+    const preview = await admin.get(`${path}/reset-messages`);
+    const before = ai.summaryRequests.length;
+    ai.summary = 'A superseded summary.';
+    ai.holdSummary = true;
+    const pending = admin.post(`${path}/compact`);
+    try {
+      await vi.waitFor(() => expect(ai.summaryRequests).toHaveLength(before + 1));
+      expect((await admin.post(`${path}/compact`)).status).toBe(409);
+      expect((await admin.post(`${path}/reset-messages`, { ...preview.json, confirm: true })).status).toBe(409);
+      const page = await listen(admin);
+      const sent = await admin.post(`${path}/messages`, { text: 'Correction: we leave at eight.' });
+      await page.ended(sent.json.reply.id);
+      page.close();
+    } finally {
+      ai.holdSummary = false;
+      ai.releaseSummary();
+      await pending;
+      ai.summary = '';
+    }
+    expect((await pending).json).toEqual({ status: 'changed' });
+    await yana.app.get(SummaryService).settled(chat);
+    expect((await admin.get(`/api/assistants/${assistant}/chat`)).json.summary).toBeNull();
+    expect(ai.summaryRequests).toHaveLength(before + 1);
+  });
+
+  it('can save Basic notes on an earlier complete exchange when the latest reply stopped', async () => {
+    const { assistant, chat, path } = await fresh();
+    await conversation(chat);
+    await yana.db.pool.query(
+      "update messages set status='stopped' where chat_id=$1 and seq=(select max(seq) from messages where chat_id=$1)",
+      [chat],
+    );
+    await admin.put('/api/settings/memory', { mode: 'basic' });
+    ai.summary = 'The travel details were discussed.';
+    ai.saveCalls = [{ content: 'Prefers the train' }];
+    try {
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'compacted' });
+      expect((await admin.get(`/api/assistants/${assistant}/memory`)).json.notes).toContain('Prefers the train');
+      expect((await messagesOf(admin, assistant))[1]?.tools).toMatchObject([{ name: 'learned' }]);
+    } finally {
+      ai.summary = '';
+      ai.saveCalls = [];
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
+  it('refuses a stale reset when another tab retried a reply in place after the preview', async () => {
+    const { assistant, chat, path } = await fresh();
+    await conversation(chat);
+    const last = (await messagesOf(admin, assistant)).at(-1);
+    await yana.db.pool.query("update messages set created_at=now()-interval '2 days' where chat_id=$1", [chat]);
+    await yana.db.pool.query("update messages set status='failed' where id=$1", [last?.id]);
+    const preview = await admin.get(`${path}/reset-messages`);
+    expect(preview.json).toMatchObject({ remove: 4, keep: 0 });
+    const page = await listen(admin);
+    const retry = await admin.post(`${path}/messages/${last?.id}/retry`, { attempt: 1 });
+    const ended = await page.ended(retry.json.reply.id, 2);
+    page.close();
+    expect(ended.status).toBe('complete');
+    await yana.app.get(SummaryService).settled(chat);
+    expect((await admin.post(`${path}/reset-messages`, { ...preview.json, confirm: true })).status).toBe(409);
+    expect((await messagesOf(admin, assistant)).at(-1)?.text).toBe(ended.text);
+  });
+
+  it('skips the extra Basic call if no completed reply can accept notes', async () => {
+    const { chat, path } = await fresh();
+    await conversation(chat);
+    await yana.db.pool.query("update messages set status='failed' where chat_id=$1 and role='assistant'", [chat]);
+    await admin.put('/api/settings/memory', { mode: 'basic' });
+    const saves = ai.saveRequests.length;
+    ai.summary = 'Travel details.';
+    try {
+      expect((await admin.post(`${path}/compact`)).json).toEqual({ status: 'compacted' });
+      expect(ai.saveRequests).toHaveLength(saves);
+    } finally {
+      ai.summary = '';
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
+  it('resets confirmed older history, summaries, audio and workflow data without losing memory, usage or files', async () => {
+    const { assistant, chat, path } = await fresh();
+    const file = await admin.upload(`/api/assistants/${assistant}/files`, 'plans.txt', Buffer.from('Our schedule'));
+    const page = await listen(admin);
+    const old = await admin.post(`${path}/messages`, { text: 'Old itinerary', files: [file.json.id] });
+    await page.ended(old.json.reply.id);
+    await yana.app.get(SummaryService).settled(chat);
+    const db = yana.db.pool;
+    await db.query("update messages set created_at = now() - interval '25 hours' where chat_id = $1", [chat]);
+    await db.query(
+      `insert into memory_notes (assistant_id,user_id,content) select assistant_id,user_id,'Saved fact' from chats where id=$1`,
+      [chat],
+    );
+    await db.query(
+      `insert into speech_cache (message_id,piece,key,mime_type,audio) values ($1,0,'key','audio/wav','audio')`,
+      [old.json.reply.id],
+    );
+    await db.query(
+      `insert into messages (chat_id,role,text,created_at) values ($1,'user','Recent question',now()-interval '23 hours'),
+       ($1,'assistant','Recent answer',now()-interval '23 hours')`,
+      [chat],
+    );
+    // The newest summary also covers a retained message. Any part of that summary can contain removed history.
+    await db.query(
+      `insert into chat_summaries (chat_id,through_seq,text,period_start,period_end,model)
+       select chat_id,seq,'Old context',now(),now(),'test' from messages where chat_id=$1 and role='assistant'`,
+      [chat],
+    );
+    const calls = [ai.requests.length, ai.summaryRequests.length, ai.saveRequests.length];
+    const reset = `${path}/reset-messages`;
+    const preview = await admin.get(reset);
+    expect(preview.status).toBe(200);
+    expect(preview.json).toMatchObject({ remove: 2, keep: 2, throughSeq: old.json.reply.seq });
+    expect((await sara.get(reset)).status).toBe(404);
+    const confirmed = { ...preview.json, confirm: true };
+    expect((await sara.post(reset, confirmed)).status).toBe(404);
+    expect((await admin.post(reset, preview.json)).status).toBe(400);
+    expect((await admin.post(reset, { ...confirmed, throughSeq: old.json.reply.seq + 1 })).status).toBe(409);
+    expect(await messagesOf(admin, assistant)).toHaveLength(4);
+    const result = await admin.post(reset, confirmed);
+    expect(result.status).toBe(200);
+    const event = await page.until((event) => event.type === 'reset' && event.chatId === chat && event);
+    expect(event.deletedThrough).toBe(old.json.reply.seq);
+    const current = (await admin.get(`/api/assistants/${assistant}/chat`)).json;
+    expect(current).toMatchObject({ summary: null, deletedThrough: old.json.reply.seq, hasEarlier: false });
+    expect(current.messages.map((m: ChatMessage) => m.text)).toEqual(['Recent question', 'Recent answer']);
+    expect((await admin.post(`${path}/find`, { text: 'itinerary' })).json.matches).toEqual([]);
+    expect((await admin.get(`/api/files/${file.json.id}/text`)).status).toBe(200);
+    expect(
+      (await db.query('select content from memory_notes where assistant_id=$1', [assistant])).rows[0].content,
+    ).toBe('Saved fact');
+    expect((await db.query('select id from ai_usage where chat_id=$1', [chat])).rows.length).toBeGreaterThan(0);
+    expect((await db.query('select 1 from speech_cache where message_id=$1', [old.json.reply.id])).rowCount).toBe(0);
+    expect(
+      (await db.query('select 1 from dbos.operation_outputs where workflow_uuid=$1', [`reply:${old.json.reply.id}:1`]))
+        .rowCount,
+    ).toBe(0);
+    expect([ai.requests.length, ai.summaryRequests.length, ai.saveRequests.length]).toEqual(calls);
+    const sent = await admin.post(`${path}/messages`, { text: 'Remind me.' });
+    await page.ended(sent.json.reply.id);
+    page.close();
+    const input = JSON.stringify(ai.requests.at(-1)?.messages);
+    expect(input).toContain('Recent question');
+    expect(input).not.toMatch(/Old itinerary|Old context|Our schedule/);
+  });
+
+  it('requires a fresh preview when the 24-hour boundary moves and can leave an inactive chat empty', async () => {
+    const { assistant, chat, path } = await fresh();
+    const reset = `${path}/reset-messages`;
+    await conversation(chat);
+    expect((await admin.get(reset)).json).toMatchObject({ remove: 0, keep: 4 });
+    await yana.db.pool.query(
+      "update messages set created_at=now()-interval '25 hours' where chat_id=$1 and role='user'",
+      [chat],
+    );
+    const before = await admin.get(reset);
+    await yana.db.pool.query("update messages set created_at=now()-interval '2 days' where chat_id=$1", [chat]);
+    expect((await admin.post(reset, { ...before.json, confirm: true })).status).toBe(409);
+    expect(await messagesOf(admin, assistant)).toHaveLength(4);
+    const all = await admin.get(reset);
+    expect(all.json).toMatchObject({ remove: 4, keep: 0 });
+    expect((await admin.post(reset, { ...all.json, confirm: true })).status).toBe(200);
+    expect(await messagesOf(admin, assistant)).toEqual([]);
+    expect((await admin.get(`/api/assistants/${assistant}`)).json).toMatchObject({
+      chatId: chat,
+      newest: null,
+      deletedThrough: all.json.throughSeq,
+    });
+    expect((await admin.get(reset)).json).toMatchObject({ remove: 0, keep: 0 });
   });
 });

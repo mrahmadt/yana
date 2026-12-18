@@ -113,6 +113,28 @@ describe('saved replies', () => {
     expect((await owner.get(work.path)).json).toEqual([copies[1]]);
   });
 
+  it('keeps saved replies on chat reset and protects only the copies whose originals were removed', async () => {
+    const work = await space('Travel');
+    const old = await exchange(work.assistant, 'What should I pack?', 'Bring a **jacket**.');
+    await yana.db.pool.query("update messages set created_at = now() - interval '25 hours' where chat_id = $1", [
+      old.chat,
+    ]);
+    const recent = await exchange(work.assistant, 'When do we leave?', 'At noon.');
+    const saved = await owner.post(work.path, old);
+    const kept = await owner.post(work.path, recent);
+    const reset = `/api/chats/${old.chat}/reset-messages`;
+    const preview = await owner.get(reset);
+    expect(preview.json).toMatchObject({ remove: 2, keep: 2 });
+    expect((await owner.post(reset, { ...preview.json, confirm: true })).status).toBe(200);
+    expect((await owner.get(work.path)).json).toMatchObject([
+      { ...kept.json, text: 'At noon.' },
+      { ...saved.json, messageId: null, text: 'Bring a **jacket**.', sources },
+    ]);
+    expect((await owner.request('DELETE', `${work.path}/${saved.json.id}`)).status).toBe(409);
+    expect((await owner.request('DELETE', `${work.path}/${kept.json.id}`)).status).toBe(204);
+    expect((await owner.get(`${work.path}/marks`)).json).toEqual([{ ...saved.json, messageId: null }]);
+  });
+
   it('isolates both collections and writes by owner and space, and removes the copies with the space', async () => {
     const work = await space('Private');
     const home = await space('Personal');

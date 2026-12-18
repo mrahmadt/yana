@@ -65,6 +65,26 @@ export class FilesController {
       .send(bytes);
   }
 
+  // A picture's thumbnail, and its resized copy for the preview: answered as `content` is.
+  @Get('files/:id/thumbnail')
+  thumbnail(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Res() reply: FastifyReply) {
+    return this.sendCopy(request, id, 'thumbnail', reply);
+  }
+
+  @Get('files/:id/sized')
+  sized(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Res() reply: FastifyReply) {
+    return this.sendCopy(request, id, 'sized', reply);
+  }
+
+  private async sendCopy(request: AuthedRequest, id: string, which: 'sized' | 'thumbnail', reply: FastifyReply) {
+    const { bytes, type } = await this.files.copy(userId(request), id, which);
+    return reply
+      .header('content-type', type)
+      .header('x-content-type-options', 'nosniff')
+      .header('cache-control', 'private, no-store')
+      .send(bytes);
+  }
+
   @Get('files/:id/text')
   text(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileText> {
     return this.files.preview(userId(request), id);

@@ -7,16 +7,22 @@ export {
   fitted,
   type GeneratedReply,
   generateReply,
+  type ImageLoader,
+  type ImageRef,
+  imageTokens,
   isStuck,
   languageModel,
   listModels,
+  messageSize,
   ownSearchTools,
   type ReplyPart,
   type SavedStep,
   streamReply,
+  takesToolImages,
   testEmbedding,
   testModel,
   type Usage,
+  vendorRoute,
 } from './ai';
 export {
   CATALOG_URLS,
@@ -34,7 +40,7 @@ export {
 } from './chatgpt';
 export { type CopilotAttempt, type CopilotPoll, pollCopilotSignIn, startCopilotSignIn } from './copilot';
 export { REASONING_EFFORT_LEVELS, type ReasoningEffort } from './effort';
-export { AiError, type AiErrorCode, toAiError } from './errors';
+export { AiError, type AiErrorCode, cleanError, pictureRefusal, toAiError } from './errors';
 export type { ModelKind } from './list-models';
 export { modelKey, TRUSTED_JUDGE_MODELS } from './model-key';
 export { PROVIDERS } from './providers';

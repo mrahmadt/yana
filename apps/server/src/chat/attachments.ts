@@ -113,6 +113,16 @@ export function fileReference(name: string, removed: boolean, id?: string | null
     : `[A file was attached here: ${named}. Its content is no longer in view; open it again with file_read when it is needed.]`;
 }
 
+// What names a picture in its message, for the model to name it and open it again; `blind`: the model cannot see it.
+export const photoLine = (name: string, id: string, blind = false) =>
+  `[Photo: ${name} (id ${id})]${blind ? " (this model can't see pictures)" : ''}`;
+
+// What file_read gives the model before a picture.
+export const photoResult = (name: string) => `${name}, a photo:`;
+
+// The most pictures in view in one request: the newest; older ones go as their reference line.
+export const IMAGES_IN_VIEW = 8;
+
 // The person's message as the model gets it: the file first, then their words.
 export const withFile = (file: string, text: string) => (text ? `${file}\n${text}` : file);
 

@@ -247,6 +247,8 @@ export const chats = pgTable('chats', {
   // failed, was seen and then succeeded on Try again is news again.
   readSeq: bigint('read_seq', { mode: 'number' }).notNull().default(0),
   readAttempt: integer('read_attempt').notNull().default(0),
+  // The last message removed by a reset, so reconnecting pages can discard older messages and summaries.
+  deletedThrough: bigint('deleted_through', { mode: 'number' }).notNull().default(0),
   // A summary that could not be written after the reply with this seq: the next try waits until the chat has grown.
   summaryFailedSeq: bigint('summary_failed_seq', { mode: 'number' }),
   // Basic memory's save before a summary has read the messages up to this seq.
@@ -418,6 +420,8 @@ export const aiUsage = pgTable(
     workflowId: text('workflow_id'),
     // Yana's own count of what the first call of a reply sent, before any multiplier: with `input`, it calibrates.
     estimate: integer('estimate'),
+    // What the pictures of that call count, apart from the text: left out of the calibration.
+    images: integer('images'),
     input: integer('input'),
     output: integer('output'),
     cacheRead: integer('cache_read'),
@@ -468,7 +472,7 @@ export const files = pgTable(
       .references(() => assistants.id, { onDelete: 'cascade' }),
     // The original name, as shown.
     name: text('name').notNull(),
-    // For the icon and the preview: text, markdown, csv, json or code.
+    // For the icon and the preview: text, markdown, csv, json, code or image.
     kind: text('kind').notNull(),
     // For download, as `text/plain; charset=utf-8`.
     mediaType: text('media_type').notNull(),
@@ -476,6 +480,9 @@ export const files = pgTable(
     sha256: text('sha256').notNull(),
     // The length of its text in characters, for the size check before sending.
     chars: integer('chars').notNull(),
+    // A picture: the size of its resized copy in pixels, for the size check before sending. Null for text.
+    width: integer('width'),
+    height: integer('height'),
     // The name shown, when the file was renamed; `name` stays the upload's name, which the disk and a retried upload
     // use.
     displayName: text('display_name'),

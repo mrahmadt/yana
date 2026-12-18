@@ -1,6 +1,7 @@
+import { APICallError } from 'ai';
 import { describe, expect, it } from 'vitest';
 import { listModels } from './ai';
-import { AiError, httpError, toAiError } from './errors';
+import { AiError, cleanError, httpError, toAiError } from './errors';
 import { json, stubFetch } from './test-helpers';
 
 describe('httpError', () => {
@@ -15,6 +16,77 @@ describe('httpError', () => {
     [500, '', 'provider'],
   ])('maps HTTP %i to %s', (status, text, code) => {
     expect(httpError(status, text, 'OpenAI').code).toBe(code);
+  });
+
+  it('tells a model that takes no pictures, and not a picture that is too large or damaged', () => {
+    for (const text of [
+      'No endpoints found that support image input',
+      'This model does not support image input.',
+      '{"error":"model does not support images"}',
+      'Image input is not supported for this model',
+    ])
+      expect(httpError(400, text, 'OpenRouter').code).toBe('images');
+    for (const text of [
+      'Image is too large: at most 5 MB',
+      'This model does not support images larger than 5 MB',
+      'Could not process image',
+      'Too many images: at most 20',
+      'This model does not support images in tool results',
+    ])
+      expect(httpError(400, text, 'OpenRouter').code).not.toBe('images');
+    // Pictures in a tool's result, and a picture too large, are told apart; damage and count say nothing.
+    expect(httpError(400, 'Image content is not supported in tool messages', 'X').code).toBe('tool_images');
+    expect(httpError(400, 'This model does not support images in tool results', 'X').code).toBe('tool_images');
+    expect(httpError(400, 'This model does not support images larger than 5 MB', 'X').code).toBe('too_large');
+    expect(httpError(400, 'Could not process image', 'X').code).toBe('provider');
+    expect(httpError(413, 'Request Entity Too Large', 'X').code).toBe('too_large');
+    // Size and count come first and learn nothing of the model; one format the model does not take learns nothing.
+    expect(httpError(413, 'Image in tool result exceeds 5 MB', 'X').code).toBe('too_large');
+    // A 413 is the model's context only when it names a token limit.
+    expect(httpError(413, 'Input too large', 'X').code).toBe('too_large');
+    expect(toAiError(cleanError({ error: { message: 'Input too large', code: 413 } }), 'X').code).toBe('too_large');
+    expect(httpError(413, 'Input is too long: the maximum context length is 200,000 tokens', 'X').code).toBe('context');
+    expect(httpError(400, 'This request has 4 images, exceeding the maximum of three images', 'X').code).toBe(
+      'too_large',
+    );
+    expect(httpError(400, 'This model does not support image/png', 'X').code).toBe('provider');
+    expect(httpError(400, 'This model does not support WebP images', 'X').code).toBe('provider');
+    // Named in a tool's result: only those.
+    expect(httpError(400, 'Image input is not supported in tool messages', 'X').code).toBe('tool_images');
+  });
+
+  it('keeps the message of a structured streamed failure, and what kind of failure it is', () => {
+    const context = cleanError({ message: "This model's maximum context length is 32768 tokens.", code: 400 });
+    expect(context).toBeInstanceOf(Error);
+    expect((context as Error).message).toBe("This model's maximum context length is 32768 tokens.");
+    expect(toAiError(context, 'OpenRouter')).toMatchObject({ code: 'context', limit: 32768 });
+    const nested = cleanError({ error: { message: 'No endpoints found that support image input', code: 404 } });
+    expect(toAiError(nested, 'OpenRouter').code).toBe('images');
+    // A streamed 413 keeps its status: a refusal for size.
+    const large = cleanError({ error: { message: 'Payload too large', code: 413 } });
+    expect(large).toMatchObject({ statusCode: 413 });
+    expect(toAiError(large, 'OpenRouter').code).toBe('too_large');
+    expect(toAiError(cleanError({ message: 'Request rejected', status: 413 }), 'X').code).toBe('too_large');
+    const unnamed = cleanError({ code: 'x', detail: 'model does not support images' });
+    expect(toAiError(unnamed, 'OpenRouter').code).toBe('images');
+  });
+
+  it('keeps nothing of the request in a failure, and no long run of encoded data', () => {
+    const picture = 'A'.repeat(5000);
+    const failure = new APICallError({
+      message: `Bad image data:image/jpeg;base64,${picture}`,
+      url: 'https://api.example/v1',
+      requestBodyValues: { messages: [{ content: [{ image_url: `data:image/jpeg;base64,${picture}` }] }] },
+      statusCode: 400,
+      responseBody: `{"error":"bad ${picture}"}`,
+    });
+    const clean = cleanError(failure);
+    expect(APICallError.isInstance(clean)).toBe(true);
+    expect(JSON.stringify(clean)).not.toContain('AAAAAAAAAA');
+    expect(JSON.stringify({ ...(clean as object) })).not.toContain('AAAAAAAAAA');
+    expect(clean).toMatchObject({ statusCode: 400, requestBodyValues: {} });
+    const plain = cleanError(Object.assign(new Error(`stream ${picture}`), { statusCode: 400 }));
+    expect(plain).toMatchObject({ statusCode: 400, message: 'stream [data]' });
   });
 
   it('never copies what the provider said', () => {
