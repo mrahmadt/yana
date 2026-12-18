@@ -16,6 +16,7 @@ import { aiUsage, chatSummaries, chats, messages } from '../db/schema';
 import { MemoryService } from '../memory/memory.service';
 import { DB } from '../tokens';
 import { ChatService } from './chat.service';
+import { messageContains } from './chat-search';
 import { forgetReplyWorkflows } from './durable';
 import { ChatEvents } from './events';
 import { PER_MESSAGE, rawTokens, roomOf, UNCALIBRATED } from './size';
@@ -101,7 +102,10 @@ export class ChatCommands {
       // also removes its file links, file reads and speech cache; the files themselves belong to the assistant.
       await tx.delete(chatSummaries).where(eq(chatSummaries.chatId, chatId));
       await tx.delete(messages).where(and(eq(messages.chatId, chatId), older));
-      await tx.update(chats).set({ deletedThrough: throughSeq, summaryFailedSeq: null }).where(eq(chats.id, chatId));
+      await tx
+        .update(chats)
+        .set({ deletedThrough: throughSeq, searchThrough: 0, summaryFailedSeq: null })
+        .where(eq(chats.id, chatId));
       return { type: 'reset', chatId, assistantId, deletedThrough: throughSeq, keep };
     });
     this.events.publish(userId, event);
@@ -212,13 +216,7 @@ export class ChatCommands {
     const rows = await this.db
       .select({ seq: messages.seq, role: messages.role, text: messages.text, createdAt: messages.createdAt })
       .from(messages)
-      .where(
-        and(
-          eq(messages.chatId, chatId),
-          before ? lt(messages.seq, before) : undefined,
-          sql`strpos(lower(${messages.text}), lower(${text})) > 0`,
-        ),
-      )
+      .where(and(eq(messages.chatId, chatId), before ? lt(messages.seq, before) : undefined, messageContains(text)))
       .orderBy(desc(messages.seq))
       .limit(SEARCH_PAGE + 1);
     return {
