@@ -5,6 +5,7 @@ import {
   Code,
   Download,
   FileText,
+  FileType,
   FileX,
   Image as ImageIcon,
   Loader2,
@@ -54,8 +55,25 @@ export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'
 
 export const thumbnailAddress = (id: string) => `/api/files/${id}/thumbnail`;
 export const sizedAddress = (id: string) => `/api/files/${id}/sized`;
+// A PDF as itself, in the browser's own viewer: it opens in a new tab, with nothing of this page going along.
+export const viewAddress = (id: string) => `/api/files/${id}/view`;
+export const NEW_TAB = { target: '_blank', rel: 'noopener noreferrer' } as const;
 
-// A file's sign: a picture's thumbnail, or the icon of its kind.
+// Opens a PDF in a new tab from where no link can be drawn, such as a menu item: through a link all the same.
+export function openView(id: string): void {
+  const link = document.createElement('a');
+  link.href = viewAddress(id);
+  link.target = NEW_TAB.target;
+  link.rel = NEW_TAB.rel;
+  link.click();
+}
+
+// Whether a file shows a thumbnail: a picture, or a PDF's first page, unless loading it failed.
+export const thumbOf = (file: { id: string | null; kind: FileKind }, failed: string | null = null) =>
+  (file.kind === 'image' || file.kind === 'pdf') && file.id !== null && failed !== file.id;
+
+// A file's sign: the thumbnail of a picture or of a PDF's first page, or the icon of its kind. A PDF without a
+// thumbnail (the server has none) shows its icon.
 export function FileThumb({
   file,
   size = 18,
@@ -63,15 +81,33 @@ export function FileThumb({
   file: { id: string | null; name: string; kind: FileKind };
   size?: number;
 }) {
-  if (file.kind === 'image' && file.id)
+  // The file whose thumbnail could not be loaded.
+  const [failed, setFailed] = useState<string | null>(null);
+  if (thumbOf(file, failed) && file.id)
     return (
-      <img className="file-thumb" src={thumbnailAddress(file.id)} alt={file.name} loading="lazy" decoding="async" />
+      <img
+        className={file.kind === 'pdf' ? 'file-thumb file-thumb-page' : 'file-thumb'}
+        src={thumbnailAddress(file.id)}
+        alt={file.name}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailed(file.id)}
+      />
     );
   return <FileIcon kind={file.kind} size={size} />;
 }
 
 export function FileIcon({ kind, size = 18 }: { kind: FileKind; size?: number }) {
-  const Icon = kind === 'csv' ? Sheet : kind === 'code' ? Code : kind === 'image' ? ImageIcon : FileText;
+  const Icon =
+    kind === 'csv'
+      ? Sheet
+      : kind === 'code'
+        ? Code
+        : kind === 'image'
+          ? ImageIcon
+          : kind === 'pdf'
+            ? FileType
+            : FileText;
   return <Icon size={size} className="file-icon" aria-hidden="true" />;
 }
 
@@ -92,6 +128,18 @@ export function FileCard({
           <Trans i18nKey="files.removedCard" values={{ name: file.name }} components={{ name: <bdi /> }} />
         </span>
       </div>
+    );
+  if (file.kind === 'pdf')
+    return (
+      <a
+        className="file-card"
+        href={viewAddress(file.id)}
+        {...NEW_TAB}
+        aria-label={t('files.openPdf', { name: file.name })}
+      >
+        <FileThumb file={file} />
+        <bdi className="file-name">{file.name}</bdi>
+      </a>
     );
   return (
     <button type="button" className="file-card" aria-label={t('files.preview', { name: file.name })} onClick={onOpen}>
@@ -169,7 +217,16 @@ export function AttachChip({
   );
   return (
     <div className={`attach-chip ${error ? 'failed' : ''}`} aria-busy={uploading || undefined}>
-      {open ? (
+      {open && fileId && kind === 'pdf' ? (
+        <a
+          className="attach-chip-open"
+          href={viewAddress(fileId)}
+          {...NEW_TAB}
+          aria-label={t('files.openPdf', { name })}
+        >
+          {body}
+        </a>
+      ) : open ? (
         <button type="button" className="attach-chip-open" aria-label={t('files.preview', { name })} onClick={open}>
           {body}
         </button>
