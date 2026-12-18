@@ -449,6 +449,8 @@ export default interface Resources {
       "remove": "Delete reminder",
       "save": "Save reminder",
       "time": "Time",
+      "undo": "Undo",
+      "undone": "Undone",
       "when": "{{date}} · {{time}}",
       "zone": "Times in {{zone}}"
     },
