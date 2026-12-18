@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MESSAGE_MAX } from './chat';
+import type { UsageTotals } from './usage';
 
 export const ROUTINE_LIMIT = 50;
 
@@ -40,13 +41,15 @@ const validWindow = ({ time, repeat }: { time: string; repeat?: Repeat | null })
   repeat?.kind !== 'interval' || !repeat.until || repeat.until > time;
 const windowError = 'Choose an end time after the start time.';
 export const RoutinePreviewSchema = z.object(schedule).refine(validWindow, windowError);
+const name = z
+  .string()
+  .trim()
+  .nullish()
+  .transform((value) => value || null);
 export const ReminderInputSchema = z
   .object({
-    name: z
-      .string()
-      .trim()
-      .nullish()
-      .transform((name) => name || null),
+    kind: z.literal('reminder').optional(),
+    name,
     message: z
       .string()
       .max(MESSAGE_MAX)
@@ -56,8 +59,17 @@ export const ReminderInputSchema = z
     expectedNext: z.iso.datetime().optional(),
   })
   .refine(validWindow, windowError);
+const WorkInputSchema = z.strictObject({
+  kind: z.literal('work'),
+  name,
+  message: z.string().trim().min(1, 'Write instructions for the assistant.').max(MESSAGE_MAX),
+});
+export const RoutineInputSchema = z.discriminatedUnion('kind', [ReminderInputSchema, WorkInputSchema]);
 export const RoutineSwitchSchema = z.object({ enabled: z.boolean() });
 
+export type RoutineInput = z.input<typeof RoutineInputSchema>;
+export type WorkDraft = z.output<typeof WorkInputSchema>;
+export type AssistantWork = WorkDraft & { id: string; running: string | null; lastStatus: RoutineRun['status'] | null };
 export type ReminderInput = z.input<typeof ReminderInputSchema>;
 export type ReminderDraft = z.output<typeof ReminderInputSchema>;
 export type RoutinePreview = { timeZone: string; next: string[] };
@@ -69,5 +81,15 @@ export type Reminder = Omit<ReminderDraft, 'version' | 'expectedNext'> & {
   start: LocalMinute | null;
   next?: string[];
 };
-export type RoutinesView = { timeZone: string; routines: Reminder[] };
-export type RoutineRun = { id: string; dueAt: string; firedAt: string; timeZone: string; missed: number };
+export type Routine = Reminder | AssistantWork;
+export type RoutinesView = { timeZone: string; routines: Routine[] };
+export type RoutineRun = {
+  id: string;
+  dueAt: string;
+  firedAt: string;
+  timeZone: string;
+  missed: number;
+  manual: boolean;
+  status: 'running' | 'complete' | 'stopped' | 'failed';
+  usage?: UsageTotals;
+};

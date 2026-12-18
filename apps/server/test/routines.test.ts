@@ -1,5 +1,5 @@
 import { type ChatEvent, isUnread } from '@app/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ChatEvents } from '../src/chat/events';
 import { RoutineScheduler } from '../src/routines/scheduler';
 import { createSetupLink } from '../src/setup/links';
@@ -430,6 +430,55 @@ describe('assistant routines', () => {
     expect(created.status).toBe(201);
     expect((await owner.put(`${path}/${created.json.id}`, { ...input, time: '09:30', expectedNext })).status).toBe(409);
     expect((await owner.get(path)).json.routines[0].time).toBe('09:00');
+  });
+
+  it('runs a paused reminder now in its own chat without spending AI or moving its schedule', async () => {
+    const { path, assistant } = await space('Try a reminder');
+    const saved = (await owner.post(path, { ...draft, repeat: { kind: 'weekdays' } })).json;
+    const item = `${path}/${saved.id}`;
+    const paused = (await owner.patch(item, { enabled: false })).json;
+    expect((await admin.post(`${item}/runs`)).status).toBe(404);
+    const run = await owner.post(`${item}/runs`);
+    expect(run.status).toBe(201);
+    expect((await owner.get(path)).json.routines).toEqual([paused]);
+    expect((await owner.get(`${item}/runs`)).json).toMatchObject([
+      { id: run.json.id, manual: true, status: 'complete' },
+    ]);
+    const chat = (await owner.get(`/api/assistants/${assistant}/chat`)).json;
+    expect(chat.messages).toMatchObject([{ text: draft.message, routine: { kind: 'reminder' } }]);
+    expect((await yana.db.pool.query('select id from ai_usage where assistant_id=$1', [assistant])).rowCount).toBe(0);
+  });
+
+  it('keeps manual work out of the timer, isolates it from admins and records a failed start without a model', async () => {
+    const { path, assistant } = await space('Manual only');
+    const work = { kind: 'work', name: 'Headlines', message: 'Check the news.' };
+    expect((await owner.post(path, { ...work, message: '  ' })).status).toBe(400);
+    expect((await owner.post(path, { ...work, repeat: { kind: 'daily' } })).status).toBe(400);
+    const created = await owner.post(path, work);
+    expect(created.status).toBe(201);
+    expect(created.json).toMatchObject({ ...work, running: null });
+    const item = `${path}/${created.json.id}`;
+    expect((await owner.patch(item, { enabled: true })).status).toBe(404);
+    expect((await owner.put(item, draft)).status).toBe(404);
+    expect((await owner.put(item, { ...work, name: 'News' })).json.name).toBe('News');
+    await yana.app.get(RoutineScheduler).check();
+    expect((await owner.get(`${item}/runs`)).json).toEqual([]);
+    expect((await admin.get(path)).status).toBe(404);
+    expect((await admin.put(item, work)).status).toBe(404);
+    expect((await admin.post(`${item}/runs`)).status).toBe(404);
+    expect((await admin.request('DELETE', item)).status).toBe(404);
+    const run = await owner.post(`${item}/runs`);
+    expect(run.status).toBe(201);
+    await vi.waitFor(
+      async () =>
+        expect((await owner.get(`${item}/runs`)).json).toMatchObject([
+          { id: run.json.id, status: 'failed', manual: true },
+        ]),
+      { timeout: 10000 },
+    );
+    expect((await owner.get(`/api/assistants/${assistant}`)).json.chatId).toBeNull();
+    expect((await owner.get(path)).json.routines[0]).toMatchObject({ running: null, lastStatus: 'failed' });
+    expect((await owner.request('DELETE', item)).status).toBe(204);
   });
 
   it('removes the right reminders with an assistant, space or account', async () => {

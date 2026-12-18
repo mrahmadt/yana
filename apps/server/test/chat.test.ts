@@ -1470,6 +1470,244 @@ describe('chat reminders', () => {
   });
 });
 
+describe('manual routine work', () => {
+  const create = async () => {
+    const { id: space, mainAssistantId: id } = (
+      await admin.post('/api/spaces', { name: 'Research', assistantName: 'Nora' })
+    ).json;
+    const assistant = `/api/assistants/${id}`;
+    await admin.put(`/api/spaces/${space}/about-you`, { aboutYou: 'My team is in Oslo.' });
+    await admin.patch(assistant, { instructions: 'Keep the report short.' });
+    const path = `${assistant}/routines`;
+    const work = { kind: 'work', name: 'Travel plan', message: 'Find a train.' };
+    const created = await admin.post(path, work);
+    expect(created.status).toBe(201);
+    const item = `${path}/${created.json.id}`;
+    const runs = `${item}/runs`;
+    const history = async () => (await admin.get(runs)).json;
+    const wait = async (status: string) =>
+      vi.waitFor(async () => expect((await history())[0]?.status).toBe(status), { timeout: 10000 });
+    return { id, space, assistant, path, work, item, routineId: created.json.id, runs, history, wait };
+  };
+
+  it('uses the assistant model with read-only context beside a normal chat and accounts for its own calls', async () => {
+    const { id, space, assistant, path, routineId, runs, history, wait } = await create();
+    const other = await startFakeAi();
+    const connection = (await admin.post('/api/ai/connections', { provider: 'openai-compatible', baseUrl: other.url }))
+      .json.id;
+    const page = await listen(admin);
+    try {
+      const model = { connectionId: connection, model: 'test-model' };
+      expect(
+        (await admin.patch(assistant, { model, backgroundModel: { connectionId, model: 'test-model' } })).status,
+      ).toBe(200);
+      await admin.put('/api/settings/memory', { mode: 'basic' });
+      const memory = `${assistant}/memory`;
+      await admin.put(memory, { notes: 'I prefer the aisle seat', before: '' });
+      const { chatId: chat } = (await admin.get(`${assistant}/chat`)).json;
+      const say = async (text: string) => {
+        const result = await admin.post(`/api/chats/${chat}/messages`, { text });
+        return page.ended(result.json.reply.id);
+      };
+      await say('Private chat only: blue kite.');
+      other.reply = ['Train 5 to Oslo.'];
+      other.promptTokens = 123;
+      other.hold = true;
+      const run = await admin.post(runs);
+      expect(run.status).toBe(201);
+      await vi.waitFor(() => expect(other.requests).toHaveLength(2), { timeout: 8000 });
+      const request = other.requests.at(-1);
+      const input = JSON.stringify(request?.messages);
+      for (const expected of [
+        'Find a train.',
+        'Keep the report short.',
+        'I prefer the aisle seat',
+        'I live in Riyadh.',
+        'My team is in Oslo.',
+      ])
+        expect(input).toContain(expected);
+      expect(input).not.toContain('blue kite');
+      expect(offeredIn(request)).toEqual(['web_fetch']);
+      expect((await admin.get(path)).json.routines[0].running).toBe(run.json.id);
+      other.hold = false;
+      other.reply = ['Regular reply.'];
+      expect((await say('Are you there?')).text).toBe('Regular reply.');
+      expect((await history())[0].status).toBe('running');
+      other.release();
+      await wait('complete');
+      const delivery = await page.until(
+        (e) => e.type === 'message' && e.assistantId === id && e.message.routine?.kind === 'work' && e.message,
+      );
+      expect(delivery).toMatchObject({
+        text: 'Train 5 to Oslo.',
+        status: 'complete',
+        continuable: false,
+        routine: { name: 'Travel plan' },
+      });
+      expect((await history())[0].usage).toMatchObject({ calls: 1, input: 123, output: 3, usd: null });
+      const usage = (
+        await yana.db.pool.query(
+          'select kind,routine_id,chat_id,assistant_id,space_id,connection_id from ai_usage where routine_run_id=$1',
+          [run.json.id],
+        )
+      ).rows;
+      expect(usage).toEqual([
+        {
+          kind: 'routine',
+          routine_id: routineId,
+          chat_id: null,
+          assistant_id: id,
+          space_id: space,
+          connection_id: connection,
+        },
+      ]);
+      expect((await admin.get(memory)).json.notes).toBe('I prefer the aisle seat');
+      await say('Which train was that?');
+      expect(JSON.stringify(other.requests.at(-1)?.messages)).toContain('Train 5 to Oslo.');
+      expect((await admin.get('/api/settings/usage?period=all')).json.activity).toEqual(
+        expect.arrayContaining([expect.objectContaining({ kind: 'routine' })]),
+      );
+    } finally {
+      other.hold = false;
+      other.release();
+      other.close();
+      page.close();
+      await admin.put('/api/settings/memory', { mode: 'off' });
+      await admin.request('DELETE', `/api/ai/connections/${connection}`);
+    }
+  });
+
+  it('stops just the selected run, refuses overlapping starts, and cannot deliver late after Stop', async () => {
+    const { id, assistant, item, path, runs, work, history, routineId, wait } = await create();
+    const before = ai.requests.length;
+    ai.hold = true;
+    try {
+      const [one, two] = await Promise.all([admin.post(runs), admin.post(runs)]);
+      expect([one.status, two.status].sort()).toEqual([201, 409]);
+      const run = (one.status === 201 ? one : two).json;
+      const stop = `${runs}/${run.id}/stop`;
+      await vi.waitFor(() => expect(ai.requests.length).toBe(before + 1), { timeout: 8000 });
+      expect((await sara.get(runs)).status).toBe(404);
+      expect((await sara.post(stop)).status).toBe(404);
+      expect((await admin.put(item, { ...work, name: 'New name' })).status).toBe(409);
+      expect((await admin.request('DELETE', item)).status).toBe(409);
+      expect((await admin.post(stop)).status).toBe(204);
+      ai.hold = false;
+      ai.release();
+      expect((await history())[0].status).toBe('stopped');
+      expect((await admin.get(assistant)).json.chatId).toBeNull();
+      ai.refuse.push('Private provider diagnostics');
+      const retry = await admin.post(runs);
+      expect(retry.status).toBe(201);
+      expect((await admin.post(stop)).status).toBe(409);
+      await wait('failed');
+      expect(JSON.stringify(await history())).not.toContain('Private provider diagnostics');
+      expect((await admin.get(path)).json.routines[0].running).toBeNull();
+      expect(await messagesOf(admin, id)).toEqual([]);
+      const page = await listen(admin);
+      ai.calls.push(
+        { name: 'routine', args: [{ action: 'list' }] },
+        { name: 'routine', args: [{ action: 'delete', id: routineId }] },
+      );
+      const chat = (await admin.get(`${assistant}/chat`)).json.chatId;
+      const sent = await admin.post(`/api/chats/${chat}/messages`, { text: 'What reminders do I have?' });
+      const reply = await page.ended(sent.json.reply.id);
+      page.close();
+      expect(reply.tools.at(-1)?.status).toBe('failed');
+      expect(JSON.stringify(ai.requests.at(-1)?.messages)).not.toContain('Travel plan');
+      expect((await admin.get(path)).json.routines[0].id).toBe(routineId);
+    } finally {
+      ai.hold = false;
+      ai.release();
+      ai.refuse = [];
+      ai.calls = [];
+    }
+  });
+
+  it('honors a committed Stop before execution even if workflow cancellation was interrupted', async () => {
+    const { ManualRuns } = await import('../src/routines/run');
+    const { DBOS } = await import('@dbos-inc/dbos-sdk');
+    const { runs, id, history } = await create();
+    const runner = yana.app.get(ManualRuns);
+    const execute = runner.execute.bind(runner);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let finished = false;
+    const queued = vi.spyOn(runner, 'execute').mockImplementationOnce(async (runId) => {
+      await gate;
+      await execute(runId);
+      finished = true;
+    });
+    const cancellation = vi.spyOn(DBOS, 'cancelWorkflow').mockImplementationOnce(async () => {
+      throw new Error('Interrupted');
+    });
+    const before = ai.requests.length;
+    try {
+      const run = await admin.post(runs);
+      await vi.waitFor(() => expect(queued).toHaveBeenCalledWith(run.json.id), { timeout: 8000 });
+      expect((await admin.post(`${runs}/${run.json.id}/stop`)).status).toBe(204);
+      release();
+      await vi.waitFor(() => expect(finished).toBe(true));
+      expect((await history())[0].status).toBe('stopped');
+      expect(ai.requests).toHaveLength(before);
+      expect(await messagesOf(admin, id)).toEqual([]);
+    } finally {
+      release();
+      queued.mockRestore();
+      cancellation.mockRestore();
+    }
+  });
+
+  it('reads facts without conversion or learning and counts recall separately at the routine effort limit', async () => {
+    const { id, assistant, runs, history, wait } = await create();
+    const original = (await admin.get('/api/settings/effort')).json;
+    const learns = ai.learnRequests.length;
+    try {
+      await admin.put('/api/settings/effort', {
+        ...original,
+        levels: { ...original.levels, balanced: { ...original.levels.balanced, routineTurns: 2, callsPerTurn: 1 } },
+      });
+      await admin.put('/api/settings/memory', {
+        mode: 'advanced',
+        memoryModel: { connectionId, model: 'test-model' },
+        embeddingModel: { connectionId, model: 'text-embedding-test' },
+      });
+      await admin.post(`${assistant}/memory/facts`, { content: 'Prefers a sleeper train', kind: 'preference' });
+      await yana.db.pool.query(
+        `insert into memory_notes (assistant_id,user_id,content) select id,user_id,'Do not convert me' from assistants where id=$1`,
+        [id],
+      );
+      const before = ai.requests.length;
+      ai.calls.push(
+        { name: 'memory_search', args: [{ query: 'train' }, { query: 'not allowed' }] },
+        { name: 'memory_search', args: [{ query: 'further' }] },
+      );
+      const run = await admin.post(runs);
+      await wait('complete');
+      expect(ai.requests.length - before).toBe(2);
+      expect(offeredIn(ai.requests[before])).toEqual(['memory_search', 'web_fetch']);
+      expect(JSON.stringify(ai.requests[before]?.messages)).toContain('Prefers a sleeper train');
+      expect(ai.requests.at(-1)?.tool_choice).toBe('none');
+      expect(ai.requests.at(-1)?.messages.at(-1)?.content).not.toContain('Keep going');
+      expect(ai.learnRequests).toHaveLength(learns);
+      expect((await yana.db.pool.query('select content from memory_facts where assistant_id=$1', [id])).rows).toEqual([
+        { content: 'Prefers a sleeper train' },
+      ]);
+      const usage = (
+        await yana.db.pool.query('select kind from ai_usage where routine_run_id=$1 order by kind', [run.json.id])
+      ).rows;
+      expect(usage.map((r) => r.kind)).toEqual(['embed', 'embed', 'routine', 'routine']);
+      expect((await history())[0].usage.calls).toBe(4);
+    } finally {
+      ai.calls = [];
+      await admin.put('/api/settings/effort', original);
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+});
+
 describe('routine delivery', () => {
   it('remains separate from a streaming reply and the user messages waiting for it', async () => {
     const space = (await admin.post('/api/spaces', { name: 'Schedule', assistantName: 'Nora' })).json;
@@ -2339,6 +2577,41 @@ describe('the web', () => {
       ]);
     } finally {
       ai.reuseCallId = false;
+      ai.calls = [];
+    }
+  });
+
+  it('delivers ordered sources from manual routine work to a fresh chat and lets the person open the second', async () => {
+    await useFakeSearch();
+    const id = (await admin.post('/api/spaces', { name: 'Guides', assistantName: 'Guide' })).json.mainAssistantId;
+    const path = `/api/assistants/${id}/routines`;
+    const work = await admin.post(path, { kind: 'work', message: 'Search for travel guidebooks.' });
+    expect(work.status).toBe(201);
+    const page = await listen(admin);
+    try {
+      ai.calls.push(
+        { name: 'web_search', args: [{ query: 'guidebooks' }] },
+        { name: 'web_fetch', args: [{ url: `${site}/node?guide=1` }] },
+      );
+      expect((await admin.post(`${path}/${work.json.id}/runs`)).status).toBe(201);
+      const result = await page.until(
+        (e) => e.type === 'message' && e.assistantId === id && e.message.routine?.kind === 'work' && e.message,
+      );
+      expect(result.sources).toEqual([
+        { title: 'City guide', url: `${site}/node?guide=1` },
+        { title: 'Coast guide', url: `${site}/landing?guide=2` },
+      ]);
+      expect(hits.at(-1)).toBe('/node?guide=1');
+      const chat = (await admin.get(`/api/assistants/${id}/chat`)).json.chatId;
+      ai.calls.push({
+        name: 'web_fetch',
+        args: [(history) => ({ url: history.match(/source:\d+:\d+/g)?.[1] ?? 'missing' })],
+      });
+      const next = await admin.post(`/api/chats/${chat}/messages`, { text: 'Tell me more about the second source.' });
+      const ended = await page.ended(next.json.reply.id);
+      expect(ended.tools[0]).toMatchObject({ status: 'done', links: [{ url: `${site}/landing?guide=2` }] });
+    } finally {
+      page.close();
       ai.calls = [];
     }
   });

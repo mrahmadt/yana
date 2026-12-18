@@ -2,7 +2,7 @@ import type { MemorySettings, ModelRef, ToolCall } from '@app/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, asc, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { AiService } from '../ai/ai.service';
+import { AiService, type UsageMeta } from '../ai/ai.service';
 import type { Db } from '../db';
 import { assistants, memoryFacts, memoryNotes, messages, serverSettings } from '../db/schema';
 import { kindOf } from '../quiet-errors';
@@ -177,7 +177,15 @@ export class FactsService {
   }
 
   // The facts that fit a text, by meaning and by words, merged by rank. `preferences`: with the newest preferences.
-  async recall(assistantId: string, query: string, options: { limit?: number; preferences?: boolean } = {}) {
+  async recall(
+    assistantId: string,
+    query: string,
+    options: {
+      limit?: number;
+      preferences?: boolean;
+      usage?: Pick<UsageMeta, 'routineId' | 'routineRunId' | 'workflowId'>;
+    } = {},
+  ) {
     const limit = options.limit ?? RECALL;
     const config = await this.advanced();
     let vector: number[] | undefined;
@@ -187,7 +195,7 @@ export class FactsService {
         [vector] = await this.ai.embed(
           config.embeddingModel,
           [query.slice(-4000)],
-          { kind: 'embed', assistantId },
+          { kind: 'embed', assistantId, ...options.usage },
           5000,
         );
       } catch (error) {

@@ -22,7 +22,9 @@ import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
 import { RoutinesController } from './routines/routines.controller';
 import { RoutinesService } from './routines/routines.service';
+import { ManualRuns } from './routines/run';
 import { RoutineScheduler } from './routines/scheduler';
+import { RoutineWork } from './routines/work';
 import { SecretBox } from './secret-box';
 import { ServerSettingsController } from './settings/server-settings.controller';
 import { ServerSettingsService } from './settings/server-settings.service';
@@ -81,6 +83,8 @@ export class AppModule {
         ChatEvents,
         RoutineScheduler,
         RoutinesService,
+        ManualRuns,
+        RoutineWork,
         FilesService,
         DescribeService,
         ChatService,

@@ -238,8 +238,12 @@ export const routines = pgTable(
       .references(() => assistants.id, { onDelete: 'cascade' }),
     name: text('name'),
     message: text('message').notNull(),
-    date: text('date').notNull(),
-    time: text('time').notNull(),
+    kind: text('kind', { enum: ['reminder', 'work'] })
+      .notNull()
+      .default('reminder'),
+    // Manual work has no schedule.
+    date: text('date'),
+    time: text('time'),
     // date/time advance with the timer. The original local anchor stays fixed, including while paused.
     start: jsonb('start').$type<LocalMinute>(),
     repeat: jsonb('repeat').$type<Repeat>(),
@@ -262,8 +266,15 @@ export const routineRuns = pgTable(
     firedAt: timestamp('fired_at', { withTimezone: true }).notNull().defaultNow(),
     timeZone: text('time_zone').notNull(),
     missed: integer('missed').notNull().default(0),
+    manual: boolean('manual').notNull().default(false),
+    status: text('status', { enum: ['running', 'complete', 'stopped', 'failed'] })
+      .notNull()
+      .default('complete'),
   },
-  (table) => [index('routine_runs_history_idx').on(table.routineId, table.firedAt)],
+  (table) => [
+    index('routine_runs_history_idx').on(table.routineId, table.firedAt),
+    uniqueIndex('routine_runs_active_idx').on(table.routineId).where(sql`${table.status} = 'running'`),
+  ],
 );
 
 // The model information file of models.dev or LiteLLM: what each model supports and costs. One row, id 1, refreshed
@@ -488,8 +499,11 @@ export const aiUsage = pgTable(
     chatId: uuid('chat_id').references(() => chats.id, { onDelete: 'set null' }),
     messageId: uuid('message_id'),
     attempt: integer('attempt'),
+    // Usage outlives the short run history and the saved routine, as it outlives chat messages.
+    routineId: uuid('routine_id'),
+    routineRunId: uuid('routine_run_id'),
     kind: text('kind', {
-      enum: ['reply', 'learn', 'memory-save', 'summary', 'embed', 'draft', 'about-you', 'describe'],
+      enum: ['reply', 'routine', 'learn', 'memory-save', 'summary', 'embed', 'draft', 'about-you', 'describe'],
     }).notNull(),
     connectionId: uuid('connection_id').references(() => aiConnections.id, { onDelete: 'set null' }),
     model: text('model').notNull(),
@@ -513,6 +527,7 @@ export const aiUsage = pgTable(
     index('ai_usage_chat_idx').on(table.chatId, table.createdAt),
     index('ai_usage_created_idx').on(table.createdAt),
     index('ai_usage_space_idx').on(table.spaceId, table.createdAt),
+    index('ai_usage_run_idx').on(table.routineRunId).where(sql`${table.routineRunId} is not null`),
     uniqueIndex('ai_usage_workflow_step_idx')
       .on(table.workflowId, table.step)
       .where(sql`${table.workflowId} is not null`),
