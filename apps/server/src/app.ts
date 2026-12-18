@@ -1,7 +1,9 @@
 import 'reflect-metadata';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { FILE_MAX_BYTES } from '@app/contracts';
 import fastifyStatic from '@fastify/static';
+import { UnsupportedMediaTypeException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -11,6 +13,7 @@ import { AppModule } from './app.module';
 import type { Auth } from './auth';
 import type { Config } from './config';
 import type { Db } from './db';
+import { UPLOAD_PATH } from './files/files.controller';
 import { QuietExceptionFilter } from './quiet-errors';
 import { RemoteAccessService } from './remote/remote.service';
 import { SettingsStore } from './settings/settings-store';
@@ -43,6 +46,20 @@ async function mountAuth(fastify: FastifyInstance, auth: Auth, origin: string) {
   });
 }
 
+// A file's raw bytes, on the upload's address only: up to FILE_MAX_BYTES there, while every other address keeps the
+// app's 1 MB limit and takes no octet-stream body at all.
+function acceptUploads(fastify: FastifyInstance) {
+  fastify.addContentTypeParser(
+    'application/octet-stream',
+    { parseAs: 'buffer', bodyLimit: FILE_MAX_BYTES + 64 * 1024 },
+    (request, body, done) => {
+      if (!UPLOAD_PATH.test(request.url.split('?')[0] ?? ''))
+        return done(new UnsupportedMediaTypeException('This address takes no file'), undefined);
+      done(null, body);
+    },
+  );
+}
+
 // Serves the built web app, and its index page for every other address that is not the API.
 async function serveWeb(fastify: FastifyInstance, dir: string) {
   await fastify.register(fastifyStatic, { root: dir, wildcard: false });
@@ -59,6 +76,7 @@ export async function createApp(config: Config, db: Db): Promise<NestFastifyAppl
   });
   app.useGlobalFilters(new QuietExceptionFilter(app.getHttpAdapter()));
   const fastify = app.getHttpAdapter().getInstance();
+  acceptUploads(fastify);
   await mountAuth(fastify, app.get<Auth>(AUTH), config.PUBLIC_URL);
   const webDir = config.WEB_DIR ?? join(import.meta.dirname, '../../web/dist');
   if (existsSync(join(webDir, 'index.html'))) await serveWeb(fastify, webDir);

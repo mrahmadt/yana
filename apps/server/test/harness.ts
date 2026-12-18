@@ -1,4 +1,7 @@
+import { mkdtempSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { createApp } from '../src/app';
@@ -28,6 +31,8 @@ export async function startYana() {
     MODEL_CATALOG: 'off',
     MODEL_CATALOG_SOURCE: 'models.dev',
     WEB_ADDRESS_RULE: 'on',
+    // A folder of its own for each server's files.
+    FILES_DIR: mkdtempSync(join(tmpdir(), 'yana-files-')),
     WEB_ALLOW_LOOPBACK: true,
   };
   const app: NestFastifyApplication = await createApp(config, db.db);
@@ -60,6 +65,14 @@ export async function startYana() {
       }
       return { status: response.statusCode, json: response.body ? JSON.parse(response.body) : undefined };
     };
+    // A request whose body or answer is not JSON, as a file's upload and download.
+    const raw = async (method: Method, url: string, body?: Buffer, headers: Record<string, string> = {}) => {
+      const response = await app
+        .getHttpAdapter()
+        .getInstance()
+        .inject({ method, url, headers: { origin: PUBLIC_URL, cookie: cookie(), ...headers }, payload: body });
+      return { status: response.statusCode, headers: response.headers, body: response.rawPayload };
+    };
     return {
       cookie,
       get: (url: string, headers?: Record<string, string>) => request('GET', url, undefined, headers),
@@ -68,6 +81,15 @@ export async function startYana() {
       put: (url: string, body: unknown) => request('PUT', url, body),
       patch: (url: string, body: unknown) => request('PATCH', url, body),
       request: (method: 'DELETE', url: string) => request(method, url),
+      raw,
+      // Uploads one file, as the web app does.
+      upload: async (url: string, name: string, bytes: Buffer) => {
+        const answer = await raw('POST', url, bytes, {
+          'content-type': 'application/octet-stream',
+          'x-file-name': encodeURIComponent(name),
+        });
+        return { status: answer.status, json: JSON.parse(answer.body.toString() || 'null') };
+      },
     };
   }
 

@@ -41,6 +41,8 @@ const ConfigSchema = z.object({
     .catch('models.dev'),
   // 'off' lets a page read open any public address that the AI writes, as before the rule. Any other value, or none,
   // keeps the rule: only an address that the person wrote in the chat or that a search returned is opened.
+  // Where the assistants' files are kept: the files volume in the container.
+  FILES_DIR: z.string().min(1).default('/data/files'),
   WEB_ADDRESS_RULE: z
     .string()
     .trim()

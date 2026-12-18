@@ -4,6 +4,7 @@ import type {
   ChatMessage,
   ChatView,
   MemorySettings,
+  MessageFile,
   ModelRef,
   Personality,
   ReadMark,
@@ -23,14 +24,15 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gt, inArray, isNotNull, lt, max, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { z } from 'zod';
 import { AiService } from '../ai/ai.service';
 import type { Config } from '../config';
 import { type Db, schema } from '../db';
-import { aiUsage, assistants, chatSummaries, chats, messages, spaces, user } from '../db/schema';
+import { aiUsage, assistants, chatSummaries, chats, messageFiles, messages, spaces, user } from '../db/schema';
+import { FilesService } from '../files/files.service';
 import { FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
@@ -38,6 +40,7 @@ import { kindOf } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
+import { fileBlock, fileReference, inView, type Occurrence, QUIET_MS, withFile } from './attachments';
 import {
   cancelReply,
   durableReply,
@@ -123,6 +126,8 @@ type Run = {
   boundaries: boolean;
   // The reply whose task it took on, when the person's messages joined that one.
   continues: string | null;
+  // Which attached files stay in view for this reply and which leave, as its workflow saved it.
+  files?: { kept: string[]; leaving: string[] };
   // The addresses that the chat's saved messages let a page read open, read at the reply's first page read.
   addresses?: Promise<AllowedAddresses>;
 };
@@ -190,6 +195,10 @@ const UNEXPECTED = 'Something went wrong while this reply was being written.';
 const CUT_SHORT = 'Stopped before it finished.';
 const tooLong = (model: string) =>
   `This chat is too long for ${model}. Try again, or choose a model with a larger context window.`;
+const fileTooLong = (name: string, model: string) =>
+  `${name} is too long for ${model} to read at once. Attach a shorter part of it, or choose a model with a larger context window.`;
+// What the instructions, the tools and the reply's first steps take, at most, before a file is counted.
+const FIXED_ALLOWANCE = 8000;
 const messageTooLong = (model: string) =>
   `This message is too long for ${model}. Shorten it, or choose a model with a larger context window.`;
 // The most calls of the model in one reply, its tool calls between them.
@@ -245,6 +254,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(SummaryService) private readonly summaries: SummaryService,
     @Inject(ServerSettingsService) private readonly serverSettings: ServerSettingsService,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(FilesService) private readonly files: FilesService,
   ) {
     setReplyRunner(
       (messageId, workflowId) => this.runWorkflow(messageId, workflowId),
@@ -294,6 +304,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .limit((before === undefined ? SHOWN_MESSAGES : EARLIER_MESSAGES) + 1);
     const hasEarlier = rows.length > (before === undefined ? SHOWN_MESSAGES : EARLIER_MESSAGES);
     if (hasEarlier) rows.pop();
+    const cards = await this.files.cards(rows.filter((row) => row.role === 'user').map((row) => row.id));
     return {
       chatId: chat.id,
       hasEarlier,
@@ -303,7 +314,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         const run = this.runs.get(row.id);
         return run && row.status === 'streaming' && run.attempt === row.attempt
           ? { ...view(row), text: run.text, tools: run.tools }
-          : view(row);
+          : view(row, row.role === 'user' ? (cards.get(row.id) ?? []) : undefined);
       }),
     };
   }
@@ -314,9 +325,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     userId: string,
     chatId: string,
     text: string,
+    fileIds: string[] = [],
   ): Promise<{ message: ChatMessage; reply: ChatMessage | null }> {
     const chat = await this.own(userId, chatId);
     const model = await this.model(chat);
+    const file = fileIds[0] ? await this.files.row(userId, fileIds[0], chat.assistantId) : null;
+    if (file) await this.checkFits(chat, model, file, text);
+    const card = file ? [{ id: file.id, name: file.name, kind: file.kind as MessageFile['kind'] }] : undefined;
     await this.settleOrphan(chat);
     const run = this.register(chat, randomUUID(), model);
     let rows: MessageRow[];
@@ -328,8 +343,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .select({ id: messages.id })
           .from(messages)
           .where(and(eq(messages.chatId, chat.id), eq(messages.status, 'streaming')));
-        if (writing)
-          return tx.insert(messages).values({ chatId: chat.id, role: 'user', text, delivery: 'waiting' }).returning();
+        if (writing) {
+          const waiting = await tx
+            .insert(messages)
+            .values({ chatId: chat.id, role: 'user', text, delivery: 'waiting' })
+            .returning();
+          if (file && waiting[0])
+            await tx
+              .insert(messageFiles)
+              .values({ messageId: waiting[0].id, fileId: file.id, name: file.name, kind: file.kind });
+          return waiting;
+        }
         // Messages that still waited, as after a reply that broke off, are answered by this reply.
         released.push(
           ...(await tx
@@ -345,6 +369,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             { id: run.id, chatId: chat.id, role: 'assistant', status: 'streaming' },
           ])
           .returning();
+        const person = saved.find((row) => row.role === 'user');
+        if (file && person)
+          await tx
+            .insert(messageFiles)
+            .values({ messageId: person.id, fileId: file.id, name: file.name, kind: file.kind });
         // A new message: an earlier reply that stopped at its effort limit no longer goes on. Only once the message
         // is saved, so a Send that loses to Keep going leaves the reply going on as it is.
         await tx
@@ -364,17 +393,34 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const reply = rows.find((row) => row.id === run.id);
     if (message?.delivery === 'waiting') {
       this.forget(run);
-      this.publish(chat, message);
-      return { message: view(message), reply: null };
+      this.publish(chat, message, card);
+      return { message: view(message, card), reply: null };
     }
     if (!message || !reply) {
       this.forget(run);
       throw new InternalServerErrorException('The message could not be saved. Try again.');
     }
     for (const each of released) this.publish(chat, each);
-    this.publish(chat, message);
+    this.publish(chat, message, card);
     this.start(run, chat, reply);
-    return { message: view(message), reply: view(reply) };
+    return { message: view(message, card), reply: view(reply) };
+  }
+
+  // A file that goes with a message must fit the model with it, before it is saved: its text and the message, counted
+  // as this chat's replies are, within the room less what the instructions and the tools take. The reply's request
+  // counts exactly; a message that slips through this check fails its reply as too long.
+  private async checkFits(
+    chat: ChatRow,
+    model: Model,
+    file: { id: string; name: string },
+    text: string,
+  ): Promise<void> {
+    const row = await this.files.row(chat.userId, file.id, chat.assistantId);
+    const content = await this.files.textOf(row);
+    const multiplier = multiplierOf(await this.calibration({ chatId: chat.id, model }));
+    const tokens = Math.ceil(rawTokens(fileBlock(file.name, content) + text) * multiplier);
+    if (tokens > roomOf(model.window, model.maxOutput) - FIXED_ALLOWANCE)
+      throw new BadRequestException(fileTooLong(file.name, model.ref.model));
   }
 
   // Stops the try of a reply that the person saw, and keeps the text it has. Null when that try is not being written.
@@ -655,7 +701,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       await client.query('begin');
       const tx = drizzle(client, { schema });
       await tx.execute(sql`select id from chats where id = ${run.chatId} for update`);
-      const [row] = await tx.update(messages).set(end).where(this.mine(run)).returning({ id: messages.id });
+      const [row] = await tx
+        .update(messages)
+        .set({ ...end, endedAt: new Date() })
+        .where(this.mine(run))
+        .returning({ id: messages.id });
       if (!row) {
         await client.query('rollback');
         return { ended: false, next: null, people: [] };
@@ -922,12 +972,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       });
   }
 
-  private publish(chat: ChatRow, row: MessageRow): void {
+  private publish(chat: ChatRow, row: MessageRow, files?: MessageFile[]): void {
     this.events.publish(chat.userId, {
       type: 'message',
       chatId: chat.id,
       assistantId: chat.assistantId,
-      message: view(row),
+      message: view(row, files),
     });
   }
 
@@ -1391,10 +1441,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
     // The person's messages since the last reply of another task: what this reply answers, never left out to fit.
     const answered = before.findLast((row) => row.role === 'assistant' && !task.has(row.id))?.seq ?? 0;
+    // The person's attached files: their content in their messages while in view, a reference line afterwards.
+    const attached = await this.attachedFiles(run, before, answered, room, cost);
+    // While a file is in view, OpenAI's own search reads only pages it already holds (the owner's decision).
+    if (attached.inView && ownSearch)
+      ownSearch = await this.ai.ownSearchFor(run.model.ref, run.effort.callsPerTurn, true, true).catch(() => null);
     const saved = before.map((row) => {
       const steps = task.has(row.id) ? (row.continuation as Continuation | null)?.steps : undefined;
+      const file = attached.texts.get(row.id);
       return {
         ...row,
+        ...(file !== undefined && { text: withFile(file, row.text) }),
         ...(row.seq === recent?.seq && { webReferences: recent.note }),
         ...(steps && { steps }),
         ...(row.role === 'user' && row.seq > answered && { required: true }),
@@ -1514,7 +1571,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // The provider's count of the newest reply's first call in this chat on this model, with Yana's estimate of it.
-  private async calibration(run: Run) {
+  private async calibration(run: Pick<Run, 'chatId' | 'model'>) {
     const [row] = await this.db
       .select({ estimate: aiUsage.estimate, input: aiUsage.input })
       .from(aiUsage)
@@ -1574,6 +1631,73 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       for (const source of reply.sources as { url: string }[]) addresses.add(source.url);
     }
     return addresses;
+  }
+
+  // The files on the person's messages before this reply, as its request carries them. Which stay in view and which
+  // leave is decided once, in the reply's workflow, so a recovered reply makes the same choice; leaving is stored for
+  // good. The files of the messages this reply answers always stay, and must fit; older ones share at most half of
+  // what is left, newest first, and the rest are sent as their reference line this time.
+  private async attachedFiles(
+    run: Run,
+    before: MessageRow[],
+    answered: number,
+    room: number,
+    cost: (text: string) => number,
+  ): Promise<{ texts: Map<string, string>; inView: boolean }> {
+    const texts = new Map<string, string>();
+    const ids = before.filter((row) => row.role === 'user').map((row) => row.id);
+    // The model that writes this reply, for the next reply's check of a change.
+    const model = `${run.model.ref.connectionId}:${run.model.ref.model}`;
+    await this.db.update(messages).set({ model }).where(eq(messages.id, run.id));
+    if (ids.length === 0) return { texts, inView: false };
+    const rows = await this.db.select().from(messageFiles).where(inArray(messageFiles.messageId, ids));
+    if (rows.length === 0) return { texts, inView: false };
+    const seqOf = new Map(before.map((row) => [row.id, row.seq]));
+    const occurrences: Occurrence[] = rows.map((row) => ({
+      messageId: row.messageId,
+      seq: seqOf.get(row.messageId) ?? 0,
+      fileId: row.fileId,
+      name: row.name,
+      left: row.leftViewAt !== null,
+    }));
+    run.files ??= await savedOnce('files', async () => {
+      const replies = before.filter((row) => row.role === 'assistant' && row.continues === null && row.id !== run.id);
+      const previous = before.findLast((row) => row.role === 'assistant' && row.id !== run.id && row.endedAt);
+      const newest = before.findLast((row) => row.role === 'user' && row.seq > answered);
+      const decided = inView(occurrences, {
+        answered,
+        replies: replies.map((row) => row.seq),
+        quiet: Boolean(
+          previous?.endedAt && newest && newest.createdAt.getTime() - previous.endedAt.getTime() >= QUIET_MS,
+        ),
+        modelChanged: Boolean(previous?.model && previous.model !== model),
+      });
+      if (decided.leaving.length > 0)
+        await this.db
+          .update(messageFiles)
+          .set({ leftViewAt: new Date() })
+          .where(and(inArray(messageFiles.messageId, decided.leaving), isNull(messageFiles.leftViewAt)));
+      return decided;
+    });
+    const kept = new Set(run.files.kept);
+    // Newest first: the answered messages' files, then the others while they fit.
+    let older = Math.floor(room / 2);
+    for (const each of [...occurrences].sort((a, b) => b.seq - a.seq)) {
+      const required = each.seq > answered;
+      let block: string | null = null;
+      if (kept.has(each.messageId) && each.fileId) {
+        const file = await this.files.row(run.userId, each.fileId).catch(() => null);
+        const text = file && (await this.files.textOf(file).catch(() => null));
+        if (text !== null && text !== undefined) block = fileBlock(each.name, text);
+      }
+      if (block !== null && !required) {
+        const size = cost(block);
+        if (size > older) block = null;
+        else older -= size;
+      } else if (block !== null) older = Math.max(0, older - cost(block));
+      texts.set(each.messageId, block ?? fileReference(each.name, each.fileId === null));
+    }
+    return { texts, inView: [...texts.values()].some((text) => text.startsWith('<file ')) };
   }
 
   // The messages before the reply and after the summary's boundary, oldest first, read back in pages until they hold

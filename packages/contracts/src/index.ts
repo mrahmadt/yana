@@ -535,4 +535,5 @@ export type AboutYouHelpStep = { kind: 'question'; question: string } | { kind: 
 
 // The assistant chat
 export * from './chat';
+export * from './files';
 export * from './speech';

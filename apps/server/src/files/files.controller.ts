@@ -1,0 +1,75 @@
+import type { FileText, FileView } from '@app/contracts';
+import {
+  BadRequestException,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
+import { type AuthedRequest, SignedInGuard } from '../guards';
+import { FilesService } from './files.service';
+
+const userId = (request: AuthedRequest) => request.user?.id ?? '';
+
+// The upload's address, for the parser that takes its raw body (`app.ts`).
+export const UPLOAD_PATH = /^\/api\/assistants\/[0-9a-f-]{36}\/files$/;
+
+// A name for Content-Disposition: plain ASCII for old clients, and the whole name in UTF-8 (RFC 5987).
+const disposition = (name: string) =>
+  `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+
+// The signed-in person's files of their assistants.
+@Controller('api')
+@UseGuards(SignedInGuard)
+export class FilesController {
+  constructor(@Inject(FilesService) private readonly files: FilesService) {}
+
+  @Get('assistants/:id/files')
+  list(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileView[]> {
+    return this.files.list(userId(request), id);
+  }
+
+  // One file as the body (application/octet-stream), its name in X-File-Name, percent-encoded.
+  @Post('assistants/:id/files')
+  upload(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileView> {
+    if (!Buffer.isBuffer(request.body)) throw new BadRequestException('Send the file as application/octet-stream');
+    const header = request.headers['x-file-name'];
+    let name = '';
+    try {
+      name = decodeURIComponent(typeof header === 'string' ? header : '');
+    } catch {
+      throw new BadRequestException('X-File-Name is not percent-encoded');
+    }
+    return this.files.upload(userId(request), id, name, request.body);
+  }
+
+  @Get('files/:id/content')
+  async content(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Res() reply: FastifyReply) {
+    const { row, bytes } = await this.files.original(userId(request), id);
+    return reply
+      .header('content-type', row.mediaType)
+      .header('content-disposition', disposition(row.name))
+      .header('x-content-type-options', 'nosniff')
+      .header('cache-control', 'private, no-store')
+      .send(bytes);
+  }
+
+  @Get('files/:id/text')
+  text(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileText> {
+    return this.files.preview(userId(request), id);
+  }
+
+  @Delete('files/:id')
+  @HttpCode(204)
+  async remove(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    await this.files.remove(userId(request), id);
+  }
+}

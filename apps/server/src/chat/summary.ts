@@ -4,7 +4,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, asc, desc, eq, gt, max, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
-import { chatSummaries, chats, memoryNotes, messages, serverSettings } from '../db/schema';
+import { chatSummaries, chats, memoryNotes, messageFiles, messages, serverSettings } from '../db/schema';
 import { MemoryService } from '../memory/memory.service';
 import { looksLikeSecret } from '../memory/secret-like';
 import { kindOf } from '../quiet-errors';
@@ -262,13 +262,19 @@ export class SummaryService {
     let after = from;
     for (;;) {
       const page = await this.db
-        .select()
+        .select({ message: messages, file: messageFiles.name })
         .from(messages)
+        .leftJoin(messageFiles, eq(messageFiles.messageId, messages.id))
         .where(and(eq(messages.chatId, chatId), gt(messages.seq, after)))
         .orderBy(asc(messages.seq))
         .limit(PAGE);
-      rows.push(...page);
-      const last = page.at(-1);
+      // A file on a message is named, never quoted: its content leaves with the message.
+      rows.push(
+        ...page.map(({ message, file }) =>
+          file === null ? message : { ...message, text: `[Attached file: ${file}]\n${message.text}`.trim() },
+        ),
+      );
+      const last = page.at(-1)?.message;
       if (!last || page.length < PAGE) return rows;
       after = last.seq;
     }

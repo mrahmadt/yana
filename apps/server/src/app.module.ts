@@ -10,6 +10,8 @@ import { ChatEvents } from './chat/events';
 import { SummaryService } from './chat/summary';
 import type { Config } from './config';
 import type { Db } from './db';
+import { FilesController } from './files/files.controller';
+import { FilesService } from './files/files.service';
 import { AdminGuard, SessionGuard, SetupTokenOrAdminGuard, SignedInGuard } from './guards';
 import { FactsService } from './memory/facts';
 import { MemoryController } from './memory/memory.controller';
@@ -42,6 +44,7 @@ export class AppModule {
         PeopleController,
         ChatController,
         MemoryController,
+        FilesController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -66,6 +69,7 @@ export class AppModule {
         ServerSettingsService,
         RemoteAccessService,
         ChatEvents,
+        FilesService,
         ChatService,
         SummaryService,
         MemoryService,

@@ -1,0 +1,259 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  FILE_MAX_BYTES,
+  type FileKind,
+  type FileText,
+  type FileView,
+  type MessageFile,
+  PREVIEW_MAX_CHARS,
+} from '@app/contracts';
+import {
+  BadRequestException,
+  type BeforeApplicationShutdown,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  type OnApplicationBootstrap,
+} from '@nestjs/common';
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import type { Config } from '../config';
+import type { Db } from '../db';
+import { assistants, files, messageFiles } from '../db/schema';
+import { CONFIG, DB } from '../tokens';
+import { cleanName, diskName, kindOf, mediaTypeOf, textOf } from './text';
+
+type FileRow = typeof files.$inferSelect;
+
+export const NOT_TEXT = 'Only text files can be attached for now. Images, PDFs and other files come later.';
+export const NOT_UTF8 =
+  'This file is not in a text encoding Yana reads. Save it as UTF-8 text (in most editors: Save as, Encoding, UTF-8) and attach it again.';
+export const TOO_LARGE = 'This file is larger than 10 MB.';
+const GONE = 'This file no longer exists';
+// Folders without a row are deleted when they are older than this: an upload in progress has no row yet.
+const SWEEP_AFTER_MS = 60 * 60_000;
+const SWEEP_EVERY_MS = 60 * 60_000;
+
+export const fileView = (row: FileRow): FileView => ({
+  id: row.id,
+  name: row.name,
+  kind: row.kind as FileKind,
+  size: row.size,
+  createdAt: row.createdAt.toISOString(),
+});
+
+// The assistants' files: originals on the files volume, one folder per file named by its id, and a row each. Every
+// question is asked for one person, and every file is reached through its owner.
+@Injectable()
+export class FilesService implements OnApplicationBootstrap, BeforeApplicationShutdown {
+  private readonly logger = new Logger('Files');
+  private sweeper: NodeJS.Timeout | null = null;
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: Config,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    void this.sweep();
+    this.sweeper = setInterval(() => void this.sweep(), SWEEP_EVERY_MS);
+    this.sweeper.unref();
+  }
+
+  beforeApplicationShutdown(): void {
+    if (this.sweeper) clearInterval(this.sweeper);
+  }
+
+  private folderOf(id: string): string {
+    return join(this.config.FILES_DIR, id);
+  }
+
+  private pathOf(row: { id: string; name: string }): string {
+    return join(this.folderOf(row.id), diskName(row.name));
+  }
+
+  private async assistantOf(userId: string, assistantId: string): Promise<void> {
+    const [found] = await this.db
+      .select({ id: assistants.id })
+      .from(assistants)
+      .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
+    if (!found) throw new NotFoundException('This assistant no longer exists');
+  }
+
+  // A file of this person: of the assistant when one is named.
+  async row(userId: string, fileId: string, assistantId?: string): Promise<FileRow> {
+    const [row] = await this.db
+      .select()
+      .from(files)
+      .where(
+        and(
+          eq(files.id, fileId),
+          eq(files.userId, userId),
+          assistantId === undefined ? undefined : eq(files.assistantId, assistantId),
+        ),
+      );
+    if (!row) throw new NotFoundException(GONE);
+    return row;
+  }
+
+  async list(userId: string, assistantId: string): Promise<FileView[]> {
+    await this.assistantOf(userId, assistantId);
+    const rows = await this.db
+      .select()
+      .from(files)
+      .where(and(eq(files.userId, userId), eq(files.assistantId, assistantId)))
+      .orderBy(desc(files.createdAt));
+    return rows.map(fileView);
+  }
+
+  // Keeps an uploaded file. The same bytes under the same name give back the file kept before, so an upload that is
+  // retried makes no second one.
+  async upload(userId: string, assistantId: string, rawName: string, bytes: Buffer): Promise<FileView> {
+    await this.assistantOf(userId, assistantId);
+    if (bytes.length > FILE_MAX_BYTES) throw new BadRequestException(TOO_LARGE);
+    const decoded = textOf(bytes);
+    if (!decoded) throw new BadRequestException(looksLikeText(bytes) ? NOT_UTF8 : NOT_TEXT);
+    const name = cleanName(rawName);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const same = await this.same(userId, assistantId, name, sha256);
+    if (same) return fileView(same);
+    const id = randomUUID();
+    const kind = kindOf(name);
+    const folder = this.folderOf(id);
+    await mkdir(folder, { recursive: true });
+    try {
+      const part = join(folder, '.part');
+      await writeFile(part, bytes);
+      await rename(part, this.pathOf({ id, name }));
+      const [row] = await this.db
+        .insert(files)
+        .values({
+          id,
+          userId,
+          assistantId,
+          name,
+          kind,
+          mediaType: mediaTypeOf(kind, decoded.encoding),
+          size: bytes.length,
+          sha256,
+          chars: decoded.text.length,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (row) return fileView(row);
+    } catch (error) {
+      await rm(folder, { recursive: true, force: true });
+      throw error;
+    }
+    // The same upload, at the same moment, won.
+    await rm(folder, { recursive: true, force: true });
+    const won = await this.same(userId, assistantId, name, sha256);
+    if (!won) throw new NotFoundException(GONE);
+    return fileView(won);
+  }
+
+  private async same(userId: string, assistantId: string, name: string, sha256: string) {
+    const [row] = await this.db
+      .select()
+      .from(files)
+      .where(
+        and(
+          eq(files.userId, userId),
+          eq(files.assistantId, assistantId),
+          eq(files.name, name),
+          eq(files.sha256, sha256),
+        ),
+      );
+    return row;
+  }
+
+  // The original, for a download.
+  async original(userId: string, fileId: string): Promise<{ row: FileRow; bytes: Buffer }> {
+    const row = await this.row(userId, fileId);
+    return { row, bytes: await this.bytesOf(row) };
+  }
+
+  private async bytesOf(row: FileRow): Promise<Buffer> {
+    try {
+      return await readFile(this.pathOf(row));
+    } catch {
+      throw new NotFoundException(GONE);
+    }
+  }
+
+  // A file's whole text, as the model reads it.
+  async textOf(row: FileRow): Promise<string> {
+    const decoded = textOf(await this.bytesOf(row));
+    if (!decoded) throw new NotFoundException(GONE);
+    return decoded.text;
+  }
+
+  // Its text for the preview: the start of a long one.
+  async preview(userId: string, fileId: string): Promise<FileText> {
+    const row = await this.row(userId, fileId);
+    const text = await this.textOf(row);
+    return {
+      id: row.id,
+      name: row.name,
+      kind: row.kind as FileKind,
+      text: text.slice(0, PREVIEW_MAX_CHARS),
+      truncated: text.length > PREVIEW_MAX_CHARS,
+    };
+  }
+
+  // Deletes the row, then the folder. The cards of its messages keep the name, without the file.
+  async remove(userId: string, fileId: string): Promise<void> {
+    const [row] = await this.db
+      .delete(files)
+      .where(and(eq(files.id, fileId), eq(files.userId, userId)))
+      .returning({ id: files.id });
+    if (!row) throw new NotFoundException(GONE);
+    await rm(this.folderOf(row.id), { recursive: true, force: true });
+  }
+
+  // The cards of these messages.
+  async cards(messageIds: string[]): Promise<Map<string, MessageFile[]>> {
+    const cards = new Map<string, MessageFile[]>();
+    if (messageIds.length === 0) return cards;
+    const rows = await this.db.select().from(messageFiles).where(inArray(messageFiles.messageId, messageIds));
+    for (const row of rows)
+      cards.set(row.messageId, [{ id: row.fileId, name: row.name, kind: row.kind as MessageFile['kind'] }]);
+    return cards;
+  }
+
+  // Deletes folders that no file has any more: those of an assistant, space or account that was deleted (their rows
+  // go with them), and of an upload that broke off.
+  async sweep(): Promise<void> {
+    try {
+      const names = await readdir(this.config.FILES_DIR).catch(() => [] as string[]);
+      const ids = names.filter((name) => /^[0-9a-f-]{36}$/.test(name));
+      if (ids.length === 0) return;
+      const kept = new Set<string>();
+      for (let at = 0; at < ids.length; at += 500) {
+        const rows = await this.db
+          .select({ id: files.id })
+          .from(files)
+          .where(inArray(files.id, ids.slice(at, at + 500)));
+        for (const row of rows) kept.add(row.id);
+      }
+      for (const id of ids) {
+        if (kept.has(id)) continue;
+        const folder = this.folderOf(id);
+        const changed = await stat(folder).then(
+          (found) => found.mtimeMs,
+          () => Date.now(),
+        );
+        if (Date.now() - changed >= SWEEP_AFTER_MS) await rm(folder, { recursive: true, force: true });
+      }
+    } catch (error) {
+      this.logger.warn(`The sweep of the files volume failed: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+}
+
+// Bytes that are text in another encoding, as Windows-1256 Arabic: no NUL in them, so not a binary file.
+function looksLikeText(bytes: Buffer): boolean {
+  return !bytes.subarray(0, 8192).includes(0);
+}
