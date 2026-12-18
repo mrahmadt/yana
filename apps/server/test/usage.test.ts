@@ -1,5 +1,7 @@
 import type { ServerUsage, SpaceUsage } from '@app/contracts';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { localMidnight } from '../src/settings/usage.service';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -80,7 +82,7 @@ beforeAll(async () => {
   // Sara's space: Nora today on the ChatGPT plan; Leo today on an API key without a price; Nora 10 days ago on
   // Copilot; a deleted assistant 40 days ago.
   await call({
-    at: `${day} + interval '1 minute'`,
+    at: day,
     user: saraId,
     assistant: nora,
     space: saraSpace,
@@ -91,7 +93,7 @@ beforeAll(async () => {
     cost: cost('chatgpt', 'priced', '0.012'),
   });
   await call({
-    at: `${day} + interval '2 minutes'`,
+    at: day,
     user: saraId,
     assistant: leo,
     space: saraSpace,
@@ -235,6 +237,16 @@ describe('usage', () => {
     for (const hidden of [saraSpace, nora, leo, 'Nora', 'Work']) expect(text).not.toContain(hidden);
     const empty: ServerUsage = (await admin.get('/api/settings/usage?period=today')).json;
     expect(empty.from).not.toBeNull();
+  });
+
+  it('starts a day at its first midnight, also when the clock goes back over midnight', async () => {
+    const at = async (zone: string, date: string) =>
+      (await yana.db.db.execute<{ at: Date }>(sql`select ${localMidnight(zone, sql`${date}::date`)} as at`)).rows[0]
+        ?.at;
+    // The Azores set their clocks back from 01:00 to midnight on 25 October 2026: midnight comes twice.
+    expect(new Date(String(await at('Atlantic/Azores', '2026-10-25'))).toISOString()).toBe('2026-10-25T00:00:00.000Z');
+    expect(new Date(String(await at('Asia/Riyadh', '2026-12-18'))).toISOString()).toBe('2026-12-17T21:00:00.000Z');
+    expect(new Date(String(await at('America/New_York', '2026-03-08'))).toISOString()).toBe('2026-03-08T05:00:00.000Z');
   });
 
   it('reports nothing for a space without calls, and reads no model', async () => {
