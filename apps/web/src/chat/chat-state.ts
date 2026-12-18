@@ -8,6 +8,7 @@ import {
   type MessageFile,
   mergeMessages,
   type SummaryMark,
+  type ToolCall,
 } from '@app/contracts';
 
 // What a page knows of one chat. Answers and events are merged into it, never put in its place (see `mergeMessages`).
@@ -49,31 +50,35 @@ export function mergeWithFiles(messages: ChatMessage[], incoming: ChatMessage[])
   const merged = mergeMessages(messages, incoming);
   const sent = new Map(incoming.filter((message) => message.files).map((message) => [message.id, message.files]));
   const had = new Map(messages.filter((message) => message.files).map((message) => [message.id, message.files]));
-  // The files of the calls that the page has seen removed, by call: a later copy of the reply keeps them removed.
-  const removedCalls = new Set(
-    messages.flatMap((message) =>
-      message.tools.filter((call) => call.file?.id === null).map((call) => `${message.id}/${call.id}`),
-    ),
-  );
-  if (sent.size === 0 && had.size === 0 && removedCalls.size === 0) return merged;
+  // The files of calls known to be removed, from the page and from what arrives: by message, try, call and file name.
+  // A removal that arrives wins over an id the page has; one the page has is kept against a late copy of the same
+  // try. A new try starts afresh, even when it reuses a call's id.
+  const removed = new Set([...messages, ...incoming].flatMap(removedCallsOf));
+  if (sent.size === 0 && had.size === 0 && removed.size === 0) return merged;
   return merged.map((message) => {
     let next = message;
     const files = stayRemoved(had.get(message.id), sent.get(message.id) ?? had.get(message.id));
     if (files && message.files !== files) next = { ...next, files };
-    if (
-      removedCalls.size > 0 &&
-      message.tools.some((call) => call.file?.id && removedCalls.has(`${message.id}/${call.id}`))
-    )
+    const isRemoved = (call: ToolCall) =>
+      call.file?.id != null && removed.has(callKey(message, call.id, call.file.name));
+    if (removed.size > 0 && message.tools.some(isRemoved))
       next = {
         ...next,
         tools: message.tools.map((call) =>
-          call.file?.id && removedCalls.has(`${message.id}/${call.id}`)
-            ? { ...call, file: { ...call.file, id: null } }
-            : call,
+          call.file && isRemoved(call) ? { ...call, file: { ...call.file, id: null } } : call,
         ),
       };
     return next;
   });
+}
+
+const callKey = (message: ChatMessage, callId: string, name: string) =>
+  JSON.stringify([message.id, message.attempt, callId, name]);
+
+function removedCallsOf(message: ChatMessage): string[] {
+  return message.tools.flatMap((call) =>
+    call.file && call.file.id === null ? [callKey(message, call.id, call.file.name)] : [],
+  );
 }
 
 // A file removed from a message stays removed: a copy of the message that left before the delete (a late event or
