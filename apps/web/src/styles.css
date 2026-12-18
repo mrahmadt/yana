@@ -3729,3 +3729,71 @@ a.file-row-name:hover {
   background: var(--color-panel);
   object-position: top;
 }
+
+/* Files, step 6: who wrote a description, and a switch for a setting that applies at once. */
+.file-description-text {
+  display: block;
+}
+
+.file-description-by {
+  display: block;
+  margin-block-start: var(--space-4);
+  font-size: var(--text-metadata-size);
+  line-height: var(--text-metadata-line-height);
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+  min-block-size: var(--control-touch-target);
+  cursor: pointer;
+}
+
+.switch-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+/* The track and its knob: off is an outlined track, on a filled one with the knob at the end. */
+.switch {
+  position: relative;
+  flex: none;
+  inline-size: var(--space-48);
+  block-size: calc(var(--space-24) + var(--space-4));
+  margin: 0;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-bubble);
+  background: var(--color-panel);
+  appearance: none;
+  cursor: pointer;
+}
+
+.switch::before {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: var(--space-4);
+  inline-size: var(--space-16);
+  block-size: var(--space-16);
+  border-radius: 50%;
+  background: var(--color-control-border);
+  content: "";
+  transform: translateY(-50%);
+}
+
+.switch:checked {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+}
+
+.switch:checked::before {
+  inset-inline-start: calc(100% - var(--space-16) - var(--space-4));
+  background: var(--color-panel);
+}
+
+.switch:disabled {
+  cursor: default;
+}

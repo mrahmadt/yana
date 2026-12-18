@@ -37,9 +37,11 @@ export const attachState = (assistantId: string, file: FileRef): AttachState => 
 });
 
 // Adds a file to an assistant's Files. A file larger than the server takes is refused here, with the server's words.
-export async function uploadFile(assistantId: string, file: File): Promise<FileView> {
+// `from`: 'chat' for the message box, whose files are described only once their message is sent.
+export async function uploadFile(assistantId: string, file: File, from?: 'chat'): Promise<FileView> {
   if (file.size > FILE_MAX_BYTES) throw new ApiError(i18n.t('files.tooLarge'), 400);
-  return api<FileView>('POST', `/api/assistants/${assistantId}/files`, file, {
+  const path = `/api/assistants/${assistantId}/files${from ? `?from=${from}` : ''}`;
+  return api<FileView>('POST', path, file, {
     'content-type': 'application/octet-stream',
     'x-file-name': encodeURIComponent(file.name),
   });
