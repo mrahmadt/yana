@@ -355,14 +355,6 @@ export default interface Resources {
         "text": "Add skills and connections (MCP servers), then choose which assistants can use them.",
         "title": "Plugins"
       },
-      "serverUsage": {
-        "text": "The AI use of the whole server.",
-        "title": "Usage"
-      },
-      "spaceUsage": {
-        "text": "The AI use of this space's assistants.",
-        "title": "Usage"
-      },
       "updates": {
         "text": "A daily check for a new version of Yana, and Install.",
         "title": "Updates"
@@ -1232,6 +1224,73 @@ export default interface Resources {
       "kilobytes": "{{value}} KB",
       "megabytes": "{{value}} MB",
       "terabytes": "{{value}} TB"
+    },
+    "usage": {
+      "api": "API keys",
+      "cacheRead": "Read from cache",
+      "cacheWrite": "Written to cache",
+      "calculation": "How usage is calculated",
+      "chatgptRule": "ChatGPT uses the matching model’s OpenAI API price. GitHub Copilot uses its own catalog price. These amounts let you compare plans with API keys.",
+      "cost": "Estimated cost",
+      "costHeading": "Est. cost",
+      "countUnavailable": "Not reported",
+      "dates": "{{range}} · {{zone}}",
+      "deleted": "Deleted assistants",
+      "earlier": "For calls made before Yana saved prices, the estimate uses the first available prices after the update. Later price changes don’t affect it.",
+      "empty": "No AI usage for this period.",
+      "exceptions": "Your bill may differ. Estimates exclude subscription fees, discounts and separate tool charges.",
+      "group": "Group usage by",
+      "input": "Input",
+      "kinds": {
+        "about-you": "Help writing About you",
+        "describe": "File descriptions",
+        "draft": "Assistant drafts",
+        "embed": "Indexing and finding memories",
+        "learn": "Learning from chats",
+        "memory-save": "Saving notes",
+        "reply": "Replies",
+        "summary": "Chat summaries"
+      },
+      "lessThan": "Less than {{amount}}",
+      "loading": "Loading usage…",
+      "missingCount": "—",
+      "noPrice": "No price",
+      "output": "Output",
+      "partial": "Partial",
+      "partialCost": "Partial estimate",
+      "period": "Usage period",
+      "periods": {
+        "30d": "Last 30 days",
+        "all": "All time",
+        "today": "Today"
+      },
+      "plans": "Plans",
+      "priceRule": "Yana prices each call separately, including rates for cached tokens and long inputs. It adds the estimates before rounding, so the displayed rows can differ from the total by a cent.",
+      "priceTitle": "Token prices",
+      "rates": "Estimates are in USD. Plan estimates use token prices, not subscription fees.",
+      "route": {
+        "chatgpt": "ChatGPT · OpenAI API rates",
+        "gone": "Deleted connection",
+        "own": "Your own model server"
+      },
+      "subject": {
+        "activity": "Activity",
+        "assistants": "Assistant",
+        "models": "Model",
+        "people": "Person"
+      },
+      "tokenHeading": "Tokens",
+      "tokenRule": "Input is what the model reads. Output includes reasoning. Cache reads and writes are already part of input, so they count only once.",
+      "tokens": "Total tokens",
+      "unassigned": "Unassigned",
+      "unpriced_one": "{{amount}} call has no price. Its tokens still count.",
+      "unpriced_other": "{{amount}} calls have no price. Their tokens still count.",
+      "views": {
+        "activity": "Activity",
+        "assistants": "Assistants",
+        "models": "Models",
+        "people": "People"
+      }
     },
     "voice": {
       "couldNotPlay": "Couldn’t play a sample.",

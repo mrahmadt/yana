@@ -1367,6 +1367,18 @@ describe('long chats', () => {
     const rows = await usageOf(id);
     expect(rows).toEqual([{ kind: 'reply', step: 0, estimate: expect.any(Number), input: 1234, attempt: 1 }]);
     expect(rows[0].estimate).toBeGreaterThan(100);
+    // The assistant's space and the connection's kind are kept with the call; without a catalog its price waits.
+    const [kept] = (
+      await yana.db.pool.query(
+        `select u.space_id = a.space_id as same_space, u.cost from ai_usage u join assistants a on a.id = u.assistant_id
+         where u.message_id = $1`,
+        [id],
+      )
+    ).rows;
+    expect(kept).toEqual({
+      same_space: true,
+      cost: { provider: 'openai-compatible', earlier: false, status: 'pending', usd: null },
+    });
     ai.promptTokens = null;
     const quiet = await say('Again');
     expect((await usageOf(quiet.id))[0]).toMatchObject({ input: null });
@@ -3701,9 +3713,10 @@ describe('images', () => {
     expect(await sight()).toBe(false);
     // A catalog that says no wins.
     const { ModelCatalogService } = await import('../src/ai/model-catalog');
-    const catalog = vi
-      .spyOn(yana.app.get(ModelCatalogService), 'current')
-      .mockReturnValue({ lookup: () => ({ supported: [], unsupported: [], supportsVision: false }) });
+    const catalog = vi.spyOn(yana.app.get(ModelCatalogService), 'current').mockReturnValue({
+      lookup: () => ({ supported: [], unsupported: [], supportsVision: false }),
+      priceOf: () => undefined,
+    });
     try {
       await route('openai', null);
       expect(await sight()).toBe(false);

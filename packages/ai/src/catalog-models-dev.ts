@@ -1,6 +1,7 @@
 import type { CatalogEntry, CatalogRow } from './catalog';
 import { explicitLevels, REASONING_EFFORT_LEVELS } from './effort';
 import { isRecord } from './errors';
+import { modelsDevPrice } from './usage-price';
 
 // models.dev's names for the hosted providers that Yana knows. Yana's ChatGPT plan is OpenAI's sign-in for open-source
 // apps, which models.dev calls `openai-chatgpt`; `openai-codex` is another host.
@@ -77,7 +78,7 @@ export function modelsDevRows(json: unknown): CatalogRow[] {
     const provider = Object.hasOwn(PROVIDERS, namespace) ? PROVIDERS[namespace] : undefined;
     if (provider === undefined || !isRecord(host) || !isRecord(host.models)) return [];
     return Object.entries(host.models).flatMap(([id, model]) =>
-      isRecord(model) ? [{ provider, id, entry: entryOf(model) }] : [],
+      isRecord(model) ? [{ provider, id, entry: entryOf(model), price: modelsDevPrice(model.cost) }] : [],
     );
   });
 }

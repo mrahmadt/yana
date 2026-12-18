@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '../db';
 import { modelCatalog } from '../db/schema';
 import { DB } from '../tokens';
+import { priceWaitingUsage } from './usage-history';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -20,6 +21,7 @@ export class ModelCatalogService implements OnApplicationShutdown {
   private fetchedAt = 0;
   private timer: NodeJS.Timeout | undefined;
   private running: Promise<void> | null = null;
+  private pricing: Promise<void> | null = null;
 
   constructor(@Inject(DB) private readonly db: Db) {}
 
@@ -35,6 +37,7 @@ export class ModelCatalogService implements OnApplicationShutdown {
       this.catalog = parseModelCatalog(row.source, row.data);
       // A copy of the other source, or one that cannot be read, is replaced at once.
       if (row.source === source && this.catalog) this.fetchedAt = row.fetchedAt.getTime();
+      void this.priceWaiting();
     }
     const tick = () => {
       if (Date.now() - this.fetchedAt >= DAY_MS) void this.refresh(fetchImpl);
@@ -68,11 +71,29 @@ export class ModelCatalogService implements OnApplicationShutdown {
         .onConflictDoUpdate({ target: modelCatalog.id, set: { source, data, fetchedAt } });
       this.catalog = catalog;
       this.fetchedAt = fetchedAt.getTime();
+      void this.priceWaiting();
     } catch (error) {
       this.logger.warn(
         `The model information from ${this.source} could not be updated (${error instanceof Error ? error.message : 'unknown error'}). Yana keeps the last copy and tries again in an hour.`,
       );
     }
+  }
+
+  // Calls whose price waited for the catalog, priced in the background with the catalog now in memory.
+  priceWaiting(): Promise<void> {
+    const catalog = this.catalog;
+    if (!catalog) return Promise.resolve();
+    this.pricing ??= priceWaitingUsage(this.db, catalog)
+      .then(() => undefined)
+      .catch((error) =>
+        this.logger.warn(
+          `Earlier AI use could not be priced (${error instanceof Error ? error.message : 'unknown error'}).`,
+        ),
+      )
+      .finally(() => {
+        this.pricing = null;
+      });
+    return this.pricing;
   }
 
   onApplicationShutdown() {
