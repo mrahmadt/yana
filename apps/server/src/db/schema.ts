@@ -1,4 +1,4 @@
-import type { RoutineMessage } from '@app/contracts';
+import type { Reminder, RoutineMessage } from '@app/contracts';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -345,6 +345,26 @@ export const messages = pgTable(
     // The few replies that keep what Keep going or a later reply of their task goes on from, for the hourly expiry.
     index('messages_continuation_idx').on(table.id).where(sql`${table.continuation} is not null`),
   ],
+);
+
+// A receipt for a change made by the assistant. It outlives cancellation, but not a chat reset.
+export const routineChanges = pgTable(
+  'routine_changes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    replyId: uuid('reply_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    workflowId: text('workflow_id').notNull(),
+    step: integer('step').notNull(),
+    callId: text('call_id').notNull(),
+    routineId: uuid('routine_id').notNull(),
+    occurrenceId: uuid('occurrence_id'),
+    before: jsonb('before').$type<Reminder>(),
+    summary: text('summary').notNull(),
+    undone: boolean('undone').notNull().default(false),
+  },
+  (table) => [uniqueIndex('routine_changes_call_idx').on(table.replyId, table.workflowId, table.step, table.callId)],
 );
 
 // A copy kept by the person in a space. Removing its chat clears the link but keeps the author and the answer.
