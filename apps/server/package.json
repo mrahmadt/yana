@@ -21,6 +21,7 @@
     "@dbos-inc/dbos-sdk": "5.8.0",
     "@dbos-inc/vercel-ai": "0.5.4",
     "@fastify/static": "10.1.10",
+    "@napi-rs/canvas": "1.2.1",
     "@nestjs/common": "12.3.3",
     "@nestjs/core": "12.3.3",
     "@nestjs/platform-fastify": "12.3.3",
@@ -32,6 +33,7 @@
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
     "sharp": "0.35.6",
+    "unpdf": "3.1.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
