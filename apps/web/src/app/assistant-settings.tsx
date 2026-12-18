@@ -35,7 +35,8 @@ function withAssistant(Page: (props: PageProps) => ReactNode) {
   return function AssistantSettingsRoute() {
     const { t } = useTranslation();
     const { assistantId } = useParams();
-    const assistant = useAssistantDetail(assistantId);
+    const { me } = useOutletContext<ShellContext>();
+    const assistant = useAssistantDetail(assistantId, me.user.id);
     if (assistant.isPending) return <Loading label={t('assistantSettings.loading')} page />;
     if (!assistant.data) return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
     return <Page key={assistant.data.id} assistant={assistant.data} />;

@@ -109,6 +109,27 @@
     "deleteBody": "{{name}} will no longer know: “{{fact}}”. It may still see it in the earlier part of the chat.",
     "deleteConfirm": "Delete fact"
   },
+  "routines": {
+    "loading": "Loading routines…",
+    "notice": "You can save reminders here. Yana won’t send them yet.",
+    "zone": "Times in {{zone}}",
+    "empty": "No reminders yet",
+    "example": "Try adding “Call the dentist” for tomorrow at 9:00 AM.",
+    "add": "Add reminder",
+    "save": "Save reminder",
+    "edit": "Edit reminder",
+    "message": "Message",
+    "name": "Name (optional)",
+    "date": "Date",
+    "time": "Time",
+    "when": "{{date}} · {{time}}",
+    "paused": "{{date}} · {{time}} · Paused",
+    "limit": "You’ve saved {{max}} reminders for this assistant. Delete one to make room for another.",
+    "moreActions": "More actions for {{name}}",
+    "remove": "Delete reminder",
+    "confirm": "Delete this reminder?",
+    "loss": "This cannot be undone."
+  },
   "later": {
     "groups": {
       "title": "Groups",
@@ -787,7 +808,8 @@
         "profile": "Profile",
         "instructions": "Instructions",
         "model": "Model and effort",
-        "memory": "Memory"
+        "memory": "Memory",
+        "routines": "Routines"
       },
       "account": {
         "profile": "Profile",
@@ -865,9 +887,9 @@
       "timeZoneHint": "Routines and times of this space's assistants use it.",
       "yourTimeZone": "Your time zone ({{zone}})",
       "deleteTitle": "Delete this space",
-      "deleteText": "Its assistants, their instructions, its saved replies and its vault are deleted.",
+      "deleteText": "Its assistants, their instructions and routines, its saved replies and its vault are deleted.",
       "confirmTitle": "Delete {{name}}?",
-      "confirmBody": "Its assistants, their chats, memory and instructions, and the space’s saved replies and vault are deleted. This cannot be undone.",
+      "confirmBody": "Its assistants, their chats, memory, routines and instructions, and the space’s saved replies and vault are deleted. This cannot be undone.",
       "confirmLabel": "Delete space"
     },
     "profile": {
@@ -955,7 +977,7 @@
       "resetPassword": "Reset password",
       "delete": "Delete person",
       "confirmTitle": "Delete {{name}}?",
-      "confirmBody": "Their spaces, assistants, vault and everything else of theirs are deleted. This cannot be undone.",
+      "confirmBody": "Their spaces, assistants, routines, vault and everything else of theirs are deleted. This cannot be undone.",
       "dialog": {
         "addTitle": "Add a person",
         "editTitle": "Edit person",
@@ -1052,11 +1074,11 @@
       "notMainHere": "The main assistant of this space hands work to the other assistants there.",
       "makeMain": "Make main assistant",
       "deleteTitle": "Delete this assistant",
-      "deleteText": "Its chat, memory, files, instructions and About are deleted. Saved replies stay in the space.",
+      "deleteText": "Its chat, memory, routines, files, instructions and About are deleted. Saved replies stay in the space.",
       "deleteLabel": "Delete {{name}}",
       "chooseKite": "Choose a kite",
       "confirmTitle": "Delete {{name}}?",
-      "confirmBody": "Its chat, memory, files, instructions and About are deleted. Saved replies stay in the space. This cannot be undone.",
+      "confirmBody": "Its chat, memory, routines, files, instructions and About are deleted. Saved replies stay in the space. This cannot be undone.",
       "confirmDelete": "Delete assistant"
     },
     "instructions": {

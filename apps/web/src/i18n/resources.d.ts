@@ -43,12 +43,12 @@ export default interface Resources {
         "changeKite": "Change kite",
         "changePersonality": "Change personality",
         "chooseKite": "Choose a kite",
-        "confirmBody": "Its chat, memory, files, instructions and About are deleted. Saved replies stay in the space. This cannot be undone.",
+        "confirmBody": "Its chat, memory, routines, files, instructions and About are deleted. Saved replies stay in the space. This cannot be undone.",
         "confirmDelete": "Delete assistant",
         "confirmTitle": "Delete {{name}}?",
         "defaultVoice": "Default — {{name}}",
         "deleteLabel": "Delete {{name}}",
-        "deleteText": "Its chat, memory, files, instructions and About are deleted. Saved replies stay in the space.",
+        "deleteText": "Its chat, memory, routines, files, instructions and About are deleted. Saved replies stay in the space.",
         "deleteTitle": "Delete this assistant",
         "describeFiles": "Describe new files",
         "describeFilesText": "{{name}} writes a short description of each new file with its AI model, so you can find it later.",
@@ -425,6 +425,27 @@ export default interface Resources {
       "remove": "Remove photo",
       "take": "Take a photo"
     },
+    "routines": {
+      "add": "Add reminder",
+      "confirm": "Delete this reminder?",
+      "date": "Date",
+      "edit": "Edit reminder",
+      "empty": "No reminders yet",
+      "example": "Try adding “Call the dentist” for tomorrow at 9:00 AM.",
+      "limit": "You’ve saved {{max}} reminders for this assistant. Delete one to make room for another.",
+      "loading": "Loading routines…",
+      "loss": "This cannot be undone.",
+      "message": "Message",
+      "moreActions": "More actions for {{name}}",
+      "name": "Name (optional)",
+      "notice": "You can save reminders here. Yana won’t send them yet.",
+      "paused": "{{date}} · {{time}} · Paused",
+      "remove": "Delete reminder",
+      "save": "Save reminder",
+      "time": "Time",
+      "when": "{{date}} · {{time}}",
+      "zone": "Times in {{zone}}"
+    },
     "savedReplies": {
       "back": "Back to saved replies",
       "changed": "This reply changed. Reopen the chat and try again.",
@@ -600,7 +621,8 @@ export default interface Resources {
           "instructions": "Instructions",
           "memory": "Memory",
           "model": "Model and effort",
-          "profile": "Profile"
+          "profile": "Profile",
+          "routines": "Routines"
         },
         "server": {
           "ai": "AI and voice",
@@ -625,7 +647,7 @@ export default interface Resources {
       "people": {
         "add": "Add a person",
         "admin": "Admin",
-        "confirmBody": "Their spaces, assistants, vault and everything else of theirs are deleted. This cannot be undone.",
+        "confirmBody": "Their spaces, assistants, routines, vault and everything else of theirs are deleted. This cannot be undone.",
         "confirmTitle": "Delete {{name}}?",
         "delete": "Delete person",
         "dialog": {
@@ -705,10 +727,10 @@ export default interface Resources {
         "timeZoneHint": "For people and spaces that choose none."
       },
       "space": {
-        "confirmBody": "Its assistants, their chats, memory and instructions, and the space’s saved replies and vault are deleted. This cannot be undone.",
+        "confirmBody": "Its assistants, their chats, memory, routines and instructions, and the space’s saved replies and vault are deleted. This cannot be undone.",
         "confirmLabel": "Delete space",
         "confirmTitle": "Delete {{name}}?",
-        "deleteText": "Its assistants, their instructions, its saved replies and its vault are deleted.",
+        "deleteText": "Its assistants, their instructions and routines, its saved replies and its vault are deleted.",
         "deleteTitle": "Delete this space",
         "name": "Name",
         "nameHint": "Just for you, to know what the space is about.",

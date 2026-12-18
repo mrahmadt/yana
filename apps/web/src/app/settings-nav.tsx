@@ -19,6 +19,7 @@ export const ASSISTANT_PAGES: Page[] = [
   { path: 'instructions', label: 'settings.pages.assistant.instructions' },
   { path: 'model', label: 'settings.pages.assistant.model' },
   { path: 'memory', label: 'settings.pages.assistant.memory' },
+  { path: 'routines', label: 'settings.pages.assistant.routines' },
 ];
 export const ACCOUNT_PAGES: Page[] = [
   { path: 'profile', label: 'settings.pages.account.profile' },
@@ -67,10 +68,11 @@ function Pages({ base, pages, label }: { base: string; pages: Page[]; label: str
 }
 
 // One assistant, with what only its settings show.
-export function useAssistantDetail(assistantId: string | undefined) {
+export function useAssistantDetail(assistantId: string | undefined, userId: string) {
   return useQuery({
     enabled: Boolean(assistantId),
-    queryKey: ['assistant', assistantId],
+    queryKey: ['assistant', assistantId, userId],
+    networkMode: 'always',
     queryFn: () => api<AssistantDetail>('GET', `/api/assistants/${assistantId}`),
   });
 }
@@ -80,7 +82,7 @@ export function useAssistantDetail(assistantId: string | undefined) {
 export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceView | null; assistantId?: string }) {
   const { t } = useTranslation();
   const back = settingsReturn.get() ?? (space ? `/s/${space.id}` : '/');
-  const assistant = useAssistantDetail(assistantId).data;
+  const assistant = useAssistantDetail(assistantId, me.user.id).data;
   const assistantPages = ASSISTANT_PAGES.filter((page) => page.path !== 'memory' || me.memoryMode !== 'off');
   return (
     <>
