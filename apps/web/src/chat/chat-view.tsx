@@ -61,6 +61,7 @@ import {
   IMAGE_TYPES,
   MessageFiles,
   OpenFile,
+  openView,
   uploadFile,
 } from '../files/files';
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
@@ -113,7 +114,12 @@ export function ChatView({ assistant, marks }: { assistant: AssistantView; marks
   const picker = useRef<HTMLInputElement>(null);
   // The box's uploads: three at a time, however many times files are picked.
   const queue = useRef(uploadQueue(3));
-  const [previewing, setPreviewing] = useState<FileRef | null>(null);
+  const [previewing, showPreview] = useState<FileRef | null>(null);
+  // A PDF opens in the browser's own viewer, in a new tab; other files in the preview.
+  const setPreviewing = useCallback(
+    (file: FileRef | null) => (file?.kind === 'pdf' ? openView(file.id) : showPreview(file)),
+    [],
+  );
   const scroller = useRef<HTMLElement>(null);
   const atEnd = useRef(true);
   // Where the chat was scrolled to last, to tell the person moving up from the chat growing.

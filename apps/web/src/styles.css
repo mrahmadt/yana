@@ -3300,3 +3300,27 @@ article.saved-content {
 .attach-chip-open:hover .file-name {
   text-decoration: underline;
 }
+
+/* Files, step 5: a PDF opens in a new tab, through a link that looks as the card, the name or the chip does. */
+a.file-card,
+a.file-row-name,
+a.attach-chip-open {
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+a.file-card:hover {
+  border-color: var(--color-control-border);
+  background: var(--button-tonal-hover-fill);
+}
+
+a.file-row-name:hover {
+  text-decoration: underline;
+}
+
+/* A PDF's first page shows from its top, with an edge, as a page does. */
+.file-thumb-page {
+  border: 1px solid var(--color-separator);
+  background: var(--color-panel);
+  object-position: top;
+}

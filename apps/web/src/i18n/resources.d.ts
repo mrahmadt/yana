@@ -255,6 +255,7 @@ export default interface Resources {
         "unusedHelp": "Keep: {{name}} will not ask about it again. Delete: the file is deleted after you confirm."
       },
       "open": "Files",
+      "openPdf": "Open {{name}} in a new tab",
       "opening": "Opening {{name}}…",
       "pastedName": "Pasted image {{date}} {{time}}.{{ext}}",
       "preview": "Preview {{name}}",
@@ -266,6 +267,8 @@ export default interface Resources {
       "renameTitle": "Rename file",
       "showingRows_one": "Showing {{shown}} of {{count}} row",
       "showingRows_other": "Showing {{shown}} of {{count}} rows",
+      "sizePages_one": "{{size}} · {{count}} page",
+      "sizePages_other": "{{size}} · {{count}} pages",
       "title": "{{name}}’s files",
       "tooLarge": "This file is larger than 10 MB.",
       "tooMany": "Attach at most {{max}} files to one message. The others were not added.",

@@ -24,7 +24,17 @@ import { fileRemoved } from '../chat/removed-files';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
-import { attachState, downloadAddress, FilePreview, type FileRef, FileThumb, uploadFile } from '../files/files';
+import {
+  attachState,
+  downloadAddress,
+  FilePreview,
+  type FileRef,
+  FileThumb,
+  NEW_TAB,
+  openView,
+  uploadFile,
+  viewAddress,
+} from '../files/files';
 import { formatBytes, formatDate } from '../i18n/format';
 
 // The folders of a list of files, by name, with how many files each holds.
@@ -182,7 +192,7 @@ export function FilesPage() {
               <FileRow
                 key={file.id}
                 file={file}
-                onView={() => setPreviewing(file)}
+                onView={() => (file.kind === 'pdf' ? openView(file.id) : setPreviewing(file))}
                 onUse={() => sendToChat(file)}
                 onDelete={() => setDeleting(file)}
                 onSave={(description) => change(file, { description })}
@@ -280,9 +290,20 @@ export function FileRow({
         <FileThumb file={file} size={20} />
       </span>
       <div className="file-row-text">
-        <button type="button" className="file-row-name" onClick={onView}>
-          <bdi>{name}</bdi>
-        </button>
+        {file.kind === 'pdf' ? (
+          <a
+            className="file-row-name"
+            href={viewAddress(file.id)}
+            {...NEW_TAB}
+            aria-label={t('files.openPdf', { name })}
+          >
+            <bdi>{name}</bdi>
+          </a>
+        ) : (
+          <button type="button" className="file-row-name" onClick={onView}>
+            <bdi>{name}</bdi>
+          </button>
+        )}
         <span className="supporting">
           <FileMeta file={file} />
         </span>
@@ -322,15 +343,27 @@ export function FileRow({
         >
           <MessageCircle size={18} aria-hidden="true" />
         </button>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t('files.viewNamed', { name })}
-          title={t('files.viewNamed', { name })}
-          onClick={onView}
-        >
-          <Eye size={18} aria-hidden="true" />
-        </button>
+        {file.kind === 'pdf' ? (
+          <a
+            className="icon-button"
+            href={viewAddress(file.id)}
+            {...NEW_TAB}
+            aria-label={t('files.openPdf', { name })}
+            title={t('files.openPdf', { name })}
+          >
+            <Eye size={18} aria-hidden="true" />
+          </a>
+        ) : (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t('files.viewNamed', { name })}
+            title={t('files.viewNamed', { name })}
+            onClick={onView}
+          >
+            <Eye size={18} aria-hidden="true" />
+          </button>
+        )}
         <a
           className="icon-button"
           href={downloadAddress(file.id)}
@@ -382,7 +415,7 @@ export function FileRow({
           label={t('files.moreActions', { name })}
           items={[
             { label: t('files.useInChat'), onSelect: onUse },
-            { label: t('files.view'), onSelect: onView },
+            { label: t('files.view'), onSelect: file.kind === 'pdf' ? () => openView(file.id) : onView },
             { label: t('files.download'), onSelect: download },
             { label: t('files.editDescription'), onSelect: edit },
             { label: t('files.move'), onSelect: onMove },
@@ -457,8 +490,12 @@ export function DescriptionEditor({
 
 // The details of a file: its folder, size, when it was added, and when the assistant last used it.
 function FileMeta({ file }: { file: FileView }) {
+  const { t } = useTranslation();
   const values = {
-    size: formatBytes(file.size),
+    // A PDF's pages follow its size.
+    size: file.pages
+      ? t('files.sizePages', { size: formatBytes(file.size), count: file.pages })
+      : formatBytes(file.size),
     date: formatDate(file.createdAt, { dateStyle: 'medium' }),
     used: file.lastUsedAt ? formatDate(file.lastUsedAt, { dateStyle: 'medium' }) : '',
     folder: file.folder ?? '',
