@@ -1,3 +1,5 @@
+import { APICallError } from 'ai';
+
 export type AiErrorCode =
   | 'auth'
   | 'not_found'
@@ -6,8 +8,12 @@ export type AiErrorCode =
   | 'provider'
   | 'unsupported'
   | 'context'
-  // The model does not take pictures, as the provider said in so many words.
-  | 'images';
+  // The model takes no pictures at all, as the provider said in so many words.
+  | 'images'
+  // The model takes no picture inside a tool's result.
+  | 'tool_images'
+  // The request, or a picture in it, was refused for its size.
+  | 'too_large';
 
 // A failure of a provider. Its message is a short sentence that is safe to show a person: it never holds a key, a
 // token or anything that the provider sent back.
@@ -47,13 +53,33 @@ export function contextRefusal(text: string): { limit?: number } | null {
   return {};
 }
 
-// A refusal of a request because the model does not take pictures at all: the provider's words for unsupported image
-// input (OpenRouter, Ollama, vLLM, OpenAI, LM Studio), never a picture's size, count or damage.
-const IMAGE_REFUSAL =
+// What a provider's refusal says of the pictures in a request: that the model takes none at all (`none`, the words of
+// OpenRouter, Ollama, vLLM, OpenAI, LM Studio), none inside a tool's result (`tools`), or that one is too large
+// (`size`). A picture that is damaged, or too many of them, says nothing of the model: null, as for no picture.
+const PICTURE_WORDS = /image|picture|vision|multimodal/i;
+const IN_TOOL_RESULT = /tool[_ ]?(results?|messages?|outputs?|responses?|content)|function[_ ]?(results?|responses?)/i;
+const TOO_LARGE =
+  /larger|bigger|exceed|too (large|big)|maximum (size|dimension)|dimensions?|resolution|\d+\s*(MB|KB|bytes|pixels|px)\b|file size|size limit/i;
+const DAMAGED_OR_MANY =
+  /too many|at most \d+ images|corrupt|invalid image|could not (process|decode|read)|unable to (process|decode|read)/i;
+const NO_PICTURES =
   /(does not|doesn't|do not|cannot) (support|accept|take) (image|vision)|image (input|content)s? (is |are )?not supported|(image|vision) (input )?(is |are )?not (supported|enabled)|no endpoints found that support image input|not a multimodal model|image_url is only supported by certain models|model does not support images/i;
 
-export function imageRefusal(text: string): boolean {
-  return IMAGE_REFUSAL.test(text);
+export function pictureRefusal(text: string): 'none' | 'tools' | 'size' | null {
+  if (!PICTURE_WORDS.test(text)) return null;
+  if (IN_TOOL_RESULT.test(text)) return 'tools';
+  if (TOO_LARGE.test(text)) return 'size';
+  if (DAMAGED_OR_MANY.test(text)) return null;
+  return NO_PICTURES.test(text) ? 'none' : null;
+}
+
+function pictureError(text: string, label: string): AiError | null {
+  const kind = pictureRefusal(text);
+  if (kind === 'none') return new AiError('images', `${label} says the model cannot see pictures.`);
+  if (kind === 'tools')
+    return new AiError('tool_images', `${label} says the model cannot take a picture in a tool's result.`);
+  if (kind === 'size') return new AiError('too_large', `${label} refused a picture as too large.`);
+  return null;
 }
 
 // Google answers an unknown key with 400, and Anthropic an account without credit with 400.
@@ -109,10 +135,11 @@ function isTimeout(error: unknown): boolean {
 // The error for an HTTP answer that is not a success. `text` is what the provider said; it is read only to tell kinds
 // of failure apart and is never copied into the message.
 export function httpError(status: number, text: string, label: string): AiError {
-  if (status >= 400 && status < 500 && status !== 429 && imageRefusal(text))
-    return new AiError('images', `${label} says the model cannot see pictures.`);
+  const pictures = status >= 400 && status < 500 && status !== 429 ? pictureError(text, label) : null;
+  if (pictures) return pictures;
   const context = status !== 429 ? contextRefusal(text) : null;
   if (context) return new AiError('context', `${label} says the chat is too long for the model.`, context.limit);
+  if (status === 413) return new AiError('too_large', `${label} refused the request as too large.`);
   if (status === 401 || status === 403 || (status === 400 && UNKNOWN_KEY.test(text))) {
     return new AiError('auth', `${label} did not accept the credentials. Check the API key, or sign in again.`);
   }
@@ -130,6 +157,36 @@ export function httpError(status: number, text: string, label: string): AiError 
 
 // Turns whatever a provider call threw into an AiError. It reads the status and body of an AI SDK error without
 // keeping the error itself, which carries the request.
+// What may be kept of a provider's failure, as a saved step keeps it: never the request it was sent (an
+// APICallError holds the whole request, pictures included), and no long run of encoded data from its answer.
+const scrub = (text: string) =>
+  text
+    .replace(/data:[\w/+.-]{1,80};base64,[A-Za-z0-9+/=]+/g, '[data]')
+    .replace(/[A-Za-z0-9+/=]{200,}/g, '[data]')
+    .slice(0, 4000);
+
+export function cleanError(error: unknown): unknown {
+  if (error instanceof AiError) return error;
+  if (APICallError.isInstance(error))
+    return new APICallError({
+      message: scrub(error.message),
+      url: error.url,
+      requestBodyValues: {},
+      statusCode: error.statusCode,
+      responseHeaders: error.responseHeaders,
+      responseBody: error.responseBody === undefined ? undefined : scrub(error.responseBody),
+      isRetryable: error.isRetryable,
+    });
+  if (!(error instanceof Error)) return new Error(scrub(String(error)));
+  const clean = Object.assign(new Error(scrub(error.message)), { name: error.name });
+  const { statusCode, responseBody, code } = error as Error & Record<string, unknown>;
+  return Object.assign(clean, {
+    ...(typeof statusCode === 'number' && { statusCode }),
+    ...(typeof responseBody === 'string' && { responseBody: scrub(responseBody) }),
+    ...(typeof code === 'string' && { code }),
+  });
+}
+
 export function toAiError(error: unknown, label: string): AiError {
   if (error instanceof AiError) return error;
   for (const current of chain(error)) {
@@ -143,7 +200,8 @@ export function toAiError(error: unknown, label: string): AiError {
     const text = [current.message, current.responseBody].filter((part) => typeof part === 'string').join('\n');
     const context = text ? contextRefusal(text) : null;
     if (context) return new AiError('context', `${label} says the chat is too long for the model.`, context.limit);
-    if (text && imageRefusal(text)) return new AiError('images', `${label} says the model cannot see pictures.`);
+    const pictures = text ? pictureError(text, label) : null;
+    if (pictures) return pictures;
   }
   if (isTimeout(error)) return new AiError('network', `${label} did not answer in time.`);
   if (isConnectionFailure(error)) return new AiError('network', `${label} could not be reached.`);

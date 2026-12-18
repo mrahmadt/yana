@@ -1,5 +1,5 @@
 {
-  "id": "dc5b08d9-584e-405d-a027-8c9868897759",
+  "id": "36ff26ae-ac38-489d-a5c3-51574a7cd9e2",
   "prevId": "f9df6d04-0227-4288-a19c-e5d39eb4163b",
   "version": "7",
   "dialect": "postgresql",
@@ -286,6 +286,12 @@
         },
         "estimate": {
           "name": "estimate",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "images": {
+          "name": "images",
           "type": "integer",
           "primaryKey": false,
           "notNull": false

@@ -64,6 +64,8 @@ export type UsageMeta = {
   messageId?: string | null;
   attempt?: number | null;
   workflowId?: string | null;
+  // What the pictures of the first call count, apart from `estimate`.
+  images?: number;
 };
 
 // The size of a model's context window that Yana counts, in tokens, and the most it may write when the catalog says.
@@ -71,8 +73,9 @@ export type ModelWindow = { window: number; maxOutput: number | null };
 // A window that nothing tells: what a local server holds safely. A refusal for length, or the admin, corrects it.
 export const UNKNOWN_WINDOW = 32_000;
 // A model's limits beyond its list: learned from a refusal for length, and entered by the admin for their own server;
-// `noImages`: the provider refused a picture, saying the model takes none (forgotten when the list is refreshed).
-type Limits = Record<string, { learned?: number; entered?: number; noImages?: boolean }>;
+// `noImages`: the provider refused a picture, saying the model takes none; `noToolImages`: it refused one in a tool's
+// result (both forgotten when the list is refreshed).
+type Limits = Record<string, { learned?: number; entered?: number; noImages?: boolean; noToolImages?: boolean }>;
 type Pending<T> = { attempt: T; expiresAt: number };
 
 const ATTEMPT_LIFETIME_MS = 20 * 60 * 1000;
@@ -242,7 +245,10 @@ export class AiService {
       this.voices.delete(row.id);
       // What was learned about pictures is asked again: the list may say otherwise now.
       const limits = Object.fromEntries(
-        Object.entries(row.limits as Limits).map(([model, { noImages: _, ...rest }]) => [model, rest]),
+        Object.entries(row.limits as Limits).map(([model, { noImages: _, noToolImages: __, ...rest }]) => [
+          model,
+          rest,
+        ]),
       );
       const [updated] = await this.db
         .update(aiConnections)
@@ -592,12 +598,13 @@ export class AiService {
   }
 
   // Whether a model's route sends a picture inside a tool's result, as file_read gives one.
+  // Not after the provider refused one there for it.
   async toolImages(ref: ModelRef): Promise<boolean> {
     const [row] = await this.db
-      .select({ provider: aiConnections.provider })
+      .select({ provider: aiConnections.provider, limits: aiConnections.limits })
       .from(aiConnections)
       .where(eq(aiConnections.id, ref.connectionId));
-    return row ? takesToolImages(row.provider, ref.model) : false;
+    return row ? !(row.limits as Limits)[ref.model]?.noToolImages && takesToolImages(row.provider, ref.model) : false;
   }
 
   // Whether a chat model of the server other than `ref` sees pictures.
@@ -610,13 +617,14 @@ export class AiService {
     );
   }
 
-  // The provider refused a picture, saying the model takes none: its replies get references instead.
-  async learnNoImages(ref: ModelRef): Promise<void> {
+  // The provider refused a picture, saying the model takes none (`noImages`: its replies get references instead) or
+  // none in a tool's result (`noToolImages`: file_read answers in words).
+  async learnNoImages(ref: ModelRef, which: 'noImages' | 'noToolImages' = 'noImages'): Promise<void> {
     const model = ref.model;
     await this.db
       .update(aiConnections)
       .set({
-        limits: sql`${aiConnections.limits} || jsonb_build_object(${model}::text, coalesce(${aiConnections.limits} -> ${model}::text, '{}'::jsonb) || '{"noImages": true}'::jsonb)`,
+        limits: sql`${aiConnections.limits} || jsonb_build_object(${model}::text, coalesce(${aiConnections.limits} -> ${model}::text, '{}'::jsonb) || jsonb_build_object(${which}::text, true))`,
       })
       .where(eq(aiConnections.id, ref.connectionId));
   }
@@ -691,7 +699,13 @@ export class AiService {
       signal,
     })) {
       if (part.type === 'usage')
-        this.record(ref, meta, part.step, part.usage, part.step === 0 ? meta.estimate : undefined);
+        this.record(
+          ref,
+          part.step === 0 ? meta : { ...meta, images: undefined },
+          part.step,
+          part.usage,
+          part.step === 0 ? meta.estimate : undefined,
+        );
       yield part;
     }
   }
@@ -747,6 +761,7 @@ export class AiService {
         model: ref.model,
         step,
         estimate: estimate ?? null,
+        images: meta.images ?? null,
         input: usage?.input ?? null,
         output: usage?.output ?? null,
         cacheRead: usage?.cacheRead ?? null,

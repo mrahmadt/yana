@@ -393,6 +393,8 @@ export const aiUsage = pgTable(
     workflowId: text('workflow_id'),
     // Yana's own count of what the first call of a reply sent, before any multiplier: with `input`, it calibrates.
     estimate: integer('estimate'),
+    // What the pictures of that call count, apart from the text: left out of the calibration.
+    images: integer('images'),
     input: integer('input'),
     output: integer('output'),
     cacheRead: integer('cache_read'),
