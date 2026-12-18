@@ -2665,7 +2665,7 @@ describe('files', () => {
     expect((await upload('code.py', 'print(1)\n')).json.kind).toBe('code');
     // Bytes that are neither text nor a picture.
     const binary = Buffer.from([0x00, 0x01, 0x02, 0x03, 0x00, 0xfe, 0x10, 0x00, 0, 0, 0, 13]);
-    expect((await upload('notes.txt', binary)).json.message).toContain('Only text files and pictures');
+    expect((await upload('notes.txt', binary)).json.message).toContain('Only text files, pictures (JPEG, PNG, WebP and GIF) and PDFs');
     // Windows-1256 Arabic: text, but not in an encoding that Yana reads.
     expect((await upload('old.txt', Buffer.from([0xc7, 0xe1, 0xd3, 0xe1, 0xc7, 0xe3, 0x0a]))).json.message).toContain(
       'UTF-8',

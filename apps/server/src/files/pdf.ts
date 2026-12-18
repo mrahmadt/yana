@@ -90,7 +90,7 @@ type Document = Awaited<ReturnType<typeof getDocumentProxy>>;
 async function withDocument<T>(bytes: Uint8Array, work: (document: Document) => Promise<T>): Promise<T> {
   let document: Document;
   try {
-    document = await getDocumentProxy(new Uint8Array(bytes), { isEvalSupported: false, stopAtErrors: false });
+    document = await getDocumentProxy(new Uint8Array(bytes));
   } catch (error) {
     if (error instanceof Error && error.name === 'PasswordException') throw new BadRequestException(PDF_PASSWORD);
     throw new BadRequestException(PDF_UNREADABLE);
@@ -162,4 +162,48 @@ export async function drawPages(bytes: Uint8Array, pages: number[]): Promise<(Bu
     for (const page of pages) out.push(page <= document.numPages ? await drawn(document, page, PAGE, 0.82) : null);
     return out;
   });
+}
+
+// How a PDF's text is kept: its pages one after another, a blank line between them, and where each starts.
+export function keptText(pages: string[]): { text: string; starts: number[] } {
+  const starts: number[] = [];
+  let text = '';
+  for (const [index, page] of pages.entries()) {
+    if (index > 0) text += '\n\n';
+    starts.push(text.length);
+    text += page;
+  }
+  return { text, starts };
+}
+
+// The text of each page, from what is kept.
+export const pagesOf = (text: string, starts: number[]) =>
+  starts.map((start, index) => text.slice(start, index + 1 < starts.length ? (starts[index + 1] ?? 0) - 2 : undefined));
+
+const pageLine = (page: number, empty: boolean) =>
+  empty ? `[Page ${page}: no text, a scan or a picture]` : `[Page ${page}]`;
+
+// A PDF's text as the model reads it: each page under its line. `starts`: where each page's line starts; `at`: where a
+// place of the kept text (a search's match) is in it.
+export function shownPdf(text: string, starts: number[]) {
+  const pages = pagesOf(text, starts);
+  const shownStarts: number[] = [];
+  let shown = '';
+  for (const [index, page] of pages.entries()) {
+    if (index > 0) shown += '\n\n';
+    shownStarts.push(shown.length);
+    shown += pageLine(index + 1, page.trim() === '');
+    if (page.trim() !== '') shown += `\n${page}`;
+  }
+  const pageAt = (offset: number) => {
+    let page = 0;
+    for (const [index, start] of shownStarts.entries()) if (start <= offset) page = index;
+    return page + 1;
+  };
+  const at = (kept: number) => {
+    let page = 0;
+    for (const [index, start] of starts.entries()) if (start <= kept) page = index;
+    return (shownStarts[page] ?? 0) + pageLine(page + 1, false).length + 1 + (kept - (starts[page] ?? 0));
+  };
+  return { text: shown, starts: shownStarts, pages, pageAt, at };
 }

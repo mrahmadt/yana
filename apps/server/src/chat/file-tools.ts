@@ -2,15 +2,32 @@ import { FileUpdateSchema } from '@app/contracts';
 import { z } from 'zod';
 import type { files } from '../db/schema';
 import { type FilesService, searchWords, shownName } from '../files/files.service';
-import { cutAt, fileBlock } from './attachments';
+import { cutAt, fileBlock, PDF_PAGES_READ } from './attachments';
 import type { RunTool, ToolOutcome } from './tools';
 
 type FileRow = typeof files.$inferSelect;
 
 const NOT_IN_FILES = 'This file is not in Files. Look for it with files_find.';
+// A page of a PDF as a picture: its size as drawn is known only then, so it counts as a full page (A4 at 1568).
+export const pagePicture = (row: { id: string }, name: string, page: number) => ({
+  fileId: row.id,
+  name: `${name}, page ${page}`,
+  width: 1109,
+  height: 1568,
+  page,
+});
 export const cannotSee = (name: string) => `This model can't see pictures. The file is ${name}; tell the person.`;
 export const noToolImages = (name: string) =>
   `This route can't open pictures from Files inside a reply. Ask the person to press Use in chat on ${name}.`;
+const PAGES_WRONG = (pages: number) =>
+  `Give pages as "4" or "4-6", within its ${pages} pages, at most ${PDF_PAGES_READ} at a time.`;
+const tooLongWhole = (name: string) =>
+  `${name} is too long to send whole now. Read it by pages, at most ${PDF_PAGES_READ} at a time.`;
+const noWhole = (name: string) => `This route can't open ${name} as a PDF. Read it by pages instead.`;
+const noLook = (sees: boolean) =>
+  sees
+    ? "This route can't open pictures of pages inside a reply: the pages without text above are not readable here; tell the person."
+    : "This model can't see pictures: the pages without text above are not readable here; tell the person.";
 const NO_MATCH =
   'Nothing matched these words; these are the newest files. Open one to check, or search with other words, also in another language.';
 const MAX_FOUND = 20;
@@ -35,6 +52,19 @@ const ReadInput = z.object({
     .max(50_000)
     .optional()
     .describe('How much of its text, 100 to 50,000. Default 8,000.'),
+  pages: z
+    .string()
+    .regex(/^\s*\d+\s*(-\s*\d+\s*)?$/)
+    .optional()
+    .describe(`A PDF: the pages to read, as "4" or "4-6", at most ${PDF_PAGES_READ}.`),
+  whole: z
+    .boolean()
+    .optional()
+    .describe('A PDF: the whole file as it is, when it is short enough; else read it by pages.'),
+  look: z
+    .boolean()
+    .optional()
+    .describe('A PDF, with pages: pictures of those pages too, to see what their text does not hold.'),
 });
 const ShareInput = z.object({ id: z.uuid().describe('The id of the file to give the person.') });
 const OrganizeInput = z
@@ -64,23 +94,93 @@ export const FILES_GUIDE = [
 
 // The tools of a reply for the assistant's files. `record`: keeps that a call read a part, for the follow-up rule and
 // last used; `maxChars`: the most text a call may give now; `used`: called with what a call gave the model; `images`:
-// whether the model sees pictures, and whether its route takes one in a tool's result.
+// whether the model sees pictures, and whether its route takes one in a tool's result; `pdf`: whether it takes a PDF as
+// itself in a tool's result, what one counts (`pdfCost`) and whether that fits now (`fits`).
 export function fileTools(options: {
   userId: string;
   assistantId: string;
   files: FilesService;
   images: { sees: boolean; tools: boolean };
+  pdf?: { tool: boolean; cost: (pages: string[]) => number; fits: (tokens: number) => boolean };
   maxChars: () => number;
   used?: (text: string) => void;
-  record: (callId: string | undefined, row: FileRow, start: number, end: number) => Promise<void>;
+  record: (
+    callId: string | undefined,
+    row: FileRow,
+    start: number,
+    end: number,
+    form?: 'pdf' | 'pages' | 'look',
+  ) => Promise<void>;
 }): Record<string, RunTool> {
   const { files } = options;
   const own = (id: string) => files.row(options.userId, id, options.assistantId).catch(() => null);
   const card = (row: FileRow) => ({ id: row.id, name: shownName(row), kind: row.kind as never });
+  // A PDF: as itself (no pages, short or asked for whole, where the route takes it and it fits), or its pages' text,
+  // with pictures of the pages that have none (or of all, `look`) where the model sees them. Null: read it as text.
+  const readPdf = async (
+    row: FileRow,
+    input: z.infer<typeof ReadInput>,
+    callId: string | undefined,
+  ): Promise<ToolOutcome | null> => {
+    const name = shownName(row);
+    const shown = await files.pdfText(row);
+    const total = shown.pages.length;
+    const failed = (error: string): ToolOutcome => ({
+      output: { error },
+      status: 'failed',
+      summary: `Couldn’t read ${name}`,
+    });
+    if (input.pages === undefined) {
+      if (input.offset !== undefined && !input.whole) return null;
+      if (!options.pdf?.tool) return input.whole ? failed(noWhole(name)) : null;
+      if (!input.whole && total > PDF_PAGES_READ) return null;
+      const cost = options.pdf.cost(shown.pages);
+      if (!options.pdf.fits(cost)) return input.whole ? failed(tooLongWhole(name)) : null;
+      await options.record(callId, row, 0, 0, 'pdf');
+      return {
+        output: { id: row.id, name, pdf: true, pages: total },
+        status: 'done',
+        summary: `Read ${name}`,
+        file: card(row),
+        document: { fileId: row.id, name, pages: total, cost, bytes: row.size },
+      };
+    }
+    const [from = 0, to = from] = input.pages.split('-').map((each) => Number(each.trim()));
+    if (from < 1 || to < from || to > total || to - from >= PDF_PAGES_READ) return failed(PAGES_WRONG(total));
+    const start = shown.starts[from - 1] ?? 0;
+    const end = to < total ? (shown.starts[to] ?? shown.text.length) - 2 : shown.text.length;
+    const part = shown.text.slice(start, end);
+    options.used?.(part);
+    // Pictures of the pages without text, or of all of them.
+    const wanted = Array.from({ length: to - from + 1 }, (_, at) => from + at).filter(
+      (page) => input.look || !shown.pages[page - 1]?.trim(),
+    );
+    const pictured = wanted.length > 0 && options.images.sees && options.images.tools;
+    await options.record(callId, row, start, end, pictured ? (input.look ? 'look' : 'pages') : undefined);
+    const block = fileBlock(
+      name,
+      part,
+      to < total ? { id: row.id, next: end, total: shown.text.length, pages: { from: to + 1, of: total } } : undefined,
+    );
+    return {
+      output: {
+        id: row.id,
+        name,
+        pages: from === to ? `${from}` : `${from}-${to}`,
+        of: total,
+        text: block,
+        ...(wanted.length > 0 && !pictured && { note: noLook(options.images.sees) }),
+      },
+      status: 'done',
+      summary: `Read ${name}`,
+      file: card(row),
+      ...(pictured && { images: wanted.map((page) => pagePicture(row, name, page)) }),
+    };
+  };
   return {
     files_find: {
       description:
-        'Look in the files that the person keeps with you. Returns up to 20 files, best matches first, each with its id, name, kind, size, the dates it was added and last used, its description, its length in characters, and where the words first occur in its text (matchAt).',
+        'Look in the files that the person keeps with you. Returns up to 20 files, best matches first, each with its id, name, kind, size, the dates it was added and last used, its description, its length in characters, and where the words first occur in its text (matchAt; for a PDF also its pages and the page of the match).',
       input: FindInput,
       pending: 'Looking in Files…',
       run: async (raw): Promise<ToolOutcome> => {
@@ -97,6 +197,8 @@ export function fileTools(options: {
           description: file.description,
           chars: file.chars,
           matchAt: file.matchAt,
+          ...(file.page && { page: file.page }),
+          ...(file.pages && { pages: file.pages }),
         }));
         // Fewer files when the reply has little room left.
         while (list.length > 1 && JSON.stringify(list).length > options.maxChars()) list.pop();
@@ -117,7 +219,7 @@ export function fileTools(options: {
     },
     file_read: {
       description:
-        "Read a part of one of the person's files, by its id. Long files come in parts: read more with offset, as the end of each part says. A photo comes back as the picture itself.",
+        "Read a part of one of the person's files, by its id. Long files come in parts: read more with offset, as the end of each part says. A photo comes back as the picture itself. A PDF of up to 20 pages comes as itself where the model can read it so; else read it by pages.",
       input: ReadInput,
       pending: 'Reading a file…',
       run: async (raw, { callId }): Promise<ToolOutcome> => {
@@ -142,6 +244,10 @@ export function fileTools(options: {
             image: { fileId: row.id, name, width: row.width ?? 0, height: row.height ?? 0 },
           };
         }
+        if (row.kind === 'pdf') {
+          const read = await readPdf(row, input, callId);
+          if (read) return read;
+        }
         const text = await files.textOf(row);
         if ((input.offset ?? 0) > 0 && (input.offset ?? 0) >= text.length)
           return {
@@ -160,7 +266,7 @@ export function fileTools(options: {
         const block = fileBlock(
           shownName(row),
           part,
-          end < text.length ? { id: row.id, next: end, total: text.length } : undefined,
+          end < text.length ? await files.goesOn(row, end, text.length) : undefined,
         );
         return {
           output: { id: row.id, name: shownName(row), start, end, total: text.length, text: block },

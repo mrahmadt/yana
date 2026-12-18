@@ -21,12 +21,14 @@ import {
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import type { More } from '../chat/attachments';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, fileNotices, files, fileTexts, messageFiles } from '../db/schema';
 import { CONFIG, DB } from '../tokens';
-import { HEIC, imageTypeOf, isHeic, makeCopies, SIZED_JPEG, SIZED_PNG, THUMBNAIL } from './images';
+import { HEIC, heavy, imageTypeOf, isHeic, makeCopies, SIZED_JPEG, SIZED_PNG, THUMBNAIL } from './images';
+import { isPdf, keptText, readPdf, shownPdf } from './pdf';
 import { cleanName, diskName, kindOf, mediaTypeOf, textOf } from './text';
 
 type FileRow = typeof files.$inferSelect;
@@ -34,7 +36,9 @@ type FileRow = typeof files.$inferSelect;
 export type Reader = Pick<Db, 'select' | 'insert'>;
 
 export const NOT_TEXT =
-  'Only text files and pictures (JPEG, PNG, WebP and GIF) can be attached for now. PDFs and other files come later.';
+  'Only text files, pictures (JPEG, PNG, WebP and GIF) and PDFs can be attached for now. Other files come later.';
+const BUSY_PDF = 'Yana is busy with other files. Try again in a moment.';
+const NOT_PDF = 'This file is not a PDF.';
 const NO_TEXT = 'This file is a picture: it has no text.';
 export const NOT_UTF8 =
   'This file is not in a text encoding Yana reads. Save it as UTF-8 text (in most editors: Save as, Encoding, UTF-8) and attach it again.';
@@ -63,10 +67,12 @@ export const fileView = (row: FileRow): FileView => ({
   lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
   width: row.width ?? null,
   height: row.height ?? null,
+  pages: row.pages ?? null,
 });
 
-// What files_find gives for one file. `matchAt`: where in its text a word of the query first occurs.
-export type FoundFile = FileView & { chars: number; matchAt: number | null };
+// What files_find gives for one file. `matchAt`: where in its text a word of the query first occurs; `page`: on which
+// page of a PDF.
+export type FoundFile = FileView & { chars: number; matchAt: number | null; page?: number };
 
 // The words of a search: at most 10 different ones of two letters or more, in lower case.
 export function searchWords(query: string): string[] {
@@ -154,20 +160,24 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     await this.assistantOf(userId, assistantId);
     if (bytes.length > FILE_MAX_BYTES) throw new BadRequestException(TOO_LARGE);
     const imageType = imageTypeOf(bytes);
-    const decoded = imageType ? null : textOf(bytes);
-    if (!imageType && !decoded)
+    const pdf = !imageType && isPdf(bytes);
+    const decoded = imageType || pdf ? null : textOf(bytes);
+    if (!imageType && !pdf && !decoded)
       throw new BadRequestException(isHeic(bytes) ? HEIC : looksLikeText(bytes) ? NOT_UTF8 : NOT_TEXT);
     const name = cleanName(rawName);
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const same = await this.same(userId, assistantId, name, sha256);
     if (same) return fileView(same);
     const copies = imageType ? await makeCopies(bytes) : null;
+    // A PDF: its text by page and its thumbnail, read from a copy of the bytes (the original stays as it came).
+    const read = pdf ? await heavy(() => readPdf(bytes), BUSY_PDF) : null;
+    const kept = read && keptText(read.pages);
     const id = randomUUID();
     const textKind = kindOf(name);
-    const kind = imageType ? 'image' : textKind;
+    const kind = imageType ? 'image' : pdf ? 'pdf' : textKind;
     const folder = this.folderOf(id);
     await mkdir(folder, { recursive: true });
-    let kept: FileRow | undefined;
+    let saved: FileRow | undefined;
     try {
       const part = join(folder, '.part');
       await writeFile(part, bytes);
@@ -176,6 +186,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         await writeFile(join(folder, copies.sizedName), copies.sized);
         await writeFile(join(folder, THUMBNAIL), copies.thumb);
       }
+      if (read?.thumb) await writeFile(join(folder, THUMBNAIL), read.thumb);
       const row = await this.db.transaction(async (tx) => {
         const [inserted] = await tx
           .insert(files)
@@ -185,29 +196,32 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
             assistantId,
             name,
             kind,
-            mediaType: imageType ?? mediaTypeOf(textKind, decoded?.encoding ?? 'utf-8'),
+            mediaType: imageType ?? (pdf ? 'application/pdf' : mediaTypeOf(textKind, decoded?.encoding ?? 'utf-8')),
             size: bytes.length,
             sha256,
-            chars: decoded?.text.length ?? 0,
+            chars: kept ? shownPdf(kept.text, kept.starts).text.length : (decoded?.text.length ?? 0),
             width: copies?.width ?? null,
             height: copies?.height ?? null,
+            pages: read?.pages.length ?? null,
           })
           .onConflictDoNothing()
           .returning();
         if (inserted && decoded) await tx.insert(fileTexts).values({ fileId: inserted.id, text: decoded.text });
+        if (inserted && kept)
+          await tx.insert(fileTexts).values({ fileId: inserted.id, text: kept.text, pages: kept.starts });
         return inserted;
       });
-      kept = row;
+      saved = row;
     } catch (error) {
       await rm(folder, { recursive: true, force: true });
       throw error;
     }
-    if (kept) {
+    if (saved) {
       // The file is kept: a failure of the notice is logged, never undone into the upload.
       await this.checkStorage(userId, assistantId).catch((error) =>
         this.logger.warn(`The storage notice could not be checked: ${error instanceof Error ? error.message : error}`),
       );
-      return fileView(kept);
+      return fileView(saved);
     }
     // The same upload, at the same moment, won.
     await rm(folder, { recursive: true, force: true });
@@ -238,10 +252,24 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return { row, bytes };
   }
 
-  // A picture's resized copy (`sized`) or thumbnail, with its type. Not found for a file that is not a picture.
+  // A PDF's original, to open in the browser's own viewer. Not found for a file that is not a PDF.
+  async pdf(userId: string, fileId: string): Promise<{ row: FileRow; bytes: Buffer }> {
+    const row = await this.row(userId, fileId);
+    if (row.kind !== 'pdf') throw new NotFoundException(NOT_PDF);
+    return { row, bytes: await this.bytesOf(row) };
+  }
+
+  // A PDF's original for a model, or null when it can no longer be read, as a file deleted meanwhile.
+  async pdfBytes(row: FileRow): Promise<Buffer | null> {
+    return row.kind === 'pdf' ? this.bytesOf(row).catch(() => null) : null;
+  }
+
+  // A picture's resized copy (`sized`) or thumbnail, or a PDF's thumbnail (page 1), with its type. Not found for any
+  // other file, and for a PDF whose page 1 could not be drawn.
   async copy(userId: string, fileId: string, which: 'sized' | 'thumbnail'): Promise<{ bytes: Buffer; type: string }> {
     const row = await this.row(userId, fileId);
-    const found = row.kind === 'image' ? await this.copyOf(row, which) : null;
+    const found =
+      row.kind === 'image' || (row.kind === 'pdf' && which === 'thumbnail') ? await this.copyOf(row, which) : null;
     if (!found) throw new NotFoundException(GONE);
     return found;
   }
@@ -271,14 +299,33 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   }
 
   // A file's whole text, as the model reads it: kept in the database, read from the original when it is not yet.
+  // A PDF's is its pages, each under its line (`[Page N]`).
   async textOf(row: FileRow, db: Reader = this.db): Promise<string> {
     if (row.kind === 'image') throw new BadRequestException(NO_TEXT);
+    if (row.kind === 'pdf') return (await this.pdfText(row, db)).text;
     const [kept] = await db.select({ text: fileTexts.text }).from(fileTexts).where(eq(fileTexts.fileId, row.id));
     if (kept) return kept.text;
     const decoded = textOf(await this.bytesOf(row));
     if (!decoded) throw new NotFoundException(GONE);
     await db.insert(fileTexts).values({ fileId: row.id, text: decoded.text }).onConflictDoNothing();
     return decoded.text;
+  }
+
+  // A PDF's text as the model reads it, with each page's text and where each starts in it (`starts`, `pageAt`).
+  async pdfText(row: FileRow, db: Reader = this.db) {
+    const [kept] = await db
+      .select({ text: fileTexts.text, pages: fileTexts.pages })
+      .from(fileTexts)
+      .where(eq(fileTexts.fileId, row.id));
+    if (!kept?.pages) throw new NotFoundException(GONE);
+    return shownPdf(kept.text, kept.pages);
+  }
+
+  // What follows a part of a file's text that ends at `next`: for a PDF, the page it goes on from.
+  async goesOn(row: FileRow, next: number, total: number): Promise<More> {
+    if (row.kind !== 'pdf') return { id: row.id, next, total };
+    const shown = await this.pdfText(row);
+    return { id: row.id, next, total, pages: { from: shown.pageAt(next), of: shown.pages.length } };
   }
 
   // Keeps the text of files that were uploaded before it was kept (step 1).
@@ -288,7 +335,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         .select()
         .from(files)
         .leftJoin(fileTexts, eq(fileTexts.fileId, files.id))
-        .where(and(isNull(fileTexts.fileId), ne(files.kind, 'image')));
+        .where(and(isNull(fileTexts.fileId), ne(files.kind, 'image'), ne(files.kind, 'pdf')));
       for (const { files: row } of missing) await this.textOf(row).catch(() => undefined);
     } catch (error) {
       this.logger.warn(
@@ -367,8 +414,8 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   ): Promise<{ matched: boolean; files: FoundFile[] }> {
     const words = searchWords(query);
     const own = and(eq(files.userId, userId), eq(files.assistantId, assistantId));
-    const found = (rows: { row: FileRow; matchAt: number | null }[]) =>
-      rows.map(({ row, matchAt }) => ({ ...fileView(row), chars: row.chars, matchAt }));
+    const found = (rows: { row: FileRow; matchAt: number | null; page?: number }[]) =>
+      rows.map(({ row, matchAt, page }) => ({ ...fileView(row), chars: row.chars, matchAt, ...(page && { page }) }));
     if (words.length > 0) {
       const scores = words.map(
         (
@@ -378,7 +425,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       );
       const score = sql.join(scores, sql` + `);
       const rows = await this.db
-        .select({ row: files, score: sql<number>`(${score})`, text: fileTexts.text })
+        .select({ row: files, score: sql<number>`(${score})`, text: fileTexts.text, pages: fileTexts.pages })
         .from(files)
         .leftJoin(fileTexts, eq(fileTexts.fileId, files.id))
         .where(and(own, sql`(${score}) > 0`))
@@ -389,10 +436,15 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
           matched: true,
           // Where a word first occurs, in the units that a read's offset uses (JavaScript's), not PostgreSQL's.
           files: found(
-            rows.map(({ row, text }) => {
+            rows.map(({ row, text, pages }) => {
               const lower = (text ?? '').toLowerCase();
               const at = words.map((word) => lower.indexOf(word)).filter((index) => index >= 0);
-              return { row, matchAt: at.length > 0 ? Math.min(...at) : null };
+              const first = at.length > 0 ? Math.min(...at) : null;
+              // A PDF's text is searched without its page lines; the match is given in the text the model reads.
+              if (first === null || !pages || !text) return { row, matchAt: first };
+              const shown = shownPdf(text, pages);
+              const matchAt = shown.at(first);
+              return { row, matchAt, page: shown.pageAt(matchAt) };
             }),
           ),
         };

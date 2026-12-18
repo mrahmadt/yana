@@ -192,6 +192,10 @@ export function ownSearchTools(
   return null;
 }
 
+// Whether a model's route takes a PDF as itself, in a message and in a tool's result: the same routes as pictures in a
+// tool's result (OpenRouter and the person's own server get its text).
+export const takesPdf = (provider: string, modelId: string) => takesToolImages(provider, modelId);
+
 // Whether a route is a vendor's own (the OpenAI, Anthropic and Google packages, GitHub Copilot, the ChatGPT plan),
 // where a model that nothing describes is taken to see pictures: a refusal says otherwise, and is learned.
 export function vendorRoute(provider: string): boolean {
@@ -387,26 +391,34 @@ export async function generateReply(
 // A picture that a request carries, by reference: what a reply saves holds this, never the bytes, which are read when
 // the request is built. `width` and `height` are those of the copy that is sent, for the count; `label`: the line of
 // the message's words that names it, which gives way to the line that replaces the picture.
-export type ImageRef = { fileId: string; name: string; width: number; height: number; label?: string };
+// `page`: a page of a PDF drawn as a picture.
+export type ImageRef = { fileId: string; name: string; width: number; height: number; label?: string; page?: number };
+
+// A PDF that a request carries as itself, by reference as a picture is: `cost` is what it counts, in tokens (never as
+// a picture), and `bytes` the size of the original, for the limit of all PDFs in one call.
+export type PdfRef = { fileId: string; name: string; pages: number; cost: number; bytes: number; label?: string };
 
 // What a picture counts, in tokens (Anthropic's published rule; OpenAI counts less), apart from the text calibration.
 export const imageTokens = (image: { width: number; height: number }) => Math.ceil((image.width * image.height) / 750);
 
 // The bytes of a picture, or the line that takes its place when it can no longer be read, as a file deleted meanwhile.
 // One conversion, for the first request and a recovered one alike.
-export type ImageLoader = (image: ImageRef) => Promise<{ data: Uint8Array; mediaType: string } | { text: string }>;
+// `gone`: the file was deleted, and the line takes the place of everything a tool's result gave of it.
+export type ImageLoader = (
+  file: ImageRef | PdfRef,
+) => Promise<{ data: Uint8Array; mediaType: string } | { text: string; gone?: boolean }>;
 
 // A message of the conversation. An earlier reply may carry what its tools did, as a line each; the model gets them as
 // the tool calls they were, so that it knows what it did and does not copy them into its words.
 // `keep`: a message of the person that later model calls of the reply never leave out to fit, as the first message of
-// a task and the messages that joined it. `images`: pictures that go with the message, or with what a call gave back,
-// before its words.
+// a task and the messages that joined it. `images` and `documents`: pictures and PDFs that go with the message, or with
+// what a call gave back, before its words.
 export type ChatTurn =
-  | { role: 'user'; content: string; keep?: boolean; images?: ImageRef[] }
+  | { role: 'user'; content: string; keep?: boolean; images?: ImageRef[]; documents?: PdfRef[] }
   | {
       role: 'assistant';
       content: string;
-      tools?: { name: string; result: string; input?: unknown; images?: ImageRef[] }[];
+      tools?: { name: string; result: string; input?: unknown; images?: ImageRef[]; documents?: PdfRef[] }[];
     };
 
 type ToolPart = Extract<ToolResultPart['output'], { type: 'content' }>['value'][number];
@@ -414,36 +426,64 @@ type ToolPart = Extract<ToolResultPart['output'], { type: 'content' }>['value'][
 // Which picture a part of a request is, under a name no provider reads, so that a picture over the limit can give way
 // to its reference line in a later call of the reply.
 const TAG = 'yana';
-const tagOf = (image: ImageRef) => ({ [TAG]: { fileId: image.fileId, name: image.name, label: image.label ?? '' } });
+type Tag = { fileId: string; name: string; label: string; pdf?: { cost: number; bytes: number } };
+const isPdf = (file: ImageRef | PdfRef): file is PdfRef => 'cost' in file;
+const tagOf = (file: ImageRef | PdfRef) => ({
+  [TAG]: {
+    fileId: file.fileId,
+    name: file.name,
+    label: file.label ?? '',
+    ...(isPdf(file) && { pdf: { cost: file.cost, bytes: file.bytes } }),
+  },
+});
+const filesOf = (each: { images?: ImageRef[]; documents?: PdfRef[] }) => [
+  ...(each.documents ?? []),
+  ...(each.images ?? []),
+];
 
-// The person's message with its pictures before its words, each read by `load`. A picture that can no longer be read
-// is its line alone, in the place of the line that named it.
-async function userContent(turn: { content: string; images: ImageRef[] }, load: ImageLoader) {
+// The person's message with its PDFs and pictures before its words, each read by `load`. One that can no longer be
+// read is its line alone, in the place of the line that named it.
+async function userContent(turn: { content: string; files: (ImageRef | PdfRef)[] }, load: ImageLoader) {
   let text = turn.content;
   const parts: FilePart[] = [];
-  for (const image of turn.images) {
-    const loaded = await load(image);
+  for (const file of turn.files) {
+    const loaded = await load(file);
     if ('text' in loaded)
       text =
-        image.label && text.includes(image.label) ? text.replace(image.label, loaded.text) : `${loaded.text}\n${text}`;
-    else parts.push({ type: 'file', data: loaded.data, mediaType: loaded.mediaType, providerOptions: tagOf(image) });
+        file.label && text.includes(file.label) ? text.replace(file.label, loaded.text) : `${loaded.text}\n${text}`;
+    else
+      parts.push({
+        type: 'file',
+        data: loaded.data,
+        mediaType: loaded.mediaType,
+        ...(isPdf(file) && { filename: file.name }),
+        providerOptions: tagOf(file),
+      });
   }
   return parts.length > 0 ? [...parts, { type: 'text' as const, text }] : text;
 }
 
-// What a tool's result gives: its words and its pictures, or only the line of a picture that can no longer be read.
-async function toolContent(text: string, images: ImageRef[], load: ImageLoader): Promise<ToolResultPart['output']> {
+// What a tool's result gives: its words, its PDFs and its pictures, or only the lines of files deleted since. One that
+// could not be read otherwise (a page not drawn) is its line beside the rest.
+async function toolContent(
+  text: string,
+  files: (ImageRef | PdfRef)[],
+  load: ImageLoader,
+): Promise<ToolResultPart['output']> {
   const parts: ToolPart[] = [];
   const gone: string[] = [];
-  for (const image of images) {
-    const loaded = await load(image);
-    if ('text' in loaded) gone.push(loaded.text);
-    else
+  for (const file of files) {
+    const loaded = await load(file);
+    if ('text' in loaded) {
+      if (loaded.gone) gone.push(loaded.text);
+      else parts.push({ type: 'text', text: loaded.text });
+    } else
       parts.push({
         type: 'file',
         mediaType: loaded.mediaType,
         data: { type: 'data', data: Buffer.from(loaded.data).toString('base64') },
-        providerOptions: tagOf(image),
+        ...(isPdf(file) && { filename: file.name }),
+        providerOptions: tagOf(file),
       });
   }
   return gone.length > 0
@@ -451,22 +491,30 @@ async function toolContent(text: string, images: ImageRef[], load: ImageLoader):
     : { type: 'content', value: [{ type: 'text', text }, ...parts] };
 }
 
-// The pictures of the messages beyond `max`, the oldest first, and then, while the messages count more than `room`
-// (by `size`), more of the oldest, each as its reference line (`reference`) in place of the line that named it. The
-// messages that `kept` holds stay held in their new form.
+// The pictures of the messages beyond `max`, and the PDFs beyond `pdfs` (or past `pdfBytes` of originals together), the
+// oldest first, and then, while the messages count more than `room` (by `size`), more of the oldest, each as its
+// reference line (`reference`) in place of the line that named it. The messages that `kept` holds stay held in their
+// new form.
 export function limitImages(
   messages: ModelMessage[],
-  limit: { max: number; reference: (image: { fileId: string; name: string }) => string },
+  limit: {
+    max: number;
+    pdfs?: number;
+    pdfBytes?: number;
+    reference: (file: { fileId: string; name: string; pdf?: unknown }) => string;
+  },
   fit?: { room: number; size: (text: string) => number; kept?: WeakSet<object> },
 ): ModelMessage[] {
-  const places: { message: number; part: number; result?: number }[] = [];
+  const places: { message: number; part: number; result?: number; pdf?: { bytes: number } }[] = [];
   messages.forEach((message, at) => {
     if (!Array.isArray(message.content)) return;
     message.content.forEach((part, index) => {
-      if (part.type === 'file' && part.providerOptions?.[TAG]) places.push({ message: at, part: index });
+      const tag = part.type === 'file' ? (part.providerOptions?.[TAG] as Tag | undefined) : undefined;
+      if (tag) places.push({ message: at, part: index, ...(tag.pdf && { pdf: tag.pdf }) });
       if (part.type === 'tool-result' && part.output.type === 'content')
         part.output.value.forEach((inner, result) => {
-          if (inner.type === 'file' && inner.providerOptions?.[TAG]) places.push({ message: at, part: index, result });
+          const tag = inner.type === 'file' ? (inner.providerOptions?.[TAG] as Tag | undefined) : undefined;
+          if (tag) places.push({ message: at, part: index, result, ...(tag.pdf && { pdf: tag.pdf }) });
         });
     });
   });
@@ -480,7 +528,7 @@ export function limitImages(
     const part = content[place.part];
     if (!part) return;
     if (place.result === undefined && part.type === 'file') {
-      const tag = part.providerOptions?.[TAG] as { fileId: string; name: string; label: string };
+      const tag = part.providerOptions?.[TAG] as Tag;
       const line = limit.reference(tag);
       const words = content.findIndex((each) => each.type === 'text' && tag.label && each.text.includes(tag.label));
       const named = content[words];
@@ -490,17 +538,29 @@ export function limitImages(
       } else content[place.part] = { type: 'text', text: line };
     } else if (part.type === 'tool-result' && part.output.type === 'content' && place.result !== undefined) {
       const inner = part.output.value[place.result];
-      const tag = (inner?.providerOptions?.[TAG] ?? {}) as { fileId: string; name: string };
+      const tag = (inner?.providerOptions?.[TAG] ?? {}) as Tag;
       content[place.part] = { ...part, output: { type: 'text', value: limit.reference(tag) } };
     }
     const changed = { ...message, content } as ModelMessage;
     if (fit?.kept?.has(message)) fit.kept.add(changed);
     out = out.map((each, at) => (at === place.message ? changed : each));
   };
-  // Newest last: those before the newest `max` give way.
-  for (const place of places.slice(0, Math.max(0, places.length - limit.max))) drop(place);
+  // Newest last: those before the newest `max` pictures, and the newest PDFs within their count and bytes, give way.
+  const pictures = places.filter((place) => !place.pdf);
+  const pdfs = places.filter((place) => place.pdf);
+  const kept = new Set(pictures.slice(Math.max(0, pictures.length - limit.max)));
+  let count = 0;
+  let bytes = 0;
+  for (const place of [...pdfs].reverse()) {
+    bytes += place.pdf?.bytes ?? 0;
+    if (count >= (limit.pdfs ?? Number.POSITIVE_INFINITY) || bytes > (limit.pdfBytes ?? Number.POSITIVE_INFINITY))
+      break;
+    count += 1;
+    kept.add(place);
+  }
+  for (const place of places) if (!kept.has(place)) drop(place);
   if (fit)
-    for (const place of places.slice(Math.max(0, places.length - limit.max))) {
+    for (const place of places.filter((each) => kept.has(each))) {
       if (total(out) <= fit.room) break;
       drop(place);
     }
@@ -535,9 +595,10 @@ async function modelMessages(
   const out: ModelMessage[] = [];
   for (const turn of turns) {
     if (turn.role === 'user') {
+      const files = filesOf(turn);
       const message: ModelMessage =
-        load && turn.images?.length
-          ? { role: 'user', content: await userContent({ content: turn.content, images: turn.images }, load) }
+        load && files.length
+          ? { role: 'user', content: await userContent({ content: turn.content, files }, load) }
           : { role: 'user', content: turn.content };
       if (turn.keep) kept?.add(message);
       out.push(message);
@@ -557,8 +618,8 @@ async function modelMessages(
           toolCallId: ids[index] ?? '',
           toolName: call.name,
           output:
-            load && call.images?.length
-              ? await toolContent(call.result, call.images, load)
+            load && filesOf(call).length
+              ? await toolContent(call.result, filesOf(call), load)
               : { type: 'text', value: call.result },
         }),
       ),
@@ -609,12 +670,14 @@ function pixelsOf(data: unknown): { width: number; height: number } | null {
 // The largest copy that Yana sends, for a picture whose size cannot be read.
 const LARGEST = { width: 1568, height: 1568 };
 
-// What a message of a request counts: its text by `size`, and each picture by its pixels, never its bytes as text.
+// What a message of a request counts: its text by `size`, each picture by its pixels and each PDF by its own cost, never
+// their bytes as text.
 export function messageSize(message: ModelMessage, size: (text: string) => number): number {
   let images = 0;
   const text = JSON.stringify(message.content, (_key, value: unknown) => {
     if (isRecord(value) && value.type === 'file' && typeof value.mediaType === 'string') {
-      images += imageTokens(pixelsOf(value.data) ?? LARGEST);
+      const pdf = (isRecord(value.providerOptions) ? (value.providerOptions[TAG] as Tag | undefined) : undefined)?.pdf;
+      images += pdf ? pdf.cost : imageTokens(pixelsOf(value.data) ?? LARGEST);
       return { type: 'file' };
     }
     return value;
@@ -632,7 +695,7 @@ export type ChatTool = {
   // What of `run`'s result the model is given; all of it when absent. The rest is for Yana.
   forModel?: (result: unknown) => unknown;
   // A result that gives the model words and pictures, as file_read on a picture: null for one that goes by `forModel`.
-  forModelContent?: (result: unknown) => { text: string; images: ImageRef[] } | null;
+  forModelContent?: (result: unknown) => { text: string; images: ImageRef[]; documents?: PdfRef[] } | null;
 };
 
 // What a reply gives, in the order it comes: pieces of its text, its tool calls with what each gave back, and after
@@ -677,7 +740,7 @@ function webQueries(input: unknown): string[] {
 // `images`: only on a step as a request sends it again, the pictures its call gave (never saved).
 export type SavedStep = {
   text: string;
-  calls: { id: string; name: string; input: unknown; output: unknown; images?: ImageRef[] }[];
+  calls: { id: string; name: string; input: unknown; output: unknown; images?: ImageRef[]; documents?: PdfRef[] }[];
 };
 
 // How much one reply may do: model calls, tool calls in one of them, and when it is stuck. `lastLine` ends the
@@ -774,7 +837,7 @@ function sdkTools(tools: Record<string, ChatTool>, step: () => number, load?: Im
             // Its pictures are read now, also when a recovered reply replays the call from its saved result.
             const content = load ? chatTool.forModelContent?.(output) : null;
             if (!content || !load) return json(chatTool, output);
-            return toolContent(content.text, content.images, load);
+            return toolContent(content.text, [...(content.documents ?? []), ...content.images], load);
           },
         }),
         execute: async (input: unknown, { toolCallId }: { toolCallId: string }) => {
@@ -826,7 +889,13 @@ export async function* streamReply(
     images?: ImageLoader;
     // The most pictures in each model call, the newest, with what an older one is replaced by. A later call also turns
     // its oldest pictures into their lines before it leaves out messages to fit.
-    imageLimit?: { max: number; reference: (image: { fileId: string; name: string }) => string };
+    // PDFs too: at most `pdfs`, and `pdfBytes` of originals together.
+    imageLimit?: {
+      max: number;
+      pdfs?: number;
+      pdfBytes?: number;
+      reference: (file: { fileId: string; name: string; pdf?: unknown }) => string;
+    };
   },
   options: AiOptions = {},
 ): AsyncGenerator<ReplyPart> {

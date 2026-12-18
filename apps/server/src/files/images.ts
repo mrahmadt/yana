@@ -54,11 +54,14 @@ let busy: Promise<void> = Promise.resolve();
 let pending = 0;
 
 // The resized copy (JPEG, or PNG when the picture has transparency) and the thumbnail of a picture: upright, the first
-// frame of an animation, without its metadata (sharp writes none unless told). One at a time; a 503 when too many wait.
-export async function makeCopies(bytes: Buffer): Promise<Copies> {
-  if (pending > WAITING) throw new ServiceUnavailableException(BUSY);
+// frame of an animation, without its metadata (sharp writes none unless told).
+export const makeCopies = (bytes: Buffer): Promise<Copies> => heavy(() => copiesOf(bytes), BUSY);
+
+// The work of a heavy file, a picture or a PDF as it arrives: one at a time; a 503 when too many wait.
+export async function heavy<T>(work: () => Promise<T>, busyLine: string): Promise<T> {
+  if (pending > WAITING) throw new ServiceUnavailableException(busyLine);
   pending += 1;
-  const turn = busy.then(() => copiesOf(bytes));
+  const turn = busy.then(work);
   busy = turn.then(
     () => undefined,
     () => undefined,

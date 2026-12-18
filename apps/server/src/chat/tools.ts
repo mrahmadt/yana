@@ -1,4 +1,4 @@
-import type { ImageRef } from '@app/ai';
+import type { ImageRef, PdfRef } from '@app/ai';
 import type { MessageFile } from '@app/contracts';
 import type { z } from 'zod';
 
@@ -17,8 +17,11 @@ export type ToolOutcome = {
   queries?: string[];
   // The person's file that the call read or handed back.
   file?: MessageFile;
-  // A picture that the call gives the model beside `output`: read when the request is sent, never kept as bytes.
+  // A picture that the call gives the model beside `output`: read when the request is sent, never kept as bytes. And
+  // pictures of a PDF's pages, and a PDF as itself, the same way.
   image?: ImageRef;
+  images?: ImageRef[];
+  document?: PdfRef;
 };
 
 // A tool of a reply, as the chat runs it. `pending` is the line the page shows while it runs.
