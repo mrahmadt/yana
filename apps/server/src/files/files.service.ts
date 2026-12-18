@@ -29,6 +29,8 @@ import { CONFIG, DB } from '../tokens';
 import { cleanName, diskName, kindOf, mediaTypeOf, textOf } from './text';
 
 type FileRow = typeof files.$inferSelect;
+// What reads a file: the service's own connection, or a transaction that a caller holds.
+export type Reader = Pick<Db, 'select'>;
 
 export const NOT_TEXT = 'Only text files can be attached for now. Images, PDFs and other files come later.';
 export const NOT_UTF8 =
@@ -116,8 +118,8 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   }
 
   // A file of this person: of the assistant when one is named.
-  async row(userId: string, fileId: string, assistantId?: string): Promise<FileRow> {
-    const [row] = await this.db
+  async row(userId: string, fileId: string, assistantId?: string, db: Reader = this.db): Promise<FileRow> {
+    const [row] = await db
       .select()
       .from(files)
       .where(
@@ -230,8 +232,8 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   }
 
   // A file's whole text, as the model reads it: kept in the database, read from the original when it is not yet.
-  async textOf(row: FileRow): Promise<string> {
-    const [kept] = await this.db.select({ text: fileTexts.text }).from(fileTexts).where(eq(fileTexts.fileId, row.id));
+  async textOf(row: FileRow, db: Reader = this.db): Promise<string> {
+    const [kept] = await db.select({ text: fileTexts.text }).from(fileTexts).where(eq(fileTexts.fileId, row.id));
     if (kept) return kept.text;
     const decoded = textOf(await this.bytesOf(row));
     if (!decoded) throw new NotFoundException(GONE);
@@ -547,6 +549,11 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       throw new ConflictException(NO_LONGER_UNUSED);
     const deleted = await this.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${notice.assistantId}))`);
+      const [open] = await tx
+        .select({ id: fileNotices.id })
+        .from(fileNotices)
+        .where(and(eq(fileNotices.id, noticeId), isNull(fileNotices.closedAt)));
+      if (!open) return [];
       return tx
         .delete(files)
         .where(
@@ -566,24 +573,40 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   }
 
   async closeNotice(userId: string, noticeId: string): Promise<void> {
-    const [row] = await this.db
-      .update(fileNotices)
-      .set({ closedAt: new Date() })
-      .where(and(eq(fileNotices.id, noticeId), eq(fileNotices.userId, userId), isNull(fileNotices.closedAt)))
-      .returning({ assistantId: fileNotices.assistantId });
+    const [found] = await this.db
+      .select({ assistantId: fileNotices.assistantId })
+      .from(fileNotices)
+      .where(and(eq(fileNotices.id, noticeId), eq(fileNotices.userId, userId)));
+    if (!found) return;
+    // Under the assistant's lock, so that a close and a delete from the card are one after the other.
+    const [row] = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${found.assistantId}))`);
+      return tx
+        .update(fileNotices)
+        .set({ closedAt: new Date() })
+        .where(and(eq(fileNotices.id, noticeId), eq(fileNotices.userId, userId), isNull(fileNotices.closedAt)))
+        .returning({ assistantId: fileNotices.assistantId });
+    });
     if (row) this.events.publish(userId, { type: 'notices', assistantId: row.assistantId });
   }
 
   // A card of unused files after a keep or a delete: told to the pages, which read it again (and it closes when empty).
   async refreshUnused(userId: string, assistantId: string): Promise<void> {
-    const [open] = await this.db
-      .select({ id: fileNotices.id })
-      .from(fileNotices)
-      .where(
-        and(eq(fileNotices.assistantId, assistantId), eq(fileNotices.kind, 'unused'), isNull(fileNotices.closedAt)),
-      )
-      .limit(1);
-    if (open) this.events.publish(userId, { type: 'notices', assistantId });
+    // Only a hint to the pages: a failure is logged and never stops what called it.
+    try {
+      const [open] = await this.db
+        .select({ id: fileNotices.id })
+        .from(fileNotices)
+        .where(
+          and(eq(fileNotices.assistantId, assistantId), eq(fileNotices.kind, 'unused'), isNull(fileNotices.closedAt)),
+        )
+        .limit(1);
+      if (open) this.events.publish(userId, { type: 'notices', assistantId });
+    } catch (error) {
+      this.logger.warn(
+        `The pages could not be told about the files' notices: ${error instanceof Error ? error.message : error}`,
+      );
+    }
   }
 
   // Deletes folders that no file has any more: those of an assistant, space or account that was deleted (their rows

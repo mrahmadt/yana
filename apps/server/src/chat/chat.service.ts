@@ -43,7 +43,7 @@ import {
   spaces,
   user,
 } from '../db/schema';
-import { FilesService, shownName } from '../files/files.service';
+import { FilesService, type Reader, shownName } from '../files/files.service';
 import { FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
@@ -411,7 +411,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     try {
       rows = await this.db.transaction(async (tx) => {
         await tx.execute(sql`select id from chats where id = ${chat.id} for update`);
-        if (attached.length > 0) plan = await this.fitFiles(chat, model, attached, text);
+        if (attached.length > 0) plan = await this.fitFiles(chat, model, attached, text, tx);
         const [writing] = await tx
           .select({ id: messages.id })
           .from(messages)
@@ -494,11 +494,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     model: Model,
     rows: FileRow[],
     text: string,
+    // Under the chat's lock: the send's own transaction, so that it needs no second connection.
+    db: Reader = this.db,
   ): Promise<{ end: number | null; included: boolean }[]> {
-    const multiplier = multiplierOf(await this.calibration({ chatId: chat.id, model }));
+    const multiplier = multiplierOf(await this.calibration({ chatId: chat.id, model }, db));
     // The task being written is the reply that streams and the replies it took on; the messages after the newest reply
     // of another task are the ones it answers, as `request()` counts them: their words and files count too.
-    const replies = await this.db
+    const replies = await db
       .select({ id: messages.id, seq: messages.seq, status: messages.status, continues: messages.continues })
       .from(messages)
       .where(and(eq(messages.chatId, chat.id), eq(messages.role, 'assistant')))
@@ -510,11 +512,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       at = replies.find((row) => row.id === at)?.continues ?? undefined;
     }
     const settled = replies.find((row) => !task.has(row.id));
-    const words = await this.db
+    const words = await db
       .select({ text: messages.text })
       .from(messages)
       .where(and(eq(messages.chatId, chat.id), eq(messages.role, 'user'), gt(messages.seq, settled?.seq ?? 0)));
-    const waiting = await this.db
+    const waiting = await db
       .select({
         file: messageFiles.fileId,
         name: messageFiles.name,
@@ -536,11 +538,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const other =
         each.included &&
         each.file &&
-        (await this.files.row(chat.userId, each.file, chat.assistantId).catch(() => null));
+        (await this.files.row(chat.userId, each.file, chat.assistantId, db).catch(() => null));
       if (other)
         others += fileBlock(
           each.name,
-          (await this.files.textOf(other).catch(() => '')).slice(0, each.end ?? undefined),
+          (await this.files.textOf(other, db).catch(() => '')).slice(0, each.end ?? undefined),
         );
       else others += fileReference(each.name, false, each.file, true);
     }
@@ -560,7 +562,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         continue;
       }
       const name = shownName(row);
-      const content = await this.files.textOf(row);
+      const content = await this.files.textOf(row, db);
       const whole = tokensOf(fileBlock(name, content));
       // Its line was reserved: a block takes its place.
       const space = free + (references[index] ?? 0);
@@ -1801,8 +1803,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // The provider's count of the newest reply's first call in this chat on this model, with Yana's estimate of it.
-  private async calibration(run: Pick<Run, 'chatId' | 'model'>) {
-    const [row] = await this.db
+  private async calibration(run: Pick<Run, 'chatId' | 'model'>, db: Reader = this.db) {
+    const [row] = await db
       .select({ estimate: aiUsage.estimate, input: aiUsage.input })
       .from(aiUsage)
       .where(
