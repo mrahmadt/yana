@@ -54,6 +54,7 @@ import {
   user,
 } from '../db/schema';
 import { FilesService, type Reader, shownName } from '../files/files.service';
+import { heavy } from '../files/images';
 import { drawPages } from '../files/pdf';
 import { FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
@@ -64,6 +65,7 @@ import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
 import {
   cutAtLeast,
+  documentsSent,
   exchangesOf,
   fileBlock,
   fileReference,
@@ -188,6 +190,7 @@ type Run = {
   pdf?: { message: boolean; tool: boolean };
   fileDocuments?: Map<string, PdfRef>;
   filePages?: Map<string, ImageRef[]>;
+  wantedPages?: Map<string, Set<number>>;
   // The occurrences whose pictures its request carried, to leave the view when the request is refused for its size.
   pictured?: string[];
   // The assistant's name, for the line when its model refuses pictures.
@@ -300,6 +303,7 @@ const TOOLS_NEEDED =
 // The least of a long file that goes with a message; a model that cannot hold this much refuses the file.
 const LONG_START = 2000;
 const TOO_MANY_IMAGES = `At most ${MESSAGE_IMAGES_MAX} pictures on one message.`;
+const BUSY_DRAWING = 'Yana is busy with other files.';
 const cannotReadPdfs = (name: string, inReply: boolean) =>
   inReply
     ? `${name}'s current model can't open PDFs from Files inside a reply. Try again: it will read them by pages.`
@@ -1584,8 +1588,26 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             result && typeof result === 'object' && 'output' in result ? (result as ToolOutcome).output : result,
           // A picture or a PDF that file_read gave goes as itself, and pictures of a PDF's pages beside their text, also
           // when a saved step gives the result back.
-          forModelContent: (result: unknown) => {
+          forModelContent: async (result: unknown) => {
             const outcome = result && typeof result === 'object' ? (result as ToolOutcome) : undefined;
+            // Pages of a PDF: their text read again now, under the file's owner; a file deleted since is its line.
+            const read = outcome?.output as
+              | { pageRead?: boolean; id: string; name: string; start: number; end: number; note?: string }
+              | undefined;
+            if (read?.pageRead) {
+              const row = await this.files.row(run.userId, read.id, run.assistantId).catch(() => null);
+              const text = row && (await this.files.textOf(row).catch(() => null));
+              if (!row || typeof text !== 'string') return { text: `${read.name} has since been deleted.`, images: [] };
+              const end = Math.min(read.end, text.length);
+              const { pageRead: _, start: __, end: ___, ...shown } = read as typeof read & Record<string, unknown>;
+              const block = fileBlock(
+                read.name,
+                text.slice(read.start, end),
+                end < text.length ? await this.files.goesOn(row, end, text.length) : undefined,
+              );
+              this.want(run, outcome?.images ?? []);
+              return { text: JSON.stringify({ ...shown, text: block }), images: outcome?.images ?? [] };
+            }
             if (outcome?.document)
               return { text: pdfResult(outcome.document.name), images: [], documents: [outcome.document] };
             if (outcome?.images?.length) return { text: JSON.stringify(outcome.output), images: outcome.images };
@@ -2031,13 +2053,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         )
         .slice(-IMAGES_IN_VIEW),
     );
-    // PDFs as themselves: what they count, the newest PDFS_IN_VIEW. A request with one is left out of the calibration.
-    const sentDocuments = documentsCost(
-      conversation
-        .flatMap((turn) =>
-          turn.role === 'user' ? (turn.documents ?? []) : (turn.tools ?? []).flatMap((call) => call.documents ?? []),
-        )
-        .slice(-PDFS_IN_VIEW),
+    // PDFs as themselves: what they count, as they are sent (the newest PDFS_IN_VIEW within PDF_BYTES_IN_VIEW; the
+    // others as their reference line). A request with one is left out of the calibration.
+    const sentDocuments = documentsSent(
+      conversation.flatMap((turn) =>
+        turn.role === 'user' ? (turn.documents ?? []) : (turn.tools ?? []).flatMap((call) => call.documents ?? []),
+      ),
+      (pdf) => cost(fileReference(pdf.name, false, pdf.fileId, true)),
     );
     return {
       system,
@@ -2056,7 +2078,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         max: IMAGES_IN_VIEW,
         pdfs: PDFS_IN_VIEW,
         pdfBytes: PDF_BYTES_IN_VIEW,
-        reference: (file: { fileId: string; name: string }) => fileReference(file.name, false, file.fileId, true),
+        reference: (file: { fileId: string; name: string; page?: number }) =>
+          file.page !== undefined
+            ? `[${file.name} is not shown here: at most ${IMAGES_IN_VIEW} pictures go in one call. Look at it again with file_read when it is needed.]`
+            : fileReference(file.name, false, file.fileId, true),
       },
       // After each step that called tools: whether the person's messages wait to join, saved once as a step.
       ...(run.boundaries && {
@@ -2332,6 +2357,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             for (let page = first; page <= last; page += 1)
               if (each.form === 'look' || !pdf.pages[page - 1]?.trim()) drawn.push(pagePicture(file, each.name, page));
             pagesOf.set(each.id, drawn);
+            this.want(run, drawn);
           }
         }
       run.fileContents = contents;
@@ -2555,6 +2581,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       );
   }
 
+  // Pages of PDFs that the request will send as pictures, so that each PDF is opened once to draw them.
+  private want(run: Run, pictures: ImageRef[]): void {
+    run.wantedPages ??= new Map();
+    for (const picture of pictures)
+      if (picture.page !== undefined)
+        run.wantedPages.set(picture.fileId, new Set([...(run.wantedPages.get(picture.fileId) ?? []), picture.page]));
+  }
+
   // A picture's resized copy, a PDF's original or a page of it drawn, as a request sends it: read once for the reply and
   // never kept beyond it. A file deleted meanwhile becomes its line; a page that could not be drawn says so.
   private async loadFile(run: Run, file: ImageRef | PdfRef) {
@@ -2570,10 +2604,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         const bytes = await this.files.pdfBytes(row);
         found = bytes ? { data: bytes, mediaType: 'application/pdf' } : null;
       } else if (page !== undefined) {
+        // The pages of this PDF that the request names, drawn together from one opened document, in the queue of heavy
+        // files.
+        const pages = [...new Set([page, ...(run.wantedPages?.get(file.fileId) ?? [])])];
         const bytes = await this.files.pdfBytes(row);
-        const [drawn] = bytes ? await drawPages(bytes, [page]).catch(() => [null]) : [null];
-        if (!drawn) return { text: `[Page ${page} of ${row.name} could not be drawn as a picture.]` };
-        found = { data: drawn, mediaType: 'image/jpeg' };
+        const drawn = bytes ? await heavy(() => drawPages(bytes, pages), BUSY_DRAWING).catch(() => null) : null;
+        for (const [at, each] of pages.entries()) {
+          const picture = drawn?.[at];
+          if (picture) run.imageBytes.set(`${file.fileId}:${each}`, { data: picture, mediaType: 'image/jpeg' });
+        }
+        found = run.imageBytes.get(key) ?? null;
+        if (!found) return { text: `[Page ${page} of ${row.name} could not be drawn as a picture.]` };
       } else {
         const copy = await this.files.copyOf(row, 'sized');
         found = copy ? { data: copy.bytes, mediaType: copy.type } : null;
@@ -2663,7 +2704,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         calls.push({
           ...call,
           output: { id: kept.fileId, name: kept.name, start: kept.start, end, text: block },
-          ...(drawn.length > 0 && { images: drawn.map((page) => pagePicture(file, kept.name, page)) }),
+          ...(drawn.length > 0 && {
+            images: (() => {
+              const pictures = drawn.map((page) => pagePicture(file, kept.name, page));
+              this.want(run, pictures);
+              return pictures;
+            })(),
+          }),
         });
       }
       out.push({ ...step, calls });

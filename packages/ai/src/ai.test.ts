@@ -865,6 +865,36 @@ describe('pictures', () => {
     expect(out.map((each) => each.text ?? '').join('')).toContain('[a.pdf: not here]');
     expect(out.map((each) => each.text ?? '').join('')).toContain('[b.pdf: not here]');
     const tight = limitImages([message], { ...limit, pdfBytes: 15 })[0]?.content as { type: string }[];
+    // In a tool's result, only the pictures over the count give way: its words and its other pictures stay.
+    const page = (n: number) => ({
+      type: 'file' as const,
+      mediaType: 'image/jpeg',
+      data: { type: 'data' as const, data: 'AAAA' },
+      providerOptions: { yana: { fileId: 'p', name: `p.pdf, page ${n}`, label: '', page: n } },
+    });
+    const result = {
+      role: 'tool' as const,
+      content: [
+        {
+          type: 'tool-result' as const,
+          toolCallId: 't',
+          toolName: 'file_read',
+          output: {
+            type: 'content' as const,
+            value: [{ type: 'text' as const, text: 'the pages' }, page(1), page(2), page(3)],
+          },
+        },
+      ],
+    };
+    const shown = limitImages([result], { max: 2, reference: (file) => `[${file.name}: not shown]` })[0]?.content as {
+      output: { value: { type: string; text?: string }[] };
+    }[];
+    expect(shown[0]?.output.value.map((part) => part.text ?? part.type)).toEqual([
+      'the pages',
+      '[p.pdf, page 1: not shown]',
+      'file',
+      'file',
+    ]);
     expect(tight.filter((each) => each.type === 'file')).toHaveLength(1);
   });
 

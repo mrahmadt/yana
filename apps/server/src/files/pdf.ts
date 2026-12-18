@@ -21,8 +21,9 @@ export const isPdf = (bytes: Uint8Array) => Buffer.from(bytes.subarray(0, 1024))
 
 type Item = { str: string; x: number; dir: string; hasEOL: boolean };
 
-// Right-to-left letters (Hebrew, Arabic and their presentation forms), without the Arabic-Indic digits.
-const RTL = /[֐-ٟ٪-ۯۺ-ࣿיִ-﷿ﹰ-﻿]/;
+// Right-to-left letters (Hebrew, Arabic and their presentation forms), without the Arabic-Indic digits and the Arabic
+// percent, decimal and thousands signs, which belong to the number they are in.
+const RTL = /[֐-ٟ٭-ۯۺ-ࣿיִ-﷿ﹰ-﻿]/;
 // Letters and digits that read left to right, Arabic-Indic digits among them (a number reads so in Arabic too).
 const LTR = /[\p{L}\p{N}]/u;
 const sideOf = (str: string): 'rtl' | 'ltr' | 'neutral' => (RTL.test(str) ? 'rtl' : LTR.test(str) ? 'ltr' : 'neutral');
@@ -119,43 +120,55 @@ async function drawn(document: Document, page: number, side: number, quality: nu
 
 export type ReadPdf = { pages: string[]; thumb: Buffer | null };
 
+// What stands where a PDF's text stops because it has more than PDF_MAX_CHARS: on the page where it stops, and on
+// each page after it (they are not without text, as a scan is).
+export const TEXT_STOPS = '[The text stops here: the PDF has more text than Yana keeps]';
+
 // A PDF's text page by page, and its thumbnail (null when page 1 cannot be drawn: the upload still succeeds). Bounded:
-// a PDF that takes longer than READ_MS to read is refused as unreadable, and text past PDF_MAX_CHARS is not kept.
-export async function readPdf(bytes: Uint8Array): Promise<ReadPdf> {
-  return withDocument(bytes, async (document) => {
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new BadRequestException(PDF_UNREADABLE)), READ_MS);
-    });
-    try {
-      return await Promise.race([
-        late,
-        (async () => {
-          const pages: string[] = [];
-          let chars = 0;
-          for (let page = 1; page <= document.numPages; page += 1) {
-            if (chars >= PDF_MAX_CHARS) {
-              pages.push('');
-              continue;
-            }
-            const { items } = await extractTextItems(document, { pages: [page] });
-            const text = pageText(items[0] ?? []).slice(0, PDF_MAX_CHARS - chars);
-            chars += text.length;
-            pages.push(text);
-          }
-          return { pages, thumb: await drawn(document, 1, THUMB, 0.75) };
-        })(),
-      ]);
-    } catch (error) {
-      if (error instanceof BadRequestException) throw error;
-      throw new BadRequestException(PDF_UNREADABLE);
-    } finally {
-      clearTimeout(timer);
-    }
+// a PDF that takes longer than `ms` to open and read is refused as unreadable (what it was doing stops, and the
+// document is destroyed), and text past `maxChars` is not kept.
+export async function readPdf(bytes: Uint8Array, bounds: { ms?: number; maxChars?: number } = {}): Promise<ReadPdf> {
+  const maxChars = bounds.maxChars ?? PDF_MAX_CHARS;
+  let stopped = false;
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      stopped = true;
+      reject(new BadRequestException(PDF_UNREADABLE));
+    }, bounds.ms ?? READ_MS);
   });
+  const work = withDocument(bytes, async (document) => {
+    const pages: string[] = [];
+    let chars = 0;
+    for (let page = 1; page <= document.numPages; page += 1) {
+      if (stopped) throw new BadRequestException(PDF_UNREADABLE);
+      if (chars >= maxChars) {
+        pages.push(TEXT_STOPS);
+        continue;
+      }
+      const { items } = await extractTextItems(document, { pages: [page] });
+      const whole = pageText(items[0] ?? []);
+      const text = whole.slice(0, maxChars - chars);
+      chars += text.length;
+      pages.push(text.length < whole.length ? `${text}\n${TEXT_STOPS}` : text);
+    }
+    if (stopped) throw new BadRequestException(PDF_UNREADABLE);
+    return { pages, thumb: await drawn(document, 1, THUMB, 0.75) };
+  });
+  // The work is awaited also when it lost the race, so that nothing of it is left unhandled.
+  work.catch(() => undefined);
+  try {
+    return await Promise.race([late, work]);
+  } catch (error) {
+    if (error instanceof BadRequestException) throw error;
+    throw new BadRequestException(PDF_UNREADABLE);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-// Pages of a PDF drawn for a model that sees pictures: each fits in 1568 × 1568, JPEG; null for a page not drawn.
+// Pages of a PDF drawn for a model that sees pictures, from one opened document: each fits in 1568 × 1568, JPEG; null
+// for a page not drawn.
 export async function drawPages(bytes: Uint8Array, pages: number[]): Promise<(Buffer | null)[]> {
   return withDocument(bytes, async (document) => {
     const out: (Buffer | null)[] = [];

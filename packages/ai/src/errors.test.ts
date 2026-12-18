@@ -62,6 +62,10 @@ describe('httpError', () => {
     expect(httpError(400, 'This PDF exceeds the maximum of 100 pages', 'X').code).toBe('too_large');
     expect(httpError(400, 'PDF is larger than 32 MB', 'X').code).toBe('too_large');
     expect(httpError(400, 'Could not process the PDF: it is corrupt', 'X').code).toBe('provider');
+    // Plurals too.
+    expect(httpError(400, 'This model does not support PDFs', 'X').code).toBe('pdf');
+    expect(httpError(400, 'PDFs are not supported in tool results', 'X').code).toBe('tool_pdf');
+    expect(httpError(400, 'Too many PDFs', 'X').code).toBe('too_large');
     // A picture refusal stays one.
     expect(httpError(400, 'This model does not support image input.', 'X').code).toBe('images');
   });

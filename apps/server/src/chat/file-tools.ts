@@ -148,27 +148,33 @@ export function fileTools(options: {
     const [from = 0, to = from] = input.pages.split('-').map((each) => Number(each.trim()));
     if (from < 1 || to < from || to > total || to - from >= PDF_PAGES_READ) return failed(PAGES_WRONG(total));
     const start = shown.starts[from - 1] ?? 0;
-    const end = to < total ? (shown.starts[to] ?? shown.text.length) - 2 : shown.text.length;
-    const part = shown.text.slice(start, end);
-    options.used?.(part);
-    // Pictures of the pages without text, or of all of them.
-    const wanted = Array.from({ length: to - from + 1 }, (_, at) => from + at).filter(
+    const pagesEnd = to < total ? (shown.starts[to] ?? shown.text.length) - 2 : shown.text.length;
+    // Within what a call may give now: up to the start of a page that fits, else inside the first page, at a line.
+    const limit = Math.max(100, Math.min(input.maxChars ?? 8000, options.maxChars()));
+    let end = pagesEnd;
+    if (end - start > limit) {
+      const page = shown.starts.findLast((at) => at > start && at - 2 <= start + limit);
+      end = page !== undefined ? page - 2 : cutAt(shown.text, start, start + limit);
+    }
+    options.used?.(shown.text.slice(start, end));
+    const last = shown.pageAt(Math.max(start, end - 1));
+    // Pictures of the pages given without text, or of all of them.
+    const wanted = Array.from({ length: last - from + 1 }, (_, at) => from + at).filter(
       (page) => input.look || !shown.pages[page - 1]?.trim(),
     );
     const pictured = wanted.length > 0 && options.images.sees && options.images.tools;
     await options.record(callId, row, start, end, pictured ? (input.look ? 'look' : 'pages') : undefined);
-    const block = fileBlock(
-      name,
-      part,
-      to < total ? { id: row.id, next: end, total: shown.text.length, pages: { from: to + 1, of: total } } : undefined,
-    );
+    // The result keeps where the part is, never its text: the text is read again as the model is given it, so a
+    // recovered reply sends nothing of a file deleted meanwhile.
     return {
       output: {
         id: row.id,
         name,
-        pages: from === to ? `${from}` : `${from}-${to}`,
+        pages: from === last ? `${from}` : `${from}-${last}`,
         of: total,
-        text: block,
+        start,
+        end,
+        pageRead: true,
         ...(wanted.length > 0 && !pictured && { note: noLook(options.images.sees) }),
       },
       status: 'done',
