@@ -3511,6 +3511,30 @@ describe('images', () => {
     await say('Hello again');
     expect(pictures()).toEqual([]);
     expect(await limits()).toEqual({});
+    // Too many: four pictures refused for a limit of three; nothing learned, and none go with the next question.
+    const four: string[] = [];
+    for (let index = 0; index < 4; index += 1)
+      four.push((await upload(`four-${index}.jpg`, await photo(30, 30, `#00${index}0aa`))).json.id);
+    ai.refuse.push('This request has 4 images, exceeding the maximum of three images');
+    expect((await say('Compare all four', four)).ended.status).toBe('failed');
+    await say('Which day is it?');
+    expect(pictures()).toEqual([]);
+    expect(await limits()).toEqual({});
+    // One format the model does not take: nothing learned.
+    ai.refuse.push('This model does not support image/png');
+    expect((await say('And this one?', [four[0] ?? ''])).ended.status).toBe('failed');
+    expect(await limits()).toEqual({});
+    // A picture in a tool's result too large (HTTP 413): nothing learned either.
+    ai.calls.push({ name: 'file_read', args: [{ id: big.id }] });
+    ai.refuseAfterTool = 'Image in tool result exceeds 5 MB';
+    ai.refuseStatus = 413;
+    try {
+      expect((await say('Open the scan, please')).ended.status).toBe('failed');
+    } finally {
+      ai.refuseAfterTool = null;
+      ai.refuseStatus = 400;
+    }
+    expect(await limits()).toEqual({});
     // Refused in a tool's result: only that is learned; file_read then answers in words, and pictures still go.
     ai.calls.push({ name: 'file_read', args: [{ id: big.id }] });
     ai.refuseAfterTool = 'This model does not support images in tool results';
