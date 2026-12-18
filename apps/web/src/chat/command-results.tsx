@@ -1,4 +1,4 @@
-import type { AssistantView, ChatAbout, ChatMatches, ChatUsage, CompactResult, ResetPreview } from '@app/contracts';
+import type { AssistantView, ChatMatches, CompactResult, ResetPreview } from '@app/contracts';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
@@ -6,14 +6,13 @@ import { Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import { formatDate, formatNumber } from '../i18n/format';
+import { ChatDetails, ChatDetailsTitle } from './chat-details';
 import { CommandDescription } from './command-menu';
 import { type Command, commands } from './commands';
 import { dirOf } from './direction';
 
 type Result =
-  | { kind: 'help' }
-  | { kind: 'about'; data: ChatAbout }
-  | { kind: 'usage'; data: ChatUsage }
+  | { kind: 'help' | 'usage' | 'about' }
   | { kind: 'find'; data: ChatMatches; query: string }
   | { kind: 'reset'; data: ResetPreview }
   | { kind: 'notice' | 'error'; text: string };
@@ -50,20 +49,14 @@ export function useCommandResults(
     if (busy || !chatId) return;
     setSeen(deletedThrough);
     setResult(null);
-    if (command === 'help') {
-      setResult({ kind: 'help' });
+    if (command === 'help' || command === 'usage' || command === 'about') {
+      setResult({ kind: command });
       return;
     }
     setBusy(command);
     const path = `/api/chats/${chatId}/${command}`;
     try {
       switch (command) {
-        case 'about':
-          setResult({ kind: command, data: await api<ChatAbout>('GET', path) });
-          break;
-        case 'usage':
-          setResult({ kind: command, data: await api<ChatUsage>('GET', path) });
-          break;
         case 'find':
           setResult({ kind: command, query: argument, data: await api<ChatMatches>('POST', path, { text: argument }) });
           break;
@@ -107,14 +100,8 @@ export function useCommandResults(
   const preview = shown?.kind === 'reset' ? shown.data : null;
   const all = preview?.keep === 0;
   const name = assistant.name;
-  const title =
-    shown?.kind === 'about'
-      ? t('chat.commands.about', { name })
-      : shown?.kind === 'usage'
-        ? t('chat.commands.usage', { name })
-        : shown?.kind === 'find'
-          ? t('chat.commands.find', { query: shown.query })
-          : t('chat.commands.title');
+  const details = shown?.kind === 'about' || shown?.kind === 'usage' ? shown.kind : null;
+  const title = shown?.kind === 'find' ? t('chat.commands.find', { query: shown.query }) : t('chat.commands.title');
   const waiting =
     busy === 'compact'
       ? t('chat.commands.compacting')
@@ -141,8 +128,9 @@ export function useCommandResults(
     dialogs: (
       <>
         <Dialog
-          open={shown?.kind === 'help' || shown?.kind === 'about' || shown?.kind === 'usage' || shown?.kind === 'find'}
-          title={title}
+          open={shown?.kind === 'help' || !!details || shown?.kind === 'find'}
+          className={details ? 'chat-details' : undefined}
+          title={details ? <ChatDetailsTitle assistant={assistant} /> : title}
           onClose={closeDialog}
         >
           {shown?.kind === 'help' && (
@@ -158,8 +146,7 @@ export function useCommandResults(
               <p className="supporting">{t('chat.commands.helpAI')}</p>
             </>
           )}
-          {shown?.kind === 'about' && <About data={shown.data} />}
-          {shown?.kind === 'usage' && <Usage data={shown.data} />}
+          {details && chatId && <ChatDetails chatId={chatId} initial={details} />}
           {shown?.kind === 'find' && (
             <Matches name={name} results={shown.data} query={shown.query} chatId={chatId} timeZone={timeZone} />
           )}
@@ -189,58 +176,6 @@ export function useCommandResults(
       </>
     ),
   };
-}
-
-function About({ data }: { data: ChatAbout }) {
-  const { t } = useTranslation();
-  const tokens = (count: number) => t('chat.commands.tokens', { count, amount: formatNumber(count) });
-  return (
-    <>
-      <dl className="command-details">
-        <dt>{t('chat.commands.replyModel')}</dt>
-        <dd dir="auto">{data.replyModel ?? t('chat.commands.noModel')}</dd>
-        <dt>{t('chat.commands.backgroundModel')}</dt>
-        <dd dir="auto">{data.backgroundModel ?? t('chat.commands.noModel')}</dd>
-        <dt>{t('chat.commands.contextWindow')}</dt>
-        <dd>{data.contextWindow ? tokens(data.contextWindow) : t('chat.commands.noModel')}</dd>
-        <dt>{t('chat.commands.estimate')}</dt>
-        <dd>{tokens(data.chatTokens)}</dd>
-        <dt>{t('chat.commands.effort')}</dt>
-        <dd>{t(`settings.effort.levels.${data.effort}.name`)}</dd>
-        <dt>{t('chat.commands.memory')}</dt>
-        <dd>{t(`setup.memory.modes.${data.memory}.title`)}</dd>
-      </dl>
-      <p className="supporting">{t('chat.commands.estimateHint')}</p>
-    </>
-  );
-}
-
-function Usage({ data }: { data: ChatUsage }) {
-  const { t } = useTranslation();
-  const count = (n: number | null) => (n === null ? t('chat.commands.unreported') : formatNumber(n));
-  return (
-    <>
-      <table className="command-usage">
-        <thead>
-          <tr>
-            <td />
-            <th scope="col">{t('chat.commands.today')}</th>
-            <th scope="col">{t('chat.commands.overall')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(['input', 'output', 'cacheRead', 'cacheWrite'] as const).map((key) => (
-            <tr key={key}>
-              <th scope="row">{t(`chat.commands.${key}`)}</th>
-              <td>{count(data.today[key])}</td>
-              <td>{count(data.overall[key])}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="supporting">{t('chat.commands.usageHint', { zone: data.timeZone })}</p>
-    </>
-  );
 }
 
 function Matches({

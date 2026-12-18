@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { commandDraft } from './commands';
+import { commandDraft, usageTotal } from './commands';
 
 describe('private chat commands', () => {
+  it('counts cached input only once and distinguishes missing usage from an empty day', () => {
+    expect(usageTotal({ input: 25678, output: 723, cacheRead: 1000, cacheWrite: 120 })).toBe(26401);
+    expect(usageTotal({ input: 0, output: 0, cacheRead: null, cacheWrite: null })).toBe(0);
+    expect(usageTotal({ input: null, output: 10, cacheRead: null, cacheWrite: null })).toBeNull();
+    expect(usageTotal({ input: 72, output: null, cacheRead: 5, cacheWrite: null })).toBeNull();
+  });
+
   it('reserves even incomplete, pasted and unknown commands without capturing ordinary prose', () => {
     expect(commandDraft('Explain /compact')).toBeNull();
     expect(commandDraft('First line\n/reset-messages')).toBeNull();

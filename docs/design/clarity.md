@@ -170,7 +170,7 @@ Icons come from one family, Lucide, on every platform.
 | Password and code | Allow password managers and paste. One-time codes support autofill and the number keyboard. |
 | Text area | Visible label, readable size, grows or scrolls within bounds. |
 | Choice | Checkbox for independent choices, radio for one of several, switch only for a setting that applies at once. Label and control share one target. |
-| Tabs and navigation | Visible and announced selected state, clear focus, predictable back. |
+| Tabs and navigation | Visible and announced selected state, clear focus, predictable back. `Tabs` in `apps/web/src/components/tabs.tsx` groups related views in equal segments. Tab enters on the selected view. Left and Right follow the visual order; Home and End select the first and last views. |
 | Menu | Labeled trigger, risky actions grouped last, keyboard and touch support. |
 | Page header | One title, optional useful context, one primary action, clearly lesser secondary actions. |
 | List row | Identity, label, optional detail or status, one main tap target and a ⋯ menu. Long text wraps. |
