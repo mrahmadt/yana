@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  type AssistantWork,
   type LocalMinute,
   type Reminder,
   type ReminderDraft,
@@ -11,12 +12,23 @@ import {
   RoutinePreviewSchema,
   type RoutinesView,
   type ToolCall,
+  type WorkDraft,
 } from '@app/contracts';
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, count, eq, inArray, sql } from 'drizzle-orm';
 import type { ToolOutcome } from '../chat/tools';
 import type { Db } from '../db';
-import { assistants, chats, messages, routineChanges, routines, serverSettings, spaces, user } from '../db/schema';
+import {
+  assistants,
+  chats,
+  messages,
+  routineChanges,
+  routineRuns,
+  routines,
+  serverSettings,
+  spaces,
+  user,
+} from '../db/schema';
 import { parseBody } from '../http';
 import { looksLikeSecret } from '../memory/secret-like';
 import { DB } from '../tokens';
@@ -41,8 +53,9 @@ const fields = {
   id: routines.id,
   name: routines.name,
   message: routines.message,
-  date: routines.date,
-  time: routines.time,
+  // Selected only for reminders, which always have a date and time.
+  date: sql<string>`${routines.date}`,
+  time: sql<string>`${routines.time}`,
   start: routines.start,
   repeat: routines.repeat,
   occurrenceId: routines.occurrenceId,
@@ -51,7 +64,8 @@ const fields = {
 };
 export const mine = ({ userId, assistantId }: RoutineOwner) =>
   and(eq(routines.userId, userId), eq(routines.assistantId, assistantId));
-export const missing = () => new NotFoundException('This reminder no longer exists.');
+const remindersOf = (owner: RoutineOwner) => and(mine(owner), eq(routines.kind, 'reminder'));
+export const missing = () => new NotFoundException('This routine no longer exists.');
 const stale = () => new ConflictException('This reminder has already run or changed. Check Routines.');
 const match = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
 const sensitive = (row: Pick<Reminder, 'name' | 'message'>) => looksLikeSecret(`${row.name ?? ''} ${row.message}`);
@@ -142,7 +156,7 @@ function reported(change: typeof routineChanges.$inferSelect, assistantId: strin
 export class RoutinesService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  private async clock(db: Pick<Db, 'select'>, { userId, assistantId }: RoutineOwner) {
+  async clock(db: Pick<Db, 'select'>, { userId, assistantId }: RoutineOwner) {
     const zone = sql<string>`coalesce(${spaces.timeZone}, ${user.timeZone}, ${serverSettings.timeZone})`;
     const [row] = await db
       .select({ timeZone: zone })
@@ -164,7 +178,7 @@ export class RoutinesService {
       const [row] = await this.db
         .select(fields)
         .from(routines)
-        .where(and(mine(owner), eq(routines.occurrenceId, input.version)));
+        .where(and(remindersOf(owner), eq(routines.occurrenceId, input.version)));
       if (row && sameSchedule(row, input, input.repeat))
         return { timeZone: clock.timeZone, next: upcoming(input, input.repeat, fromPending(row, clock)) };
     }
@@ -175,11 +189,44 @@ export class RoutinesService {
   }
 
   async list(owner: RoutineOwner): Promise<RoutinesView> {
+    const { timeZone, routines: reminders } = await this.reminders(owner);
+    const tasks = await this.db
+      .select({
+        id: routines.id,
+        name: routines.name,
+        message: routines.message,
+        runId: routineRuns.id,
+        lastStatus: routineRuns.status,
+      })
+      .from(routines)
+      .leftJoin(
+        routineRuns,
+        eq(
+          routineRuns.id,
+          sql`(select id from ${routineRuns} latest where latest.routine_id=${routines.id} order by latest.fired_at desc limit 1)`,
+        ),
+      )
+      .where(and(mine(owner), eq(routines.kind, 'work')))
+      .orderBy(routines.name, routines.id);
+    return {
+      timeZone,
+      routines: [
+        ...reminders,
+        ...tasks.map(({ runId, ...row }) => ({
+          ...row,
+          kind: 'work' as const,
+          running: row.lastStatus === 'running' ? runId : null,
+        })),
+      ],
+    };
+  }
+
+  private async reminders(owner: RoutineOwner) {
     const clock = await this.clock(this.db, owner);
     const rows = await this.db
       .select(fields)
       .from(routines)
-      .where(mine(owner))
+      .where(remindersOf(owner))
       .orderBy(routines.date, routines.time, routines.id);
     return { timeZone: clock.timeZone, routines: rows.map((row) => view(row, clock)) };
   }
@@ -198,15 +245,53 @@ export class RoutinesService {
     const [row] = await tx
       .select(fields)
       .from(routines)
-      .where(and(mine(owner), eq(routines.id, id)))
+      .where(and(remindersOf(owner), eq(routines.id, id)))
       .for('update');
     if (!row) throw missing();
     return row;
   }
 
-  async write(owner: RoutineOwner, id: string | null, change: Changes): Promise<Reminder> {
+  private async room(tx: Tx, owner: RoutineOwner) {
+    const [total] = await tx.select({ n: count() }).from(routines).where(mine(owner));
+    if (total && total.n >= ROUTINE_LIMIT) throw new BadRequestException('Delete a routine to make room for another.');
+  }
+
+  // Run now takes the same row lock before creating a running row. A saved instruction cannot change
+  // while it is being used, including during recovery after a restart.
+  private async idle(tx: Tx, owner: RoutineOwner, id: string) {
+    const [item] = await tx
+      .select({ kind: routines.kind })
+      .from(routines)
+      .where(and(mine(owner), eq(routines.id, id)))
+      .for('update');
+    if (!item) throw missing();
+    const [active] = await tx
+      .select({ id: routineRuns.id })
+      .from(routineRuns)
+      .where(and(eq(routineRuns.routineId, id), eq(routineRuns.status, 'running')));
+    if (active) throw new ConflictException('Stop this run before changing the routine.');
+    return item.kind;
+  }
+
+  private async work(tx: Tx, owner: RoutineOwner, id: string | null, draft: WorkDraft): Promise<AssistantWork> {
+    if (id) {
+      if ((await this.idle(tx, owner, id)) !== 'work') throw missing();
+    } else await this.room(tx, owner);
+    const [saved] = await (id
+      ? tx
+          .update(routines)
+          .set(draft)
+          .where(and(mine(owner), eq(routines.id, id)))
+      : tx.insert(routines).values({ ...owner, ...draft, enabled: false })
+    ).returning();
+    if (!saved) throw missing();
+    return { ...draft, id: saved.id, running: null, lastStatus: null };
+  }
+
+  async write(owner: RoutineOwner, id: string | null, change: Changes | WorkDraft): Promise<Reminder | AssistantWork> {
     return this.db.transaction(async (tx) => {
       await this.lock(tx, owner);
+      if ('kind' in change && change.kind === 'work') return this.work(tx, owner, id, change);
       const before = id ? await this.find(tx, owner, id) : null;
       const clock = await this.clock(tx, owner);
       return view(await this.apply(tx, owner, before, change, clock, randomUUID()), clock);
@@ -224,9 +309,7 @@ export class RoutinesService {
     if (!row) {
       if ('enabled' in change) throw missing();
       const draft = definition(null, change, clock);
-      const [total] = await tx.select({ n: count() }).from(routines).where(mine(owner));
-      if (total && total.n >= ROUTINE_LIMIT)
-        throw new BadRequestException('Delete a reminder to make room for another.');
+      await this.room(tx, owner);
       const [added] = await tx
         .insert(routines)
         .values({ ...draft, userId: owner.userId, assistantId: owner.assistantId, occurrenceId })
@@ -269,6 +352,7 @@ export class RoutinesService {
   async remove(owner: RoutineOwner, id: string) {
     await this.db.transaction(async (tx) => {
       await this.lock(tx, owner);
+      await this.idle(tx, owner, id);
       await this.erase(tx, owner, id);
     });
   }
@@ -284,7 +368,7 @@ export class RoutinesService {
 
   async fromChat(call: ChatWrite, input: RoutineCommand): Promise<ToolOutcome> {
     if (input.action === 'list') {
-      const { timeZone, routines: rows } = await this.list(call);
+      const { timeZone, routines: rows } = await this.reminders(call);
       const offset = input.offset ?? 0;
       const visible = rows.filter((row) => !sensitive(row)).slice(offset);
       const reminders = [];
@@ -340,7 +424,7 @@ export class RoutinesService {
       call.signal.throwIfAborted();
       if (input.action === 'save') {
         if (!input.id) {
-          const rows = await tx.select(fields).from(routines).where(mine(call)).for('update');
+          const rows = await tx.select(fields).from(routines).where(remindersOf(call)).for('update');
           const matches = rows.filter(
             (row) =>
               !row.done &&

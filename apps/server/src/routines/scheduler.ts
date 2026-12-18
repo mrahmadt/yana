@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { DBOS } from '@dbos-inc/dbos-sdk';
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, routineRuns, routines, serverSettings, spaces, user } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { dueInstant } from './clock';
-import { deliver } from './delivery';
+import { deliver, trimHistory } from './delivery';
+import { ManualRuns } from './run';
 import { schedule } from './schedule';
 
 // Like the reply runner, bind before DBOS recovers work at server startup. The workflow stores only an ID.
@@ -31,6 +32,7 @@ async function dueRows(db: Pick<Db, 'select'>, occurrence?: string) {
     .innerJoin(serverSettings, eq(serverSettings.id, 1))
     .where(
       and(
+        eq(routines.kind, 'reminder'),
         eq(routines.enabled, true),
         eq(routines.done, false),
         sql`${routines.date} <= to_char(statement_timestamp() at time zone 'UTC' + interval '1 day', 'YYYY-MM-DD')`,
@@ -41,6 +43,7 @@ async function dueRows(db: Pick<Db, 'select'>, occurrence?: string) {
   return rows
     .flatMap((row) => {
       try {
+        if (!row.date || !row.time) return [];
         const dueAt = dueInstant(row.date, row.time, row.timeZone);
         return dueAt.getTime() <= now ? [{ ...row, dueAt }] : [];
       } catch {
@@ -61,6 +64,7 @@ export class RoutineScheduler implements OnModuleDestroy {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(ChatEvents) private readonly events: ChatEvents,
+    @Inject(ManualRuns) private readonly manual: ManualRuns,
   ) {
     runner = this;
   }
@@ -105,6 +109,7 @@ export class RoutineScheduler implements OnModuleDestroy {
       limit: 200,
     });
     if (ended.length) await DBOS.deleteWorkflows(ended.map((row) => row.workflowID));
+    await this.manual.sweep();
   }
 
   async fire(occurrence: string): Promise<void> {
@@ -123,11 +128,13 @@ export class RoutineScheduler implements OnModuleDestroy {
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`set local lock_timeout = '1s'`);
       const [row] = await tx.select().from(routines).where(eq(routines.occurrenceId, occurrence)).for('update');
-      if (!row?.enabled) return;
+      if (!row?.enabled || row.kind !== 'reminder' || !row.date || !row.time) return;
       const [current] = await dueRows(tx, occurrence);
       if (!current) return;
       const repeat =
-        row.repeat && row.start ? schedule(row.start, row.repeat, current.timeZone, new Date(), row) : null;
+        row.repeat && row.start
+          ? schedule(row.start, row.repeat, current.timeZone, new Date(), { date: row.date, time: row.time })
+          : null;
       // A zone change can move this slot into a clock gap outside the window.
       const next = repeat?.next[0];
       if (next && !repeat?.dueAt) {
@@ -154,13 +161,7 @@ export class RoutineScheduler implements OnModuleDestroy {
         .update(routines)
         .set(next ? { date: next.date, time: next.time, occurrenceId: randomUUID() } : { enabled: false, done: true })
         .where(eq(routines.id, row.id));
-      const older = tx
-        .select({ id: routineRuns.id })
-        .from(routineRuns)
-        .where(eq(routineRuns.routineId, row.id))
-        .orderBy(desc(routineRuns.firedAt))
-        .offset(20);
-      await tx.delete(routineRuns).where(inArray(routineRuns.id, older));
+      await trimHistory(tx, row.id);
       const event = await deliver(tx, row, row.message, {
         kind: 'reminder',
         dueAt: run.dueAt.toISOString(),

@@ -59,6 +59,7 @@ export async function startReply(messageId: string, workflowId: string): Promise
 // The queue of replies started from inside another reply's workflow, as the reply that takes on a task when the person's
 // messages joined it. DBOS starts them from the queue, also after a restart.
 const REPLY_QUEUE = 'replies';
+export const WORK_FLOW = 'routine-work';
 let client: DBOSClient | null = null;
 
 // Puts a reply's workflow on the queue, in the transaction of `tx` (a client of Yana's database with a transaction
@@ -70,6 +71,21 @@ export async function enqueueReply(tx: pg.ClientBase, messageId: string, workflo
     { queueName: REPLY_QUEUE, workflowName: 'reply', workflowID: workflowId, appVersion: REPLY_WORKFLOW_VERSION },
     messageId,
     workflowId,
+  );
+}
+
+// This queue is independent of the chat. The run ID is both the workflow ID and its only argument.
+export async function enqueueWork(tx: pg.ClientBase, runId: string) {
+  if (!client) throw new Error('Routine work is not ready');
+  await client.enqueueInTransaction<(id: string) => Promise<void>>(
+    tx,
+    {
+      queueName: WORK_FLOW,
+      workflowName: WORK_FLOW,
+      workflowID: runId,
+      appVersion: REPLY_WORKFLOW_VERSION,
+    },
+    runId,
   );
 }
 
@@ -107,6 +123,7 @@ export async function launchDurable(databaseUrl: string): Promise<void> {
   });
   await DBOS.launch();
   await DBOS.registerQueue(REPLY_QUEUE, { onConflict: 'always_update' });
+  await DBOS.registerQueue(WORK_FLOW, { onConflict: 'always_update' });
   client = await DBOSClient.create({
     systemDatabaseUrl: databaseUrl,
     systemDatabaseSchemaName: 'dbos',

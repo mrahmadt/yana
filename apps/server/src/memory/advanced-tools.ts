@@ -74,28 +74,39 @@ export function advancedTools(facts: FactsService, assistantId: string, userId: 
         return { output: { change: result.change, id: result.fact.id }, status: 'done', summary };
       },
     },
-    memory_search: {
-      description:
-        'Find saved facts about the person that are not in <memory>. Call it before saying that you do not know or do not remember something. An empty result means nothing that fits is saved.',
-      input: SearchInput,
-      pending: 'Searching memory…',
-      run: async (raw) => {
-        const { query } = SearchInput.parse(raw);
-        const found = await facts.recall(assistantId, query, { limit: 10 });
-        // At most SEARCH_MAX_CHARS, so that the next call of the reply fits the model.
-        const lines: string[] = [];
-        let used = 0;
-        for (const line of found.map(factLine)) {
-          if (used + line.length > SEARCH_MAX_CHARS) break;
-          lines.push(line);
-          used += line.length;
-        }
-        return {
-          output: { facts: lines },
-          status: 'done',
-          summary: found.length ? 'Searched memory' : 'Searched memory: nothing found',
-        };
-      },
+    memory_search: memorySearch(facts, assistantId),
+  };
+}
+
+export function memorySearch(
+  facts: FactsService,
+  assistantId: string,
+  run?: { routineId: string; routineRunId: string },
+): RunTool {
+  return {
+    description:
+      'Find saved facts about the person that are not in <memory>. Call it before saying that you do not know or do not remember something. An empty result means nothing that fits is saved.',
+    input: SearchInput,
+    pending: 'Searching memory…',
+    run: async (raw, { step, callId }) => {
+      const { query } = SearchInput.parse(raw);
+      const found = await facts.recall(assistantId, query, {
+        limit: 10,
+        ...(run && { usage: { ...run, workflowId: `recall:${run.routineRunId}:${step}:${callId}` } }),
+      });
+      // At most SEARCH_MAX_CHARS, so that the next call of the reply fits the model.
+      const lines: string[] = [];
+      let used = 0;
+      for (const line of found.map(factLine)) {
+        if (used + line.length > SEARCH_MAX_CHARS) break;
+        lines.push(line);
+        used += line.length;
+      }
+      return {
+        output: { facts: lines },
+        status: 'done',
+        summary: found.length ? 'Searched memory' : 'Searched memory: nothing found',
+      };
     },
   };
 }

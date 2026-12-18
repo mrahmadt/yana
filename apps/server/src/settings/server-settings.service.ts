@@ -66,6 +66,14 @@ export class ServerSettingsService {
     };
   }
 
+  async effectiveEffort(choice: EffortLevel | null) {
+    const settings = await this.effort();
+    const chosen = choice ?? settings.defaultLevel;
+    const level =
+      EFFORT_LEVELS.indexOf(chosen) > EFFORT_LEVELS.indexOf(settings.highestLevel) ? settings.highestLevel : chosen;
+    return { level, limits: settings.levels[level] };
+  }
+
   async saveEffort(input: EffortSettings): Promise<void> {
     const overrides: StoredEffort['overrides'] = {};
     for (const level of EFFORT_LEVELS)

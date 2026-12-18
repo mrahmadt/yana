@@ -232,6 +232,13 @@
       "when": 1797633075647,
       "tag": "0032_repeat_reminders",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797635140658,
+      "tag": "0033_manual_routine_work",
+      "breakpoints": true
     }
   ]
 }

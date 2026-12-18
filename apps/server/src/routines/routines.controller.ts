@@ -1,4 +1,4 @@
-import { ReminderInputSchema, RoutinePreviewSchema, type RoutineRun, RoutineSwitchSchema } from '@app/contracts';
+import { RoutineInputSchema, RoutinePreviewSchema, type RoutineRun, RoutineSwitchSchema } from '@app/contracts';
 import {
   Body,
   Controller,
@@ -19,8 +19,10 @@ import type { Db } from '../db';
 import { routineRuns, routines } from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { UsageService } from '../settings/usage.service';
 import { DB } from '../tokens';
 import { mine, missing, RoutinesService } from './routines.service';
+import { ManualRuns } from './run';
 
 const scope = (request: AuthedRequest, assistantId: string) => ({ userId: request.user?.id ?? '', assistantId });
 
@@ -30,6 +32,8 @@ export class RoutinesController {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(RoutinesService) private readonly service: RoutinesService,
+    @Inject(ManualRuns) private readonly runs: ManualRuns,
+    @Inject(UsageService) private readonly usage: UsageService,
   ) {}
 
   @Get()
@@ -53,13 +57,40 @@ export class RoutinesController {
       .where(target)
       .orderBy(desc(routineRuns.firedAt))
       .limit(20);
+    const usage = await this.usage.byRun(
+      id,
+      rows.filter(({ run }) => run.manual).map(({ run }) => run.id),
+    );
     return rows.map(({ run }) => ({
       id: run.id,
       dueAt: run.dueAt.toISOString(),
       firedAt: run.firedAt.toISOString(),
       timeZone: run.timeZone,
       missed: run.missed,
+      manual: run.manual,
+      status: run.status,
+      usage: usage.get(run.id),
     }));
+  }
+
+  @Post(':routineId/runs')
+  start(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('routineId', ParseUUIDPipe) routineId: string,
+  ) {
+    return this.runs.start(scope(request, id), routineId);
+  }
+
+  @Post(':routineId/runs/:runId/stop')
+  @HttpCode(204)
+  stop(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('routineId', ParseUUIDPipe) routineId: string,
+    @Param('runId', ParseUUIDPipe) runId: string,
+  ) {
+    return this.runs.stop(scope(request, id), routineId, runId);
   }
 
   @Post('preview')
@@ -69,7 +100,7 @@ export class RoutinesController {
 
   @Post()
   add(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    return this.service.write(scope(request, id), null, parseBody(ReminderInputSchema, body));
+    return this.service.write(scope(request, id), null, parseBody(RoutineInputSchema, body));
   }
 
   @Put(':routineId')
@@ -79,7 +110,7 @@ export class RoutinesController {
     @Param('routineId', ParseUUIDPipe) routineId: string,
     @Body() body: unknown,
   ) {
-    return this.service.write(scope(request, id), routineId, parseBody(ReminderInputSchema, body));
+    return this.service.write(scope(request, id), routineId, parseBody(RoutineInputSchema, body));
   }
 
   @Patch(':routineId')

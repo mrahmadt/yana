@@ -20,7 +20,7 @@ import type {
   SummaryMark,
   ToolCall,
 } from '@app/contracts';
-import { EFFORT_LEVELS, MESSAGE_IMAGES_MAX } from '@app/contracts';
+import { MESSAGE_IMAGES_MAX } from '@app/contracts';
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
@@ -36,7 +36,6 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, ne, or, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
-import { z } from 'zod';
 import { AiService } from '../ai/ai.service';
 import type { Config } from '../config';
 import { type Db, schema } from '../db';
@@ -119,7 +118,7 @@ import {
   windowFor,
 } from './size';
 import { type SummaryJob, SummaryService } from './summary';
-import type { RunTool, ToolOutcome } from './tools';
+import { addSource, modelTools, type RunTool, type ToolOutcome, toolFailed, toolsTextOf } from './tools';
 import { AllowedAddresses, addressesIn } from './web-addresses';
 import { searchLine, webTools } from './web-tools';
 
@@ -169,8 +168,6 @@ type Run = {
     images?: { sees: boolean; tools: boolean };
     pdf?: { message: boolean; tool: boolean };
   };
-  // Tool calls that ran in each model call, for the limit of calls in one.
-  callsInStep: Map<number, number>;
   // How its request was counted, for the summary of the chat that may follow.
   summary?: SummaryJob;
   // It ended because the provider refused it as too long.
@@ -265,7 +262,6 @@ const KEEP_GOING = 'Go on with the task from where you stopped.';
 const WEB_ACTIONS = { search: 'Searched the web', openPage: 'Opened a page', findInPage: 'Searched within a page' };
 const LAST_LINE =
   'This is your last step for now: answer with what you have found, say what is left to do, and that the person can press Keep going.';
-const MAX_SOURCES = 20;
 // The patch of the reply workflow that adds the step boundaries where the person's messages join.
 const JOIN_PATCH = 'join-boundary';
 // The patch that adds the step that decides which attached files are in view.
@@ -1365,7 +1361,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       sources: [],
       paused: null,
       from: null,
-      callsInStep: new Map(),
       handoff: null,
       boundaries: false,
       continues: null,
@@ -1520,12 +1515,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         continue;
       }
       if (part.type === 'source') {
-        if (
-          /^https?:\/\//i.test(part.url) &&
-          !run.sources.some((source) => source.url === part.url) &&
-          run.sources.length < MAX_SOURCES
-        )
-          run.sources.push({ title: part.title || part.url, url: part.url });
+        addSource(run.sources, part);
         continue;
       }
       if (part.type === 'own-search-refused') {
@@ -1634,79 +1624,46 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // The tools of a reply as the model calls them. A tool runs only while its reply is being written, and what it did
   // is kept for the page.
   private chatTools(run: Run, tools: Record<string, RunTool>): Record<string, ChatTool> {
-    return Object.fromEntries(
-      Object.entries(tools).map(([name, tool]) => [
-        name,
-        {
-          description: tool.description,
-          input: tool.input,
-          forModel: (result: unknown) =>
-            result && typeof result === 'object' && 'output' in result ? (result as ToolOutcome).output : result,
-          // A picture or a PDF that file_read gave goes as itself, and pictures of a PDF's pages beside their text, also
-          // when a saved step gives the result back.
-          forModelContent: async (result: unknown) => {
-            const outcome = result && typeof result === 'object' ? (result as ToolOutcome) : undefined;
-            // A part of a file (pages of a PDF among them): its text read again now, under the file's owner, so that what a
-            // reply saves holds where the part is, never its text; a file deleted since is its line.
-            const read = outcome?.output as
-              | { partRead?: boolean; id: string; name: string; start: number; end: number; note?: string }
-              | undefined;
-            if (read?.partRead) {
-              const row = await this.files.row(run.userId, read.id, run.assistantId).catch(() => null);
-              const text = row && (await this.files.textOf(row).catch(() => null));
-              if (!row || typeof text !== 'string') return { text: `${read.name} has since been deleted.`, images: [] };
-              const end = Math.min(read.end, text.length);
-              const { partRead: _, ...shown } = read as typeof read & Record<string, unknown>;
-              const block = fileBlock(
-                read.name,
-                text.slice(read.start, end),
-                end < text.length ? await this.files.goesOn(row, end, text.length) : undefined,
-              );
-              this.want(run, outcome?.images ?? []);
-              return { text: JSON.stringify({ ...shown, text: block }), images: outcome?.images ?? [] };
-            }
-            if (outcome?.document)
-              return { text: pdfResult(outcome.document.name), images: [], documents: [outcome.document] };
-            if (outcome?.images?.length) return { text: JSON.stringify(outcome.output), images: outcome.images };
-            const image = outcome?.image;
-            return image ? { text: photoResult(image.name), images: [image] } : null;
-          },
-          run: async (input: unknown, { id: rawId, step }: { id: string; step: number }) => {
-            const id = toolId(run, step, rawId);
-            // Calls past the limit of one model call do not run.
-            const calls = (run.callsInStep.get(step) ?? 0) + 1;
-            run.callsInStep.set(step, calls);
-            if (run.effort && calls > run.effort.callsPerTurn) {
-              const outcome: ToolOutcome = {
-                output: { error: `Only ${run.effort.callsPerTurn} tool calls run in one step; this one did not run.` },
-                status: 'failed',
-                summary: 'Not run: too many calls at once',
-              };
-              run.outcomes.set(id, { ...outcome, name });
-              return outcome;
-            }
-            if (run.ended)
-              return {
-                output: { error: 'The reply was stopped, so this did not run.' },
-                status: 'failed',
-                summary: '',
-              };
-            run.toolStarted = true;
-            if (outsideCall(name)) run.outsideRead = true;
-            const running = tool.run(input, { signal: run.controller.signal, callId: id, step });
-            run.running.add(running);
-            try {
-              const outcome = await running;
-              run.outcomes.set(id, { ...outcome, name });
-              // All of it, so that a saved step brings back its line and links; the model gets only its output.
-              return outcome;
-            } finally {
-              run.running.delete(running);
-            }
-          },
-        },
-      ]),
-    );
+    return modelTools(tools, {
+      signal: run.controller.signal,
+      callsPerTurn: run.effort?.callsPerTurn ?? Infinity,
+      callId: (step, id) => toolId(run, step, id),
+      running: run.running,
+      outcomes: run.outcomes,
+      started: (name) => {
+        run.toolStarted = true;
+        if (outsideCall(name)) run.outsideRead = true;
+      },
+      // A picture or a PDF that file_read gave goes as itself, and pictures of a PDF's pages beside their text, also
+      // when a saved step gives the result back.
+      forModelContent: async (result: unknown) => {
+        const outcome = result && typeof result === 'object' ? (result as ToolOutcome) : undefined;
+        // A part of a file (pages of a PDF among them): its text read again now, under the file's owner, so that what a
+        // reply saves holds where the part is, never its text; a file deleted since is its line.
+        const read = outcome?.output as
+          | { partRead?: boolean; id: string; name: string; start: number; end: number; note?: string }
+          | undefined;
+        if (read?.partRead) {
+          const row = await this.files.row(run.userId, read.id, run.assistantId).catch(() => null);
+          const text = row && (await this.files.textOf(row).catch(() => null));
+          if (!row || typeof text !== 'string') return { text: `${read.name} has since been deleted.`, images: [] };
+          const end = Math.min(read.end, text.length);
+          const { partRead: _, ...shown } = read as typeof read & Record<string, unknown>;
+          const block = fileBlock(
+            read.name,
+            text.slice(read.start, end),
+            end < text.length ? await this.files.goesOn(row, end, text.length) : undefined,
+          );
+          this.want(run, outcome?.images ?? []);
+          return { text: JSON.stringify({ ...shown, text: block }), images: outcome?.images ?? [] };
+        }
+        if (outcome?.document)
+          return { text: pdfResult(outcome.document.name), images: [], documents: [outcome.document] };
+        if (outcome?.images?.length) return { text: JSON.stringify(outcome.output), images: outcome.images };
+        const image = outcome?.image;
+        return image ? { text: photoResult(image.name), images: [image] } : null;
+      },
+    });
   }
 
   // What the model is sent: the instructions, the chat's summary, and the conversation since it, all within what the
@@ -1806,12 +1763,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return { ...found, zone, firstName };
   }
 
-  async effort(choice: EffortLevel | null) {
-    const settings = await this.serverSettings.effort();
-    const chosen = choice ?? settings.defaultLevel;
-    const level =
-      EFFORT_LEVELS.indexOf(chosen) > EFFORT_LEVELS.indexOf(settings.highestLevel) ? settings.highestLevel : chosen;
-    return { level, limits: settings.levels[level] };
+  effort(choice: EffortLevel | null) {
+    return this.serverSettings.effectiveEffort(choice);
   }
 
   private async request(run: Run, window: number) {
@@ -2031,11 +1984,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               : { kind: 'advanced' as const, canSave: withTools },
         }),
       });
-    const toolsText = Object.entries(runTools)
-      .map(([name, tool]) =>
-        JSON.stringify({ name, description: tool.description, schema: z.toJSONSchema(tool.input) }),
-      )
-      .join('\n');
+    const toolsText = toolsTextOf(runTools);
     // The facts that fit go with the person's newest message, in this request only: in the instructions they would
     // change the start of every request, and the provider's cache of the conversation would be lost.
     const block = [memory?.kind === 'advanced' ? recallBlock(firstName, memory.recalled.map(factLine)) : '', retry]
@@ -2235,8 +2184,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       effort: {
         ...run.effort,
         lastLine: LAST_LINE,
-        failed: (output: unknown) =>
-          Boolean(output && typeof output === 'object' && (output as { status?: unknown }).status === 'failed'),
+        failed: toolFailed,
       },
       maxOutputTokens: outputShare(effective, run.model.maxOutput),
       // Each later call of the reply is fitted again with what the tools gave back.

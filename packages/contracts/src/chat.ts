@@ -94,7 +94,9 @@ export type ToolCall = {
   reminder?: { assistantId: string; id: string; receiptId?: string; undone?: boolean };
 };
 
-export type RoutineMessage = { kind: 'reminder'; dueAt: string; timeZone: string };
+export type RoutineMessage =
+  | { kind: 'reminder'; dueAt: string; timeZone: string }
+  | { kind: 'work'; name: string | null; timeZone: string };
 
 export type ChatMessage = {
   id: string;
