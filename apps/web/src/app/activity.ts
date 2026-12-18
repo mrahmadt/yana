@@ -9,7 +9,7 @@ import {
 } from '@app/contracts';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { listenToChats } from '../chat/events';
+import { type AccessPause, listenToChats } from '../chat/events';
 import { playDone } from '../components/kite';
 import { i18n } from '../i18n';
 
@@ -107,15 +107,19 @@ function listed(queryClient: QueryClient, assistantId: string): AssistantView | 
 // Keeps what each assistant is doing up to date from the events of the person's chats, without loading the lists
 // (and their photos) again; only when the stream starts again, since events may have been missed. Rendered once, by
 // the app's frame, once the person is let in.
-export function ActivityFeed() {
+export function ActivityFeed({ onPause }: { onPause: (pause: AccessPause | null) => void }) {
   const queryClient = useQueryClient();
   useEffect(
     () =>
       listenToChats({
-        onOpen: () => void queryClient.invalidateQueries({ queryKey: ['assistants'] }),
+        onOpen: () => {
+          onPause(null);
+          void queryClient.invalidateQueries({ queryKey: ['assistants'] });
+        },
+        onPause,
         onEvent: (event) => heard(queryClient, event),
       }),
-    [queryClient],
+    [queryClient, onPause],
   );
   return null;
 }

@@ -1,13 +1,17 @@
 import type { ChatEvent } from '@app/contracts';
+import { remotePause } from '../api';
 import { SseParser } from './sse';
 
 // What happens in the person's chats, as the server tells it (GET /api/events). One stream serves every page of the
 // app, for as long as something listens.
 
+export type AccessPause = { message: string; retry(): void };
+
 type Listener = {
   onEvent(event: ChatEvent): void;
   // The stream has begun, the first time or again: events before this moment may have been missed.
   onOpen(): void;
+  onPause?(pause: AccessPause): void;
 };
 
 const RETRY_MS = 2000;
@@ -26,6 +30,27 @@ function connect(): () => void {
   const later = (ms: number) => {
     if (!closed) timer = setTimeout(() => void read(), ms);
   };
+
+  function pause(message: string, retryMs: number | null) {
+    let waiting = true;
+    const retry = () => {
+      if (closed || !waiting) return;
+      waiting = false;
+      clearTimeout(timer);
+      void read();
+    };
+    if (retryMs !== null) {
+      // A month can be longer than the largest delay a browser timer accepts.
+      const at = Date.now() + retryMs;
+      const schedule = () => {
+        const remaining = at - Date.now();
+        if (remaining <= 0) retry();
+        else timer = setTimeout(schedule, Math.min(remaining, 2_147_483_647));
+      };
+      schedule();
+    }
+    for (const listener of listeners) listener.onPause?.({ message, retry });
+  }
 
   async function read(): Promise<void> {
     controller = new AbortController();
@@ -47,6 +72,12 @@ function connect(): () => void {
     if (response.status === 401 || response.status === 403) {
       if (close === stop) close = null;
       return;
+    }
+    if (response.status === 503) {
+      const data = await response.json().catch(() => null);
+      if (closed) return;
+      const reason = remotePause(response, data?.error);
+      if (reason) return pause(reason.message, reason.retryMs);
     }
     if (!response.ok || !response.body) {
       later(RETRY_MS);
@@ -73,6 +104,7 @@ function connect(): () => void {
     } catch {
       // The connection broke: the next one takes over.
     }
+    if (closed) return;
     open = false;
     later(NEXT_MS);
   }
