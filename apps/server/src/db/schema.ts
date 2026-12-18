@@ -472,7 +472,7 @@ export const files = pgTable(
       .references(() => assistants.id, { onDelete: 'cascade' }),
     // The original name, as shown.
     name: text('name').notNull(),
-    // For the icon and the preview: text, markdown, csv, json, code or image.
+    // For the icon and the preview: text, markdown, csv, json, code, image or pdf.
     kind: text('kind').notNull(),
     // For download, as `text/plain; charset=utf-8`.
     mediaType: text('media_type').notNull(),
@@ -483,6 +483,8 @@ export const files = pgTable(
     // A picture: the size of its resized copy in pixels, for the size check before sending. Null for text.
     width: integer('width'),
     height: integer('height'),
+    // A PDF: how many pages it has. Null for other files.
+    pages: integer('pages'),
     // The name shown, when the file was renamed; `name` stays the upload's name, which the disk and a retried upload
     // use.
     displayName: text('display_name'),
@@ -521,6 +523,8 @@ export const messageFiles = pgTable(
     end: integer('end'),
     // False when the message carries only a line that names the file: the assistant opens it with file_read.
     included: boolean('included').notNull().default(true),
+    // A PDF that goes as itself (`pdf`) rather than as its text (null), as the message was fitted.
+    form: text('form'),
     leftViewAt: timestamp('left_view_at', { withTimezone: true }),
   },
   (table) => [primaryKey({ columns: [table.messageId, table.position] })],
@@ -555,6 +559,8 @@ export const fileTexts = pgTable('file_texts', {
     .primaryKey()
     .references(() => files.id, { onDelete: 'cascade' }),
   text: text('text').notNull(),
+  // A PDF: where each page starts in `text`, from page 1. Its pages are named only as the model is given them.
+  pages: jsonb('pages').$type<number[]>(),
 });
 
 // A part of a file that a reply's file_read gave the model: in view, in its place, under the follow-up rule of
@@ -571,6 +577,9 @@ export const fileReads = pgTable(
     name: text('name').notNull(),
     start: integer('start').notNull(),
     end: integer('end').notNull(),
+    // A PDF read as itself (`pdf`, start and end 0), or pictures of its pages (`pages`, start and end the first and
+    // last page); null for a part of a text (characters).
+    form: text('form'),
     leftViewAt: timestamp('left_view_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },

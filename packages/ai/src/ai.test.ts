@@ -782,7 +782,7 @@ describe('pictures', () => {
           images: [image, gone],
         },
       ],
-      images: async (each: typeof image) =>
+      images: async (each: { fileId: string }) =>
         each.fileId === 'f1'
           ? { data: new Uint8Array([1, 2, 3]), mediaType: 'image/jpeg' }
           : { text: '[old.jpg has since been deleted.]' },

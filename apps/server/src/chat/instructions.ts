@@ -1,7 +1,7 @@
-import { type ChatTurn, type ImageRef, imageTokens } from '@app/ai';
+import { type ChatTurn, type ImageRef, imageTokens, type PdfRef } from '@app/ai';
 import type { ChatMessage, Personality } from '@app/contracts';
 import { PERSONALITY_STYLES } from '../assistants/drafts';
-import { photoResult } from './attachments';
+import { pdfResult, photoResult } from './attachments';
 import { FILES_GUIDE } from './file-tools';
 import { webGuide } from './web-tools';
 
@@ -227,14 +227,19 @@ type Saved = {
   // What earlier tool calls gave that is still in view, by call id: the parts of files that file_read gave, and the
   // pictures it gave.
   results?: Record<string, string>;
-  resultImages?: Record<string, ImageRef>;
-  // A message of the person: the pictures in view that go with it, in its files' order.
+  resultImages?: Record<string, ImageRef[]>;
+  resultDocuments?: Record<string, PdfRef>;
+  // A message of the person: the pictures and PDFs in view that go with it as themselves, in its files' order.
   images?: ImageRef[];
+  documents?: PdfRef[];
   // Ordered references to the last search results and sources shown in the chat.
   webReferences?: string;
   // A reply of the task being written that handed it on: its steps, with what its tools gave back, are sent in its
   // place, so the reply that goes on has what it found.
-  steps?: { text: string; calls: { name: string; input: unknown; output: unknown; images?: ImageRef[] }[] }[];
+  steps?: {
+    text: string;
+    calls: { name: string; input: unknown; output: unknown; images?: ImageRef[]; documents?: PdfRef[] }[];
+  }[];
   // A message of the person that the reply must have: the first of the task being written, and those it answers.
   required?: boolean;
 };
@@ -261,11 +266,13 @@ export function conversationOf(
     (message.tools ?? [])
       .filter((call) => call.status !== 'running' && tools.has(call.name))
       .map((call) => {
-        const image = call.name === 'file_read' && call.id ? message.resultImages?.[call.id] : undefined;
+        const images = call.name === 'file_read' && call.id ? message.resultImages?.[call.id] : undefined;
+        const document = call.name === 'file_read' && call.id ? message.resultDocuments?.[call.id] : undefined;
         return {
           name: call.name,
           result: (call.name === 'file_read' && call.id && message.results?.[call.id]) || call.summary,
-          ...(image && { images: [image] }),
+          ...(images && { images }),
+          ...(document && { documents: [document] }),
         };
       });
   const turnsOf = (message: Saved): ChatTurn[] =>
@@ -275,13 +282,20 @@ export function conversationOf(
         .map((call) => ({
           name: call.name,
           input: call.input,
-          result: call.images?.[0] ? photoResult(call.images[0].name) : JSON.stringify(modelOutput(call.output)),
+          result: call.documents?.[0]
+            ? pdfResult(call.documents[0].name)
+            : call.images?.[0] && call.images[0].page === undefined
+              ? photoResult(call.images[0].name)
+              : JSON.stringify(modelOutput(call.output)),
           ...(call.images?.length && { images: call.images }),
+          ...(call.documents?.length && { documents: call.documents }),
         }));
       return { role: 'assistant', content: step.text, ...(calls.length > 0 && { tools: calls }) };
     });
-  // Pictures count by their pixels, never as text.
-  const pictures = (images: ImageRef[] | undefined) => (images ?? []).reduce((sum, each) => sum + imageTokens(each), 0);
+  // Pictures count by their pixels, PDFs as themselves by their own cost, never as text.
+  const pictures = (images: ImageRef[] | undefined, documents?: PdfRef[]) =>
+    (images ?? []).reduce((sum, each) => sum + imageTokens(each), 0) +
+    (documents ?? []).reduce((sum, each) => sum + each.cost, 0);
   // What a message takes of the room as it is sent: its stamp and text, and its calls (or its steps).
   const sizeOf = (message: Saved) =>
     message.steps
@@ -292,15 +306,20 @@ export function conversationOf(
             cost(turn.content) +
             (turn.role === 'assistant' ? (turn.tools ?? []) : []).reduce(
               (all, call) =>
-                all + cost(`${call.name}${call.result}${JSON.stringify(call.input ?? null)}`) + pictures(call.images),
+                all +
+                cost(`${call.name}${call.result}${JSON.stringify(call.input ?? null)}`) +
+                pictures(call.images, call.documents),
               0,
             ),
           0,
         )
       : overhead +
         cost(message.role === 'user' ? `${stampOf(message.createdAt, zone)}\n${message.text}` : message.text) +
-        pictures(message.images) +
-        callsOf(message).reduce((sum, call) => sum + cost(`${call.name}${call.result}`) + pictures(call.images), 0);
+        pictures(message.images, message.documents) +
+        callsOf(message).reduce(
+          (sum, call) => sum + cost(`${call.name}${call.result}`) + pictures(call.images, call.documents),
+          0,
+        );
   const usable = saved.flatMap((message): Saved[] => {
     if (message.role === 'user') return [message];
     const { webReferences } = message;
@@ -315,7 +334,7 @@ export function conversationOf(
     ...message,
     steps: message.steps?.map((step) => ({
       text: step.text,
-      calls: step.calls.map((call) => ({ ...call, output: LEFT_OUT, images: undefined })),
+      calls: step.calls.map((call) => ({ ...call, output: LEFT_OUT, images: undefined, documents: undefined })),
     })),
   });
   const oldestRequired = usable.findIndex((message) => message.required);
@@ -355,12 +374,14 @@ export function conversationOf(
         last.content += `\n\n${content}`;
         if (message.required) last.keep = true;
         if (message.images?.length) last.images = [...(last.images ?? []), ...message.images];
+        if (message.documents?.length) last.documents = [...(last.documents ?? []), ...message.documents];
       } else
         turns.push({
           role: 'user',
           content,
           ...(message.required && { keep: true }),
           ...(message.images?.length && { images: message.images }),
+          ...(message.documents?.length && { documents: message.documents }),
         });
     } else if (message.steps) {
       turns.push(...turnsOf(message));

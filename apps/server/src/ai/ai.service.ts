@@ -22,6 +22,7 @@ import {
   startCopilotSignIn,
   streamReply,
   TRUSTED_JUDGE_MODELS,
+  takesPdf,
   takesToolImages,
   testEmbedding,
   testModel,
@@ -76,7 +77,18 @@ export const UNKNOWN_WINDOW = 32_000;
 // A model's limits beyond its list: learned from a refusal for length, and entered by the admin for their own server;
 // `noImages`: the provider refused a picture, saying the model takes none; `noToolImages`: it refused one in a tool's
 // result (both forgotten when the list is refreshed).
-type Limits = Record<string, { learned?: number; entered?: number; noImages?: boolean; noToolImages?: boolean }>;
+// `noPdf` and `noToolPdf`: the same for a PDF as itself.
+type Limits = Record<
+  string,
+  {
+    learned?: number;
+    entered?: number;
+    noImages?: boolean;
+    noToolImages?: boolean;
+    noPdf?: boolean;
+    noToolPdf?: boolean;
+  }
+>;
 type Pending<T> = { attempt: T; expiresAt: number };
 
 const ATTEMPT_LIFETIME_MS = 20 * 60 * 1000;
@@ -246,10 +258,9 @@ export class AiService {
       this.voices.delete(row.id);
       // What was learned about pictures is asked again: the list may say otherwise now.
       const limits = Object.fromEntries(
-        Object.entries(row.limits as Limits).map(([model, { noImages: _, noToolImages: __, ...rest }]) => [
-          model,
-          rest,
-        ]),
+        Object.entries(row.limits as Limits).map(
+          ([model, { noImages: _, noToolImages: __, noPdf: ___, noToolPdf: ____, ...rest }]) => [model, rest],
+        ),
       );
       const [updated] = await this.db
         .update(aiConnections)
@@ -600,6 +611,18 @@ export class AiService {
   }
 
   // Whether a model's route sends a picture inside a tool's result, as file_read gives one.
+  // Whether a model's route takes a PDF as itself: in the person's message (`message`), or in a tool's result (`tool`);
+  // not after the provider refused one there for it.
+  async takesPdf(ref: ModelRef): Promise<{ message: boolean; tool: boolean }> {
+    const [row] = await this.db
+      .select({ provider: aiConnections.provider, limits: aiConnections.limits })
+      .from(aiConnections)
+      .where(eq(aiConnections.id, ref.connectionId));
+    const route = row ? takesPdf(row.provider, ref.model) : false;
+    const learned = row ? ((row.limits as Limits)[ref.model] ?? {}) : {};
+    return { message: route && !learned.noPdf, tool: route && !learned.noToolPdf };
+  }
+
   // Not after the provider refused one there for it.
   async toolImages(ref: ModelRef): Promise<boolean> {
     const [row] = await this.db
@@ -621,7 +644,10 @@ export class AiService {
 
   // The provider refused a picture, saying the model takes none (`noImages`: its replies get references instead) or
   // none in a tool's result (`noToolImages`: file_read answers in words).
-  async learnNoImages(ref: ModelRef, which: 'noImages' | 'noToolImages' = 'noImages'): Promise<void> {
+  async learnNoImages(
+    ref: ModelRef,
+    which: 'noImages' | 'noToolImages' | 'noPdf' | 'noToolPdf' = 'noImages',
+  ): Promise<void> {
     const model = ref.model;
     await this.db
       .update(aiConnections)

@@ -76,6 +76,19 @@ export class FilesController {
     return this.sendCopy(request, id, 'sized', reply);
   }
 
+  // A PDF to open in the browser's own viewer: inline, its real type, in no other page's frame.
+  @Get('files/:id/view')
+  async view(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Res() reply: FastifyReply) {
+    const { row, bytes } = await this.files.pdf(userId(request), id);
+    return reply
+      .header('content-type', 'application/pdf')
+      .header('content-disposition', disposition(shownName(row)).replace(/^attachment/, 'inline'))
+      .header('x-content-type-options', 'nosniff')
+      .header('cache-control', 'private, no-store')
+      .header('content-security-policy', "frame-ancestors 'none'")
+      .send(bytes);
+  }
+
   private async sendCopy(request: AuthedRequest, id: string, which: 'sized' | 'thumbnail', reply: FastifyReply) {
     const { bytes, type } = await this.files.copy(userId(request), id, which);
     return reply

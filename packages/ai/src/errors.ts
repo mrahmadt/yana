@@ -12,7 +12,10 @@ export type AiErrorCode =
   | 'images'
   // The model takes no picture inside a tool's result.
   | 'tool_images'
-  // The request, or a picture in it, was refused for its size.
+  // The model takes no PDF as itself, in a message, or inside a tool's result.
+  | 'pdf'
+  | 'tool_pdf'
+  // The request, or a picture or PDF in it, was refused for its size, or a PDF for its pages.
   | 'too_large';
 
 // A failure of a provider. Its message is a short sentence that is safe to show a person: it never holds a key, a
@@ -78,7 +81,33 @@ export function pictureRefusal(text: string): 'none' | 'tools' | 'size' | null {
   return NO_PICTURES.test(text) ? 'none' : null;
 }
 
+// The same for a PDF, named as one, as a document or as a file input: its size or pages first (`size`, nothing learned),
+// a damaged one nothing, then no PDF at all (`none`) or none in a tool's result (`tools`).
+const PDF_WORDS = /\bpdf\b|document|file input|file content|file part/i;
+const PDF_DAMAGED =
+  /corrupt|invalid (pdf|document|file)|could not (process|decode|read|parse)|unable to (process|decode|read|parse)|password|encrypted/i;
+const NO_PDF =
+  /(does not|doesn't|do not|cannot) (support|accept|take|read) (pdfs?|documents?|files?|file inputs?)|(pdfs?|documents?|files?|file inputs?|file content|file parts?) (input )?(is |are )?not (supported|enabled|allowed)|unsupported (file|document|content|mime) type|no endpoints found that support (pdf|file|document)/i;
+
+export function pdfRefusal(text: string): 'none' | 'tools' | 'size' | null {
+  if (!PDF_WORDS.test(text)) return null;
+  if (
+    SIZE_OR_COUNT.test(text) ||
+    /pages?\b.{0,40}(too many|exceed|maximum|limit)|(too many|exceed|maximum|limit).{0,40}pages?/i.test(text)
+  )
+    return 'size';
+  if (PDF_DAMAGED.test(text)) return null;
+  if (TOOL_PLACE.test(text) && NO_PDF.test(text)) return 'tools';
+  return NO_PDF.test(text) ? 'none' : null;
+}
+
 function pictureError(text: string, label: string): AiError | null {
+  // A refusal that names a PDF is of PDFs, also when it says "file" beside "image".
+  const pdf = /\bpdf\b|application\/pdf/i.test(text) || !PICTURE_WORDS.test(text) ? pdfRefusal(text) : null;
+  if (pdf === 'none') return new AiError('pdf', `${label} says the model cannot read PDFs as they are.`);
+  if (pdf === 'tools') return new AiError('tool_pdf', `${label} says the model cannot take a PDF in a tool's result.`);
+  if (pdf === 'size') return new AiError('too_large', `${label} refused the PDFs as too large or too long.`);
+  if (/\bpdf\b|application\/pdf/i.test(text)) return null;
   const kind = pictureRefusal(text);
   if (kind === 'none') return new AiError('images', `${label} says the model cannot see pictures.`);
   if (kind === 'tools')

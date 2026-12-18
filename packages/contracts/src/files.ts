@@ -7,8 +7,8 @@ export const FILE_MAX_BYTES = 10 * 1024 * 1024;
 // The most of a file's text that a preview shows.
 export const PREVIEW_MAX_CHARS = 200_000;
 
-// For the icon and the preview. An image is a JPEG, PNG, WebP or GIF picture, known by its bytes.
-export type FileKind = 'text' | 'markdown' | 'csv' | 'json' | 'code' | 'image';
+// For the icon and the preview. An image is a JPEG, PNG, WebP or GIF picture, and a pdf a PDF, known by their bytes.
+export type FileKind = 'text' | 'markdown' | 'csv' | 'json' | 'code' | 'image' | 'pdf';
 
 export type FileView = {
   id: string;
@@ -24,6 +24,8 @@ export type FileView = {
   // A picture: the size of its resized copy (`/api/files/:id/sized`) in pixels; null for text.
   width?: number | null;
   height?: number | null;
+  // A PDF: how many pages it has (`/api/files/:id/view` opens it, `/thumbnail` shows page 1); null for other files.
+  pages?: number | null;
 };
 
 // The longest description.
