@@ -1369,6 +1369,48 @@ describe('chat reminders', () => {
     expect(await list()).toHaveLength(2);
   });
 
+  it('saves repeat rules in chat, reports local dates and keeps the pattern on an edit by ID', async () => {
+    const { say, list, path } = await create();
+    const input = {
+      action: 'save',
+      message: 'Take a break',
+      repeat: { kind: 'interval', every: 30, unit: 'minutes', days: [5, 4, 3, 2, 1], until: '17:00' },
+      date: '2099-01-01',
+      time: '09:00',
+    };
+    const first = await say('Remind me every half hour from nine to five on weekdays', input);
+    expect(first.call?.summary).toContain('30 minutes');
+    expect(JSON.stringify(ai.requests.at(-1)?.messages.at(-1))).toContain('2099-01-01 10:00');
+    const [saved] = await list();
+    expect(saved.repeat.days).toEqual([1, 2, 3, 4, 5]);
+    const again = await say('Do that again', { ...input, repeat: { ...input.repeat, days: [1, 2, 3, 4, 5] } });
+    expect(again.call?.reminder?.receiptId).toBeUndefined();
+    const changed = await say('Start at 10 instead', { action: 'save', id: saved.id, time: '10:00' });
+    expect(await list()).toMatchObject([{ time: '10:00', repeat: saved.repeat }]);
+    expect((await admin.post(`${path}/undo/${changed.call?.reminder?.receiptId}`)).status).toBe(204);
+    expect(await list()).toMatchObject([{ time: '09:00', repeat: saved.repeat }]);
+    await say('Only once', { action: 'save', id: saved.id, repeat: null });
+    expect(await list()).toMatchObject([{ repeat: null }]);
+  });
+
+  it('sets a daily reminder with no hour and an interval from the asking time, refuses two-minute repeats', async () => {
+    const { say, list } = await create();
+    const daily = await say('Remind me daily to stretch', {
+      action: 'save',
+      message: 'Stretch',
+      repeat: { kind: 'daily' },
+    });
+    expect(daily.call?.summary).toContain('09:00');
+    const every = { action: 'save', message: 'Look away', repeat: { kind: 'interval', every: 10, unit: 'minutes' } };
+    const interval = await say('Remind me every ten minutes to look away', every);
+    const saved = (await list()).find((r: { message: string }) => r.message === every.message);
+    expect(Date.parse(saved.next[0])).toBe(Math.floor(Date.parse(interval.message.createdAt) / 60000) * 60000 + 600000);
+    const refused = await say('Every two minutes instead', { ...every, repeat: { ...every.repeat, every: 2 } });
+    expect(refused.call?.status).toBe('failed');
+    expect(JSON.stringify(ai.requests.at(-1)?.messages.at(-1))).toContain('5 minutes');
+    expect(await list()).toHaveLength(2);
+  });
+
   it('keeps a committed save and its Undo if the rest of the reply failed and is retried', async () => {
     const { chat, path, say, list } = await create();
     ai.refuseAfterTool = 'Bad response after a tool';

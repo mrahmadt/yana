@@ -321,6 +321,78 @@ describe('assistant routines', () => {
     expect((await owner.get(`${r.item}/runs`)).json).toHaveLength(1);
   });
 
+  it('previews the same local dates it saves and keeps the original repeat when only the words change', async () => {
+    const { path } = await space('Monthly');
+    const pattern = { date: '2099-01-15', time: '09:00', repeat: { kind: 'monthly', day: 1 } };
+    const expected = ['2099-02-01T06:00:00.000Z', '2099-03-01T06:00:00.000Z', '2099-04-01T06:00:00.000Z'];
+    expect((await admin.post(`${path}/preview`, pattern)).status).toBe(404);
+    expect((await owner.post(`${path}/preview`, pattern)).json).toEqual({ timeZone: 'Asia/Riyadh', next: expected });
+    expect((await owner.get(path)).json.routines).toEqual([]);
+    const saved = (await owner.post(path, { ...draft, ...pattern })).json;
+    expect(saved).toMatchObject({
+      date: '2099-02-01',
+      start: { date: pattern.date, time: pattern.time },
+      next: expected,
+    });
+    const item = `${path}/${saved.id}`;
+    const changed = await owner.put(item, { ...pattern, message: 'Rent', version: saved.occurrenceId });
+    expect(changed.json).toMatchObject({ message: 'Rent', repeat: pattern.repeat, next: expected });
+    expect((await owner.put(item, { ...draft, repeat: null, version: saved.occurrenceId })).status).toBe(409);
+    expect((await owner.put(item, { ...draft, repeat: null, version: changed.json.occurrenceId })).json).toMatchObject({
+      repeat: null,
+      time: '09:00',
+    });
+    expect((await owner.post(path, { ...draft, repeat: { kind: 'interval', every: 2, unit: 'minutes' } })).status).toBe(
+      400,
+    );
+  });
+
+  it('sends one repeat after an outage, advances exactly once and skips paused times on resume', async () => {
+    const { path, assistant } = await space('Repeat');
+    const repeat = { kind: 'interval', every: 10, unit: 'minutes' };
+    const saved = (await owner.post(path, { ...draft, repeat })).json;
+    const item = `${path}/${saved.id}`;
+    const elapsed = async () => {
+      const start = new Date(Date.now() + (180 - 21) * 60000).toISOString();
+      const date = start.slice(0, 10),
+        time = start.slice(11, 16);
+      const {
+        rows: [row],
+      } = await yana.db.pool.query(
+        `update routines set date=$1,time=$2,start=jsonb_build_object('date',$1::text,'time',$2::text) where id=$3 returning occurrence_id`,
+        [date, time, saved.id],
+      );
+      return { date, time, occurrence: row.occurrence_id };
+    };
+    const due = await elapsed();
+    const scheduler = yana.app.get(RoutineScheduler);
+    await scheduler.fire(due.occurrence);
+    await scheduler.fire(due.occurrence);
+    const history = (await owner.get(`${item}/runs`)).json;
+    expect(history).toMatchObject([{ missed: 2 }]);
+    expect((await owner.get(`/api/assistants/${assistant}/chat`)).json.messages).toMatchObject([
+      { text: draft.message, routine: { dueAt: history[0].dueAt } },
+    ]);
+    const [current] = (await owner.get(path)).json.routines;
+    expect(current).toMatchObject({ enabled: true, done: false, repeat });
+    expect(Date.parse(current.next[0]) - Date.parse(history[0].dueAt)).toBe(600000);
+    const edit = await owner.put(item, {
+      message: 'New words',
+      date: due.date,
+      time: due.time,
+      repeat,
+      version: due.occurrence,
+    });
+    expect(edit.json).toMatchObject({ message: 'New words', date: current.date, time: current.time });
+    await owner.patch(item, { enabled: false });
+    await elapsed();
+    const resumed = await owner.patch(item, { enabled: true });
+    expect(resumed.json).toMatchObject({ enabled: true, repeat });
+    expect(Date.parse(resumed.json.next[0])).toBeGreaterThan(Date.now());
+    await scheduler.check();
+    expect((await owner.get(`${item}/runs`)).json).toEqual(history);
+  });
+
   it('removes the right reminders with an assistant, space or account', async () => {
     const home = await space('Cleanup');
     const second = (

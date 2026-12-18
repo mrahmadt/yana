@@ -1,4 +1,4 @@
-import type { Reminder, RoutineMessage } from '@app/contracts';
+import type { LocalMinute, Reminder, Repeat, RoutineMessage } from '@app/contracts';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -240,6 +240,9 @@ export const routines = pgTable(
     message: text('message').notNull(),
     date: text('date').notNull(),
     time: text('time').notNull(),
+    // date/time advance with the timer. The original local anchor stays fixed, including while paused.
+    start: jsonb('start').$type<LocalMinute>(),
+    repeat: jsonb('repeat').$type<Repeat>(),
     enabled: boolean('enabled').notNull().default(true),
     done: boolean('done').notNull().default(false),
     // Only a check of the current occurrence may fire. Edits and switches replace it.
@@ -258,6 +261,7 @@ export const routineRuns = pgTable(
     dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
     firedAt: timestamp('fired_at', { withTimezone: true }).notNull().defaultNow(),
     timeZone: text('time_zone').notNull(),
+    missed: integer('missed').notNull().default(0),
   },
   (table) => [index('routine_runs_history_idx').on(table.routineId, table.firedAt)],
 );
