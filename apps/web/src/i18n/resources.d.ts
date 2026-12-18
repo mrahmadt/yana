@@ -128,6 +128,7 @@ export default interface Resources {
       "save": "Save"
     },
     "files": {
+      "addDescription": "Add a description",
       "attach": "Attach a file",
       "backTo": "Back to {{name}}",
       "deleteBody": "The file is deleted for good. Messages that used it will show “File removed”. What {{assistant}} already wrote stays.",
@@ -135,8 +136,12 @@ export default interface Resources {
       "deleteNamed": "Delete {{name}}",
       "deleteTitle": "Delete {{name}}?",
       "deleted": "This file was deleted.",
+      "description": "Description",
+      "descriptionHint": "{{used}} of {{max}} characters",
       "download": "Download",
       "downloadNamed": "Download {{name}}",
+      "editDescription": "Edit description",
+      "editDescriptionOf": "Edit description of {{name}}",
       "empty": "No files yet. Attach one in the chat, or upload it here.",
       "intro": "Files you attach in a chat with {{name}}, or upload here. Use one in the chat to ask {{name}} about it.",
       "kinds": {
@@ -148,6 +153,7 @@ export default interface Resources {
       },
       "loading": "Opening the files…",
       "meta": "{{kind}} · {{size}} · added {{date}}",
+      "metaUsed": "{{kind}} · {{size}} · added {{date}} · last used {{used}}",
       "moreActions": "More actions for {{name}}",
       "open": "Files",
       "opening": "Opening {{name}}…",

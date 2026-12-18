@@ -2563,3 +2563,44 @@ button.file-card:hover {
     display: inline-flex;
   }
 }
+
+/* Files, step 2: what the person wrote about a file, the files a reply shared, and a file read that opens its preview */
+
+.file-description {
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-control);
+  background: var(--color-subtle);
+  color: var(--color-ink-muted);
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.file-description-editor {
+  margin-block-start: var(--space-4);
+}
+
+.file-row-text > .row {
+  margin-block-start: var(--space-4);
+}
+
+.reply-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+/* A file read in a reply: words that open its preview, shown as a link in the line, as a page read is. */
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-link);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
