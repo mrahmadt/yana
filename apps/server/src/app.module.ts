@@ -11,6 +11,7 @@ import { ChatEvents } from './chat/events';
 import { SummaryService } from './chat/summary';
 import type { Config } from './config';
 import type { Db } from './db';
+import { DescribeService } from './files/describe';
 import { FilesController } from './files/files.controller';
 import { FilesService } from './files/files.service';
 import { AdminGuard, SessionGuard, SetupTokenOrAdminGuard, SignedInGuard } from './guards';
@@ -73,6 +74,7 @@ export class AppModule {
         RemoteAccessService,
         ChatEvents,
         FilesService,
+        DescribeService,
         ChatService,
         ChatCommands,
         SummaryService,

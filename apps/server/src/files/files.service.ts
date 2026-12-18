@@ -68,6 +68,7 @@ export const fileView = (row: FileRow): FileView => ({
   width: row.width ?? null,
   height: row.height ?? null,
   pages: row.pages ?? null,
+  descriptionBy: row.description ? (row.descriptionBy ?? 'person') : null,
 });
 
 // What files_find gives for one file. `matchAt`: where in its text a word of the query first occurs; `page`: on which
@@ -120,13 +121,17 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return join(this.folderOf(row.id), diskName(row.name));
   }
 
-  private async assistantOf(userId: string, assistantId: string): Promise<void> {
+  private async assistantOf(userId: string, assistantId: string): Promise<{ describeFiles: boolean }> {
     const [found] = await this.db
-      .select({ id: assistants.id })
+      .select({ describeFiles: assistants.describeFiles })
       .from(assistants)
       .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
     if (!found) throw new NotFoundException('This assistant no longer exists');
+    return found;
   }
+
+  // Told when a file of an assistant waits to be described (the describer, once it exists).
+  onWaiting: ((assistantId: string) => void) | null = null;
 
   // A file of this person: of the assistant when one is named.
   async row(userId: string, fileId: string, assistantId?: string, db: Reader = this.db): Promise<FileRow> {
@@ -156,8 +161,15 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
 
   // Keeps an uploaded file. The same bytes under the same name give back the file kept before, so an upload that is
   // retried makes no second one. A picture is known by its bytes, whatever its name, and gets its copies first.
-  async upload(userId: string, assistantId: string, rawName: string, bytes: Buffer): Promise<FileView> {
-    await this.assistantOf(userId, assistantId);
+  // `origin`: added in Files, or in the chat's message box, where it is described only once a message carries it.
+  async upload(
+    userId: string,
+    assistantId: string,
+    rawName: string,
+    bytes: Buffer,
+    origin: 'files' | 'chat' = 'files',
+  ): Promise<FileView> {
+    const assistant = await this.assistantOf(userId, assistantId);
     if (bytes.length > FILE_MAX_BYTES) throw new BadRequestException(TOO_LARGE);
     const imageType = imageTypeOf(bytes);
     const pdf = !imageType && isPdf(bytes);
@@ -203,6 +215,8 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
             width: copies?.width ?? null,
             height: copies?.height ?? null,
             pages: read?.pages.length ?? null,
+            origin,
+            descriptionState: assistant.describeFiles ? (origin === 'chat' ? 'draft' : 'waiting') : 'done',
           })
           .onConflictDoNothing()
           .returning();
@@ -221,6 +235,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       await this.checkStorage(userId, assistantId).catch((error) =>
         this.logger.warn(`The storage notice could not be checked: ${error instanceof Error ? error.message : error}`),
       );
+      if (saved.descriptionState === 'waiting') this.onWaiting?.(assistantId);
       return fileView(saved);
     }
     // The same upload, at the same moment, won.
@@ -356,6 +371,9 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     fileId: string,
     changes: { description?: string; name?: string; folder?: string; keep?: true },
     assistantId?: string,
+    // Who writes the description: the person (in Files), or the assistant (with file_organize). Either way the file
+    // is then described, and an assistant's description that waits gives way.
+    describedBy: 'person' | 'assistant' = 'person',
   ): Promise<FileView> {
     const current = await this.row(userId, fileId, assistantId);
     const row = await this.db.transaction(async (tx) => {
@@ -382,7 +400,12 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       const [updated] = await tx
         .update(files)
         .set({
-          ...(changes.description !== undefined && { description: changes.description || null }),
+          ...(changes.description !== undefined && {
+            description: changes.description || null,
+            descriptionBy: changes.description ? describedBy : null,
+            descriptionState: 'done' as const,
+            descriptionClaimedAt: null,
+          }),
           ...(changes.name !== undefined && {
             displayName: cleanName(changes.name) === current.name ? null : cleanName(changes.name),
           }),

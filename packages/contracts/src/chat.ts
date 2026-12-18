@@ -171,8 +171,9 @@ export type ChatEvent =
   | { type: 'message'; chatId: string; assistantId: string; message: ChatMessage }
   | { type: 'read'; chatId: string; assistantId: string; read: ReadMark }
   | { type: 'summary'; chatId: string; assistantId: string; summary: SummaryMark; deletedThrough?: number }
-  // An assistant's notices of Files changed: the page reads them again.
-  | { type: 'notices'; assistantId: string }
+  // An assistant's notices of Files changed: the page reads them again; with `files`, its files changed too (a
+  // description was written), and an open Files page reads its list again.
+  | { type: 'notices'; assistantId: string; files?: true }
   | ChatDelta
   | ChatToolEvent
   | { type: 'ping' };

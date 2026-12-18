@@ -1,4 +1,4 @@
-import { type FileNotice, type FileText, FileUpdateSchema, type FileView } from '@app/contracts';
+import { type DescribingView, type FileNotice, type FileText, FileUpdateSchema, type FileView } from '@app/contracts';
 import {
   BadRequestException,
   Body,
@@ -18,6 +18,7 @@ import {
 import type { FastifyReply } from 'fastify';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { DescribeService } from './describe';
 import { FilesService, shownName } from './files.service';
 
 const userId = (request: AuthedRequest) => request.user?.id ?? '';
@@ -33,7 +34,16 @@ const disposition = (name: string) =>
 @Controller('api')
 @UseGuards(SignedInGuard)
 export class FilesController {
-  constructor(@Inject(FilesService) private readonly files: FilesService) {}
+  constructor(
+    @Inject(FilesService) private readonly files: FilesService,
+    @Inject(DescribeService) private readonly describer: DescribeService,
+  ) {}
+
+  // Whether the assistant describes new files, and the name of the model it sends them to.
+  @Get('assistants/:id/describing')
+  describing(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<DescribingView> {
+    return this.describer.describing(userId(request), id);
+  }
 
   @Get('assistants/:id/files')
   list(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileView[]> {
@@ -51,7 +61,9 @@ export class FilesController {
     } catch {
       throw new BadRequestException('X-File-Name is not percent-encoded');
     }
-    return this.files.upload(userId(request), id, name, request.body);
+    // `?from=chat`: added in the chat's message box (described only once a message carries it).
+    const from = (request.query as Record<string, unknown> | undefined)?.from === 'chat' ? 'chat' : 'files';
+    return this.files.upload(userId(request), id, name, request.body, from);
   }
 
   @Get('files/:id/content')

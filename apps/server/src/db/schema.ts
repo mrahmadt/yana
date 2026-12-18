@@ -215,6 +215,8 @@ export const assistants = pgTable(
     model: jsonb('model'),
     backgroundModel: jsonb('background_model'),
     effortLevel: text('effort_level', { enum: ['quick', 'balanced', 'thorough'] }),
+    // Whether it writes a short description of each new file.
+    describeFiles: boolean('describe_files').notNull().default(true),
     // The voice that reads its replies (a VoiceChoice); null: the default voice.
     voice: jsonb('voice'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -410,7 +412,7 @@ export const aiUsage = pgTable(
     messageId: uuid('message_id'),
     attempt: integer('attempt'),
     kind: text('kind', {
-      enum: ['reply', 'learn', 'memory-save', 'summary', 'embed', 'draft', 'about-you'],
+      enum: ['reply', 'learn', 'memory-save', 'summary', 'embed', 'draft', 'about-you', 'describe'],
     }).notNull(),
     connectionId: uuid('connection_id').references(() => aiConnections.id, { onDelete: 'set null' }),
     model: text('model').notNull(),
@@ -492,8 +494,23 @@ export const files = pgTable(
     folder: text('folder'),
     // The person chose to keep it: the card of unused files does not ask about it again.
     keep: boolean('keep').notNull().default(false),
-    // What the person wrote about it (at most 300 characters), for the assistant's search.
+    // What the person wrote about it (at most 300 characters), for the assistant's search, or the line the assistant
+    // wrote (`descriptionBy`: 'person' or 'assistant', null without one).
     description: text('description'),
+    descriptionBy: text('description_by', { enum: ['person', 'assistant'] }),
+    // Whether the assistant is to describe it: 'draft' (attached in the message box, not sent yet), 'waiting',
+    // 'working' (claimed at `descriptionClaimedAt`), 'done' or 'skipped'; with the calls tried, and the message that
+    // carried it from the chat, whose words go with it.
+    descriptionState: text('description_state', { enum: ['draft', 'waiting', 'working', 'done', 'skipped'] })
+      .notNull()
+      .default('done'),
+    descriptionTries: integer('description_tries').notNull().default(0),
+    descriptionClaimedAt: timestamp('description_claimed_at', { withTimezone: true }),
+    descriptionMessageId: uuid('description_message_id').references(() => messages.id, { onDelete: 'set null' }),
+    // Where it was added: in Files, or in the chat's message box.
+    origin: text('origin', { enum: ['files', 'chat'] })
+      .notNull()
+      .default('files'),
     // When the person viewed, downloaded or used it in the chat, or the assistant read it.
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
