@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { exchangesOf, FOLLOW_UPS, fileBlock, fileReference, inView, type Occurrence } from './attachments';
+import {
+  cutAt,
+  cutAtLeast,
+  exchangesOf,
+  FOLLOW_UPS,
+  fileBlock,
+  fileReference,
+  inView,
+  type Occurrence,
+} from './attachments';
 
 const file = (seq: number, more: Partial<Occurrence> = {}): Occurrence => ({
   id: `m${seq}`,
@@ -86,5 +95,15 @@ describe('exchangesOf, with messages that joined a task', () => {
     rows.push(person(23));
     const replies = exchangesOf(rows, 'r24', new Set(['r22']));
     expect(inView([file(1)], { ...calm, answered: 22, replies }).kept).toEqual(['m1']);
+  });
+});
+
+describe('cutAt', () => {
+  it('cuts at a line near the end, never inside a pair, and not shorter than asked when that much fits', () => {
+    const text = `${'a'.repeat(1900)}\n${'b'.repeat(500)}`;
+    expect(cutAt(text, 0, 2300)).toBe(1901);
+    expect(cutAtLeast(text, 0, 2300, 2000)).toBe(2300);
+    expect(cutAt('ab😀cd', 0, 3)).toBe(2);
+    expect(cutAt('short', 0, 99)).toBe(5);
   });
 });

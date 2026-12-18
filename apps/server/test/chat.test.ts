@@ -2781,6 +2781,16 @@ describe('files', () => {
     expect(none.matched).toBe(false);
     expect(none.note).toContain('newest files');
     expect(none.files.length).toBeGreaterThan(0);
+    // Where a word occurs is given in the units a read uses: two emoji before it count as four.
+    const emoji = (await upload('emoji.txt', '😀😀 Quokka notes\n')).json;
+    ai.calls.push({ name: 'files_find', args: [{ query: 'quokka' }] });
+    await say('Quokka?');
+    const hit = toolResult('files_find').files.find((file: { id: string }) => file.id === emoji.id);
+    expect(hit.matchAt).toBe(5);
+    // An offset past the end is said so, and records nothing.
+    ai.calls.push({ name: 'file_read', args: [{ id: emoji.id, offset: 500 }] });
+    await say('Read past the end');
+    expect(toolResult('file_read').error).toContain('past its end');
     // The instructions say how to use them.
     expect(ai.requests.at(-1)?.messages[0]?.content).toContain('check Files with files_find');
     expect(offeredIn(ai.requests.at(-1))).toEqual(expect.arrayContaining(['file_read', 'file_share', 'files_find']));

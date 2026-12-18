@@ -142,25 +142,26 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       const part = join(folder, '.part');
       await writeFile(part, bytes);
       await rename(part, this.pathOf({ id, name }));
-      const [row] = await this.db
-        .insert(files)
-        .values({
-          id,
-          userId,
-          assistantId,
-          name,
-          kind,
-          mediaType: mediaTypeOf(kind, decoded.encoding),
-          size: bytes.length,
-          sha256,
-          chars: decoded.text.length,
-        })
-        .onConflictDoNothing()
-        .returning();
-      if (row) {
-        await this.db.insert(fileTexts).values({ fileId: row.id, text: decoded.text }).onConflictDoNothing();
-        return fileView(row);
-      }
+      const row = await this.db.transaction(async (tx) => {
+        const [inserted] = await tx
+          .insert(files)
+          .values({
+            id,
+            userId,
+            assistantId,
+            name,
+            kind,
+            mediaType: mediaTypeOf(kind, decoded.encoding),
+            size: bytes.length,
+            sha256,
+            chars: decoded.text.length,
+          })
+          .onConflictDoNothing()
+          .returning();
+        if (inserted) await tx.insert(fileTexts).values({ fileId: inserted.id, text: decoded.text });
+        return inserted;
+      });
+      if (row) return fileView(row);
     } catch (error) {
       await rm(folder, { recursive: true, force: true });
       throw error;
@@ -275,13 +276,8 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
           when ${fileTexts.text} ilike ${likeOf(word)} then 1 else 0 end)`,
       );
       const score = sql.join(scores, sql` + `);
-      const positions = words.map((word) => sql`nullif(strpos(lower(${fileTexts.text}), ${word}), 0)`);
       const rows = await this.db
-        .select({
-          row: files,
-          score: sql<number>`(${score})`,
-          matchAt: sql<number | null>`least(${sql.join(positions, sql`, `)})`,
-        })
+        .select({ row: files, score: sql<number>`(${score})`, text: fileTexts.text })
         .from(files)
         .leftJoin(fileTexts, eq(fileTexts.fileId, files.id))
         .where(and(own, sql`(${score}) > 0`))
@@ -290,8 +286,13 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       if (rows.length > 0)
         return {
           matched: true,
+          // Where a word first occurs, in the units that a read's offset uses (JavaScript's), not PostgreSQL's.
           files: found(
-            rows.map(({ row, matchAt }) => ({ row, matchAt: matchAt === null ? null : Number(matchAt) - 1 })),
+            rows.map(({ row, text }) => {
+              const lower = (text ?? '').toLowerCase();
+              const at = words.map((word) => lower.indexOf(word)).filter((index) => index >= 0);
+              return { row, matchAt: at.length > 0 ? Math.min(...at) : null };
+            }),
           ),
         };
     }

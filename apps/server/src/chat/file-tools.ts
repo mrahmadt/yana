@@ -102,7 +102,15 @@ export function fileTools(options: {
         const row = await own(input.id);
         if (!row) return { output: { error: NOT_IN_FILES }, status: 'failed', summary: 'Couldn’t read a file' };
         const text = await files.textOf(row);
-        const start = Math.min(input.offset ?? 0, text.length);
+        if ((input.offset ?? 0) >= text.length && text.length > 0)
+          return {
+            output: { error: `This file has ${text.length} characters; the offset is past its end.` },
+            status: 'failed',
+            summary: `Couldn’t read ${row.name}`,
+          };
+        let start = input.offset ?? 0;
+        const code = text.charCodeAt(start);
+        if (start > 0 && code >= 0xdc00 && code <= 0xdfff) start -= 1;
         const limit = Math.max(100, Math.min(input.maxChars ?? 8000, options.maxChars()));
         const end = cutAt(text, start, start + limit);
         const part = text.slice(start, end);
