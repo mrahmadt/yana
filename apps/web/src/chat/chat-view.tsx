@@ -303,10 +303,11 @@ export function ChatView({
 
   // And when the messages change height by themselves, as when a picture loads or fails, or a picture's line comes.
   const followList = useCallback((list: HTMLOListElement | null) => {
-    const element = scroller.current;
-    if (!list || !element) return;
+    if (!list) return;
     const observer = new ResizeObserver(() => {
-      if (atEnd.current) element.scrollTop = element.scrollHeight;
+      // A chat already loaded on mount attaches its list before the surrounding scroller.
+      const element = scroller.current;
+      if (element && atEnd.current) element.scrollTop = element.scrollHeight;
     });
     observer.observe(list);
     return () => observer.disconnect();
