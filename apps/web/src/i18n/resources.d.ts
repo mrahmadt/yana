@@ -964,8 +964,10 @@ export default interface Resources {
         "customLabel": "Your HTTPS address",
         "customNow": "My own address: {{address}}",
         "customPlaceholder": "https://yana.example.com",
+        "customSaved": "This Cloud address is no longer in use. Open your own HTTPS address to continue.",
         "customText": "Advanced: an address you already route to this server.",
         "customTitle": "My own HTTPS address",
+        "disconnected": "This server has been disconnected from Yana Cloud. Use the local address to continue.",
         "intro": "Reach this server from your phone and other computers, wherever you are.",
         "legend": "How to reach this server",
         "linkStops": "The Yana Cloud link stops working until you choose Yana Cloud again. Your account keeps this server.",
@@ -973,6 +975,7 @@ export default interface Resources {
         "loading": "Loading remote access…",
         "localAddress": "Local address",
         "localAlways": "Always works on the same network as this server.",
+        "localSaved": "Remote access is off. Use the local address on the server’s network to continue.",
         "localText": "Use it at home or at work, on the same network as this server.",
         "localTitle": "Only on this network",
         "now": "Now",
@@ -982,6 +985,7 @@ export default interface Resources {
         "saveContinue": "Save and continue",
         "saveMethod": "Save access method",
         "serverName": "Server name: {{name}}",
+        "unconfirmed": "The connection closed before Yana could confirm the change. Check the setting at the local address.",
         "useCloudAgain": "Use Yana Cloud again",
         "yanaCloud": "Yana Cloud"
       },
@@ -1030,6 +1034,7 @@ export default interface Resources {
       }
     },
     "shell": {
+      "checkAccess": "Check remote access again",
       "closeMenu": "Close the menu",
       "firstSpaceText": "A space groups assistants for one part of your life, such as Personal or Work. It starts with a main assistant.",
       "firstSpaceTitle": "Create your first space",
