@@ -3052,10 +3052,14 @@ describe('images', () => {
   // The test model as a route that sees pictures (OpenAI's own package, which sends them in tools' results too), or
   // as the person's own server, which does not. `sees`: what the list says of the test model; `elsewhere`: another
   // model of the server that sees.
-  const route = async (provider: 'openai' | 'openrouter' | 'openai-compatible', sees = true, elsewhere = false) => {
+  const route = async (
+    provider: 'openai' | 'openrouter' | 'openai-compatible',
+    sees: boolean | null = true,
+    elsewhere = false,
+  ) => {
     await yana.db.pool.query(
       `update ai_connections set provider = $2, limits = '{}'::jsonb,
-         models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('vision', $3::boolean) else m end)
+         models = (select jsonb_agg(case when m->>'id' <> 'test-model' then m when $3::boolean is null then m - 'vision' else m || jsonb_build_object('vision', $3::boolean) end)
            from jsonb_array_elements(models) m where m->>'id' <> 'vision-model')
            || (case when $4 then '[{"id": "vision-model", "name": "vision-model", "contextWindow": null, "vision": true}]'::jsonb else '[]'::jsonb end)
        where id = $1`,
@@ -3597,5 +3601,28 @@ describe('images', () => {
       .map((message) => textOf(message.content));
     expect(results.at(-1)).toBe('gone-note.jpg has since been deleted.');
     expect(JSON.stringify(sentOf())).not.toContain('gone-note.jpg, a photo:');
+  });
+  it("takes a model that nothing describes to see pictures on a vendor's own route only, unless something says no", async () => {
+    const sight = async () => (await admin.get(`/api/assistants/${assistant}/chat`)).json.seesImages;
+    // This server has no catalog (MODEL_CATALOG off), and the list says nothing of the model.
+    await route('openai', null);
+    expect(await sight()).toBe(true);
+    expect(await yana.app.get(AiService).toolImages({ connectionId, model: 'test-model' })).toBe(true);
+    await route('openrouter', null);
+    expect(await sight()).toBe(false);
+    await route('openai-compatible', null);
+    expect(await sight()).toBe(false);
+    // A catalog that says no wins.
+    const { ModelCatalogService } = await import('../src/ai/model-catalog');
+    const catalog = vi
+      .spyOn(yana.app.get(ModelCatalogService), 'current')
+      .mockReturnValue({ lookup: () => ({ supported: [], unsupported: [], supportsVision: false }) });
+    try {
+      await route('openai', null);
+      expect(await sight()).toBe(false);
+    } finally {
+      catalog.mockRestore();
+    }
+    await route('openai');
   });
 });

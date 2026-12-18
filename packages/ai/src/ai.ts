@@ -192,6 +192,14 @@ export function ownSearchTools(
   return null;
 }
 
+// Whether a route is a vendor's own (the OpenAI, Anthropic and Google packages, GitHub Copilot, the ChatGPT plan),
+// where a model that nothing describes is taken to see pictures: a refusal says otherwise, and is learned.
+export function vendorRoute(provider: string): boolean {
+  if (provider === 'chatgpt' || provider === 'github-copilot') return true;
+  const sdk = KEY_PROVIDERS.find(({ id }) => id === provider)?.sdk;
+  return sdk === 'anthropic' || sdk === 'openai' || sdk === 'google';
+}
+
 // Whether a model's route sends a picture inside a tool's result: the packages of Anthropic, OpenAI and Google, GitHub
 // Copilot's Messages and Responses APIs, and the ChatGPT plan. Not OpenRouter, nor the person's own server.
 export function takesToolImages(provider: string, modelId: string): boolean {

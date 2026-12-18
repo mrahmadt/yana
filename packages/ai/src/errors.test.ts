@@ -47,6 +47,8 @@ describe('httpError', () => {
     );
     expect(httpError(400, 'This model does not support image/png', 'X').code).toBe('provider');
     expect(httpError(400, 'This model does not support WebP images', 'X').code).toBe('provider');
+    // Named in a tool's result: only those.
+    expect(httpError(400, 'Image input is not supported in tool messages', 'X').code).toBe('tool_images');
   });
 
   it('keeps the message of a structured streamed failure, and what kind of failure it is', () => {
@@ -56,6 +58,11 @@ describe('httpError', () => {
     expect(toAiError(context, 'OpenRouter')).toMatchObject({ code: 'context', limit: 32768 });
     const nested = cleanError({ error: { message: 'No endpoints found that support image input', code: 404 } });
     expect(toAiError(nested, 'OpenRouter').code).toBe('images');
+    // A streamed 413 keeps its status: a refusal for size.
+    const large = cleanError({ error: { message: 'Payload too large', code: 413 } });
+    expect(large).toMatchObject({ statusCode: 413 });
+    expect(toAiError(large, 'OpenRouter').code).toBe('too_large');
+    expect(toAiError(cleanError({ message: 'Request rejected', status: 413 }), 'X').code).toBe('too_large');
     const unnamed = cleanError({ code: 'x', detail: 'model does not support images' });
     expect(toAiError(unnamed, 'OpenRouter').code).toBe('images');
   });

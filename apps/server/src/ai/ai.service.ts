@@ -26,6 +26,7 @@ import {
   testEmbedding,
   testModel,
   type Usage,
+  vendorRoute,
 } from '@app/ai';
 import {
   type AddConnection,
@@ -581,7 +582,8 @@ export class AiService {
   }
 
   // Whether a model sees a picture in the person's message: not after the provider refused one for it, not on the
-  // person's own server (for now), else as the connection's own list says, else as the catalog says, else not.
+  // person's own server (for now), else as the connection's own list says, else as the catalog says; a model that
+  // neither describes sees on a vendor's own route (a refusal is learned), and not elsewhere.
   async seesImages(ref: ModelRef): Promise<boolean> {
     const [row] = await this.db
       .select({ provider: aiConnections.provider, models: aiConnections.models, limits: aiConnections.limits })
@@ -594,7 +596,7 @@ export class AiService {
     if ((row.limits as Limits)[model]?.noImages || row.provider === 'openai-compatible') return false;
     const listed = (row.models as ListedModel[]).find((item) => item.id === model);
     if (typeof listed?.vision === 'boolean') return listed.vision;
-    return this.catalog.current()?.lookup(row.provider, model)?.supportsVision === true;
+    return this.catalog.current()?.lookup(row.provider, model)?.supportsVision ?? vendorRoute(row.provider);
   }
 
   // Whether a model's route sends a picture inside a tool's result, as file_read gives one.
