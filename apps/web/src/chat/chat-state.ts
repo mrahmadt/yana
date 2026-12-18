@@ -24,6 +24,9 @@ export type ChatState = {
   hasEarlier: boolean;
   // Where the chat's newest summary ends, the newest the page has heard of.
   summary: SummaryMark | null;
+  // Whether the chat's model sees pictures, and whether another model of the server does; unknown until loaded.
+  seesImages?: boolean;
+  imagesElsewhere?: boolean;
 };
 
 export type ChatAction =
@@ -129,6 +132,9 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
         error: null,
         stale: false,
         hasEarlier: keptEarlier ? state.hasEarlier : action.view.hasEarlier,
+        // Only the newest page says what the model sees.
+        seesImages: action.view.seesImages ?? state.seesImages,
+        imagesElsewhere: action.view.imagesElsewhere ?? state.imagesElsewhere,
         summary: laterSummary(state.summary, action.view.summary),
       };
     }
