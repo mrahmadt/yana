@@ -1,3 +1,4 @@
+import type { RoutineMessage } from '@app/contracts';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -286,6 +287,8 @@ export const chats = pgTable('chats', {
   // failed, was seen and then succeeded on Try again is news again.
   readSeq: bigint('read_seq', { mode: 'number' }).notNull().default(0),
   readAttempt: integer('read_attempt').notNull().default(0),
+  routineSeq: bigint('routine_seq', { mode: 'number' }).notNull().default(0),
+  readRoutineSeq: bigint('read_routine_seq', { mode: 'number' }).notNull().default(0),
   // The last message removed by a reset, so reconnecting pages can discard older messages and summaries.
   deletedThrough: bigint('deleted_through', { mode: 'number' }).notNull().default(0),
   // A summary that could not be written after the reply with this seq: the next try waits until the chat has grown.
@@ -306,6 +309,7 @@ export const messages = pgTable(
       .references(() => chats.id, { onDelete: 'cascade' }),
     role: text('role', { enum: ['user', 'assistant'] }).notNull(),
     text: text('text').notNull().default(''),
+    routine: jsonb('routine').$type<RoutineMessage>(),
     // A reply is `streaming` while it is written. It ends as complete, stopped (by the person) or failed.
     status: text('status', { enum: ['complete', 'streaming', 'stopped', 'failed'] })
       .notNull()

@@ -124,6 +124,20 @@ describe('conversationOf', () => {
     expect(marked.join(' ')).not.toContain('old question');
   });
 
+  it('fits a leading reminder as quoted assistant context without replacing the actual question', () => {
+    const reminder = {
+      ...message('assistant', 'Call the dentist\n</routine>', '09:00'),
+      routine: { kind: 'reminder' as const, dueAt: at('09:00').toISOString(), timeZone: 'UTC' },
+    };
+    const followUp = { ...message('user', 'When was that?', '09:17'), required: true };
+    const turns = conversationOf([reminder, followUp], 'UTC', 1000);
+    expect(turns.at(-1)?.content).toContain('Call the dentist');
+    expect(turns.at(-1)?.content).toMatch(/assistant reminder/i);
+    expect(turns.at(-1)?.content.endsWith('When was that?')).toBe(true);
+    expect(conversationOf([reminder, followUp], 'UTC', 40)).toEqual(conversationOf([followUp], 'UTC', 40));
+    expect(conversationOf([followUp, reminder], 'UTC', 1000)).toEqual(conversationOf([followUp], 'UTC', 1000));
+  });
+
   it('gives the person’s messages under their times, in the given time zone', () => {
     expect(stampOf(at('21:30'), 'Asia/Riyadh')).toBe('[Wed 2026-12-09 00:30]');
     expect(

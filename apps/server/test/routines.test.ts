@@ -1,4 +1,6 @@
+import { type ChatEvent, isUnread } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ChatEvents } from '../src/chat/events';
 import { RoutineScheduler } from '../src/routines/scheduler';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -148,6 +150,55 @@ describe('assistant routines', () => {
     expect(again.json).toMatchObject({ enabled: true, done: false });
     await owner.patch(`/api/spaces/${id}`, { name: 'Scheduled', photo: null, timeZone: 'UTC' });
     expect((await owner.get(`${item}/runs`)).json).toEqual(history);
+  });
+
+  it('delivers exactly once to an unopened private chat without AI, marks it read and keeps it after deletion', async () => {
+    const { path, assistant } = await space('Delivery');
+    const details = async () => (await owner.get(`/api/assistants/${assistant}`)).json;
+    expect((await details()).chatId).toBeNull();
+    const saved = (await owner.post(path, draft)).json;
+    const hub = yana.app.get(ChatEvents);
+    const events: ChatEvent[] = [];
+    const others: ChatEvent[] = [];
+    const listen = async (person: typeof owner, seen: ChatEvent[]) =>
+      hub.subscribe((await person.get('/api/me')).json.user.id, { next: (event) => seen.push(event), end: () => {} });
+    const stop = await listen(owner, events);
+    const stopAdmin = await listen(admin, others);
+    const {
+      rows: [due],
+    } = await yana.db.pool.query("update routines set date='2020-01-04' where id=$1 returning occurrence_id", [
+      saved.id,
+    ]);
+    const scheduler = yana.app.get(RoutineScheduler);
+    await scheduler.check();
+    await scheduler.fire(due.occurrence_id);
+    stop();
+    stopAdmin();
+    const view = (await owner.get(`/api/assistants/${assistant}/chat`)).json;
+    expect(view.messages).toMatchObject([
+      {
+        role: 'assistant',
+        status: 'complete',
+        text: draft.message,
+        continuable: false,
+        routine: { kind: 'reminder', dueAt: '2020-01-04T06:00:00.000Z', timeZone: 'Asia/Riyadh' },
+      },
+    ]);
+    const [message] = view.messages;
+    expect(events).toMatchObject([{ type: 'message', assistantId: assistant, message }]);
+    expect(others).toEqual([]);
+    const activity = await details();
+    expect(activity.newest).toBeNull();
+    expect(isUnread(activity.newest, activity.read, activity.routineSeq)).toBe(true);
+    expect(
+      (await owner.post(`/api/chats/${view.chatId}/read`, { messageId: message.id, attempt: 1 })).json,
+    ).toMatchObject({ seq: 0, routineSeq: message.seq });
+    const seen = await details();
+    expect(isUnread(seen.newest, seen.read, seen.routineSeq)).toBe(false);
+    expect((await admin.get(`/api/assistants/${assistant}/chat`)).status).toBe(404);
+    await owner.request('DELETE', `${path}/${saved.id}`);
+    expect((await owner.get(`/api/assistants/${assistant}/chat`)).json.messages).toEqual([message]);
+    expect((await owner.get(`/api/chats/${view.chatId}/reset-messages`)).json.remove).toBe(0);
   });
 
   it('keeps timers working when another space chooses a fixed offset', async () => {

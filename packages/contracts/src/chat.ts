@@ -92,12 +92,16 @@ export type ToolCall = {
   file?: MessageFile;
 };
 
+export type RoutineMessage = { kind: 'reminder'; dueAt: string; timeZone: string };
+
 export type ChatMessage = {
   id: string;
   // The order of a chat's messages.
   seq: number;
   role: 'user' | 'assistant';
   text: string;
+  // Delivered by the assistant independently of any reply or user message.
+  routine?: RoutineMessage;
   status: 'complete' | 'streaming' | 'stopped' | 'failed';
   // Which try of a reply this is: 1, and one more for each Try again.
   attempt: number;
@@ -162,7 +166,7 @@ export type ChatToolEvent = { type: 'tool'; chatId: string; messageId: string; a
 // Which try of which reply: the newest reply of a chat, with how it stands.
 export type ReplyMark = { id: string; seq: number; attempt: number; status: ChatMessage['status'] };
 // The newest try of a reply that the person has seen in its chat; 0 and 0 before any.
-export type ReadMark = { seq: number; attempt: number };
+export type ReadMark = { seq: number; attempt: number; routineSeq?: number };
 // Mark as read and Save both name the try of a reply that the person saw.
 export const ReplyReferenceSchema = ReplyAttemptSchema.extend({ messageId: z.uuid() });
 
@@ -272,11 +276,14 @@ export function laterReply(current: ReplyMark | null, next: ReplyMark): ReplyMar
 }
 
 export function laterRead(current: ReadMark, next: ReadMark): ReadMark {
-  return markOrder(next, current) > 0 ? next : current;
+  const reply = markOrder(next, current) > 0 ? next : current;
+  const routineSeq = Math.max(current.routineSeq ?? 0, next.routineSeq ?? 0);
+  return routineSeq > (reply.routineSeq ?? 0) ? { ...reply, routineSeq } : reply;
 }
 
 // A reply that ended, complete or failed, after the person last looked. One they stopped is not news to them.
-export function isUnread(newest: ReplyMark | null, read: ReadMark): boolean {
+export function isUnread(newest: ReplyMark | null, read: ReadMark, routineSeq = 0): boolean {
+  if (routineSeq > (read.routineSeq ?? 0)) return true;
   return Boolean(newest && (newest.status === 'complete' || newest.status === 'failed') && markOrder(newest, read) > 0);
 }
 

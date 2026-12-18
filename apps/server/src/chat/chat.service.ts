@@ -612,7 +612,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const replies = await db
       .select({ id: messages.id, seq: messages.seq, status: messages.status, continues: messages.continues })
       .from(messages)
-      .where(and(eq(messages.chatId, chat.id), eq(messages.role, 'assistant')))
+      .where(and(eq(messages.chatId, chat.id), eq(messages.role, 'assistant'), isNull(messages.routine)))
       .orderBy(desc(messages.seq))
       .limit(HISTORY_PAGE);
     const task = new Set<string>();
@@ -814,7 +814,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const newest = this.db
       .select({ seq: max(messages.seq) })
       .from(messages)
-      .where(eq(messages.chatId, chat.id));
+      .where(and(eq(messages.chatId, chat.id), isNull(messages.routine)));
     let reply: MessageRow | undefined;
     try {
       [reply] = await this.db.transaction(async (tx) => {
@@ -869,7 +869,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const newest = this.db
       .select({ seq: max(messages.seq) })
       .from(messages)
-      .where(eq(messages.chatId, chat.id));
+      .where(and(eq(messages.chatId, chat.id), isNull(messages.routine)));
     let reply: MessageRow | undefined;
     try {
       [reply] = await this.db.transaction(async (tx) => {
@@ -932,7 +932,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   async read(userId: string, chatId: string, messageId: string, attempt: number): Promise<ReadMark> {
     const chat = await this.own(userId, chatId);
     const [reply] = await this.db
-      .select({ seq: messages.seq, attempt: messages.attempt })
+      .select({ seq: messages.seq, attempt: messages.attempt, routine: messages.routine })
       .from(messages)
       .where(
         and(
@@ -944,24 +944,26 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ),
       );
     if (!reply) throw new NotFoundException('This reply is not there any more');
+    const marks = { seq: chats.readSeq, attempt: chats.readAttempt, routineSeq: chats.readRoutineSeq };
     const [updated] = await this.db
       .update(chats)
-      .set({ readSeq: reply.seq, readAttempt: reply.attempt })
+      .set(reply.routine ? { readRoutineSeq: reply.seq } : { readSeq: reply.seq, readAttempt: reply.attempt })
       .where(
         and(
           eq(chats.id, chat.id),
-          sql`(${chats.readSeq}, ${chats.readAttempt}) < (${reply.seq}::bigint, ${reply.attempt}::integer)`,
+          reply.routine
+            ? lt(chats.readRoutineSeq, reply.seq)
+            : sql`(${chats.readSeq}, ${chats.readAttempt}) < (${reply.seq}::bigint, ${reply.attempt}::integer)`,
         ),
       )
-      .returning({ seq: chats.readSeq, attempt: chats.readAttempt });
+      .returning(marks);
     // Another request may have moved it further meanwhile: the answer is what was seen as it is now.
-    const [current] = updated
-      ? [updated]
-      : await this.db
-          .select({ seq: chats.readSeq, attempt: chats.readAttempt })
-          .from(chats)
-          .where(eq(chats.id, chat.id));
-    const read = current ?? { seq: chat.readSeq, attempt: chat.readAttempt };
+    const [current] = updated ? [updated] : await this.db.select(marks).from(chats).where(eq(chats.id, chat.id));
+    const read = {
+      seq: current?.seq ?? chat.readSeq,
+      attempt: current?.attempt ?? chat.readAttempt,
+      ...(current?.routineSeq && { routineSeq: current.routineSeq }),
+    };
     if (updated)
       this.events.publish(chat.userId, { type: 'read', chatId: chat.id, assistantId: chat.assistantId, read });
     return read;
@@ -1798,9 +1800,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const before = await this.readBack(run, summary?.throughSeq ?? 0, room, cost);
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
-    const lastReply = before.findLastIndex((row) => row.role === 'assistant');
+    const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
     const newest = before
       .slice(lastReply + 1)
+      .filter((row) => row.role === 'user')
       .map((row) => row.text)
       .join('\n')
       .slice(-4000);
@@ -1972,11 +1975,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       at = before.find((row) => row.id === at)?.continues ?? null;
     }
     // The person's messages since the last reply of another task: what this reply answers, never left out to fit.
-    const answered = before.findLast((row) => row.role === 'assistant' && !task.has(row.id))?.seq ?? 0;
+    const answered = before.findLast((row) => row.role === 'assistant' && !row.routine && !task.has(row.id))?.seq ?? 0;
     // The person's attached files: their content in their messages while in view, a reference line afterwards.
     const attached = await this.attachedFiles(
       run,
-      before,
+      before.filter((row) => !row.routine),
       answered,
       task,
       Math.max(0, room - cost(instructions(true, '')) - cost(toolsText) - TOOL_ROOM),

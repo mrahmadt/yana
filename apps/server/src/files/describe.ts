@@ -146,7 +146,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
       sql`exists (select 1 from ${assistants} where ${assistants.id} = ${files.assistantId} and ${assistants.describeFiles})`,
       or(
         eq(files.origin, 'files'),
-        sql`exists (select 1 from ${messages} m join ${messages} r on r.chat_id = m.chat_id and r.seq > m.seq and r.role = 'assistant' and r.status <> 'streaming' where m.id = ${files.descriptionMessageId})`,
+        sql`exists (select 1 from ${messages} m join ${messages} r on r.chat_id = m.chat_id and r.seq > m.seq and r.role = 'assistant' and r.routine is null and r.status <> 'streaming' where m.id = ${files.descriptionMessageId})`,
       ),
     );
   }

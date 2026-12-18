@@ -334,6 +334,8 @@ export type AssistantView = {
   chatId: string | null;
   deletedThrough?: number;
   newest: ReplyMark | null;
+  // A reminder can arrive while an earlier reply is still streaming. Reading one does not read the other.
+  routineSeq?: number;
   read: ReadMark;
 };
 export type Me = {
