@@ -29,7 +29,10 @@ const FINAL_REPLY_MS = 10_000;
 const HEARTBEAT_MS = 20_000;
 const MAX_BACKOFF_MS = 30_000;
 
-export function startTunnelConnector(options: ConnectorOptions): { close(replyPort?: number): Promise<void> } {
+export function startTunnelConnector(options: ConnectorOptions): {
+  ownsLocalPort(port: number): boolean;
+  close(replyPort?: number): Promise<void>;
+} {
   const { credential, target, tunnelUrl } = options;
   const gateway = new URL(tunnelUrl);
   const wsOrigin = `${gateway.protocol === 'https:' ? 'wss' : 'ws'}://${gateway.host}`;
@@ -96,9 +99,14 @@ export function startTunnelConnector(options: ConnectorOptions): { close(replyPo
     });
   };
 
+  function channelAt(port: number) {
+    for (const channel of streams) if (channel.localPort() === port) return channel;
+  }
+
   publish({ state: 'offline' });
   connectControl();
   return {
+    ownsLocalPort: (port) => connected && channelAt(port) !== undefined,
     async close(replyPort) {
       stopped = true;
       clearTimeout(reconnect);
@@ -106,7 +114,7 @@ export function startTunnelConnector(options: ConnectorOptions): { close(replyPo
       connected = false;
       // A request to disconnect can itself be coming through the tunnel. Keep just its channel alive until
       // the gateway receives the reply and closes it. Closing control earlier would abort every channel.
-      const reply = replyPort ? [...streams].find((channel) => channel.localPort() === replyPort) : undefined;
+      const reply = replyPort ? channelAt(replyPort) : undefined;
       const closing = Promise.all([controlClosed, ...[...streams].map((channel) => channel.closed)]);
       for (const channel of streams) if (channel !== reply) channel.stop();
       if (reply) {

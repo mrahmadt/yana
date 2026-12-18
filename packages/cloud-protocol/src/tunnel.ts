@@ -2,15 +2,16 @@ import { Duplex } from 'node:stream';
 import { createWebSocketStream, type WebSocket } from 'ws';
 import { z } from 'zod';
 
-// The remote access tunnel. A Yana server keeps a control WebSocket open to CONTROL_PATH with its credential. For each
-// incoming request the gateway sends a one-time ticket; the server opens a data WebSocket to DATA_PATH with it and
-// pipes raw HTTP/1.1 bytes between it and its local port.
+// A Yana server keeps a control WebSocket open to CONTROL_PATH with its credential. Each new channel uses a
+// one-time ticket to open a data WebSocket to DATA_PATH and pipes HTTP/1.1 bytes to and from the local port.
 
 export const TUNNEL_VERSION = 1;
 export const CONTROL_PATH = '/v1/tunnel/control';
 export const DATA_PATH = '/v1/tunnel/data';
 export const MAX_DATA_CHUNK_BYTES = 65_536;
 export const MAX_INSTALLATION_STREAMS = 32;
+// The gateway can retain one channel this long after the last completed request.
+export const TUNNEL_IDLE_MS = 6 * 60_000;
 
 const ControlMessageSchema = z.discriminatedUnion('type', [
   z.strictObject({

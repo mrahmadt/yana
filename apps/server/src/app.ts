@@ -93,12 +93,18 @@ export async function createApp(config: Config, db: Db): Promise<NestFastifyAppl
   });
   app.useGlobalFilters(new QuietExceptionFilter(app.getHttpAdapter()));
   const fastify = app.getHttpAdapter().getInstance();
+  const remote = app.get(RemoteAccessService);
+  // Node sets the HTTP idle timeout on response finish and resets it when the next request starts.
+  fastify.addHook('onResponse', (request, reply, done) => {
+    if (reply.raw.shouldKeepAlive) remote.keepTunnelAlive(request.raw.socket);
+    done();
+  });
   acceptUploads(fastify);
   await mountAuth(fastify, app.get<Auth>(AUTH), config.PUBLIC_URL);
   const webDir = config.WEB_DIR ?? join(import.meta.dirname, '../../web/dist');
   if (existsSync(join(webDir, 'index.html'))) await serveWeb(fastify, webDir);
   await app.get(SettingsStore).ensure(config.SERVER_NAME);
-  await app.get(RemoteAccessService).start();
+  await remote.start();
   if (config.MODEL_CATALOG !== 'off') await app.get(ModelCatalogService).start(config.MODEL_CATALOG_SOURCE);
   app.enableShutdownHooks();
   await app.init();
