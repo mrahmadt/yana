@@ -1,13 +1,14 @@
-import type { ChatAbout, ChatMatches, ChatTokens, ChatUsage, FindMessages } from '@app/contracts';
-import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, lt, sql } from 'drizzle-orm';
+import type { ChatAbout, ChatMatches, ChatTokens, ChatUsage, CompactResult, FindMessages } from '@app/contracts';
+import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, desc, eq, gt, lt, or, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
-import { aiUsage, chatSummaries, messages } from '../db/schema';
+import { aiUsage, chatSummaries, chats, messages } from '../db/schema';
 import { MemoryService } from '../memory/memory.service';
 import { DB } from '../tokens';
 import { ChatService } from './chat.service';
-import { PER_MESSAGE, rawTokens, UNCALIBRATED } from './size';
+import { PER_MESSAGE, rawTokens, roomOf, UNCALIBRATED } from './size';
+import { SummaryService } from './summary';
 
 const SEARCH_PAGE = 20;
 
@@ -20,7 +21,61 @@ export class ChatCommands {
     @Inject(ChatService) private readonly chat: ChatService,
     @Inject(AiService) private readonly ai: AiService,
     @Inject(MemoryService) private readonly memory: MemoryService,
+    @Inject(SummaryService) private readonly summaries: SummaryService,
   ) {}
+
+  // Serialize changes to history with Send, Try again and Keep going. Summary work includes learning after a reply.
+  private async lockIdle(tx: Pick<Db, 'select'>, userId: string, chatId: string) {
+    const [chat] = await tx
+      .select({ id: chats.id })
+      .from(chats)
+      .where(and(eq(chats.id, chatId), eq(chats.userId, userId)))
+      .for('update');
+    if (!chat) throw new NotFoundException('This chat no longer exists');
+    const [active] = await tx
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.chatId, chatId), or(eq(messages.status, 'streaming'), eq(messages.delivery, 'waiting'))))
+      .limit(1);
+    if (active || this.chat.writing(chatId) || this.summaries.busy(chatId))
+      throw new ConflictException('This chat is still being updated. Wait a moment and try again.');
+  }
+
+  async compact(userId: string, chatId: string): Promise<CompactResult> {
+    const chat = await this.chat.own(userId, chatId);
+    const { assistant, firstName, zone } = await this.chat.participants(chatId);
+    const model = await this.chat.model(chat);
+    const multiplier = await this.chat.multiplier(chatId, model.ref);
+    const memory = await this.memory.mode();
+    const started = await this.db.transaction(async (tx) => {
+      await this.lockIdle(tx, userId, chatId);
+      const [reply] = await tx
+        .select({ id: messages.id, seq: messages.seq, attempt: messages.attempt })
+        .from(messages)
+        .where(and(eq(messages.chatId, chatId), eq(messages.role, 'assistant')))
+        .orderBy(desc(messages.seq))
+        .limit(1);
+      if (!reply) return null;
+      // No reply is being built: only the upper bound on the recent part needs the model's room.
+      const outcome = this.summaries.compact({
+        chatId,
+        userId,
+        assistantId: assistant.id,
+        assistant: assistant.name,
+        person: firstName,
+        zone,
+        replyId: reply.id,
+        replySeq: reply.seq,
+        attempt: reply.attempt,
+        room: roomOf(model.window, model.maxOutput),
+        fixed: 0,
+        multiplier,
+        memory,
+      });
+      return { outcome };
+    });
+    return { status: started ? await started.outcome : 'nothing' };
+  }
 
   async about(userId: string, chatId: string): Promise<ChatAbout> {
     const { assistantId } = await this.chat.own(userId, chatId);

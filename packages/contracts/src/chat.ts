@@ -42,6 +42,8 @@ export type ChatTokens = {
 };
 export type ChatUsage = { timeZone: string; today: ChatTokens; overall: ChatTokens };
 
+export type CompactResult = { status: 'compacted' | 'nothing' | 'changed' | 'failed' };
+
 export const FindMessagesSchema = z.object({
   text: z.string().trim().min(1).max(MESSAGE_MAX),
   before: z.number().int().positive().optional(),

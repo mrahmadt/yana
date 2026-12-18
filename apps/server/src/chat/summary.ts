@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ModelRef, SummaryMark, ToolCall } from '@app/contracts';
+import type { CompactResult, ModelRef, SummaryMark, ToolCall } from '@app/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray, max, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
@@ -35,6 +35,11 @@ export type SummaryJob = {
 };
 
 type Queued = { job: SummaryJob; before: Promise<unknown> };
+type Outcome = CompactResult['status'];
+
+// On request, keep a short recent conversation even on large models. Never spend a call on a tiny older part.
+const MANUAL_KEEP = 2_000;
+const MANUAL_MIN = 500;
 
 // Basic memory's save before a summary waits this long for the model, then goes on without it.
 const SAVE_TIMEOUT_MS = 120_000;
@@ -104,9 +109,23 @@ export class SummaryService {
       running.next = { job, before };
       return;
     }
+    void this.start({ job, before }, false);
+  }
+
+  busy(chatId: string): boolean {
+    return this.jobs.has(chatId);
+  }
+
+  // Called only when idle, under the same chat lock as Send. Register the job now, then release the lock.
+  compact(job: SummaryJob): Promise<Outcome> {
+    return this.start({ job, before: Promise.resolve() }, true);
+  }
+
+  private start(first: Queued, manual: boolean): Promise<Outcome> {
     const entry: { next: Queued | null; done: Promise<void> } = { next: null, done: Promise.resolve() };
+    let outcome: Outcome = 'changed';
     entry.done = (async () => {
-      let current: Queued | null = { job, before };
+      let current: Queued | null = first;
       while (current) {
         await current.before.catch(() => {});
         // A newer reply ended while this one's learning ran: its learning comes first.
@@ -116,20 +135,23 @@ export class SummaryService {
           current = newer;
           continue;
         }
-        let again = false;
+        const requested: boolean = manual && current === first;
+        let result: Outcome = 'failed';
         try {
-          again = await this.run(current.job);
+          result = await this.run(current.job, requested);
         } catch (error) {
           this.logger.error(`A summary failed: ${kindOf(error)}`);
         }
-        // The newest reply that ended meanwhile, with its learning; or the same job again when it was overtaken.
+        if (requested) outcome = result;
+        // A new reply gets its normal automatic check. Don't repeat a paid manual request on different messages.
         const queued: Queued | null = entry.next;
         entry.next = null;
-        current = queued ?? (again ? current : null);
+        current = queued ?? (!requested && result === 'changed' ? current : null);
       }
-      this.jobs.delete(job.chatId);
+      this.jobs.delete(first.job.chatId);
     })();
-    this.jobs.set(job.chatId, entry);
+    this.jobs.set(first.job.chatId, entry);
+    return entry.done.then(() => outcome);
   }
 
   // Whether a summary of the chat is still being worked on, as a promise that settles when it ends. For tests.
@@ -137,12 +159,11 @@ export class SummaryService {
     return this.jobs.get(chatId)?.done ?? Promise.resolve();
   }
 
-  // Plans the summary, and writes it when it is due. True when the work was overtaken by a new message of the person
-  // and is to be planned again at once.
-  private async run(job: SummaryJob): Promise<boolean> {
+  // Manual and automatic summaries share the same boundaries, memory save, writer and checks before publication.
+  private async run(job: SummaryJob, manual: boolean): Promise<Outcome> {
     const cost = (text: string) => Math.ceil(rawTokens(text) * job.multiplier);
     const [chat] = await this.db.select().from(chats).where(eq(chats.id, job.chatId));
-    if (!chat) return false;
+    if (!chat) return 'nothing';
     const [previous] = await this.db
       .select()
       .from(chatSummaries)
@@ -163,18 +184,18 @@ export class SummaryService {
     const costs = usable.map(costOf);
     const total = costs.reduce((sum, each) => sum + each, 0);
     const threshold = thresholdOf(job.room, job.fixed);
-    if (threshold <= 0 || total <= threshold) return false;
+    if (threshold <= 0 || (!manual && total <= threshold)) return 'nothing';
     // After a failure, the chat waits until it has grown by a quarter of the threshold since that reply.
-    if (chat.summaryFailedSeq !== null) {
+    if (!manual && chat.summaryFailedSeq !== null) {
       const grown = usable.reduce(
         (sum, row, index) => (row.seq > (chat.summaryFailedSeq ?? 0) ? sum + (costs[index] ?? 0) : sum),
         0,
       );
-      if (grown < threshold / 4) return false;
+      if (grown < threshold / 4) return 'nothing';
     }
     // What stays word for word: the person's newest message and what follows, then older ones while they fit, from a
     // message of the person. The message before them is the boundary.
-    const keep = keepOf(threshold);
+    const keep = manual ? Math.min(keepOf(threshold), MANUAL_KEEP) : keepOf(threshold);
     // Never past the exchange that asked for it, a reply still being written, or a message that still waits for one.
     const open = rows.find((row) => row.status === 'streaming' || row.delivery === 'waiting')?.seq;
     // Nor past the start of a task that messages joined while its last reply can still go on (Keep going): the
@@ -193,13 +214,13 @@ export class SummaryService {
     }
     const limit = Math.min(job.replySeq, open === undefined ? Number.POSITIVE_INFINITY : open - 1, start);
     const person = usable.findLastIndex((row) => row.role === 'user' && row.seq <= limit);
-    if (person <= 0) return false;
+    if (person <= 0) return 'nothing';
     let first = person;
     let kept = costs.slice(first).reduce((sum, each) => sum + each, 0);
     while (first > 0 && kept + (costs[first - 1] ?? 0) <= keep) kept += costs[--first] ?? 0;
     while (first < person && usable[first]?.role !== 'user') first += 1;
     const boundary = usable[first - 1];
-    if (!boundary || boundary.seq <= from) return false;
+    if (!boundary || boundary.seq <= from) return 'nothing';
     // A message that looks like a secret leaves with the other half of its exchange: a reply can repeat its digits.
     const secret = new Set<number>();
     usable.forEach((row, index) => {
@@ -210,24 +231,21 @@ export class SummaryService {
     });
     const part = usable.slice(0, first).filter((_, index) => !secret.has(index));
     const later = usable.slice(first).filter((row, index) => row.role === 'user' && !secret.has(first + index));
+    if (manual && part.reduce((sum, row) => sum + costOf(row), 0) < MANUAL_MIN) return 'nothing';
 
     if (job.memory === 'basic') {
       const saved = await this.memorySave(job, part, later, chat.memorySavedSeq, boundary.seq, lastSeen);
-      if (saved === 'overtaken') return true;
+      if (saved === 'overtaken') return 'changed';
     }
     const written = await this.write(job, previous?.text ?? null, part, later, keep).catch((error) => {
       this.logger.warn(`A summary was not written: ${kindOf(error)}`);
       return null;
     });
-    if (!written) {
-      await this.failed(job);
-      return false;
-    }
     // Kept only when it is smaller than half of what it replaces: the previous summary and the summarized messages.
     const replaced = (previous ? cost(previous.text) : 0) + costs.slice(0, first).reduce((sum, each) => sum + each, 0);
-    if (cost(written.text) >= replaced / 2) {
-      await this.failed(job);
-      return false;
+    if (!written || cost(written.text) >= replaced / 2) {
+      if (!manual) await this.failed(job);
+      return 'failed';
     }
     const mark = await this.keep(job, from, lastSeen, {
       throughSeq: boundary.seq,
@@ -236,7 +254,7 @@ export class SummaryService {
       periodEnd: boundary.createdAt,
       model: `${written.ref.connectionId}:${written.ref.model}`,
     });
-    if (mark === 'overtaken') return true;
+    if (mark === 'overtaken') return 'changed';
     if (mark)
       this.events.publish(job.userId, {
         type: 'summary',
@@ -244,7 +262,7 @@ export class SummaryService {
         assistantId: job.assistantId,
         summary: mark,
       });
-    return false;
+    return mark ? 'compacted' : 'nothing';
   }
 
   // The newest seq of a message of the person in the chat, 0 when there is none.

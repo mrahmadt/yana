@@ -1122,10 +1122,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // The model that writes the chat's replies, with its window: the assistant's reply model.
-  private async model(chat: ChatRow): Promise<Model> {
+  async model(chat: ChatRow): Promise<Model> {
     const ref = (await this.ai.assistantModels(chat.assistantId)).reply;
     if (!ref) throw new BadRequestException(NO_MODEL);
     return { ref, ...(await this.ai.windowOf(ref)) };
+  }
+
+  // Includes the short interval between saving a finished reply and scheduling its memory and summary work.
+  writing(chatId: string): boolean {
+    return [...this.runs.values()].some((run) => run.chatId === chatId);
   }
 
   // Tells the person's pages that a message changed after it ended, as when learning added lines to a reply.

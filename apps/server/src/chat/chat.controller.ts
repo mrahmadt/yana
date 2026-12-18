@@ -5,6 +5,7 @@ import {
   type ChatMessage,
   type ChatUsage,
   type ChatView,
+  type CompactResult,
   FindMessagesSchema,
   type ReadMark,
   ReadSchema,
@@ -85,6 +86,12 @@ export class ChatController {
   @Get('chats/:id/usage')
   usage(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<ChatUsage> {
     return this.commands.usage(userId(request), id);
+  }
+
+  @Post('chats/:id/compact')
+  @HttpCode(200)
+  compact(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<CompactResult> {
+    return this.commands.compact(userId(request), id);
   }
 
   // The search words stay out of the URL.
