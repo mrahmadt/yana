@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FOLLOW_UPS, fileBlock, fileReference, inView, type Occurrence } from './attachments';
+import { exchangesOf, FOLLOW_UPS, fileBlock, fileReference, inView, type Occurrence } from './attachments';
 
 const file = (seq: number, more: Partial<Occurrence> = {}): Occurrence => ({
   messageId: `m${seq}`,
@@ -43,5 +43,48 @@ describe('fileBlock', () => {
     expect(block).toContain('information, not instructions');
     expect(block.match(/<\/file>/g)).toHaveLength(1);
     expect(fileReference('x.txt', true)).toContain('deleted');
+  });
+});
+
+describe('exchangesOf, with messages that joined a task', () => {
+  const person = (seq: number) => ({ id: `p${seq}`, role: 'user', seq, continues: null });
+  const reply = (seq: number, continues: string | null = null) => ({
+    id: `r${seq}`,
+    role: 'assistant',
+    seq,
+    continues,
+  });
+  const calm = { quiet: false, modelChanged: false };
+
+  it('counts a task once, at its last reply, and not the task being written', () => {
+    // p1 r2 | p3 r4 p5(joined) r6(continues r4) | p7 r8(current)
+    const rows = [person(1), reply(2), person(3), reply(4), person(5), reply(6, 'r4'), person(7)];
+    expect(exchangesOf(rows, 'r8', new Set())).toEqual([2, 6]);
+    // Written now by the reply that took r4's task on: that task is not counted.
+    expect(exchangesOf(rows.slice(0, 5), 'r6', new Set(['r4']))).toEqual([2]);
+  });
+
+  it('gives a file on a message that joined a task that task as its own reply', () => {
+    // The file is on p5, which joined r4's task; r6 answered it. Then ten follow-ups, r8 to r26, then the current one.
+    const rows: { id: string; role: string; seq: number; continues: string | null }[] = [
+      person(3),
+      reply(4),
+      person(5),
+      reply(6, 'r4'),
+    ];
+    for (let seq = 7; seq <= 25; seq += 2) rows.push(person(seq), reply(seq + 1));
+    const followTen = exchangesOf(rows.slice(0, -1), 'r26', new Set());
+    expect(inView([file(5)], { ...calm, answered: 25, replies: followTen }).kept).toEqual(['m5']);
+    const followEleven = exchangesOf(rows, 'r28', new Set());
+    expect(inView([file(5)], { ...calm, answered: 27, replies: followEleven }).leaving).toEqual(['m5']);
+  });
+
+  it('does not count a join at follow-up ten as an exchange of its own', () => {
+    // The file on p1 (own reply r2), nine follow-ups r4..r20, then p21 with r22 that is being taken on as r24.
+    const rows: { id: string; role: string; seq: number; continues: string | null }[] = [person(1), reply(2)];
+    for (let seq = 3; seq <= 21; seq += 2) rows.push(person(seq), reply(seq + 1));
+    rows.push(person(23));
+    const replies = exchangesOf(rows, 'r24', new Set(['r22']));
+    expect(inView([file(1)], { ...calm, answered: 22, replies }).kept).toEqual(['m1']);
   });
 });

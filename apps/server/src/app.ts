@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { FILE_MAX_BYTES } from '@app/contracts';
 import fastifyStatic from '@fastify/static';
-import { UnsupportedMediaTypeException } from '@nestjs/common';
+import { PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -46,18 +46,32 @@ async function mountAuth(fastify: FastifyInstance, auth: Auth, origin: string) {
   });
 }
 
-// A file's raw bytes, on the upload's address only: up to FILE_MAX_BYTES there, while every other address keeps the
-// app's 1 MB limit and takes no octet-stream body at all.
+// A file's raw bytes, on the upload's address only, read up to FILE_MAX_BYTES and a little more (the service says
+// "larger than 10 MB" past the limit). Any other address refuses an octet-stream body before reading any of it.
 function acceptUploads(fastify: FastifyInstance) {
-  fastify.addContentTypeParser(
-    'application/octet-stream',
-    { parseAs: 'buffer', bodyLimit: FILE_MAX_BYTES + 64 * 1024 },
-    (request, body, done) => {
-      if (!UPLOAD_PATH.test(request.url.split('?')[0] ?? ''))
-        return done(new UnsupportedMediaTypeException('This address takes no file'), undefined);
-      done(null, body);
-    },
-  );
+  const limit = FILE_MAX_BYTES + 64 * 1024;
+  fastify.addContentTypeParser('application/octet-stream', (request, payload, done) => {
+    if (!UPLOAD_PATH.test(request.url.split('?')[0] ?? ''))
+      return done(new UnsupportedMediaTypeException('This address takes no file'), undefined);
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let ended = false;
+    const end = (error: Error | null, body?: Buffer) => {
+      if (ended) return;
+      ended = true;
+      done(error, body);
+    };
+    payload.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        payload.destroy();
+        return end(new PayloadTooLargeException('This file is larger than 10 MB.'));
+      }
+      chunks.push(chunk);
+    });
+    payload.on('end', () => end(null, Buffer.concat(chunks, size)));
+    payload.on('error', (error) => end(error));
+  });
 }
 
 // Serves the built web app, and its index page for every other address that is not the API.
