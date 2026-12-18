@@ -32,8 +32,11 @@ services:
       MODEL_CATALOG_SOURCE: ${MODEL_CATALOG_SOURCE:-models.dev}
       WEB_ADDRESS_RULE: ${WEB_ADDRESS_RULE:-on}
       PORT: 3000
+    volumes:
+      - files:/data/files
     ports:
       - "${YANA_PORT:-3000}:3000"
 
 volumes:
   postgres:
+  files:

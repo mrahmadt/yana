@@ -286,6 +286,10 @@ export const messages = pgTable(
     delivery: text('delivery', { enum: ['waiting', 'joined'] }),
     // A reply that took on the task of another reply, which ended so that the person's messages could join: its id.
     continues: uuid('continues'),
+    // A reply: the model that writes it (`connectionId:model`), and when it ended. The quiet time of the follow-up
+    // rule of attached files counts from the end of the previous reply.
+    model: text('model'),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -423,3 +427,46 @@ export const speechCache = pgTable(
     index('speech_cache_created_idx').on(table.createdAt),
   ],
 );
+
+// The files of an assistant, within one person's account: the original is kept unchanged on the files volume, in a
+// folder named by the id. Only that person, with that assistant, can reach it.
+export const files = pgTable(
+  'files',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    // The original name, as shown.
+    name: text('name').notNull(),
+    // For the icon and the preview: text, markdown, csv, json or code.
+    kind: text('kind').notNull(),
+    // For download, as `text/plain; charset=utf-8`.
+    mediaType: text('media_type').notNull(),
+    size: integer('size').notNull(),
+    sha256: text('sha256').notNull(),
+    // The length of its text in characters, for the size check before sending.
+    chars: integer('chars').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('files_owner_idx').on(table.userId, table.assistantId, table.createdAt),
+    // The same bytes under the same name are the same file: an upload that is retried gives it back.
+    uniqueIndex('files_same_idx').on(table.userId, table.assistantId, table.name, table.sha256),
+  ],
+);
+
+// A file attached to a person's message (one in this step). Its content is in the assistant's view while
+// `leftViewAt` is null; it leaves once, for good. The name and kind are copied, so a deleted file's card keeps them.
+export const messageFiles = pgTable('message_files', {
+  messageId: uuid('message_id')
+    .primaryKey()
+    .references(() => messages.id, { onDelete: 'cascade' }),
+  fileId: uuid('file_id').references(() => files.id, { onDelete: 'set null' }),
+  name: text('name').notNull(),
+  kind: text('kind').notNull(),
+  leftViewAt: timestamp('left_view_at', { withTimezone: true }),
+});

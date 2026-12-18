@@ -1,11 +1,16 @@
 import { z } from 'zod';
+import type { MessageFile } from './files';
 
 // The assistant chat: its messages, what a page is told while it is open, and how a page puts the two together.
 
 export const MESSAGE_MAX = 50_000;
-export const SendMessageSchema = z.object({
-  text: z.string().trim().min(1, 'Write a message').max(MESSAGE_MAX, 'This message is too long'),
-});
+export const SendMessageSchema = z
+  .object({
+    text: z.string().trim().max(MESSAGE_MAX, 'This message is too long'),
+    // A file of the assistant's Files that goes with the message: one at most, for now.
+    files: z.array(z.uuid()).max(1, 'Attach one file at a time').optional(),
+  })
+  .refine((body) => body.text !== '' || (body.files?.length ?? 0) > 0, { message: 'Write a message', path: ['text'] });
 
 // Stop and Try again name the try of the reply that the person saw, so that a late request cannot act on a later one.
 export const ReplyAttemptSchema = z.object({ attempt: z.number().int().min(1) });
@@ -51,6 +56,9 @@ export type ChatMessage = {
   continuable: boolean;
   // A message sent while a reply was being written: it waits for the reply to end, or it joined the reply's task.
   delivery: 'waiting' | 'joined' | null;
+  // A person's message: the file that went with it, as its card shows it. Left out of a message that the server sends
+  // again only to change its other fields: the page keeps the cards it has.
+  files?: MessageFile[];
   createdAt: string;
 };
 // Where a chat's newest summary ends: the messages up to `throughSeq` reach the model through it.

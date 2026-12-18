@@ -67,7 +67,8 @@ export class ChatController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ): Promise<{ message: ChatMessage; reply: ChatMessage | null }> {
-    return this.chat.send(userId(request), id, parseBody(SendMessageSchema, body).text);
+    const { text, files } = parseBody(SendMessageSchema, body);
+    return this.chat.send(userId(request), id, text, files);
   }
 
   // The person saw this try of a reply. Answers with what they have seen in the chat, which never goes back.

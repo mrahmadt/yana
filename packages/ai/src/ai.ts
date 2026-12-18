@@ -163,10 +163,13 @@ const TOOL_REFUSAL =
 // The provider's own search for a model's route, named web_search, or null when the route has none: Anthropic's for
 // Claude (also through GitHub Copilot's Messages API), OpenAI's for the Responses API (also GitHub Copilot's GPT models
 // and the ChatGPT plan), Google's for Gemini; never for the person's own server. `maxUses`: Anthropic's limit for one call.
+// `cacheOnly`: OpenAI's search reads only pages it already holds, and opens no new address (while a person's file is
+// in view, the owner's decision of 18 December 2026). Anthropic's and Google's only search, and need nothing.
 export function ownSearchTools(
   credential: Credential,
   modelId: string,
   maxUses: number,
+  cacheOnly = false,
 ): Record<string, unknown> | null {
   const kind = (() => {
     if (credential.provider === 'chatgpt') return 'openai';
@@ -180,7 +183,7 @@ export function ownSearchTools(
       : null;
   })();
   if (kind === 'anthropic') return { web_search: anthropic.tools.webSearch_20250305({ maxUses }) };
-  if (kind === 'openai') return { web_search: openai.tools.webSearch({}) };
+  if (kind === 'openai') return { web_search: openai.tools.webSearch(cacheOnly ? { externalWebAccess: false } : {}) };
   // Gemini before 3 drops Yana's own tools beside Google's search, without an error: it uses the engines.
   if (kind === 'google')
     return /gemini-(1|2)(\.|-|$)/i.test(modelId) ? null : { google_search: google.tools.googleSearch({}) };

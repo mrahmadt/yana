@@ -2534,3 +2534,184 @@ describe('sending while the assistant works', () => {
     }
   });
 });
+
+describe('files', () => {
+  let assistant: string;
+  let chat: string;
+  let other: string;
+  const POLICY = `Harbourline Motor Comprehensive\nPeriod: 15 March 2026 to 14 March 2027\n${'Cover line.\n'.repeat(40)}`;
+  const say = async (text: string, files?: string[]) => {
+    const page = await listen(admin);
+    const sent = await admin.post(`/api/chats/${chat}/messages`, { text, ...(files && { files }) });
+    expect(sent.status).toBe(201);
+    const ended = await page.ended(sent.json.reply.id);
+    page.close();
+    return { sent: sent.json, ended };
+  };
+  // The person's turns of the newest request, as the model got them.
+  const asked = () =>
+    (ai.requests.at(-1)?.messages ?? []).filter((message) => message.role === 'user').map((m) => m.content);
+  const upload = (name: string, bytes: Buffer | string, to = assistant, person = admin) =>
+    person.upload(`/api/assistants/${to}/files`, name, Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes));
+  const windowIs = (tokens: number | null) =>
+    yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb where id = $1`,
+      [connectionId, tokens],
+    );
+
+  beforeAll(async () => {
+    const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
+    const make = async (name: string) =>
+      (
+        await admin.post(`/api/spaces/${spaceId}/assistants`, {
+          name,
+          personality: null,
+          kite: null,
+          instructions: '',
+          about: '',
+        })
+      ).json.id as string;
+    assistant = await make('Filer');
+    other = await make('Other');
+    chat = (await admin.get(`/api/assistants/${assistant}/chat`)).json.chatId;
+  });
+
+  it('keeps an uploaded text file, lists, previews, downloads and deletes it, for its owner only', async () => {
+    const saved = await upload('car-policy.txt', POLICY);
+    expect(saved.status).toBe(201);
+    expect(saved.json).toMatchObject({ name: 'car-policy.txt', kind: 'text', size: Buffer.byteLength(POLICY) });
+    // A retried upload gives back the same file.
+    expect((await upload('car-policy.txt', POLICY)).json.id).toBe(saved.json.id);
+    const listed = (await admin.get(`/api/assistants/${assistant}/files`)).json;
+    expect(listed.map((file: { id: string }) => file.id)).toEqual([saved.json.id]);
+    const download = await admin.raw('GET', `/api/files/${saved.json.id}/content`);
+    expect(download.status).toBe(200);
+    expect(download.body.toString()).toBe(POLICY);
+    expect(download.headers['content-disposition']).toContain("filename*=UTF-8''car-policy.txt");
+    expect(download.headers['x-content-type-options']).toBe('nosniff');
+    expect((await admin.get(`/api/files/${saved.json.id}/text`)).json).toMatchObject({
+      text: POLICY,
+      truncated: false,
+    });
+    // Another person reaches nothing, and another assistant does not list it.
+    expect((await sara.get(`/api/files/${saved.json.id}/text`)).status).toBe(404);
+    expect((await sara.raw('GET', `/api/files/${saved.json.id}/content`)).status).toBe(404);
+    expect((await sara.request('DELETE', `/api/files/${saved.json.id}`)).status).toBe(404);
+    expect((await sara.get(`/api/assistants/${assistant}/files`)).status).toBe(404);
+    expect((await admin.get(`/api/assistants/${other}/files`)).json).toEqual([]);
+    expect((await admin.request('DELETE', `/api/files/${saved.json.id}`)).status).toBe(204);
+    expect((await admin.get(`/api/files/${saved.json.id}/text`)).status).toBe(404);
+  });
+
+  it('decides by the content: text in UTF-8 or UTF-16, not other encodings or binary files, at most 10 MB', async () => {
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('خطة رمضان\n', 'utf16le')]);
+    const arabic = await upload('خطة-رمضان.md', utf16);
+    expect(arabic.json).toMatchObject({ name: 'خطة-رمضان.md', kind: 'markdown' });
+    expect((await admin.get(`/api/files/${arabic.json.id}/text`)).json.text).toBe('خطة رمضان\n');
+    expect((await upload('code.py', 'print(1)\n')).json.kind).toBe('code');
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+    expect((await upload('notes.txt', png)).json.message).toContain('Only text files');
+    // Windows-1256 Arabic: text, but not in an encoding that Yana reads.
+    expect((await upload('old.txt', Buffer.from([0xc7, 0xe1, 0xd3, 0xe1, 0xc7, 0xe3, 0x0a]))).json.message).toContain(
+      'UTF-8',
+    );
+    const nine = await upload('big.txt', Buffer.alloc(9 * 1024 * 1024, 'a'));
+    expect(nine.status).toBe(201);
+    const over = await upload('over.txt', Buffer.alloc(10 * 1024 * 1024 + 1, 'a'));
+    expect(over.status).toBe(400);
+    expect(over.json.message).toContain('10 MB');
+    // Another address takes no file.
+    const elsewhere = await admin.raw('POST', `/api/chats/${chat}/messages`, Buffer.from('x'), {
+      'content-type': 'application/octet-stream',
+    });
+    expect(elsewhere.status).toBe(415);
+    await admin.request('DELETE', `/api/files/${nine.json.id}`);
+  });
+
+  it('carries an attached file in its place while it is in view, then leaves a line with its name', async () => {
+    const file = (await upload('car-policy.txt', POLICY)).json;
+    const first = await say('When does my car insurance end?', [file.id]);
+    expect(first.sent.message.files).toEqual([{ id: file.id, name: 'car-policy.txt', kind: 'text' }]);
+    const turn = asked().at(-1) ?? '';
+    expect(turn).toContain('<file name="car-policy.txt">');
+    expect(turn).toContain('14 March 2027');
+    expect(turn.indexOf('<file')).toBeLessThan(turn.indexOf('When does my car insurance end?'));
+    // The next request has the same bytes in the same place, so the provider can reuse what it read.
+    await say('And the period?');
+    const again = asked();
+    expect(again.at(-2)).toBe(turn);
+    // The card is in the chat.
+    const view = await messagesOf(admin, assistant);
+    expect(view.find((message) => message.id === first.sent.message.id)?.files).toEqual([
+      { id: file.id, name: 'car-policy.txt', kind: 'text' },
+    ]);
+    // Through follow-up ten it stays; at the eleventh it leaves, for good, and its line stays.
+    for (let index = 2; index <= 10; index += 1) await say(`Follow-up ${index}`);
+    expect(asked().join('\n')).toContain('14 March 2027');
+    await say('Follow-up 11');
+    const later = asked().join('\n');
+    expect(later).not.toContain('14 March 2027');
+    expect(later).toContain('[A file was attached here: car-policy.txt.');
+    // Use in chat: the same file again is in view again, on its new message.
+    await say('Look at it again', [file.id]);
+    expect(asked().at(-1)).toContain('14 March 2027');
+  });
+
+  it('lets a file leave after a quiet hour, and names a deleted one', async () => {
+    const file = (await upload('lease.txt', 'Rent: 4,200 SAR a month.\n')).json;
+    const first = await say('What is my rent?', [file.id]);
+    expect(asked().at(-1)).toContain('4,200 SAR');
+    await yana.db.pool.query(`update messages set ended_at = now() - interval '2 hours' where id = $1`, [
+      first.ended.id,
+    ]);
+    await say('Anything else?');
+    expect(asked().join('\n')).not.toContain('4,200 SAR');
+    const again = await say('Use it again', [file.id]);
+    expect(asked().at(-1)).toContain('4,200 SAR');
+    expect((await admin.request('DELETE', `/api/files/${file.id}`)).status).toBe(204);
+    await say('And now?');
+    expect(asked().join('\n')).toContain('lease.txt. It has since been deleted.');
+    const card = (await messagesOf(admin, assistant)).find((message) => message.id === again.sent.message.id);
+    expect(card?.files).toEqual([{ id: null, name: 'lease.txt', kind: 'text' }]);
+  });
+
+  it('sends a file without words, and refuses one that does not fit the model before saving the message', async () => {
+    const note = (await upload('note.md', '# Shopping\n- dates\n')).json;
+    await say('', [note.id]);
+    expect(asked().at(-1)).toContain('- dates');
+    const count = (await messagesOf(admin, assistant)).length;
+    const long = (await upload('long.txt', 'word '.repeat(40_000))).json;
+    await windowIs(16_000);
+    try {
+      const refused = await admin.post(`/api/chats/${chat}/messages`, { text: 'Read this', files: [long.id] });
+      expect(refused.status).toBe(400);
+      expect(refused.json.message).toContain('long.txt is too long for test-model');
+      expect((await messagesOf(admin, assistant)).length).toBe(count);
+    } finally {
+      await windowIs(null);
+    }
+    // A file of another assistant, or of another person, cannot be attached here.
+    const elsewhere = (await upload('elsewhere.txt', 'x\n', other)).json;
+    expect((await admin.post(`/api/chats/${chat}/messages`, { text: 'x', files: [elsewhere.id] })).status).toBe(404);
+  });
+
+  it('sweeps folders that no file has, and keeps the others', async () => {
+    const { mkdir, utimes, readdir } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const { FilesService } = await import('../src/files/files.service');
+    const service = yana.app.get(FilesService);
+    const dir = (Reflect.get(service, 'config') as { FILES_DIR: string }).FILES_DIR;
+    const kept = (await upload('kept.txt', 'kept\n')).json.id;
+    const orphan = join(dir, '00000000-0000-4000-8000-000000000000');
+    const fresh = join(dir, '00000000-0000-4000-8000-000000000001');
+    await mkdir(orphan, { recursive: true });
+    await mkdir(fresh, { recursive: true });
+    const old = new Date(Date.now() - 2 * 3_600_000);
+    await utimes(orphan, old, old);
+    await service.sweep();
+    const left = await readdir(dir);
+    expect(left).toContain(kept);
+    expect(left).toContain('00000000-0000-4000-8000-000000000001');
+    expect(left).not.toContain('00000000-0000-4000-8000-000000000000');
+  });
+});

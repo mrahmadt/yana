@@ -12,6 +12,8 @@ ENV NODE_ENV=production WEB_DIR=/app/web
 WORKDIR /app
 COPY --from=build /deploy ./
 RUN printf '#!/bin/sh\nexec node /app/dist/cli.js "$@"\n' > /usr/local/bin/yana && chmod +x /usr/local/bin/yana
+# The files volume: a new volume takes this folder's owner, so the server can write to it.
+RUN mkdir -p /data/files && chown 1000:1000 /data/files
 USER 1000:1000
 EXPOSE 3000
 CMD ["node", "dist/main.js"]
