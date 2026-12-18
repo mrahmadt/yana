@@ -2709,7 +2709,7 @@ describe('files', () => {
       expect(saved.rows[0].end).toBeGreaterThan(2000);
       // A model that cannot hold even its start refuses it, and saves no message.
       const before = (await messagesOf(admin, assistant)).length;
-      await windowIs(3_000);
+      await windowIs(2_000);
       const refused = await admin.post(`/api/chats/${chat}/messages`, { text: 'Read this', files: [long.id] });
       expect(refused.status).toBe(400);
       expect(refused.json.message).toContain('long.txt is too long for test-model');

@@ -523,6 +523,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     let end = Math.min(content.length, Math.floor((half * 4) / multiplier));
     while (end > 0 && tokensOf(content.slice(0, end)) > half) end = Math.floor(end * 0.9);
     end = cutAtLeast(content, 0, end, LONG_START);
+    if (end < LONG_START && content.length > LONG_START) {
+      const least = cutAtLeast(content, 0, LONG_START, LONG_START);
+      const block = fileBlock(file.name, content.slice(0, least), { id: file.id, next: least, total: content.length });
+      if (tokensOf(block) <= free) end = least;
+    }
     if (end < LONG_START) throw new BadRequestException(fileTooLong(file.name, model.ref.model));
     return end;
   }
@@ -1829,7 +1834,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         : await this.db.select().from(messageFiles).where(inArray(messageFiles.messageId, people));
     // Reads of the calls that each reply shows now: Keep going keeps its calls (in a new workflow), Try again clears
     // them. When one call id was read by several workflows, the newest counts.
-    const shown = new Map(replies.map((row) => [row.id, new Set((row.tools as ToolCall[]).map((call) => call.id))]));
+    const shown = new Map(
+      replies.map((row) => [
+        row.id,
+        new Map(
+          (row.tools as ToolCall[])
+            .filter((call) => call.name === 'file_read' && call.status === 'done' && call.file?.id)
+            .map((call) => [call.id, call.file?.id]),
+        ),
+      ]),
+    );
     const readRows = (
       replies.length === 0
         ? []
@@ -1843,7 +1857,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               ),
             )
     )
-      .filter((row) => shown.get(row.messageId)?.has(row.callId))
+      .filter((row) => row.fileId !== null && shown.get(row.messageId)?.get(row.callId) === row.fileId)
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
       .filter(
         (row, index, all) =>
