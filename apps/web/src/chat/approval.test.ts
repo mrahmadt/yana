@@ -75,6 +75,40 @@ describe('the approval card', () => {
     expect(denied).not.toContain('Allow once');
   });
 
+  it('shows a call that was not allowed with a muted Ban sign, not as an error', () => {
+    for (const decision of ['denied', 'stopped', 'replaced', 'expired'] as const) {
+      const html = inChat(
+        createElement(ToolLine, {
+          call: {
+            ...waiting,
+            status: 'failed',
+            summary: 'Not allowed: run a practice action',
+            approval: { ...approval, decision },
+          },
+        }),
+      );
+      expect(html).toContain('<li class="tool-line refused">');
+      expect(html).toContain('lucide-ban');
+      expect(html).not.toContain('lucide-circle-alert');
+    }
+  });
+
+  it('keeps the error look for an allowed call that then failed', () => {
+    const html = inChat(
+      createElement(ToolLine, {
+        call: {
+          ...waiting,
+          status: 'failed',
+          summary: 'The practice action failed',
+          approval: { ...approval, decision: 'allowed' },
+        },
+      }),
+    );
+    expect(html).toContain('<li class="tool-line failed">');
+    expect(html).toContain('lucide-circle-alert');
+    expect(html).not.toContain('lucide-ban');
+  });
+
   it('shows Allow once on its way in its own look, with Deny held', () => {
     const html = card({ initial: { busy: 'allow' } });
     expect(html).toMatch(
