@@ -24,6 +24,7 @@ import { SecretBox } from './secret-box';
 import { ServerSettingsController } from './settings/server-settings.controller';
 import { ServerSettingsService } from './settings/server-settings.service';
 import { SettingsStore } from './settings/settings-store';
+import { UsageService } from './settings/usage.service';
 import { SetupController } from './setup/setup.controller';
 import { SetupService } from './setup/setup.service';
 import { AppController } from './spaces/app.controller';
@@ -71,6 +72,7 @@ export class AppModule {
         AiService,
         ModelCatalogService,
         ServerSettingsService,
+        UsageService,
         RemoteAccessService,
         ChatEvents,
         FilesService,
