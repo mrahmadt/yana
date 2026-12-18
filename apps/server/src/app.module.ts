@@ -20,6 +20,7 @@ import { MemoryController } from './memory/memory.controller';
 import { MemoryService } from './memory/memory.service';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
+import { RoutinesController } from './routines/routines.controller';
 import { SecretBox } from './secret-box';
 import { ServerSettingsController } from './settings/server-settings.controller';
 import { ServerSettingsService } from './settings/server-settings.service';
@@ -47,6 +48,7 @@ export class AppModule {
         AppController,
         PeopleController,
         SavedRepliesController,
+        RoutinesController,
         ChatController,
         MemoryController,
         FilesController,
