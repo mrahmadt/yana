@@ -111,7 +111,8 @@
   },
   "routines": {
     "loading": "Loading routines…",
-    "notice": "Check History to see when a reminder ran. Reminders won’t appear in chat yet.",
+    "reminder": "Reminder",
+    "lateReminder": "Reminder · Due {{date}} ({{zone}})",
     "history": "History",
     "noRuns": "No runs yet",
     "fired": "Ran on {{at}}",

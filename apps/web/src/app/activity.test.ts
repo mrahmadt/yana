@@ -20,6 +20,15 @@ const assistant = (over: Partial<AssistantView> = {}): AssistantView => ({
 });
 
 describe('assistant activity', () => {
+  it('merges reminder reads separately and does not revive them after resetting the chat', () => {
+    const old = assistant({ id: 'routine-test', routineSeq: 10, read: { seq: 2, attempt: 1, routineSeq: 10 } });
+    withEvents([old]);
+    const fresh = assistant({ id: old.id, routineSeq: 9, read: { seq: 4, attempt: 1 } });
+    expect(withEvents([fresh])[0]).toMatchObject({ routineSeq: 10, read: { seq: 4, routineSeq: 10 } });
+    withEvents([{ ...fresh, deletedThrough: 10 }]);
+    expect(withEvents([old])[0]?.routineSeq).toBe(0);
+  });
+
   it('drops an old reply after a reset, even if an earlier sidebar load arrives later', () => {
     const old = assistant({ id: 'reset-test' });
     withEvents([old]);

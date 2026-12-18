@@ -190,7 +190,6 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
         </Button>
       }
     >
-      <Notice>{t('routines.notice')}</Notice>
       <div className="stack-8">
         <Zone timeZone={timeZone} />
         {full && <Notice>{t('routines.limit', { max: formatNumber(ROUTINE_LIMIT) })}</Notice>}
