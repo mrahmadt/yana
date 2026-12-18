@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AiError, type ChatTool, type ChatTurn, type SavedStep } from '@app/ai';
+import { AiError, type ChatTool, type ChatTurn, type ImageRef, imageTokens, type SavedStep } from '@app/ai';
 import type {
   ChatMessage,
   ChatView,
@@ -11,7 +11,7 @@ import type {
   SummaryMark,
   ToolCall,
 } from '@app/contracts';
-import { EFFORT_LEVELS } from '@app/contracts';
+import { EFFORT_LEVELS, MESSAGE_IMAGES_MAX } from '@app/contracts';
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
@@ -56,8 +56,11 @@ import {
   exchangesOf,
   fileBlock,
   fileReference,
+  IMAGES_IN_VIEW,
   inView,
   type Occurrence,
+  photoLine,
+  photoResult,
   QUIET_MS,
   withFile,
 } from './attachments';
@@ -79,7 +82,7 @@ import {
   workflowState,
 } from './durable';
 import { ChatEvents } from './events';
-import { fileTools } from './file-tools';
+import { cannotSee, fileTools, noToolImages } from './file-tools';
 import { conversationOf, dayOf, instructionsFor, recallBlock, stampOf, webReferences } from './instructions';
 import { messageView } from './message-view';
 import {
@@ -134,7 +137,12 @@ type Run = {
   // The limits of the assistant's effort level.
   effort?: { turns: number; callsPerTurn: number; stuckRepeats: number; stuckFailedTurns: number };
   // What the reply chose once, as its workflow saved it.
-  choices?: { effort: NonNullable<Run['effort']>; ownSearch: boolean; fileTools?: boolean };
+  choices?: {
+    effort: NonNullable<Run['effort']>;
+    ownSearch: boolean;
+    fileTools?: boolean;
+    images?: { sees: boolean; tools: boolean };
+  };
   // Tool calls that ran in each model call, for the limit of calls in one.
   callsInStep: Map<number, number>;
   // How its request was counted, for the summary of the chat that may follow.
@@ -152,6 +160,13 @@ type Run = {
   // the first request read it, which a smaller try of the same request reuses (a file deleted meanwhile included).
   files?: { kept: string[]; leaving: string[] };
   fileContents?: Map<string, string>;
+  // The pictures among them, as references; and their bytes once read, for this reply only.
+  fileImages?: Map<string, ImageRef>;
+  imageBytes?: Map<string, { data: Uint8Array; mediaType: string } | null>;
+  // Whether its model sees pictures, and whether its route takes one in a tool's result, as it chose them.
+  images?: { sees: boolean; tools: boolean };
+  // The assistant's name, for the line when its model refuses pictures.
+  assistantName?: string;
   // Whether a file that the reply answers goes only in part, as its first request decided.
   filePartial?: boolean;
   // Whether its workflow takes the step of the files (false for a workflow that began on a build without it).
@@ -183,12 +198,20 @@ const keptSteps = (steps: SavedStep[]): SavedStep[] =>
         return { ...call, output: { note: 'Left out; search memory again if needed.' } };
       // A part of a file is kept as where it is, and read again when the steps are sent: a file deleted meanwhile is
       // then not sent.
-      const read = (call.output as { output?: { id?: unknown; name?: unknown; start?: unknown; end?: unknown } } | null)
-        ?.output;
+      const read = (
+        call.output as {
+          output?: { id?: unknown; name?: unknown; start?: unknown; end?: unknown; image?: unknown };
+        } | null
+      )?.output;
       if (call.name === 'file_read' && typeof read?.id === 'string')
         return {
           ...call,
-          output: { fileRead: { fileId: read.id, name: read.name, start: read.start, end: read.end } },
+          output: {
+            fileRead:
+              read.image === true
+                ? { fileId: read.id, name: read.name, start: 0, end: 0, image: true }
+                : { fileId: read.id, name: read.name, start: read.start, end: read.end },
+          },
         };
       const text = JSON.stringify(call.output ?? null);
       return text.length > KEPT_OUTPUT ? { ...call, output: { cut: text.slice(0, KEPT_OUTPUT) } } : call;
@@ -243,6 +266,8 @@ const TOOLS_NEEDED =
   'This file is longer than the model can read at once, and this model cannot read the rest with tools. Attach a shorter part, or choose another model.';
 // The least of a long file that goes with a message; a model that cannot hold this much refuses the file.
 const LONG_START = 2000;
+const TOO_MANY_IMAGES = `At most ${MESSAGE_IMAGES_MAX} pictures on one message.`;
+const cannotSeePictures = (name: string) => `${name}'s current model can't see pictures.`;
 const messageTooLong = (model: string) =>
   `This message is too long for ${model}. Shorten it, or choose a model with a larger context window.`;
 // The most calls of the model in one reply, its tool calls between them.
@@ -359,10 +384,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       tools.map((call) =>
         call.file?.id && !existing.has(call.file.id) ? { ...call, file: { ...call.file, id: null } } : call,
       );
+    // Whether the chat's model sees pictures, for the notice above the message box (the first page only).
+    const sight =
+      before === undefined
+        ? await (async () => {
+            const ref = (await this.ai.assistantModels(chat.assistantId)).reply;
+            return {
+              seesImages: ref ? await this.ai.seesImages(ref) : false,
+              imagesElsewhere: await this.ai.otherSeesImages(ref),
+            };
+          })()
+        : {};
     return {
       chatId: chat.id,
       hasEarlier,
       summary: await this.summaryMark(chat.id),
+      ...sight,
       messages: rows.reverse().map((row) => {
         // The row of a reply in progress is behind what its run has.
         const run = this.runs.get(row.id);
@@ -387,8 +424,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const chat = await this.own(userId, chatId);
     const model = await this.model(chat);
     const attached = await Promise.all(fileIds.map((id) => this.files.row(userId, id, chat.assistantId)));
+    if (attached.filter((row) => row.kind === 'image').length > MESSAGE_IMAGES_MAX)
+      throw new BadRequestException(TOO_MANY_IMAGES);
+    const sees = attached.length > 0 && (await this.ai.seesImages(model.ref));
     // Decided again under the chat's lock below, so two sends at once cannot together exceed the model's room.
-    let plan = attached.length > 0 ? await this.fitFiles(chat, model, attached, text) : [];
+    let plan = attached.length > 0 ? await this.fitFiles(chat, model, attached, text, sees) : [];
     // The rows of the message's files, in order, and their cards; the name is the one shown now, kept for good.
     const fileRows = (messageId: string) =>
       attached.map((row, position) => ({
@@ -411,7 +451,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     try {
       rows = await this.db.transaction(async (tx) => {
         await tx.execute(sql`select id from chats where id = ${chat.id} for update`);
-        if (attached.length > 0) plan = await this.fitFiles(chat, model, attached, text, tx);
+        if (attached.length > 0) plan = await this.fitFiles(chat, model, attached, text, sees, tx);
         const [writing] = await tx
           .select({ id: messages.id })
           .from(messages)
@@ -489,11 +529,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // the first that does not goes as the start that fits in half of what is left, at least LONG_START characters, and
   // it and the ones after it are otherwise named only, for the assistant to open with file_read. Refused only when not
   // even the first file's start fits. The reply's request counts exactly; a message that slips through fails its reply.
+  // A picture counts by its pixels and its line (only its line when the model does not see, `sees`): it goes whole or
+  // is named, never cut.
   private async fitFiles(
     chat: ChatRow,
     model: Model,
     rows: FileRow[],
     text: string,
+    sees: boolean,
     // Under the chat's lock: the send's own transaction, so that it needs no second connection.
     db: Reader = this.db,
   ): Promise<{ end: number | null; included: boolean }[]> {
@@ -534,12 +577,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ),
       );
     let others = text + words.map((row) => row.text).join('\n');
+    let otherImages = 0;
     for (const each of waiting) {
       const other =
         each.included &&
         each.file &&
         (await this.files.row(chat.userId, each.file, chat.assistantId, db).catch(() => null));
-      if (other)
+      if (other && other.kind === 'image') {
+        others += photoLine(each.name, other.id, !sees);
+        if (sees) otherImages += imageTokens({ width: other.width ?? 0, height: other.height ?? 0 });
+      } else if (other)
         others += fileBlock(
           each.name,
           (await this.files.textOf(other, db).catch(() => '')).slice(0, each.end ?? undefined),
@@ -553,6 +600,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       room -
       Math.min(FIXED_ALLOWANCE, Math.floor(room / 4)) -
       tokensOf(others) -
+      otherImages -
       references.reduce((sum, each) => sum + each, 0);
     const plan: { end: number | null; included: boolean }[] = [];
     let stopped = false;
@@ -562,6 +610,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         continue;
       }
       const name = shownName(row);
+      if (row.kind === 'image') {
+        const space = free + (references[index] ?? 0);
+        const whole =
+          tokensOf(photoLine(name, row.id, !sees)) +
+          (sees ? imageTokens({ width: row.width ?? 0, height: row.height ?? 0 }) : 0);
+        plan.push({ end: null, included: whole <= space });
+        if (whole <= space) free = space - whole;
+        continue;
+      }
       const content = await this.files.textOf(row, db);
       const whole = tokensOf(fileBlock(name, content));
       // Its line was reserved: a block takes its place.
@@ -1270,6 +1327,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         await this.finish(run, 'failed', UPDATED);
         throw error;
       }
+      // The provider said the model takes no pictures: it is learned, and the reply is not sent again without them.
+      if (error instanceof AiError && error.code === 'images') {
+        await this.ai.learnNoImages(run.model.ref).catch(() => {});
+        await this.finish(run, 'failed', cannotSeePictures(run.assistantName ?? 'The assistant'));
+        return;
+      }
       const known = error instanceof AiError || error instanceof HttpException;
       if (!known) this.logger.error(`A reply failed: ${kindOf(error)}`);
       if (error instanceof AiError && error.code === 'context') run.tooLong = true;
@@ -1413,6 +1476,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           input: tool.input,
           forModel: (result: unknown) =>
             result && typeof result === 'object' && 'output' in result ? (result as ToolOutcome).output : result,
+          // A picture that file_read gave goes as itself, also when a saved step gives the result back.
+          forModelContent: (result: unknown) => {
+            const image = result && typeof result === 'object' ? (result as ToolOutcome).image : undefined;
+            return image ? { text: photoResult(image.name), images: [image] } : null;
+          },
           run: async (input: unknown, { id, step }: { id: string; step: number }) => {
             // Calls past the limit of one model call do not run.
             const calls = (run.callsInStep.get(step) ?? 0) + 1;
@@ -1529,8 +1597,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // same search, also when the settings changed or the route's refusal was forgotten.
     // The file tools, while the assistant has a file: decided with the other choices, so a recovered reply has the same.
     const hasFiles = await this.files.any(person.id, assistant.id);
+    run.assistantName = assistant.name;
+    // Whether the model sees pictures, chosen with the rest: a recovered reply sends the same request.
+    const sight = {
+      sees: await this.ai.seesImages(run.model.ref),
+      tools: await this.ai.toolImages(run.model.ref),
+    };
     run.choices ??= await savedOnce('choices', async () => ({
       fileTools: hasFiles,
+      images: sight,
       effort: {
         turns: limits.turns,
         callsPerTurn: limits.callsPerTurn,
@@ -1540,6 +1615,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ownSearch: ownSearch !== null,
     }));
     run.effort = run.choices.effort;
+    run.images = run.choices.images ?? sight;
     if (!run.choices.ownSearch) ownSearch = null;
     else if (!ownSearch)
       ownSearch = await this.ai.ownSearchFor(run.model.ref, run.effort.callsPerTurn, true).catch(() => null);
@@ -1565,6 +1641,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           userId: person.id,
           assistantId: assistant.id,
           files: this.files,
+          images: run.images,
           maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
           used: (text) => {
             pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
@@ -1678,10 +1755,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const steps = taskSteps.get(row.id);
       const file = attached.texts.get(row.id);
       const reads = attached.reads.get(row.id);
+      const images = attached.images.get(row.id);
+      const readImages = attached.readImages.get(row.id);
       return {
         ...row,
         ...(file !== undefined && { text: withFile(file, row.text) }),
         ...(reads && { results: reads }),
+        ...(images && { images }),
+        ...(readImages && { resultImages: readImages }),
         ...(row.seq === recent?.seq && { webReferences: recent.note }),
         ...(steps && { steps }),
         ...(row.role === 'user' && row.seq > answered && { required: true }),
@@ -1689,14 +1770,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     });
     const offered = new Set(Object.keys(runTools));
     const fixed = cost(instructions(true, '')) + cost(toolsText);
-    // What each turn costs as it is sent: its text, its calls and the message around it. One count for the fitting,
-    // the check and the estimate.
+    // What each turn costs as it is sent: its text, its calls and the message around it, and its pictures by their
+    // pixels. One count for the fitting, the check and the estimate.
+    const pictures = (images: ImageRef[] | undefined) =>
+      (images ?? []).reduce((sum, each) => sum + imageTokens(each), 0);
     const turnCost = (turn: ChatTurn, of: (text: string) => number) =>
       of(turn.content) +
       PER_MESSAGE +
+      (turn.role === 'user' ? pictures(turn.images) : 0) +
       (turn.role === 'assistant' ? (turn.tools ?? []) : []).reduce(
         (sum, call) =>
-          sum + of(`${call.name}${call.result}${call.input === undefined ? '' : JSON.stringify(call.input)}`),
+          sum +
+          of(`${call.name}${call.result}${call.input === undefined ? '' : JSON.stringify(call.input)}`) +
+          pictures(call.images),
         0,
       );
     // The person's newest message is always sent, with its memory block.
@@ -1739,11 +1825,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             tools: step.calls.map((call) => ({
               name: call.name,
               input: call.input,
-              result: JSON.stringify(
-                call.output && typeof call.output === 'object' && 'output' in call.output
-                  ? (call.output as ToolOutcome).output
-                  : call.output,
-              ),
+              result: call.images?.[0]
+                ? photoResult(call.images[0].name)
+                : JSON.stringify(
+                    call.output && typeof call.output === 'object' && 'output' in call.output
+                      ? (call.output as ToolOutcome).output
+                      : call.output,
+                  ),
+              ...(call.images && { images: call.images }),
             })),
           }),
         });
@@ -1751,7 +1840,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const goingCost = () => going.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
       for (const turn of going) {
         if (goingCost() <= left / 2) break;
-        if (turn.role === 'assistant') for (const call of turn.tools ?? []) call.result = LEFT_OUT;
+        if (turn.role === 'assistant')
+          for (const call of turn.tools ?? []) {
+            call.result = LEFT_OUT;
+            call.images = undefined;
+          }
       }
       while (going.length > 1 && goingCost() > left / 2) going.shift();
     }
@@ -1782,6 +1875,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...(attached.partial && { withoutTools: false as const, toolsRefused: TOOLS_NEEDED }),
       messages: conversation,
       durable: durableReply,
+      // The pictures that the messages and the tools' results name, read as the request is sent.
+      images: (image: ImageRef) => this.loadImage(run, image),
       // After each step that called tools: whether the person's messages wait to join, saved once as a step.
       ...(run.boundaries && {
         boundary: (steps: number) => savedOnce(`boundary:${steps}`, () => this.waiting(run)),
@@ -1880,11 +1975,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   ): Promise<{
     texts: Map<string, string>;
     reads: Map<string, Record<string, string>>;
+    images: Map<string, ImageRef[]>;
+    readImages: Map<string, Record<string, ImageRef>>;
     inView: boolean;
     partial: boolean;
   }> {
     const texts = new Map<string, string>();
     const reads = new Map<string, Record<string, string>>();
+    const images = new Map<string, ImageRef[]>();
+    const readImages = new Map<string, Record<string, ImageRef>>();
     // The model that writes this reply, for the next reply's check of a change.
     const model = `${run.model.ref.connectionId}:${run.model.ref.model}`;
     await this.db.update(messages).set({ model }).where(eq(messages.id, run.id));
@@ -1966,7 +2065,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       })),
     ];
     // A workflow that began on a build without files takes no such step, so that it recovers as it was saved.
-    if (run.fileStep === false) return { texts, reads, inView: false, partial: false };
+    if (run.fileStep === false) return { texts, reads, images, readImages, inView: false, partial: false };
     // Otherwise always a step, also with no file, so that a recovered reply takes its steps in the same order.
     run.files ??= await savedOnce('files', async () => {
       if (occurrences.length === 0) return { kept: [], leaving: [] };
@@ -2014,9 +2113,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const fileChars = new Map<string, number>();
     if (!run.fileContents) {
       const contents = new Map<string, string>();
+      const pictures = new Map<string, ImageRef>();
       for (const each of occurrences)
         if (kept.has(each.id) && each.fileId && each.included !== false) {
           const file = await this.files.row(run.userId, each.fileId, run.assistantId).catch(() => null);
+          // A picture is kept as a reference: its bytes are read as the request is sent.
+          if (file?.kind === 'image') {
+            pictures.set(each.id, {
+              fileId: file.id,
+              name: each.name,
+              width: file.width ?? 0,
+              height: file.height ?? 0,
+            });
+            continue;
+          }
           const text = file && (await this.files.textOf(file).catch(() => null));
           if (typeof text !== 'string') continue;
           fileChars.set(each.id, text.length);
@@ -2031,19 +2141,57 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           );
         }
       run.fileContents = contents;
+      run.fileImages = pictures;
     }
     const contents = run.fileContents;
+    const pictures = run.fileImages ?? new Map<string, ImageRef>();
+    const sight = run.images ?? { sees: false, tools: false };
+    // A picture goes as itself on a model that sees it (one that a read gave, on a route that takes it in a result).
+    const shows = (each: { id: string; callId?: string }) =>
+      pictures.has(each.id) && sight.sees && (each.callId === undefined || sight.tools);
+    const pictureCost = (picture: ImageRef) => cost(photoLine(picture.name, picture.fileId)) + imageTokens(picture);
     // What this reply answers always goes, its words included; the rest share half of what is left, newest first.
     const requiredCost =
       occurrences
         .filter((each) => each.seq > answered)
-        .reduce((sum, each) => sum + cost(contents.get(each.id) ?? ''), 0) +
+        .reduce((sum, each) => {
+          const picture = pictures.get(each.id);
+          return sum + (picture ? (shows(each) ? pictureCost(picture) : 0) : cost(contents.get(each.id) ?? ''));
+        }, 0) +
       before
         .filter((row) => row.role === 'user' && row.seq > answered)
         .reduce((sum, row) => sum + cost(row.text) + PER_MESSAGE, 0);
     let older = Math.floor(Math.max(0, room - requiredCost) / 2);
-    const pieces: { messageId: string; position: number; text: string }[] = [];
+    const pieces: { messageId: string; position: number; text: string; image?: ImageRef }[] = [];
+    // At most IMAGES_IN_VIEW pictures go, the newest; the others are named, as text that does not fit.
+    let pictured = 0;
     for (const each of [...occurrences].sort((a, b) => b.seq - a.seq || b.order - a.order)) {
+      const picture = pictures.get(each.id);
+      if (picture) {
+        let goes = shows(each) && pictured < IMAGES_IN_VIEW;
+        if (goes && each.seq <= answered) {
+          const size = pictureCost(picture);
+          if (size > older) goes = false;
+          else older -= size;
+        }
+        if (goes) pictured += 1;
+        if (each.callId === undefined)
+          pieces.push({
+            messageId: each.messageId,
+            position: each.position ?? 0,
+            text: goes
+              ? photoLine(picture.name, picture.fileId)
+              : sight.sees
+                ? fileReference(each.name, false, each.fileId, true)
+                : photoLine(picture.name, picture.fileId, true),
+            ...(goes && { image: picture }),
+          });
+        else if (goes) {
+          reads.set(each.messageId, { ...reads.get(each.messageId), [each.callId]: photoResult(picture.name) });
+          readImages.set(each.messageId, { ...readImages.get(each.messageId), [each.callId]: picture });
+        }
+        continue;
+      }
       let block = contents.get(each.id) ?? null;
       if (block !== null && each.seq <= answered) {
         const size = cost(block);
@@ -2069,12 +2217,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           [each.callId]: block ?? `Read ${each.name} (the file has since been deleted).`,
         });
     }
-    // A message's files, in their order, before its words.
-    for (const piece of [...pieces].sort((a, b) => a.position - b.position))
+    // A message's files, in their order, before its words; its pictures in the same order.
+    for (const piece of [...pieces].sort((a, b) => a.position - b.position)) {
       texts.set(
         piece.messageId,
         texts.has(piece.messageId) ? `${texts.get(piece.messageId)}\n${piece.text}` : piece.text,
       );
+      if (piece.image) images.set(piece.messageId, [...(images.get(piece.messageId) ?? []), piece.image]);
+    }
     // A file this reply answers that goes only in part (or is only named), by its cut: the model must be able to read on. Decided with the
     // reply's first request, and saved with the request, so a recovered reply keeps it.
     run.filePartial ??= occurrences.some(
@@ -2085,23 +2235,53 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         (each.included === false || (each.end !== null && each.end < (fileChars.get(each.id) ?? 0))),
     );
     const partial = run.filePartial;
-    return { texts, reads, inView: run.files.kept.length > 0, partial };
+    return { texts, reads, images, readImages, inView: run.files.kept.length > 0, partial };
+  }
+
+  // A picture's resized copy as a request sends it, read once for the reply and never kept beyond it. A file deleted
+  // meanwhile becomes its line.
+  private async loadImage(run: Run, image: ImageRef) {
+    run.imageBytes ??= new Map();
+    let found = run.imageBytes.get(image.fileId);
+    if (found === undefined) {
+      const row = await this.files.row(run.userId, image.fileId, run.assistantId).catch(() => null);
+      const copy = row && (await this.files.copyOf(row, 'sized'));
+      found = copy ? { data: copy.bytes, mediaType: copy.type } : null;
+      run.imageBytes.set(image.fileId, found);
+    }
+    return found ?? { text: fileReference(image.name, true) };
   }
 
   // Saved steps as they are sent again: a part of a file that a step read is read again from where it was, or said to
-  // be deleted.
+  // be deleted; a picture goes as itself again, by reference, where the model and its route take it.
   private async readSteps(run: Run, steps: SavedStep[]): Promise<SavedStep[]> {
     const out: SavedStep[] = [];
     for (const step of steps) {
-      const calls = [];
+      const calls: SavedStep['calls'] = [];
       for (const call of step.calls) {
-        const kept = (call.output as { fileRead?: { fileId: string; name: string; start: number; end: number } } | null)
-          ?.fileRead;
+        const kept = (
+          call.output as {
+            fileRead?: { fileId: string; name: string; start: number; end: number; image?: boolean };
+          } | null
+        )?.fileRead;
         if (!kept) {
           calls.push(call);
           continue;
         }
         const file = await this.files.row(run.userId, kept.fileId, run.assistantId).catch(() => null);
+        if (kept.image) {
+          const sight = run.images ?? { sees: false, tools: false };
+          if (!file) calls.push({ ...call, output: { error: `${kept.name} has since been deleted.` } });
+          else if (!sight.sees || !sight.tools)
+            calls.push({ ...call, output: { error: sight.sees ? noToolImages(kept.name) : cannotSee(kept.name) } });
+          else
+            calls.push({
+              ...call,
+              output: { id: kept.fileId, name: kept.name, image: true },
+              images: [{ fileId: file.id, name: kept.name, width: file.width ?? 0, height: file.height ?? 0 }],
+            });
+          continue;
+        }
         const text = file && (await this.files.textOf(file).catch(() => null));
         if (typeof text !== 'string') {
           calls.push({ ...call, output: { error: `${kept.name} has since been deleted.` } });

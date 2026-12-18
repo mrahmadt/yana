@@ -1,4 +1,13 @@
-export type AiErrorCode = 'auth' | 'not_found' | 'rate_limited' | 'network' | 'provider' | 'unsupported' | 'context';
+export type AiErrorCode =
+  | 'auth'
+  | 'not_found'
+  | 'rate_limited'
+  | 'network'
+  | 'provider'
+  | 'unsupported'
+  | 'context'
+  // The model does not take pictures, as the provider said in so many words.
+  | 'images';
 
 // A failure of a provider. Its message is a short sentence that is safe to show a person: it never holds a key, a
 // token or anything that the provider sent back.
@@ -36,6 +45,15 @@ export function contextRefusal(text: string): { limit?: number } | null {
     if (limit >= 1024 && limit <= 10_000_000) return { limit };
   }
   return {};
+}
+
+// A refusal of a request because the model does not take pictures at all: the provider's words for unsupported image
+// input (OpenRouter, Ollama, vLLM, OpenAI, LM Studio), never a picture's size, count or damage.
+const IMAGE_REFUSAL =
+  /(does not|doesn't|do not|cannot) (support|accept|take) (image|vision)|image (input|content)s? (is |are )?not supported|(image|vision) (input )?(is |are )?not (supported|enabled)|no endpoints found that support image input|not a multimodal model|image_url is only supported by certain models|model does not support images/i;
+
+export function imageRefusal(text: string): boolean {
+  return IMAGE_REFUSAL.test(text);
 }
 
 // Google answers an unknown key with 400, and Anthropic an account without credit with 400.
@@ -91,6 +109,8 @@ function isTimeout(error: unknown): boolean {
 // The error for an HTTP answer that is not a success. `text` is what the provider said; it is read only to tell kinds
 // of failure apart and is never copied into the message.
 export function httpError(status: number, text: string, label: string): AiError {
+  if (status >= 400 && status < 500 && status !== 429 && imageRefusal(text))
+    return new AiError('images', `${label} says the model cannot see pictures.`);
   const context = status !== 429 ? contextRefusal(text) : null;
   if (context) return new AiError('context', `${label} says the chat is too long for the model.`, context.limit);
   if (status === 401 || status === 403 || (status === 400 && UNKNOWN_KEY.test(text))) {
@@ -123,6 +143,7 @@ export function toAiError(error: unknown, label: string): AiError {
     const text = [current.message, current.responseBody].filter((part) => typeof part === 'string').join('\n');
     const context = text ? contextRefusal(text) : null;
     if (context) return new AiError('context', `${label} says the chat is too long for the model.`, context.limit);
+    if (text && imageRefusal(text)) return new AiError('images', `${label} says the model cannot see pictures.`);
   }
   if (isTimeout(error)) return new AiError('network', `${label} did not answer in time.`);
   if (isConnectionFailure(error)) return new AiError('network', `${label} could not be reached.`);
