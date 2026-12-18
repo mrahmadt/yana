@@ -40,6 +40,7 @@ import {
   files,
   messageFiles,
   messages,
+  savedReplies,
   spaces,
   user,
 } from '../db/schema';
@@ -716,7 +717,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     try {
       [reply] = await this.db.transaction(async (tx) => {
         await tx.execute(sql`select id from chats where id = ${chat.id} for update`);
-        return tx
+        const replaced = await tx
           .update(messages)
           .set({
             status: 'streaming',
@@ -739,6 +740,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             ),
           )
           .returning();
+        // Try again replaces the answer, unlike Keep going. The old copy is now the only one of its kind.
+        if (replaced.length)
+          await tx
+            .update(savedReplies)
+            .set({ messageId: null })
+            .where(and(eq(savedReplies.userId, userId), eq(savedReplies.messageId, messageId)));
+        return replaced;
       });
     } catch (error) {
       // A message that was sent at the same moment has its reply in progress.

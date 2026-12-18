@@ -661,7 +661,7 @@
     "saveFailed": "Couldn’t save this reply. Tap the bookmark to try again.",
     "removeFailed": "Couldn’t remove this saved reply. Try again.",
     "changed": "This reply changed. Reopen the chat and try again.",
-    "openToRemove": "The original chat was deleted. Open Saved replies to remove this copy.",
+    "openToRemove": "The original reply is no longer in the chat. Open Saved replies to remove this copy.",
     "search": "Search",
     "searchHint": "Title, reply text or assistant",
     "clearSearch": "Clear search",
@@ -679,9 +679,9 @@
     "savedAt": "<assistant>{{name}}</assistant> · Saved <date>{{date}}</date>",
     "back": "Back to saved replies",
     "missing": "This reply is no longer saved.",
-    "originalGone": "The original chat was deleted.",
+    "originalGone": "The original reply is no longer in the chat.",
     "confirmTitle": "Remove this saved reply?",
-    "confirmBody": "The original chat was deleted. You won’t be able to get this reply back.",
+    "confirmBody": "The original reply is no longer in the chat. You won’t be able to get this copy back.",
     "confirmRemove": "Remove"
   },
   "settings": {

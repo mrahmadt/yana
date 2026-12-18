@@ -3,8 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { withEvents } from './activity';
 
-export function useMe() {
-  return useQuery({ queryKey: ['me'], queryFn: () => api<Me>('GET', '/api/me') });
+export function useMe(userId: string | undefined) {
+  return useQuery({ queryKey: ['me', userId], queryFn: () => api<Me>('GET', '/api/me'), enabled: Boolean(userId) });
 }
 
 export function useAssistants(spaceId: string | undefined) {

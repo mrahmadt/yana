@@ -86,6 +86,9 @@ function heard(queryClient: QueryClient, event: ChatEvent) {
     learn(event.assistantId, { chatId: event.chatId, read: event.read });
   } else if (event.type === 'message' && event.message.role === 'assistant') {
     const { message } = event;
+    // Try again can replace a saved answer under the same message ID.
+    if (message.attempt > 1 && message.status === 'streaming' && !message.text)
+      void queryClient.invalidateQueries({ queryKey: ['saved-replies'] });
     const mark: ReplyMark = { id: message.id, seq: message.seq, attempt: message.attempt, status: message.status };
     const was = known.get(event.assistantId)?.newest ?? listed(queryClient, event.assistantId)?.newest ?? null;
     learn(event.assistantId, { chatId: event.chatId, newest: mark });
@@ -117,6 +120,7 @@ export function ActivityFeed({ onPause }: { onPause: (pause: AccessPause | null)
         onOpen: () => {
           onPause(null);
           void queryClient.invalidateQueries({ queryKey: ['assistants'] });
+          void queryClient.invalidateQueries({ queryKey: ['saved-replies'] });
         },
         onPause,
         onAuthRequired: () => {

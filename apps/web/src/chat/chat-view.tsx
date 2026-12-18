@@ -45,7 +45,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useOutletContext } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { sawReply } from '../app/activity';
-import { removeSavedReply, saveReply } from '../app/saved-replies';
+import { removeSavedReply, type SavedScope, saveReply } from '../app/saved-replies';
 import type { ShellContext } from '../app/shell';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
@@ -419,7 +419,7 @@ export function ChatView({ assistant, marks }: { assistant: AssistantView; marks
                           />
                           <ReplyActions
                             message={message}
-                            spaceId={assistant.spaceId}
+                            scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
                             savedId={saved ? (saved.get(message.id) ?? null) : undefined}
                             timeZone={me.user.timeZone ?? undefined}
                             readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
@@ -717,14 +717,14 @@ export function Sources({ sources }: { sources: { title: string; url: string }[]
 // Under a reply that has ended: copy it, save it, read it aloud, and when it was written.
 function ReplyActions({
   message,
-  spaceId,
+  scope,
   savedId,
   timeZone,
   readAloud,
   announce,
 }: {
   message: ChatMessage;
-  spaceId: string;
+  scope: SavedScope;
   // undefined until the space's bookmarks are known; null for an unsaved reply.
   savedId: string | null | undefined;
   timeZone?: string;
@@ -757,8 +757,8 @@ function ReplyActions({
     setSaving(true);
     setSaveError('');
     try {
-      if (savedId) await removeSavedReply(client, spaceId, savedId);
-      else await saveReply(client, spaceId, message);
+      if (savedId) await removeSavedReply(client, scope, savedId);
+      else await saveReply(client, scope, message);
       announce(savedId ? t('savedReplies.removed') : t('savedReplies.saved'));
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {

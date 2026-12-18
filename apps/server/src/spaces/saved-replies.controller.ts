@@ -164,6 +164,6 @@ export class SavedRepliesController {
     if (removed) return;
     const [copy] = await this.db.select(mark).from(savedReplies).where(target);
     if (!copy) throw new NotFoundException('This saved reply no longer exists');
-    throw new ConflictException('The original chat was deleted. Confirm removing the saved reply.');
+    throw new ConflictException('The original reply is no longer in the chat. Confirm removing the saved reply.');
   }
 }

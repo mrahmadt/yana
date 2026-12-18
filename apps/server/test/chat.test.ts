@@ -2197,6 +2197,43 @@ describe('effort and Keep going', () => {
     return ended;
   };
 
+  it('keeps a saved copy separate when Try again replaces the answer after a failed continuation', async () => {
+    const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
+    const path = `/api/spaces/${spaceId}/saved-replies`;
+    await effortOf(2);
+    ai.calls.push({ name: 'web_fetch', args: [{ url: 'http://127.0.0.1:1/paused' }] });
+    const paused = await say('Check before going on');
+    const saved = await admin.post(path, { messageId: paused.id, attempt: paused.attempt });
+    expect(saved.status).toBe(201);
+    const original = ai.reply;
+    const page = await listen(admin);
+    try {
+      ai.fail = 500;
+      const failed = await goOn(paused);
+      expect(failed.status).toBe('failed');
+      ai.fail = 0;
+      ai.reply = ['A different answer'];
+      const retry = await admin.post(`/api/chats/${chat}/messages/${paused.id}/retry`, { attempt: failed.attempt });
+      expect(retry.status).toBe(201);
+      const next = await page.ended(paused.id, failed.attempt + 1);
+      expect(next.text).toBe('A different answer');
+      expect((await admin.get(`${path}/marks`)).json).toContainEqual({ ...saved.json, messageId: null });
+      expect((await admin.request('DELETE', `${path}/${saved.json.id}`)).status).toBe(409);
+      const added = await admin.post(path, { messageId: next.id, attempt: next.attempt });
+      expect(added.json.id).not.toBe(saved.json.id);
+      expect((await admin.get(path)).json).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: saved.json.id, text: paused.text, messageId: null }),
+          expect.objectContaining({ id: added.json.id, text: next.text, messageId: next.id }),
+        ]),
+      );
+    } finally {
+      page.close();
+      ai.fail = 0;
+      ai.reply = original;
+    }
+  });
+
   it('goes on twice in a row, each time after what it said', async () => {
     await effortOf(2);
     ai.calls.push({ name: 'web_fetch', args: [{ url: 'http://127.0.0.1:1/one' }] });
