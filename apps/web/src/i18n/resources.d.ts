@@ -3,6 +3,7 @@ export default interface Resources {
   "en": {
     "activity": {
       "couldntFinish": "Couldn’t finish",
+      "needsYou": "Needs you",
       "paused": "Paused",
       "working": "Working…"
     },
@@ -79,6 +80,12 @@ export default interface Resources {
     "chat": {
       "announceJoined": "Your message was added to the current task",
       "announceWaiting": "Your message waits for the current reply",
+      "approval": {
+        "allow": "Allow once",
+        "deny": "Deny",
+        "messageCounts": "Sending a message counts as Deny.",
+        "title": "<name>{{name}}</name> wants to {{action}}"
+      },
       "chatWith": "Chat with {{name}}",
       "code": "Code",
       "commands": {
@@ -1194,6 +1201,7 @@ export default interface Resources {
       "state": {
         "couldntFinish": "couldn’t finish",
         "main": "main assistant",
+        "needsYou": "needs you",
         "newReply": "new reply",
         "paused": "paused",
         "working": "working"

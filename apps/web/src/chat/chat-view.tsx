@@ -21,6 +21,7 @@ import {
   FileText,
   FolderSearch,
   Globe,
+  Hand,
   Loader2,
   Paperclip,
   Play,
@@ -65,6 +66,7 @@ import {
   uploadFile,
 } from '../files/files';
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
+import { ApprovalCard, Approvals } from './approval-card';
 import { copyText } from './clipboard';
 import { useCommandMenu } from './command-menu';
 import { useCommandResults } from './command-results';
@@ -176,6 +178,8 @@ export function ChatView({
     .flatMap((message) => message.tools.flatMap((call) => pagePicturesOf(call).map((picture) => picture.url)))
     .join('\n');
   const pictures = useMemo(() => new Set(pictureList ? pictureList.split('\n') : []), [pictureList]);
+  // What an approval card needs from the chat: whose request it is, and reading the chat again after an answer.
+  const approvals = useMemo(() => ({ name: assistant.name, reload: chat.reload }), [assistant.name, chat.reload]);
   const onItsWay = sending && (newest?.seq ?? 0) <= sending.after ? sending : null;
   const ready = readyFiles(attached);
   // A message can be sent while a reply is being written: it joins the reply's task, or waits for it. Files alone are
@@ -445,66 +449,70 @@ export function ChatView({
           )}
           {(chat.messages.length > 0 || onItsWay) && (
             <OpenFile.Provider value={setPreviewing}>
-              <PictureAddresses.Provider value={pictures}>
-                <ol ref={followList} className="chat-messages">
-                  {chat.messages.flatMap((message) => [
-                    <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
-                      {message.role === 'user' ? (
-                        <>
-                          {message.files && <MessageFiles files={message.files} onOpen={setPreviewing} />}
-                          {message.text !== '' && (
-                            <div className="bubble">
-                              <p dir={dirOf(message.text)}>{message.text}</p>
-                            </div>
-                          )}
-                          {message.delivery && (
-                            <p className="message-note">
-                              {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
-                            </p>
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          <Reply
-                            message={message}
-                            name={assistant.name}
-                            onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
-                            onKeepGoing={
-                              message === newest && message.continuable ? () => void chat.keepGoing(message) : undefined
-                            }
-                            busy={chat.busy}
-                          />
-                          <ReplyActions
-                            message={message}
-                            scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
-                            savedId={saved ? (saved.get(message.id) ?? null) : undefined}
-                            timeZone={me.user.timeZone ?? undefined}
-                            readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
-                            announce={setAnnounce}
-                          />
-                        </>
-                      )}
-                    </li>,
-                    ...(chat.summary?.throughSeq === message.seq
-                      ? [
-                          <li key="summary" className="chat-divider">
-                            {t('chat.summarized', { name: assistant.name })}
-                          </li>,
-                        ]
-                      : []),
-                  ])}
-                  {onItsWay && (
-                    <li className="message user">
-                      <MessageFiles files={onItsWay.files} />
-                      {onItsWay.text !== '' && (
-                        <div className="bubble">
-                          <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
-                        </div>
-                      )}
-                    </li>
-                  )}
-                </ol>
-              </PictureAddresses.Provider>
+              <Approvals.Provider value={approvals}>
+                <PictureAddresses.Provider value={pictures}>
+                  <ol ref={followList} className="chat-messages">
+                    {chat.messages.flatMap((message) => [
+                      <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
+                        {message.role === 'user' ? (
+                          <>
+                            {message.files && <MessageFiles files={message.files} onOpen={setPreviewing} />}
+                            {message.text !== '' && (
+                              <div className="bubble">
+                                <p dir={dirOf(message.text)}>{message.text}</p>
+                              </div>
+                            )}
+                            {message.delivery && (
+                              <p className="message-note">
+                                {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
+                              </p>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <Reply
+                              message={message}
+                              name={assistant.name}
+                              onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
+                              onKeepGoing={
+                                message === newest && message.continuable
+                                  ? () => void chat.keepGoing(message)
+                                  : undefined
+                              }
+                              busy={chat.busy}
+                            />
+                            <ReplyActions
+                              message={message}
+                              scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
+                              savedId={saved ? (saved.get(message.id) ?? null) : undefined}
+                              timeZone={me.user.timeZone ?? undefined}
+                              readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
+                              announce={setAnnounce}
+                            />
+                          </>
+                        )}
+                      </li>,
+                      ...(chat.summary?.throughSeq === message.seq
+                        ? [
+                            <li key="summary" className="chat-divider">
+                              {t('chat.summarized', { name: assistant.name })}
+                            </li>,
+                          ]
+                        : []),
+                    ])}
+                    {onItsWay && (
+                      <li className="message user">
+                        <MessageFiles files={onItsWay.files} />
+                        {onItsWay.text !== '' && (
+                          <div className="bubble">
+                            <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
+                          </div>
+                        )}
+                      </li>
+                    )}
+                  </ol>
+                </PictureAddresses.Provider>
+              </Approvals.Provider>
             </OpenFile.Provider>
           )}
           {chat.phase === 'ready' && <FileNotices assistant={assistant} onFileDeleted={chat.reload} />}
@@ -679,11 +687,12 @@ export function Reply({
   // The files the assistant handed back, as cards under what it wrote.
   const shared = sharedFiles(message);
   const openFile = useContext(OpenFile);
-  // Still writing, with nothing that shows it: no text since the last call, and no call running.
+  // Still writing, with nothing that shows it: no text since the last call, and no call running or waiting for the
+  // person.
   const waiting =
     message.status === 'streaming' &&
     pieces.at(-1)?.kind !== 'text' &&
-    !message.tools.some((call) => call.status === 'running');
+    !message.tools.some((call) => call.status === 'running' || call.status === 'waiting');
   return (
     <>
       {pieces.map((piece, index) =>
@@ -1044,7 +1053,16 @@ function PagePictures({ pictures, folded }: { pictures: PagePicture[]; folded: b
 // One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page and shows
 // its pictures (`pictures`: shown, waiting to be asked for, or under another read of the page); a search opens to
 // what it found.
-export function ToolLine({
+export function ToolLine(props: Parameters<typeof CallLine>[0]) {
+  const approvals = useContext(Approvals);
+  // A call that waits for the person's approval is a card where its line would be.
+  const { call } = props;
+  if (call.status === 'waiting' && call.approval && approvals)
+    return <ApprovalCard call={{ ...call, approval: call.approval }} {...approvals} />;
+  return <CallLine {...props} />;
+}
+
+function CallLine({
   call,
   pictures: picturesShown = 'open',
 }: {
@@ -1053,7 +1071,13 @@ export function ToolLine({
 }) {
   const { t } = useTranslation();
   const Icon =
-    call.status === 'running' ? Loader2 : call.status === 'failed' ? CircleAlert : (TOOL_ICONS[call.name] ?? Check);
+    call.status === 'running'
+      ? Loader2
+      : call.status === 'failed'
+        ? CircleAlert
+        : call.status === 'waiting'
+          ? Hand
+          : (TOOL_ICONS[call.name] ?? Check);
   const links = call.links ?? [];
   const openFile = useContext(OpenFile);
   // A file read opens its preview, as a page read links its page; a deleted file is only named.

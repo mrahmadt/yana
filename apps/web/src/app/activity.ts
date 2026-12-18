@@ -1,9 +1,10 @@
 import {
-  type AssistantActivity,
+  type AssistantState,
   type AssistantView,
   type ChatEvent,
   laterRead,
   laterReply,
+  needsYouOf,
   type ReadMark,
   type ReplyMark,
 } from '@app/contracts';
@@ -18,13 +19,14 @@ import { i18n } from '../i18n';
 // item of a list of states (the sidebar's names for screen readers).
 const ACTIVITY_KEYS = {
   working: 'working',
+  'needs-you': 'needsYou',
   'couldnt-finish': 'couldntFinish',
   paused: 'paused',
-} as const satisfies Partial<Record<AssistantActivity, string>>;
-export function activityWords(activity: AssistantActivity): string | null {
+} as const satisfies Partial<Record<AssistantState, string>>;
+export function activityWords(activity: AssistantState): string | null {
   return activity === 'ready' ? null : i18n.t(`activity.${ACTIVITY_KEYS[activity]}`);
 }
-export function activityState(activity: AssistantActivity): string | null {
+export function activityState(activity: AssistantState): string | null {
   return activity === 'ready' ? null : i18n.t(`sidebar.state.${ACTIVITY_KEYS[activity]}`);
 }
 
@@ -83,7 +85,8 @@ export function sawReply(queryClient: QueryClient, assistantId: string, read: Re
   update(queryClient, assistantId);
 }
 
-function heard(queryClient: QueryClient, event: ChatEvent) {
+// Exported for tests.
+export function heard(queryClient: QueryClient, event: ChatEvent) {
   if (event.type === 'read' || event.type === 'reset') {
     learn(event.assistantId, event);
     // A reset can leave a saved reply open in another tab as the only copy.
@@ -93,15 +96,43 @@ function heard(queryClient: QueryClient, event: ChatEvent) {
     // Try again can replace a saved answer under the same message ID.
     if (message.attempt > 1 && message.status === 'streaming' && !message.text)
       void queryClient.invalidateQueries({ queryKey: ['saved-replies'] });
-    const mark: ReplyMark = { id: message.id, seq: message.seq, attempt: message.attempt, status: message.status };
+    const mark: ReplyMark = {
+      id: message.id,
+      seq: message.seq,
+      attempt: message.attempt,
+      status: message.status,
+      ...(needsYouOf(message) && { needsYou: true }),
+    };
     const was = known.get(event.assistantId)?.newest ?? listed(queryClient, event.assistantId)?.newest ?? null;
     learn(event.assistantId, { chatId: event.chatId, newest: mark });
     const now = known.get(event.assistantId)?.newest;
     // Done plays only when this page saw the reply being written and then finish.
     if (was?.status === 'streaming' && now?.status === 'complete' && was.id === now.id && was.attempt === now.attempt)
       playDone(event.assistantId);
+  } else if (event.type === 'tool') {
+    // A call of the newest reply starts or stops waiting for the person's approval: Needs you follows it.
+    const assistantId = assistantOfChat(queryClient, event.chatId);
+    const newest = assistantId ? (known.get(assistantId)?.newest ?? listed(queryClient, assistantId)?.newest) : null;
+    if (!assistantId || !newest || newest.id !== event.messageId || newest.attempt !== event.attempt) return;
+    if (newest.status !== 'streaming' || (event.call.status !== 'waiting' && !event.call.approval)) return;
+    const needsYou = event.call.status === 'waiting';
+    if (Boolean(newest.needsYou) === needsYou) return;
+    const { needsYou: _was, ...rest } = newest;
+    learn(assistantId, { newest: needsYou ? { ...rest, needsYou } : rest });
+    update(queryClient, assistantId);
+    return;
   } else return;
   update(queryClient, event.assistantId);
+}
+
+// The assistant of a chat, as the page knows it.
+function assistantOfChat(queryClient: QueryClient, chatId: string): string | undefined {
+  for (const [id, activity] of known) if (activity.chatId === chatId) return id;
+  for (const [, list] of queryClient.getQueriesData<AssistantView[]>({ queryKey: ['assistants'] })) {
+    const found = list?.find((assistant) => assistant.chatId === chatId);
+    if (found) return found.id;
+  }
+  return undefined;
 }
 
 function listed(queryClient: QueryClient, assistantId: string): AssistantView | undefined {
