@@ -13,7 +13,7 @@ export function CommandDescription({ command }: { command: Command }) {
   );
 }
 
-// Focus stays in the message box. Only an explicit selection (arrows or a tap) or a full command runs an action.
+// Suggestions edit the draft. Only submitting a complete command runs an action.
 export function useCommandMenu(
   box: RefObject<HTMLTextAreaElement | null>,
   draft: string,
@@ -61,25 +61,31 @@ export function useCommandMenu(
     setOpen(true);
   }
 
-  function submit(picked?: Command) {
-    if (!match) return;
-    const command = picked ?? selected ?? match.command;
-    if (disabled(command)) return;
+  function insert(command: Command) {
+    const text = command === 'find' ? '/find ' : `/${command}`;
+    box.current?.focus();
+    setIndex(-1);
+    setOpen(false);
+    setDraft(text);
+    // Picking an already complete name does not change the textarea value or move its caret.
+    if (text === draft) box.current?.setSelectionRange(text.length, text.length);
+  }
+
+  function submit() {
+    if (!match || disabled(selected ?? match.command)) return;
+    if (selected) return insert(selected);
+    const { command, argument } = match;
+    if (command === 'find' && !argument) return insert(command);
     box.current?.focus();
     if (!command) {
-      // Enter on /co completes the name. It takes another Enter to spend a model call.
-      if (options.length === 1) change(`/${options[0]}`);
+      if (options.length === 1 && options[0]) insert(options[0]);
       else setOpen(true);
-      return;
-    }
-    if (command === 'find' && !match.argument) {
-      change('/find ');
       return;
     }
     setIndex(-1);
     setOpen(false);
     setDraft('');
-    run(command, match.argument);
+    run(command, argument);
   }
 
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
@@ -136,7 +142,7 @@ export function useCommandMenu(
               tabIndex={-1}
               disabled={disabled(command)}
               onPointerDown={(event) => event.preventDefault()}
-              onClick={() => submit(command)}
+              onClick={() => insert(command)}
             >
               <CommandDescription command={command} />
             </button>

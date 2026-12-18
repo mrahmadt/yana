@@ -1,6 +1,6 @@
-import type { AssistantView, ChatMatches, CompactResult, ResetPreview } from '@app/contracts';
+import type { AssistantView, ChatMatches, CompactResult, Me, ResetPreview } from '@app/contracts';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog } from '../components/overlay';
@@ -12,20 +12,20 @@ import { type Command, commands } from './commands';
 import { dirOf } from './direction';
 
 type Result =
-  | { kind: 'help' | 'usage' | 'about' }
+  | { kind: 'help' | 'usage' | 'about' | 'compact' }
   | { kind: 'find'; data: ChatMatches; query: string }
   | { kind: 'reset'; data: ResetPreview }
   | { kind: 'notice' | 'error'; text: string };
 
 type Inspect = Exclude<Command, 'files' | 'settings' | 'stop'>;
 
-// Run actions from the person's selection, never from rendering a dialog or opening a saved draft.
+// Run actions on submission, never from a suggestion, a render or a saved draft.
 export function useCommandResults(
   chatId: string | null,
   assistant: AssistantView,
   deletedThrough: number,
   reset: (preview: ResetPreview) => Promise<void>,
-  timeZone?: string,
+  me: Me,
 ) {
   const { t } = useTranslation();
   const [result, setResult] = useState<Result | null>(null);
@@ -45,14 +45,17 @@ export function useCommandResults(
     if (result?.kind === 'notice' || result?.kind === 'error') setResult(null);
   };
 
-  async function run(command: Inspect, argument: string) {
+  function run(command: Inspect, argument: string) {
     if (busy || !chatId) return;
     setSeen(deletedThrough);
+    // /compact only opens the question. Its confirm button starts the request.
+    if (command === 'find' || command === 'reset-messages') return request(command, argument);
+    setResult({ kind: command });
+  }
+
+  async function request(command: 'find' | 'reset-messages' | 'compact', argument = '') {
+    if (busy || !chatId) return;
     setResult(null);
-    if (command === 'help' || command === 'usage' || command === 'about') {
-      setResult({ kind: command });
-      return;
-    }
     setBusy(command);
     const path = `/api/chats/${chatId}/${command}`;
     try {
@@ -148,9 +151,32 @@ export function useCommandResults(
           )}
           {details && chatId && <ChatDetails chatId={chatId} initial={details} />}
           {shown?.kind === 'find' && (
-            <Matches name={name} results={shown.data} query={shown.query} chatId={chatId} timeZone={timeZone} />
+            <Matches
+              name={name}
+              results={shown.data}
+              query={shown.query}
+              chatId={chatId}
+              timeZone={me.user.timeZone ?? undefined}
+            />
           )}
         </Dialog>
+        <ConfirmDialog
+          open={shown?.kind === 'compact'}
+          className="compact-confirm"
+          variant="primary"
+          title={t('chat.commands.compact.title')}
+          confirmLabel={t('chat.commands.compact.confirm')}
+          onConfirm={() => void request('compact')}
+          onClose={closeDialog}
+          body={
+            <>
+              <p>
+                <Trans i18nKey="chat.commands.compact.body" values={{ name }} components={{ assistant: <bdi /> }} />
+              </p>
+              {me.memoryMode === 'basic' && <p className="supporting">{t('chat.commands.compact.memory', { name })}</p>}
+            </>
+          }
+        />
         <ConfirmDialog
           open={!!preview}
           title={all ? t('chat.commands.reset.allTitle', { name }) : t('chat.commands.reset.title', { name })}
