@@ -241,12 +241,14 @@ export function MenuButton({
   );
 }
 
-// The final confirmation of a loss: it names what is lost, and its button is solid danger.
+// Destructive confirmations name the loss. Use primary for an action that keeps the person's data.
 export function ConfirmDialog({
   open,
   title,
   body,
   confirmLabel,
+  variant = 'danger',
+  className,
   busy,
   onConfirm,
   onClose,
@@ -255,13 +257,15 @@ export function ConfirmDialog({
   title: string;
   body: ReactNode;
   confirmLabel: string;
+  variant?: 'primary' | 'danger';
+  className?: string;
   busy?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
   return (
-    <Dialog open={open} title={title} onClose={onClose}>
+    <Dialog open={open} title={title} onClose={onClose} className={className}>
       <div className="stack">
         <div className="stack-8">{body}</div>
         <div className="row spread">
@@ -270,7 +274,7 @@ export function ConfirmDialog({
           </button>
           <button
             type="button"
-            className="button danger"
+            className={`button ${variant}`}
             disabled={busy}
             aria-busy={busy || undefined}
             onClick={onConfirm}
