@@ -804,6 +804,7 @@ export class AiService {
     estimate?: number,
   ): void {
     const at = new Date();
+    const cost = this.costOf(provider, ref.model, at, meta.kind === 'embed', usage);
     const assistantId = meta.assistantId ?? null;
     const owner = sql`(select ${assistants.userId} from ${assistants} where ${assistants.id} = ${assistantId})`;
     const space = meta.userId
@@ -817,7 +818,7 @@ export class AiService {
         userId: meta.userId ?? (assistantId ? owner : null),
         assistantId,
         spaceId: assistantId ? space : null,
-        cost: this.costOf(provider, ref.model, at, meta.kind === 'embed', usage),
+        cost,
         chatId: meta.chatId ?? null,
         messageId: meta.messageId ?? null,
         attempt: meta.attempt ?? null,
@@ -834,6 +835,10 @@ export class AiService {
         reasoning: usage?.reasoning ?? null,
       })
       .onConflictDoNothing()
+      // A catalog read while the row was written has already priced what waited: this row is priced now.
+      .then(() => {
+        if (cost.status === 'pending' && this.catalog.current()) void this.catalog.priceWaiting();
+      })
       .catch((error) => this.logger.warn(`AI use was not recorded: ${kindOf(error)}`));
   }
 
