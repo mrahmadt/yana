@@ -166,3 +166,46 @@ describe('the files of a person message', () => {
     expect(answer.messages[0]?.files).toEqual([{ ...card, id: null }]);
   });
 });
+
+describe('what the page knows of the model', () => {
+  const view = (messages: ChatMessage[], seesImages?: boolean) => ({
+    chatId: 'c1',
+    messages,
+    hasEarlier: false,
+    summary: null,
+    seesImages,
+    imagesElsewhere: seesImages === false ? true : undefined,
+  });
+
+  it('is read again when a reply fails, as when its model turned out not to see pictures', () => {
+    let state = reduceChat(emptyChat, { type: 'loaded', view: view([reply()], true) });
+    expect(state.seesImages).toBe(true);
+    const failed = reply({ status: 'failed', error: 'Nora’s current model can’t see pictures.' });
+    state = reduceChat(state, {
+      type: 'event',
+      event: { type: 'message', chatId: 'c1', assistantId: 'a1', message: failed },
+    });
+    expect(state.stale).toBe(true);
+    // The chat loaded again says what the server learned.
+    state = reduceChat({ ...state, stale: false }, { type: 'loaded', view: view([failed], false) });
+    expect(state.seesImages).toBe(false);
+    expect(state.imagesElsewhere).toBe(true);
+    expect(state.stale).toBe(false);
+  });
+
+  it('is read again when the send answer brings the failure, and not again for a failure it knew', () => {
+    const failed = reply({ status: 'failed' });
+    const state = reduceChat(reduceChat(emptyChat, { type: 'loaded', view: view([reply()], true) }), {
+      type: 'merge',
+      messages: [failed],
+    });
+    expect(state.stale).toBe(true);
+    const known = reduceChat({ ...state, stale: false }, { type: 'merge', messages: [failed] });
+    expect(known.stale).toBe(false);
+    const ended = reduceChat(reduceChat(emptyChat, { type: 'loaded', view: view([reply()], true) }), {
+      type: 'merge',
+      messages: [reply({ status: 'complete', text: 'done' })],
+    });
+    expect(ended.stale).toBe(false);
+  });
+});

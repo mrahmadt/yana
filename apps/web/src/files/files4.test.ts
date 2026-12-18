@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { FileRow, FilesPage } from '../app/files-page';
-import { type Attachment, addPicked, addReady, imagesFull } from '../chat/drafts';
+import { type Attachment, addPicked, addReady, imagesFull, readyFiles, settleUpload } from '../chat/drafts';
 import { readPaste } from '../chat/paste';
 import { startI18n } from '../i18n';
 import { AttachChip, FileCard, FilePreview, previewText } from './files';
@@ -92,6 +92,29 @@ describe('at most 8 pictures on one message', () => {
     expect(imagesLeft).toBe(1);
     expect(left).toBe(0);
     expect(MESSAGE_IMAGES_MAX).toBe(8);
+  });
+
+  it('refuses a 9th picture that the browser did not name as one, once the server says it is', () => {
+    const eight = Array.from({ length: 8 }, (_, index) => picture(`p${index}`));
+    const { attached, added } = addPicked(eight, [{ name: 'IMG_0001', image: false }]);
+    const [chip] = added;
+    if (!chip) throw new Error('no chip');
+    const view: FileView = {
+      id: 'p9',
+      name: 'IMG_0001',
+      kind: 'image',
+      size: 1,
+      createdAt: '2026-12-18T10:00:00Z',
+      folder: null,
+      description: null,
+      lastUsedAt: null,
+    };
+    const list = settleUpload(attached, chip.key, view);
+    expect(list.at(-1)).toMatchObject({ file: null, error: 'At most 8 pictures on one message.' });
+    expect(readyFiles(list)).toHaveLength(8);
+    // A text file there is ready as before.
+    const text = settleUpload(attached, chip.key, { ...view, kind: 'text' });
+    expect(readyFiles(text)).toHaveLength(9);
   });
 
   it('does not count a refused picture, and refuses a 9th from Files', () => {

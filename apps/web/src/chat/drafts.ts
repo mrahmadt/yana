@@ -1,5 +1,6 @@
 import { type FileView, MESSAGE_FILES_MAX, MESSAGE_IMAGES_MAX } from '@app/contracts';
 import type { FileRef } from '../files/files';
+import { i18n } from '../i18n';
 
 // A file in the message box: uploading (`file` and `error` null), ready (`file`), or refused (`error`). `key` tells
 // the chips apart while they upload; `image`: a picture, which counts toward MESSAGE_IMAGES_MAX.
@@ -80,6 +81,14 @@ export function settleUpload(list: Attachment[], key: string, result: FileView |
   const index = list.findIndex((item) => item.key === key);
   if (index === -1) return list;
   if ('error' in result) return list.map((item) => (item.key === key ? { ...item, error: result.error } : item));
+  // A picture is known for sure by what the server found in it: one past the limit, which the browser did not name as
+  // a picture, is refused on its chip as the picker would have.
+  if (result.kind === 'image' && imagesIn(list.filter((item) => item.key !== key)) >= MESSAGE_IMAGES_MAX)
+    return list.map((item) =>
+      item.key === key
+        ? { ...item, name: result.name, error: i18n.t('files.tooManyImages', { max: MESSAGE_IMAGES_MAX }) }
+        : item,
+    );
   const file = { id: result.id, name: result.name, kind: result.kind };
   const same = list.findIndex((item) => item.key !== key && item.file?.id === result.id);
   if (same !== -1 && same < index) return list.filter((item) => item.key !== key);
