@@ -25,7 +25,10 @@ type StoredRemote = {
 type CloudView = { enabled: boolean; usage: CloudUsage } | null;
 
 class CloudError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+  ) {
     super(`Yana Cloud answered with an error (HTTP ${status}).`);
   }
 }
@@ -74,19 +77,17 @@ export class RemoteAccessService implements OnApplicationShutdown {
       const view = await this.cloudView();
       // The link was removed on Yana Cloud's side.
       if (view === 'unlinked') return this.forget();
-      const usage = view?.usage ?? null;
       cloud = {
         publicUrl: stored.cloud.publicUrl,
-        usage,
-        status:
-          view && !view.enabled
-            ? 'off'
-            : usage?.paused
-              ? 'paused'
-              : this.status.state === 'connected'
-                ? 'connected'
-                : 'connecting',
+        usage: null,
+        status: this.status.state === 'connected' ? 'connected' : 'connecting',
       };
+      if (view === 'suspended') cloud.status = 'suspended';
+      else if (view) {
+        cloud.usage = view.usage;
+        if (!view.enabled) cloud.status = 'off';
+        else if (view.usage.paused) cloud.status = 'paused';
+      }
     }
     return {
       mode: stored.mode,
@@ -104,12 +105,13 @@ export class RemoteAccessService implements OnApplicationShutdown {
   }
 
   // What Yana Cloud says of this server's link, null when Cloud cannot be reached.
-  private async cloudView(): Promise<CloudView | 'unlinked'> {
+  private async cloudView(): Promise<CloudView | 'unlinked' | 'suspended'> {
     try {
       const view = InstallationViewSchema.parse(await this.cloud('GET', '/api/installation', undefined, 5_000));
       return { enabled: view.installation.enabled, usage: view.usage };
     } catch (error) {
       if (error instanceof CloudError && error.status === 401) return 'unlinked';
+      if (error instanceof CloudError && error.status === 403 && error.code === 'account_disabled') return 'suspended';
       return null;
     }
   }
@@ -267,6 +269,10 @@ export class RemoteAccessService implements OnApplicationShutdown {
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     });
+    if (response.status === 403) {
+      const data = (await response.json().catch(() => null)) as { error?: { code?: string } } | null;
+      throw new CloudError(response.status, data?.error?.code);
+    }
     if (!response.ok) {
       await response.body?.cancel();
       throw new CloudError(response.status);
