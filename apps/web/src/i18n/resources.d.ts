@@ -149,7 +149,6 @@ export default interface Resources {
         "unreported": "Not reported",
         "usage": "Token usage with {{name}}",
         "usageHint": "Today follows {{zone}}. Totals include only reported tokens. Cache reads and writes may already be part of input.",
-        "usesAI": "Uses AI",
         "you": "You"
       },
       "copied": "Copied",

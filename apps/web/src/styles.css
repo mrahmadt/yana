@@ -1964,7 +1964,7 @@ a {
 
 .command-row {
   display: grid;
-  grid-template-columns: calc(var(--width-auth) / 3) minmax(0, 1fr) auto;
+  grid-template-columns: calc(var(--width-auth) / 3) minmax(0, 1fr);
   align-items: center;
   gap: var(--space-4) var(--space-12);
   padding-block: var(--space-8);
@@ -2002,10 +2002,6 @@ a {
   inset-inline: var(--space-8);
   inset-block-start: calc(-1 * var(--space-4) / 2);
   border-block-start: 1px solid var(--color-separator);
-}
-
-.command-row .badge {
-  justify-self: end;
 }
 
 .command-details {
@@ -2067,12 +2063,7 @@ a {
 
 @media (max-width: 47.99rem) {
   .command-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .command-description {
-    grid-column: 1 / -1;
-    grid-row: 2;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .command-details {

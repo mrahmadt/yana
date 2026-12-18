@@ -2,14 +2,13 @@ import { type KeyboardEvent, type RefObject, useId, useLayoutEffect, useRef, use
 import { useTranslation } from 'react-i18next';
 import { type Command, commandDraft } from './commands';
 
-// The picker and /help describe the same actions, including which one sends chat text to AI.
+// The picker and /help share the same command descriptions.
 export function CommandDescription({ command }: { command: Command }) {
   const { t } = useTranslation();
   return (
     <>
       <bdi dir="ltr" className="label">{`/${command}`}</bdi>
-      <span className="supporting command-description">{t(`chat.commands.descriptions.${command}`)}</span>
-      {command === 'compact' && <span className="badge">{t('chat.commands.usesAI')}</span>}
+      <span className="supporting">{t(`chat.commands.descriptions.${command}`)}</span>
     </>
   );
 }
