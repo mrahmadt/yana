@@ -7,6 +7,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -450,6 +451,10 @@ export const files = pgTable(
     sha256: text('sha256').notNull(),
     // The length of its text in characters, for the size check before sending.
     chars: integer('chars').notNull(),
+    // What the person wrote about it (at most 300 characters), for the assistant's search.
+    description: text('description'),
+    // When the person viewed, downloaded or used it in the chat, or the assistant read it.
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -468,5 +473,36 @@ export const messageFiles = pgTable('message_files', {
   fileId: uuid('file_id').references(() => files.id, { onDelete: 'set null' }),
   name: text('name').notNull(),
   kind: text('kind').notNull(),
+  // Where the content that goes with the message ends, in characters of its text: the whole file, or the start of a
+  // long one. Decided once, when the message is sent.
+  end: integer('end'),
   leftViewAt: timestamp('left_view_at', { withTimezone: true }),
 });
+
+// The decoded text of each file: what the assistant searches and reads in parts.
+export const fileTexts = pgTable('file_texts', {
+  fileId: uuid('file_id')
+    .primaryKey()
+    .references(() => files.id, { onDelete: 'cascade' }),
+  text: text('text').notNull(),
+});
+
+// A part of a file that a reply's file_read gave the model: in view, in its place, under the follow-up rule of
+// attachments. One row for each call of each try of the reply (its workflow).
+export const fileReads = pgTable(
+  'file_reads',
+  {
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    workflowId: text('workflow_id').notNull(),
+    callId: text('call_id').notNull(),
+    fileId: uuid('file_id').references(() => files.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    start: integer('start').notNull(),
+    end: integer('end').notNull(),
+    leftViewAt: timestamp('left_view_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.messageId, table.workflowId, table.callId] })],
+);

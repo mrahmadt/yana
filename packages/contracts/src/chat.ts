@@ -35,6 +35,8 @@ export type ToolCall = {
   query?: string;
   // The provider's queries in order, when it gave several or the call has not finished.
   queries?: string[];
+  // A file of the person that the call read or handed back, for the page to open; its id is null once it was deleted.
+  file?: MessageFile;
 };
 
 export type ChatMessage = {

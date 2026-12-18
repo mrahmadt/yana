@@ -18,10 +18,10 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, files, messageFiles } from '../db/schema';
+import { assistants, files, fileTexts, messageFiles } from '../db/schema';
 import { CONFIG, DB } from '../tokens';
 import { cleanName, diskName, kindOf, mediaTypeOf, textOf } from './text';
 
@@ -42,7 +42,21 @@ export const fileView = (row: FileRow): FileView => ({
   kind: row.kind as FileKind,
   size: row.size,
   createdAt: row.createdAt.toISOString(),
+  description: row.description ?? null,
+  lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
 });
+
+// What files_find gives for one file. `matchAt`: where in its text a word of the query first occurs.
+export type FoundFile = FileView & { chars: number; matchAt: number | null };
+
+// The words of a search: at most 10 different ones of two letters or more, in lower case.
+export function searchWords(query: string): string[] {
+  const words = (query.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}._-]*/gu) ?? []).filter(
+    (word) => [...word].length >= 2,
+  );
+  return [...new Set(words)].slice(0, 10);
+}
+const likeOf = (word: string) => `%${word.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
 
 // The assistants' files: originals on the files volume, one folder per file named by its id, and a row each. Every
 // question is asked for one person, and every file is reached through its owner.
@@ -58,6 +72,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
 
   onApplicationBootstrap(): void {
     void this.sweep();
+    void this.fillTexts();
     this.sweeper = setInterval(() => void this.sweep(), SWEEP_EVERY_MS);
     this.sweeper.unref();
   }
@@ -142,7 +157,10 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         })
         .onConflictDoNothing()
         .returning();
-      if (row) return fileView(row);
+      if (row) {
+        await this.db.insert(fileTexts).values({ fileId: row.id, text: decoded.text }).onConflictDoNothing();
+        return fileView(row);
+      }
     } catch (error) {
       await rm(folder, { recursive: true, force: true });
       throw error;
@@ -172,7 +190,9 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   // The original, for a download.
   async original(userId: string, fileId: string): Promise<{ row: FileRow; bytes: Buffer }> {
     const row = await this.row(userId, fileId);
-    return { row, bytes: await this.bytesOf(row) };
+    const bytes = await this.bytesOf(row);
+    await this.touch([row.id]);
+    return { row, bytes };
   }
 
   private async bytesOf(row: FileRow): Promise<Buffer> {
@@ -183,17 +203,107 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     }
   }
 
-  // A file's whole text, as the model reads it.
+  // A file's whole text, as the model reads it: kept in the database, read from the original when it is not yet.
   async textOf(row: FileRow): Promise<string> {
+    const [kept] = await this.db.select({ text: fileTexts.text }).from(fileTexts).where(eq(fileTexts.fileId, row.id));
+    if (kept) return kept.text;
     const decoded = textOf(await this.bytesOf(row));
     if (!decoded) throw new NotFoundException(GONE);
+    await this.db.insert(fileTexts).values({ fileId: row.id, text: decoded.text }).onConflictDoNothing();
     return decoded.text;
+  }
+
+  // Keeps the text of files that were uploaded before it was kept (step 1).
+  async fillTexts(): Promise<void> {
+    try {
+      const missing = await this.db
+        .select()
+        .from(files)
+        .leftJoin(fileTexts, eq(fileTexts.fileId, files.id))
+        .where(isNull(fileTexts.fileId));
+      for (const { files: row } of missing) await this.textOf(row).catch(() => undefined);
+    } catch (error) {
+      this.logger.warn(
+        `The texts of earlier files could not be kept: ${error instanceof Error ? error.message : error}`,
+      );
+    }
+  }
+
+  // Marks files as used now: a view, a download, a use in the chat, or a read by the assistant.
+  async touch(fileIds: string[]): Promise<void> {
+    if (fileIds.length > 0)
+      await this.db.update(files).set({ lastUsedAt: new Date() }).where(inArray(files.id, fileIds));
+  }
+
+  async describe(userId: string, fileId: string, description: string): Promise<FileView> {
+    const [row] = await this.db
+      .update(files)
+      .set({ description: description || null })
+      .where(and(eq(files.id, fileId), eq(files.userId, userId)))
+      .returning();
+    if (!row) throw new NotFoundException(GONE);
+    return fileView(row);
+  }
+
+  // Whether the assistant has any file: its file tools are offered only then.
+  async any(userId: string, assistantId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: files.id })
+      .from(files)
+      .where(and(eq(files.userId, userId), eq(files.assistantId, assistantId)))
+      .limit(1);
+    return Boolean(row);
+  }
+
+  // The assistant's files that match the words, best first: a word in the name or the description counts more than
+  // one in the text. Without words, or when nothing matches, the newest. `matched` says which it is.
+  async find(
+    userId: string,
+    assistantId: string,
+    query: string,
+    limit: number,
+  ): Promise<{ matched: boolean; files: FoundFile[] }> {
+    const words = searchWords(query);
+    const own = and(eq(files.userId, userId), eq(files.assistantId, assistantId));
+    const found = (rows: { row: FileRow; matchAt: number | null }[]) =>
+      rows.map(({ row, matchAt }) => ({ ...fileView(row), chars: row.chars, matchAt }));
+    if (words.length > 0) {
+      const scores = words.map(
+        (
+          word,
+        ) => sql`(case when ${files.name} ilike ${likeOf(word)} or coalesce(${files.description}, '') ilike ${likeOf(word)} then 2
+          when ${fileTexts.text} ilike ${likeOf(word)} then 1 else 0 end)`,
+      );
+      const score = sql.join(scores, sql` + `);
+      const positions = words.map((word) => sql`nullif(strpos(lower(${fileTexts.text}), ${word}), 0)`);
+      const rows = await this.db
+        .select({
+          row: files,
+          score: sql<number>`(${score})`,
+          matchAt: sql<number | null>`least(${sql.join(positions, sql`, `)})`,
+        })
+        .from(files)
+        .leftJoin(fileTexts, eq(fileTexts.fileId, files.id))
+        .where(and(own, sql`(${score}) > 0`))
+        .orderBy(sql`(${score}) desc`, desc(files.createdAt))
+        .limit(limit);
+      if (rows.length > 0)
+        return {
+          matched: true,
+          files: found(
+            rows.map(({ row, matchAt }) => ({ row, matchAt: matchAt === null ? null : Number(matchAt) - 1 })),
+          ),
+        };
+    }
+    const newest = await this.db.select().from(files).where(own).orderBy(desc(files.createdAt)).limit(limit);
+    return { matched: false, files: found(newest.map((row) => ({ row, matchAt: null }))) };
   }
 
   // Its text for the preview: the start of a long one.
   async preview(userId: string, fileId: string): Promise<FileText> {
     const row = await this.row(userId, fileId);
     const text = await this.textOf(row);
+    await this.touch([row.id]);
     return {
       id: row.id,
       name: row.name,
@@ -211,6 +321,16 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       .returning({ id: files.id });
     if (!row) throw new NotFoundException(GONE);
     await rm(this.folderOf(row.id), { recursive: true, force: true });
+  }
+
+  // Which of these files still exist.
+  async existing(fileIds: string[]): Promise<Set<string>> {
+    if (fileIds.length === 0) return new Set();
+    const rows = await this.db
+      .select({ id: files.id })
+      .from(files)
+      .where(inArray(files.id, [...new Set(fileIds)]));
+    return new Set(rows.map((row) => row.id));
   }
 
   // The cards of these messages.
