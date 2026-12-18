@@ -224,6 +224,26 @@ export const assistants = pgTable(
   (table) => [index('assistants_space_id_idx').on(table.spaceId)],
 );
 
+// A reminder follows the space's clock: 09:00 stays 09:00 if the space changes time zone.
+export const routines = pgTable(
+  'routines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    name: text('name'),
+    message: text('message').notNull(),
+    date: text('date').notNull(),
+    time: text('time').notNull(),
+    enabled: boolean('enabled').notNull().default(true),
+  },
+  (table) => [index('routines_assistant_idx').on(table.assistantId)],
+);
+
 // The model information file of models.dev or LiteLLM: what each model supports and costs. One row, id 1, refreshed
 // every day. `source` says which of the two it is; the copy saved before the column existed came from LiteLLM.
 export const modelCatalog = pgTable('model_catalog', {
