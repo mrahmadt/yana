@@ -20,19 +20,22 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, fileNotices, files, fileTexts, messageFiles } from '../db/schema';
 import { CONFIG, DB } from '../tokens';
+import { HEIC, imageTypeOf, isHeic, makeCopies, SIZED_JPEG, SIZED_PNG, THUMBNAIL } from './images';
 import { cleanName, diskName, kindOf, mediaTypeOf, textOf } from './text';
 
 type FileRow = typeof files.$inferSelect;
 // What reads a file (and keeps its text the first time): the service's own connection, or a caller's transaction.
 export type Reader = Pick<Db, 'select' | 'insert'>;
 
-export const NOT_TEXT = 'Only text files can be attached for now. Images, PDFs and other files come later.';
+export const NOT_TEXT =
+  'Only text files and pictures (JPEG, PNG, WebP and GIF) can be attached for now. PDFs and other files come later.';
+const NO_TEXT = 'This file is a picture: it has no text.';
 export const NOT_UTF8 =
   'This file is not in a text encoding Yana reads. Save it as UTF-8 text (in most editors: Save as, Encoding, UTF-8) and attach it again.';
 export const TOO_LARGE = 'This file is larger than 10 MB.';
@@ -58,6 +61,8 @@ export const fileView = (row: FileRow): FileView => ({
   createdAt: row.createdAt.toISOString(),
   description: row.description ?? null,
   lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+  width: row.width ?? null,
+  height: row.height ?? null,
 });
 
 // What files_find gives for one file. `matchAt`: where in its text a word of the query first occurs.
@@ -144,18 +149,22 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   }
 
   // Keeps an uploaded file. The same bytes under the same name give back the file kept before, so an upload that is
-  // retried makes no second one.
+  // retried makes no second one. A picture is known by its bytes, whatever its name, and gets its copies first.
   async upload(userId: string, assistantId: string, rawName: string, bytes: Buffer): Promise<FileView> {
     await this.assistantOf(userId, assistantId);
     if (bytes.length > FILE_MAX_BYTES) throw new BadRequestException(TOO_LARGE);
-    const decoded = textOf(bytes);
-    if (!decoded) throw new BadRequestException(looksLikeText(bytes) ? NOT_UTF8 : NOT_TEXT);
+    const imageType = imageTypeOf(bytes);
+    const decoded = imageType ? null : textOf(bytes);
+    if (!imageType && !decoded)
+      throw new BadRequestException(isHeic(bytes) ? HEIC : looksLikeText(bytes) ? NOT_UTF8 : NOT_TEXT);
     const name = cleanName(rawName);
     const sha256 = createHash('sha256').update(bytes).digest('hex');
     const same = await this.same(userId, assistantId, name, sha256);
     if (same) return fileView(same);
+    const copies = imageType ? await makeCopies(bytes) : null;
     const id = randomUUID();
-    const kind = kindOf(name);
+    const textKind = kindOf(name);
+    const kind = imageType ? 'image' : textKind;
     const folder = this.folderOf(id);
     await mkdir(folder, { recursive: true });
     let kept: FileRow | undefined;
@@ -163,6 +172,10 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       const part = join(folder, '.part');
       await writeFile(part, bytes);
       await rename(part, this.pathOf({ id, name }));
+      if (copies) {
+        await writeFile(join(folder, copies.sizedName), copies.sized);
+        await writeFile(join(folder, THUMBNAIL), copies.thumb);
+      }
       const row = await this.db.transaction(async (tx) => {
         const [inserted] = await tx
           .insert(files)
@@ -172,14 +185,16 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
             assistantId,
             name,
             kind,
-            mediaType: mediaTypeOf(kind, decoded.encoding),
+            mediaType: imageType ?? mediaTypeOf(textKind, decoded?.encoding ?? 'utf-8'),
             size: bytes.length,
             sha256,
-            chars: decoded.text.length,
+            chars: decoded?.text.length ?? 0,
+            width: copies?.width ?? null,
+            height: copies?.height ?? null,
           })
           .onConflictDoNothing()
           .returning();
-        if (inserted) await tx.insert(fileTexts).values({ fileId: inserted.id, text: decoded.text });
+        if (inserted && decoded) await tx.insert(fileTexts).values({ fileId: inserted.id, text: decoded.text });
         return inserted;
       });
       kept = row;
@@ -223,6 +238,30 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return { row, bytes };
   }
 
+  // A picture's resized copy (`sized`) or thumbnail, with its type. Not found for a file that is not a picture.
+  async copy(userId: string, fileId: string, which: 'sized' | 'thumbnail'): Promise<{ bytes: Buffer; type: string }> {
+    const row = await this.row(userId, fileId);
+    const found = row.kind === 'image' ? await this.copyOf(row, which) : null;
+    if (!found) throw new NotFoundException(GONE);
+    return found;
+  }
+
+  // The same for a row in hand: null when it is not there, as for a file deleted meanwhile.
+  async copyOf(row: FileRow, which: 'sized' | 'thumbnail'): Promise<{ bytes: Buffer; type: string } | null> {
+    const names: [string, string][] =
+      which === 'thumbnail'
+        ? [[THUMBNAIL, 'image/jpeg']]
+        : [
+            [SIZED_JPEG, 'image/jpeg'],
+            [SIZED_PNG, 'image/png'],
+          ];
+    for (const [name, type] of names) {
+      const bytes = await readFile(join(this.folderOf(row.id), name)).catch(() => null);
+      if (bytes) return { bytes, type };
+    }
+    return null;
+  }
+
   private async bytesOf(row: FileRow): Promise<Buffer> {
     try {
       return await readFile(this.pathOf(row));
@@ -233,6 +272,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
 
   // A file's whole text, as the model reads it: kept in the database, read from the original when it is not yet.
   async textOf(row: FileRow, db: Reader = this.db): Promise<string> {
+    if (row.kind === 'image') throw new BadRequestException(NO_TEXT);
     const [kept] = await db.select({ text: fileTexts.text }).from(fileTexts).where(eq(fileTexts.fileId, row.id));
     if (kept) return kept.text;
     const decoded = textOf(await this.bytesOf(row));
@@ -248,7 +288,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         .select()
         .from(files)
         .leftJoin(fileTexts, eq(fileTexts.fileId, files.id))
-        .where(isNull(fileTexts.fileId));
+        .where(and(isNull(fileTexts.fileId), ne(files.kind, 'image')));
       for (const { files: row } of missing) await this.textOf(row).catch(() => undefined);
     } catch (error) {
       this.logger.warn(

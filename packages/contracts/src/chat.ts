@@ -75,6 +75,10 @@ export type ChatView = {
   // Whether the chat has messages older than these.
   hasEarlier: boolean;
   summary: SummaryMark | null;
+  // Whether the model that writes the chat's replies sees pictures, and whether another model of the server does (so
+  // that choosing one in Settings helps). The server decides again at Send.
+  seesImages?: boolean;
+  imagesElsewhere?: boolean;
 };
 // The later of two summary marks: a page keeps the newest it has heard of.
 export function laterSummary(current: SummaryMark | null, next: SummaryMark | null): SummaryMark | null {

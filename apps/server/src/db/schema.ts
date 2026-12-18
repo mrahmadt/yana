@@ -443,7 +443,7 @@ export const files = pgTable(
       .references(() => assistants.id, { onDelete: 'cascade' }),
     // The original name, as shown.
     name: text('name').notNull(),
-    // For the icon and the preview: text, markdown, csv, json or code.
+    // For the icon and the preview: text, markdown, csv, json, code or image.
     kind: text('kind').notNull(),
     // For download, as `text/plain; charset=utf-8`.
     mediaType: text('media_type').notNull(),
@@ -451,6 +451,9 @@ export const files = pgTable(
     sha256: text('sha256').notNull(),
     // The length of its text in characters, for the size check before sending.
     chars: integer('chars').notNull(),
+    // A picture: the size of its resized copy in pixels, for the size check before sending. Null for text.
+    width: integer('width'),
+    height: integer('height'),
     // The name shown, when the file was renamed; `name` stays the upload's name, which the disk and a retried upload
     // use.
     displayName: text('display_name'),

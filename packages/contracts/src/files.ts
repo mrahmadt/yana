@@ -7,8 +7,8 @@ export const FILE_MAX_BYTES = 10 * 1024 * 1024;
 // The most of a file's text that a preview shows.
 export const PREVIEW_MAX_CHARS = 200_000;
 
-// For the icon and the preview.
-export type FileKind = 'text' | 'markdown' | 'csv' | 'json' | 'code';
+// For the icon and the preview. An image is a JPEG, PNG, WebP or GIF picture, known by its bytes.
+export type FileKind = 'text' | 'markdown' | 'csv' | 'json' | 'code' | 'image';
 
 export type FileView = {
   id: string;
@@ -21,6 +21,9 @@ export type FileView = {
   // What the person wrote about it, and when it was last used; null when none.
   description: string | null;
   lastUsedAt: string | null;
+  // A picture: the size of its resized copy (`/api/files/:id/sized`) in pixels; null for text.
+  width?: number | null;
+  height?: number | null;
 };
 
 // The longest description.
@@ -42,6 +45,8 @@ export const FileUpdateSchema = z.object({
 
 // The most files on one message.
 export const MESSAGE_FILES_MAX = 10;
+// The most pictures on one message.
+export const MESSAGE_IMAGES_MAX = 8;
 
 // What Files tells the person in an assistant's chat: its files reached 100 MB, or which it has not used for 3 months.
 export type FileNotice =
