@@ -1262,7 +1262,7 @@ export default interface Resources {
         "about-you": "Help writing About you",
         "describe": "File descriptions",
         "draft": "Assistant drafts",
-        "embed": "Indexing and finding memories",
+        "embed": "Indexing and searching memories and chats",
         "learn": "Learning from chats",
         "memory-save": "Saving notes",
         "reply": "Replies",

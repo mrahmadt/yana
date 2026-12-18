@@ -3807,6 +3807,12 @@ describe('chat commands', () => {
         "insert into messages (chat_id,role,text) values ($1,'assistant','Voucher 100%_A: 1234')",
         [chat],
       );
+      // Two queued messages share one reply; the reply repeats the PIN from the first without its label.
+      await yana.db.pool.query(
+        `insert into messages (chat_id,role,text) values ($1,'user','Door PIN 5678'),($1,'user','Thanks'),
+         ($1,'assistant','Voucher 100%_A saved with 5678')`,
+        [chat],
+      );
       await summarized(chat, 'Voucher 100XXA: wrong number');
       await summarized(chat, `${'before '.repeat(300)}Voucher 100%_A: Porto${' after'.repeat(300)}`);
       await yana.db.pool.query("insert into messages (chat_id,role,text) values ($1,'user','Voucher 100%_A: recent')", [
@@ -3821,7 +3827,7 @@ describe('chat commands', () => {
           text: expect.stringContaining('100%_A: Porto'),
         },
       ]);
-      expect(result.matches[0].text.length).toBeLessThan(1000);
+      expect(result.matches[0].text.length).toBeLessThanOrEqual(700);
       expect(JSON.stringify(reply.tools)).not.toContain('Porto');
       expect((await admin.get(`/api/assistants/${assistant}`)).json.chatSearch).toBe('keyword');
     });
