@@ -1,10 +1,11 @@
-import { activityOf, isUnread, type Me, type SpaceView } from '@app/contracts';
+import { isUnread, type Me, type SpaceView, stateOf } from '@app/contracts';
 import {
   Blocks,
   Bookmark,
   Check,
   ChevronsUpDown,
   CircleAlert,
+  Hand,
   House,
   KeyRound,
   LogOut,
@@ -169,7 +170,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
         {assistants.isPending && <Loading shape="rows" label={t('sidebar.loadingAssistants')} />}
         {assistants.data?.map((assistant) => {
           const to = `${base}/a/${assistant.id}`;
-          const activity = activityOf(assistant.newest);
+          const activity = stateOf(assistant.newest);
           // The chat that is open says it has been seen as soon as it is.
           const unread = pathname !== to && isUnread(assistant.newest, assistant.read);
           const main = assistant.isMain && many;
@@ -183,8 +184,13 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
             <NavLink key={assistant.id} to={to} className="nav-row" aria-label={words.join(t('sidebar.listSeparator'))}>
               <AssistantMark assistant={assistant} size="small" />
               <span className="nav-name">{assistant.name}</span>
-              {(main || unread || activity === 'couldnt-finish' || activity === 'paused') && (
+              {(main ||
+                unread ||
+                activity === 'couldnt-finish' ||
+                activity === 'paused' ||
+                activity === 'needs-you') && (
                 <span className="end" aria-hidden="true">
+                  {activity === 'needs-you' && <Hand size={16} className="nav-needs" />}
                   {activity === 'couldnt-finish' && <CircleAlert size={16} className="nav-alert" />}
                   {activity === 'paused' && <Pause size={16} />}
                   {unread && <span className="unread-dot" />}

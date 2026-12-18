@@ -1,0 +1,209 @@
+import type { AssistantView, ChatMessage, ToolCall } from '@app/contracts';
+import { stateOf } from '@app/contracts';
+import { QueryClient } from '@tanstack/react-query';
+import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api';
+import { activityState, activityWords, heard } from '../app/activity';
+import { startI18n } from '../i18n';
+import { ApprovalCard, Approvals, answerAndReload } from './approval-card';
+import { Reply, ToolLine } from './chat-view';
+
+beforeAll(() => startI18n(['en']));
+
+const nothing = () => {};
+const approval = {
+  id: 'ap1',
+  action: 'run a practice action',
+  detail: 'It does nothing. It is here to try approvals.',
+};
+const waiting: ToolCall = {
+  id: 'c1',
+  name: 'practice_action',
+  offset: 5,
+  status: 'waiting',
+  summary: 'Waiting: run a practice action',
+  approval,
+};
+const reply = (tools: ToolCall[], over: Partial<ChatMessage> = {}): ChatMessage => ({
+  id: 'r1',
+  seq: 2,
+  role: 'assistant',
+  text: 'Sure.',
+  status: 'streaming',
+  attempt: 1,
+  error: null,
+  tools,
+  sources: [],
+  continuable: false,
+  delivery: null,
+  createdAt: '2026-12-19T10:00:00Z',
+  ...over,
+});
+const inChat = (element: ReactElement, name = 'Nora') =>
+  renderToStaticMarkup(createElement(Approvals.Provider, { value: { name, reload: nothing } }, element));
+const card = (over: Partial<Parameters<typeof ApprovalCard>[0]> = {}) =>
+  renderToStaticMarkup(
+    createElement(ApprovalCard, { call: { ...waiting, approval }, name: 'Nora', reload: nothing, ...over }),
+  );
+
+describe('the approval card', () => {
+  it('takes the place of a waiting call in the reply, with its title, detail and both answers', () => {
+    const html = inChat(createElement(Reply, { message: reply([waiting]), name: 'Nora' }));
+    expect(html).toContain('<li class="tool-line approval"><section class="approval-card"');
+    expect(html).toContain('<bdi>Nora</bdi> wants to run a practice action');
+    expect(html).toContain('It does nothing. It is here to try approvals.');
+    expect(html).toContain('Sending a message counts as Deny.');
+    expect(html).toMatch(/class="button primary[^"]*"[^>]*>Allow once<\/button>/);
+    expect(html).toMatch(/>Deny<\/button>/);
+    expect(html).not.toContain('Waiting: run a practice action');
+    // No typing dots while it waits for the person.
+    expect(html).not.toContain('class="typing"');
+  });
+
+  it('becomes the call’s ordinary line once answered', () => {
+    const allowed = inChat(
+      createElement(ToolLine, { call: { ...waiting, status: 'done', summary: 'Ran the practice action' } }),
+    );
+    expect(allowed).not.toContain('approval-card');
+    expect(allowed).toContain('Ran the practice action');
+    const denied = inChat(
+      createElement(ToolLine, { call: { ...waiting, status: 'done', summary: 'Not allowed: run a practice action' } }),
+    );
+    expect(denied).toContain('Not allowed: run a practice action');
+    expect(denied).not.toContain('Allow once');
+  });
+
+  it('shows Allow once on its way in its own look, with Deny held', () => {
+    const html = card({ initial: { busy: 'allow' } });
+    expect(html).toMatch(
+      /<button type="button" class="button primary "[^>]*disabled=""[^>]*aria-busy="true"><svg[^>]*spinner/,
+    );
+    expect(html).toMatch(/<button type="button" class="button {2}"[^>]*disabled="">Deny<\/button>/);
+  });
+
+  it('shows the server’s line when the request was answered already', () => {
+    const html = card({ initial: { error: 'This request was already answered.' } });
+    expect(html).toContain('<p class="field-error" role="alert">This request was already answered.</p>');
+  });
+
+  it('names an Arabic assistant in its own direction', () => {
+    expect(card({ name: 'نورة' })).toContain('<bdi>نورة</bdi> wants to run a practice action');
+  });
+});
+
+describe('answering', () => {
+  // The card's buttons, as drawn, to press them.
+  const buttons = (tree: ReactNode): ReactElement<{ onClick?: () => void; children?: ReactNode }>[] => {
+    const found: ReactElement<{ onClick?: () => void; children?: ReactNode }>[] = [];
+    const walk = (node: ReactNode) => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!isValidElement<{ children?: ReactNode; onClick?: () => void }>(node)) return;
+      if (node.props.onClick) found.push(node);
+      walk(node.props.children);
+    };
+    walk(tree);
+    return found;
+  };
+
+  it('sends Allow once or Deny to the request, then reads the chat again', async () => {
+    for (const decision of ['allow', 'deny'] as const) {
+      const request = vi.fn(async () => undefined);
+      const reload = vi.fn();
+      expect(await answerAndReload('ap1', decision, reload, request as never)).toBeNull();
+      expect(request).toHaveBeenCalledWith('POST', '/api/approvals/ap1', { decision });
+      expect(reload).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('gives the line of a refusal (409, 404) and reads the chat again', async () => {
+    for (const [status, words] of [
+      [409, 'This request was already answered.'],
+      [409, 'This reply is no longer waiting.'],
+      [404, 'Not found'],
+    ] as const) {
+      const reload = vi.fn();
+      const request = vi.fn(async () => {
+        throw new ApiError(words, status);
+      });
+      expect(await answerAndReload('ap1', 'allow', reload, request as never)).toBe(words);
+      expect(reload).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('wires Allow once and Deny to their answers', async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: nothing, removeItem: nothing });
+    const [allow, deny] = buttons(ApprovalCardTree());
+    allow?.props.onClick?.();
+    deny?.props.onClick?.();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    const sent = fetch.mock.calls.map((args) => {
+      const [path, init] = args as unknown as [string, RequestInit];
+      return [path, JSON.parse(String(init.body))];
+    });
+    expect(sent).toEqual([
+      ['/api/approvals/ap1', { decision: 'allow' }],
+      ['/api/approvals/ap1', { decision: 'deny' }],
+    ]);
+    vi.unstubAllGlobals();
+  });
+});
+
+// Draws the card once and keeps the elements it drew.
+let drawn: ReactNode = null;
+function Capture() {
+  drawn = ApprovalCard({ call: { ...waiting, approval }, name: 'Nora', reload: nothing });
+  return drawn;
+}
+function ApprovalCardTree() {
+  renderToStaticMarkup(createElement(Capture));
+  return drawn;
+}
+
+describe('Needs you', () => {
+  const assistant = (newest: AssistantView['newest']): AssistantView => ({
+    id: 'a-needs',
+    spaceId: 's1',
+    name: 'Nora',
+    personality: null,
+    kite: 'rokkaku-saffron',
+    photo: null,
+    voice: null,
+    about: '',
+    isMain: true,
+    chatId: 'chat-needs',
+    newest,
+    read: { seq: 0, attempt: 0 },
+  });
+
+  it('is said in the header and to screen readers in the sidebar, and wins over Working', () => {
+    expect(activityWords('needs-you')).toBe('Needs you');
+    expect(activityState('needs-you')).toBe('needs you');
+    expect(stateOf({ id: 'r1', seq: 2, attempt: 1, status: 'streaming', needsYou: true })).toBe('needs-you');
+    // The kite reads the same state: the needs-you motion, and no Working outline.
+    expect(stateOf({ id: 'r1', seq: 2, attempt: 1, status: 'streaming' })).toBe('working');
+  });
+
+  it('follows the reply the page hears of: on with a waiting call, off once it is answered', () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['assistants', 's1'], [assistant({ id: 'r1', seq: 2, attempt: 1, status: 'streaming' })]);
+    const newest = () => queryClient.getQueryData<AssistantView[]>(['assistants', 's1'])?.[0]?.newest;
+    heard(queryClient, { type: 'message', chatId: 'chat-needs', assistantId: 'a-needs', message: reply([waiting]) });
+    expect(newest()?.needsYou).toBe(true);
+    expect(stateOf(newest() ?? null)).toBe('needs-you');
+    heard(queryClient, {
+      type: 'tool',
+      chatId: 'chat-needs',
+      messageId: 'r1',
+      attempt: 1,
+      call: { ...waiting, status: 'running', summary: 'Running the practice action' },
+    });
+    expect(newest()?.needsYou).toBeUndefined();
+    expect(stateOf(newest() ?? null)).toBe('working');
+    heard(queryClient, { type: 'tool', chatId: 'chat-needs', messageId: 'r1', attempt: 1, call: waiting });
+    expect(stateOf(newest() ?? null)).toBe('needs-you');
+  });
+});

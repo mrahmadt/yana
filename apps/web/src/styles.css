@@ -3979,3 +3979,68 @@ a.file-row-name:hover {
     gap: var(--space-8);
   }
 }
+
+/* Approvals: a call that waits for the person is a card where its line would be, in an approval shell. */
+.tool-line.approval {
+  display: block;
+  color: var(--color-ink);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+}
+
+.approval-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-dialog);
+  background: var(--color-panel);
+  color: var(--color-ink);
+}
+
+.approval-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.approval-icon {
+  flex: none;
+  margin-block-start: var(--space-4);
+}
+
+.approval-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.approval-title {
+  font-weight: var(--text-label-weight);
+}
+
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+/* The answer on its way keeps its look and words, with a spinner (Clarity: a busy control keeps its variant). */
+.approval-card .button.primary[aria-busy="true"]:disabled {
+  --fill: var(--button-primary-rest-fill);
+  --ink: var(--button-primary-rest-ink);
+  --border: var(--button-primary-rest-border);
+}
+
+.approval-card .button:not(.primary)[aria-busy="true"]:disabled {
+  --fill: var(--button-secondary-rest-fill);
+  --ink: var(--button-secondary-rest-ink);
+  --border: var(--button-secondary-rest-border);
+}
+
+.nav-needs {
+  color: var(--color-ink);
+}
