@@ -29,8 +29,8 @@ import { CONFIG, DB } from '../tokens';
 import { cleanName, diskName, kindOf, mediaTypeOf, textOf } from './text';
 
 type FileRow = typeof files.$inferSelect;
-// What reads a file: the service's own connection, or a transaction that a caller holds.
-export type Reader = Pick<Db, 'select'>;
+// What reads a file (and keeps its text the first time): the service's own connection, or a caller's transaction.
+export type Reader = Pick<Db, 'select' | 'insert'>;
 
 export const NOT_TEXT = 'Only text files can be attached for now. Images, PDFs and other files come later.';
 export const NOT_UTF8 =
@@ -237,7 +237,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     if (kept) return kept.text;
     const decoded = textOf(await this.bytesOf(row));
     if (!decoded) throw new NotFoundException(GONE);
-    await this.db.insert(fileTexts).values({ fileId: row.id, text: decoded.text }).onConflictDoNothing();
+    await db.insert(fileTexts).values({ fileId: row.id, text: decoded.text }).onConflictDoNothing();
     return decoded.text;
   }
 
