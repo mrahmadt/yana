@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
+import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { isPdf, keptText, lineText, pageText, readPdf, shownPdf, TEXT_STOPS } from './pdf';
+import { drawPages, isPdf, keptText, lineText, pageText, readPdf, shownPdf, TEXT_STOPS } from './pdf';
 
 const fixture = (name: string) => readFileSync(new URL(`../../test/fixtures/${name}`, import.meta.url));
 // A piece of a line as PDF.js gives it.
@@ -71,5 +72,16 @@ describe('PDFs', () => {
     expect(read.pages[2]).toContain('رقم الوثيقة: AK-7731');
     expect(bytes.equals(copy)).toBe(true);
     expect(read.thumb?.length).toBeGreaterThan(0);
+  });
+
+  it('draws a page set in a standard font that the PDF does not embed (Helvetica), with PDF.js font data', async () => {
+    const bytes = fixture('helvetica.pdf');
+    const read = await readPdf(bytes);
+    expect(read.pages[0]).toBe('Unembedded Helvetica: Invoice 4471');
+    const [page] = await drawPages(bytes, [1]);
+    // Dark pixels: the words are drawn, the page is not blank.
+    const { channels } = await sharp(page ?? Buffer.alloc(0)).stats();
+    expect(channels[0]?.min).toBeLessThan(100);
+    expect((await sharp(read.thumb ?? Buffer.alloc(0)).stats()).channels[0]?.min).toBeLessThan(200);
   });
 });
