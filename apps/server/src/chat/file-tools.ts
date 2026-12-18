@@ -2,7 +2,7 @@ import { FileUpdateSchema } from '@app/contracts';
 import { z } from 'zod';
 import type { files } from '../db/schema';
 import { type FilesService, searchWords, shownName } from '../files/files.service';
-import { looksLikeSecret } from '../memory/secret-like';
+import { describeSecret } from '../files/secrets';
 import { cutAt, PDF_PAGES_READ } from './attachments';
 import type { RunTool, ToolOutcome } from './tools';
 
@@ -85,9 +85,9 @@ const OrganizeInput = z
       .string()
       .trim()
       .min(1)
-      .max(200)
+      .max(300)
       .optional()
-      .describe("Set the file's description when the person asks you to: one line, at most 200 characters."),
+      .describe("Set the file's description when the person asks you to: one line, at most 300 characters."),
   })
   .refine(
     (input) => input.folder !== undefined || input.name !== undefined || input.description !== undefined,
@@ -299,7 +299,7 @@ export function fileTools(options: {
         const input = OrganizeInput.parse(raw);
         const row = await own(input.id);
         if (!row) return { output: { error: NOT_IN_FILES }, status: 'failed', summary: 'Couldn’t organize a file' };
-        if (input.description !== undefined && looksLikeSecret(input.description))
+        if (input.description !== undefined && describeSecret(input.description))
           return { output: { error: SECRET_DESCRIPTION }, status: 'failed', summary: 'Couldn’t describe a file' };
         const before = shownName(row);
         const after = await files.update(

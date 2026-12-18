@@ -1,4 +1,5 @@
 import type { ImageRef, PdfRef } from '@app/ai';
+import { AiError } from '@app/ai';
 import type { DescribingView, ModelRef } from '@app/contracts';
 import {
   type BeforeApplicationShutdown,
@@ -13,12 +14,12 @@ import { AiService } from '../ai/ai.service';
 import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, files, messages } from '../db/schema';
-import { looksLikeSecret } from '../memory/secret-like';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { FilesService, shownName } from './files.service';
 import { heavy } from './images';
 import { drawPages } from './pdf';
+import { describeSecret } from './secrets';
 
 type FileRow = typeof files.$inferSelect;
 
@@ -31,6 +32,7 @@ const INSTRUCTIONS = [
   'No filler words such as "This file is" or "A document about": start with what it is.',
   "Write in the language of the person's message, or of the file when there is no message.",
   'Do not summarize private details. Never write a password, PIN, code, key or account number, even when the file holds one.',
+  'Do not mention what you were shown of the file or how much of it (as "pages 1–2 seen").',
   'Only the line.',
 ].join(' ');
 // What goes of the file and of the person's words; what the line may be. A thinking model spends part of its output
@@ -170,15 +172,24 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
       if (!file) break;
       await this.describe(file).catch(async (error) => {
         failed.push(file.id);
-        // Logged, and the file waits for the hourly check (until it was tried DESCRIBE_TRIES times).
+        // Logged. A passing failure (the network, a timeout, 429, a server's 5xx, an empty answer) waits for the hourly
+        // check, until it was tried DESCRIBE_TRIES times; any other (a refusal, another 4xx) is not tried again.
         this.logger.warn(`A file could not be described: ${kindOf(error)}`);
+        const passing =
+          !(error instanceof AiError) ||
+          error.code === 'network' ||
+          error.code === 'rate_limited' ||
+          (error.status ?? 0) >= 500 ||
+          error.message === EMPTY;
         await this.db
           .update(files)
           .set({
-            descriptionState: sql`case when ${files.descriptionTries} >= ${DESCRIBE_TRIES} then 'skipped' else 'waiting' end`,
+            descriptionState: passing
+              ? sql`case when ${files.descriptionTries} >= ${DESCRIBE_TRIES} then 'skipped' else 'waiting' end`
+              : 'skipped',
             descriptionClaimedAt: null,
           })
-          .where(and(eq(files.id, file.id), eq(files.descriptionState, 'working')));
+          .where(this.mine(file));
       });
     }
     return done;
@@ -195,7 +206,8 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
           eq(files.assistantId, assistantId),
           this.waits(),
           sql`${files.descriptionTries} < ${DESCRIBE_TRIES}`,
-          settled ? lt(files.createdAt, sql`now() - ${SETTLED}`) : undefined,
+          // A file tried before is tried again only by the hourly check.
+          settled ? lt(files.createdAt, sql`now() - ${SETTLED}`) : eq(files.descriptionTries, 0),
           except.length > 0 ? notInArray(files.id, except) : undefined,
         ),
       )
@@ -221,22 +233,22 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
       .select({ file: files })
       .from(files)
       .innerJoin(assistants, eq(assistants.id, files.assistantId))
-      .where(
-        and(
-          eq(files.id, file.id),
-          eq(files.descriptionState, 'working'),
-          isNull(files.description),
-          eq(assistants.describeFiles, true),
-        ),
-      );
+      .where(and(this.mine(file), isNull(files.description), eq(assistants.describeFiles, true)));
     return row?.file ?? null;
   }
 
+  // The file while it is still this claim's: a claim taken again later (as stale) is another's, and an earlier worker
+  // can then neither save, skip nor release it.
+  private mine(file: FileRow) {
+    return and(
+      eq(files.id, file.id),
+      eq(files.descriptionState, 'working'),
+      file.descriptionClaimedAt ? eq(files.descriptionClaimedAt, file.descriptionClaimedAt) : sql`false`,
+    );
+  }
+
   private async skip(file: FileRow): Promise<void> {
-    await this.db
-      .update(files)
-      .set({ descriptionState: 'skipped', descriptionClaimedAt: null })
-      .where(and(eq(files.id, file.id), eq(files.descriptionState, 'working')));
+    await this.db.update(files).set({ descriptionState: 'skipped', descriptionClaimedAt: null }).where(this.mine(file));
   }
 
   // The model that describes: the background model when it is on the reply model's connection and can read the file
@@ -292,8 +304,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
       if (sample.length < text.length)
         seen = `the first ${SAMPLE.toLocaleString('en')} of ${text.length.toLocaleString('en')} characters`;
     }
-    const picture = pictures.length > 0;
-    if (!sample && !picture) return this.skip(file);
+    if (!sample && pictures.length === 0) return this.skip(file);
     // The person's words of the message that carried it.
     const [message] = file.descriptionMessageId
       ? await this.db
@@ -303,11 +314,18 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
       : [];
     const words = (message?.text ?? '').trim().slice(0, WORDS);
     // Nothing that looks like a secret is sent.
-    if ([name, sample, words].some((text) => text && looksLikeSecret(text))) return this.skip(file);
-    const model = await this.modelFor(file.assistantId, picture);
+    if ([name, sample, words].some((text) => text && describeSecret(text))) return this.skip(file);
+    let model = await this.modelFor(file.assistantId, pictures.length > 0);
+    // A PDF with little text, where no model sees its page: its text alone.
+    if (!model && sample && pictures.length > 0) {
+      pictures = [];
+      seen = seen.replace(', with a picture of page 1', '');
+      model = await this.modelFor(file.assistantId, false);
+    }
     if (!model) return this.skip(file);
     // Checked again just before the call.
     if (!(await this.still(file))) return;
+    const picture = pictures.length > 0;
     const images: ImageRef[] = pictures.map((_, at) => ({
       fileId: file.id,
       name,
@@ -333,6 +351,8 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
         system: INSTRUCTIONS,
         messages: [{ role: 'user', content, ...(picture && { images }) }],
         maxOutputTokens: OUTPUT_TOKENS,
+        // One layer of tries: the hourly check's, never the AI SDK's own besides.
+        maxRetries: 0,
         ...(picture && {
           images: async (each: ImageRef | PdfRef) => pictures['page' in each ? (each.page ?? 0) : 0] ?? { text: '' },
         }),
@@ -347,15 +367,14 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
     const line = lineOf(text);
     // An empty answer (a thinking model that spent its output) is a failed try: it waits for the hourly check.
     if (!line) throw new Error(EMPTY);
-    if (looksLikeSecret(line)) return this.skip(file);
+    if (describeSecret(line)) return this.skip(file);
     // Saved only while it is still this claim's and the file still has no description.
     const [saved] = await this.db
       .update(files)
       .set({ description: line, descriptionBy: 'assistant', descriptionState: 'done', descriptionClaimedAt: null })
       .where(
         and(
-          eq(files.id, file.id),
-          eq(files.descriptionState, 'working'),
+          this.mine(file),
           isNull(files.description),
           sql`exists (select 1 from ${assistants} where ${assistants.id} = ${files.assistantId} and ${assistants.describeFiles})`,
         ),
@@ -364,15 +383,18 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
     if (saved) this.events.publish(file.userId, { type: 'notices', assistantId: file.assistantId, files: true });
   }
 
-  // Whether the assistant describes new files, and with which model (its name), for the line on the Files page.
+  // Whether the assistant describes new files, and with which models (their names): the one for text, and the one for
+  // pictures and scans; for the line on the Files page.
   async describing(userId: string, assistantId: string): Promise<DescribingView> {
     const [assistant] = await this.db
       .select({ on: assistants.describeFiles })
       .from(assistants)
       .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
     if (!assistant) throw new NotFoundException('This assistant no longer exists');
-    const model = await this.modelFor(assistantId, false);
-    return { on: assistant.on, model: model ? await this.ai.modelName(model) : null };
+    const [text, pictures] = await Promise.all([this.modelFor(assistantId, false), this.modelFor(assistantId, true)]);
+    const name = async (ref: ModelRef | null) => (ref ? this.ai.modelName(ref) : null);
+    const view = { on: assistant.on, text: await name(text), pictures: await name(pictures) };
+    return { ...view, model: view.text };
   }
 
   // The switch was turned off: the files that waited are not described.

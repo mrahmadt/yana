@@ -61,8 +61,9 @@ export class FilesController {
     } catch {
       throw new BadRequestException('X-File-Name is not percent-encoded');
     }
-    // `?from=chat`: added in the chat's message box (described only once a message carries it).
-    const from = (request.query as Record<string, unknown> | undefined)?.from === 'chat' ? 'chat' : 'files';
+    // `?from=files`: added on the Files page, described at once. Else (the message box, or a page of before that does
+    // not say) a draft, described only once a message carries it.
+    const from = (request.query as Record<string, unknown> | undefined)?.from === 'files' ? 'files' : 'chat';
     return this.files.upload(userId(request), id, name, request.body, from);
   }
 
