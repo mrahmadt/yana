@@ -40,7 +40,7 @@ import { kindOf } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
-import { fileBlock, fileReference, inView, type Occurrence, QUIET_MS, withFile } from './attachments';
+import { exchangesOf, fileBlock, fileReference, inView, type Occurrence, QUIET_MS, withFile } from './attachments';
 import {
   cancelReply,
   durableReply,
@@ -418,8 +418,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const row = await this.files.row(chat.userId, file.id, chat.assistantId);
     const content = await this.files.textOf(row);
     const multiplier = multiplierOf(await this.calibration({ chatId: chat.id, model }));
-    const tokens = Math.ceil(rawTokens(fileBlock(file.name, content) + text) * multiplier);
-    if (tokens > roomOf(model.window, model.maxOutput) - FIXED_ALLOWANCE)
+    // The files of messages that wait now go into the same reply, so they count too.
+    const waiting = await this.db
+      .select({ file: messageFiles.fileId, name: messageFiles.name })
+      .from(messageFiles)
+      .innerJoin(messages, eq(messages.id, messageFiles.messageId))
+      .where(and(eq(messages.chatId, chat.id), eq(messages.delivery, 'waiting'), isNotNull(messageFiles.fileId)));
+    let together = fileBlock(file.name, content) + text;
+    for (const each of waiting) {
+      const other = each.file && (await this.files.row(chat.userId, each.file, chat.assistantId).catch(() => null));
+      if (other) together += fileBlock(each.name, await this.files.textOf(other).catch(() => ''));
+    }
+    const tokens = Math.ceil(rawTokens(together) * multiplier);
+    const room = roomOf(model.window, model.maxOutput);
+    if (tokens > room - Math.min(FIXED_ALLOWANCE, Math.floor(room / 4)))
       throw new BadRequestException(fileTooLong(file.name, model.ref.model));
   }
 
@@ -434,7 +446,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       await tx.execute(sql`select id from chats where id = ${chat.id} for update`);
       const [row] = await tx
         .update(messages)
-        .set({ status: 'stopped' })
+        .set({ status: 'stopped', endedAt: new Date() })
         .where(
           and(
             eq(messages.id, messageId),
@@ -665,6 +677,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .update(messages)
         .set({
           status: 'failed',
+          endedAt: new Date(),
           error: INTERRUPTED,
           tools: withEnded(row.tools as ToolCall[]),
           continuable: false,
@@ -808,6 +821,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .update(messages)
       .set({
         status: 'failed',
+        endedAt: new Date(),
         error: UPDATED,
         tools: withEnded(found.row.tools as ToolCall[]),
         continuable: false,
@@ -849,6 +863,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .update(messages)
         .set({
           status: 'failed',
+          endedAt: new Date(),
           error: INTERRUPTED,
           tools: withEnded(found.row.tools as ToolCall[]),
           continuable: false,
@@ -1049,6 +1064,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .update(messages)
       .set({
         status: 'failed',
+        endedAt: new Date(),
         error: INTERRUPTED,
         tools: withEnded(row.tools as ToolCall[]),
         continuable: false,
@@ -1442,8 +1458,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // The person's messages since the last reply of another task: what this reply answers, never left out to fit.
     const answered = before.findLast((row) => row.role === 'assistant' && !task.has(row.id))?.seq ?? 0;
     // The person's attached files: their content in their messages while in view, a reference line afterwards.
-    const attached = await this.attachedFiles(run, before, answered, room, cost);
-    // While a file is in view, OpenAI's own search reads only pages it already holds (the owner's decision).
+    const attached = await this.attachedFiles(run, before, answered, task, room, cost);
+    // While a file is in view, OpenAI's own search reads only pages it already holds (the owner's decision). It follows
+    // the saved choice, so a recovered reply searches as the first try did, also after a file was deleted.
     if (attached.inView && ownSearch)
       ownSearch = await this.ai.ownSearchFor(run.model.ref, run.effort.callsPerTurn, true, true).catch(() => null);
     const saved = before.map((row) => {
@@ -1641,6 +1658,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     run: Run,
     before: MessageRow[],
     answered: number,
+    task: Set<string>,
     room: number,
     cost: (text: string) => number,
   ): Promise<{ texts: Map<string, string>; inView: boolean }> {
@@ -1649,9 +1667,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // The model that writes this reply, for the next reply's check of a change.
     const model = `${run.model.ref.connectionId}:${run.model.ref.model}`;
     await this.db.update(messages).set({ model }).where(eq(messages.id, run.id));
-    if (ids.length === 0) return { texts, inView: false };
-    const rows = await this.db.select().from(messageFiles).where(inArray(messageFiles.messageId, ids));
-    if (rows.length === 0) return { texts, inView: false };
+    const rows =
+      ids.length === 0 ? [] : await this.db.select().from(messageFiles).where(inArray(messageFiles.messageId, ids));
     const seqOf = new Map(before.map((row) => [row.id, row.seq]));
     const occurrences: Occurrence[] = rows.map((row) => ({
       messageId: row.messageId,
@@ -1660,13 +1677,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       name: row.name,
       left: row.leftViewAt !== null,
     }));
+    // Always a step of the workflow, also with no file, so that a recovered reply takes its steps in the same order.
     run.files ??= await savedOnce('files', async () => {
-      const replies = before.filter((row) => row.role === 'assistant' && row.continues === null && row.id !== run.id);
+      if (occurrences.length === 0) return { kept: [], leaving: [] };
+      const replies = exchangesOf(before, run.id, task);
       const previous = before.findLast((row) => row.role === 'assistant' && row.id !== run.id && row.endedAt);
       const newest = before.findLast((row) => row.role === 'user' && row.seq > answered);
       const decided = inView(occurrences, {
         answered,
-        replies: replies.map((row) => row.seq),
+        replies,
         quiet: Boolean(
           previous?.endedAt && newest && newest.createdAt.getTime() - previous.endedAt.getTime() >= QUIET_MS,
         ),
@@ -1680,24 +1699,29 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       return decided;
     });
     const kept = new Set(run.files.kept);
-    // Newest first: the answered messages' files, then the others while they fit.
-    let older = Math.floor(room / 2);
-    for (const each of [...occurrences].sort((a, b) => b.seq - a.seq)) {
-      const required = each.seq > answered;
-      let block: string | null = null;
+    const contents = new Map<string, string>();
+    for (const each of occurrences)
       if (kept.has(each.messageId) && each.fileId) {
-        const file = await this.files.row(run.userId, each.fileId).catch(() => null);
+        const file = await this.files.row(run.userId, each.fileId, run.assistantId).catch(() => null);
         const text = file && (await this.files.textOf(file).catch(() => null));
-        if (text !== null && text !== undefined) block = fileBlock(each.name, text);
+        if (typeof text === 'string') contents.set(each.messageId, fileBlock(each.name, text));
       }
-      if (block !== null && !required) {
+    // The files of the messages this reply answers always go; older ones share half of the room that is left, newest
+    // first, and the rest are sent as their reference line this time.
+    const required = occurrences.filter((each) => each.seq > answered);
+    let older = Math.floor(
+      (room - required.reduce((sum, each) => sum + cost(contents.get(each.messageId) ?? ''), 0)) / 2,
+    );
+    for (const each of [...occurrences].sort((a, b) => b.seq - a.seq)) {
+      let block = contents.get(each.messageId) ?? null;
+      if (block !== null && each.seq <= answered) {
         const size = cost(block);
         if (size > older) block = null;
         else older -= size;
-      } else if (block !== null) older = Math.max(0, older - cost(block));
+      }
       texts.set(each.messageId, block ?? fileReference(each.name, each.fileId === null));
     }
-    return { texts, inView: [...texts.values()].some((text) => text.startsWith('<file ')) };
+    return { texts, inView: run.files.kept.length > 0 };
   }
 
   // The messages before the reply and after the summary's boundary, oldest first, read back in pages until they hold

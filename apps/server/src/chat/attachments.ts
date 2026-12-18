@@ -39,6 +39,33 @@ export function inView(
   return { kept, leaving };
 }
 
+// The exchanges of a chat, as the seq of each one's last reply, oldest first. An exchange is a task: a reply, and the
+// replies that took it on when the person's messages joined it (each names the one it continues). So a message that
+// joined a task has that task as its own reply. The reply being written (`current`) and its own task do not count.
+export function exchangesOf(
+  rows: { id: string; role: string; seq: number; continues: string | null }[],
+  current: string,
+  task: ReadonlySet<string>,
+): number[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const rootOf = (id: string): string => {
+    let at = id;
+    for (let hops = 0; hops < 1000; hops += 1) {
+      const earlier = byId.get(at)?.continues;
+      if (!earlier) return at;
+      at = earlier;
+    }
+    return at;
+  };
+  const ends = new Map<string, number>();
+  for (const row of rows)
+    if (row.role === 'assistant' && row.id !== current && !task.has(row.id)) {
+      const root = rootOf(row.id);
+      ends.set(root, Math.max(ends.get(root) ?? 0, row.seq));
+    }
+  return [...ends.values()].sort((a, b) => a - b);
+}
+
 // A file's content inside its message. A line in the file that would close the block is changed, so the file cannot
 // end it early.
 export function fileBlock(name: string, text: string): string {
