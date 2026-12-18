@@ -1476,6 +1476,10 @@ a {
     display: inline-flex;
   }
 
+  .chat-head .menu {
+    min-inline-size: min(100cqi, var(--width-auth) / 2);
+  }
+
   .chat-head .assistant-mark {
     inline-size: var(--control-height);
     block-size: var(--control-height);
