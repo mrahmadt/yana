@@ -95,6 +95,7 @@ const assistantDetail = (row: AssistantRow, view: AssistantView): AssistantDetai
   model: (row.model as ModelRef | null) ?? null,
   backgroundModel: (row.backgroundModel as ModelRef | null) ?? null,
   effortLevel: row.effortLevel,
+  chatSearch: row.chatSearch,
   describeFiles: row.describeFiles,
 });
 
@@ -384,6 +385,11 @@ export class AppController {
     if (input.model) await this.ai.requireModel(input.model, 'models');
     if (input.backgroundModel) await this.ai.requireModel(input.backgroundModel, 'models');
     if (input.voice) await this.ai.requireVoice(input.voice);
+    if (input.chatSearch === 'semantic') {
+      const memory = await this.serverSettings.memory();
+      if (memory?.mode !== 'advanced') throw new BadRequestException('Semantic search needs an embedding model.');
+      await this.ai.requireModel(memory.embeddingModel, 'embeddingModels');
+    }
     if (input.effortLevel) {
       const { highestLevel } = await this.serverSettings.effort();
       if (EFFORT_LEVELS.indexOf(input.effortLevel) > EFFORT_LEVELS.indexOf(highestLevel))

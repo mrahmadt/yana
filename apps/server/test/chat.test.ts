@@ -3754,6 +3754,103 @@ describe('chat commands', () => {
     );
   };
 
+  describe('assistant chat search', () => {
+    const ask = async (chat: string, query?: string, filters: Record<string, string> = {}) => {
+      const page = await listen(admin);
+      const first = ai.requests.length;
+      try {
+        if (query) ai.calls.push({ name: 'chat_search', args: [{ query, ...filters }] });
+        const sent = await admin.post(`/api/chats/${chat}/messages`, { text: 'Find my earlier message, please.' });
+        const reply = await page.ended(sent.json.reply.id);
+        expect(reply.status).toBe('complete');
+        await yana.app.get(SummaryService).settled(chat);
+        if (query) expect(offeredIn(ai.requests[first])).toContain('chat_search');
+        const result = ai.requests.at(-1)?.messages.findLast((message) => message.role === 'tool');
+        return { offered: offeredIn(ai.requests[first]), result: JSON.parse(result?.content ?? 'null'), reply };
+      } finally {
+        page.close();
+        ai.calls = [];
+      }
+    };
+
+    it('searches only the omitted part of this chat by default, with dated excerpts and no secrets', async () => {
+      const { assistant, chat } = await fresh();
+      const other = await fresh();
+      expect((await ask(chat)).offered).not.toContain('chat_search');
+      await summarized(other.chat, 'Voucher 100%_A: someone else');
+      await summarized(chat, 'Voucher 100%_A: PIN 1234');
+      await summarized(chat, 'Voucher 100XXA: wrong number');
+      await summarized(chat, `${'before '.repeat(300)}Voucher 100%_A: Porto${' after'.repeat(300)}`);
+      await yana.db.pool.query("insert into messages (chat_id,role,text) values ($1,'user','Voucher 100%_A: recent')", [
+        chat,
+      ]);
+      const { offered, result, reply } = await ask(chat, '100%_a');
+      expect(offered).toContain('chat_search');
+      expect(result.matches).toEqual([
+        {
+          role: 'user',
+          time: expect.stringMatching(/\d{4}-\d\d-\d\d/),
+          text: expect.stringContaining('100%_A: Porto'),
+        },
+      ]);
+      expect(result.matches[0].text.length).toBeLessThan(1000);
+      expect(JSON.stringify(reply.tools)).not.toContain('Porto');
+      expect((await admin.get(`/api/assistants/${assistant}`)).json.chatSearch).toBe('keyword');
+    });
+
+    it('filters by speaker and local calendar day, and limits broad searches', async () => {
+      const { chat } = await fresh();
+      await yana.db.pool.query(
+        `insert into messages (chat_id,role,text,created_at)
+         select $1, 'assistant', 'Train number ' || n, '2026-03-01 21:30+00' from generate_series(1,7) n`,
+        [chat],
+      );
+      await summarized(chat, 'Train question');
+      const { result } = await ask(chat, 'train', { from: '2026-03-02', to: '2026-03-02', role: 'assistant' });
+      expect(result.matches).toHaveLength(5);
+      expect(result.matches[0]).toMatchObject({ role: 'assistant', text: 'Train number 7' });
+      expect((await ask(chat, 'train', { to: '2026-03-01' })).result.matches).toEqual([]);
+      expect((await ask(chat, 'train', { role: 'user' })).result.matches).toEqual([
+        expect.objectContaining({ text: 'Train question' }),
+      ]);
+    });
+
+    it('honours Off for this assistant only and keeps the person’s /find available', async () => {
+      const { assistant, chat, path } = await fresh();
+      const other = await fresh();
+      await summarized(chat, 'Sunday lunch');
+      await summarized(other.chat, 'Monday lunch');
+      const settings = `/api/assistants/${assistant}`;
+      expect((await sara.patch(settings, { chatSearch: 'off' })).status).toBe(404);
+      expect((await admin.patch(settings, { chatSearch: 'everything' })).status).toBe(400);
+      expect((await admin.patch(settings, { chatSearch: 'off' })).status).toBe(200);
+      expect((await admin.get(settings)).json.chatSearch).toBe('off');
+      expect((await ask(chat)).offered).not.toContain('chat_search');
+      expect((await ask(other.chat)).offered).toContain('chat_search');
+      expect((await admin.post(`${path}/find`, { text: 'Sunday' })).json.matches).toHaveLength(1);
+      await admin.patch(settings, { chatSearch: 'keyword' });
+      expect((await ask(chat)).offered).toContain('chat_search');
+    });
+
+    it('can look past a window cut before a summary exists and drops the tool after reset', async () => {
+      const { chat, path } = await fresh();
+      await yana.db.pool.query(
+        `insert into messages (chat_id,role,text,created_at)
+         select $1, case when n%2=1 then 'user' else 'assistant' end,
+            case when n=1 then 'Record: AB-421' else repeat('older text ', 100) end, now()-interval '2 days'
+         from generate_series(1,64) n`,
+        [chat],
+      );
+      const { offered, result } = await ask(chat, 'AB-421');
+      expect(offered).toContain('chat_search');
+      expect(result.matches[0].text).toBe('Record: AB-421');
+      const reset = `${path}/reset-messages`;
+      const preview = await admin.get(reset);
+      expect((await admin.post(reset, { ...preview.json, confirm: true })).status).toBe(200);
+      expect((await ask(chat)).offered).not.toContain('chat_search');
+    });
+  });
+
   it('never stores or queues slash drafts, even during a reply, and leaves slashes inside prose alone', async () => {
     const { assistant, path } = await fresh();
     const page = await listen(admin);
