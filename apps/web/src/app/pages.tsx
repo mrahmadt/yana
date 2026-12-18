@@ -1,5 +1,6 @@
 import { type AiDefaultsView, type AssistantView, activityOf } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { FolderOpen, Settings } from 'lucide-react';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
@@ -56,8 +57,16 @@ export function AssistantPage() {
         <RowMenu
           label={t('pages.optionsFor', { name: view.name })}
           items={[
-            { label: t('files.open'), onSelect: () => navigate(`/s/${space.id}/a/${view.id}/files`) },
-            { label: t('pages.settings'), onSelect: () => navigate(`/settings/assistant/${view.id}/profile`) },
+            {
+              label: t('files.open'),
+              icon: <FolderOpen size={18} aria-hidden="true" />,
+              onSelect: () => navigate(`/s/${space.id}/a/${view.id}/files`),
+            },
+            {
+              label: t('pages.settings'),
+              icon: <Settings size={18} aria-hidden="true" />,
+              onSelect: () => navigate(`/settings/assistant/${view.id}/profile`),
+            },
           ]}
         />
       </header>

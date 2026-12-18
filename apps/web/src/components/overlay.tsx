@@ -53,7 +53,8 @@ export function Dialog({
   );
 }
 
-export type MenuItem = { label: string; onSelect: () => void; danger?: boolean };
+// `icon`: shown before the label, from Lucide.
+export type MenuItem = { label: string; onSelect: () => void; danger?: boolean; icon?: ReactNode };
 
 // The ⋯ menu of a list row. Risky items come last, after a separator.
 export function RowMenu({ label, items }: { label: string; items: MenuItem[] }) {
@@ -87,6 +88,7 @@ export function RowMenu({ label, items }: { label: string; items: MenuItem[] }) 
         item.onSelect();
       }}
     >
+      {item.icon}
       {item.label}
     </button>
   );
