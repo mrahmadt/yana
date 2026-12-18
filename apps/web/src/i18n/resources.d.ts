@@ -869,6 +869,7 @@ export default interface Resources {
           "disconnectBody": "This removes the server from your Yana Cloud account and stops remote access. You can still use the local address.",
           "manage": "Manage connection",
           "manageAccount": "Manage Cloud account ↗",
+          "noAllowance": "The remote access allowance is 0 GB. Use the local address until a Cloud admin increases the allowance.",
           "off": "Remote access is turned off. Phones and computers can reach this server only on this network.",
           "paused": "Remote access is paused until the monthly allowance resets. You can still use the local address.",
           "qrTitle": "Connection QR code",

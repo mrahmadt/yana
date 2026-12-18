@@ -374,7 +374,9 @@ function Connected({
               ? t('setup.remote.connected.connecting')
               : cloud.status === 'off'
                 ? t('setup.remote.connected.off')
-                : t('setup.remote.connected.paused')}
+                : usage?.limitBytes === 0
+                  ? t('setup.remote.connected.noAllowance')
+                  : t('setup.remote.connected.paused')}
           </p>
           <div>
             <Button onClick={onChange}>{t('setup.remote.connected.change')}</Button>
@@ -400,7 +402,7 @@ function Connected({
         </label>
       </section>
 
-      {usage && (
+      {usage && usage.limitBytes > 0 && (
         <section className="stack-8" aria-labelledby="usage-title">
           <h2 id="usage-title">{t('setup.remote.connected.usageTitle')}</h2>
           {/* biome-ignore lint/a11y/useSemanticElements: the native meter cannot take the Clarity look in every browser. */}

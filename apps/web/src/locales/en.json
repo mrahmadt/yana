@@ -366,6 +366,7 @@
         "off": "Remote access is turned off. Phones and computers can reach this server only on this network.",
         "suspended": "Your Yana Cloud account is turned off. This server keeps its address. Use the local address until the account is turned back on.",
         "paused": "Remote access is paused until the monthly allowance resets. You can still use the local address.",
+        "noAllowance": "The remote access allowance is 0 GB. Use the local address until a Cloud admin increases the allowance.",
         "devicesTitle": "Connect another device",
         "qrTitle": "Connection QR code",
         "scan": "On a phone, scan this code in the Yana App, then sign in. On a computer, copy the address into a browser.",
