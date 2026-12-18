@@ -260,6 +260,7 @@ export class SummaryService {
         type: 'summary',
         chatId: job.chatId,
         assistantId: job.assistantId,
+        ...(chat.deletedThrough > 0 && { deletedThrough: chat.deletedThrough }),
         summary: mark,
       });
     return mark ? 'compacted' : 'nothing';

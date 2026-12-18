@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatView } from '@app/contracts';
+import type { ChatMessage, ChatReset, ChatView, ResetPreview } from '@app/contracts';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { api, errorText } from '../api';
 import { chatFeed } from './chat-feed';
@@ -38,6 +38,15 @@ export function useChat(assistantId: string) {
   }, [state.stale]);
 
   const { chatId } = state;
+  // Apply a successful reset immediately even while the events stream is reconnecting.
+  const reset = useCallback(
+    async (preview: ResetPreview) => {
+      const event = await api<ChatReset>('POST', `/api/chats/${chatId}/reset-messages`, { ...preview, confirm: true });
+      dispatch({ type: 'event', event });
+      setProblem(null);
+    },
+    [chatId],
+  );
   // One request of the person's at a time. Its answer is merged with what the events say.
   const act = useCallback(async (request: () => Promise<(ChatMessage | null)[]>): Promise<boolean> => {
     setBusy(true);
@@ -118,5 +127,5 @@ export function useChat(assistantId: string) {
   // Reads the chat again, as after a file of its messages was deleted elsewhere.
   const reloadChat = useCallback(() => reload.current(), []);
 
-  return { ...state, busy, problem, send, stop, retry, keepGoing, earlier, loadingEarlier, reload: reloadChat };
+  return { ...state, busy, problem, send, stop, retry, keepGoing, reset, earlier, loadingEarlier, reload: reloadChat };
 }

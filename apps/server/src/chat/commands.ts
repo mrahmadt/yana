@@ -1,4 +1,13 @@
-import type { ChatAbout, ChatMatches, ChatTokens, ChatUsage, CompactResult, FindMessages } from '@app/contracts';
+import type {
+  ChatAbout,
+  ChatMatches,
+  ChatReset,
+  ChatTokens,
+  ChatUsage,
+  CompactResult,
+  FindMessages,
+  ResetPreview,
+} from '@app/contracts';
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, desc, eq, gt, lt, or, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
@@ -7,10 +16,14 @@ import { aiUsage, chatSummaries, chats, messages } from '../db/schema';
 import { MemoryService } from '../memory/memory.service';
 import { DB } from '../tokens';
 import { ChatService } from './chat.service';
+import { forgetReplyWorkflows } from './durable';
+import { ChatEvents } from './events';
 import { PER_MESSAGE, rawTokens, roomOf, UNCALIBRATED } from './size';
 import { SummaryService } from './summary';
 
 const SEARCH_PAGE = 20;
+// now() is stable throughout the transaction, including the preview check and the delete.
+const older = sql`${messages.createdAt} < now() - interval '24 hours'`;
 
 // These actions never enter the message queue. In particular, inspecting a chat must not build a model request:
 // that would recall memories (an embedding call) and change which files the assistant sees.
@@ -22,12 +35,13 @@ export class ChatCommands {
     @Inject(AiService) private readonly ai: AiService,
     @Inject(MemoryService) private readonly memory: MemoryService,
     @Inject(SummaryService) private readonly summaries: SummaryService,
+    @Inject(ChatEvents) private readonly events: ChatEvents,
   ) {}
 
   // Serialize changes to history with Send, Try again and Keep going. Summary work includes learning after a reply.
   private async lockIdle(tx: Pick<Db, 'select'>, userId: string, chatId: string) {
     const [chat] = await tx
-      .select({ id: chats.id })
+      .select({ assistantId: chats.assistantId })
       .from(chats)
       .where(and(eq(chats.id, chatId), eq(chats.userId, userId)))
       .for('update');
@@ -39,6 +53,52 @@ export class ChatCommands {
       .limit(1);
     if (active || this.chat.writing(chatId) || this.summaries.busy(chatId))
       throw new ConflictException('This chat is still being updated. Wait a moment and try again.');
+    return chat;
+  }
+
+  private async selection(tx: Pick<Db, 'select'>, chatId: string): Promise<ResetPreview> {
+    const [row] = await tx
+      .select({
+        total: sql`count(*)`.mapWith(Number),
+        remove: sql`count(*) filter (where ${older})`.mapWith(Number),
+        throughSeq: sql`coalesce(max(${messages.seq}) filter (where ${older}), 0)`.mapWith(Number),
+      })
+      .from(messages)
+      .where(eq(messages.chatId, chatId));
+    if (!row) throw new NotFoundException('This chat no longer exists');
+    return { remove: row.remove, keep: row.total - row.remove, throughSeq: row.throughSeq };
+  }
+
+  previewReset(userId: string, chatId: string): Promise<ResetPreview> {
+    return this.db.transaction(async (tx) => {
+      await this.lockIdle(tx, userId, chatId);
+      return this.selection(tx, chatId);
+    });
+  }
+
+  async reset(userId: string, chatId: string, confirmed: ResetPreview): Promise<ChatReset> {
+    const event = await this.db.transaction(async (tx): Promise<ChatReset> => {
+      const { assistantId } = await this.lockIdle(tx, userId, chatId);
+      const { remove, keep, throughSeq } = await this.selection(tx, chatId);
+      if (remove !== confirmed.remove || keep !== confirmed.keep || throughSeq !== confirmed.throughSeq)
+        throw new ConflictException(
+          'The messages have changed. Use /reset-messages again to check what will be deleted.',
+        );
+
+      const replies = await tx
+        .select({ id: messages.id, attempt: messages.attempt })
+        .from(messages)
+        .where(and(eq(messages.chatId, chatId), eq(messages.role, 'assistant')));
+      await forgetReplyWorkflows(replies);
+      // Summaries are cumulative. Even one ending today can carry yesterday's conversation. Deleting a message
+      // also removes its file links, file reads and speech cache; the files themselves belong to the assistant.
+      await tx.delete(chatSummaries).where(eq(chatSummaries.chatId, chatId));
+      await tx.delete(messages).where(and(eq(messages.chatId, chatId), older));
+      await tx.update(chats).set({ deletedThrough: throughSeq, summaryFailedSeq: null }).where(eq(chats.id, chatId));
+      return { type: 'reset', chatId, assistantId, deletedThrough: throughSeq, keep };
+    });
+    this.events.publish(userId, event);
+    return event;
   }
 
   async compact(userId: string, chatId: string): Promise<CompactResult> {
