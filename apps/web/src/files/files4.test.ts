@@ -2,13 +2,13 @@ import { type AssistantView, type FileView, MESSAGE_IMAGES_MAX } from '@app/cont
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { FileRow } from '../app/files-page';
+import { FileRow, FilesPage } from '../app/files-page';
 import { type Attachment, addPicked, addReady, imagesFull } from '../chat/drafts';
 import { readPaste } from '../chat/paste';
 import { startI18n } from '../i18n';
-import { AttachChip, FILE_ACCEPT, FileCard, FilePreview, previewText } from './files';
+import { AttachChip, FileCard, FilePreview, previewText } from './files';
 import { CannotSee, showsCannotSee } from './notices';
 
 beforeAll(() => startI18n(['en']));
@@ -26,11 +26,27 @@ const picture = (id: string): Attachment => ({
 });
 
 describe('the pickers', () => {
-  it('offer the four kinds of picture beside text files', () => {
-    const kinds = FILE_ACCEPT.split(',');
-    for (const kind of ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'text/*', '.md', '.csv', '.json', '.py'])
-      expect(kinds).toContain(kind);
-    expect(kinds).not.toContain('image/heic');
+  it('offer every file: the server decides by the content and says why it refuses', () => {
+    const client = new QueryClient();
+    client.setQueryData(['assistant', 'a1'], { id: 'a1', name: 'Nora' });
+    client.setQueryData(['files', 'a1'], []);
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(
+          MemoryRouter,
+          { initialEntries: ['/s/s1/a/a1/files'] },
+          createElement(
+            Routes,
+            null,
+            createElement(Route, { path: '/s/:spaceId/a/:assistantId/files', element: createElement(FilesPage) }),
+          ),
+        ),
+      ),
+    );
+    expect(html).toContain('<input type="file" multiple="" hidden=""/>');
+    expect(html).not.toContain('accept=');
   });
 });
 
