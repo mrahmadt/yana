@@ -22,6 +22,7 @@ export {
   testEmbedding,
   testModel,
   type Usage,
+  vendorRoute,
 } from './ai';
 export {
   CATALOG_URLS,

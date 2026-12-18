@@ -65,6 +65,7 @@ const DAMAGED_OR_FORMAT =
   /corrupt|invalid image|could not (process|decode|read)|unable to (process|decode|read)|image\/[a-z]|\b(png|jpe?g|webp|gif|heic|heif|format|mime)\b/i;
 const NO_TOOL_PICTURES =
   /(image|picture)s? (are |is )?not (supported|allowed) (in|inside|within) (a )?(tool|function)[_ ]?(results?|messages?|outputs?|responses?|content)|(does not|doesn't|do not|cannot) (support|accept|take) (images?|pictures?) (in|inside|within) (a )?(tool|function)[_ ]?(results?|messages?|outputs?|responses?)|(tool|function)[_ ]?(results?|messages?|outputs?)( content)? (do(es)? not|cannot|can't) (support|contain|include) (images?|pictures?)|(image|picture) content is not supported in (tool|function)[_ ]?(results?|messages?)/i;
+const TOOL_PLACE = /(tool|function)[_ ]?(results?|messages?|outputs?|responses?|content)/i;
 const NO_PICTURES =
   /(does not|doesn't|do not|cannot) (support|accept|take) (image|vision)|image (input|content)s? (is |are )?not supported|(image|vision) (input )?(is |are )?not (supported|enabled)|no endpoints found that support image input|not a multimodal model|image_url is only supported by certain models|model does not support images/i;
 
@@ -72,7 +73,8 @@ export function pictureRefusal(text: string): 'none' | 'tools' | 'size' | null {
   if (!PICTURE_WORDS.test(text)) return null;
   if (SIZE_OR_COUNT.test(text)) return 'size';
   if (DAMAGED_OR_FORMAT.test(text)) return null;
-  if (NO_TOOL_PICTURES.test(text)) return 'tools';
+  // Any refusal of pictures that names a tool's result is of those alone.
+  if (NO_TOOL_PICTURES.test(text) || (TOOL_PLACE.test(text) && NO_PICTURES.test(text))) return 'tools';
   return NO_PICTURES.test(text) ? 'none' : null;
 }
 
@@ -182,9 +184,15 @@ export function cleanError(error: unknown): unknown {
     });
   // A streamed failure may be a plain object, as OpenRouter's: its message, or the whole of it, is what is kept.
   if (!(error instanceof Error)) {
-    const said = isRecord(error) ? (error.message ?? (isRecord(error.error) ? error.error.message : undefined)) : error;
+    const inner = isRecord(error) && isRecord(error.error) ? error.error : undefined;
+    const said = isRecord(error) ? (error.message ?? inner?.message) : error;
     const text = typeof said === 'string' ? said : isRecord(error) ? JSON.stringify(error) : String(error);
-    return new Error(scrub(text));
+    // Its HTTP status, where it gives one, so that a refusal for size or length is known as one.
+    const status = [error, inner]
+      .flatMap((each) => (isRecord(each) ? [each.status, each.statusCode, each.code] : []))
+      .map((value) => (typeof value === 'string' && /^\d{3}$/.test(value) ? Number(value) : value))
+      .find((value): value is number => typeof value === 'number' && value >= 400 && value < 600);
+    return Object.assign(new Error(scrub(text)), status === undefined ? {} : { statusCode: status });
   }
   const clean = Object.assign(new Error(scrub(error.message)), { name: error.name });
   const { statusCode, responseBody, code } = error as Error & Record<string, unknown>;
