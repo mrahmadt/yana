@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { api, errorText } from '../api';
 import { listenToChats } from '../chat/events';
+import { fileRemoved } from '../chat/removed-files';
 import { ConfirmDialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import { formatBytes, formatDate } from '../i18n/format';
@@ -90,6 +91,7 @@ export function FileNotices({
           void act(file.id, () =>
             deleteFromCard(notice, file.id, async () => {
               queryClient.removeQueries({ queryKey: ['file-text', file.id] });
+              fileRemoved(file.id);
               onFileDeleted?.();
               await files();
             }),

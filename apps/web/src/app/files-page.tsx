@@ -18,6 +18,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { runLimited } from '../chat/drafts';
+import { fileRemoved } from '../chat/removed-files';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
@@ -102,6 +103,7 @@ export function FilesPage() {
       await api('DELETE', `/api/files/${file.id}`);
       // Its preview is not shown again from what was read before.
       queryClient.removeQueries({ queryKey: ['file-text', file.id] });
+      fileRemoved(file.id);
     } catch (cause) {
       setError(errorText(cause));
     }

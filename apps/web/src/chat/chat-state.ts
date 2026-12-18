@@ -32,7 +32,9 @@ export type ChatAction =
   | { type: 'load-failed'; error: string }
   | { type: 'merge'; messages: ChatMessage[] }
   | { type: 'event'; event: ChatEvent }
-  | { type: 'reloading' };
+  | { type: 'reloading' }
+  // A file was deleted: every card of it in the loaded messages shows it removed.
+  | { type: 'file-removed'; fileId: string };
 
 export const emptyChat: ChatState = {
   chatId: null,
@@ -95,6 +97,25 @@ function stayRemoved(had: MessageFile[] | undefined, next: MessageFile[] | undef
   return changed ? files : next;
 }
 
+// The messages with every card of a file, on a person's message or a call of a reply, marked removed.
+export function withoutFile(messages: ChatMessage[], fileId: string): ChatMessage[] {
+  let changed = false;
+  const next = messages.map((message) => {
+    const files = message.files?.some((file) => file.id === fileId);
+    const tools = message.tools.some((call) => call.file?.id === fileId);
+    if (!files && !tools) return message;
+    changed = true;
+    return {
+      ...message,
+      files: files ? message.files?.map((file) => (file.id === fileId ? { ...file, id: null } : file)) : message.files,
+      tools: tools
+        ? message.tools.map((call) => (call.file?.id === fileId ? { ...call, file: { ...call.file, id: null } } : call))
+        : message.tools,
+    };
+  });
+  return changed ? next : messages;
+}
+
 export function reduceChat(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case 'loaded': {
@@ -126,6 +147,10 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       return { ...state, messages: mergeWithFiles(state.messages, action.messages) };
     case 'reloading':
       return { ...state, stale: false };
+    case 'file-removed': {
+      const messages = withoutFile(state.messages, action.fileId);
+      return messages === state.messages ? state : { ...state, messages };
+    }
     case 'event': {
       const { event } = action;
       // The stream carries every chat of the person.
