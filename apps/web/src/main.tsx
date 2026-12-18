@@ -7,6 +7,7 @@ import { AssistantInstructionsPage, AssistantModelPage, AssistantProfilePage } f
 import { FilesPage } from './app/files-page';
 import { MemoryPage } from './app/memory-page';
 import { AssistantPage, ComingLater, NewAssistantPage, SpaceHome } from './app/pages';
+import { RoutinesPage } from './app/routines-page';
 import { SavedRepliesPage } from './app/saved-replies-page';
 import {
   AboutYouPage,
@@ -69,6 +70,7 @@ function App() {
                 <Route path="instructions" element={<AssistantInstructionsPage />} />
                 <Route path="model" element={<AssistantModelPage />} />
                 <Route path="memory" element={<MemoryPage />} />
+                <Route path="routines" element={<RoutinesPage />} />
               </Route>
               <Route path="space/:spaceId">
                 <Route path="details" element={<SpaceDetailsRoute />} />

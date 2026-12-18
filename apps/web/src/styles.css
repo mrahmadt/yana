@@ -3800,6 +3800,54 @@ a.file-row-name:hover {
   cursor: default;
 }
 
+.routines-empty {
+  align-items: center;
+  padding-block: var(--space-24);
+  text-wrap: balance;
+}
+
+.routines-empty-icon {
+  color: var(--color-ink-muted);
+  margin-block-end: var(--space-4);
+}
+
+.list.routines-list > li {
+  flex-wrap: nowrap;
+  gap: var(--space-4);
+}
+
+.routines-list .switch-row {
+  min-inline-size: 0;
+  flex: 1;
+  gap: var(--space-8);
+}
+
+.routines-list .switch-text .label {
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+  font-weight: var(--text-section-title-weight);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+
+.routine-when {
+  display: grid;
+  gap: var(--space-12);
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+}
+
+.routine-when .input {
+  min-inline-size: 0;
+  padding-inline: var(--space-8);
+}
+
+@media (max-width: 23.99rem) {
+  .routine-when {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Usage: one summary, a table grouped one way at a time, and how it is calculated. */
 .usage {
   font-variant-numeric: tabular-nums;
