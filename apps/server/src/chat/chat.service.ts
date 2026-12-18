@@ -12,7 +12,6 @@ import type {
   ChatMessage,
   ChatView,
   EffortLevel,
-  MemorySettings,
   MessageFile,
   ModelRef,
   Personality,
@@ -2107,7 +2106,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const fitted = fitConversation(saved, zone, left - goingCost(), offered, cost, PER_MESSAGE);
       return { ...fitted, system, summaryText, left };
     };
-    const mode = ((await this.settings.get()).memory as MemorySettings | null)?.mode ?? 'off';
+    const mode = memory?.kind ?? 'off';
     let fitted = fit();
     let search: SearchScope | null = null;
     if (assistant.chatSearch !== 'off' && (summary || fitted.throughSeq)) {
@@ -2131,6 +2130,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const { turns: conversation, system, summaryText, left } = fitted;
     if (fitted.throughSeq !== searchThrough)
       await this.db.update(chats).set({ searchThrough: fitted.throughSeq }).where(eq(chats.id, run.chatId));
+    if (assistant.chatSearch === 'semantic' && mode === 'advanced' && (summary || fitted.throughSeq))
+      this.search.schedule(assistant.id);
     run.summary = {
       chatId: run.chatId,
       userId: person.id,

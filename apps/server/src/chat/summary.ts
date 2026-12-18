@@ -9,6 +9,7 @@ import { MemoryService } from '../memory/memory.service';
 import { looksLikeSecret } from '../memory/secret-like';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
+import { ChatSearch } from './chat-search';
 import { ChatEvents } from './events';
 import { dayOf, stampOf } from './instructions';
 import { messageView } from './message-view';
@@ -99,6 +100,7 @@ export class SummaryService {
     @Inject(AiService) private readonly ai: AiService,
     @Inject(MemoryService) private readonly memory: MemoryService,
     @Inject(ChatEvents) private readonly events: ChatEvents,
+    @Inject(ChatSearch) private readonly search: ChatSearch,
   ) {}
 
   // After a reply ended complete, or failed as too long: plans the chat's summary once `before` (the reply's learning)
@@ -266,7 +268,8 @@ export class SummaryService {
       model: `${written.ref.connectionId}:${written.ref.model}`,
     });
     if (mark === 'overtaken') return 'changed';
-    if (mark)
+    if (mark) {
+      if (job.memory === 'advanced') this.search.schedule(job.assistantId);
       this.events.publish(job.userId, {
         type: 'summary',
         chatId: job.chatId,
@@ -274,6 +277,7 @@ export class SummaryService {
         ...(chat.deletedThrough > 0 && { deletedThrough: chat.deletedThrough }),
         summary: mark,
       });
+    }
     return mark ? 'compacted' : 'nothing';
   }
 

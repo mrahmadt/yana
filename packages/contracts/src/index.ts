@@ -482,6 +482,7 @@ export type AssistantDetail = AssistantView & {
 // What a person can choose for an assistant: the connections' models, without the connections' details, and what
 // the server's defaults are now.
 export type ModelChoices = {
+  semanticChatSearch: boolean;
   connections: { id: string; label: string; models: Model[] }[];
   defaults: {
     model: ModelRef | null;

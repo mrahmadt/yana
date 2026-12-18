@@ -1,9 +1,13 @@
-import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, lte, ne, sql } from 'drizzle-orm';
+import type { Connection, ModelRef } from '@app/contracts';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { and, desc, eq, inArray, isNull, lt, lte, ne, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
-import { assistants, chats, messages } from '../db/schema';
+import { assistants, chatSummaries, chats, messageEmbeddings, messages } from '../db/schema';
 import { looksLikeSecret } from '../memory/secret-like';
+import { kindOf } from '../quiet-errors';
+import { ServerSettingsService } from '../settings/server-settings.service';
 import { DB } from '../tokens';
 import { stampOf } from './instructions';
 import type { RunTool, ToolOutcome } from './tools';
@@ -29,21 +33,220 @@ const SearchInput = z.object({
   to: day.optional().describe('Last day, YYYY-MM-DD, inclusive.'),
 });
 
-const pick = { id: messages.id, role: messages.role, text: messages.text, createdAt: messages.createdAt };
+// As in a summary, skip the other half of a secret exchange too: a reply can repeat the digits without a label.
+// Look next to the original message, not next to it in the filtered search results or batch.
+const otherHalf = sql<string | null>`case when ${messages.role} = 'user' then
+  (select case when other.role = 'assistant' then other.text end from messages other
+   where other.chat_id = messages.chat_id and other.seq > messages.seq order by other.seq limit 1)
+  else (select case when other.role = 'user' then other.text end from messages other
+   where other.chat_id = messages.chat_id and other.seq < messages.seq order by other.seq desc limit 1) end`;
+const safe = (row: { text: string; other: string | null }) =>
+  !looksLikeSecret(row.text) && !looksLikeSecret(row.other ?? '');
+const pick = {
+  id: messages.id,
+  role: messages.role,
+  text: messages.text,
+  createdAt: messages.createdAt,
+  other: otherHalf,
+};
+type Hit = Pick<typeof messages.$inferSelect, 'id' | 'role' | 'text' | 'createdAt'> & {
+  other: string | null;
+  start?: number;
+};
+const searchable = (chatId: string, through: number) =>
+  and(
+    eq(messages.chatId, chatId),
+    lte(messages.seq, through),
+    inArray(messages.status, ['complete', 'stopped']),
+    ne(messages.text, ''),
+  );
+const keyOf = (model: ModelRef) => `${model.connectionId}:${model.model}`;
 const MAX_RESULTS = 5;
 const EXCERPT = 700;
+const BATCH = 32;
+
+// One embedding covers at most an excerpt. Overlap neighbouring parts so a phrase at a cut is still searchable.
+function partsOf(row: { id: string; text: string }) {
+  const parts = [];
+  for (let start = 0; start < row.text.length; start += EXCERPT - 80) {
+    const text = row.text.slice(start, start + EXCERPT);
+    if (text.trim()) parts.push({ messageId: row.id, start, text });
+    if (start + EXCERPT >= row.text.length) break;
+  }
+  return parts;
+}
+
+// Merge by rank as in Advanced memory. A message in both lists keeps its literal excerpt.
+function ranked(words: Hit[], meaning: Hit[]) {
+  const unique = new Map<string, { hit: Hit; score: number }>();
+  for (const list of [words, meaning])
+    list.forEach((hit, index) => {
+      const item = unique.get(hit.id) ?? { hit, score: 0 };
+      item.score += 1 / (60 + index);
+      unique.set(hit.id, item);
+    });
+  return [...unique.values()].sort((a, b) => b.score - a.score).map(({ hit }) => hit);
+}
 
 // Keep the hit in view even far down a long reply.
-function excerpt(text: string, at: number) {
+function excerpt(hit: Hit, query: string) {
+  const { text } = hit;
   if (text.length <= EXCERPT) return text;
-  const start = Math.min(text.length - EXCERPT, Math.max(0, at - 220));
+  const lower = text.toLowerCase();
+  const at = lower.indexOf(query);
+  const match = at >= 0 ? at : lower.indexOf(query.split(/\s+/)[0] ?? '');
+  const start = Math.min(text.length - EXCERPT, hit.start ?? Math.max(0, match - 220));
   const end = start + EXCERPT;
   return `${start ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
 }
 
 @Injectable()
 export class ChatSearch {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  private readonly logger = new Logger('ChatSearch');
+  private readonly indexing = new Map<string, Promise<void>>();
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(AiService) private readonly ai: AiService,
+    @Inject(ServerSettingsService) private readonly settings: ServerSettingsService,
+  ) {}
+
+  // The admin may have removed a connection or refreshed its models since choosing it for Advanced memory.
+  async embeddingModel(connections?: Connection[]): Promise<ModelRef | null> {
+    const memory = await this.settings.memory();
+    if (memory?.mode !== 'advanced') return null;
+    const ref = memory.embeddingModel;
+    const connection = (connections ?? (await this.ai.list())).find((item) => item.id === ref.connectionId);
+    return connection?.embeddingModels.some((model) => model.id === ref.model) ? ref : null;
+  }
+
+  // Enabling search, fitting a reply and publishing a summary can happen together. Only one writer per assistant.
+  // A failed batch stays eligible for the next reply. Neither saving a setting nor answering waits for this work.
+  schedule(assistantId: string): void {
+    const next = this.settled(assistantId)
+      .then(() => this.indexOlder(assistantId))
+      .catch((error) => this.logger.warn(`Could not index earlier messages: ${kindOf(error)}`))
+      .finally(() => {
+        if (this.indexing.get(assistantId) === next) this.indexing.delete(assistantId);
+      });
+    this.indexing.set(assistantId, next);
+  }
+
+  settled(assistantId: string): Promise<void> {
+    return this.indexing.get(assistantId) ?? Promise.resolve();
+  }
+
+  private async indexScope(assistantId: string) {
+    const [chat] = await this.db
+      .select({ id: chats.id, cut: chats.searchThrough, summary: chatSummaries.throughSeq })
+      .from(chats)
+      .innerJoin(assistants, eq(assistants.id, chats.assistantId))
+      .leftJoin(chatSummaries, eq(chatSummaries.chatId, chats.id))
+      .where(and(eq(assistants.id, assistantId), eq(assistants.chatSearch, 'semantic')))
+      .orderBy(desc(chatSummaries.throughSeq))
+      .limit(1);
+    if (!chat) return null;
+    const through = Math.max(chat.cut, chat.summary ?? 0);
+    const ref = through ? await this.embeddingModel() : null;
+    return ref && { chatId: chat.id, through, ref, model: keyOf(ref) };
+  }
+
+  private async indexOlder(assistantId: string) {
+    let before: number | undefined;
+    for (;;) {
+      const scope = await this.indexScope(assistantId);
+      if (!scope) return;
+      const { chatId, through, model, ref } = scope;
+      const rows = await this.db
+        .select({ id: messages.id, seq: messages.seq, text: messages.text, other: otherHalf })
+        .from(messages)
+        .leftJoin(
+          messageEmbeddings,
+          and(eq(messageEmbeddings.messageId, messages.id), eq(messageEmbeddings.model, model)),
+        )
+        .where(
+          and(
+            searchable(chatId, through),
+            isNull(messageEmbeddings.messageId),
+            before ? lt(messages.seq, before) : undefined,
+          ),
+        )
+        .orderBy(desc(messages.seq))
+        .limit(BATCH);
+      if (!rows.length) return;
+      // Write all parts of a message together. An interrupted write cannot leave half a message looking indexed.
+      const parts = [];
+      for (const row of rows) {
+        before = row.seq;
+        if (safe(row)) parts.push(...partsOf(row));
+        if (parts.length >= BATCH) break;
+      }
+      if (!parts.length) continue;
+      const vectors: number[][] = [];
+      for (let i = 0; i < parts.length; i += BATCH) {
+        // Even one long message can span several calls. Stop on a reset or change of setting between them.
+        if (i > 0) {
+          const current = await this.indexScope(assistantId);
+          if (current?.model !== model || current.chatId !== chatId || current.through < through) return;
+        }
+        const texts = parts.slice(i, i + BATCH).map((part) => part.text);
+        vectors.push(...(await this.ai.embed(ref, texts, { kind: 'embed', assistantId, chatId })));
+      }
+      await this.db
+        .insert(messageEmbeddings)
+        .values(
+          parts.map(({ messageId, start }, i) => {
+            const embedding = vectors[i];
+            if (!embedding) throw new Error('Missing message embedding');
+            return { messageId, start, model, embedding };
+          }),
+        )
+        .onConflictDoUpdate({
+          target: [messageEmbeddings.messageId, messageEmbeddings.start],
+          set: { model, embedding: sql`excluded.embedding` },
+        });
+    }
+  }
+
+  private async byMeaning(
+    { assistantId, chatId }: SearchScope,
+    earlier: SQL | undefined,
+    query: string,
+  ): Promise<Hit[]> {
+    const ref = await this.embeddingModel();
+    if (!ref) return [];
+    const [vector] = await this.ai.embed(ref, [query], { kind: 'embed', assistantId, chatId }, 5000);
+    if (!vector) return [];
+    const distance = sql<number>`${messageEmbeddings.embedding} <=> ${JSON.stringify(vector)}::vector`;
+    // Only the closest part of each message competes for a place. Fetch the original text for the winners.
+    const nearest = this.db
+      .selectDistinctOn([messages.id], {
+        id: messages.id,
+        start: messageEmbeddings.start,
+        distance: distance.as('distance'),
+      })
+      .from(messages)
+      .innerJoin(messageEmbeddings, eq(messageEmbeddings.messageId, messages.id))
+      .where(
+        and(
+          earlier,
+          eq(messageEmbeddings.model, keyOf(ref)),
+          sql`vector_dims(${messageEmbeddings.embedding}) = ${vector.length}`,
+        ),
+      )
+      .orderBy(messages.id, distance)
+      .as('nearest');
+    return (
+      this.db
+        .select({ ...pick, start: nearest.start })
+        .from(nearest)
+        .innerJoin(messages, eq(messages.id, nearest.id))
+        // Exclude weak neighbours (cosine similarity at most 0.2) even when there are fewer than five hits.
+        .where(lt(nearest.distance, 0.8))
+        .orderBy(nearest.distance, desc(messages.seq))
+        .limit(MAX_RESULTS)
+    );
+  }
 
   tool(scope: SearchScope): RunTool {
     return {
@@ -74,33 +277,33 @@ export class ChatSearch {
       return { output: { error: 'Do not search for secrets.' }, status: 'failed', summary: 'Skipped a private search' };
     const date = sql`to_char(${messages.createdAt} at time zone ${scope.zone}, 'YYYY-MM-DD')`;
     const earlier = and(
-      eq(messages.chatId, scope.chatId),
-      lte(messages.seq, scope.throughSeq),
-      inArray(messages.status, ['complete', 'stopped']),
-      ne(messages.text, ''),
+      searchable(scope.chatId, scope.throughSeq),
       role && eq(messages.role, role),
       from ? sql`${date} >= ${from}` : undefined,
       to ? sql`${date} <= ${to}` : undefined,
     );
     const words = query.split(/\s+/);
-    const hits = await this.db
+    const literal = await this.db
       .select(pick)
       .from(messages)
       .where(and(earlier, ...words.map(messageContains)))
       .orderBy(desc(messageContains(query)), desc(messages.seq))
       .limit(MAX_RESULTS * 2);
-    const matches = hits
-      .filter((hit) => !looksLikeSecret(hit.text))
+    const meaning =
+      current.mode === 'semantic'
+        ? await this.byMeaning(scope, earlier, query).catch((error) => {
+            this.logger.warn(`Chat searched by words only: ${kindOf(error)}`);
+            return [];
+          })
+        : [];
+    const matches = ranked(literal, meaning)
+      .filter(safe)
       .slice(0, MAX_RESULTS)
-      .map((hit) => {
-        const text = hit.text.toLowerCase();
-        const at = text.indexOf(query.toLowerCase());
-        return {
-          role: hit.role,
-          time: stampOf(hit.createdAt, scope.zone),
-          text: excerpt(hit.text, at >= 0 ? at : text.indexOf(words[0]?.toLowerCase() ?? '')),
-        };
-      });
+      .map((hit) => ({
+        role: hit.role,
+        time: stampOf(hit.createdAt, scope.zone),
+        text: excerpt(hit, query.toLowerCase()),
+      }));
     return {
       output: { matches },
       status: 'done',
