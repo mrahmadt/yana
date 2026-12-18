@@ -60,6 +60,8 @@ import {
 } from '../files/files';
 import { FileNotices } from '../files/notices';
 import { copyText } from './clipboard';
+import { useCommandMenu } from './command-menu';
+import { useCommandResults } from './command-results';
 import { dirOf } from './direction';
 import {
   addPicked,
@@ -110,6 +112,9 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   const lastTop = useRef(0);
   const { me } = useOutletContext<ShellContext>();
   const readAloud = useReadAloud(chat.chatId, me.readAloud, assistant.voice);
+  useEffect(() => {
+    if (readAloud.reading && !chat.messages.some((message) => message.id === readAloud.reading?.id)) readAloud.stop();
+  }, [chat.messages, readAloud.reading, readAloud.stop]);
   // What a screen reader is told after an action under a reply, such as Copied.
   const [announce, setAnnounce] = useState('');
   useEffect(() => {
@@ -291,9 +296,28 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     element.style.blockSize = `${element.scrollHeight}px`;
   }, [draft]);
 
+  const results = useCommandResults(
+    chat.chatId,
+    assistant,
+    chat.deletedThrough,
+    chat.reset,
+    me.user.timeZone ?? undefined,
+  );
+  const pickerMenu = useCommandMenu(box, draft, setDraft, !canSend || results.busy, (command, argument) => {
+    // A command consumes only the words. Navigation can unmount this chat before the draft effect runs.
+    keepDraft(assistant.id, { text: '', attached });
+    if (command === 'files') navigate(`/s/${assistant.spaceId}/a/${assistant.id}/files`);
+    else if (command === 'settings') navigate(`/settings/assistant/${assistant.id}/profile`);
+    else if (command === 'stop') {
+      if (writing) void stop();
+      else results.notice(t('chat.commands.noReply'));
+    } else void results.run(command, argument);
+  });
+
   async function submit(event?: FormEvent) {
     event?.preventDefault();
     if (!canSend) return;
+    if (pickerMenu.isCommand) return pickerMenu.submit();
     const text = draft.trim();
     const files = ready;
     const kept = attached.filter((item) => item.file !== null);
@@ -327,6 +351,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (pickerMenu.keyDown(event)) return;
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       void submit();
@@ -341,7 +366,8 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
   // One button: Stop while a reply is being written and the box is empty, Send otherwise (a message sent while a reply
   // is written joins its task or waits for it).
   const stopping = writing && draft.trim() === '' && attached.length === 0 && acting !== 'send';
-  const problem = attachProblem ?? chat.problem;
+  const problem = pickerMenu.error ?? attachProblem ?? chat.problem;
+  const sendLabel = pickerMenu.isCommand ? t('chat.commands.run') : t('chat.send');
 
   return (
     <div className="chat">
@@ -463,6 +489,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
             <ArrowDown size={18} aria-hidden="true" />
           </button>
         )}
+        {pickerMenu.menu}
       </div>
       {/* Always there, so that a screen reader hears the words when they come. */}
       <p role="status" className="visually-hidden">
@@ -471,6 +498,12 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
       <p role="status" className="visually-hidden">
         {announce}
       </p>
+      {results.feedback}
+      {pickerMenu.hint && (
+        <p role="status" className="supporting composer-problem">
+          {pickerMenu.hint}
+        </p>
+      )}
       {problem && (
         <p className="field-error composer-problem" role="alert">
           {problem}
@@ -527,7 +560,11 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           dir={dirOf(draft)}
           value={draft}
           disabled={chat.phase !== 'ready'}
-          onChange={(event) => setDraft(event.target.value)}
+          {...pickerMenu.input}
+          onChange={(event) => {
+            results.clearNotice();
+            pickerMenu.change(event.target.value);
+          }}
           onKeyDown={onKeyDown}
         />
         {stopping ? (
@@ -544,15 +581,16 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
           <Button
             type="submit"
             variant="primary"
-            aria-label={t('chat.send')}
-            title={t('chat.send')}
+            aria-label={sendLabel}
+            title={sendLabel}
             busy={chat.busy && acting === 'send'}
-            disabled={!canSend}
+            disabled={!canSend || (pickerMenu.isCommand && results.busy)}
           >
             {!(chat.busy && acting === 'send') && <SendHorizontal size={16} aria-hidden="true" />}
           </Button>
         )}
       </form>
+      {results.dialogs}
       <FilePreview
         file={previewing}
         onClose={() => setPreviewing(null)}
