@@ -144,16 +144,9 @@ export default interface Resources {
       "editDescriptionOf": "Edit description of {{name}}",
       "empty": "No files yet. Attach one in the chat, or upload it here.",
       "intro": "Files you attach in a chat with {{name}}, or upload here. Use one in the chat to ask {{name}} about it.",
-      "kinds": {
-        "code": "Code",
-        "csv": "CSV",
-        "json": "JSON",
-        "markdown": "Markdown",
-        "text": "Text"
-      },
       "loading": "Opening the files…",
-      "meta": "{{kind}} · {{size}} · added {{date}}",
-      "metaUsed": "{{kind}} · {{size}} · added {{date}} · last used {{used}}",
+      "meta": "{{size}} · added {{date}}",
+      "metaUsed": "{{size}} · added {{date}} · last used {{used}}",
       "moreActions": "More actions for {{name}}",
       "open": "Files",
       "opening": "Opening {{name}}…",

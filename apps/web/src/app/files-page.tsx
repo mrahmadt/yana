@@ -199,7 +199,6 @@ export function FileRow({
     }
   };
   const meta = {
-    kind: t(`files.kinds.${file.kind}`),
     size: formatBytes(file.size),
     date: formatDate(file.createdAt, { dateStyle: 'medium' }),
   };
