@@ -1450,6 +1450,81 @@ a {
   line-height: var(--text-section-title-line-height);
 }
 
+.chat-head .drawer-button,
+.chat-subtitle {
+  display: none;
+}
+
+@media (max-width: 47.99rem) {
+  /* Until the chat header is ready, the space bar still gives access to the drawer. */
+  .app-main:has(.chat-head) > .mobile-bar,
+  .chat-head > .badge,
+  .chat-head > .supporting,
+  .chat-head > .grow {
+    display: none;
+  }
+
+  .chat-head {
+    container: chat-head / inline-size;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 var(--space-8);
+    padding-inline: var(--space-12);
+  }
+
+  .chat-head .drawer-button {
+    display: inline-flex;
+  }
+
+  .chat-head .assistant-mark {
+    inline-size: var(--control-height);
+    block-size: var(--control-height);
+  }
+
+  .chat-title {
+    flex: 1;
+    min-inline-size: 0;
+    padding-inline: var(--space-4);
+  }
+
+  .chat-title h1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-subtitle {
+    display: flex;
+    gap: var(--space-4);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 22.49rem) {
+  .chat-head {
+    column-gap: var(--space-4);
+    padding-inline: var(--space-8);
+  }
+
+  .chat-head .assistant-mark {
+    inline-size: var(--space-32);
+    block-size: var(--space-32);
+  }
+}
+
+/* When enlarged text no longer fits between the controls, give it the width below them. */
+@container chat-head (width < 18rem) {
+  .chat-title {
+    order: 1;
+    flex-basis: 100%;
+    text-align: center;
+  }
+
+  .chat-subtitle {
+    justify-content: center;
+  }
+}
+
 .badge {
   padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-control);
