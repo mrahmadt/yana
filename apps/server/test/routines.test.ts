@@ -393,6 +393,33 @@ describe('assistant routines', () => {
     expect((await owner.get(`${item}/runs`)).json).toEqual(history);
   });
 
+  it('does not preview or resume a day already delivered when the space moves west', async () => {
+    const { path, id } = await space('Time zones');
+    const saved = (await owner.post(path, { ...draft, repeat: { kind: 'daily' } })).json;
+    const justBefore = new Date(Date.now() + (180 - 5) * 60000).toISOString();
+    const date = justBefore.slice(0, 10),
+      time = justBefore.slice(11, 16);
+    await yana.db.pool.query(
+      `update routines set date=$1,time=$2,start=jsonb_build_object('date',$1::text,'time',$2::text) where id=$3`,
+      [date, time, saved.id],
+    );
+    await yana.app.get(RoutineScheduler).check();
+    const [after] = (await owner.get(path)).json.routines;
+    expect(after.date).not.toBe(date);
+    await owner.patch(`/api/spaces/${id}`, { name: 'Time zones', photo: null, timeZone: 'UTC' });
+    expect((await owner.get(path)).json.routines[0].next[0]).toBe(`${after.date}T${time}:00.000Z`);
+    const preview = await owner.post(`${path}/preview`, {
+      date,
+      time,
+      repeat: after.repeat,
+      version: after.occurrenceId,
+    });
+    expect(preview.json.next[0]).toBe(`${after.date}T${time}:00.000Z`);
+    await owner.patch(`${path}/${saved.id}`, { enabled: false });
+    const resumed = await owner.patch(`${path}/${saved.id}`, { enabled: true });
+    expect(resumed.json.date).toBe(after.date);
+  });
+
   it('removes the right reminders with an assistant, space or account', async () => {
     const home = await space('Cleanup');
     const second = (

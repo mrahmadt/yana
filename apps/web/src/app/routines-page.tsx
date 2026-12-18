@@ -3,6 +3,8 @@ import {
   type Reminder,
   type ReminderInput,
   ROUTINE_LIMIT,
+  type RoutinePreview,
+  RoutinePreviewSchema,
   type RoutineRun,
   type RoutinesView,
 } from '@app/contracts';
@@ -16,6 +18,7 @@ import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { formatDate, formatNumber } from '../i18n/format';
+import { NextTimes, RepeatDescription, RepeatFields, RepeatPicker } from './repeat-fields';
 import { useAssistantDetail } from './settings-nav';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
@@ -31,6 +34,13 @@ const titleOf = (r: Reminder) => r.name || r.message;
 // Use UTC only as a formatting frame: 09:00 in the space must still read 09:00 on a device abroad.
 function When({ reminder, timeZone, paused }: { reminder: Reminder; timeZone: string; paused?: boolean }) {
   const { t } = useTranslation();
+  if (reminder.repeat && reminder.start)
+    return (
+      <span className="tight">
+        <RepeatDescription repeat={reminder.repeat} time={reminder.start.time} paused={paused} />
+        {!paused && reminder.next && <NextTimes times={reminder.next} timeZone={timeZone} />}
+      </span>
+    );
   const stamp = `${reminder.date}T${reminder.time}`;
   const at = `${stamp}Z`;
   const currentYear = formatDate(new Date(), { year: 'numeric', timeZone });
@@ -77,6 +87,7 @@ function RunHistory({ path, userId }: { path: string; userId: string }) {
             <div className="stack-8">
               <span>{t('routines.fired', { at: stamp(run.firedAt) })}</span>
               {late && <span className="supporting">{t('routines.due', { at: stamp(run.dueAt) })}</span>}
+              {run.missed > 0 && <span>{t('routines.missed', { count: run.missed })}</span>}
               <span className="supporting">{run.timeZone}</span>
             </div>
           </li>
@@ -284,6 +295,8 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
         {editing && (
           <Editor
             reminder={editing}
+            path={path}
+            userId={userId}
             timeZone={timeZone}
             busy={busy}
             error={error}
@@ -320,6 +333,8 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
 
 function Editor({
   reminder,
+  path,
+  userId,
   timeZone,
   busy,
   error,
@@ -327,6 +342,8 @@ function Editor({
   onClose,
 }: {
   reminder: Reminder | 'new';
+  path: string;
+  userId: string;
   timeZone: string;
   busy: boolean;
   error: string | null;
@@ -337,9 +354,36 @@ function Editor({
   const [draft, setDraft] = useState<ReminderInput>(() =>
     reminder === 'new'
       ? { message: '', date: '', time: '' }
-      : { name: reminder.name, message: reminder.message, date: reminder.date, time: reminder.time },
+      : {
+          name: reminder.name,
+          message: reminder.message,
+          date: reminder.start?.date ?? reminder.date,
+          time: reminder.start?.time ?? reminder.time,
+          repeat: reminder.repeat,
+          version: reminder.occurrenceId,
+        },
   );
-  const ready = Boolean(draft.message.trim() && draft.date && draft.time);
+  const { date, time, repeat } = draft;
+  const schedule = { date, time, repeat, version: draft.version };
+  const windowed = repeat?.kind === 'interval' && repeat.days;
+  const repeatProps = {
+    repeat: repeat ?? null,
+    busy,
+    set: (rule: typeof repeat) => setDraft({ ...draft, repeat: rule }),
+  };
+  const valid = RoutinePreviewSchema.safeParse(schedule).success;
+  const preview = useQuery({
+    queryKey: ['routine-preview', userId, path, timeZone, schedule],
+    queryFn: () => api<RoutinePreview>('POST', `${path}/preview`, schedule),
+    enabled: !!repeat && valid,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    networkMode: 'always',
+    refetchInterval: 60000,
+  });
+  const checked = valid && !preview.isFetching && !preview.isError && preview.data;
+  const ready = Boolean(draft.message.trim() && valid && (!repeat || checked));
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (ready && !busy) void save(draft);
@@ -351,7 +395,7 @@ function Editor({
           <textarea
             {...props}
             className="textarea"
-            rows={3}
+            rows={2}
             dir="auto"
             required
             readOnly={busy}
@@ -361,21 +405,25 @@ function Editor({
           />
         )}
       </Field>
-      <Field label={t('routines.name')}>
-        {(props) => (
-          <input
-            {...props}
-            className="input"
-            dir="auto"
-            readOnly={busy}
-            value={draft.name ?? ''}
-            onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-          />
-        )}
-      </Field>
+      <div className="routine-when">
+        <Field label={t('routines.name')}>
+          {(props) => (
+            <input
+              {...props}
+              className="input"
+              dir="auto"
+              readOnly={busy}
+              value={draft.name ?? ''}
+              onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+            />
+          )}
+        </Field>
+        <RepeatPicker {...repeatProps} />
+      </div>
+      <RepeatFields {...repeatProps} />
       <div className="stack-8">
-        <div className="routine-when">
-          <Field label={t('routines.date')}>
+        <div className={windowed ? 'routine-when routine-window' : 'routine-when'}>
+          <Field label={t(repeat ? 'routines.start' : 'routines.date')}>
             {(props) => (
               <input
                 {...props}
@@ -388,7 +436,7 @@ function Editor({
               />
             )}
           </Field>
-          <Field label={t('routines.time')}>
+          <Field label={t(windowed ? 'routines.from' : 'routines.time')}>
             {(props) => (
               <input
                 {...props}
@@ -401,9 +449,43 @@ function Editor({
               />
             )}
           </Field>
+          {repeat?.kind === 'interval' && windowed && (
+            <Field
+              label={t('routines.until')}
+              error={time && repeat.until && time >= repeat.until ? t('routines.laterEnd') : null}
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  className="input"
+                  type="time"
+                  required
+                  readOnly={busy}
+                  value={repeat.until ?? ''}
+                  onChange={(e) => setDraft({ ...draft, repeat: { ...repeat, until: e.target.value } })}
+                />
+              )}
+            </Field>
+          )}
         </div>
-        <Zone timeZone={timeZone} />
+        <Zone timeZone={checked ? checked.timeZone : timeZone} />
       </div>
+      {repeat && checked && (
+        <div className="stack-8" role="status">
+          <span className="label">
+            <RepeatDescription repeat={repeat} time={time} />
+          </span>
+          <span className="supporting">{t('routines.next')}</span>
+          <NextTimes times={checked.next} timeZone={checked.timeZone} />
+        </div>
+      )}
+      {repeat && valid && preview.isFetching && <Loading shape="rows" />}
+      {repeat && valid && preview.isError && (
+        <Notice tone="error">
+          {errorText(preview.error)}
+          <Button onClick={() => void preview.refetch()}>{t('chat.tryAgain')}</Button>
+        </Notice>
+      )}
       {error && <Notice tone="error">{error}</Notice>}
       <div className="row spread">
         <Button variant="quiet" disabled={busy} onClick={onClose}>

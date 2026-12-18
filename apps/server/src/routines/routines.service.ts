@@ -60,8 +60,15 @@ function upcoming(start: LocalMinute, repeat: Repeat, { timeZone, now }: Clock) 
   return schedule(start, repeat, timeZone, now).next.map((slot) => slot.at.toISOString());
 }
 
+// If the space moved west, a minute already delivered can look like it is still ahead. Never go
+// backwards from the stored next minute for the same pattern, even on resume.
+function fromPending(row: LocalMinute, clock: Clock): Clock {
+  const earliest = dueInstant(row.date, row.time, clock.timeZone).getTime() - 1;
+  return { ...clock, now: new Date(Math.max(earliest, clock.now.getTime())) };
+}
+
 function view(row: Reminder, clock: Clock): Reminder {
-  return row.start && row.repeat ? { ...row, next: upcoming(row.start, row.repeat, clock) } : row;
+  return row.start && row.repeat ? { ...row, next: upcoming(row.start, row.repeat, fromPending(row, clock)) } : row;
 }
 
 function nextTime(start: LocalMinute, repeat: Repeat | null | undefined, { timeZone, now }: Clock) {
@@ -77,17 +84,16 @@ function nextTime(start: LocalMinute, repeat: Repeat | null | undefined, { timeZ
 
 // JSONB can reorder keys. Weekdays are sorted before storing, so their selection order doesn't count as an edit.
 const ruleKey = (r?: Repeat | null) => (r ? JSON.stringify(r, Object.keys(r).sort()) : null);
+function sameSchedule(row: Reminder, start: LocalMinute, repeat?: Repeat | null) {
+  const previous = row.start ?? row;
+  return previous.date === start.date && previous.time === start.time && ruleKey(row.repeat) === ruleKey(repeat);
+}
 
 function definition(row: Reminder | null, draft: ReminderDraft, clock: Clock) {
   const repeat = draft.repeat === undefined ? (row?.repeat ?? null) : draft.repeat;
   if (repeat && 'days' in repeat) repeat.days?.sort((a, b) => a - b);
   const start = { date: draft.date, time: draft.time };
-  const previous = row?.start ?? row;
-  const same =
-    previous &&
-    previous.date === start.date &&
-    previous.time === start.time &&
-    ruleKey(row?.repeat) === ruleKey(repeat);
+  const same = row && sameSchedule(row, start, repeat);
   if (!same && draft.version && draft.version !== row?.occurrenceId) throw stale();
   if (repeat) parseBody(RoutinePreviewSchema, { ...start, repeat });
   const when = same && row ? { date: row.date, time: row.time } : nextTime(start, repeat, clock);
@@ -103,7 +109,9 @@ function definition(row: Reminder | null, draft: ReminderDraft, clock: Clock) {
 
 function whenSaved(row: Reminder, clock: Clock) {
   if (!row.repeat || !row.start) return `${row.date} ${row.time} (${clock.timeZone})`;
-  const dates = upcoming(row.start, row.repeat, clock).map((at) => localMinute(new Date(at), clock.timeZone));
+  const dates = upcoming(row.start, row.repeat, fromPending(row, clock)).map((at) =>
+    localMinute(new Date(at), clock.timeZone),
+  );
   return `${pattern(row.repeat, row.start.time)}. ${row.enabled ? 'Next' : 'If resumed'}: ${dates.join(', ')} (${clock.timeZone})`;
 }
 
@@ -140,8 +148,19 @@ export class RoutinesService {
     return { timeZone: row.timeZone, now: new Date() };
   }
 
-  async preview(owner: RoutineOwner, input: LocalMinute & { repeat?: Repeat | null }): Promise<RoutinePreview> {
+  async preview(
+    owner: RoutineOwner,
+    input: LocalMinute & { repeat?: Repeat | null; version?: string },
+  ): Promise<RoutinePreview> {
     const clock = await this.clock(this.db, owner);
+    if (input.version && input.repeat) {
+      const [row] = await this.db
+        .select(fields)
+        .from(routines)
+        .where(and(mine(owner), eq(routines.occurrenceId, input.version)));
+      if (row && sameSchedule(row, input, input.repeat))
+        return { timeZone: clock.timeZone, next: upcoming(input, input.repeat, fromPending(row, clock)) };
+    }
     const next = input.repeat
       ? upcoming(input, input.repeat, clock)
       : [dueInstant(input.date, input.time, clock.timeZone).toISOString()];
@@ -213,7 +232,10 @@ export class RoutinesService {
       if (row.done && change.enabled)
         throw new BadRequestException('Edit the date or time to set this reminder again.');
       if (row.enabled === change.enabled) return row;
-      values = { ...change, ...(change.enabled && nextTime(row.start ?? row, row.repeat, clock)) };
+      values = {
+        ...change,
+        ...(change.enabled && nextTime(row.start ?? row, row.repeat, row.repeat ? fromPending(row, clock) : clock)),
+      };
     } else {
       const draft = definition(row, change, clock);
       if (
@@ -410,8 +432,13 @@ export class RoutinesService {
       if (!change.before) await this.erase(tx, owner, current.id);
       else {
         const { id: _, ...previous } = change.before;
+        const clock = await this.clock(tx, owner);
         const when = previous.enabled
-          ? nextTime(previous.start ?? previous, previous.repeat, await this.clock(tx, owner))
+          ? nextTime(
+              previous.start ?? previous,
+              previous.repeat,
+              previous.repeat ? fromPending(previous, clock) : clock,
+            )
           : {};
         await tx
           .update(routines)
