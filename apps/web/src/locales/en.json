@@ -675,6 +675,7 @@
         "preserve": "Saved memory and files are kept. You can’t undo this.",
         "confirm": "Delete messages",
         "confirmAll": "Delete all messages",
+        "deleting": "Deleting messages…",
         "nothing": "No messages are older than 24 hours.",
         "deleted_one": "Deleted {{amount}} message.",
         "deleted_other": "Deleted {{amount}} messages."

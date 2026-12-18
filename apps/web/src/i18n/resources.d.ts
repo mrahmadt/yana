@@ -129,6 +129,7 @@ export default interface Resources {
           "confirmAll": "Delete all messages",
           "deleted_one": "Deleted {{amount}} message.",
           "deleted_other": "Deleted {{amount}} messages.",
+          "deleting": "Deleting messages…",
           "empty": "There are no messages from the last 24 hours. This chat will be empty.",
           "keep_one": "{{amount}} message from the last 24 hours will remain.",
           "keep_other": "{{amount}} messages from the last 24 hours will remain.",

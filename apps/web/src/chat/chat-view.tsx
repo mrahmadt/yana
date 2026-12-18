@@ -303,21 +303,28 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
     chat.reset,
     me.user.timeZone ?? undefined,
   );
-  const pickerMenu = useCommandMenu(box, draft, setDraft, !canSend || results.busy, (command, argument) => {
-    // A command consumes only the words. Navigation can unmount this chat before the draft effect runs.
-    keepDraft(assistant.id, { text: '', attached });
-    if (command === 'files') navigate(`/s/${assistant.spaceId}/a/${assistant.id}/files`);
-    else if (command === 'settings') navigate(`/settings/assistant/${assistant.id}/profile`);
-    else if (command === 'stop') {
-      if (writing) void stop();
-      else results.notice(t('chat.commands.noReply'));
-    } else void results.run(command, argument);
-  });
+  const pickerMenu = useCommandMenu(
+    box,
+    draft,
+    setDraft,
+    // Stopping the reply never depends on the draft's files or a pending command such as /compact.
+    (command) => chat.phase !== 'ready' || chat.busy || (command !== 'stop' && (isUploading(attached) || results.busy)),
+    (command, argument) => {
+      // A command consumes only the words. Navigation can unmount this chat before the draft effect runs.
+      keepDraft(assistant.id, { text: '', attached });
+      if (command === 'files') navigate(`/s/${assistant.spaceId}/a/${assistant.id}/files`);
+      else if (command === 'settings') navigate(`/settings/assistant/${assistant.id}/profile`);
+      else if (command === 'stop') {
+        if (writing) void stop();
+        else results.notice(t('chat.commands.noReply'));
+      } else void results.run(command, argument);
+    },
+  );
 
   async function submit(event?: FormEvent) {
     event?.preventDefault();
-    if (!canSend) return;
     if (pickerMenu.isCommand) return pickerMenu.submit();
+    if (!canSend) return;
     const text = draft.trim();
     const files = ready;
     const kept = attached.filter((item) => item.file !== null);
@@ -584,7 +591,7 @@ export function ChatView({ assistant }: { assistant: AssistantView }) {
             aria-label={sendLabel}
             title={sendLabel}
             busy={chat.busy && acting === 'send'}
-            disabled={!canSend || (pickerMenu.isCommand && results.busy)}
+            disabled={pickerMenu.isCommand ? pickerMenu.disabled : !canSend}
           >
             {!(chat.busy && acting === 'send') && <SendHorizontal size={16} aria-hidden="true" />}
           </Button>

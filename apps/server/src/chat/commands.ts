@@ -62,11 +62,13 @@ export class ChatCommands {
         total: sql`count(*)`.mapWith(Number),
         remove: sql`count(*) filter (where ${older})`.mapWith(Number),
         throughSeq: sql`coalesce(max(${messages.seq}) filter (where ${older}), 0)`.mapWith(Number),
+        // Try again and Keep going replace a reply in place. Only its attempt advances, not its sequence.
+        attempts: sql`coalesce(sum(${messages.attempt}) filter (where ${older}), 0)`.mapWith(Number),
       })
       .from(messages)
       .where(eq(messages.chatId, chatId));
     if (!row) throw new NotFoundException('This chat no longer exists');
-    return { remove: row.remove, keep: row.total - row.remove, throughSeq: row.throughSeq };
+    return { remove: row.remove, keep: row.total - row.remove, throughSeq: row.throughSeq, attempts: row.attempts };
   }
 
   previewReset(userId: string, chatId: string): Promise<ResetPreview> {
@@ -79,8 +81,13 @@ export class ChatCommands {
   async reset(userId: string, chatId: string, confirmed: ResetPreview): Promise<ChatReset> {
     const event = await this.db.transaction(async (tx): Promise<ChatReset> => {
       const { assistantId } = await this.lockIdle(tx, userId, chatId);
-      const { remove, keep, throughSeq } = await this.selection(tx, chatId);
-      if (remove !== confirmed.remove || keep !== confirmed.keep || throughSeq !== confirmed.throughSeq)
+      const { remove, keep, throughSeq, attempts } = await this.selection(tx, chatId);
+      if (
+        remove !== confirmed.remove ||
+        keep !== confirmed.keep ||
+        throughSeq !== confirmed.throughSeq ||
+        attempts !== confirmed.attempts
+      )
         throw new ConflictException(
           'The messages have changed. Use /reset-messages again to check what will be deleted.',
         );

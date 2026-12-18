@@ -45,12 +45,13 @@ export type ChatUsage = { timeZone: string; today: ChatTokens; overall: ChatToke
 export type CompactResult = { status: 'compacted' | 'nothing' | 'changed' | 'failed' };
 
 // The exact selection the person saw. The server recomputes it under the chat lock before deleting anything.
-export type ResetPreview = { remove: number; keep: number; throughSeq: number };
+export type ResetPreview = { remove: number; keep: number; throughSeq: number; attempts: number };
 export const ResetMessagesSchema = z.object({
   confirm: z.literal(true),
   remove: z.number().int().positive(),
   keep: z.number().int().nonnegative(),
   throughSeq: z.number().int().positive(),
+  attempts: z.number().int().positive(),
 });
 export type ChatReset = { type: 'reset'; chatId: string; assistantId: string; deletedThrough: number; keep: number };
 

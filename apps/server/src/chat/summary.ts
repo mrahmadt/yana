@@ -234,8 +234,19 @@ export class SummaryService {
     if (manual && part.reduce((sum, row) => sum + costOf(row), 0) < MANUAL_MIN) return 'nothing';
 
     if (job.memory === 'basic') {
-      const saved = await this.memorySave(job, part, later, chat.memorySavedSeq, boundary.seq, lastSeen);
-      if (saved === 'overtaken') return 'changed';
+      // A manual request can follow a stopped or failed reply. Only a completed reply can record a save.
+      // Keep the original boundary for the writer, and attribute the save to the newest eligible reply.
+      const target = rows.findLast(
+        (row) =>
+          row.role === 'assistant' &&
+          row.status === 'complete' &&
+          (manual ? row.seq <= job.replySeq : row.id === job.replyId && row.attempt === job.attempt),
+      );
+      if (target) {
+        const saving = { ...job, replyId: target.id, replySeq: target.seq, attempt: target.attempt };
+        const saved = await this.memorySave(saving, part, later, chat.memorySavedSeq, boundary.seq, lastSeen);
+        if (saved === 'overtaken') return 'changed';
+      }
     }
     const written = await this.write(job, previous?.text ?? null, part, later, keep).catch((error) => {
       this.logger.warn(`A summary was not written: ${kindOf(error)}`);

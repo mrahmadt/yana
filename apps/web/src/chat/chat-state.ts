@@ -128,7 +128,9 @@ function afterReset(state: ChatState, deletedThrough: number, keep?: number): Ch
     messages,
     deletedThrough,
     summary: null,
-    hasEarlier: keep === undefined ? false : messages.length < keep,
+    // On reconnect we have no count. If the cut is before all loaded pages, preserve their pagination.
+    hasEarlier:
+      keep === undefined ? state.hasEarlier && messages.length === state.messages.length : messages.length < keep,
   };
 }
 
