@@ -2,7 +2,7 @@ import { type AiDefaultsView, type AssistantView, activityOf } from '@app/contra
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FolderOpen, Settings } from 'lucide-react';
 import { useRef } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api } from '../api';
 import { ChatView } from '../chat/chat-view';
@@ -31,7 +31,7 @@ export function SpaceHome() {
 export function AssistantPage() {
   const { t } = useTranslation();
   const { assistantId = '' } = useParams();
-  const { space } = useOutletContext<ShellContext>();
+  const { space, drawerButton } = useOutletContext<ShellContext>();
   const navigate = useNavigate();
   const assistant = useQuery({
     queryKey: ['assistant', assistantId],
@@ -45,12 +45,27 @@ export function AssistantPage() {
     return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
   const view = listed ?? assistant.data;
   const words = activityWords(activityOf(view.newest));
+  const detail = words ?? (view.isMain ? t('assistantSettings.profile.mainTitle') : null);
 
   return (
     <>
-      <header className="page-head">
+      <header className="page-head chat-head">
+        {drawerButton}
         <AssistantMark key={view.id} assistant={view} size="small" />
-        <h1>{view.name}</h1>
+        <div className="chat-title">
+          <h1>{view.name}</h1>
+          <div className="supporting chat-subtitle">
+            {detail ? (
+              <Trans
+                i18nKey="pages.chatSubtitle"
+                values={{ space: space.name, detail }}
+                components={{ space: <bdi className="nav-name" /> }}
+              />
+            ) : (
+              <bdi className="nav-name">{space.name}</bdi>
+            )}
+          </div>
+        </div>
         {view.isMain && <span className="badge">{t('pages.main')}</span>}
         {words && <span className="supporting">{words}</span>}
         <span className="grow" />

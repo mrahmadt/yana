@@ -211,7 +211,7 @@ export type RemoteState = {
   // The Yana Cloud account page.
   manageUrl: string;
   // A link waiting for approval on Yana Cloud.
-  link: null | { userCode: string; verificationUrl: string; expiresAt: string };
+  link: null | { userCode: string; verificationUrl: string; expiresAt: string; pollAfterMs: number };
   // This server's Yana Cloud link, kept while another way is in use.
   cloud: null | {
     publicUrl: string;
@@ -222,6 +222,7 @@ export type RemoteState = {
   };
 };
 export const CloudEnabledSchema = z.object({ enabled: z.boolean() });
+export const CloudLinkCancelSchema = z.object({ userCode: z.string().min(1) });
 export const RemoteModeSchema = z.discriminatedUnion('mode', [
   z.object({ mode: z.literal('local') }),
   z.object({ mode: z.literal('custom'), customUrl: z.url() }),
