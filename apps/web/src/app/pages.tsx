@@ -1,6 +1,6 @@
 import { type AiDefaultsView, type AssistantView, activityOf } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Settings } from 'lucide-react';
+import { FolderOpen, Settings } from 'lucide-react';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
@@ -52,6 +52,14 @@ export function AssistantPage() {
         {view.isMain && <span className="badge">{t('pages.main')}</span>}
         {words && <span className="supporting">{words}</span>}
         <span className="grow" />
+        <Link
+          to={`/s/${space.id}/a/${view.id}/files`}
+          className="icon-button"
+          aria-label={t('files.open')}
+          title={t('files.open')}
+        >
+          <FolderOpen size={18} aria-hidden="true" />
+        </Link>
         <Link
           to={`/settings/assistant/${view.id}/profile`}
           className="icon-button"

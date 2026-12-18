@@ -19,9 +19,16 @@ export const setupToken = {
   clear: () => sessionStorage.removeItem(SETUP_TOKEN_KEY),
 };
 
-export async function api<T = void>(method: string, path: string, body?: unknown): Promise<T> {
-  const headers: Record<string, string> = {};
-  if (body !== undefined) headers['content-type'] = 'application/json';
+// `body`: sent as JSON, or as it is when it is a file (with `headers` saying what it is).
+export async function api<T = void>(
+  method: string,
+  path: string,
+  body?: unknown,
+  extraHeaders?: Record<string, string>,
+): Promise<T> {
+  const raw = body instanceof Blob;
+  const headers: Record<string, string> = { ...extraHeaders };
+  if (body !== undefined && !raw) headers['content-type'] = 'application/json';
   const token = setupToken.get();
   if (token) headers['x-setup-token'] = token;
   let response: Response;
@@ -30,7 +37,7 @@ export async function api<T = void>(method: string, path: string, body?: unknown
       method,
       headers,
       credentials: 'same-origin',
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(i18n.t('api.unreachable'), 0);

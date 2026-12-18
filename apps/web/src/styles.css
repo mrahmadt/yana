@@ -1846,8 +1846,7 @@ a {
   display: flex;
   align-items: flex-end;
   gap: var(--space-8);
-  padding-block: var(--space-8);
-  padding-inline: var(--space-16) var(--space-8);
+  padding: var(--space-8);
   border: 1px solid var(--color-control-border);
   border-radius: var(--radius-dialog);
   background: var(--color-panel);
@@ -2293,5 +2292,274 @@ a {
   .app-loading-line::after {
     inset-inline-start: 30%;
     animation: none;
+  }
+}
+
+/* Files: the cards above a person's message, the file waiting in the message box, the Files page and the preview */
+
+.flip-rtl:dir(rtl) {
+  transform: scaleX(-1);
+}
+
+.file-name {
+  min-inline-size: 0;
+  font-weight: var(--text-label-weight);
+  overflow-wrap: anywhere;
+}
+
+/* A file's icon, by its kind. */
+.file-icon {
+  flex: none;
+  color: var(--color-ink-muted);
+}
+
+/* A file on a person's message: its icon and name, which open its preview. */
+.file-card {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  max-inline-size: 100%;
+  min-block-size: var(--control-height);
+  padding: var(--space-8) var(--space-16) var(--space-8) var(--space-12);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  font: inherit;
+  text-align: start;
+}
+
+button.file-card {
+  cursor: pointer;
+}
+
+button.file-card:hover {
+  border-color: var(--color-control-border);
+  background: var(--button-tonal-hover-fill);
+}
+
+.file-card.removed {
+  background: var(--color-subtle);
+  color: var(--color-ink-muted);
+  overflow-wrap: anywhere;
+}
+
+/* The message box with a file waiting: the file on its own line above the words. */
+.composer.with-file {
+  flex-wrap: wrap;
+}
+
+.composer-file {
+  flex-basis: 100%;
+  min-inline-size: 0;
+}
+
+.attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  max-inline-size: 100%;
+  padding-inline-start: var(--space-12);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-control);
+  background: var(--color-subtle);
+}
+
+.composer-attach:disabled {
+  color: var(--button-disabled-ink);
+  cursor: default;
+}
+
+/* The Files page: rows with an icon by kind, the name and its details, and their actions. A wide page shows the
+   actions as icons, a narrow one in the ⋯ menu (docs/design/clarity.md, "File rows"). */
+.files-page {
+  container: files / inline-size;
+}
+
+.files-content {
+  max-inline-size: calc(var(--width-wide) + 2 * var(--gutter-narrow));
+  margin-inline: auto;
+  padding: var(--space-24) var(--gutter-narrow);
+}
+
+.files-empty {
+  padding-block: var(--space-24);
+  text-align: center;
+}
+
+.file-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding-block: var(--space-12);
+  border-block-end: 1px solid var(--color-separator);
+}
+
+.file-row:last-child {
+  border-block-end: 0;
+}
+
+.file-tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--control-height);
+  block-size: var(--control-height);
+  border-radius: var(--radius-control);
+  background: var(--color-subtle);
+  color: var(--color-ink-muted);
+}
+
+.file-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+/* The row's one tap target: its name, which opens the preview. */
+.file-row-name {
+  align-self: flex-start;
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: var(--text-label-weight);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.file-row-name:hover {
+  text-decoration: underline;
+}
+
+.file-row-actions {
+  display: none;
+  flex: none;
+  gap: var(--space-4);
+}
+
+.file-row-menu {
+  flex: none;
+}
+
+@container files (min-width: 36rem) {
+  .file-row-actions {
+    display: flex;
+  }
+
+  .file-row-menu {
+    display: none;
+  }
+}
+
+@container files (max-width: 35.99rem) {
+  .files-upload-words {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .files-content {
+    padding-inline: var(--gutter-compact);
+  }
+}
+
+/* A file's preview: a dialog as wide as reading, whose text scrolls inside it. */
+.dialog.file-preview {
+  inline-size: min(var(--width-reading), calc(100vw - 2 * var(--gutter-compact)));
+}
+
+.dialog.file-preview[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog.file-preview > .stack {
+  flex: 1;
+  min-block-size: 0;
+}
+
+.dialog.file-preview .dialog-header h2 {
+  flex: 1;
+  min-inline-size: 0;
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line-height);
+}
+
+.file-preview-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.file-preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-block-size: 0;
+  overflow: auto;
+  border-block-start: 1px solid var(--color-separator);
+  padding-block-start: var(--space-16);
+}
+
+.file-text {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.file-table {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.file-table table {
+  border-collapse: collapse;
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+}
+
+.file-table th,
+.file-table td {
+  padding: var(--space-4) var(--space-8);
+  border: 1px solid var(--color-separator);
+  text-align: start;
+  vertical-align: top;
+}
+
+.file-table th {
+  background: var(--color-subtle);
+  font-weight: var(--text-label-weight);
+}
+
+.narrow-only {
+  display: none;
+}
+
+@media (max-width: 39.99rem) {
+  .wide-only {
+    display: none;
+  }
+
+  .narrow-only {
+    display: inline-flex;
   }
 }
