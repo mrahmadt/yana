@@ -4436,20 +4436,72 @@ describe('pdfs', () => {
       `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || '{"contextWindow": 200000}'::jsonb else m end) from jsonb_array_elements(models) m) where id = $1`,
       [connectionId],
     );
+    let following: Sent[] = [];
     try {
       ai.calls.push({ name: 'file_read', args: [{ id: long.id, pages: '1-9', look: true, maxChars: 50000 }] });
       await say('Look at the first nine pages');
+      const parts = JSON.parse(lastResult()) as { type: string; text?: string }[];
+      expect(parts.filter((each) => each.type === 'file')).toHaveLength(8);
+      // The next reply has the read in view: the same 8 pictures, its text and the line of the ninth.
+      await say('And what did page 9 say?');
+      following = sentOf();
     } finally {
       await yana.db.pool.query(
         `update ai_connections set models = (select jsonb_agg(m || '{"contextWindow": null}'::jsonb) from jsonb_array_elements(models) m) where id = $1`,
         [connectionId],
       );
     }
-    const parts = JSON.parse(lastResult()) as { type: string; text?: string; mediaType?: string }[];
-    expect(parts.filter((each) => each.type === 'file')).toHaveLength(8);
-    expect(parts[0]?.text).toContain('Section 9');
-    expect(parts.map((each) => each.text ?? '').join('\n')).toContain(
-      '[minutes-5.pdf, page 1 is not shown here: at most 8 pictures go in one call.',
-    );
+    const restored = following.filter((message) => message.role === 'tool').map((message) => textOf(message.content));
+    const read = JSON.parse(restored.at(-1) ?? '[]') as { type: string; text?: string }[];
+    expect(read.filter((each) => each.type === 'file')).toHaveLength(8);
+    expect(read[0]?.text).toContain('Section 9');
+    expect(read[0]?.text).toContain('[minutes-5.pdf, page 1 is not shown here: at most 8 pictures go in one call.');
+  });
+  it('saves no text of a file in a reply, and sends a deleted one as its line when the reply runs again', async () => {
+    await route('openai');
+    await quiet();
+    const { DBOS } = await import('@dbos-inc/dbos-sdk');
+    const workflowOf = async (id: string) =>
+      (await yana.db.pool.query('select workflow_id from messages where id = $1', [id])).rows[0].workflow_id as string;
+    // Runs a reply again from its saved steps, from the step after `step`, once its file was deleted.
+    const again = async (reply: { id: string; attempt: number }, step: (name: string) => boolean) => {
+      const workflowId = await workflowOf(reply.id);
+      const steps = (await DBOS.listWorkflowSteps(workflowId)) ?? [];
+      expect(JSON.stringify(steps.map((each) => each.output))).not.toContain('The committee reviewed');
+      const from = steps.find((each) => step(each.name));
+      expect(from).toBeTruthy();
+      await yana.db.pool.query(`update messages set status = 'streaming', ended_at = null where id = $1`, [reply.id]);
+      const page = await listen(admin);
+      await DBOS.forkWorkflow(workflowId, (from?.functionID ?? 0) + 1, { newWorkflowID: `${workflowId}:again` });
+      await page.ended(reply.id, reply.attempt + 1);
+      page.close();
+    };
+    // A long PDF read without pages (its text from the start), then on from an offset.
+    const first = (await upload('deleted-1.pdf', fixture('long.pdf'))).json;
+    ai.calls.push({ name: 'file_read', args: [{ id: first.id, maxChars: 2000 }] });
+    const plain = (await say('Read the minutes')).ended;
+    expect(JSON.parse(lastResult()).text).toContain('The committee reviewed');
+    expect((await admin.request('DELETE', `/api/files/${first.id}`)).status).toBe(204);
+    await again(plain, (name) => name.startsWith('file_read.'));
+    expect(lastResult()).toBe('deleted-1.pdf has since been deleted.');
+    const second = (await upload('deleted-2.pdf', fixture('long.pdf'))).json;
+    ai.calls.push({ name: 'file_read', args: [{ id: second.id, offset: 1800, maxChars: 2000 }] });
+    const onward = (await say('Read on from there')).ended;
+    expect(JSON.parse(lastResult()).start).toBe(1800);
+    expect((await admin.request('DELETE', `/api/files/${second.id}`)).status).toBe(204);
+    await again(onward, (name) => name.startsWith('file_read.'));
+    expect(lastResult()).toBe('deleted-2.pdf has since been deleted.');
+    // A read of an earlier reply, in view in the next one's request: the saved request holds where it is.
+    const third = (await upload('deleted-3.pdf', fixture('long.pdf'))).json;
+    ai.calls.push({ name: 'file_read', args: [{ id: third.id, pages: '2' }] });
+    await say('Page 2, please');
+    const later = (await say('And what did it say?')).ended;
+    expect(JSON.stringify(sentOf())).toContain('Section 2');
+    const saved = (await DBOS.listWorkflowSteps(await workflowOf(later.id))) ?? [];
+    expect(JSON.stringify(saved.find((each) => each.name === 'request')?.output)).not.toContain('Section 2');
+    expect((await admin.request('DELETE', `/api/files/${third.id}`)).status).toBe(204);
+    await again(later, (name) => name === 'request');
+    expect(JSON.stringify(sentOf())).not.toContain('Section 2');
+    expect(JSON.stringify(sentOf())).toContain('deleted-3.pdf has since been deleted.');
   });
 });

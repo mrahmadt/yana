@@ -2,7 +2,7 @@ import { FileUpdateSchema } from '@app/contracts';
 import { z } from 'zod';
 import type { files } from '../db/schema';
 import { type FilesService, searchWords, shownName } from '../files/files.service';
-import { cutAt, fileBlock, PDF_PAGES_READ } from './attachments';
+import { cutAt, PDF_PAGES_READ } from './attachments';
 import type { RunTool, ToolOutcome } from './tools';
 
 type FileRow = typeof files.$inferSelect;
@@ -164,8 +164,7 @@ export function fileTools(options: {
     );
     const pictured = wanted.length > 0 && options.images.sees && options.images.tools;
     await options.record(callId, row, start, end, pictured ? (input.look ? 'look' : 'pages') : undefined);
-    // The result keeps where the part is, never its text: the text is read again as the model is given it, so a
-    // recovered reply sends nothing of a file deleted meanwhile.
+    // The result keeps where the part is, never its text, as every read of a part does.
     return {
       output: {
         id: row.id,
@@ -174,7 +173,7 @@ export function fileTools(options: {
         of: total,
         start,
         end,
-        pageRead: true,
+        partRead: true,
         ...(wanted.length > 0 && !pictured && { note: noLook(options.images.sees) }),
       },
       status: 'done',
@@ -269,13 +268,9 @@ export function fileTools(options: {
         const part = text.slice(start, end);
         options.used?.(part);
         await options.record(callId, row, start, end);
-        const block = fileBlock(
-          shownName(row),
-          part,
-          end < text.length ? await files.goesOn(row, end, text.length) : undefined,
-        );
+        // Where the part is, never its text: it is read again as the model is given it (see `partRead`).
         return {
-          output: { id: row.id, name: shownName(row), start, end, total: text.length, text: block },
+          output: { id: row.id, name: shownName(row), start, end, total: text.length, partRead: true },
           status: 'done',
           summary: `Read ${shownName(row)}`,
           file: card(row),

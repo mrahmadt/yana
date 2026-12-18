@@ -80,6 +80,7 @@ import {
   pdfResult,
   photoLine,
   photoResult,
+  pictureNotShown,
   QUIET_MS,
   withFile,
 } from './attachments';
@@ -191,6 +192,8 @@ type Run = {
   fileDocuments?: Map<string, PdfRef>;
   filePages?: Map<string, ImageRef[]>;
   wantedPages?: Map<string, Set<number>>;
+  // The parts of files' text that its request carries, by their text: what a saved request keeps in their place.
+  blocks?: Map<string, Block>;
   // The occurrences whose pictures its request carried, to leave the view when the request is refused for its size.
   pictured?: string[];
   // The assistant's name, for the line when its model refuses pictures.
@@ -263,6 +266,9 @@ const JOIN_PATCH = 'join-boundary';
 // The patch that adds the step that decides which attached files are in view.
 const FILES_PATCH = 'files-in-view';
 const LEFT_OUT = '(left out to fit the window)';
+
+// Where a part of a file's text in a request is, and what takes its place when the file was deleted.
+type Block = { fileId: string; name: string; start: number; end: number; gone: string };
 
 // What one request of a reply holds, and what it is counted as.
 type Built = Awaited<ReturnType<ChatService['request']>>;
@@ -1382,7 +1388,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // throws.
   private async write(run: Run): Promise<void> {
     try {
-      let request = await this.kept('request', await this.request(run, run.model.window));
+      let request = await this.kept(run, 'request', await this.request(run, run.model.window));
       try {
         await this.stream(run, request);
       } catch (error) {
@@ -1396,7 +1402,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           error.limit ?? Number.POSITIVE_INFINITY,
           windowFor(Math.floor(request.counted * 0.75), run.model.maxOutput),
         );
-        request = await this.kept('request-smaller', await this.request(run, smaller));
+        request = await this.kept(run, 'request-smaller', await this.request(run, smaller));
         try {
           await this.stream(run, request);
         } catch (again) {
@@ -1590,16 +1596,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           // when a saved step gives the result back.
           forModelContent: async (result: unknown) => {
             const outcome = result && typeof result === 'object' ? (result as ToolOutcome) : undefined;
-            // Pages of a PDF: their text read again now, under the file's owner; a file deleted since is its line.
+            // A part of a file (pages of a PDF among them): its text read again now, under the file's owner, so that what a
+            // reply saves holds where the part is, never its text; a file deleted since is its line.
             const read = outcome?.output as
-              | { pageRead?: boolean; id: string; name: string; start: number; end: number; note?: string }
+              | { partRead?: boolean; id: string; name: string; start: number; end: number; note?: string }
               | undefined;
-            if (read?.pageRead) {
+            if (read?.partRead) {
               const row = await this.files.row(run.userId, read.id, run.assistantId).catch(() => null);
               const text = row && (await this.files.textOf(row).catch(() => null));
               if (!row || typeof text !== 'string') return { text: `${read.name} has since been deleted.`, images: [] };
               const end = Math.min(read.end, text.length);
-              const { pageRead: _, start: __, end: ___, ...shown } = read as typeof read & Record<string, unknown>;
+              const { partRead: _, ...shown } = read as typeof read & Record<string, unknown>;
               const block = fileBlock(
                 read.name,
                 text.slice(read.start, end),
@@ -1655,11 +1662,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // What a request sends is saved in the reply's workflow: a reply recovered after a restart sends the same
   // instructions and conversation, also when a note was saved or the day changed meanwhile (Anthropic refuses earlier
   // thinking under other instructions).
-  private async kept(name: string, request: Awaited<ReturnType<ChatService['request']>>) {
+  private async kept(run: Run, name: string, request: Awaited<ReturnType<ChatService['request']>>) {
+    // The text of files in it is saved as where it is: it is read again as the request is sent (see `hydrate`).
     const saved = await savedOnce(name, async () => ({
       system: request.system,
       systemWithoutTools: request.systemWithoutTools,
-      messages: request.messages,
+      messages: this.dehydrate(run, request.messages) as ChatTurn[] | { turns: string; blocks: Block[] },
       shorter: request.fit.shorter,
       maxOutputTokens: request.maxOutputTokens,
       estimate: request.estimate,
@@ -1672,7 +1680,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...request,
       system: saved.system,
       systemWithoutTools: saved.systemWithoutTools,
-      messages: saved.messages,
+      // A request saved by a build before this one holds its messages whole.
+      messages: Array.isArray(saved.messages) ? saved.messages : await this.hydrate(run, saved.messages),
       maxOutputTokens: saved.maxOutputTokens,
       fit: { ...request.fit, shorter: saved.shorter },
       estimate: saved.estimate,
@@ -1681,6 +1690,52 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       counted: saved.counted,
       ...(saved.withoutTools === false && { withoutTools: false as const, toolsRefused: TOOLS_NEEDED }),
     };
+  }
+
+  // A part of a file's text that the request carries, to be saved as where it is.
+  private track(run: Run, block: string, ref: Block): string {
+    run.blocks ??= new Map();
+    run.blocks.set(block, ref);
+    return block;
+  }
+
+  // The request's messages with each part of a file's text in place of a mark that says where it is (in the messages'
+  // JSON, where a tool's result holds it escaped once more).
+  private dehydrate(run: Run, turns: ChatTurn[]): { turns: string; blocks: Block[] } {
+    let json = JSON.stringify(turns);
+    const blocks: Block[] = [];
+    for (const [block, ref] of run.blocks ?? []) {
+      const once = JSON.stringify(block).slice(1, -1);
+      const twice = JSON.stringify(once).slice(1, -1);
+      if (!json.includes(once) && !json.includes(twice)) continue;
+      json = json.replaceAll(twice, `⟦file ${blocks.length} 2⟧`).replaceAll(once, `⟦file ${blocks.length} 1⟧`);
+      blocks.push(ref);
+    }
+    return { turns: json, blocks };
+  }
+
+  // The same messages with each part read again, under the file's owner, as it was cut; a file deleted since is its
+  // line.
+  private async hydrate(run: Run, saved: { turns: string; blocks: Block[] }): Promise<ChatTurn[]> {
+    let json = saved.turns;
+    for (const [index, ref] of saved.blocks.entries()) {
+      const row = await this.files.row(run.userId, ref.fileId, run.assistantId).catch(() => null);
+      const text = row && (await this.files.textOf(row).catch(() => null));
+      let block = ref.gone;
+      if (row && typeof text === 'string') {
+        const end = Math.min(ref.end, text.length);
+        block = fileBlock(
+          ref.name,
+          text.slice(ref.start, end),
+          end < text.length ? await this.files.goesOn(row, end, text.length) : undefined,
+        );
+      }
+      const once = JSON.stringify(block).slice(1, -1);
+      json = json
+        .replaceAll(`⟦file ${index} 2⟧`, JSON.stringify(once).slice(1, -1))
+        .replaceAll(`⟦file ${index} 1⟧`, once);
+    }
+    return JSON.parse(json) as ChatTurn[];
   }
 
   // Shared by a reply and the commands that report or use the chat's settings.
@@ -2079,9 +2134,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         pdfs: PDFS_IN_VIEW,
         pdfBytes: PDF_BYTES_IN_VIEW,
         reference: (file: { fileId: string; name: string; page?: number }) =>
-          file.page !== undefined
-            ? `[${file.name} is not shown here: at most ${IMAGES_IN_VIEW} pictures go in one call. Look at it again with file_read when it is needed.]`
-            : fileReference(file.name, false, file.fileId, true),
+          file.page !== undefined ? pictureNotShown(file.name) : fileReference(file.name, false, file.fileId, true),
       },
       // After each step that called tools: whether the person's messages wait to join, saved once as a step.
       ...(run.boundaries && {
@@ -2332,10 +2385,21 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           const end = whole ? text.length : Math.min(each.end ?? text.length, text.length);
           contents.set(
             each.id,
-            fileBlock(
-              each.name,
-              text.slice(whole ? 0 : each.start, end),
-              end < text.length ? await this.files.goesOn(file, end, text.length) : undefined,
+            this.track(
+              run,
+              fileBlock(
+                each.name,
+                text.slice(whole ? 0 : each.start, end),
+                end < text.length ? await this.files.goesOn(file, end, text.length) : undefined,
+              ),
+              {
+                fileId: file.id,
+                name: each.name,
+                start: whole ? 0 : each.start,
+                end,
+                gone:
+                  each.callId === undefined ? fileReference(each.name, true) : `${each.name} has since been deleted.`,
+              },
             ),
           );
           if (file.kind !== 'pdf') continue;
@@ -2480,22 +2544,31 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           ...reads.get(each.messageId),
           [each.callId]: block ?? `Read ${each.name} (the file has since been deleted).`,
         });
-        // Pictures of a PDF's pages that the read gave, beside its text, within the count of pictures.
+        // Pictures of a PDF's pages that the read gave, beside its text: as many of the newest as the count of pictures
+        // (and, for an older read, the room) takes, as the model call keeps them; the others named by their lines.
         const drawn = pagePictures.get(each.id) ?? [];
-        if (
-          block !== null &&
-          drawn.length > 0 &&
-          sight.sees &&
-          sight.tools &&
-          pictured + drawn.length <= IMAGES_IN_VIEW
-        ) {
-          const size = drawn.reduce((sum, picture) => sum + imageTokens(picture), 0);
-          if (each.seq > answered || size <= older) {
-            if (each.seq <= answered) older -= size;
-            pictured += drawn.length;
-            went.push(each.id);
-            readImages.set(each.messageId, { ...readImages.get(each.messageId), [each.callId]: drawn });
+        if (block !== null && drawn.length > 0 && sight.sees && sight.tools) {
+          const shown: ImageRef[] = [];
+          for (const picture of [...drawn].reverse()) {
+            if (pictured >= IMAGES_IN_VIEW) break;
+            const size = imageTokens(picture);
+            if (each.seq <= answered) {
+              if (size > older) break;
+              older -= size;
+            }
+            pictured += 1;
+            shown.unshift(picture);
           }
+          if (shown.length > 0) {
+            went.push(each.id);
+            readImages.set(each.messageId, { ...readImages.get(each.messageId), [each.callId]: shown });
+          }
+          const left = drawn.filter((picture) => !shown.includes(picture));
+          if (left.length > 0)
+            reads.set(each.messageId, {
+              ...reads.get(each.messageId),
+              [each.callId]: [block, ...left.map((picture) => pictureNotShown(picture.name))].join('\n'),
+            });
         }
       }
     }
@@ -2695,10 +2768,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           continue;
         }
         const end = Math.min(kept.end, text.length);
-        const block = fileBlock(
-          kept.name,
-          text.slice(kept.start, end),
-          end < text.length ? await this.files.goesOn(file, end, text.length) : undefined,
+        const block = this.track(
+          run,
+          fileBlock(
+            kept.name,
+            text.slice(kept.start, end),
+            end < text.length ? await this.files.goesOn(file, end, text.length) : undefined,
+          ),
+          { fileId: file.id, name: kept.name, start: kept.start, end, gone: `${kept.name} has since been deleted.` },
         );
         const drawn = sight.sees && sight.tools ? (kept.pictures ?? []) : [];
         calls.push({
