@@ -8,15 +8,7 @@ import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
-import {
-  attachState,
-  downloadAddress,
-  FileIcon,
-  FilePreview,
-  type FileRef,
-  uploadFile,
-  useAfterDownload,
-} from '../files/files';
+import { attachState, downloadAddress, FileIcon, FilePreview, type FileRef, uploadFile } from '../files/files';
 import { formatBytes, formatDate } from '../i18n/format';
 
 // An assistant's files: what was attached in its chat or uploaded here.
@@ -168,7 +160,6 @@ export function FileRow({
 }) {
   const { t } = useTranslation();
   const { name } = file;
-  const afterDownload = useAfterDownload();
   // The description being written, or null when it is not being edited.
   const [editing, setEditing] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -178,7 +169,6 @@ export function FileRow({
     link.href = downloadAddress(file.id);
     link.download = name;
     link.click();
-    afterDownload();
   };
   const edit = () => {
     setError(null);
@@ -265,7 +255,6 @@ export function FileRow({
           className="icon-button"
           href={downloadAddress(file.id)}
           download={name}
-          onClick={afterDownload}
           aria-label={t('files.downloadNamed', { name })}
           title={t('files.downloadNamed', { name })}
         >

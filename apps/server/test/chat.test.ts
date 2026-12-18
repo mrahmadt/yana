@@ -2604,6 +2604,8 @@ describe('files', () => {
       text: POLICY,
       truncated: false,
     });
+    // Last used is the assistant's: the person's preview and download do not count.
+    expect((await admin.get(`/api/assistants/${assistant}/files`)).json[0].lastUsedAt).toBeNull();
     // Another person reaches nothing, and another assistant does not list it.
     expect((await sara.get(`/api/files/${saved.json.id}/text`)).status).toBe(404);
     expect((await sara.raw('GET', `/api/files/${saved.json.id}/content`)).status).toBe(404);

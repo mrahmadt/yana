@@ -145,8 +145,8 @@ export default interface Resources {
       "empty": "No files yet. Attach one in the chat, or upload it here.",
       "intro": "Files you attach in a chat with {{name}}, or upload here. Use one in the chat to ask {{name}} about it.",
       "loading": "Opening the files…",
-      "meta": "{{size}} · added {{date}}",
-      "metaUsed": "{{size}} · added {{date}} · last used {{used}}",
+      "meta": "{{size}} · {{date}}",
+      "metaUsed": "{{size}} · {{date}} · last used {{used}}",
       "moreActions": "More actions for {{name}}",
       "open": "Files",
       "opening": "Opening {{name}}…",
@@ -282,7 +282,8 @@ export default interface Resources {
       "newAssistantIntro": "A new assistant in {{space}}. Your main assistant can hand it work that fits what it does.",
       "openingAssistant": "Opening your assistant…",
       "openingChat": "Opening the chat…",
-      "settingsFor": "Settings for {{name}}"
+      "optionsFor": "Options for {{name}}",
+      "settings": "Settings"
     },
     "photo": {
       "choose": "Choose a photo",

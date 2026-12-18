@@ -1,13 +1,13 @@
 import { type AiDefaultsView, type AssistantView, activityOf } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FolderOpen, Settings } from 'lucide-react';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
+import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api } from '../api';
 import { ChatView } from '../chat/chat-view';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
+import { RowMenu } from '../components/overlay';
 import { Notice } from '../components/ui';
 import { MeetForm } from '../setup/step-assistant';
 import { activityWords } from './activity';
@@ -31,6 +31,7 @@ export function AssistantPage() {
   const { t } = useTranslation();
   const { assistantId = '' } = useParams();
   const { space } = useOutletContext<ShellContext>();
+  const navigate = useNavigate();
   const assistant = useQuery({
     queryKey: ['assistant', assistantId],
     queryFn: () => api<AssistantView>('GET', `/api/assistants/${assistantId}`),
@@ -52,22 +53,13 @@ export function AssistantPage() {
         {view.isMain && <span className="badge">{t('pages.main')}</span>}
         {words && <span className="supporting">{words}</span>}
         <span className="grow" />
-        <Link
-          to={`/s/${space.id}/a/${view.id}/files`}
-          className="icon-button"
-          aria-label={t('files.open')}
-          title={t('files.open')}
-        >
-          <FolderOpen size={18} aria-hidden="true" />
-        </Link>
-        <Link
-          to={`/settings/assistant/${view.id}/profile`}
-          className="icon-button"
-          aria-label={t('pages.settingsFor', { name: view.name })}
-          title={t('pages.settingsFor', { name: view.name })}
-        >
-          <Settings size={18} aria-hidden="true" />
-        </Link>
+        <RowMenu
+          label={t('pages.optionsFor', { name: view.name })}
+          items={[
+            { label: t('files.open'), onSelect: () => navigate(`/s/${space.id}/a/${view.id}/files`) },
+            { label: t('pages.settings'), onSelect: () => navigate(`/settings/assistant/${view.id}/profile`) },
+          ]}
+        />
       </header>
       <ChatView key={view.id} assistant={view} />
     </>
