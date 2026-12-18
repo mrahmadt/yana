@@ -150,6 +150,90 @@ describe('assistant routines', () => {
     expect((await owner.get(`${item}/runs`)).json).toEqual(history);
   });
 
+  it('keeps timers working when another space chooses a fixed offset', async () => {
+    const here = await space('Local');
+    const far = await space('Fixed offset');
+    const one = (await owner.post(here.path, draft)).json;
+    const two = (await owner.post(far.path, draft)).json;
+    expect((await owner.patch(`/api/spaces/${far.id}`, { name: 'India', photo: null, timeZone: '+0530' })).status).toBe(
+      200,
+    );
+    try {
+      await yana.db.pool.query("update routines set date='2021-01-01' where id=any($1::uuid[])", [[one.id, two.id]]);
+      await yana.app.get(RoutineScheduler).check();
+      expect((await owner.get(`${here.path}/${one.id}/runs`)).json).toMatchObject([
+        { dueAt: '2021-01-01T06:00:00.000Z' },
+      ]);
+      expect((await owner.get(`${far.path}/${two.id}/runs`)).json).toMatchObject([
+        { dueAt: '2021-01-01T03:30:00.000Z' },
+      ]);
+      expect((await owner.get(far.path)).json.timeZone).toBe('+0530');
+    } finally {
+      await owner.patch(`/api/spaces/${far.id}`, { name: 'India', photo: null, timeZone: null });
+    }
+  });
+
+  it('does not reactivate a completed time when the zone moves west', async () => {
+    const { id, path } = await space('Flight');
+    const saved = (await owner.post(path, draft)).json;
+    const utc = new Date(Date.now() + 3600000).toISOString();
+    await yana.db.pool.query('update routines set date=$1, time=$2 where id=$3', [
+      utc.slice(0, 10),
+      utc.slice(11, 16),
+      saved.id,
+    ]);
+    await yana.app.get(RoutineScheduler).check();
+    expect((await owner.get(path)).json.routines[0].done).toBe(true);
+    await owner.patch(`/api/spaces/${id}`, { name: 'Flight', photo: null, timeZone: 'UTC' });
+    expect((await owner.patch(`${path}/${saved.id}`, { enabled: true })).status).toBe(400);
+    expect((await owner.get(path)).json.routines[0]).toMatchObject({ enabled: false, done: true });
+  });
+
+  it('can run another reminder while an earlier one is locked, and retries the locked one', async () => {
+    const { path } = await space('Busy');
+    const a = (await owner.post(path, draft)).json;
+    const b = (await owner.post(path, draft)).json;
+    const lock = await yana.db.pool.connect();
+    const scheduler = yana.app.get(RoutineScheduler);
+    try {
+      // Keep the date visible to the scanner but hold the next write.
+      await yana.db.pool.query("update routines set date='2021-01-01' where id=$1", [a.id]);
+      await lock.query('begin');
+      await lock.query('select 1 from routines where id=$1 for update', [a.id]);
+      await yana.db.pool.query("update routines set date='2021-01-02' where id=$1", [b.id]);
+      await Promise.race([scheduler.check(), new Promise((resolve) => setTimeout(resolve, 3000))]);
+      expect((await owner.get(`${path}/${b.id}/runs`)).json).toHaveLength(1);
+    } finally {
+      await lock.query('rollback');
+      lock.release();
+      await scheduler.check();
+    }
+    expect((await owner.get(`${path}/${a.id}/runs`)).json).toHaveLength(1);
+  });
+
+  it('does not pass database error details to the workflow recorder', async () => {
+    const { path } = await space('Failed write');
+    const r = (await owner.post(path, draft)).json;
+    const {
+      rows: [due],
+    } = await yana.db.pool.query("update routines set date='2020-12-03' where id=$1 returning occurrence_id", [r.id]);
+    await yana.db.pool.query(
+      "alter table routine_runs add constraint refuse_test_write check (due_at > '2021-01-01') not valid",
+    );
+    try {
+      const error = await yana.app
+        .get(RoutineScheduler)
+        .fire(due.occurrence_id)
+        .catch((e) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect(error.message).not.toContain(due.occurrence_id);
+      expect(error.message).not.toContain('insert into');
+    } finally {
+      await yana.db.pool.query('alter table routine_runs drop constraint refuse_test_write');
+      await owner.request('DELETE', `${path}/${r.id}`);
+    }
+  });
+
   it('rechecks pauses, reschedules, deletion and zone changes before firing a selected occurrence', async () => {
     const { path, id } = await space('Recheck');
     const scheduler = yana.app.get(RoutineScheduler);

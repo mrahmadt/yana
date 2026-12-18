@@ -5,6 +5,7 @@ import type { Db } from '../db';
 import { assistants, routineRuns, routines, serverSettings, spaces, user } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
+import { dueInstant } from './clock';
 
 // Like the reply runner, bind before DBOS recovers work at server startup. The workflow stores only an ID.
 let runner: RoutineScheduler;
@@ -16,11 +17,9 @@ const scheduled = DBOS.registerWorkflow(
 );
 
 const zone = sql<string>`coalesce(${spaces.timeZone}, ${user.timeZone}, ${serverSettings.timeZone})`;
-const due = sql<string>`(${routines.date}::date + ${routines.time}::time) at time zone ${zone}`;
-
-function dueRows(db: Pick<Db, 'select'>, occurrence?: string) {
-  return db
-    .select({ occurrence: routines.occurrenceId, timeZone: zone, dueAt: due })
+async function dueRows(db: Pick<Db, 'select'>, occurrence?: string) {
+  const rows = await db
+    .select({ occurrence: routines.occurrenceId, timeZone: zone, date: routines.date, time: routines.time })
     .from(routines)
     .innerJoin(assistants, and(eq(assistants.id, routines.assistantId), eq(assistants.userId, routines.userId)))
     .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
@@ -29,11 +28,23 @@ function dueRows(db: Pick<Db, 'select'>, occurrence?: string) {
     .where(
       and(
         eq(routines.enabled, true),
-        sql`${due} <= statement_timestamp()`,
+        eq(routines.done, false),
+        sql`${routines.date} <= to_char(statement_timestamp() at time zone 'UTC' + interval '1 day', 'YYYY-MM-DD')`,
         occurrence ? eq(routines.occurrenceId, occurrence) : undefined,
       ),
-    )
-    .orderBy(due);
+    );
+  const now = Date.now();
+  return rows
+    .flatMap((row) => {
+      try {
+        const dueAt = dueInstant(row.date, row.time, row.timeZone);
+        return dueAt.getTime() <= now ? [{ ...row, dueAt }] : [];
+      } catch {
+        // A zone no longer supported after an update cannot block the other spaces.
+        return [];
+      }
+    })
+    .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime());
 }
 
 @Injectable()
@@ -90,7 +101,19 @@ export class RoutineScheduler implements OnModuleDestroy {
   }
 
   async fire(occurrence: string): Promise<void> {
+    try {
+      await this.record(occurrence);
+    } catch (error) {
+      const kind = kindOf(error);
+      if (kind === '55P03') return; // Busy row: another scan will pick it up.
+      // The original error may include SQL parameters. Keep it out of the saved step and logs.
+      throw new Error(`Could not fire reminder: ${kind}`);
+    }
+  }
+
+  private async record(occurrence: string) {
     await this.db.transaction(async (tx) => {
+      await tx.execute(sql`set local lock_timeout = '1s'`);
       const [row] = await tx.select().from(routines).where(eq(routines.occurrenceId, occurrence)).for('update');
       if (!row?.enabled) return;
       const [current] = await dueRows(tx, occurrence);
@@ -100,7 +123,7 @@ export class RoutineScheduler implements OnModuleDestroy {
         .values({
           id: occurrence,
           routineId: row.id,
-          dueAt: new Date(current.dueAt),
+          dueAt: current.dueAt,
           firedAt: sql`clock_timestamp()`,
           timeZone: current.timeZone,
         })

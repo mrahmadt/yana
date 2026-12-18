@@ -30,6 +30,7 @@ import { assistants, routineRuns, routines, serverSettings, spaces, user } from 
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { DB } from '../tokens';
+import { localMinute } from './clock';
 
 const fields = {
   id: routines.id,
@@ -57,14 +58,14 @@ export class RoutinesController {
   private async clock(db: Pick<Db, 'select'>, userId: string, assistantId: string) {
     const zone = sql<string>`coalesce(${spaces.timeZone}, ${user.timeZone}, ${serverSettings.timeZone})`;
     const [row] = await db
-      .select({ timeZone: zone, now: sql<string>`to_char(now() at time zone ${zone}, 'YYYY-MM-DD HH24:MI')` })
+      .select({ timeZone: zone })
       .from(assistants)
       .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
       .innerJoin(user, eq(user.id, assistants.userId))
       .innerJoin(serverSettings, eq(serverSettings.id, 1))
       .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
     if (!row) throw new NotFoundException('This assistant no longer exists.');
-    return row;
+    return { timeZone: row.timeZone, now: localMinute(new Date(), row.timeZone) };
   }
 
   @Get()
@@ -164,6 +165,8 @@ export class RoutinesController {
       const { now } = await this.clock(tx, userId, id);
       const moved = 'date' in change && (change.date !== row.date || change.time !== row.time);
       if ('enabled' in change) {
+        if (row.done && change.enabled)
+          throw new BadRequestException('Edit the date or time to set this reminder again.');
         if (change.enabled) requireFuture(row, now);
       } else if (moved) requireFuture(change, now);
       const [saved] = await tx
