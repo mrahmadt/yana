@@ -1,6 +1,13 @@
-import { MESSAGE_MAX, type Reminder, type ReminderInput, ROUTINE_LIMIT, type RoutinesView } from '@app/contracts';
+import {
+  MESSAGE_MAX,
+  type Reminder,
+  type ReminderInput,
+  ROUTINE_LIMIT,
+  type RoutineRun,
+  type RoutinesView,
+} from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, Globe2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarPlus, Globe2, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useOutletContext, useParams } from 'react-router';
@@ -35,7 +42,48 @@ function When({ reminder, timeZone, paused }: { reminder: Reminder; timeZone: st
     ...(formatDate(at, { timeZone: 'UTC', year: 'numeric' }) !== currentYear && { year: 'numeric' }),
   });
   const time = formatDate(at, { timeZone: 'UTC', timeStyle: 'short' });
-  return <time dateTime={stamp}>{t(paused ? 'routines.paused' : 'routines.when', { date, time })}</time>;
+  return (
+    <time dateTime={stamp}>
+      {t(reminder.done ? 'routines.done' : paused ? 'routines.paused' : 'routines.when', { date, time })}
+    </time>
+  );
+}
+
+function RunHistory({ path, userId }: { path: string; userId: string }) {
+  const { t } = useTranslation();
+  const history = useQuery({
+    queryKey: ['routine-history', userId, path],
+    queryFn: () => api<RoutineRun[]>('GET', path),
+    networkMode: 'always',
+    refetchInterval: 10000,
+  });
+  if (history.isPending) return <Loading shape="rows" />;
+  if (history.isError)
+    return (
+      <Notice tone="error">
+        {errorText(history.error)}
+        <Button onClick={() => void history.refetch()}>{t('chat.tryAgain')}</Button>
+      </Notice>
+    );
+  if (!history.data.length) return <p className="supporting">{t('routines.noRuns')}</p>;
+  return (
+    <ul className="list">
+      {history.data.map((run) => {
+        const stamp = (at: string) =>
+          formatDate(at, { timeZone: run.timeZone, dateStyle: 'medium', timeStyle: 'short' });
+        const late = Date.parse(run.firedAt) >= Date.parse(run.dueAt) + 60_000;
+        return (
+          <li key={run.id}>
+            <div className="stack-8">
+              <span>{t('routines.fired', { at: stamp(run.firedAt) })}</span>
+              {late && <span className="supporting">{t('routines.due', { at: stamp(run.dueAt) })}</span>}
+              <span className="supporting">{run.timeZone}</span>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 function Zone({ timeZone }: { timeZone: string }) {
@@ -59,7 +107,9 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
     queryFn: () => api<RoutinesView>('GET', path),
     networkMode: 'always',
     refetchOnWindowFocus: true,
+    refetchInterval: (query) => (query.state.data?.routines.some((r) => r.enabled) ? 10_000 : false),
   });
+  const [history, setHistory] = useState<Reminder | null>(null);
   const [editing, setEditing] = useState<Reminder | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Reminder | null>(null);
   const [busy, setBusy] = useState(false);
@@ -162,19 +212,33 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
             {routines.map((r) => (
               <li key={r.id}>
                 <div className="grow stack-8">
-                  <Switch
-                    label={titleOf(r)}
-                    checked={r.enabled}
-                    busy={busy}
-                    description={<When reminder={r} timeZone={timeZone} paused={!r.enabled} />}
-                    onChange={(enabled) => void change('PATCH', r.id, { enabled })}
-                  />
+                  {r.done ? (
+                    <div className="switch-text">
+                      <span className="label">{titleOf(r)}</span>
+                      <span className="supporting">
+                        <When reminder={r} timeZone={timeZone} />
+                      </span>
+                    </div>
+                  ) : (
+                    <Switch
+                      label={titleOf(r)}
+                      checked={r.enabled}
+                      busy={busy}
+                      description={<When reminder={r} timeZone={timeZone} paused={!r.enabled} />}
+                      onChange={(enabled) => void change('PATCH', r.id, { enabled })}
+                    />
+                  )}
                   {failedId === r.id && problem}
                 </div>
                 <RowMenu
                   disabled={busy}
                   label={t('routines.moreActions', { name: titleOf(r) })}
                   items={[
+                    {
+                      label: t('routines.history'),
+                      icon: <History size={16} aria-hidden="true" />,
+                      onSelect: () => setHistory(r),
+                    },
                     {
                       label: t('routines.edit'),
                       icon: <Pencil size={16} aria-hidden="true" />,
@@ -199,6 +263,14 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
           </ul>
         )}
       </div>
+      <Dialog open={history !== null} title={t('routines.history')} onClose={() => setHistory(null)}>
+        {history && (
+          <>
+            <strong dir="auto">{titleOf(history)}</strong>
+            <RunHistory path={`${path}/${history.id}/runs`} userId={userId} />
+          </>
+        )}
+      </Dialog>
       <Dialog
         open={editing !== null}
         busy={busy}
