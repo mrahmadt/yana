@@ -3701,9 +3701,10 @@ describe('images', () => {
     expect(await sight()).toBe(false);
     // A catalog that says no wins.
     const { ModelCatalogService } = await import('../src/ai/model-catalog');
-    const catalog = vi
-      .spyOn(yana.app.get(ModelCatalogService), 'current')
-      .mockReturnValue({ lookup: () => ({ supported: [], unsupported: [], supportsVision: false }) });
+    const catalog = vi.spyOn(yana.app.get(ModelCatalogService), 'current').mockReturnValue({
+      lookup: () => ({ supported: [], unsupported: [], supportsVision: false }),
+      priceOf: () => undefined,
+    });
     try {
       await route('openai', null);
       expect(await sight()).toBe(false);
