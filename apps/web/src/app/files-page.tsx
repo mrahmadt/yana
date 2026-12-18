@@ -494,10 +494,15 @@ export function FolderChips({
         type="button"
         className={`folder-chip ${on ? 'on' : ''}`}
         aria-pressed={on}
+        title={label}
         onClick={() => onChoose(folder)}
       >
-        {on ? <Check size={16} aria-hidden="true" /> : folder !== null && <Folder size={16} aria-hidden="true" />}
-        <bdi>{label}</bdi>
+        {on ? (
+          <Check size={16} className="folder-chip-icon" aria-hidden="true" />
+        ) : (
+          folder !== null && <Folder size={16} className="folder-chip-icon" aria-hidden="true" />
+        )}
+        <bdi className="folder-chip-name">{label}</bdi>
         <span className="folder-chip-count">{t('files.folderCount', { count })}</span>
       </button>
     );
@@ -576,7 +581,7 @@ export function MoveForm({
   ];
   return (
     <div className="stack">
-      <p className="supporting move-file-name">
+      <p className="supporting dialog-subject">
         <bdi>{file.name}</bdi>
       </p>
       <ul className="folder-options">
@@ -667,7 +672,7 @@ export function RenameDialog({
 }) {
   const { t } = useTranslation();
   return (
-    <Dialog open={file !== null} title={t('files.renameTitle', { name: file?.name ?? '' })} onClose={onClose}>
+    <Dialog open={file !== null} title={t('files.renameTitle')} onClose={onClose}>
       {file && <RenameForm key={file.id} file={file} onClose={onClose} onRename={onRename} />}
     </Dialog>
   );
@@ -703,6 +708,9 @@ export function RenameForm({
   };
   return (
     <form className="stack" onSubmit={submit} noValidate>
+      <p className="supporting dialog-subject">
+        <bdi>{file.name}</bdi>
+      </p>
       <Field label={t('files.name')} error={error}>
         {(props) => (
           <input

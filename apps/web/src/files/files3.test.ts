@@ -5,7 +5,16 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
-import { FileRow, FolderChips, folderNameFits, foldersOf, inFolder, MoveForm, RenameForm } from '../app/files-page';
+import {
+  FileRow,
+  FolderChips,
+  folderNameFits,
+  foldersOf,
+  inFolder,
+  MoveForm,
+  RenameDialog,
+  RenameForm,
+} from '../app/files-page';
 import { startI18n } from '../i18n';
 import { AttachChip, MessageFiles } from './files';
 import { deleteFromCard, FileNoticeCard, FileNotices, noticeAction } from './notices';
@@ -52,8 +61,21 @@ describe('folder chips', () => {
       createElement(FolderChips, { folders: foldersOf(files), total: 4, chosen: 'البيت', onChoose: nothing }),
     );
     expect(html).toContain('<legend class="visually-hidden">Folders</legend>');
-    expect(html).toMatch(/aria-pressed="false"[^>]*>.*?<bdi>All<\/bdi><span class="folder-chip-count">4 files/);
-    expect(html).toMatch(/class="folder-chip on" aria-pressed="true">.*?lucide-check.*?<bdi>البيت<\/bdi>.*?1 file</);
+    expect(html).toMatch(
+      /aria-pressed="false" title="All">.*?<bdi class="folder-chip-name">All<\/bdi><span class="folder-chip-count">4 files/,
+    );
+    expect(html).toMatch(
+      /class="folder-chip on" aria-pressed="true" title="البيت">.*?lucide-check.*?<bdi class="folder-chip-name">البيت<\/bdi>.*?1 file</,
+    );
+  });
+
+  it('keep a long folder name whole in the title and the accessible name, however it is cut on screen', () => {
+    const long = 'Very_long_folder_name_without_spaces_40';
+    const html = renderToStaticMarkup(
+      createElement(FolderChips, { folders: [{ name: long, count: 1 }], total: 1, chosen: null, onChoose: nothing }),
+    );
+    expect(html).toContain(`title="${long}"`);
+    expect(html).toContain(`<bdi class="folder-chip-name">${long}</bdi>`);
   });
 });
 
@@ -98,7 +120,7 @@ describe('Move to folder', () => {
 
   it('names the file under the title, then a row for No folder and each folder with its count', () => {
     const html = render();
-    expect(html).toContain(`<p class="supporting move-file-name"><bdi>${LONG}</bdi></p>`);
+    expect(html).toContain(`<p class="supporting dialog-subject"><bdi>${LONG}</bdi></p>`);
     const rows = [...html.matchAll(/<bdi class="file-name">([^<]*)<\/bdi>/g)].map((match) => match[1]);
     expect(rows).toEqual(['No folder', 'Car', 'البيت', 'Travel_and_holidays_2027_with_the_family']);
     expect(html).toContain('lucide-folder-minus');
@@ -141,6 +163,16 @@ describe('Move to folder', () => {
 });
 
 describe('Rename', () => {
+  const LONG = 'Ahmad_AlTwaijiry_Microsoft_Profile_2026_with_every_detail.md';
+  it('is titled Rename file, with the file’s name under the title', () => {
+    const html = renderToStaticMarkup(
+      createElement(RenameDialog, { file: file({ name: LONG }), onClose: nothing, onRename: later }),
+    );
+    expect(html).toMatch(/<h2 id="[^"]*">Rename file<\/h2>/);
+    expect(html).toContain(`<p class="supporting dialog-subject"><bdi>${LONG}</bdi></p>`);
+    expect(html).not.toContain(`Rename ${LONG}`);
+  });
+
   it('starts from the name, and keeps what was typed beside a refusal', () => {
     const start = renderToStaticMarkup(
       createElement(RenameForm, { file: file({}), onClose: nothing, onRename: later }),

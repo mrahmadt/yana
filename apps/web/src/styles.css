@@ -2679,8 +2679,20 @@ button.file-card:hover {
   font-weight: var(--text-label-weight);
   max-inline-size: calc(var(--width-auth) / 2 + var(--space-48));
   text-align: start;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+/* A long folder name ends with … on one line; the chip chosen shows all of it, and wraps. Its title holds it whole. */
+.folder-chip-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-chip.on .folder-chip-name {
+  overflow: visible;
+  overflow-wrap: anywhere;
 }
 
 .folder-chip:hover {
@@ -2688,11 +2700,18 @@ button.file-card:hover {
 }
 
 .folder-chip.on {
+  white-space: normal;
   border-color: var(--color-ink);
   background: var(--color-selection);
 }
 
+.folder-chip-icon {
+  flex: none;
+}
+
 .folder-chip-count {
+  flex: none;
+  white-space: nowrap;
   color: var(--color-ink-muted);
   font-size: var(--text-supporting-size);
   font-weight: var(--text-body-weight);
@@ -2761,14 +2780,13 @@ button.file-card:hover {
 
 .attach-chip-text,
 .file-card .file-name,
-.notice-file-text,
-.folder-chip bdi {
+.notice-file-text {
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
 
 /* Move to folder: the file's name, a row for each choice, and a new folder. */
-.move-file-name {
+.dialog-subject {
   margin-block-start: calc(-1 * var(--space-8));
   overflow-wrap: anywhere;
 }
