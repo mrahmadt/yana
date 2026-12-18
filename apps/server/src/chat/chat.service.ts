@@ -10,6 +10,7 @@ import {
   type SavedStep,
 } from '@app/ai';
 import type {
+  ApprovalDecision,
   ChatMessage,
   ChatView,
   EffortLevel,
@@ -34,7 +35,7 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, ne, or, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -338,9 +339,19 @@ const MAX_STEPS = 6;
 const view = messageView;
 
 // The calls that had not ended when their reply did, as failed.
+// A card that still waited ended with its reply: the reply was stopped.
 const withEnded = (tools: ToolCall[]): ToolCall[] =>
   tools.map((call) =>
-    call.status === 'running' || call.status === 'waiting' ? { ...call, status: 'failed', summary: CUT_SHORT } : call,
+    call.status === 'waiting' && call.approval
+      ? {
+          ...call,
+          status: 'failed',
+          summary: NOT_ALLOWED.stop.line(),
+          approval: { ...call.approval, decision: 'stopped' },
+        }
+      : call.status === 'running' || call.status === 'waiting'
+        ? { ...call, status: 'failed', summary: CUT_SHORT }
+        : call,
   );
 
 // The same line for the live page and the saved reply, even if the reply stopped as the result arrived.
@@ -374,6 +385,17 @@ const NOT_ALLOWED = {
     line: (action: string) => `Not allowed: ${action}`,
   },
 } as const;
+// How an answered request was decided, for its card.
+const decisionOf = (row: { state: string; how: string | null } | undefined): ApprovalDecision =>
+  row?.state === 'allowed'
+    ? 'allowed'
+    : row?.how === 'person'
+      ? 'denied'
+      : row?.how === 'message'
+        ? 'replaced'
+        : row?.how === 'stop' || row?.how === 'deleted'
+          ? 'stopped'
+          : 'expired';
 const ALREADY_ANSWERED = 'This request was already answered.';
 const NO_LONGER_WAITING = 'This reply is no longer waiting.';
 
@@ -546,14 +568,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     let rows: MessageRow[];
     const released: MessageRow[] = [];
     try {
-      rows = await this.db.transaction(async (tx) => {
+      rows = await this.transact(async (tx, client) => {
         await tx.execute(sql`select id from chats where id = ${chat.id} for update`);
         if (attached.length > 0) plan = await this.fitFiles(chat, model, attached, text, sees, pdfRoute, tx);
         const [writing] = await tx
-          .select({ id: messages.id })
+          .select({ id: messages.id, workflowId: messages.workflowId })
           .from(messages)
           .where(and(eq(messages.chatId, chat.id), eq(messages.status, 'streaming')));
         if (writing) {
+          // A request of that reply that waits counts as Deny: the reply goes on, and takes on this message. Only its
+          // own workflow's, in this transaction, so that a later reply's request is never answered by this message.
+          await this.closeIn(
+            client,
+            and(eq(approvals.messageId, writing.id), eq(approvals.workflowId, writing.workflowId ?? '')),
+            'denied',
+            'message',
+          );
           const waiting = await tx
             .insert(messages)
             .values({ chatId: chat.id, role: 'user', text, delivery: 'waiting' })
@@ -608,12 +638,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const message = rows.find((row) => row.role === 'user');
     const reply = rows.find((row) => row.id === run.id);
     if (message?.delivery === 'waiting') {
-      // A request of the reply that waits counts as Deny: the reply goes on, and takes on this message.
-      await this.closeApprovals(
-        sql`${approvals.messageId} in (select id from ${messages} where chat_id = ${chat.id} and status = 'streaming')`,
-        'denied',
-        'message',
-      ).catch((error) => this.logger.warn(`A request for approval could not be closed: ${kindOf(error)}`));
       this.forget(run);
       this.publish(chat, message, card);
       return { message: view(message, card), reply: null };
@@ -792,24 +816,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   async stop(userId: string, chatId: string, messageId: string, attempt: number): Promise<ChatMessage | null> {
     const chat = await this.own(userId, chatId);
     const run = this.runs.get(messageId);
-    if (run?.chatId === chat.id && run.attempt === attempt) {
-      // A request that waits is answered first: its card says so, and its workflow wakes and ends.
-      const closed = await this.closeApprovals(sql`${approvals.messageId} = ${messageId}`, 'denied', 'stop');
-      if (closed > 0) {
-        run.stopNow = true;
-        for (const call of run.tools)
-          if (call.status === 'waiting') {
-            run.outcomes.set(call.id, {
-              output: deniedResult(NOT_ALLOWED.stop.reason),
-              status: 'failed',
-              summary: NOT_ALLOWED.stop.line(),
-              name: call.name,
-            });
-            this.setCall(run, { ...call, status: 'running' });
-          }
-      }
-      return this.finish(run, 'stopped');
-    }
+    // A request that waits is answered as the reply ends, and its workflow wakes and ends.
+    if (run?.chatId === chat.id && run.attempt === attempt) return this.finish(run, 'stopped');
     // A reply with no run here, as one on DBOS's queue that has not started yet: it ends as stopped under the chat's
     // lock, with the messages that wait (the owner's choice: Stop stops what waits too); then its workflow is cancelled.
     const ended = await this.db.transaction(async (tx) => {
@@ -1050,17 +1058,21 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .where(eq(messages.status, 'streaming'));
     for (const row of rows) {
       if (this.runs.has(row.id) || (await this.pending(row.workflowId))) continue;
-      await this.db
-        .update(messages)
-        .set({
-          status: 'failed',
-          endedAt: new Date(),
-          error: INTERRUPTED,
-          tools: withEnded(row.tools as ToolCall[]),
-          continuable: false,
-          continuation: null,
-        })
-        .where(and(eq(messages.id, row.id), eq(messages.attempt, row.attempt), eq(messages.status, 'streaming')));
+      await this.transact(async (tx, client) => {
+        const ended = await tx
+          .update(messages)
+          .set({
+            status: 'failed',
+            endedAt: new Date(),
+            error: INTERRUPTED,
+            tools: withEnded(row.tools as ToolCall[]),
+            continuable: false,
+            continuation: null,
+          })
+          .where(and(eq(messages.id, row.id), eq(messages.attempt, row.attempt), eq(messages.status, 'streaming')))
+          .returning({ id: messages.id });
+        if (ended.length > 0) await this.closeIn(client, eq(approvals.messageId, row.id), 'denied', 'stop');
+      });
       // What waited for it is answered with the person's next message.
       await this.db
         .update(messages)
@@ -1100,6 +1112,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         await client.query('rollback');
         return { ended: false, next: null, people: [] };
       }
+      // However it ended, no request of it waits any more: its workflow wakes (and runs nothing more).
+      await this.closeIn(client, eq(approvals.messageId, run.id), 'denied', 'stop');
       const waiting = await tx
         .select({ id: messages.id })
         .from(messages)
@@ -1447,18 +1461,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .from(messages)
       .where(and(eq(messages.chatId, chat.id), eq(messages.status, 'streaming')));
     if (!row || this.runs.has(row.id) || (await this.pending(row.workflowId))) return;
-    const [ended] = await this.db
-      .update(messages)
-      .set({
-        status: 'failed',
-        endedAt: new Date(),
-        error: INTERRUPTED,
-        tools: withEnded(row.tools as ToolCall[]),
-        continuable: false,
-        continuation: null,
-      })
-      .where(and(eq(messages.id, row.id), eq(messages.attempt, row.attempt), eq(messages.status, 'streaming')))
-      .returning();
+    const ended = await this.transact(async (tx, client) => {
+      const [done] = await tx
+        .update(messages)
+        .set({
+          status: 'failed',
+          endedAt: new Date(),
+          error: INTERRUPTED,
+          tools: withEnded(row.tools as ToolCall[]),
+          continuable: false,
+          continuation: null,
+        })
+        .where(and(eq(messages.id, row.id), eq(messages.attempt, row.attempt), eq(messages.status, 'streaming')))
+        .returning();
+      if (done) await this.closeIn(client, eq(approvals.messageId, row.id), 'denied', 'stop');
+      return done;
+    });
     if (ended) {
       this.publish(chat, ended);
       await this.release(chat);
@@ -1707,23 +1725,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             const image = outcome?.image;
             return image ? { text: photoResult(image.name), images: [image] } : null;
           },
-          // A tool that asks first: the person's answer, waited for outside the call's saved step.
-          ...(tool.approval && {
-            approve: (input: unknown, call: { id: string; step: number }) => this.approve(run, name, tool, input, call),
-          }),
-          run: async (input: unknown, { id, step }: { id: string; step: number }) => {
-            // Calls past the limit of one model call do not run.
-            const calls = (run.callsInStep.get(step) ?? 0) + 1;
-            run.callsInStep.set(step, calls);
-            if (run.effort && calls > run.effort.callsPerTurn) {
-              const outcome: ToolOutcome = {
-                output: { error: `Only ${run.effort.callsPerTurn} tool calls run in one step; this one did not run.` },
-                status: 'failed',
-                summary: 'Not run: too many calls at once',
-              };
-              run.outcomes.set(id, { ...outcome, name });
-              return outcome;
-            }
+          // Before each call, outside its saved step: whether it may run, and the person's answer when it asks first.
+          approve: (input: unknown, call: { id: string; step: number }) =>
+            this.beforeCall(run, name, tool, input, call),
+          run: async (input: unknown, { id }: { id: string; step: number }) => {
             if (run.ended)
               return {
                 output: { error: 'The reply was stopped, so this did not run.' },
@@ -1747,52 +1752,80 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     );
   }
 
-  // Asks the person before a call runs, on a card in the reply, and waits for the answer: the person's, or Stop's, a
-  // new message's (a Deny), the assistant's deletion, or none by the deadline. The request is made once, in the
-  // reply's workflow, and its card is drawn again from its row (a recovered reply waits again, and gets an answer that
-  // came while the server was down). A call past the limit of one step is not asked about (it does not run); after a
-  // Deny the same tool is refused by code for the rest of the reply.
-  private async approve(
+  // Before a call runs, outside its saved step, so that a recovered reply does the same again: a reply that is ending
+  // (Stop, a request that no one answered) runs and asks nothing more; calls past the limit of one model call do not
+  // run (counted here, so that a recovered reply counts the calls that it replays); and a call that needs approval asks
+  // the person, on a card in the reply, and waits for the answer: the person's, or Stop's, a new message's (a Deny),
+  // the assistant's deletion, or none by the deadline. The request is made once, in the reply's workflow, and its card
+  // is drawn again from its row, also once answered (a recovered reply waits again, and gets an answer that came while
+  // the server was down). After a Deny the same tool is refused by code for the rest of the reply.
+  private async beforeCall(
     run: Run,
     name: string,
     tool: RunTool,
     input: unknown,
     call: { id: string; step: number },
-  ): Promise<{ allowed: boolean; reason?: string }> {
+  ): Promise<{ allowed: true } | { allowed: false; result: ToolOutcome }> {
+    const refuse = (outcome: ToolOutcome) => {
+      run.outcomes.set(call.id, { ...outcome, name });
+      return { allowed: false as const, result: outcome };
+    };
+    if (run.stopNow || run.ended)
+      return refuse({
+        output: { error: 'The reply was stopped, so this did not run.' },
+        status: 'failed',
+        summary: CUT_SHORT,
+      });
+    const calls = (run.callsInStep.get(call.step) ?? 0) + 1;
+    run.callsInStep.set(call.step, calls);
+    if (run.effort && calls > run.effort.callsPerTurn)
+      return refuse({
+        output: { error: `Only ${run.effort.callsPerTurn} tool calls run in one step; this one did not run.` },
+        status: 'failed',
+        summary: 'Not run: too many calls at once',
+      });
     const ask = tool.approval?.(input) ?? null;
     if (!ask) return { allowed: true };
-    if (run.effort && (run.callsInStep.get(call.step) ?? 0) + 1 > run.effort.callsPerTurn) return { allowed: true };
-    const refuse = (how: keyof typeof NOT_ALLOWED) => {
-      const reason = NOT_ALLOWED[how].reason;
-      run.outcomes.set(call.id, {
-        output: deniedResult(reason),
+    const denied = (how: keyof typeof NOT_ALLOWED) => {
+      run.deniedTools.add(name);
+      return refuse({
+        output: deniedResult(NOT_ALLOWED[how].reason, how === 'message'),
         status: 'failed',
         summary: NOT_ALLOWED[how].line(ask.action),
-        name,
       });
-      run.deniedTools.add(name);
-      return { allowed: false, reason };
     };
-    if (run.deniedTools.has(name)) return refuse('earlier');
+    if (run.deniedTools.has(name)) return denied('earlier');
     const seq = run.approvalSeq++;
     const opened = await savedOnce(`approval:${seq}`, () => this.openApproval(run, seq, call.id, name, ask));
-    // A message of the person waits: it counts as Deny, without a card.
-    if (!opened) return refuse('message');
-    const card = async () => {
-      const [row] = await this.db.select().from(approvals).where(eq(approvals.id, opened.id));
-      return row;
-    };
-    const before = await card();
-    if (before?.state === 'waiting') {
-      const shown = run.tools.find((each) => each.id === call.id);
+    // A message of the person waits: it counts as Deny, without a card. A reply that has ended asks no one.
+    if (opened === 'message') return denied('message');
+    if (opened === 'ended') {
+      run.stopNow = true;
+      return denied('stop');
+    }
+    const approval = { id: opened.id, action: ask.action, ...(ask.detail && { detail: ask.detail }) };
+    // The card: waiting, or answered with how it was decided (also when a recovered reply draws it again).
+    const show = (row: { state: string; how: string | null } | undefined) => {
+      const waiting = row?.state === 'waiting';
       this.setCall(run, {
         id: call.id,
         name,
-        offset: shown?.offset ?? run.text.length,
-        status: 'waiting',
-        summary: `Waiting: ${ask.action}`,
-        approval: { id: opened.id, action: ask.action, ...(ask.detail && { detail: ask.detail }) },
+        offset: run.tools.find((each) => each.id === call.id)?.offset ?? run.text.length,
+        status: waiting ? 'waiting' : 'running',
+        summary: waiting ? `Waiting: ${ask.action}` : tool.pending,
+        approval: waiting ? approval : { ...approval, decision: decisionOf(row) },
       });
+    };
+    const state = async () =>
+      (
+        await this.db
+          .select({ state: approvals.state, how: approvals.how })
+          .from(approvals)
+          .where(eq(approvals.id, opened.id))
+      )[0];
+    const before = await state();
+    show(before);
+    if (before?.state === 'waiting') {
       await this.checkpoint(run);
       await this.tell({ chatId: run.chatId, messageId: run.id }).catch(() => {});
     }
@@ -1804,38 +1837,43 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .update(approvals)
         .set({ state: 'expired', how: 'expired', decidedAt: new Date() })
         .where(and(eq(approvals.id, opened.id), eq(approvals.state, 'waiting')));
-    const after = await card();
-    const shown = run.tools.find((each) => each.id === call.id);
-    if (shown?.status === 'waiting') this.setCall(run, { ...shown, status: 'running', summary: tool.pending });
+    const after = await state();
+    show(after);
     if (after?.state === 'allowed') {
       await this.checkpoint(run);
       return { allowed: true };
     }
     const how = after?.how ?? 'expired';
-    // Stop, the deletion and the deadline end the reply after this step.
-    if (how === 'stop' || how === 'deleted' || how === 'expired') run.stopNow = true;
-    const denied = refuse(how);
+    // Stop, the deletion and the deadline end the reply after this step: no other call of it runs.
+    if (how !== 'person' && how !== 'message') run.stopNow = true;
+    const result = denied(how);
     await this.checkpoint(run);
-    return denied;
+    return result;
   }
 
-  // The request's row, once for the reply's workflow (a recovered reply finds its own), under the chat's lock as Send:
-  // null when a message of the person waits for the reply, which counts as Deny.
+  // The request's row, once for the reply's workflow (a recovered reply finds its own), under the chat's lock as Send
+  // and the reply's end: 'ended' when the reply is no longer being written (it asks no one), 'message' when a message
+  // of the person waits for it, which counts as Deny.
   private async openApproval(
     run: Run,
     seq: number,
     callId: string,
     tool: string,
     ask: { action: string; detail?: string },
-  ): Promise<{ id: string; expiresAt: number } | null> {
+  ): Promise<{ id: string; expiresAt: number } | 'message' | 'ended'> {
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`select id from chats where id = ${run.chatId} for update`);
+      const [live] = await tx
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(this.mine(run), eq(messages.workflowId, run.workflowId)));
+      if (!live) return 'ended';
       const [waiting] = await tx
         .select({ id: messages.id })
         .from(messages)
         .where(and(eq(messages.chatId, run.chatId), eq(messages.delivery, 'waiting'), gt(messages.seq, run.seq)))
         .limit(1);
-      if (waiting) return null;
+      if (waiting) return 'message';
       await tx
         .insert(approvals)
         .values({
@@ -1859,25 +1897,48 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     });
   }
 
-  // Answers the requests that `which` names and that still wait, in one transaction that also wakes their replies'
-  // workflows: whoever answers first wins, and an answered request always wakes its reply.
-  private async closeApprovals(
-    which: ReturnType<typeof sql>,
+  // Answers the requests that `which` names and that still wait, in the transaction of `client`, and wakes their
+  // replies' workflows in it: whoever answers first wins, and an answered request always wakes its reply. A workflow
+  // that is gone (an ended reply's, swept) has nothing to wake: its request is answered all the same.
+  private async closeIn(
+    client: pg.PoolClient,
+    which: SQL | undefined,
     state: 'allowed' | 'denied',
     how: 'person' | 'stop' | 'message' | 'deleted',
   ): Promise<number> {
+    const closed = await drizzle(client, { schema })
+      .update(approvals)
+      .set({ state, how, decidedAt: new Date() })
+      .where(and(eq(approvals.state, 'waiting'), which))
+      .returning({ id: approvals.id, workflowId: approvals.workflowId });
+    for (const each of closed) {
+      await client.query('savepoint wake');
+      try {
+        await wakeApproval(client, each.workflowId, each.id);
+        await client.query('release savepoint wake');
+      } catch {
+        await client.query('rollback to savepoint wake');
+      }
+    }
+    return closed.length;
+  }
+
+  private closeApprovals(
+    which: SQL,
+    state: 'allowed' | 'denied',
+    how: 'person' | 'stop' | 'message' | 'deleted',
+  ): Promise<number> {
+    return this.transact((_, client) => this.closeIn(client, which, state, how));
+  }
+
+  // A transaction on a connection of its own, which DBOS writes in too.
+  private async transact<T>(work: (tx: Db, client: pg.PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     try {
       await client.query('begin');
-      const tx = drizzle(client, { schema });
-      const closed = await tx
-        .update(approvals)
-        .set({ state, how, decidedAt: new Date() })
-        .where(and(eq(approvals.state, 'waiting'), which))
-        .returning({ id: approvals.id, workflowId: approvals.workflowId });
-      for (const each of closed) await wakeApproval(client, each.workflowId, each.id);
+      const result = await work(drizzle(client, { schema }) as unknown as Db, client);
       await client.query('commit');
-      return closed.length;
+      return result;
     } catch (error) {
       await client.query('rollback').catch(() => {});
       throw error;
@@ -3133,7 +3194,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .map(([id, { name }]): ToolCall => ({ id, name, offset: run.text.length, status: 'running', summary: '' }));
         const tools = withEnded(
           [...run.tools, ...unseen].map((call) => {
-            const outcome = call.status === 'running' ? run.outcomes.get(call.id) : undefined;
+            const outcome =
+              call.status === 'running' || call.status === 'waiting' ? run.outcomes.get(call.id) : undefined;
             return outcome ? withOutcome(call, outcome) : call;
           }),
         );

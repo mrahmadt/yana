@@ -74,6 +74,8 @@ export type ReplySpeech = { mimeType: string; data: string; pieces: number };
 
 // A tool call of a reply, as the page shows it: never what the tool was given or gave back, which can hold what the
 // person asked not to keep, only a line written for them. `offset`: the length of the reply's text when it was made.
+export type ApprovalDecision = 'allowed' | 'denied' | 'stopped' | 'replaced' | 'expired';
+
 export type ToolCall = {
   id: string;
   name: string;
@@ -82,8 +84,10 @@ export type ToolCall = {
   status: 'running' | 'waiting' | 'done' | 'failed';
   summary: string;
   // A call that asks for approval: the request (`POST /api/approvals/:id`) and what the card says, written by Yana's
-  // code: "{{name}} wants to {{action}}", with `detail` under it. It stays once answered, for the card's history.
-  approval?: { id: string; action: string; detail?: string };
+  // code: "{{name}} wants to {{action}}", with `detail` under it. It stays once answered, for the card's history, with
+  // how it was decided: the person allowed or denied it, the reply was stopped (Stop, or the assistant's deletion), the
+  // person wrote a new message instead, or no one answered in time.
+  approval?: { id: string; action: string; detail?: string; decision?: ApprovalDecision };
   // Pages the call found or read, for the page to link: http and https only. A page read's link holds the page's
   // first pictures, as Yana's page reader found them: the only pictures that the page loads.
   links?: { title: string; url: string; pictures?: { url: string; alt: string }[] }[];
