@@ -182,6 +182,8 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
       setError(errorText(e));
       if (method === 'PATCH') setFailedId(id);
       if (e instanceof ApiError && e.status === 404) void list.refetch();
+      if (e instanceof ApiError && e.status === 409)
+        void client.invalidateQueries({ queryKey: ['routine-preview', userId, path] });
     } finally {
       setBusy(false);
     }
@@ -380,13 +382,24 @@ function Editor({
     staleTime: 0,
     retry: false,
     networkMode: 'always',
-    refetchInterval: 60000,
+    refetchInterval: (query) => {
+      const first = query.state.data?.next[0];
+      return first ? Math.max(500, Math.min(60000, Date.parse(first) - Date.now() + 50)) : false;
+    },
   });
   const checked = valid && !preview.isFetching && !preview.isError && preview.data;
   const ready = Boolean(draft.message.trim() && valid && (!repeat || checked));
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (ready && !busy) void save(draft);
+    if (!ready || busy) return;
+    if (repeat && checked) {
+      const expectedNext = checked.next[0];
+      if (!expectedNext || Date.parse(expectedNext) <= Date.now()) {
+        void preview.refetch();
+        return;
+      }
+      void save({ ...draft, expectedNext });
+    } else void save(draft);
   };
   return (
     <form className="stack" onSubmit={submit}>
@@ -452,7 +465,9 @@ function Editor({
           {repeat?.kind === 'interval' && windowed && (
             <Field
               label={t('routines.until')}
-              error={time && repeat.until && time >= repeat.until ? t('routines.laterEnd') : null}
+              error={
+                !repeat.until ? t('routines.missingEnd') : time && time >= repeat.until ? t('routines.laterEnd') : null
+              }
             >
               {(props) => (
                 <input

@@ -128,6 +128,15 @@ export class RoutineScheduler implements OnModuleDestroy {
       if (!current) return;
       const repeat =
         row.repeat && row.start ? schedule(row.start, row.repeat, current.timeZone, new Date(), row) : null;
+      // A zone change can move this slot into a clock gap outside the window.
+      const next = repeat?.next[0];
+      if (next && !repeat?.dueAt) {
+        await tx
+          .update(routines)
+          .set({ date: next.date, time: next.time, occurrenceId: randomUUID() })
+          .where(eq(routines.id, row.id));
+        return;
+      }
       const [run] = await tx
         .insert(routineRuns)
         .values({
@@ -141,7 +150,6 @@ export class RoutineScheduler implements OnModuleDestroy {
         .onConflictDoNothing()
         .returning();
       if (!run) return;
-      const next = repeat?.next[0];
       await tx
         .update(routines)
         .set(next ? { date: next.date, time: next.time, occurrenceId: randomUUID() } : { enabled: false, done: true })

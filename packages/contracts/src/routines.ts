@@ -52,6 +52,8 @@ export const ReminderInputSchema = z
       .max(MESSAGE_MAX)
       .refine((value) => value.trim().length > 0, 'Write a reminder'),
     ...schedule,
+    // A preview is advisory until the write compares the first occurrence under lock.
+    expectedNext: z.iso.datetime().optional(),
   })
   .refine(validWindow, windowError);
 export const RoutineSwitchSchema = z.object({ enabled: z.boolean() });
@@ -59,7 +61,7 @@ export const RoutineSwitchSchema = z.object({ enabled: z.boolean() });
 export type ReminderInput = z.input<typeof ReminderInputSchema>;
 export type ReminderDraft = z.output<typeof ReminderInputSchema>;
 export type RoutinePreview = { timeZone: string; next: string[] };
-export type Reminder = Omit<ReminderDraft, 'version'> & {
+export type Reminder = Omit<ReminderDraft, 'version' | 'expectedNext'> & {
   id: string;
   enabled: boolean;
   done: boolean;

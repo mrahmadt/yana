@@ -158,6 +158,8 @@
     "every": "Every",
     "unit": "Unit",
     "minimum": "Reminders must be at least 5 minutes apart.",
+    "wholeNumber": "Enter a whole number above zero.",
+    "missingEnd": "Choose an end time.",
     "window": "Limit to part of the day",
     "from": "From",
     "until": "Until",

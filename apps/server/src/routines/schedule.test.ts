@@ -1,6 +1,6 @@
 import type { Repeat } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import { schedule } from './schedule';
+import { intervalStart, schedule } from './schedule';
 
 const at = (date: string, time = '09:00') => ({ date, time });
 const interval = { kind: 'interval', every: 30, unit: 'minutes' } as const;
@@ -70,5 +70,29 @@ describe('repeat schedules', () => {
     const fall = at('2026-11-01', '01:30');
     expect(next(fall, { kind: 'daily' }, '2026-11-01T00:00Z', zone)[0]).toBe('2026-11-01T05:30');
     expect(next(fall, { kind: 'daily' }, '2026-11-01T06:15Z', zone)[0]).toBe('2026-11-02T06:30');
+  });
+
+  it('keeps interval starts on the same wall clock as subsequent times when clocks go back', () => {
+    const zone = 'America/New_York';
+    const rule = { ...interval, unit: 'hours' as const, every: 2 };
+    const now = '2026-11-01T04:30Z';
+    const first = intervalStart(new Date(now), rule, zone);
+    expect(first).toMatchObject(at('2026-11-01', '02:30'));
+    expect(next(first, rule, now, zone)[0]).toBe('2026-11-01T07:30');
+  });
+
+  it('does not compress seven minutes below five or run beyond a window through a spring gap', () => {
+    const zone = 'America/New_York';
+    const start = at('2026-03-08', '01:55');
+    const seven = { ...interval, every: 7 };
+    const rule = { ...interval, days: [0], until: '03:00' };
+    expect(next(start, seven, '2026-03-08T06:55Z', zone)).toEqual([
+      '2026-03-08T07:02',
+      '2026-03-08T07:09',
+      '2026-03-08T07:16',
+    ]);
+    expect(next(at('2026-03-08', '01:30'), rule, '2026-03-08T06:30Z', zone)[0]).toBe('2026-03-15T05:30');
+    expect(next(at('2026-03-08', '02:15'), rule, '2026-03-08T05:30Z', zone)[0]).toBe('2026-03-15T06:15');
+    expect(schedule(start, seven, zone, new Date('2026-03-08T07:15Z'), start).missed).toBe(2);
   });
 });
