@@ -143,8 +143,11 @@ export function httpError(status: number, text: string, label: string): AiError 
   const pictures = status >= 400 && status < 500 && status !== 429 ? pictureError(text, label) : null;
   if (pictures) return pictures;
   const context = status !== 429 ? contextRefusal(text) : null;
+  // A 413 is about the model's context only when it names a token limit; "Input too large" alone is the request's
+  // size, so its pictures are not sent again.
+  if (status === 413 && context?.limit === undefined)
+    return new AiError('too_large', `${label} refused the request as too large.`);
   if (context) return new AiError('context', `${label} says the chat is too long for the model.`, context.limit);
-  if (status === 413) return new AiError('too_large', `${label} refused the request as too large.`);
   if (status === 401 || status === 403 || (status === 400 && UNKNOWN_KEY.test(text))) {
     return new AiError('auth', `${label} did not accept the credentials. Check the API key, or sign in again.`);
   }
