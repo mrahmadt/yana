@@ -237,6 +237,7 @@ function SavedMeta({ reply, full = false }: { reply: SavedReply; full?: boolean 
 function Reader({ reply, scope, onRemoved }: { reply: SavedReply; scope: SavedScope; onRemoved: () => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const article = useRef<HTMLElement>(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -245,7 +246,8 @@ function Reader({ reply, scope, onRemoved }: { reply: SavedReply; scope: SavedSc
     setBusy(true);
     try {
       await removeSavedReply(client, scope, reply.id, confirmed);
-      onRemoved();
+      // The person may already have gone back while the request was in flight.
+      if (article.current) onRemoved();
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) setConfirm(true);
       else {
@@ -257,7 +259,7 @@ function Reader({ reply, scope, onRemoved }: { reply: SavedReply; scope: SavedSc
     }
   };
   return (
-    <article className="saved-content stack-24">
+    <article ref={article} className="saved-content stack-24">
       <div className="stack">
         <h1 dir={dirOf(reply.title)}>{reply.title}</h1>
         <div className="row">

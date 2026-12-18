@@ -1,5 +1,5 @@
 {
-  "id": "424e676f-5e2d-4f87-926c-7d658c6d4f15",
+  "id": "2d37c66f-78e6-42d2-87f3-1b0849b12ee3",
   "prevId": "f9df6d04-0227-4288-a19c-e5d39eb4163b",
   "version": "7",
   "dialect": "postgresql",
@@ -702,6 +702,13 @@
         "read_attempt": {
           "name": "read_attempt",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "deleted_through": {
+          "name": "deleted_through",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -1796,163 +1803,6 @@
           "nullsNotDistinct": false,
           "columns": [
             "key"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.saved_replies": {
-      "name": "saved_replies",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "space_id": {
-          "name": "space_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "message_id": {
-          "name": "message_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "assistant_id": {
-          "name": "assistant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "assistant_name": {
-          "name": "assistant_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kite": {
-          "name": "kite",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sources": {
-          "name": "sources",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "saved_at": {
-          "name": "saved_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "saved_replies_owner_idx": {
-          "name": "saved_replies_owner_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "space_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "saved_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "saved_replies_user_id_user_id_fk": {
-          "name": "saved_replies_user_id_user_id_fk",
-          "tableFrom": "saved_replies",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "saved_replies_space_id_spaces_id_fk": {
-          "name": "saved_replies_space_id_spaces_id_fk",
-          "tableFrom": "saved_replies",
-          "tableTo": "spaces",
-          "columnsFrom": [
-            "space_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "saved_replies_message_id_messages_id_fk": {
-          "name": "saved_replies_message_id_messages_id_fk",
-          "tableFrom": "saved_replies",
-          "tableTo": "messages",
-          "columnsFrom": [
-            "message_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "saved_replies_message_id_unique": {
-          "name": "saved_replies_message_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "message_id"
           ]
         }
       },

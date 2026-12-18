@@ -1,9 +1,15 @@
-import { type FileView, MESSAGE_FILES_MAX } from '@app/contracts';
+import { type FileView, MESSAGE_FILES_MAX, MESSAGE_IMAGES_MAX } from '@app/contracts';
 import type { FileRef } from '../files/files';
+import { i18n } from '../i18n';
 
 // A file in the message box: uploading (`file` and `error` null), ready (`file`), or refused (`error`). `key` tells
-// the chips apart while they upload.
-export type Attachment = { key: string; name: string; file: FileRef | null; error: string | null };
+// the chips apart while they upload; `image`: a picture, which counts toward MESSAGE_IMAGES_MAX.
+export type Attachment = { key: string; name: string; file: FileRef | null; error: string | null; image?: boolean };
+
+// The pictures that a box holds or uploads; refused ones do not count.
+// Once the server answered, its kind decides; before, the browser's guess holds a place.
+const imagesIn = (list: Attachment[]) =>
+  list.filter((item) => item.error === null && (item.file ? item.file.kind === 'image' : item.image)).length;
 
 // What the person has in an assistant's message box: the words and the files waiting to go with them, in order.
 export type Draft = { text: string; attached: Attachment[] };
@@ -35,22 +41,40 @@ const nextKey = () => {
   return `a${counter}`;
 };
 
-// Files picked, added after those in the box, up to MESSAGE_FILES_MAX in all. `added` are the new chips, which upload;
-// `left` counts the files that did not fit.
+// Files picked, added after those in the box, up to MESSAGE_FILES_MAX files and MESSAGE_IMAGES_MAX pictures in all.
+// `added` are the new chips, which upload, and `from` the place of each among those picked. `left` counts the files
+// that did not fit, and `imagesLeft` the pictures beyond the pictures' limit.
 export function addPicked(
   list: Attachment[],
-  names: string[],
-): { attached: Attachment[]; added: Attachment[]; left: number } {
-  const room = Math.max(MESSAGE_FILES_MAX - list.length, 0);
-  const added = names.slice(0, room).map((name) => ({ key: nextKey(), name, file: null, error: null }));
-  return { attached: [...list, ...added], added, left: names.length - added.length };
+  picked: { name: string; image: boolean }[],
+): { attached: Attachment[]; added: Attachment[]; from: number[]; left: number; imagesLeft: number } {
+  const added: Attachment[] = [];
+  const from: number[] = [];
+  let images = imagesIn(list);
+  let left = 0;
+  let imagesLeft = 0;
+  picked.forEach((item, index) => {
+    if (list.length + added.length >= MESSAGE_FILES_MAX) left += 1;
+    else if (item.image && images >= MESSAGE_IMAGES_MAX) imagesLeft += 1;
+    else {
+      if (item.image) images += 1;
+      added.push({ key: nextKey(), name: item.name, file: null, error: null, image: item.image });
+      from.push(index);
+    }
+  });
+  return { attached: [...list, ...added], added, from, left, imagesLeft };
 }
 
 // A file from Files put on the message (Use in chat): once, and only while there is room.
 export function addReady(list: Attachment[], file: FileRef): Attachment[] {
   if (list.some((item) => item.file?.id === file.id) || list.length >= MESSAGE_FILES_MAX) return list;
-  return [...list, { key: nextKey(), name: file.name, file, error: null }];
+  if (file.kind === 'image' && imagesIn(list) >= MESSAGE_IMAGES_MAX) return list;
+  return [...list, { key: nextKey(), name: file.name, file, error: null, image: file.kind === 'image' }];
 }
+
+// Whether a file from Files would be refused for being one picture too many.
+export const imagesFull = (list: Attachment[], file: FileRef) =>
+  file.kind === 'image' && imagesIn(list) >= MESSAGE_IMAGES_MAX && !list.some((item) => item.file?.id === file.id);
 
 // The box once an upload ended. A chip removed meanwhile stays removed. The same file twice keeps one chip, at the
 // earliest place it was picked, whichever upload ends first.
@@ -58,6 +82,14 @@ export function settleUpload(list: Attachment[], key: string, result: FileView |
   const index = list.findIndex((item) => item.key === key);
   if (index === -1) return list;
   if ('error' in result) return list.map((item) => (item.key === key ? { ...item, error: result.error } : item));
+  // A picture is known for sure by what the server found in it: one past the limit, which the browser did not name as
+  // a picture, is refused on its chip as the picker would have.
+  if (result.kind === 'image' && imagesIn(list.filter((item) => item.key !== key)) >= MESSAGE_IMAGES_MAX)
+    return list.map((item) =>
+      item.key === key
+        ? { ...item, name: result.name, error: i18n.t('files.tooManyImages', { max: MESSAGE_IMAGES_MAX }) }
+        : item,
+    );
   const file = { id: result.id, name: result.name, kind: result.kind };
   const same = list.findIndex((item) => item.key !== key && item.file?.id === result.id);
   if (same !== -1 && same < index) return list.filter((item) => item.key !== key);

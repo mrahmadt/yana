@@ -1,6 +1,6 @@
 import type { FileKind } from '@app/contracts';
 
-// What an uploaded file is: only text is taken for now, decided by its content, not its name.
+// What an uploaded text file is, decided by its content, not its name (pictures: `images.ts`).
 
 export type TextFile = { text: string; encoding: 'utf-8' | 'utf-16le' | 'utf-16be' };
 
@@ -33,7 +33,7 @@ const CODE = new Set(
 );
 
 // Its kind, from its name once its content is known to be text.
-export function kindOf(name: string): FileKind {
+export function kindOf(name: string): Exclude<FileKind, 'image'> {
   const extension = /\.([^./\\]+)$/.exec(name)?.[1]?.toLowerCase() ?? '';
   if (extension === 'md' || extension === 'markdown') return 'markdown';
   if (extension === 'csv' || extension === 'tsv') return 'csv';
@@ -41,7 +41,7 @@ export function kindOf(name: string): FileKind {
   return CODE.has(extension) ? 'code' : 'text';
 }
 
-const MEDIA: Record<FileKind, string> = {
+const MEDIA: Record<Exclude<FileKind, 'image'>, string> = {
   text: 'text/plain',
   markdown: 'text/markdown',
   csv: 'text/csv',
@@ -50,7 +50,8 @@ const MEDIA: Record<FileKind, string> = {
 };
 
 // The type a download is sent with: the kind's, in the file's own encoding.
-export const mediaTypeOf = (kind: FileKind, encoding: TextFile['encoding']) => `${MEDIA[kind]}; charset=${encoding}`;
+export const mediaTypeOf = (kind: Exclude<FileKind, 'image'>, encoding: TextFile['encoding']) =>
+  `${MEDIA[kind]}; charset=${encoding}`;
 
 // A name as it is shown and kept: one line, at most 255 characters, never empty.
 export function cleanName(raw: string): string {

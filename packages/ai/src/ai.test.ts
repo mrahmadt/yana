@@ -7,9 +7,13 @@ import {
   embedTexts,
   fitted,
   generateReply,
+  imageTokens,
   isStuck,
+  limitImages,
+  messageSize,
   ownSearchTools,
   streamReply,
+  takesToolImages,
   testEmbedding,
   testModel,
 } from './ai';
@@ -750,6 +754,183 @@ describe('fitted', () => {
       'tool',
     ]);
     expect(fitted(messages, { room: 1, size }).map((message) => message.content)).toEqual(['now', 'tool']);
+  });
+});
+
+describe('pictures', () => {
+  const server = { provider: 'openai-compatible', baseUrl: 'http://127.0.0.1:8000/v1' };
+  // The first bytes of a PNG picture of this size, then a megabyte of its data.
+  const png = (width: number, height: number) => {
+    const bytes = new Uint8Array(24 + 1_000_000);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+    const view = new DataView(bytes.buffer);
+    view.setUint32(16, width);
+    view.setUint32(20, height);
+    return bytes;
+  };
+
+  it('sends the pictures of a message before its words, read by the loader, or the line of one that is gone', async () => {
+    const { fetch, calls } = stubFetch(() => sse([chunk({ role: 'assistant', content: 'Ok' }), chunk({}, 'stop')]));
+    const image = { fileId: 'f1', name: 'receipt.jpg', width: 2, height: 2 };
+    const gone = { fileId: 'f2', name: 'old.jpg', width: 2, height: 2, label: '[Photo: old.jpg]' };
+    const request = {
+      system: 'You are Kite.',
+      messages: [
+        {
+          role: 'user' as const,
+          content: '[Photo: receipt.jpg]\n[Photo: old.jpg]\nThe total?',
+          images: [image, gone],
+        },
+      ],
+      images: async (each: typeof image) =>
+        each.fileId === 'f1'
+          ? { data: new Uint8Array([1, 2, 3]), mediaType: 'image/jpeg' }
+          : { text: '[old.jpg has since been deleted.]' },
+    };
+    for await (const _ of streamReply(server, 'test-model', request, { fetch })) {
+    }
+    expect(bodyOf(calls[0]).messages).toEqual([
+      { role: 'system', content: 'You are Kite.' },
+      {
+        role: 'user',
+        content: [
+          { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AQID' } },
+          // A deleted picture: its line alone, in the place of the one that named it.
+          { type: 'text', text: '[Photo: receipt.jpg]\n[old.jpg has since been deleted.]\nThe total?' },
+        ],
+      },
+    ]);
+    // Without a loader, the words only.
+    const plain = { ...request, images: undefined };
+    for await (const _ of streamReply(server, 'test-model', plain, { fetch })) {
+    }
+    expect(bodyOf(calls[1]).messages).toEqual([
+      { role: 'system', content: 'You are Kite.' },
+      { role: 'user', content: '[Photo: receipt.jpg]\n[Photo: old.jpg]\nThe total?' },
+    ]);
+  });
+
+  it('keeps the class of a structured error that a stream gives, through the cleaning', async () => {
+    const { fetch } = stubFetch(() =>
+      sse([{ error: { message: "This model's maximum context length is 32768 tokens.", code: 400 } }]),
+    );
+    const request = { system: '', messages: [{ role: 'user' as const, content: 'Hi' }] };
+    const run = async () => {
+      for await (const _ of streamReply(server, 'test-model', request, { fetch })) {
+      }
+    };
+    await expect(run()).rejects.toMatchObject({ code: 'context', limit: 32768 });
+    const refused = stubFetch(() => sse([{ error: { message: 'No endpoints found that support image input' } }]));
+    const again = async () => {
+      for await (const _ of streamReply(server, 'test-model', request, { fetch: refused.fetch })) {
+      }
+    };
+    await expect(again()).rejects.toMatchObject({ code: 'images' });
+  });
+
+  it('sends at most so many pictures in each call, the newest, the older ones and those over the room as their lines', () => {
+    const header = (width: number, height: number) => png(width, height).subarray(0, 24);
+    const picture = (id: string) => ({
+      type: 'file' as const,
+      data: header(1500, 750),
+      mediaType: 'image/png',
+      providerOptions: { yana: { fileId: id, name: `${id}.png`, label: `[Photo: ${id}.png]` } },
+    });
+    const first = {
+      role: 'user' as const,
+      content: [picture('a'), picture('b'), { type: 'text' as const, text: '[Photo: a.png]\n[Photo: b.png]\nLook' }],
+    };
+    const read = {
+      role: 'tool' as const,
+      content: [
+        {
+          type: 'tool-result' as const,
+          toolCallId: 'r',
+          toolName: 'file_read',
+          output: {
+            type: 'content' as const,
+            value: [
+              { type: 'text' as const, text: 'c.png, a photo:' },
+              {
+                type: 'file' as const,
+                mediaType: 'image/png',
+                data: { type: 'data' as const, data: Buffer.from(header(1500, 750)).toString('base64') },
+                providerOptions: { yana: { fileId: 'c', name: 'c.png', label: '' } },
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const kept = new WeakSet<object>([first]);
+    const limit = { max: 2, reference: (image: { name: string }) => `[${image.name}: not included here]` };
+    const out = limitImages([first, read], limit, { room: Number.POSITIVE_INFINITY, size: () => 0, kept });
+    expect(out[0]?.content).toEqual([
+      picture('b'),
+      { type: 'text', text: '[a.png: not included here]\n[Photo: b.png]\nLook' },
+    ]);
+    expect(kept.has(out[0] as object)).toBe(true);
+    expect(out[1]).toBe(read);
+    // Over the room: the oldest of the newest two gives way too.
+    const size = (text: string) => text.length;
+    const lighter = limitImages([first, read], limit, { room: 2200, size });
+    expect(JSON.stringify(lighter[0]?.content)).not.toContain('"file"');
+    expect(JSON.stringify(lighter[1]?.content)).toContain('"file"');
+  });
+
+  it('counts a picture by its pixels, never its bytes as text, also when a later call is fitted', () => {
+    const size = (text: string) => text.length;
+    expect(imageTokens({ width: 1200, height: 1600 })).toBe(2560);
+    const withPicture = {
+      role: 'user' as const,
+      content: [
+        { type: 'file' as const, data: png(1500, 750), mediaType: 'image/png' },
+        { type: 'text' as const, text: 'hi' },
+      ],
+    };
+    const counted = messageSize(withPicture, size);
+    expect(counted).toBe(1500 + size(JSON.stringify([{ type: 'file' }, { type: 'text', text: 'hi' }])));
+    // As base64 in a tool's result too.
+    const inResult = {
+      role: 'tool' as const,
+      content: [
+        {
+          type: 'tool-result' as const,
+          toolCallId: 'a',
+          toolName: 'file_read',
+          output: {
+            type: 'content' as const,
+            value: [
+              {
+                type: 'file' as const,
+                mediaType: 'image/png',
+                data: { type: 'data' as const, data: Buffer.from(png(750, 750)).toString('base64') },
+              },
+            ],
+          },
+        },
+      ],
+    };
+    expect(messageSize(inResult, size)).toBeLessThan(1000);
+    const messages = [
+      withPicture,
+      { role: 'assistant' as const, content: 'seen' },
+      { role: 'user' as const, content: 'now' },
+    ];
+    expect(fitted(messages, { room: 1000, size }).map((message) => message.role)).toEqual(['user']);
+    expect(fitted(messages, { room: 2000, size })).toBe(messages);
+  });
+
+  it("sends pictures in tools' results only on routes whose package does", () => {
+    expect(takesToolImages('openai', 'gpt-6.3-astra')).toBe(true);
+    expect(takesToolImages('anthropic', 'claude-fable-5-2')).toBe(true);
+    expect(takesToolImages('google', 'gemini-3-pro')).toBe(true);
+    expect(takesToolImages('chatgpt', 'gpt-6.3-astra')).toBe(true);
+    expect(takesToolImages('github-copilot', 'claude-fable-5.2')).toBe(true);
+    expect(takesToolImages('github-copilot', 'gpt-6.3-astra')).toBe(true);
+    expect(takesToolImages('github-copilot', 'gemini-3-pro')).toBe(false);
+    expect(takesToolImages('openrouter', 'anthropic/claude-fable-5.2')).toBe(false);
+    expect(takesToolImages('openai-compatible', 'llava')).toBe(false);
   });
 });
 

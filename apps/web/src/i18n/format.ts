@@ -4,6 +4,10 @@ import { i18n } from '.';
 // this is the one place that switches them to it.
 const locale: string | undefined = undefined;
 
+export function formatNumber(value: number): string {
+  return new Intl.NumberFormat(locale).format(value);
+}
+
 export function formatDate(iso: string | Date, options: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat(locale, options).format(typeof iso === 'string' ? new Date(iso) : iso);
 }

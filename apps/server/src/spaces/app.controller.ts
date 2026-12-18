@@ -67,7 +67,7 @@ const spaceView = (row: SpaceRow): SpaceView => ({
 });
 
 // What each assistant's chat holds for the sidebar: the chat, its newest reply and what the person has seen.
-type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read'>;
+type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'deletedThrough'>;
 const NO_CHAT: Activity = { chatId: null, newest: null, read: { seq: 0, attempt: 0 } };
 
 const assistantView = (row: AssistantRow, mainId: string | null, activity: Activity = NO_CHAT): AssistantView => ({
@@ -406,6 +406,7 @@ export class AppController {
         chatId: chats.id,
         readSeq: chats.readSeq,
         readAttempt: chats.readAttempt,
+        deletedThrough: chats.deletedThrough,
       })
       .from(chats)
       .where(inArray(chats.assistantId, assistantIds));
@@ -433,6 +434,7 @@ export class AppController {
     for (const row of rows)
       found.set(row.assistantId, {
         chatId: row.chatId,
+        ...(row.deletedThrough > 0 && { deletedThrough: row.deletedThrough }),
         newest: byChat.get(row.chatId) ?? null,
         read: { seq: row.readSeq, attempt: row.readAttempt },
       });

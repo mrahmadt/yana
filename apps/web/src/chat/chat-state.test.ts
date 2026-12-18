@@ -33,6 +33,58 @@ const ended: ChatEvent = {
 };
 
 describe('reduceChat', () => {
+  it('still offers earlier retained messages when a tab with more than one page reconnects after reset', () => {
+    const rows = [5, 8, 10].map((seq) => reply({ id: String(seq), seq, status: 'complete' }));
+    const view = { chatId: 'c1', messages: rows, hasEarlier: true, summary: null };
+    const initial = reduceChat(emptyChat, { type: 'loaded', view });
+    const loaded = reduceChat(initial, {
+      type: 'loaded',
+      view: { ...view, messages: rows.slice(1), deletedThrough: 2 },
+    });
+    expect(loaded.messages).toEqual(rows);
+    expect(loaded.hasEarlier).toBe(true);
+    const all = reduceChat(initial, {
+      type: 'loaded',
+      view: { ...view, messages: rows.slice(1), deletedThrough: 5, hasEarlier: false },
+    });
+    expect(all.hasEarlier).toBe(false);
+  });
+
+  it('forgets removed pages and their summary on reset, even if a load or an event arrives late', () => {
+    const old = reply({ id: 'old', seq: 1, text: 'Earlier', status: 'complete' });
+    const kept = reply({ seq: 10, text: 'Recent', status: 'complete' });
+    const view = {
+      chatId: 'c1',
+      messages: [old, kept],
+      hasEarlier: false,
+      summary: { throughSeq: 8, createdAt: old.createdAt },
+    };
+    const initial = reduceChat(emptyChat, { type: 'loaded', view });
+    const reset = reduceChat(initial, {
+      type: 'event',
+      event: { type: 'reset', chatId: 'c1', assistantId: 'a1', deletedThrough: 4, keep: 1 },
+    });
+    expect(reset.messages).toEqual([kept]);
+    expect(reset.summary).toBeNull();
+    const late = reduceChat(reset, { type: 'earlier', view });
+    const merged = reduceChat(late, { type: 'merge', messages: [old] });
+    const event = reduceChat(merged, {
+      type: 'event',
+      event: { type: 'message', chatId: 'c1', assistantId: 'a1', message: old },
+    });
+    expect(reduceChat(event, { type: 'loaded', view })).toMatchObject({ messages: [kept], summary: null });
+    const summary = { type: 'summary' as const, chatId: 'c1', assistantId: 'a1', summary: view.summary };
+    expect(reduceChat(event, { type: 'event', event: summary }).summary).toBeNull();
+    expect(reduceChat(event, { type: 'event', event: { ...summary, deletedThrough: 4 } }).summary).toEqual(
+      view.summary,
+    );
+    const reconnected = reduceChat(initial, {
+      type: 'loaded',
+      view: { ...view, messages: [], deletedThrough: 10, summary: null },
+    });
+    expect(reconnected).toMatchObject({ messages: [], summary: null, hasEarlier: false });
+  });
+
   it('ends right when the chat that was loaded first is answered last', () => {
     // The chat was read when the reply had "abc"; its pieces and its end overtook the answer.
     let state = reduceChat(emptyChat, {
@@ -164,5 +216,48 @@ describe('the files of a person message', () => {
     expect(late.messages[0]?.files).toEqual([{ ...card, id: null }]);
     const answer = reduceChat(late, { type: 'merge', messages: [person({ files: [card] })] });
     expect(answer.messages[0]?.files).toEqual([{ ...card, id: null }]);
+  });
+});
+
+describe('what the page knows of the model', () => {
+  const view = (messages: ChatMessage[], seesImages?: boolean) => ({
+    chatId: 'c1',
+    messages,
+    hasEarlier: false,
+    summary: null,
+    seesImages,
+    imagesElsewhere: seesImages === false ? true : undefined,
+  });
+
+  it('is read again when a reply fails, as when its model turned out not to see pictures', () => {
+    let state = reduceChat(emptyChat, { type: 'loaded', view: view([reply()], true) });
+    expect(state.seesImages).toBe(true);
+    const failed = reply({ status: 'failed', error: 'Nora’s current model can’t see pictures.' });
+    state = reduceChat(state, {
+      type: 'event',
+      event: { type: 'message', chatId: 'c1', assistantId: 'a1', message: failed },
+    });
+    expect(state.stale).toBe(true);
+    // The chat loaded again says what the server learned.
+    state = reduceChat({ ...state, stale: false }, { type: 'loaded', view: view([failed], false) });
+    expect(state.seesImages).toBe(false);
+    expect(state.imagesElsewhere).toBe(true);
+    expect(state.stale).toBe(false);
+  });
+
+  it('is read again when the send answer brings the failure, and not again for a failure it knew', () => {
+    const failed = reply({ status: 'failed' });
+    const state = reduceChat(reduceChat(emptyChat, { type: 'loaded', view: view([reply()], true) }), {
+      type: 'merge',
+      messages: [failed],
+    });
+    expect(state.stale).toBe(true);
+    const known = reduceChat({ ...state, stale: false }, { type: 'merge', messages: [failed] });
+    expect(known.stale).toBe(false);
+    const ended = reduceChat(reduceChat(emptyChat, { type: 'loaded', view: view([reply()], true) }), {
+      type: 'merge',
+      messages: [reply({ status: 'complete', text: 'done' })],
+    });
+    expect(ended.stale).toBe(false);
   });
 });

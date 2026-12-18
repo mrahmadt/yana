@@ -16,6 +16,7 @@ import {
   uploadQueue,
 } from './drafts';
 
+const texts = (names: string[]) => names.map((name) => ({ name, image: false }));
 const file = { id: 'f1', name: 'car-policy.txt', kind: 'text' as const };
 const ready = (id: string, name = `${id}.txt`): Attachment => ({
   key: `k-${id}`,
@@ -79,7 +80,7 @@ describe('several files in the box', () => {
   it('adds the files picked up to 10 in all, and counts the rest', () => {
     const before = [ready('f1'), ready('f2')];
     const names = Array.from({ length: 10 }, (_, index) => `n${index}.txt`);
-    const { attached, added, left } = addPicked(before, names);
+    const { attached, added, left } = addPicked(before, texts(names));
     expect(attached).toHaveLength(10);
     expect(added.map((item) => item.name)).toEqual(names.slice(0, 8));
     expect(left).toBe(2);
@@ -88,7 +89,7 @@ describe('several files in the box', () => {
   });
 
   it('settles uploads that end in any order, keeps their order, and shows a refusal on its own chip', () => {
-    const { attached, added } = addPicked([], ['a.txt', 'scan.jpg', 'c.txt']);
+    const { attached, added } = addPicked([], texts(['a.txt', 'scan.jpg', 'c.txt']));
     const [a, b, c] = added.map((item) => item.key) as [string, string, string];
     let list = settleUpload(attached, c, view('fc', 'c.txt'));
     list = settleUpload(list, b, { error: 'Only text files can be attached for now.' });
@@ -100,7 +101,7 @@ describe('several files in the box', () => {
   });
 
   it('keeps one chip when the same file comes back twice, and ignores a chip removed meanwhile', () => {
-    const { attached, added } = addPicked([], ['a.txt', 'a copy.txt', 'gone.txt']);
+    const { attached, added } = addPicked([], texts(['a.txt', 'a copy.txt', 'gone.txt']));
     const [a, copy, gone] = added.map((item) => item.key) as [string, string, string];
     let list = settleUpload(attached, a, view('fa', 'a.txt'));
     list = settleUpload(list, copy, view('fa', 'a.txt'));
@@ -110,7 +111,7 @@ describe('several files in the box', () => {
   });
 
   it('keeps a duplicate at the place it was first picked, whichever upload ends first', () => {
-    const { attached, added } = addPicked([], ['a.txt', 'b.txt', 'a.txt']);
+    const { attached, added } = addPicked([], texts(['a.txt', 'b.txt', 'a.txt']));
     const [first, b, again] = added.map((item) => item.key) as [string, string, string];
     let list = settleUpload(attached, again, view('fa', 'a.txt'));
     list = settleUpload(list, b, view('fb', 'b.txt'));

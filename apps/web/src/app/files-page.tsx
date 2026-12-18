@@ -24,7 +24,7 @@ import { fileRemoved } from '../chat/removed-files';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
-import { attachState, downloadAddress, FileIcon, FilePreview, type FileRef, uploadFile } from '../files/files';
+import { attachState, downloadAddress, FilePreview, type FileRef, FileThumb, uploadFile } from '../files/files';
 import { formatBytes, formatDate } from '../i18n/format';
 
 // The folders of a list of files, by name, with how many files each holds.
@@ -277,7 +277,7 @@ export function FileRow({
   return (
     <li className="file-row">
       <span className="file-tile">
-        <FileIcon kind={file.kind} size={20} />
+        <FileThumb file={file} size={20} />
       </span>
       <div className="file-row-text">
         <button type="button" className="file-row-name" onClick={onView}>

@@ -45,6 +45,12 @@ describe('speakable', () => {
     expect(speakable('Here:\n```\nline one\nline two')).toBe('Here:\nCode block.');
   });
 
+  it('removes emphasis without rewriting identifiers and inline code', () => {
+    expect(speakable('Use _this_ order_line_id with `__init__` and `**kwargs`.')).toBe(
+      'Use this order_line_id with __init__ and **kwargs.',
+    );
+  });
+
   it('keeps Arabic and other scripts as they are', () => {
     expect(speakable('**الحمد لله** بخير')).toBe('الحمد لله بخير');
   });

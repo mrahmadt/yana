@@ -1,4 +1,5 @@
 import { type LanguageModel, type LanguageModelMiddleware, wrapLanguageModel } from 'ai';
+import { cleanError } from './errors';
 
 type WrappableModel = Parameters<typeof wrapLanguageModel>[0]['model'];
 export type CallParams = Parameters<NonNullable<LanguageModelMiddleware['transformParams']>>[0]['params'];
@@ -19,4 +20,38 @@ export function withProviderOptions(params: CallParams, key: string, values: Rec
 // message. The provider puts the mark at the end of what was sent and moves it on as the conversation grows.
 export function withAnthropicCache(params: CallParams): CallParams {
   return withProviderOptions(params, 'anthropic', { cacheControl: { type: 'ephemeral' } });
+}
+
+// A model whose failures hold nothing of what was sent: thrown, or as a stream's error part. Wrapped inside the durable
+// wrapper, so that what a saved step keeps of a failure is already clean.
+export function withCleanErrors(model: WrappableModel): LanguageModel {
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      wrapGenerate: async ({ doGenerate }) => {
+        try {
+          return await doGenerate();
+        } catch (error) {
+          throw cleanError(error);
+        }
+      },
+      wrapStream: async ({ doStream }) => {
+        try {
+          const result = await doStream();
+          return {
+            ...result,
+            stream: result.stream.pipeThrough(
+              new TransformStream({
+                transform(part, controller) {
+                  controller.enqueue(part.type === 'error' ? { ...part, error: cleanError(part.error) } : part);
+                },
+              }),
+            ),
+          };
+        } catch (error) {
+          throw cleanError(error);
+        }
+      },
+    },
+  });
 }

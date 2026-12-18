@@ -1,4 +1,4 @@
-import { type ChatMessage, type SavedReply, type SavedReplyMark, speakable } from '@app/contracts';
+import { type ChatMessage, type SavedReply, type SavedReplyMark, speakable, withoutEmphasis } from '@app/contracts';
 import { type QueryClient, useQuery } from '@tanstack/react-query';
 import { ApiError, api } from '../api';
 
@@ -46,8 +46,8 @@ export async function removeSavedReply(client: QueryClient, scope: SavedScope, i
   await client.cancelQueries({ queryKey: ['saved-replies', scope] });
   client.setQueryData<SavedReplyMark[]>(marksKey(scope), (rows) => rows?.filter((row) => row.id !== id));
   client.setQueryData<SavedReply[]>(copiesKey(scope), (rows) => rows?.filter((row) => row.id !== id));
-  // If this was a first load, there were no cached rows to update. Restart that load for any open page.
-  void client.invalidateQueries({ queryKey: ['saved-replies', scope], predicate: (query) => !query.state.data });
+  // A cancelled refresh can contain newer saves, even when the list already has cached rows.
+  void client.invalidateQueries({ queryKey: ['saved-replies', scope] });
 }
 
 export function matchingReplies(replies: SavedReply[], assistantId: string | null, search: string) {
@@ -62,11 +62,11 @@ export function matchingReplies(replies: SavedReply[], assistantId: string | nul
   );
 }
 
-// The reader already shows the title. Don't repeat the first heading if it supplied exactly those words.
+// Only discount inline formatting. A link, number or other content missing from the title must stay in the reader.
 export function replyBody(reply: SavedReply): string {
-  const heading = reply.text.match(/^(?:[ \t]*\r?\n)* {0,3}#{1,6}[ \t]+.+(?:\r?\n|$)/)?.[0];
-  return heading && !heading.includes('](') && speakable(heading) === reply.title
-    ? reply.text.slice(heading.length)
+  const heading = reply.text.match(/^(?:[ \t]*\r?\n)* {0,3}#{1,6}[ \t]+(.+)(?:\r?\n|$)/);
+  return heading?.[1] && withoutEmphasis(heading[1].trim()) === reply.title
+    ? reply.text.slice(heading[0].length)
     : reply.text;
 }
 

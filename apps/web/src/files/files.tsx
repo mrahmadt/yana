@@ -1,7 +1,18 @@
 import { FILE_MAX_BYTES, type FileKind, type FileText as FileTextView, type FileView } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { CircleAlert, Code, Download, FileText, FileX, Loader2, MessageCircle, Sheet, X } from 'lucide-react';
-import { createContext, type ReactNode } from 'react';
+import {
+  CircleAlert,
+  Code,
+  Download,
+  FileText,
+  FileX,
+  Image as ImageIcon,
+  Loader2,
+  MessageCircle,
+  Sheet,
+  X,
+} from 'lucide-react';
+import { createContext, type ReactNode, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, api } from '../api';
 import { Markdown } from '../chat/markdown';
@@ -38,8 +49,29 @@ export const OpenFile = createContext<((file: FileRef) => void) | null>(null);
 
 export const downloadAddress = (id: string) => `/api/files/${id}/content`;
 
+// The pictures Yana takes, as a clipboard or a picker names their type. The server decides by the content in any case.
+export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
+export const thumbnailAddress = (id: string) => `/api/files/${id}/thumbnail`;
+export const sizedAddress = (id: string) => `/api/files/${id}/sized`;
+
+// A file's sign: a picture's thumbnail, or the icon of its kind.
+export function FileThumb({
+  file,
+  size = 18,
+}: {
+  file: { id: string | null; name: string; kind: FileKind };
+  size?: number;
+}) {
+  if (file.kind === 'image' && file.id)
+    return (
+      <img className="file-thumb" src={thumbnailAddress(file.id)} alt={file.name} loading="lazy" decoding="async" />
+    );
+  return <FileIcon kind={file.kind} size={size} />;
+}
+
 export function FileIcon({ kind, size = 18 }: { kind: FileKind; size?: number }) {
-  const Icon = kind === 'csv' ? Sheet : kind === 'code' ? Code : FileText;
+  const Icon = kind === 'csv' ? Sheet : kind === 'code' ? Code : kind === 'image' ? ImageIcon : FileText;
   return <Icon size={size} className="file-icon" aria-hidden="true" />;
 }
 
@@ -63,7 +95,7 @@ export function FileCard({
     );
   return (
     <button type="button" className="file-card" aria-label={t('files.preview', { name: file.name })} onClick={onOpen}>
-      <FileIcon kind={file.kind} />
+      <FileThumb file={file} />
       <bdi className="file-name">{file.name}</bdi>
     </button>
   );
@@ -96,26 +128,33 @@ export function MessageFiles({
 export function AttachChip({
   name,
   kind,
+  fileId = null,
   uploading,
   error = null,
   onRemove,
+  onOpen,
 }: {
   name: string;
   kind: FileKind | null;
+  // The file once it is in Files: a picture shows its thumbnail.
+  fileId?: string | null;
   uploading: boolean;
   // Why the file was not added; × takes the chip away.
   error?: string | null;
   onRemove: () => void;
+  // A ready file opens its preview; one uploading or refused has none.
+  onOpen?: () => void;
 }) {
   const { t } = useTranslation();
-  return (
-    <div className={`attach-chip ${error ? 'failed' : ''}`} aria-busy={uploading || undefined}>
+  const open = onOpen && fileId && !uploading && !error ? onOpen : undefined;
+  const body = (
+    <>
       {uploading ? (
         <Loader2 size={16} className="spinner file-icon" aria-hidden="true" />
       ) : error ? (
         <CircleAlert size={16} className="file-icon" aria-hidden="true" />
       ) : (
-        <FileIcon kind={kind ?? 'text'} size={16} />
+        <FileThumb file={{ id: fileId, name, kind: kind ?? 'text' }} size={16} />
       )}
       <span className="attach-chip-text">
         <bdi className="file-name">{name}</bdi>
@@ -126,6 +165,17 @@ export function AttachChip({
           </span>
         )}
       </span>
+    </>
+  );
+  return (
+    <div className={`attach-chip ${error ? 'failed' : ''}`} aria-busy={uploading || undefined}>
+      {open ? (
+        <button type="button" className="attach-chip-open" aria-label={t('files.preview', { name })} onClick={open}>
+          {body}
+        </button>
+      ) : (
+        body
+      )}
       <button
         type="button"
         className="icon-button small"
@@ -198,6 +248,13 @@ export function FileBody({ file }: { file: FileTextView }) {
   );
 }
 
+// How a preview reads a file's text: never for a picture, which has none (its /text answers 400).
+export const previewText = (file: FileRef | null) => ({
+  enabled: file !== null && file.kind !== 'image',
+  queryKey: ['file-text', file?.id],
+  queryFn: () => api<FileTextView>('GET', `/api/files/${file?.id}/text`),
+});
+
 // A file's preview, in a dialog: its text, Use in chat, Download and Close.
 export function FilePreview({
   file,
@@ -206,14 +263,14 @@ export function FilePreview({
 }: {
   file: FileRef | null;
   onClose: () => void;
-  onUse: (file: FileRef) => void;
+  // Use in chat; left out where the file is already on the message.
+  onUse?: (file: FileRef) => void;
 }) {
   const { t } = useTranslation();
-  const text = useQuery({
-    enabled: file !== null,
-    queryKey: ['file-text', file?.id],
-    queryFn: () => api<FileTextView>('GET', `/api/files/${file?.id}/text`),
-  });
+  // A picture is shown from its resized copy; it has no text.
+  const image = file?.kind === 'image';
+  const [broken, setBroken] = useState<string | null>(null);
+  const text = useQuery(previewText(file));
   const name = file?.name ?? '';
   const gone = text.error instanceof ApiError && text.error.status === 404;
   return (
@@ -231,19 +288,23 @@ export function FilePreview({
         file &&
         !gone && (
           <>
-            <Button variant="tonal" className="wide-only" onClick={() => onUse(file)}>
-              <MessageCircle size={16} aria-hidden="true" />
-              {t('files.useInChat')}
-            </Button>
-            <button
-              type="button"
-              className="icon-button narrow-only"
-              aria-label={t('files.useNamedInChat', { name })}
-              title={t('files.useNamedInChat', { name })}
-              onClick={() => onUse(file)}
-            >
-              <MessageCircle size={18} aria-hidden="true" />
-            </button>
+            {onUse && (
+              <>
+                <Button variant="tonal" className="wide-only" onClick={() => onUse(file)}>
+                  <MessageCircle size={16} aria-hidden="true" />
+                  {t('files.useInChat')}
+                </Button>
+                <button
+                  type="button"
+                  className="icon-button narrow-only"
+                  aria-label={t('files.useNamedInChat', { name })}
+                  title={t('files.useNamedInChat', { name })}
+                  onClick={() => onUse(file)}
+                >
+                  <MessageCircle size={18} aria-hidden="true" />
+                </button>
+              </>
+            )}
             <a
               className="icon-button"
               href={downloadAddress(file.id)}
@@ -257,8 +318,21 @@ export function FilePreview({
         )
       }
     >
-      <div className="file-preview-body">
-        {text.isPending && <Loading label={t('files.opening', { name })} />}
+      <div className={`file-preview-body ${image ? 'image' : ''}`}>
+        {file && image ? (
+          broken === file.id ? (
+            <Notice>{t('files.imageFailed')}</Notice>
+          ) : (
+            <img
+              className="file-image"
+              src={sizedAddress(file.id)}
+              alt={name}
+              decoding="async"
+              onError={() => setBroken(file.id)}
+            />
+          )
+        ) : null}
+        {!image && text.isPending && <Loading label={t('files.opening', { name })} />}
         {gone && <Notice>{t('files.deleted')}</Notice>}
         {text.isError && !gone && <Notice tone="error">{text.error.message}</Notice>}
         {text.data && !text.isError && <FileBody file={text.data} />}
