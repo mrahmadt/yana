@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ModelRef, SummaryMark, ToolCall } from '@app/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, asc, desc, eq, gt, max, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, max, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { chatSummaries, chats, memoryNotes, messageFiles, messages, serverSettings } from '../db/schema';
@@ -262,19 +262,37 @@ export class SummaryService {
     let after = from;
     for (;;) {
       const page = await this.db
-        .select({ message: messages, file: messageFiles.name })
+        .select()
         .from(messages)
-        .leftJoin(messageFiles, eq(messageFiles.messageId, messages.id))
         .where(and(eq(messages.chatId, chatId), gt(messages.seq, after)))
         .orderBy(asc(messages.seq))
         .limit(PAGE);
-      // A file on a message is named, never quoted: its content leaves with the message.
+      // A message's files are named, in their order, never quoted: their content leaves with the message.
+      const named =
+        page.length === 0
+          ? []
+          : await this.db
+              .select({ messageId: messageFiles.messageId, name: messageFiles.name })
+              .from(messageFiles)
+              .where(
+                inArray(
+                  messageFiles.messageId,
+                  page.map((row) => row.id),
+                ),
+              )
+              .orderBy(messageFiles.messageId, messageFiles.position);
       rows.push(
-        ...page.map(({ message, file }) =>
-          file === null ? message : { ...message, text: `[Attached file: ${file}]\n${message.text}`.trim() },
-        ),
+        ...page.map((message) => {
+          const names = named.filter((each) => each.messageId === message.id).map((each) => each.name);
+          return names.length === 0
+            ? message
+            : {
+                ...message,
+                text: `${names.map((name) => `[Attached file: ${name}]`).join('\n')}\n${message.text}`.trim(),
+              };
+        }),
       );
-      const last = page.at(-1)?.message;
+      const last = page.at(-1);
       if (!last || page.length < PAGE) return rows;
       after = last.seq;
     }

@@ -451,6 +451,13 @@ export const files = pgTable(
     sha256: text('sha256').notNull(),
     // The length of its text in characters, for the size check before sending.
     chars: integer('chars').notNull(),
+    // The name shown, when the file was renamed; `name` stays the upload's name, which the disk and a retried upload
+    // use.
+    displayName: text('display_name'),
+    // Its folder, one level; null for none. A folder exists only while a file has it.
+    folder: text('folder'),
+    // The person chose to keep it: the card of unused files does not ask about it again.
+    keep: boolean('keep').notNull().default(false),
     // What the person wrote about it (at most 300 characters), for the assistant's search.
     description: text('description'),
     // When the person viewed, downloaded or used it in the chat, or the assistant read it.
@@ -466,18 +473,49 @@ export const files = pgTable(
 
 // A file attached to a person's message (one in this step). Its content is in the assistant's view while
 // `leftViewAt` is null; it leaves once, for good. The name and kind are copied, so a deleted file's card keeps them.
-export const messageFiles = pgTable('message_files', {
-  messageId: uuid('message_id')
-    .primaryKey()
-    .references(() => messages.id, { onDelete: 'cascade' }),
-  fileId: uuid('file_id').references(() => files.id, { onDelete: 'set null' }),
-  name: text('name').notNull(),
-  kind: text('kind').notNull(),
-  // Where the content that goes with the message ends, in characters of its text: the whole file, or the start of a
-  // long one. Decided once, when the message is sent.
-  end: integer('end'),
-  leftViewAt: timestamp('left_view_at', { withTimezone: true }),
-});
+export const messageFiles = pgTable(
+  'message_files',
+  {
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    // Its place among the message's files, from 0.
+    position: integer('position').notNull().default(0),
+    fileId: uuid('file_id').references(() => files.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    kind: text('kind').notNull(),
+    // Where the content that goes with the message ends, in characters of its text: the whole file, or the start of a
+    // long one. Decided once, when the message is sent.
+    end: integer('end'),
+    // False when the message carries only a line that names the file: the assistant opens it with file_read.
+    included: boolean('included').notNull().default(true),
+    leftViewAt: timestamp('left_view_at', { withTimezone: true }),
+  },
+  (table) => [primaryKey({ columns: [table.messageId, table.position] })],
+);
+
+// What Files tells the person in an assistant's chat, apart from the conversation: that the files reached 100 MB
+// (`storage`), or which files the assistant has not used for 3 months (`unused`, with their ids). One open notice of
+// each kind per assistant.
+export const fileNotices = pgTable(
+  'file_notices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['storage', 'unused'] }).notNull(),
+    fileIds: jsonb('file_ids').notNull().default(sql`'[]'::jsonb`),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('file_notices_open_idx').on(table.assistantId, table.kind).where(sql`${table.closedAt} is null`),
+  ],
+);
 
 // The decoded text of each file: what the assistant searches and reads in parts.
 export const fileTexts = pgTable('file_texts', {

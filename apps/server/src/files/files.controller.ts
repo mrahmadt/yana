@@ -1,4 +1,4 @@
-import { FileDescriptionSchema, type FileText, type FileView } from '@app/contracts';
+import { type FileNotice, type FileText, FileUpdateSchema, type FileView } from '@app/contracts';
 import {
   BadRequestException,
   Body,
@@ -18,7 +18,7 @@ import {
 import type { FastifyReply } from 'fastify';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
-import { FilesService } from './files.service';
+import { FilesService, shownName } from './files.service';
 
 const userId = (request: AuthedRequest) => request.user?.id ?? '';
 
@@ -59,7 +59,7 @@ export class FilesController {
     const { row, bytes } = await this.files.original(userId(request), id);
     return reply
       .header('content-type', row.mediaType)
-      .header('content-disposition', disposition(row.name))
+      .header('content-disposition', disposition(shownName(row)))
       .header('x-content-type-options', 'nosniff')
       .header('cache-control', 'private, no-store')
       .send(bytes);
@@ -71,12 +71,23 @@ export class FilesController {
   }
 
   @Patch('files/:id')
-  describe(
+  update(
     @Req() request: AuthedRequest,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ): Promise<FileView> {
-    return this.files.describe(userId(request), id, parseBody(FileDescriptionSchema, body).description);
+    return this.files.update(userId(request), id, parseBody(FileUpdateSchema, body));
+  }
+
+  @Get('assistants/:id/notices')
+  notices(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileNotice[]> {
+    return this.files.notices(userId(request), id);
+  }
+
+  @Post('notices/:id/close')
+  @HttpCode(204)
+  async close(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    await this.files.closeNotice(userId(request), id);
   }
 
   @Delete('files/:id')

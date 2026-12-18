@@ -16,6 +16,8 @@ export type FileView = {
   kind: FileKind;
   size: number;
   createdAt: string;
+  // Its folder, null for none.
+  folder: string | null;
   // What the person wrote about it, and when it was last used; null when none.
   description: string | null;
   lastUsedAt: string | null;
@@ -23,10 +25,28 @@ export type FileView = {
 
 // The longest description.
 export const FILE_DESCRIPTION_MAX = 300;
-// A file's description, as the person writes it: empty clears it.
-export const FileDescriptionSchema = z.object({
-  description: z.string().trim().max(FILE_DESCRIPTION_MAX, 'At most 300 characters'),
+// A change of a file, as the person makes it in Files: each field is optional. An empty description clears it; an
+// empty folder takes the file out of its folder; `keep` answers the card of unused files.
+export const FILE_FOLDER_MAX = 40;
+export const FileUpdateSchema = z.object({
+  description: z.string().trim().max(FILE_DESCRIPTION_MAX, 'At most 300 characters').optional(),
+  name: z.string().trim().min(1, 'Write a name').max(255, 'At most 255 characters').optional(),
+  folder: z
+    .string()
+    .trim()
+    .max(FILE_FOLDER_MAX, 'At most 40 characters')
+    .refine((folder) => !/[/\\\n]/.test(folder), 'A folder name has no / or line break')
+    .optional(),
+  keep: z.literal(true).optional(),
 });
+
+// The most files on one message.
+export const MESSAGE_FILES_MAX = 10;
+
+// What Files tells the person in an assistant's chat: its files reached 100 MB, or which it has not used for 3 months.
+export type FileNotice =
+  | { id: string; kind: 'storage'; createdAt: string }
+  | { id: string; kind: 'unused'; createdAt: string; files: (FileView & { lastUsedAt: string | null })[] };
 
 // A file's text for its preview: at most PREVIEW_MAX_CHARS of it.
 export type FileText = { id: string; name: string; kind: FileKind; text: string; truncated: boolean };

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   FILE_MAX_BYTES,
   type FileKind,
+  type FileNotice,
   type FileText,
   type FileView,
   type MessageFile,
@@ -19,9 +20,10 @@ import {
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, files, fileTexts, messageFiles } from '../db/schema';
+import { assistants, fileNotices, files, fileTexts, messageFiles } from '../db/schema';
 import { CONFIG, DB } from '../tokens';
 import { cleanName, diskName, kindOf, mediaTypeOf, textOf } from './text';
 
@@ -35,10 +37,18 @@ const GONE = 'This file no longer exists';
 // Folders without a row are deleted when they are older than this: an upload in progress has no row yet.
 const SWEEP_AFTER_MS = 60 * 60_000;
 const SWEEP_EVERY_MS = 60 * 60_000;
+// The total of an assistant's files that brings the notice (a notice, not a block), and the most files a card of
+// unused files lists.
+export const STORAGE_NOTICE = 100 * 1024 * 1024;
+const UNUSED_SHOWN = 20;
+
+// The name a file is shown with: the one it was renamed to, or the upload's.
+export const shownName = (row: { name: string; displayName: string | null }) => row.displayName ?? row.name;
 
 export const fileView = (row: FileRow): FileView => ({
   id: row.id,
-  name: row.name,
+  name: shownName(row),
+  folder: row.folder ?? null,
   kind: row.kind as FileKind,
   size: row.size,
   createdAt: row.createdAt.toISOString(),
@@ -64,16 +74,22 @@ const likeOf = (word: string) => `%${word.replace(/[\\%_]/g, (character) => `\\$
 export class FilesService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger('Files');
   private sweeper: NodeJS.Timeout | null = null;
+  private checking = false;
 
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(ChatEvents) private readonly events: ChatEvents,
   ) {}
 
   onApplicationBootstrap(): void {
     void this.sweep();
     void this.fillTexts();
-    this.sweeper = setInterval(() => void this.sweep(), SWEEP_EVERY_MS);
+    void this.checkUnused();
+    this.sweeper = setInterval(() => {
+      void this.sweep();
+      void this.checkUnused();
+    }, SWEEP_EVERY_MS);
     this.sweeper.unref();
   }
 
@@ -161,7 +177,10 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         if (inserted) await tx.insert(fileTexts).values({ fileId: inserted.id, text: decoded.text });
         return inserted;
       });
-      if (row) return fileView(row);
+      if (row) {
+        await this.checkStorage(userId, assistantId);
+        return fileView(row);
+      }
     } catch (error) {
       await rm(folder, { recursive: true, force: true });
       throw error;
@@ -229,13 +248,53 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     }
   }
 
-  async describe(userId: string, fileId: string, description: string): Promise<FileView> {
-    const [row] = await this.db
-      .update(files)
-      .set({ description: description || null })
-      .where(and(eq(files.id, fileId), eq(files.userId, userId)))
-      .returning();
+  // A change that the person (or the assistant, for a name and a folder) makes to a file. A folder that differs from
+  // one in use only by letter case is that folder: its spelling is resolved under a lock of the assistant, so two at
+  // once cannot make two spellings.
+  async update(
+    userId: string,
+    fileId: string,
+    changes: { description?: string; name?: string; folder?: string; keep?: true },
+    assistantId?: string,
+  ): Promise<FileView> {
+    const current = await this.row(userId, fileId, assistantId);
+    const row = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${current.assistantId}))`);
+      let folder: string | null | undefined;
+      if (changes.folder !== undefined) {
+        const wanted = changes.folder.trim();
+        if (wanted === '') folder = null;
+        else {
+          const [same] = await tx
+            .selectDistinct({ folder: files.folder })
+            .from(files)
+            .where(
+              and(
+                eq(files.userId, userId),
+                eq(files.assistantId, current.assistantId),
+                sql`lower(${files.folder}) = lower(${wanted})`,
+              ),
+            )
+            .limit(1);
+          folder = same?.folder ?? wanted;
+        }
+      }
+      const [updated] = await tx
+        .update(files)
+        .set({
+          ...(changes.description !== undefined && { description: changes.description || null }),
+          ...(changes.name !== undefined && {
+            displayName: cleanName(changes.name) === current.name ? null : cleanName(changes.name),
+          }),
+          ...(folder !== undefined && { folder }),
+          ...(changes.keep && { keep: true }),
+        })
+        .where(and(eq(files.id, fileId), eq(files.userId, userId)))
+        .returning();
+      return updated;
+    });
     if (!row) throw new NotFoundException(GONE);
+    if (changes.keep) await this.refreshUnused(userId, row.assistantId);
     return fileView(row);
   }
 
@@ -265,7 +324,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       const scores = words.map(
         (
           word,
-        ) => sql`(case when ${files.name} ilike ${likeOf(word)} or coalesce(${files.description}, '') ilike ${likeOf(word)} then 2
+        ) => sql`(case when coalesce(${files.displayName}, ${files.name}) ilike ${likeOf(word)} or coalesce(${files.description}, '') ilike ${likeOf(word)} or coalesce(${files.folder}, '') ilike ${likeOf(word)} then 2
           when ${fileTexts.text} ilike ${likeOf(word)} then 1 else 0 end)`,
       );
       const score = sql.join(scores, sql` + `);
@@ -299,7 +358,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     const text = await this.textOf(row);
     return {
       id: row.id,
-      name: row.name,
+      name: shownName(row),
       kind: row.kind as FileKind,
       text: text.slice(0, PREVIEW_MAX_CHARS),
       truncated: text.length > PREVIEW_MAX_CHARS,
@@ -311,9 +370,10 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     const [row] = await this.db
       .delete(files)
       .where(and(eq(files.id, fileId), eq(files.userId, userId)))
-      .returning({ id: files.id });
+      .returning({ id: files.id, assistantId: files.assistantId });
     if (!row) throw new NotFoundException(GONE);
     await rm(this.folderOf(row.id), { recursive: true, force: true });
+    await this.refreshUnused(userId, row.assistantId);
   }
 
   // Which of these files still exist.
@@ -330,10 +390,164 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   async cards(messageIds: string[]): Promise<Map<string, MessageFile[]>> {
     const cards = new Map<string, MessageFile[]>();
     if (messageIds.length === 0) return cards;
-    const rows = await this.db.select().from(messageFiles).where(inArray(messageFiles.messageId, messageIds));
+    const rows = await this.db
+      .select()
+      .from(messageFiles)
+      .where(inArray(messageFiles.messageId, messageIds))
+      .orderBy(messageFiles.messageId, messageFiles.position);
     for (const row of rows)
-      cards.set(row.messageId, [{ id: row.fileId, name: row.name, kind: row.kind as MessageFile['kind'] }]);
+      cards.set(row.messageId, [
+        ...(cards.get(row.messageId) ?? []),
+        { id: row.fileId, name: row.name, kind: row.kind as MessageFile['kind'] },
+      ]);
     return cards;
+  }
+
+  // Whether the assistant's files reached STORAGE_NOTICE bytes: then a notice, unless one was made within a month.
+  // Under a lock of the assistant, so uploads at the same moment make one notice.
+  private async checkStorage(userId: string, assistantId: string): Promise<void> {
+    const made = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${assistantId}))`);
+      const [total] = await tx
+        .select({ bytes: sql<string>`coalesce(sum(${files.size}), 0)` })
+        .from(files)
+        .where(and(eq(files.userId, userId), eq(files.assistantId, assistantId)));
+      if (Number(total?.bytes ?? 0) < STORAGE_NOTICE) return false;
+      const [recent] = await tx
+        .select({ id: fileNotices.id })
+        .from(fileNotices)
+        .where(
+          and(
+            eq(fileNotices.assistantId, assistantId),
+            eq(fileNotices.kind, 'storage'),
+            sql`${fileNotices.createdAt} > now() - interval '1 month'`,
+          ),
+        )
+        .limit(1);
+      if (recent) return false;
+      const inserted = await tx
+        .insert(fileNotices)
+        .values({ userId, assistantId, kind: 'storage' })
+        .onConflictDoNothing()
+        .returning({ id: fileNotices.id });
+      return inserted.length > 0;
+    });
+    if (made) this.events.publish(userId, { type: 'notices', assistantId });
+  }
+
+  // The files of the assistant that it has not used for 3 months (a file never used counts from the day it was added),
+  // that the person did not keep.
+  private async unusedFiles(userId: string, assistantId: string, ids?: string[]): Promise<FileRow[]> {
+    return this.db
+      .select()
+      .from(files)
+      .where(
+        and(
+          eq(files.userId, userId),
+          eq(files.assistantId, assistantId),
+          eq(files.keep, false),
+          sql`coalesce(${files.lastUsedAt}, ${files.createdAt}) < now() - interval '3 months'`,
+          ids === undefined ? undefined : ids.length === 0 ? sql`false` : inArray(files.id, ids),
+        ),
+      )
+      .orderBy(sql`coalesce(${files.lastUsedAt}, ${files.createdAt})`)
+      .limit(UNUSED_SHOWN);
+  }
+
+  // Once an hour (and at start-up): a card of unused files for each assistant that has some, unless one was made
+  // within a month. Plain SQL, no AI call.
+  async checkUnused(): Promise<void> {
+    if (this.checking) return;
+    this.checking = true;
+    try {
+      const owners = await this.db
+        .selectDistinct({ userId: files.userId, assistantId: files.assistantId })
+        .from(files)
+        .where(
+          and(
+            eq(files.keep, false),
+            sql`coalesce(${files.lastUsedAt}, ${files.createdAt}) < now() - interval '3 months'`,
+          ),
+        );
+      for (const { userId, assistantId } of owners) {
+        const made = await this.db.transaction(async (tx) => {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${assistantId}))`);
+          const [recent] = await tx
+            .select({ id: fileNotices.id })
+            .from(fileNotices)
+            .where(
+              and(
+                eq(fileNotices.assistantId, assistantId),
+                eq(fileNotices.kind, 'unused'),
+                sql`${fileNotices.createdAt} > now() - interval '1 month'`,
+              ),
+            )
+            .limit(1);
+          if (recent) return false;
+          const unused = await this.unusedFiles(userId, assistantId);
+          if (unused.length === 0) return false;
+          const inserted = await tx
+            .insert(fileNotices)
+            .values({ userId, assistantId, kind: 'unused', fileIds: unused.map((row) => row.id) })
+            .onConflictDoNothing()
+            .returning({ id: fileNotices.id });
+          return inserted.length > 0;
+        });
+        if (made) this.events.publish(userId, { type: 'notices', assistantId });
+      }
+    } catch (error) {
+      this.logger.warn(`The check of unused files failed: ${error instanceof Error ? error.message : error}`);
+    } finally {
+      this.checking = false;
+    }
+  }
+
+  // The open notices of the assistant. A card of unused files shows its files as they are now: those used, kept or
+  // deleted since drop off, and a card with none left closes.
+  async notices(userId: string, assistantId: string): Promise<FileNotice[]> {
+    await this.assistantOf(userId, assistantId);
+    const rows = await this.db
+      .select()
+      .from(fileNotices)
+      .where(
+        and(eq(fileNotices.userId, userId), eq(fileNotices.assistantId, assistantId), isNull(fileNotices.closedAt)),
+      )
+      .orderBy(fileNotices.createdAt);
+    const shown: FileNotice[] = [];
+    for (const row of rows) {
+      if (row.kind === 'storage') {
+        shown.push({ id: row.id, kind: 'storage', createdAt: row.createdAt.toISOString() });
+        continue;
+      }
+      const still = await this.unusedFiles(userId, assistantId, row.fileIds as string[]);
+      if (still.length === 0) {
+        await this.db.update(fileNotices).set({ closedAt: new Date() }).where(eq(fileNotices.id, row.id));
+        continue;
+      }
+      shown.push({ id: row.id, kind: 'unused', createdAt: row.createdAt.toISOString(), files: still.map(fileView) });
+    }
+    return shown;
+  }
+
+  async closeNotice(userId: string, noticeId: string): Promise<void> {
+    const [row] = await this.db
+      .update(fileNotices)
+      .set({ closedAt: new Date() })
+      .where(and(eq(fileNotices.id, noticeId), eq(fileNotices.userId, userId), isNull(fileNotices.closedAt)))
+      .returning({ assistantId: fileNotices.assistantId });
+    if (row) this.events.publish(userId, { type: 'notices', assistantId: row.assistantId });
+  }
+
+  // A card of unused files after a keep or a delete: told to the pages, which read it again (and it closes when empty).
+  private async refreshUnused(userId: string, assistantId: string): Promise<void> {
+    const [open] = await this.db
+      .select({ id: fileNotices.id })
+      .from(fileNotices)
+      .where(
+        and(eq(fileNotices.assistantId, assistantId), eq(fileNotices.kind, 'unused'), isNull(fileNotices.closedAt)),
+      )
+      .limit(1);
+    if (open) this.events.publish(userId, { type: 'notices', assistantId });
   }
 
   // Deletes folders that no file has any more: those of an assistant, space or account that was deleted (their rows
