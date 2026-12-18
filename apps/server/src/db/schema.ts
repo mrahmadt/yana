@@ -302,6 +302,31 @@ export const messages = pgTable(
   ],
 );
 
+// A copy kept by the person in a space. Removing its chat clears the link but keeps the author and the answer.
+export const savedReplies = pgTable(
+  'saved_replies',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    messageId: uuid('message_id')
+      .unique()
+      .references(() => messages.id, { onDelete: 'set null' }),
+    assistantId: uuid('assistant_id').notNull(),
+    assistantName: text('assistant_name').notNull(),
+    kite: text('kite').notNull(),
+    title: text('title').notNull(),
+    text: text('text').notNull(),
+    sources: jsonb('sources').notNull(),
+    savedAt: timestamp('saved_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('saved_replies_owner_idx').on(table.userId, table.spaceId, table.savedAt)],
+);
+
 // An assistant's notes about its person, one note to a line: Basic memory.
 export const memoryNotes = pgTable('memory_notes', {
   assistantId: uuid('assistant_id')
