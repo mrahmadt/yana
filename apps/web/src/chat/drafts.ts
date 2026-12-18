@@ -7,8 +7,9 @@ import { i18n } from '../i18n';
 export type Attachment = { key: string; name: string; file: FileRef | null; error: string | null; image?: boolean };
 
 // The pictures that a box holds or uploads; refused ones do not count.
+// Once the server answered, its kind decides; before, the browser's guess holds a place.
 const imagesIn = (list: Attachment[]) =>
-  list.filter((item) => item.error === null && (item.image || item.file?.kind === 'image')).length;
+  list.filter((item) => item.error === null && (item.file ? item.file.kind === 'image' : item.image)).length;
 
 // What the person has in an assistant's message box: the words and the files waiting to go with them, in order.
 export type Draft = { text: string; attached: Attachment[] };
