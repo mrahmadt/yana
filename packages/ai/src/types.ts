@@ -10,6 +10,8 @@ export type ListedModel = {
   // The effort levels that the provider's own model list reports: [] when it says the model has none, absent when
   // it says nothing.
   reasoningEffortLevels?: ReasoningEffort[];
+  // Whether the model takes pictures, as the provider's own list says: absent when it says nothing.
+  vision?: boolean;
 };
 
 // What a ChatGPT connection keeps: the client id that OpenAI issued to Yana for the account, who the account is, and its

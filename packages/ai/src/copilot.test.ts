@@ -105,7 +105,12 @@ describe('GitHub Copilot connection', () => {
       const chat = { type: 'chat', supports: { tool_calls: true }, limits: { max_prompt_tokens: 128000 } };
       return json({
         data: [
-          { id: 'gpt-5.1', name: 'GPT-5.1', model_picker_enabled: true, capabilities: chat },
+          {
+            id: 'gpt-5.1',
+            name: 'GPT-5.1',
+            model_picker_enabled: true,
+            capabilities: { ...chat, supports: { tool_calls: true, vision: true } },
+          },
           { id: 'claude-sonnet-5', model_picker_enabled: true, capabilities: chat, policy: { state: 'enabled' } },
           { id: 'claude-opus-5', model_picker_enabled: true, capabilities: chat, policy: { state: 'unconfigured' } },
           { id: 'gpt-4o-mini', model_picker_enabled: false, capabilities: chat },
@@ -121,8 +126,9 @@ describe('GitHub Copilot connection', () => {
     });
     const onCredentialChange = vi.fn();
     const models = await listModels(credential, 'chat', { fetch, onCredentialChange });
+    // Whether a model sees pictures, where Copilot says so.
     expect(models).toEqual([
-      { id: 'gpt-5.1', name: 'GPT-5.1', contextWindow: 128000 },
+      { id: 'gpt-5.1', name: 'GPT-5.1', contextWindow: 128000, vision: true },
       { id: 'claude-sonnet-5', name: 'claude-sonnet-5', contextWindow: 128000 },
     ]);
     expect(onCredentialChange).toHaveBeenCalledWith({

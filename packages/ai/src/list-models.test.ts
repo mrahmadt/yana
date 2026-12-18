@@ -48,6 +48,27 @@ describe('listModels', () => {
     ]);
   });
 
+  it('keeps whether a model takes pictures where OpenRouter says, apart from where it says nothing', async () => {
+    const { fetch } = stubFetch(() =>
+      json({
+        data: [
+          {
+            id: 'anthropic/claude',
+            architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
+          },
+          { id: 'meta/llama-text', architecture: { input_modalities: ['text'], output_modalities: ['text'] } },
+          { id: 'plain/model' },
+        ],
+      }),
+    );
+    const models = await listModels({ provider: 'openrouter', apiKey: 'key' }, 'chat', { fetch });
+    expect(models.map(({ id, vision }) => ({ id, vision }))).toEqual([
+      { id: 'anthropic/claude', vision: true },
+      { id: 'meta/llama-text', vision: false },
+      { id: 'plain/model', vision: undefined },
+    ]);
+  });
+
   it('asks Anthropic for up to 1000 models with its version header', async () => {
     const { fetch, calls } = stubFetch(() =>
       json({ data: [{ id: 'claude-sonnet-5', display_name: 'Claude Sonnet 5', max_input_tokens: 200000 }] }),

@@ -17,6 +17,18 @@ describe('httpError', () => {
     expect(httpError(status, text, 'OpenAI').code).toBe(code);
   });
 
+  it('tells a model that takes no pictures, and not a picture that is too large or damaged', () => {
+    for (const text of [
+      'No endpoints found that support image input',
+      'This model does not support image input.',
+      '{"error":"model does not support images"}',
+      'Image input is not supported for this model',
+    ])
+      expect(httpError(400, text, 'OpenRouter').code).toBe('images');
+    for (const text of ['Image is too large: at most 5 MB', 'Could not process image', 'Too many images: at most 20'])
+      expect(httpError(400, text, 'OpenRouter').code).not.toBe('images');
+  });
+
   it('never copies what the provider said', () => {
     const error = httpError(400, 'secret sk-abc123 in body', 'OpenAI');
     expect(error.message).toBe('OpenAI returned an error (HTTP 400).');

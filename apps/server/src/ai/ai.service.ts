@@ -22,6 +22,7 @@ import {
   startCopilotSignIn,
   streamReply,
   TRUSTED_JUDGE_MODELS,
+  takesToolImages,
   testEmbedding,
   testModel,
   type Usage,
@@ -69,8 +70,9 @@ export type UsageMeta = {
 export type ModelWindow = { window: number; maxOutput: number | null };
 // A window that nothing tells: what a local server holds safely. A refusal for length, or the admin, corrects it.
 export const UNKNOWN_WINDOW = 32_000;
-// A model's limits beyond its list: learned from a refusal for length, and entered by the admin for their own server.
-type Limits = Record<string, { learned?: number; entered?: number }>;
+// A model's limits beyond its list: learned from a refusal for length, and entered by the admin for their own server;
+// `noImages`: the provider refused a picture, saying the model takes none (forgotten when the list is refreshed).
+type Limits = Record<string, { learned?: number; entered?: number; noImages?: boolean }>;
 type Pending<T> = { attempt: T; expiresAt: number };
 
 const ATTEMPT_LIFETIME_MS = 20 * 60 * 1000;
@@ -238,9 +240,13 @@ export class AiService {
         () => [],
       );
       this.voices.delete(row.id);
+      // What was learned about pictures is asked again: the list may say otherwise now.
+      const limits = Object.fromEntries(
+        Object.entries(row.limits as Limits).map(([model, { noImages: _, ...rest }]) => [model, rest]),
+      );
       const [updated] = await this.db
         .update(aiConnections)
-        .set({ models, embeddingModels, transcriptionModels })
+        .set({ models, embeddingModels, transcriptionModels, limits })
         .where(eq(aiConnections.id, row.id))
         .returning();
       return this.view(updated ?? row);
@@ -566,6 +572,53 @@ export class AiService {
       window: limits.learned !== undefined ? Math.min(limits.learned, known) : known,
       maxOutput: entry?.maxOutputTokens ?? null,
     };
+  }
+
+  // Whether a model sees a picture in the person's message: not after the provider refused one for it, not on the
+  // person's own server (for now), else as the connection's own list says, else as the catalog says, else not.
+  async seesImages(ref: ModelRef): Promise<boolean> {
+    const [row] = await this.db
+      .select({ provider: aiConnections.provider, models: aiConnections.models, limits: aiConnections.limits })
+      .from(aiConnections)
+      .where(eq(aiConnections.id, ref.connectionId));
+    return row ? this.sees(row, ref.model) : false;
+  }
+
+  private sees(row: Pick<Row, 'provider' | 'models' | 'limits'>, model: string): boolean {
+    if ((row.limits as Limits)[model]?.noImages || row.provider === 'openai-compatible') return false;
+    const listed = (row.models as ListedModel[]).find((item) => item.id === model);
+    if (typeof listed?.vision === 'boolean') return listed.vision;
+    return this.catalog.current()?.lookup(row.provider, model)?.supportsVision === true;
+  }
+
+  // Whether a model's route sends a picture inside a tool's result, as file_read gives one.
+  async toolImages(ref: ModelRef): Promise<boolean> {
+    const [row] = await this.db
+      .select({ provider: aiConnections.provider })
+      .from(aiConnections)
+      .where(eq(aiConnections.id, ref.connectionId));
+    return row ? takesToolImages(row.provider, ref.model) : false;
+  }
+
+  // Whether a chat model of the server other than `ref` sees pictures.
+  async otherSeesImages(ref: ModelRef | null): Promise<boolean> {
+    const rows = await this.db.select().from(aiConnections);
+    return rows.some((row) =>
+      (row.models as ListedModel[]).some(
+        (model) => !(row.id === ref?.connectionId && model.id === ref.model) && this.sees(row, model.id),
+      ),
+    );
+  }
+
+  // The provider refused a picture, saying the model takes none: its replies get references instead.
+  async learnNoImages(ref: ModelRef): Promise<void> {
+    const model = ref.model;
+    await this.db
+      .update(aiConnections)
+      .set({
+        limits: sql`${aiConnections.limits} || jsonb_build_object(${model}::text, coalesce(${aiConnections.limits} -> ${model}::text, '{}'::jsonb) || '{"noImages": true}'::jsonb)`,
+      })
+      .where(eq(aiConnections.id, ref.connectionId));
   }
 
   // A model's context window as the admin entered it, on a connection to their own server only.

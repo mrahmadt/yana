@@ -8,6 +8,9 @@ import type { RunTool, ToolOutcome } from './tools';
 type FileRow = typeof files.$inferSelect;
 
 const NOT_IN_FILES = 'This file is not in Files. Look for it with files_find.';
+export const cannotSee = (name: string) => `This model can't see pictures. The file is ${name}; tell the person.`;
+export const noToolImages = (name: string) =>
+  `This route can't open pictures from Files inside a reply. Ask the person to press Use in chat on ${name}.`;
 const NO_MATCH =
   'Nothing matched these words; these are the newest files. Open one to check, or search with other words, also in another language.';
 const MAX_FOUND = 20;
@@ -60,11 +63,13 @@ export const FILES_GUIDE = [
 ].join('\n');
 
 // The tools of a reply for the assistant's files. `record`: keeps that a call read a part, for the follow-up rule and
-// last used; `maxChars`: the most text a call may give now; `used`: called with what a call gave the model.
+// last used; `maxChars`: the most text a call may give now; `used`: called with what a call gave the model; `images`:
+// whether the model sees pictures, and whether its route takes one in a tool's result.
 export function fileTools(options: {
   userId: string;
   assistantId: string;
   files: FilesService;
+  images: { sees: boolean; tools: boolean };
   maxChars: () => number;
   used?: (text: string) => void;
   record: (callId: string | undefined, row: FileRow, start: number, end: number) => Promise<void>;
@@ -112,13 +117,31 @@ export function fileTools(options: {
     },
     file_read: {
       description:
-        "Read a part of one of the person's files, by its id. Long files come in parts: read more with offset, as the end of each part says.",
+        "Read a part of one of the person's files, by its id. Long files come in parts: read more with offset, as the end of each part says. A photo comes back as the picture itself.",
       input: ReadInput,
       pending: 'Reading a file…',
       run: async (raw, { callId }): Promise<ToolOutcome> => {
         const input = ReadInput.parse(raw);
         const row = await own(input.id);
         if (!row) return { output: { error: NOT_IN_FILES }, status: 'failed', summary: 'Couldn’t read a file' };
+        // A picture: itself, read in whole, kept as a read of nothing (0 to 0) for the follow-up rule.
+        if (row.kind === 'image') {
+          const name = shownName(row);
+          if (!options.images.sees || !options.images.tools)
+            return {
+              output: { error: options.images.sees ? noToolImages(name) : cannotSee(name) },
+              status: 'failed',
+              summary: `Couldn’t open ${name}`,
+            };
+          await options.record(callId, row, 0, 0);
+          return {
+            output: { id: row.id, name, image: true },
+            status: 'done',
+            summary: `Read ${name}`,
+            file: card(row),
+            image: { fileId: row.id, name, width: row.width ?? 0, height: row.height ?? 0 },
+          };
+        }
         const text = await files.textOf(row);
         if ((input.offset ?? 0) > 0 && (input.offset ?? 0) >= text.length)
           return {
