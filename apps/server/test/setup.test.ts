@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { RemoteAccessService } from '../src/remote/remote.service';
+import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -122,6 +124,36 @@ describe('setup', () => {
       { origin: 'https://yana.example.com' },
     );
     expect(outside.status).toBe(200);
+  });
+
+  it('keeps the server address during a Cloud suspension and forgets it only on removal', async () => {
+    const settings = yana.app.get(SettingsStore);
+    const remote = yana.app.get(RemoteAccessService);
+    const id = crypto.randomUUID();
+    const publicUrl = `https://connect-${id}.example.com`;
+    const cloud = { installationId: id, publicUrl, tunnelUrl: 'https://connect.example.com' };
+    await settings.update({ remote: { mode: 'cloud', cloud } });
+    await settings.setSecret('cloud.credential', 'linked-server');
+    const api = vi.spyOn(globalThis, 'fetch');
+    try {
+      api.mockResolvedValueOnce(Response.json({ error: { code: 'account_disabled' } }, { status: 403 }));
+      expect(await remote.state()).toMatchObject({ mode: 'cloud', cloud: { publicUrl, status: 'suspended' } });
+
+      const usage = { usedBytes: 10, limitBytes: 1_000, resetAt: '2027-01-01T00:00:00Z', paused: false };
+      api.mockResolvedValueOnce(
+        Response.json({
+          installation: { id, publicUrl, name: 'Home', enabled: true, createdAt: '2026-12-01T00:00:00Z' },
+          usage,
+        }),
+      );
+      expect(await remote.state()).toMatchObject({ mode: 'cloud', cloud: { publicUrl, usage } });
+
+      api.mockResolvedValueOnce(Response.json({ error: { code: 'invalid_credential' } }, { status: 401 }));
+      expect(await remote.state()).toMatchObject({ mode: 'local', cloud: null });
+      expect(await settings.secret('cloud.credential')).toBeNull();
+    } finally {
+      api.mockRestore();
+    }
   });
 });
 
