@@ -1016,6 +1016,7 @@
     "openingAssistant": "Opening your assistant…",
     "openingChat": "Opening the chat…",
     "main": "Main",
+    "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
     "optionsFor": "Options for {{name}}",
     "settings": "Settings",
     "gettingReady": "Getting ready…",

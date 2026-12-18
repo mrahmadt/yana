@@ -308,6 +308,7 @@ export default interface Resources {
       "title": "New space"
     },
     "pages": {
+      "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
       "createAssistant": "Create assistant",
       "gettingReady": "Getting ready…",
       "later": "This comes in a later step.",
