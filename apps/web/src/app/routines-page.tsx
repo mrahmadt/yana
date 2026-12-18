@@ -3,21 +3,24 @@ import {
   type Reminder,
   type ReminderInput,
   ROUTINE_LIMIT,
+  type Routine,
+  type RoutineInput,
   type RoutinePreview,
   RoutinePreviewSchema,
   type RoutineRun,
   type RoutinesView,
+  usageTokens,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, Globe2, History, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarPlus, Globe2, History, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLocation, useOutletContext, useParams } from 'react-router';
+import { Link, useLocation, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
-import { Loading } from '../components/loading';
+import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice, Switch } from '../components/ui';
-import { formatDate, formatNumber } from '../i18n/format';
+import { formatDate, formatNumber, formatUsd } from '../i18n/format';
 import { NextTimes, RepeatDescription, RepeatFields, RepeatPicker } from './repeat-fields';
 import { useAssistantDetail } from './settings-nav';
 import { SettingsPage } from './settings-pages';
@@ -29,7 +32,12 @@ export function RoutinesPage() {
   return <Routines key={`${me.user.id}:${assistantId}`} userId={me.user.id} assistantId={assistantId} />;
 }
 
-const titleOf = (r: Reminder) => r.name || r.message;
+const titleOf = (r: Routine) => r.name || r.message;
+const order = (a: Routine, b: Routine) => {
+  if (a.kind === 'work') return b.kind === 'work' ? titleOf(a).localeCompare(titleOf(b)) : 1;
+  if (b.kind === 'work') return -1;
+  return a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.id.localeCompare(b.id);
+};
 
 // Use UTC only as a formatting frame: 09:00 in the space must still read 09:00 on a device abroad.
 function When({ reminder, timeZone, paused }: { reminder: Reminder; timeZone: string; paused?: boolean }) {
@@ -59,13 +67,31 @@ function When({ reminder, timeZone, paused }: { reminder: Reminder; timeZone: st
   );
 }
 
+function RunUsage({ usage }: { usage: NonNullable<RoutineRun['usage']> }) {
+  const { t } = useTranslation();
+  const tokens = usageTokens(usage);
+  return (
+    <div className="row supporting">
+      <span>{t('routines.calls', { count: usage.calls, amount: formatNumber(usage.calls) })}</span>
+      {(usage.input !== null || usage.output !== null) && (
+        <span>{t('routines.tokens', { count: tokens, amount: formatNumber(tokens) })}</span>
+      )}
+      <span>
+        {usage.usd === null
+          ? t('usage.noPrice')
+          : t(usage.unpriced ? 'routines.partialEstimate' : 'routines.estimate', { amount: formatUsd(usage.usd) })}
+      </span>
+    </div>
+  );
+}
+
 function RunHistory({ path, userId }: { path: string; userId: string }) {
   const { t } = useTranslation();
   const history = useQuery({
     queryKey: ['routine-history', userId, path],
     queryFn: () => api<RoutineRun[]>('GET', path),
     networkMode: 'always',
-    refetchInterval: 10000,
+    refetchInterval: (query) => (query.state.data?.some((run) => run.status === 'running') ? 1500 : 10000),
   });
   if (history.isPending) return <Loading shape="rows" />;
   if (history.isError)
@@ -85,10 +111,12 @@ function RunHistory({ path, userId }: { path: string; userId: string }) {
         return (
           <li key={run.id}>
             <div className="stack-8">
-              <span>{t('routines.fired', { at: stamp(run.firedAt) })}</span>
+              {run.manual && <span className="label">{t(`routines.status.${run.status}`)}</span>}
+              <span>{t(run.manual ? 'routines.manual' : 'routines.fired', { at: stamp(run.firedAt) })}</span>
               {late && <span className="supporting">{t('routines.due', { at: stamp(run.dueAt) })}</span>}
               {run.missed > 0 && <span>{t('routines.missed', { count: run.missed })}</span>}
               <span className="supporting">{run.timeZone}</span>
+              {run.usage && <RunUsage usage={run.usage} />}
             </div>
           </li>
         );
@@ -118,11 +146,17 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
     queryFn: () => api<RoutinesView>('GET', path),
     networkMode: 'always',
     refetchOnWindowFocus: true,
-    refetchInterval: (query) => (query.state.data?.routines.some((r) => r.enabled) ? 10_000 : false),
+    refetchInterval: (query) => {
+      const rows = query.state.data?.routines ?? [];
+      if (rows.some((r) => r.kind === 'work' && r.running)) return 1500;
+      return rows.some((r) => r.kind !== 'work' && r.enabled) ? 10000 : false;
+    },
   });
-  const [history, setHistory] = useState<Reminder | null>(null);
-  const [editing, setEditing] = useState<Reminder | 'new' | null>(null);
-  const [deleting, setDeleting] = useState<Reminder | null>(null);
+  const [historyId, setHistory] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Routine | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<Routine | null>(null);
+  const [sent, setSent] = useState<string>();
+  const [acting, setActing] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedId, setFailedId] = useState<string>();
@@ -149,6 +183,8 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
     return <Loading shape="rows" label={t('routines.loading')} page />;
   }
   const { timeZone, routines } = list.data;
+  const history = routines.find((row) => row.id === historyId);
+  const chat = `/s/${assistant.data.spaceId}/a/${assistantId}`;
   const full = routines.length >= ROUTINE_LIMIT;
   const close = () => {
     setEditing(null);
@@ -159,21 +195,22 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
   const change = async (
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     id?: string,
-    data?: ReminderInput | { enabled: boolean },
+    data?: RoutineInput | { enabled: boolean },
   ) => {
     if (busy) return;
     setBusy(true);
+    setSent(undefined);
     setError(null);
     setFailedId(undefined);
     try {
-      const saved = await api<Reminder | undefined>(method, id ? `${path}/${id}` : path, data);
+      const saved = await api<Routine | undefined>(method, id ? `${path}/${id}` : path, data);
       // Keep the confirmed write even if the following refresh fails.
       await client.cancelQueries({ queryKey });
       client.setQueryData<RoutinesView>(queryKey, (view) => {
         if (!view) return view;
         const rows = view.routines.filter((row) => row.id !== (saved?.id ?? id));
         if (saved) rows.push(saved);
-        rows.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.id.localeCompare(b.id));
+        rows.sort(order);
         return { ...view, routines: rows };
       });
       void client.invalidateQueries({ queryKey });
@@ -188,7 +225,60 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
       setBusy(false);
     }
   };
+  const run = async (row: Routine) => {
+    if (busy) return;
+    const route = `${path}/${row.id}/runs`;
+    const stop = row.kind === 'work' ? row.running : null;
+    setActing(row.id);
+    setBusy(true);
+    setError(null);
+    setFailedId(undefined);
+    setSent(undefined);
+    try {
+      const result = await api<{ id: string } | undefined>('POST', stop ? `${route}/${stop}/stop` : route);
+      await client.cancelQueries({ queryKey });
+      if (row.kind === 'work') {
+        const lastStatus: RoutineRun['status'] = stop ? 'stopped' : 'running';
+        client.setQueryData<RoutinesView>(
+          queryKey,
+          (view) =>
+            view && {
+              ...view,
+              routines: view.routines.map(
+                (item): Routine =>
+                  item.kind === 'work' && item.id === row.id
+                    ? { ...item, running: result?.id ?? null, lastStatus }
+                    : item,
+              ),
+            },
+        );
+      } else setSent(row.id);
+      void client.invalidateQueries({ queryKey: ['routine-history', userId, route] });
+    } catch (cause) {
+      setFailedId(row.id);
+      setError(errorText(cause));
+    } finally {
+      void client.invalidateQueries({ queryKey });
+      setBusy(false);
+      setActing(undefined);
+    }
+  };
   const problem = error && <Notice tone="error">{error}</Notice>;
+  const runButton = (r: Routine) => {
+    const stop = r.kind === 'work' && r.running;
+    const Icon = stop ? Square : Play;
+    return (
+      <Button busy={acting === r.id} disabled={busy} onClick={() => void run(r)}>
+        {acting !== r.id && <Icon size={16} aria-hidden="true" />}
+        {t(stop ? 'chat.stop' : 'routines.run')}
+      </Button>
+    );
+  };
+  const sentNotice = (
+    <span className="row supporting" role="status">
+      {t('routines.sent')} <Link to={chat}>{t('routines.openChat')}</Link>
+    </span>
+  );
   return (
     <SettingsPage
       group="assistant"
@@ -229,7 +319,24 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
             {routines.map((r) => (
               <li key={r.id} id={r.id}>
                 <div className="grow stack-8">
-                  {r.done ? (
+                  {r.kind === 'work' ? (
+                    <div className="row nowrap">
+                      <div className="grow switch-text">
+                        <span className="label" dir="auto">
+                          {titleOf(r)}
+                        </span>
+                        {r.running ? (
+                          <Waiting label={t('routines.status.running')} kite={assistant.data.kite} />
+                        ) : (
+                          <span className="row supporting" role="status">
+                            {r.lastStatus ? t(`routines.status.${r.lastStatus}`) : t('routines.onDemand')}
+                            {r.lastStatus === 'complete' && <Link to={chat}>{t('routines.openChat')}</Link>}
+                          </span>
+                        )}
+                      </div>
+                      {runButton(r)}
+                    </div>
+                  ) : r.done ? (
                     <div className="switch-text">
                       <span className="label">{titleOf(r)}</span>
                       <span className="supporting">
@@ -246,33 +353,47 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
                     />
                   )}
                   {failedId === r.id && problem}
+                  {sent === r.id && sentNotice}
                 </div>
                 <RowMenu
                   disabled={busy}
                   label={t('routines.moreActions', { name: titleOf(r) })}
                   items={[
+                    ...(r.kind === 'work'
+                      ? []
+                      : [
+                          {
+                            label: t('routines.run'),
+                            icon: <Play size={16} aria-hidden="true" />,
+                            onSelect: () => void run(r),
+                          },
+                        ]),
                     {
                       label: t('routines.history'),
                       icon: <History size={16} aria-hidden="true" />,
-                      onSelect: () => setHistory(r),
+                      onSelect: () => setHistory(r.id),
                     },
-                    {
-                      label: t('routines.edit'),
-                      icon: <Pencil size={16} aria-hidden="true" />,
-                      onSelect: () => {
-                        setError(null);
-                        setEditing(r);
-                      },
-                    },
-                    {
-                      label: t('routines.remove'),
-                      icon: <Trash2 size={16} aria-hidden="true" />,
-                      danger: true,
-                      onSelect: () => {
-                        setError(null);
-                        setDeleting(r);
-                      },
-                    },
+                    ...(r.kind === 'work' && r.running
+                      ? []
+                      : [
+                          {
+                            label: t(r.kind === 'work' ? 'routines.editWork' : 'routines.edit'),
+                            icon: <Pencil size={16} aria-hidden="true" />,
+                            onSelect: () => {
+                              setError(null);
+                              setEditing(r);
+                            },
+                          },
+                          {
+                            label: t(r.kind === 'work' ? 'routines.removeWork' : 'routines.remove'),
+                            icon: <Trash2 size={16} aria-hidden="true" />,
+                            danger: true,
+                            onSelect: () => {
+                              setError(null);
+                              setDeleting(r);
+                            },
+                          },
+                        ]),
                   ]}
                 />
               </li>
@@ -280,10 +401,15 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
           </ul>
         )}
       </div>
-      <Dialog open={history !== null} title={t('routines.history')} onClose={() => setHistory(null)}>
+      <Dialog open={!!history} title={t('routines.history')} onClose={() => setHistory(null)}>
         {history && (
           <>
-            <strong dir="auto">{titleOf(history)}</strong>
+            <div className="row spread">
+              <strong dir="auto">{titleOf(history)}</strong>
+              {runButton(history)}
+            </div>
+            {failedId === history.id && problem}
+            {sent === history.id && sentNotice}
             <RunHistory path={`${path}/${history.id}/runs`} userId={userId} />
           </>
         )}
@@ -291,7 +417,7 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
       <Dialog
         open={editing !== null}
         busy={busy}
-        title={t(editing === 'new' ? 'routines.add' : 'routines.edit')}
+        title={t(editing === 'new' ? 'routines.add' : editing?.kind === 'work' ? 'routines.editWork' : 'routines.edit')}
         onClose={close}
       >
         {editing && (
@@ -303,20 +429,28 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
             busy={busy}
             error={error}
             onClose={close}
+            runSaved={
+              editing === 'new'
+                ? undefined
+                : () => {
+                    close();
+                    void run(editing);
+                  }
+            }
             save={(draft) => (editing === 'new' ? change('POST', undefined, draft) : change('PUT', editing.id, draft))}
           />
         )}
       </Dialog>
       <ConfirmDialog
         open={deleting !== null}
-        title={t('routines.confirm')}
+        title={t(deleting?.kind === 'work' ? 'routines.confirmWork' : 'routines.confirm')}
         body={
           deleting && (
             <>
               <div className="tight">
                 <strong dir="auto">{titleOf(deleting)}</strong>
                 <span className="supporting">
-                  <When reminder={deleting} timeZone={timeZone} />
+                  {deleting.kind === 'work' ? t('routines.onDemand') : <When reminder={deleting} timeZone={timeZone} />}
                 </span>
               </div>
               <p>{t('routines.loss')}</p>
@@ -324,7 +458,7 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
             </>
           )
         }
-        confirmLabel={t('routines.remove')}
+        confirmLabel={t(deleting?.kind === 'work' ? 'routines.removeWork' : 'routines.remove')}
         busy={busy}
         onClose={close}
         onConfirm={() => deleting && void change('DELETE', deleting.id)}
@@ -340,31 +474,38 @@ function Editor({
   timeZone,
   busy,
   error,
+  runSaved,
   save,
   onClose,
 }: {
-  reminder: Reminder | 'new';
+  reminder: Routine | 'new';
   path: string;
   userId: string;
   timeZone: string;
   busy: boolean;
   error: string | null;
-  save: (draft: ReminderInput) => Promise<void>;
+  runSaved?: () => void;
+  save: (draft: RoutineInput) => Promise<void>;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<ReminderInput>(() =>
+  const [work, setWork] = useState(reminder !== 'new' && reminder.kind === 'work');
+  const [original] = useState<ReminderInput>(() =>
     reminder === 'new'
       ? { message: '', date: '', time: '' }
-      : {
-          name: reminder.name,
-          message: reminder.message,
-          date: reminder.start?.date ?? reminder.date,
-          time: reminder.start?.time ?? reminder.time,
-          repeat: reminder.repeat,
-          version: reminder.occurrenceId,
-        },
+      : reminder.kind === 'work'
+        ? { name: reminder.name, message: reminder.message, date: '', time: '' }
+        : {
+            name: reminder.name,
+            message: reminder.message,
+            date: reminder.start?.date ?? reminder.date,
+            time: reminder.start?.time ?? reminder.time,
+            repeat: reminder.repeat,
+            version: reminder.occurrenceId,
+          },
   );
+  const [draft, setDraft] = useState(original);
+  const saved = runSaved && JSON.stringify(draft) === JSON.stringify(original);
   const { date, time, repeat } = draft;
   const schedule = { date, time, repeat, version: draft.version };
   const windowed = repeat?.kind === 'interval' && repeat.days;
@@ -377,7 +518,7 @@ function Editor({
   const preview = useQuery({
     queryKey: ['routine-preview', userId, path, timeZone, schedule],
     queryFn: () => api<RoutinePreview>('POST', `${path}/preview`, schedule),
-    enabled: !!repeat && valid,
+    enabled: !work && !!repeat && valid,
     gcTime: 0,
     staleTime: 0,
     retry: false,
@@ -388,10 +529,14 @@ function Editor({
     },
   });
   const checked = valid && !preview.isFetching && !preview.isError && preview.data;
-  const ready = Boolean(draft.message.trim() && valid && (!repeat || checked));
+  const ready = Boolean(draft.message.trim() && (work || (valid && (!repeat || checked))));
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!ready || busy) return;
+    if (work) {
+      void save({ kind: 'work', name: draft.name, message: draft.message });
+      return;
+    }
     if (repeat && checked) {
       const expectedNext = checked.next[0];
       if (!expectedNext || Date.parse(expectedNext) <= Date.now()) {
@@ -403,12 +548,28 @@ function Editor({
   };
   return (
     <form className="stack" onSubmit={submit}>
-      <Field label={t('routines.message')}>
+      {reminder === 'new' && (
+        <Field label={t('routines.type')}>
+          {(props) => (
+            <select
+              {...props}
+              className="select"
+              disabled={busy}
+              value={work ? 'work' : 'reminder'}
+              onChange={(e) => setWork(e.target.value === 'work')}
+            >
+              <option value="reminder">{t('routines.reminder')}</option>
+              <option value="work">{t('routines.work')}</option>
+            </select>
+          )}
+        </Field>
+      )}
+      <Field label={t(work ? 'routines.instructions' : 'routines.message')} hint={work ? t('routines.workHint') : null}>
         {(props) => (
           <textarea
             {...props}
             className="textarea"
-            rows={2}
+            rows={work ? 5 : 2}
             dir="auto"
             required
             readOnly={busy}
@@ -418,7 +579,7 @@ function Editor({
           />
         )}
       </Field>
-      <div className="routine-when">
+      <div className={work ? undefined : 'routine-when'}>
         <Field label={t('routines.name')}>
           {(props) => (
             <input
@@ -431,83 +592,97 @@ function Editor({
             />
           )}
         </Field>
-        <RepeatPicker {...repeatProps} />
+        {!work && <RepeatPicker {...repeatProps} />}
       </div>
-      <RepeatFields {...repeatProps} />
-      <div className="stack-8">
-        <div className={windowed ? 'routine-when routine-window' : 'routine-when'}>
-          <Field label={t(repeat ? 'routines.start' : 'routines.date')}>
-            {(props) => (
-              <input
-                {...props}
-                className="input"
-                type="date"
-                required
-                readOnly={busy}
-                value={draft.date}
-                onChange={(event) => setDraft({ ...draft, date: event.target.value })}
-              />
-            )}
-          </Field>
-          <Field label={t(windowed ? 'routines.from' : 'routines.time')}>
-            {(props) => (
-              <input
-                {...props}
-                className="input"
-                type="time"
-                required
-                readOnly={busy}
-                value={draft.time}
-                onChange={(event) => setDraft({ ...draft, time: event.target.value })}
-              />
-            )}
-          </Field>
-          {repeat?.kind === 'interval' && windowed && (
-            <Field
-              label={t('routines.until')}
-              error={
-                !repeat.until ? t('routines.missingEnd') : time && time >= repeat.until ? t('routines.laterEnd') : null
-              }
-            >
-              {(props) => (
-                <input
-                  {...props}
-                  className="input"
-                  type="time"
-                  required
-                  readOnly={busy}
-                  value={repeat.until ?? ''}
-                  onChange={(e) => setDraft({ ...draft, repeat: { ...repeat, until: e.target.value } })}
-                />
+      {!work && (
+        <>
+          <RepeatFields {...repeatProps} />
+          <div className="stack-8">
+            <div className={windowed ? 'routine-when routine-window' : 'routine-when'}>
+              <Field label={t(repeat ? 'routines.start' : 'routines.date')}>
+                {(props) => (
+                  <input
+                    {...props}
+                    className="input"
+                    type="date"
+                    required
+                    readOnly={busy}
+                    value={draft.date}
+                    onChange={(event) => setDraft({ ...draft, date: event.target.value })}
+                  />
+                )}
+              </Field>
+              <Field label={t(windowed ? 'routines.from' : 'routines.time')}>
+                {(props) => (
+                  <input
+                    {...props}
+                    className="input"
+                    type="time"
+                    required
+                    readOnly={busy}
+                    value={draft.time}
+                    onChange={(event) => setDraft({ ...draft, time: event.target.value })}
+                  />
+                )}
+              </Field>
+              {repeat?.kind === 'interval' && windowed && (
+                <Field
+                  label={t('routines.until')}
+                  error={
+                    !repeat.until
+                      ? t('routines.missingEnd')
+                      : time && time >= repeat.until
+                        ? t('routines.laterEnd')
+                        : null
+                  }
+                >
+                  {(props) => (
+                    <input
+                      {...props}
+                      className="input"
+                      type="time"
+                      required
+                      readOnly={busy}
+                      value={repeat.until ?? ''}
+                      onChange={(e) => setDraft({ ...draft, repeat: { ...repeat, until: e.target.value } })}
+                    />
+                  )}
+                </Field>
               )}
-            </Field>
+            </div>
+            <Zone timeZone={checked ? checked.timeZone : timeZone} />
+          </div>
+          {repeat && checked && (
+            <div className="stack-8" role="status">
+              <span className="label">
+                <RepeatDescription repeat={repeat} time={time} />
+              </span>
+              <span className="supporting">{t('routines.next')}</span>
+              <NextTimes times={checked.next} timeZone={checked.timeZone} />
+            </div>
           )}
-        </div>
-        <Zone timeZone={checked ? checked.timeZone : timeZone} />
-      </div>
-      {repeat && checked && (
-        <div className="stack-8" role="status">
-          <span className="label">
-            <RepeatDescription repeat={repeat} time={time} />
-          </span>
-          <span className="supporting">{t('routines.next')}</span>
-          <NextTimes times={checked.next} timeZone={checked.timeZone} />
-        </div>
-      )}
-      {repeat && valid && preview.isFetching && <Loading shape="rows" />}
-      {repeat && valid && preview.isError && (
-        <Notice tone="error">
-          {errorText(preview.error)}
-          <Button onClick={() => void preview.refetch()}>{t('chat.tryAgain')}</Button>
-        </Notice>
+          {repeat && valid && preview.isFetching && <Loading shape="rows" />}
+          {repeat && valid && preview.isError && (
+            <Notice tone="error">
+              {errorText(preview.error)}
+              <Button onClick={() => void preview.refetch()}>{t('chat.tryAgain')}</Button>
+            </Notice>
+          )}
+        </>
       )}
       {error && <Notice tone="error">{error}</Notice>}
       <div className="row spread">
         <Button variant="quiet" disabled={busy} onClick={onClose}>
           {t('common.cancel')}
         </Button>
-        <Button type="submit" variant="primary" busy={busy} disabled={!ready}>
-          {t(reminder === 'new' ? 'routines.save' : 'common.save')}
+        {saved && (
+          <Button disabled={busy} onClick={runSaved}>
+            <Play size={16} aria-hidden="true" />
+            {t('routines.run')}
+          </Button>
+        )}
+        <Button type="submit" variant="primary" busy={busy} disabled={!ready || saved}>
+          {t(reminder === 'new' ? (work ? 'routines.saveWork' : 'routines.save') : 'common.save')}
         </Button>
       </div>
     </form>
