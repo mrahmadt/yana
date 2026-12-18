@@ -547,6 +547,18 @@ export class AiService {
     }
   }
 
+  // The lowest effort level a model takes, or undefined when it takes none.
+  async lowestEffort(ref: ModelRef): Promise<ModelRef['effort'] | undefined> {
+    const connection = (await this.list()).find((item) => item.id === ref.connectionId);
+    return connection?.models.find((item) => item.id === ref.model)?.efforts[0];
+  }
+
+  // A model's name as its connection lists it.
+  async modelName(ref: ModelRef): Promise<string> {
+    const connection = (await this.list()).find((item) => item.id === ref.connectionId);
+    return connection?.models.find((item) => item.id === ref.model)?.name ?? ref.model;
+  }
+
   // A chosen chat model, or null when its connection no longer offers it.
   async chosenModel(ref: ModelRef): Promise<ModelRef | null> {
     return (await this.listed(ref)) ? ref : null;

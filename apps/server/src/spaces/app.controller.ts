@@ -43,6 +43,7 @@ import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { assistants, chats, messages, spaces, user } from '../db/schema';
+import { DescribeService } from '../files/describe';
 import { type AuthedRequest, SessionGuard, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { ServerSettingsService } from '../settings/server-settings.service';
@@ -90,6 +91,7 @@ const assistantDetail = (row: AssistantRow, view: AssistantView): AssistantDetai
   model: (row.model as ModelRef | null) ?? null,
   backgroundModel: (row.backgroundModel as ModelRef | null) ?? null,
   effortLevel: row.effortLevel,
+  describeFiles: row.describeFiles,
 });
 
 const EFFORT_NAMES = { quick: 'Quick', balanced: 'Balanced', thorough: 'Thorough' } as const;
@@ -104,6 +106,7 @@ export class AppController {
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(AiService) private readonly ai: AiService,
     @Inject(ServerSettingsService) private readonly serverSettings: ServerSettingsService,
+    @Inject(DescribeService) private readonly describer: DescribeService,
   ) {}
 
   // The models a person can choose for an assistant, and the server's defaults. Only each connection's name and chat
@@ -374,6 +377,8 @@ export class AppController {
       ? await this.db.update(assistants).set(input).where(eq(assistants.id, row.id)).returning()
       : [row];
     if (!updated) throw new NotFoundException('This assistant no longer exists');
+    // Turned off: the files that waited to be described are not.
+    if (input.describeFiles === false) await this.describer.cancel(row.id);
     return assistantView(updated, space.mainAssistantId, (await this.activity([row.id])).get(row.id));
   }
 

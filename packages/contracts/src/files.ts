@@ -24,6 +24,8 @@ export type FileView = {
   // A picture: the size of its resized copy (`/api/files/:id/sized`) in pixels; null for text.
   width?: number | null;
   height?: number | null;
+  // Who wrote the description: the person, or the assistant (shown as "Written by {{name}}"); null without one.
+  descriptionBy?: 'person' | 'assistant' | null;
   // A PDF: how many pages it has (`/api/files/:id/view` opens it, `/thumbnail` shows page 1); null for other files.
   pages?: number | null;
 };
@@ -49,6 +51,10 @@ export const FileUpdateSchema = z.object({
 export const MESSAGE_FILES_MAX = 10;
 // The most pictures on one message.
 export const MESSAGE_IMAGES_MAX = 8;
+
+// Whether an assistant describes new files, and the model it sends their start (or the picture) to, by its name: for the
+// line on the Files page. `model` is null when it has none that can.
+export type DescribingView = { on: boolean; model: string | null };
 
 // What Files tells the person in an assistant's chat: its files reached 100 MB, or which it has not used for 3 months.
 export type FileNotice =

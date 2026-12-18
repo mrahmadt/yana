@@ -458,6 +458,8 @@ export const AssistantUpdateSchema = FirstAssistantSchema.omit({ photo: true })
     effortLevel: z.enum(EFFORT_LEVELS).nullable(),
     // null: the default voice.
     voice: VoiceChoiceSchema.nullable(),
+    // Whether it writes a short description of each new file.
+    describeFiles: z.boolean(),
   })
   .partial();
 export type AssistantUpdate = z.output<typeof AssistantUpdateSchema>;
@@ -468,6 +470,8 @@ export type AssistantDetail = AssistantView & {
   model: ModelRef | null;
   backgroundModel: ModelRef | null;
   effortLevel: EffortLevel | null;
+  // Whether it writes a short description of each new file (Files, "Describe new files").
+  describeFiles?: boolean;
 };
 
 // What a person can choose for an assistant: the connections' models, without the connections' details, and what

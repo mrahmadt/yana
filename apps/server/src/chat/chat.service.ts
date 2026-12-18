@@ -53,6 +53,7 @@ import {
   spaces,
   user,
 } from '../db/schema';
+import { DescribeService } from '../files/describe';
 import { FilesService, type Reader, shownName } from '../files/files.service';
 import { heavy } from '../files/images';
 import { drawPages } from '../files/pdf';
@@ -374,6 +375,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(ServerSettingsService) private readonly serverSettings: ServerSettingsService,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(FilesService) private readonly files: FilesService,
+    @Inject(DescribeService) private readonly describer: DescribeService,
   ) {
     setReplyRunner(
       (messageId, workflowId) => this.runWorkflow(messageId, workflowId),
@@ -524,6 +526,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           if (attached.length > 0 && waiting[0]) {
             await tx.insert(messageFiles).values(fileRows(waiting[0].id));
             await tx.update(files).set({ lastUsedAt: new Date() }).where(inArray(files.id, fileIds));
+            await this.sentWith(tx, fileIds, waiting[0].id);
           }
           return waiting;
         }
@@ -546,6 +549,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         if (attached.length > 0 && person) {
           await tx.insert(messageFiles).values(fileRows(person.id));
           await tx.update(files).set({ lastUsedAt: new Date() }).where(inArray(files.id, fileIds));
+          await this.sentWith(tx, fileIds, person.id);
         }
         // A new message: an earlier reply that stopped at its effort limit no longer goes on. Only once the message
         // is saved, so a Send that loses to Keep going leaves the reply going on as it is.
@@ -732,6 +736,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       else plan.push({ end: null, included: false });
     }
     return plan;
+  }
+
+  // Files added in the message box that a sent message carries: they wait to be described after its reply, with its
+  // words. Only once: a file sent again keeps the first message.
+  private async sentWith(tx: Pick<Db, 'update'>, fileIds: string[], messageId: string): Promise<void> {
+    await tx
+      .update(files)
+      .set({ descriptionState: 'waiting', descriptionMessageId: messageId })
+      .where(and(inArray(files.id, fileIds), eq(files.descriptionState, 'draft')));
   }
 
   // Stops the try of a reply that the person saw, and keeps the text it has. Null when that try is not being written.
@@ -2904,6 +2917,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             ? await savedOnce('end', () => this.endReply(run, end))
             : await this.endReply(run, end);
         if (!ended.ended) return null;
+        // Files that came with the messages it answered are described now that it has ended, however it ended.
+        void this.describer.kick(run.assistantId);
         const rows = await this.db
           .select()
           .from(messages)
