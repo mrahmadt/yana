@@ -1,4 +1,4 @@
-import { ReminderInputSchema, type RoutineRun, RoutineSwitchSchema } from '@app/contracts';
+import { ReminderInputSchema, RoutinePreviewSchema, type RoutineRun, RoutineSwitchSchema } from '@app/contracts';
 import {
   Body,
   Controller,
@@ -58,7 +58,13 @@ export class RoutinesController {
       dueAt: run.dueAt.toISOString(),
       firedAt: run.firedAt.toISOString(),
       timeZone: run.timeZone,
+      missed: run.missed,
     }));
+  }
+
+  @Post('preview')
+  preview(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.service.preview(scope(request, id), parseBody(RoutinePreviewSchema, body));
   }
 
   @Post()

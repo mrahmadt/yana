@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { DBOS } from '@dbos-inc/dbos-sdk';
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
@@ -8,6 +9,7 @@ import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { dueInstant } from './clock';
 import { deliver } from './delivery';
+import { schedule } from './schedule';
 
 // Like the reply runner, bind before DBOS recovers work at server startup. The workflow stores only an ID.
 let runner: RoutineScheduler;
@@ -124,19 +126,26 @@ export class RoutineScheduler implements OnModuleDestroy {
       if (!row?.enabled) return;
       const [current] = await dueRows(tx, occurrence);
       if (!current) return;
+      const repeat =
+        row.repeat && row.start ? schedule(row.start, row.repeat, current.timeZone, new Date(), row) : null;
       const [run] = await tx
         .insert(routineRuns)
         .values({
           id: occurrence,
           routineId: row.id,
-          dueAt: current.dueAt,
+          dueAt: repeat?.dueAt ?? current.dueAt,
+          missed: repeat?.missed ?? 0,
           firedAt: sql`clock_timestamp()`,
           timeZone: current.timeZone,
         })
         .onConflictDoNothing()
         .returning();
       if (!run) return;
-      await tx.update(routines).set({ enabled: false, done: true }).where(eq(routines.id, row.id));
+      const next = repeat?.next[0];
+      await tx
+        .update(routines)
+        .set(next ? { date: next.date, time: next.time, occurrenceId: randomUUID() } : { enabled: false, done: true })
+        .where(eq(routines.id, row.id));
       const older = tx
         .select({ id: routineRuns.id })
         .from(routineRuns)

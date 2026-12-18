@@ -1,5 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { type Reminder, ReminderInputSchema, ROUTINE_LIMIT, type RoutinesView, type ToolCall } from '@app/contracts';
+import {
+  type LocalMinute,
+  type Reminder,
+  type ReminderDraft,
+  ReminderInputSchema,
+  type Repeat,
+  RepeatSchema,
+  ROUTINE_LIMIT,
+  type RoutinePreview,
+  RoutinePreviewSchema,
+  type RoutinesView,
+  type ToolCall,
+} from '@app/contracts';
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, count, eq, inArray, sql } from 'drizzle-orm';
 import type { ToolOutcome } from '../chat/tools';
@@ -8,7 +20,8 @@ import { assistants, chats, messages, routineChanges, routines, serverSettings, 
 import { parseBody } from '../http';
 import { looksLikeSecret } from '../memory/secret-like';
 import { DB } from '../tokens';
-import { localMinute } from './clock';
+import { dueInstant, localMinute } from './clock';
+import { minutesOf, pattern, schedule } from './schedule';
 import type { RoutineCommand } from './tool';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -22,13 +35,17 @@ export type ChatWrite = RoutineOwner & {
   signal: AbortSignal;
   listBudget?: () => number;
 };
-type Changes = Omit<Reminder, 'id' | 'enabled' | 'done'> | { enabled: boolean };
+type Changes = ReminderDraft | { enabled: boolean };
+type Clock = { timeZone: string; now: Date };
 const fields = {
   id: routines.id,
   name: routines.name,
   message: routines.message,
   date: routines.date,
   time: routines.time,
+  start: routines.start,
+  repeat: routines.repeat,
+  occurrenceId: routines.occurrenceId,
   enabled: routines.enabled,
   done: routines.done,
 };
@@ -38,9 +55,57 @@ export const missing = () => new NotFoundException('This reminder no longer exis
 const stale = () => new ConflictException('This reminder has already run or changed. Check Routines.');
 const match = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
 const sensitive = (row: Pick<Reminder, 'name' | 'message'>) => looksLikeSecret(`${row.name ?? ''} ${row.message}`);
-const requireFuture = (input: Pick<Reminder, 'date' | 'time'>, now: string) => {
-  if (`${input.date} ${input.time}` <= now) throw new BadRequestException('Choose a date and time in the future.');
-};
+
+function upcoming(start: LocalMinute, repeat: Repeat, { timeZone, now }: Clock) {
+  return schedule(start, repeat, timeZone, now).next.map((slot) => slot.at.toISOString());
+}
+
+function view(row: Reminder, clock: Clock): Reminder {
+  return row.start && row.repeat ? { ...row, next: upcoming(row.start, row.repeat, clock) } : row;
+}
+
+function nextTime(start: LocalMinute, repeat: Repeat | null | undefined, { timeZone, now }: Clock) {
+  if (!repeat) {
+    if (dueInstant(start.date, start.time, timeZone) <= now)
+      throw new BadRequestException('Choose a date and time in the future.');
+    return { date: start.date, time: start.time };
+  }
+  const [next] = schedule(start, repeat, timeZone, now).next;
+  if (!next) throw new BadRequestException('Choose another start time.');
+  return { date: next.date, time: next.time };
+}
+
+// JSONB can reorder keys. Weekdays are sorted before storing, so their selection order doesn't count as an edit.
+const ruleKey = (r?: Repeat | null) => (r ? JSON.stringify(r, Object.keys(r).sort()) : null);
+
+function definition(row: Reminder | null, draft: ReminderDraft, clock: Clock) {
+  const repeat = draft.repeat === undefined ? (row?.repeat ?? null) : draft.repeat;
+  if (repeat && 'days' in repeat) repeat.days?.sort((a, b) => a - b);
+  const start = { date: draft.date, time: draft.time };
+  const previous = row?.start ?? row;
+  const same =
+    previous &&
+    previous.date === start.date &&
+    previous.time === start.time &&
+    ruleKey(row?.repeat) === ruleKey(repeat);
+  if (!same && draft.version && draft.version !== row?.occurrenceId) throw stale();
+  if (repeat) parseBody(RoutinePreviewSchema, { ...start, repeat });
+  const when = same && row ? { date: row.date, time: row.time } : nextTime(start, repeat, clock);
+  return {
+    ...when,
+    repeat,
+    start: repeat ? start : null,
+    message: draft.message,
+    name: draft.name,
+    ...(!same && row?.done && { done: false, enabled: true }),
+  };
+}
+
+function whenSaved(row: Reminder, clock: Clock) {
+  if (!row.repeat || !row.start) return `${row.date} ${row.time} (${clock.timeZone})`;
+  const dates = upcoming(row.start, row.repeat, clock).map((at) => localMinute(new Date(at), clock.timeZone));
+  return `${pattern(row.repeat, row.start.time)}. ${row.enabled ? 'Next' : 'If resumed'}: ${dates.join(', ')} (${clock.timeZone})`;
+}
 
 // Keep a small, non-sensitive receipt, not the model's input. The receipt id never goes to the model.
 function reported(change: typeof routineChanges.$inferSelect, assistantId: string): ToolOutcome {
@@ -72,17 +137,25 @@ export class RoutinesService {
       .innerJoin(serverSettings, eq(serverSettings.id, 1))
       .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
     if (!row) throw new NotFoundException('This assistant no longer exists.');
-    return { timeZone: row.timeZone, now: localMinute(new Date(), row.timeZone) };
+    return { timeZone: row.timeZone, now: new Date() };
+  }
+
+  async preview(owner: RoutineOwner, input: LocalMinute & { repeat?: Repeat | null }): Promise<RoutinePreview> {
+    const clock = await this.clock(this.db, owner);
+    const next = input.repeat
+      ? upcoming(input, input.repeat, clock)
+      : [dueInstant(input.date, input.time, clock.timeZone).toISOString()];
+    return { timeZone: clock.timeZone, next };
   }
 
   async list(owner: RoutineOwner): Promise<RoutinesView> {
-    const { timeZone } = await this.clock(this.db, owner);
+    const clock = await this.clock(this.db, owner);
     const rows = await this.db
       .select(fields)
       .from(routines)
       .where(mine(owner))
       .orderBy(routines.date, routines.time, routines.id);
-    return { timeZone, routines: rows };
+    return { timeZone: clock.timeZone, routines: rows.map((row) => view(row, clock)) };
   }
 
   // Serialize duplicate checks and the last slot with all other writes for this assistant.
@@ -109,8 +182,8 @@ export class RoutinesService {
     return this.db.transaction(async (tx) => {
       await this.lock(tx, owner);
       const before = id ? await this.find(tx, owner, id) : null;
-      const { now } = await this.clock(tx, owner);
-      return this.apply(tx, owner, before, change, now, randomUUID());
+      const clock = await this.clock(tx, owner);
+      return view(await this.apply(tx, owner, before, change, clock, randomUUID()), clock);
     });
   }
 
@@ -119,31 +192,45 @@ export class RoutinesService {
     owner: RoutineOwner,
     row: Reminder | null,
     change: Changes,
-    now: string,
+    clock: Clock,
     occurrenceId: string,
   ): Promise<Reminder> {
     if (!row) {
       if ('enabled' in change) throw missing();
-      requireFuture(change, now);
+      const draft = definition(null, change, clock);
       const [total] = await tx.select({ n: count() }).from(routines).where(mine(owner));
       if (total && total.n >= ROUTINE_LIMIT)
         throw new BadRequestException('Delete a reminder to make room for another.');
       const [added] = await tx
         .insert(routines)
-        .values({ ...change, userId: owner.userId, assistantId: owner.assistantId, occurrenceId })
+        .values({ ...draft, userId: owner.userId, assistantId: owner.assistantId, occurrenceId })
         .returning(fields);
       if (!added) throw missing();
       return added;
     }
-    const moved = 'date' in change && (change.date !== row.date || change.time !== row.time);
+    let values: Partial<typeof routines.$inferInsert>;
     if ('enabled' in change) {
       if (row.done && change.enabled)
         throw new BadRequestException('Edit the date or time to set this reminder again.');
-      if (change.enabled) requireFuture(row, now);
-    } else if (moved) requireFuture(change, now);
+      if (row.enabled === change.enabled) return row;
+      values = { ...change, ...(change.enabled && nextTime(row.start ?? row, row.repeat, clock)) };
+    } else {
+      const draft = definition(row, change, clock);
+      if (
+        row.name === draft.name &&
+        row.message === draft.message &&
+        row.date === draft.date &&
+        row.time === draft.time &&
+        row.start?.date === draft.start?.date &&
+        row.start?.time === draft.start?.time &&
+        ruleKey(row.repeat) === ruleKey(draft.repeat)
+      )
+        return row;
+      values = draft;
+    }
     const [saved] = await tx
       .update(routines)
-      .set({ ...change, occurrenceId, ...(moved && row.done && { done: false, enabled: true }) })
+      .set({ ...values, occurrenceId })
       .where(and(mine(owner), eq(routines.id, row.id)))
       .returning(fields);
     if (!saved) throw missing();
@@ -173,12 +260,17 @@ export class RoutinesService {
       const visible = rows.filter((row) => !sensitive(row)).slice(offset);
       const reminders = [];
       let budget = Math.min(3200, call.listBudget?.() ?? 3200);
-      for (const row of visible) {
+      for (const { occurrenceId: _, ...row } of visible) {
         const preview = (row.name?.length ?? 0) > 100 || row.message.length > 300;
         const item = {
           ...row,
           name: row.name?.slice(0, 100),
           message: row.message.slice(0, 300),
+          ...(row.repeat &&
+            row.start && {
+              schedule: pattern(row.repeat, row.start.time),
+              next: row.next?.map((at) => localMinute(new Date(at), timeZone)),
+            }),
           ...(preview && { preview }),
         };
         budget -= Buffer.byteLength(JSON.stringify(item)) + 1;
@@ -210,51 +302,52 @@ export class RoutinesService {
           ),
         );
       if (prior) return reported(prior, call.assistantId);
-      const { now, timeZone } = await this.clock(tx, call);
+      const clock = await this.clock(tx, call);
+      const { timeZone } = clock;
       let before: Reminder | null = input.id ? await this.find(tx, call, input.id) : null;
       const occurrenceId = randomUUID();
       let summary: string;
       let saved: Reminder;
       call.signal.throwIfAborted();
       if (input.action === 'save') {
-        const stamp = input.minutes
-          ? localMinute(new Date(call.sentAt.getTime() + input.minutes * 60000), timeZone)
-          : null;
-        if (stamp && (input.date || input.time))
-          throw new BadRequestException('Choose either a date and time or a delay.');
-        const draft = parseBody(ReminderInputSchema, {
-          name: input.name,
-          message: input.message ?? before?.message,
-          date: stamp?.slice(0, 10) ?? input.date ?? before?.date,
-          time: stamp?.slice(11) ?? input.time ?? before?.time,
-        });
         if (!input.id) {
           const rows = await tx.select(fields).from(routines).where(mine(call)).for('update');
           const matches = rows.filter(
             (row) =>
               !row.done &&
-              (draft.name && row.name
-                ? match(row.name) === match(draft.name)
-                : match(row.message) === match(draft.message)),
+              (input.name && row.name
+                ? match(row.name) === match(input.name)
+                : input.message && match(row.message) === match(input.message)),
           );
           if (matches.length > 1)
             throw new BadRequestException('Several reminders match. Ask which one and use its ID.');
           before = matches[0] ?? null;
         }
-        if (before && input.name === undefined) draft.name = before.name;
+        const repeat =
+          input.repeat === undefined ? (before?.repeat ?? null) : parseBody(RepeatSchema.nullable(), input.repeat);
+        const previous = repeat ? before?.start : before;
+        if (input.minutes && (input.date || input.time || repeat))
+          throw new BadRequestException('Choose either a date and time, a repeat or a one-time delay.');
+        const relative = repeat?.kind === 'interval' && !repeat.until && !previous && !input.time;
+        const delay = relative ? minutesOf(repeat) : input.minutes;
+        const at = new Date(call.sentAt.getTime() + (delay ?? 0) * 60000);
+        if (!Number.isFinite(at.getTime())) throw new BadRequestException('Choose a shorter repeat.');
+        const stamp = localMinute(at, timeZone);
+        const draft = parseBody(ReminderInputSchema, {
+          name: input.name ?? before?.name,
+          message: input.message ?? before?.message,
+          date:
+            input.date ?? (delay ? stamp.slice(0, 10) : (previous?.date ?? (repeat ? stamp.slice(0, 10) : undefined))),
+          time: input.time ?? (delay ? stamp.slice(11) : (previous?.time ?? (repeat ? '09:00' : undefined))),
+          repeat,
+        });
         if (sensitive(draft)) throw new BadRequestException('Keep passwords and codes out of reminders.');
-        if (
-          before &&
-          before.date === draft.date &&
-          before.time === draft.time &&
-          before.name === draft.name &&
-          before.message === draft.message
-        ) {
-          const same = `Reminder already ${before.enabled ? 'set' : 'paused'} for ${draft.date} ${draft.time} (${timeZone})`;
-          return { status: 'done' as const, summary: same, output: { id: before.id, result: same } };
+        saved = await this.apply(tx, call, before, draft, clock, occurrenceId);
+        const same = saved.occurrenceId !== occurrenceId;
+        summary = `Reminder ${same ? 'already ' : ''}${saved.enabled ? 'set' : 'paused'}${saved.repeat ? ' · ' : ' for '}${whenSaved(saved, clock)}`;
+        if (same) {
+          return { status: 'done' as const, summary, output: { id: saved.id, result: summary } };
         }
-        saved = await this.apply(tx, call, before, draft, now, occurrenceId);
-        summary = `Reminder ${saved.enabled ? 'set' : 'paused'} for ${saved.date} ${saved.time} (${timeZone})`;
       } else {
         if (!before) throw new BadRequestException('List reminders first and provide the reminder ID.');
         if (input.action === 'delete') {
@@ -267,10 +360,8 @@ export class RoutinesService {
             const same = `Reminder already ${before.done ? 'finished' : enabled ? 'on' : 'paused'}`;
             return { status: 'done' as const, summary: same, output: { id: before.id, result: same } };
           }
-          saved = await this.apply(tx, call, before, { enabled }, now, occurrenceId);
-          summary = saved.enabled
-            ? `Resumed reminder for ${saved.date} ${saved.time} (${timeZone})`
-            : 'Paused reminder';
+          saved = await this.apply(tx, call, before, { enabled }, clock, occurrenceId);
+          summary = saved.enabled ? `Resumed reminder · ${whenSaved(saved, clock)}` : 'Paused reminder';
         }
       }
       call.signal.throwIfAborted();
@@ -319,10 +410,18 @@ export class RoutinesService {
       if (!change.before) await this.erase(tx, owner, current.id);
       else {
         const { id: _, ...previous } = change.before;
-        if (previous.enabled) requireFuture(previous, (await this.clock(tx, owner)).now);
+        const when = previous.enabled
+          ? nextTime(previous.start ?? previous, previous.repeat, await this.clock(tx, owner))
+          : {};
         await tx
           .update(routines)
-          .set({ ...previous, occurrenceId: randomUUID() })
+          .set({
+            ...previous,
+            ...when,
+            start: previous.start ?? null,
+            repeat: previous.repeat ?? null,
+            occurrenceId: randomUUID(),
+          })
           .where(target);
       }
       await tx.update(routineChanges).set({ undone: true, before: null }).where(eq(routineChanges.id, receiptId));
