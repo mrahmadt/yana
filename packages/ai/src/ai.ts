@@ -706,9 +706,12 @@ export type ChatTool = {
     | { text: string; images: ImageRef[]; documents?: PdfRef[] }
     | null
     | Promise<{ text: string; images: ImageRef[]; documents?: PdfRef[] } | null>;
-  // Asks the person before the call runs: it waits for the answer outside the call's saved step, which runs only when
-  // the call is allowed. A denied call gives the model DENIED with the reason, and never runs.
-  approve?: (input: unknown, call: { id: string; step: number }) => Promise<{ allowed: boolean; reason?: string }>;
+  // Called before each call of the tool runs, outside the call's saved step (also when a recovered reply replays it):
+  // it may wait, as for the person's approval. A call that is not allowed never runs, and the model gets `result`.
+  approve?: (
+    input: unknown,
+    call: { id: string; step: number },
+  ) => Promise<{ allowed: true } | { allowed: false; result: unknown }>;
 };
 
 // What a reply gives, in the order it comes: pieces of its text, its tool calls with what each gave back, and after
@@ -800,11 +803,26 @@ export function isStuck(
 
 const TOOL_FAILED = 'The tool failed. Say so plainly.';
 // What the model is told of a call that the person did not allow.
-export const deniedResult = (reason: string) => ({
+// `wrote`: the person wrote a new message instead of answering, which the reply answers.
+export const deniedResult = (reason: string, wrote = false) => ({
   denied: true,
   reason,
-  note: 'The person did not allow this. Do not try it again in this reply. Say plainly that you did not do it, and ask what they want instead.',
+  note: wrote
+    ? 'The person did not allow this. Do not try it again in this reply. The person wrote a new message instead; answer that message.'
+    : 'The person did not allow this. Do not try it again in this reply. Say plainly that you did not do it, and ask what they want instead.',
 });
+
+// A call's id as Yana shows it: the provider's, with the number of its occurrence from the second on, as some models
+// give the same id to several calls of a reply. Each of the reply's channels (the calls in the stream, the calls
+// that run, their results) counts on its own: they see the calls in the same order.
+function callIds() {
+  const seen = new Map<string, number>();
+  return (id: string) => {
+    const count = (seen.get(id) ?? 0) + 1;
+    seen.set(id, count);
+    return count === 1 ? id : `${id}~${count}`;
+  };
+}
 
 // The messages of a later model call within the room: the oldest leave first, never the newest message of the person
 // or what follows it, and what is left starts with a message of the person.
@@ -874,22 +892,25 @@ function sdkTools(tools: Record<string, ChatTool>, step: () => number, load?: Im
   );
 }
 
-// The tools whose calls the person approves first: an `execute` around the (durable) one asks, and runs it only when
-// allowed. The wait is outside the call's saved step: a step cannot wait for a message, and a denied call saves none.
-function asking(tools: Record<string, unknown>, chatTools: Record<string, ChatTool>, step: () => number) {
+// The tools with Yana's ids and a check before each call: an `execute` around the (durable) one, outside its saved
+// step, gives the call its id and asks `approve` (which may wait for the person); the call runs only when allowed. A
+// call that is not allowed saves no step.
+function checked(tools: Record<string, unknown>, chatTools: Record<string, ChatTool>, step: () => number) {
+  const ids = callIds();
   return Object.fromEntries(
     Object.entries(tools).map(([name, definition]) => {
       const approve = chatTools[name]?.approve;
       const inner = definition as { execute?: (input: unknown, options: { toolCallId: string }) => unknown };
-      if (!approve || !inner.execute) return [name, definition];
+      if (!inner.execute) return [name, definition];
       const execute = inner.execute;
       return [
         name,
         {
           ...inner,
           execute: async (input: unknown, options: { toolCallId: string }) => {
-            const answer = await approve(input, { id: options.toolCallId, step: step() });
-            return answer.allowed ? execute(input, options) : deniedResult(answer.reason ?? '');
+            const id = ids(options.toolCallId);
+            const answer = approve ? await approve(input, { id, step: step() }) : { allowed: true as const };
+            return answer.allowed ? execute(input, { ...options, toolCallId: id }) : answer.result;
           },
         },
       ];
@@ -972,7 +993,7 @@ export async function* streamReply(
       const offered: ToolSet | undefined =
         local || ownSearch
           ? ({
-              ...(local && asking(request.durable ? request.durable.tools(local) : local, kept ?? {}, () => current)),
+              ...(local && checked(request.durable ? request.durable.tools(local) : local, kept ?? {}, () => current)),
               ...ownSearch?.tools,
             } as ToolSet)
           : undefined;
@@ -1035,6 +1056,8 @@ export async function* streamReply(
         }),
       });
       let step = 0;
+      const shownIds = callIds();
+      const endedIds = callIds();
       // Google can repeat a tool call's queries in the metadata at the end of the same step.
       const reported = new Set<string>();
       for await (const part of result.fullStream) {
@@ -1063,7 +1086,7 @@ export async function* streamReply(
           for (const query of queries) reported.add(query);
           yield {
             type: 'tool-call',
-            id: part.toolCallId,
+            id: shownIds(part.toolCallId),
             name: part.toolName,
             ...(part.providerExecuted && { own: true as const, ...(queries.length && { queries }) }),
           };
@@ -1075,14 +1098,14 @@ export async function* streamReply(
           for (const query of queries) reported.add(query);
           yield {
             type: 'tool-result',
-            id: part.toolCallId,
+            id: endedIds(part.toolCallId),
             output: part.output,
             ...(part.providerExecuted && { own: true as const }),
             ...((kind === 'search' || kind === 'openPage' || kind === 'findInPage') && { action: kind }),
             ...(queries.length && { queries }),
           };
         }
-        if (part.type === 'tool-error') yield { type: 'tool-error', id: part.toolCallId };
+        if (part.type === 'tool-error') yield { type: 'tool-error', id: endedIds(part.toolCallId) };
         if (part.type === 'source' && part.sourceType === 'url')
           yield { type: 'source', url: part.url, title: part.title ?? '' };
         // The provider's answer broke off: what came is not the whole reply.
