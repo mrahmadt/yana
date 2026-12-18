@@ -3,6 +3,7 @@ import { AiError, type ChatTool, type ChatTurn, type SavedStep } from '@app/ai';
 import type {
   ChatMessage,
   ChatView,
+  EffortLevel,
   MemorySettings,
   MessageFile,
   ModelRef,
@@ -361,6 +362,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       );
     return {
       chatId: chat.id,
+      ...(chat.deletedThrough > 0 && { deletedThrough: chat.deletedThrough }),
       hasEarlier,
       summary: await this.summaryMark(chat.id),
       messages: rows.reverse().map((row) => {
@@ -497,7 +499,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // Under the chat's lock: the send's own transaction, so that it needs no second connection.
     db: Reader = this.db,
   ): Promise<{ end: number | null; included: boolean }[]> {
-    const multiplier = multiplierOf(await this.calibration({ chatId: chat.id, model }, db));
+    const multiplier = await this.multiplier(chat.id, model.ref, db);
     // The task being written is the reply that streams and the replies it took on; the messages after the newest reply
     // of another task are the ones it answers, as `request()` counts them: their words and files count too.
     const replies = await db
@@ -1111,7 +1113,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return { text: row.text, assistantId: chat.assistantId };
   }
 
-  private async own(userId: string, chatId: string): Promise<ChatRow> {
+  async own(userId: string, chatId: string): Promise<ChatRow> {
     const [chat] = await this.db
       .select()
       .from(chats)
@@ -1121,10 +1123,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // The model that writes the chat's replies, with its window: the assistant's reply model.
-  private async model(chat: ChatRow): Promise<Model> {
+  async model(chat: ChatRow): Promise<Model> {
     const ref = (await this.ai.assistantModels(chat.assistantId)).reply;
     if (!ref) throw new BadRequestException(NO_MODEL);
     return { ref, ...(await this.ai.windowOf(ref)) };
+  }
+
+  // Includes the short interval between saving a finished reply and scheduling its memory and summary work.
+  writing(chatId: string): boolean {
+    return [...this.runs.values()].some((run) => run.chatId === chatId);
   }
 
   // Tells the person's pages that a message changed after it ended, as when learning added lines to a reply.
@@ -1478,19 +1485,33 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     };
   }
 
-  private async request(run: Run, window: number) {
+  // Shared by a reply and the commands that report or use the chat's settings.
+  async participants(chatId: string) {
     const [found] = await this.db
       .select({ assistant: assistants, space: spaces, person: user })
       .from(chats)
       .innerJoin(assistants, eq(assistants.id, chats.assistantId))
       .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
       .innerJoin(user, eq(user.id, chats.userId))
-      .where(eq(chats.id, run.chatId));
+      .where(eq(chats.id, chatId));
     if (!found) throw new NotFoundException('This chat no longer exists');
-    const { assistant, space, person } = found;
+    const { space, person } = found;
     const zone = space.timeZone ?? person.timeZone ?? (await this.settings.get()).timeZone;
     const firstName = person.name.trim().split(/\s+/)[0] || 'the person';
-    const multiplier = multiplierOf(await this.calibration(run));
+    return { ...found, zone, firstName };
+  }
+
+  async effort(choice: EffortLevel | null) {
+    const settings = await this.serverSettings.effort();
+    const chosen = choice ?? settings.defaultLevel;
+    const level =
+      EFFORT_LEVELS.indexOf(chosen) > EFFORT_LEVELS.indexOf(settings.highestLevel) ? settings.highestLevel : chosen;
+    return { level, limits: settings.levels[level] };
+  }
+
+  private async request(run: Run, window: number) {
+    const { assistant, space, person, zone, firstName } = await this.participants(run.chatId);
+    const multiplier = await this.multiplier(run.chatId, run.model.ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * multiplier);
     // A smaller window, as after a refusal, also asks for less output.
     const effective = Math.min(window, run.model.window);
@@ -1511,15 +1532,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .join('\n')
       .slice(-4000);
     const memory = await this.memory.forReply(assistant.id, person.id, newest);
-    // The assistant's effort level, or the server's default.
-    const effortSettings = await this.serverSettings.effort();
-    // The assistant's level, at most the highest that the admin allows.
-    const chosen = assistant.effortLevel ?? effortSettings.defaultLevel;
-    const level =
-      EFFORT_LEVELS.indexOf(chosen) > EFFORT_LEVELS.indexOf(effortSettings.highestLevel)
-        ? effortSettings.highestLevel
-        : chosen;
-    const limits = effortSettings.levels[level];
+    const { limits } = await this.effort(assistant.effortLevel);
     // The AI's own search, when the admin turned it on and the model's route offers it.
     const searchSettings = await this.serverSettings.searchSettings();
     let ownSearch = searchSettings?.useModelSearch
@@ -1803,15 +1816,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // The provider's count of the newest reply's first call in this chat on this model, with Yana's estimate of it.
-  private async calibration(run: Pick<Run, 'chatId' | 'model'>, db: Reader = this.db) {
+  async multiplier(chatId: string, ref: ModelRef, db: Reader = this.db) {
     const [row] = await db
       .select({ estimate: aiUsage.estimate, input: aiUsage.input })
       .from(aiUsage)
       .where(
         and(
-          eq(aiUsage.chatId, run.chatId),
-          eq(aiUsage.connectionId, run.model.ref.connectionId),
-          eq(aiUsage.model, run.model.ref.model),
+          eq(aiUsage.chatId, chatId),
+          eq(aiUsage.connectionId, ref.connectionId),
+          eq(aiUsage.model, ref.model),
           eq(aiUsage.kind, 'reply'),
           eq(aiUsage.step, 0),
           isNotNull(aiUsage.estimate),
@@ -1820,7 +1833,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       )
       .orderBy(desc(aiUsage.createdAt))
       .limit(1);
-    return row;
+    return multiplierOf(row);
   }
 
   // The address that a page read opens for the one the model asked for, or null: only an address that the person

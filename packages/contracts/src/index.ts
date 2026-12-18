@@ -332,6 +332,7 @@ export type AssistantView = {
   isMain: boolean;
   // Its chat, null until it is first opened; the newest reply in it, and the reply the person has seen last.
   chatId: string | null;
+  deletedThrough?: number;
   newest: ReplyMark | null;
   read: ReadMark;
 };
