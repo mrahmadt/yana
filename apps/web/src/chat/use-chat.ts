@@ -111,5 +111,8 @@ export function useChat(assistantId: string) {
     }
   }, [assistantId, oldest]);
 
-  return { ...state, busy, problem, send, stop, retry, keepGoing, earlier, loadingEarlier };
+  // Reads the chat again, as after a file of its messages was deleted elsewhere.
+  const reloadChat = useCallback(() => reload.current(), []);
+
+  return { ...state, busy, problem, send, stop, retry, keepGoing, earlier, loadingEarlier, reload: reloadChat };
 }

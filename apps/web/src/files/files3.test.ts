@@ -3,11 +3,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api';
 import { FileRow, FolderChips, foldersOf, inFolder, MoveForm, RenameForm } from '../app/files-page';
 import { startI18n } from '../i18n';
 import { AttachChip, MessageFiles } from './files';
-import { FileNoticeCard, FileNotices } from './notices';
+import { deleteFromCard, FileNoticeCard, FileNotices, noticeAction } from './notices';
 
 beforeAll(() => startI18n(['en']));
 
@@ -222,5 +223,34 @@ describe('notices of Files', () => {
     client.setQueryData(['notices', 'a1'], []);
     const assistant = { id: 'a1', spaceId: 's1', name: 'Nora' } as AssistantView;
     expect(withApp(createElement(FileNotices, { assistant }), client)).toBe('');
+  });
+});
+
+describe('deleting from the card of unused files', () => {
+  it('asks the card’s own route, then reads the chat and Files again', async () => {
+    const request = vi.fn(async () => undefined);
+    const afterDelete = vi.fn(async () => {});
+    await deleteFromCard('n2', 'f7', afterDelete, request as never);
+    expect(request).toHaveBeenCalledWith('POST', '/api/notices/n2/files/f7/delete');
+    expect(afterDelete).toHaveBeenCalledOnce();
+  });
+
+  it('shows the server’s words and reads the notices again when the file left the card (409)', async () => {
+    const words = 'Nora used this file since, so it is no longer on the card.';
+    const request = vi.fn(async () => {
+      throw new ApiError(words, 409);
+    });
+    const afterDelete = vi.fn(async () => {});
+    const reload = vi.fn(async () => {});
+    const error = await noticeAction(() => deleteFromCard('n2', 'f7', afterDelete, request as never), reload);
+    expect(error).toBe(words);
+    expect(afterDelete).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('reads the notices again after an action that worked, with no error', async () => {
+    const reload = vi.fn(async () => {});
+    expect(await noticeAction(async () => {}, reload)).toBeNull();
+    expect(reload).toHaveBeenCalledOnce();
   });
 });

@@ -12,7 +12,14 @@ import { FileIcon } from './files';
 
 // What Files tells the person at the end of an assistant's chat: its files reached 100 MB, or which it has not used
 // for 3 months. Read when the chat opens, when the server says they changed, and when the event stream starts again.
-export function FileNotices({ assistant }: { assistant: AssistantView }) {
+export function FileNotices({
+  assistant,
+  onFileDeleted,
+}: {
+  assistant: AssistantView;
+  // A file was deleted: the chat reads its messages again, so that their cards show it removed.
+  onFileDeleted?: () => void;
+}) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -23,7 +30,7 @@ export function FileNotices({ assistant }: { assistant: AssistantView }) {
   });
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<FileView | null>(null);
+  const [deleting, setDeleting] = useState<{ notice: string; file: FileView } | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: listens for as long as the assistant's chat is open.
   useEffect(() => {
@@ -40,14 +47,8 @@ export function FileNotices({ assistant }: { assistant: AssistantView }) {
   const act = async (id: string, request: () => Promise<unknown>) => {
     setBusy(id);
     setError(null);
-    try {
-      await request();
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(null);
-      await queryClient.invalidateQueries({ queryKey: key });
-    }
+    setError(await noticeAction(request, () => queryClient.invalidateQueries({ queryKey: key })));
+    setBusy(null);
   };
   const close = (notice: FileNotice) => act(notice.id, () => api('POST', `/api/notices/${notice.id}/close`));
   const files = () => queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
@@ -73,28 +74,58 @@ export function FileNotices({ assistant }: { assistant: AssistantView }) {
               await files();
             })
           }
-          onDelete={setDeleting}
+          onDelete={(file) => setDeleting({ notice: notice.id, file })}
         />
       ))}
       <ConfirmDialog
         open={deleting !== null}
-        title={t('files.deleteTitle', { name: deleting?.name ?? '' })}
+        title={t('files.deleteTitle', { name: deleting?.file.name ?? '' })}
         body={<p>{t('files.deleteBody', { assistant: assistant.name })}</p>}
         confirmLabel={t('files.deleteConfirm')}
-        busy={deleting !== null && busy === deleting.id}
+        busy={deleting !== null && busy === deleting.file.id}
         onClose={() => setDeleting(null)}
         onConfirm={() => {
-          const file = deleting;
-          if (!file) return;
-          void act(file.id, async () => {
-            await api('DELETE', `/api/files/${file.id}`);
-            queryClient.removeQueries({ queryKey: ['file-text', file.id] });
-            await files();
-          }).then(() => setDeleting(null));
+          if (!deleting) return;
+          const { notice, file } = deleting;
+          void act(file.id, () =>
+            deleteFromCard(notice, file.id, async () => {
+              queryClient.removeQueries({ queryKey: ['file-text', file.id] });
+              onFileDeleted?.();
+              await files();
+            }),
+          ).then(() => setDeleting(null));
         }}
       />
     </div>
   );
+}
+
+// An action on a notice: its error, if any, for the card. The notices are read again after it, whatever happened: a
+// card that changed meanwhile (a file used or kept since) shows as it is now.
+export async function noticeAction(
+  request: () => Promise<unknown>,
+  reload: () => Promise<unknown>,
+): Promise<string | null> {
+  let error: string | null = null;
+  try {
+    await request();
+  } catch (cause) {
+    error = errorText(cause);
+  }
+  await reload();
+  return error;
+}
+
+// Deletes a file from the card of unused files. The server refuses (409) a file that left the card since; only a
+// deletion that happened is followed by `afterDelete`.
+export async function deleteFromCard(
+  noticeId: string,
+  fileId: string,
+  afterDelete: () => Promise<void>,
+  request: typeof api = api,
+): Promise<void> {
+  await request('POST', `/api/notices/${noticeId}/files/${fileId}/delete`);
+  await afterDelete();
 }
 
 // One notice, in Clarity's notice look. `busy`: the id of the notice or file whose action is on its way.
