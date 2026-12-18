@@ -98,16 +98,35 @@ describe('the line of a file read', () => {
 });
 
 describe('a removed file of a call', () => {
-  it('stays removed when a later copy of the reply still has it', () => {
-    const removed = call({ file: { id: null, name: ARABIC, kind: 'text' } });
-    let state = reduceChat(emptyChat, {
-      type: 'loaded',
-      view: { chatId: 'c1', messages: [reply([removed])], hasEarlier: false, summary: null },
-    });
-    state = reduceChat(state, {
-      type: 'event',
-      event: { type: 'message', chatId: 'c1', assistantId: 'a1', message: reply([call({})], { attempt: 2 }) },
-    });
+  const removed = call({ file: { id: null, name: ARABIC, kind: 'text' } });
+  const load = (messages: ChatMessage[], state = emptyChat) =>
+    reduceChat(state, { type: 'loaded', view: { chatId: 'c1', messages, hasEarlier: false, summary: null } });
+  const event = (state: typeof emptyChat, message: ChatMessage) =>
+    reduceChat(state, { type: 'event', event: { type: 'message', chatId: 'c1', assistantId: 'a1', message } });
+
+  it('shows as removed when a reload says so, though the page had its id', () => {
+    const state = load([reply([removed])], load([reply([call({})])]));
     expect(state.messages[0]?.tools[0]?.file?.id).toBeNull();
+    const html = opening(createElement(Reply, { message: state.messages[0] as ChatMessage, name: 'Nora' }));
+    expect(html).toContain('class="file-card removed"');
+    expect(html).not.toContain(`aria-label="Preview ${ARABIC}"`);
+  });
+
+  it('stays removed when a late copy of the same try still has it', () => {
+    const state = event(load([reply([removed])]), reply([call({})]));
+    expect(state.messages[0]?.tools[0]?.file?.id).toBeNull();
+  });
+
+  it('does not pass to a new try that reuses the call id', () => {
+    const fresh = call({ file: { id: 'f2', name: ARABIC, kind: 'text' } });
+    const state = event(load([reply([removed])]), reply([fresh], { attempt: 2 }));
+    expect(state.messages[0]?.attempt).toBe(2);
+    expect(state.messages[0]?.tools[0]?.file?.id).toBe('f2');
+  });
+
+  it('does not pass to another file on the same call', () => {
+    const other = call({ file: { id: 'f3', name: 'other.txt', kind: 'text' } });
+    const state = event(load([reply([removed])]), reply([other], { tools: [other, call({ id: 'c9' })] }));
+    expect(state.messages[0]?.tools.find((item) => item.id === 'c1')?.file?.id).toBe('f3');
   });
 });
