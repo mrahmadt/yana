@@ -613,7 +613,6 @@
       "choose": "Use the arrow keys to choose a command and Enter to run it. Escape closes the list.",
       "unknown": "Unknown command. Type /help to see available commands.",
       "findHint": "Type the words to find after /find.",
-      "usesAI": "Uses AI",
       "descriptions": {
         "help": "Show all chat commands",
         "about": "Check models, context and memory",
