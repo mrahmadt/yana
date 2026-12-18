@@ -95,6 +95,7 @@ export default interface Resources {
         "compacting": "Summarizing older messages with AI…",
         "context": "Context per request",
         "contextWindow": "Model limit",
+        "countUnavailable": "Not available",
         "descriptions": {
           "about": "Check models, context and memory",
           "compact": "Summarize older messages for future replies",
@@ -154,9 +155,8 @@ export default interface Resources {
         "tokens_other": "{{amount}} tokens",
         "total": "Total",
         "unknown": "Unknown command. Type /help to see available commands.",
-        "unreported": "Not reported",
         "usage": "Usage",
-        "usageHint": "Today starts at midnight {{zone}}. A dash means the model didn’t report a count.",
+        "usageHint": "Today starts at midnight {{zone}}. A dash means no count is available.",
         "you": "You"
       },
       "copied": "Copied",
