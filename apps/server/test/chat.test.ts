@@ -1898,6 +1898,36 @@ describe('manual routine work', () => {
     }
   });
 
+  it('stops a running routine retry without a later delivery or failure', async () => {
+    const { ManualRuns } = await import('../src/routines/run');
+    const { id, runs, row, history } = await scheduled(true);
+    const runner = yana.app.get(ManualRuns);
+    const before = ai.requests.length;
+    try {
+      ai.fail = 503;
+      const started = (await admin.post(runs)).json;
+      await waitingForRetry(history);
+      ai.fail = 0;
+      ai.hold = true;
+      await yana.db.pool.query("update routine_runs set retry_at=now()-interval '1 minute' where id=$1", [started.id]);
+      await runner.sweep();
+      await vi.waitFor(() => expect(ai.requests.length - before).toBe(2), { timeout: 8000 });
+      await runner.execute(started.id);
+      expect((await admin.post(`${runs}/${started.id}/stop`)).status).toBe(204);
+      ai.hold = false;
+      ai.release();
+      await runner.sweep();
+      expect((await history())[0]).toMatchObject({ status: 'stopped', retried: true, retryAt: null });
+      expect(await row()).toMatchObject({ running: null, failures: 0 });
+      expect(await messagesOf(admin, id)).toEqual([]);
+      expect(ai.requests.length - before).toBe(2);
+    } finally {
+      ai.fail = 0;
+      ai.hold = false;
+      ai.release();
+    }
+  });
+
   it('does not schedule a routine retry after a tool call, partial text or a provider search', async () => {
     const { runs, wait, history } = await create();
     const before = ai.requests.length;

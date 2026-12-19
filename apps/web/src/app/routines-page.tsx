@@ -1,5 +1,6 @@
 import {
   MESSAGE_MAX,
+  needsAttention,
   type ReminderInput,
   ROUTINE_LIMIT,
   type Routine,
@@ -134,8 +135,8 @@ function RunHistory({ path, userId }: { path: string; userId: string }) {
         const stamp = (at: string) =>
           formatDate(at, { timeZone: run.timeZone, dateStyle: 'medium', timeStyle: 'short' });
         const started = run.startedAt ?? run.firedAt;
-        const skipped = run.status === 'skipped';
-        const late = !run.manual && !skipped && Date.parse(started) >= Date.parse(run.dueAt) + 60_000;
+        const neverStarted = !run.startedAt && run.status !== 'complete' && run.status !== 'quiet';
+        const late = !run.manual && !neverStarted && Date.parse(started) >= Date.parse(run.dueAt) + 60_000;
         return (
           <li key={run.id}>
             <div className="stack-8">
@@ -143,10 +144,22 @@ function RunHistory({ path, userId }: { path: string; userId: string }) {
                 <span className="label">{t(`routines.status.${run.status}`)}</span>
               )}
               <span>
-                {t(skipped ? 'routines.scheduledFor' : run.manual ? 'routines.manual' : 'routines.fired', {
-                  at: stamp(skipped ? run.dueAt : started),
-                })}
+                {t(
+                  neverStarted
+                    ? run.manual
+                      ? 'routines.queuedAt'
+                      : 'routines.scheduledFor'
+                    : run.manual
+                      ? 'routines.manual'
+                      : 'routines.fired',
+                  {
+                    at: stamp(neverStarted && !run.manual ? run.dueAt : started),
+                  },
+                )}
               </span>
+              {run.retryAt && <span>{t('routines.retryAt', { at: stamp(run.retryAt) })}</span>}
+              {run.retried && <span className="supporting">{t('routines.retried')}</span>}
+              {run.failure && <span>{t(`routines.failure.${run.failure}`)}</span>}
               {late && <span className="supporting">{t('routines.due', { at: stamp(run.dueAt) })}</span>}
               {run.missed > 0 && <span>{t('routines.missed', { count: run.missed })}</span>}
               <span className="supporting">{run.timeZone}</span>
@@ -217,6 +230,13 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
     return <Loading shape="rows" label={t('routines.loading')} page />;
   }
   const { timeZone, routines } = list.data;
+  const attention = routines.filter(needsAttention);
+  const groups = attention.length
+    ? [
+        { label: t('routines.attention'), rows: attention },
+        { label: t('routines.others'), rows: routines.filter((r) => !needsAttention(r)) },
+      ]
+    : [{ label: null, rows: routines }];
   const history = routines.find((row) => row.id === historyId);
   const chat = `/s/${assistant.data.spaceId}/a/${assistantId}`;
   const full = routines.length >= ROUTINE_LIMIT;
@@ -281,7 +301,7 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
               routines: view.routines.map(
                 (item): Routine =>
                   item.kind === 'work' && item.id === row.id
-                    ? { ...item, running: result?.id ?? null, lastStatus }
+                    ? { ...item, running: result?.id ?? null, retryAt: null, lastStatus }
                     : item,
               ),
             },
@@ -349,93 +369,120 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
             <p className="supporting">{t('routines.example')}</p>
           </section>
         ) : (
-          <ul className="list routines-list">
-            {routines.map((r) => {
-              const when = scheduleOf(r);
-              return (
-                <li key={r.id} id={r.id}>
-                  <div className="grow stack-8">
-                    {!when || when.done || (r.kind === 'work' && r.running) ? (
-                      <div className="switch-text">
-                        <span className="label" dir="auto">
-                          {titleOf(r)}
-                        </span>
-                        {when && (
-                          <span className="supporting">
-                            <When reminder={when} timeZone={timeZone} paused={!when.enabled} />
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <Switch
-                        label={titleOf(r)}
-                        checked={when.enabled}
-                        busy={busy}
-                        description={<When reminder={when} timeZone={timeZone} paused={!when.enabled} />}
-                        onChange={(enabled) => void change('PATCH', r.id, { enabled })}
-                      />
-                    )}
-                    {r.kind === 'work' && (
-                      <div className="row spread">
-                        {r.running ? (
-                          <Waiting label={t('routines.status.running')} kite={assistant.data.kite} />
-                        ) : (
-                          <span className="row supporting" role="status">
-                            {r.lastStatus ? t(`routines.status.${r.lastStatus}`) : t('routines.onDemand')}
-                            {r.lastStatus === 'complete' && <Link to={chat}>{t('routines.openChat')}</Link>}
-                          </span>
-                        )}
-                        {runButton(r)}
-                      </div>
-                    )}
-                    {failedId === r.id && problem}
-                    {sent === r.id && sentNotice}
-                  </div>
-                  <RowMenu
-                    disabled={busy}
-                    label={t('routines.moreActions', { name: titleOf(r) })}
-                    items={[
-                      ...(r.kind === 'work'
-                        ? []
-                        : [
+          groups
+            .filter((group) => group.rows.length > 0)
+            .map((group) => (
+              <section key={group.label} className="stack-8">
+                {group.label && <h2>{group.label}</h2>}
+                <ul className="list routines-list">
+                  {group.rows.map((r) => {
+                    const when = scheduleOf(r);
+                    return (
+                      <li key={r.id} id={r.id}>
+                        <div className="grow stack-8">
+                          {!when || when.done || (r.kind === 'work' && (r.running || r.autoPaused)) ? (
+                            <div className="switch-text">
+                              <span className="label" dir="auto">
+                                {titleOf(r)}
+                              </span>
+                              {when && (
+                                <span className="supporting">
+                                  <When reminder={when} timeZone={timeZone} paused={!when.enabled} />
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <Switch
+                              label={titleOf(r)}
+                              checked={when.enabled}
+                              busy={busy}
+                              description={<When reminder={when} timeZone={timeZone} paused={!when.enabled} />}
+                              onChange={(enabled) => void change('PATCH', r.id, { enabled })}
+                            />
+                          )}
+                          {r.kind === 'work' && needsAttention(r) && (
+                            <div className="tight">
+                              {r.failure && <p>{t(`routines.failure.${r.failure}`)}</p>}
+                              {r.autoPaused && <p className="supporting">{t('routines.autoPaused')}</p>}
+                            </div>
+                          )}
+                          {r.kind === 'work' && (
+                            <div className="row spread">
+                              {r.running && r.retryAt ? (
+                                <span role="status" className="supporting">
+                                  {t('routines.retryAt', {
+                                    at: formatDate(r.retryAt, { timeZone, dateStyle: 'medium', timeStyle: 'short' }),
+                                  })}
+                                </span>
+                              ) : r.running ? (
+                                <Waiting label={t('routines.status.running')} kite={assistant.data.kite} />
+                              ) : r.autoPaused ? (
+                                <Button
+                                  variant="primary"
+                                  disabled={busy}
+                                  onClick={() => void change('PATCH', r.id, { enabled: true })}
+                                >
+                                  {t('routines.resume')}
+                                </Button>
+                              ) : (
+                                <span className="row supporting" role="status">
+                                  {r.lastStatus ? t(`routines.status.${r.lastStatus}`) : t('routines.onDemand')}
+                                  {r.lastStatus === 'complete' && <Link to={chat}>{t('routines.openChat')}</Link>}
+                                </span>
+                              )}
+                              {runButton(r)}
+                            </div>
+                          )}
+                          {failedId === r.id && problem}
+                          {sent === r.id && sentNotice}
+                        </div>
+                        <RowMenu
+                          disabled={busy}
+                          label={t('routines.moreActions', { name: titleOf(r) })}
+                          items={[
+                            ...(r.kind === 'work'
+                              ? []
+                              : [
+                                  {
+                                    label: t('routines.run'),
+                                    icon: <Play size={16} aria-hidden="true" />,
+                                    onSelect: () => void run(r),
+                                  },
+                                ]),
                             {
-                              label: t('routines.run'),
-                              icon: <Play size={16} aria-hidden="true" />,
-                              onSelect: () => void run(r),
+                              label: t('routines.history'),
+                              icon: <History size={16} aria-hidden="true" />,
+                              onSelect: () => setHistory(r.id),
                             },
-                          ]),
-                      {
-                        label: t('routines.history'),
-                        icon: <History size={16} aria-hidden="true" />,
-                        onSelect: () => setHistory(r.id),
-                      },
-                      ...(r.kind === 'work' && r.running
-                        ? []
-                        : [
-                            {
-                              label: t(r.kind === 'work' ? 'routines.editWork' : 'routines.edit'),
-                              icon: <Pencil size={16} aria-hidden="true" />,
-                              onSelect: () => {
-                                setError(null);
-                                setEditing(r);
-                              },
-                            },
-                            {
-                              label: t(r.kind === 'work' ? 'routines.removeWork' : 'routines.remove'),
-                              icon: <Trash2 size={16} aria-hidden="true" />,
-                              danger: true,
-                              onSelect: () => {
-                                setError(null);
-                                setDeleting(r);
-                              },
-                            },
-                          ]),
-                    ]}
-                  />
-                </li>
-              );
-            })}
-          </ul>
+                            ...(r.kind === 'work' && r.running
+                              ? []
+                              : [
+                                  {
+                                    label: t(r.kind === 'work' ? 'routines.editWork' : 'routines.edit'),
+                                    icon: <Pencil size={16} aria-hidden="true" />,
+                                    onSelect: () => {
+                                      setError(null);
+                                      setEditing(r);
+                                    },
+                                  },
+                                  {
+                                    label: t(r.kind === 'work' ? 'routines.removeWork' : 'routines.remove'),
+                                    icon: <Trash2 size={16} aria-hidden="true" />,
+                                    danger: true,
+                                    onSelect: () => {
+                                      setError(null);
+                                      setDeleting(r);
+                                    },
+                                  },
+                                ]),
+                          ]}
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))
         )}
       </div>
       <Dialog open={!!history} title={t('routines.history')} onClose={() => setHistory(null)}>

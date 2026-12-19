@@ -698,6 +698,23 @@ export function Reply({
   // The files the assistant handed back, as cards under what it wrote.
   const shared = sharedFiles(message);
   const openFile = useContext(OpenFile);
+  if (message.routine?.kind === 'failure') {
+    const { name: taskName, reason, paused, assistantId, routineId } = message.routine;
+    return (
+      <Notice tone="warning">
+        <div className="stack-8">
+          <strong dir="auto">
+            {taskName ? t('routines.failureName', { name: taskName }) : t('routines.failureTitle')}
+          </strong>
+          <p>{t(`routines.failure.${reason}`)}</p>
+          {paused && <p>{t('routines.autoPaused')}</p>}
+          <Link to={`/settings/assistant/${assistantId}/routines#${routineId}`}>
+            {t('settings.pages.assistant.routines')}
+          </Link>
+        </div>
+      </Notice>
+    );
+  }
   if (message.routine?.kind === 'reminder') {
     const { dueAt, timeZone } = message.routine;
     const late = Date.parse(message.createdAt) >= Date.parse(dueAt) + 60_000;
