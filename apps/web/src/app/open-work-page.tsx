@@ -58,7 +58,9 @@ const keyOf = (change: OpenWorkChange) => (change.kind === 'clear' ? 'clear' : c
 
 // Where focus goes once the list is read again: the changed row (or Clear done) when the change failed; else the next
 // row of its group, the previous one, the group's heading or Done row, the page's heading. Exported for tests.
-export function focusAfter(items: OpenWorkItem[], change: OpenWorkChange, ok: boolean): string[] {
+export function focusAfter(items: OpenWorkItem[], change: OpenWorkChange, ok: boolean, readOk = true): string[] {
+  // The list could not be read again: Try again, which also brings its line into view.
+  if (!readOk) return ['#open-work-retry', '.page h1'];
   const status = change.kind === 'clear' ? 'done' : change.item.status;
   const group = items.filter((item) => item.status === status);
   const at = group.findIndex((item) => change.kind !== 'clear' && item.id === change.item.id);
@@ -85,6 +87,8 @@ export function OpenWorkPage() {
     queryFn: () => api<OpenWorkView>('GET', `/api/assistants/${assistantId}/open-work`),
     // Read when the page opens; a change the assistant makes meanwhile shows on the next visit.
     refetchOnMount: 'always',
+    // Offline, the read fails at once instead of waiting for the connection, as on Routines and Usage.
+    networkMode: 'always',
     refetchOnWindowFocus: false,
   });
   const reread = useRef(list.refetch);
@@ -154,14 +158,19 @@ const announceKey = (change: OpenWorkChange) =>
 export function outcomeOf(
   before: OpenWorkItem[],
   change: OpenWorkChange,
-  result: { ok: boolean; line: string | null },
+  result: { ok: boolean; line: string | null; readOk?: boolean },
 ) {
+  const readOk = result.readOk ?? true;
   return {
     failed: result.line ? { key: keyOf(change), line: result.line } : null,
-    said: result.ok
-      ? i18n.t(`openWork.announce.${announceKey(change)}`, { title: change.kind === 'clear' ? '' : change.item.title })
-      : '',
-    focus: focusAfter(before, change, result.ok),
+    // A change whose list could not be read again is not announced: the page still shows the list before it.
+    said:
+      result.ok && readOk
+        ? i18n.t(`openWork.announce.${announceKey(change)}`, {
+            title: change.kind === 'clear' ? '' : change.item.title,
+          })
+        : '',
+    focus: focusAfter(before, change, result.ok, readOk),
   };
 }
 // The page as drawn from its list: open items, then the done ones folded away. Exported for tests.
@@ -245,7 +254,9 @@ export function OpenWorkList({
       {readFailed && (
         <Notice tone="error">
           {t('openWork.readFailed')}
-          <Button onClick={onRetry}>{t('chat.tryAgain')}</Button>
+          <Button id="open-work-retry" onClick={onRetry}>
+            {t('chat.tryAgain')}
+          </Button>
         </Notice>
       )}
       {open.length === 0 ? (
