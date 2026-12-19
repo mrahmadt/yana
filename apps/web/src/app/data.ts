@@ -1,10 +1,41 @@
 import type { AssistantView, Me } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { i18n } from '../i18n';
 import { withEvents } from './activity';
 
-export function useMe(userId: string | undefined) {
-  return useQuery({ queryKey: ['me', userId], queryFn: () => api<Me>('GET', '/api/me'), enabled: Boolean(userId) });
+// The server checks the session on /me too. Keep the first read local to this mount until
+// the session identifies its owner. A sign-in may have changed while either request was in flight.
+export function profileReader() {
+  let first: Promise<Me | null> | undefined;
+  const get = () => api<Me>('GET', '/api/me');
+  return {
+    start() {
+      first ??= get().catch(() => null);
+    },
+    async read(userId: string | undefined) {
+      const pending = first;
+      first = undefined;
+      const early = pending && (await pending);
+      if (early && early.user.id === userId) return early;
+      const me = await get();
+      if (me.user.id !== userId) throw new Error(i18n.t('shell.loadFailed'));
+      return me;
+    },
+  };
+}
+
+export function useMe(userId: string | undefined, pending: boolean) {
+  const [profile] = useState(profileReader);
+  useEffect(() => {
+    if (pending && !userId) profile.start();
+  }, [pending, userId, profile]);
+  return useQuery({
+    queryKey: ['me', userId],
+    queryFn: () => profile.read(userId),
+    enabled: !pending && Boolean(userId),
+  });
 }
 
 export function useAssistants(spaceId: string | undefined) {
