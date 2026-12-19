@@ -77,6 +77,12 @@ const stale = () => new ConflictException('This routine has already run or chang
 const match = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
 const sensitive = (row: Pick<Reminder, 'name' | 'message'>) => looksLikeSecret(`${row.name ?? ''} ${row.message}`);
 
+// A model can repeat the shortened field it read while changing only the time.
+function fullField(value: string | undefined, original: string | null | undefined, limit: number) {
+  if (value === undefined) return original;
+  return original && original.length > limit && value.trim() === original.slice(0, limit).trim() ? original : value;
+}
+
 function upcoming(start: LocalMinute, repeat: Repeat, { timeZone, now }: Clock) {
   return schedule(start, repeat, timeZone, now).next.map((slot) => slot.at.toISOString());
 }
@@ -251,15 +257,17 @@ export class RoutinesService {
     @Inject(ChatEvents) private readonly events: ChatEvents,
   ) {}
 
-  async clock(db: Pick<Db, 'select'>, { userId, assistantId }: RoutineOwner) {
+  async clock(db: Pick<Db, 'select'>, { userId, assistantId }: RoutineOwner, lock = false) {
     const zone = sql<string>`coalesce(${spaces.timeZone}, ${user.timeZone}, ${serverSettings.timeZone})`;
-    const [row] = await db
+    const query = db
       .select({ timeZone: zone })
       .from(assistants)
       .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
       .innerJoin(user, eq(user.id, assistants.userId))
       .innerJoin(serverSettings, eq(serverSettings.id, 1))
       .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
+    // Keep all three sources of the reviewed time zone stable until the decision commits.
+    const [row] = await (lock ? query.for('share') : query);
     if (!row) throw new NotFoundException('This assistant no longer exists.');
     return { timeZone: row.timeZone, now: new Date() };
   }
@@ -546,8 +554,8 @@ export class RoutinesService {
     const manual = row && !previous && !input.date && !input.time && !input.minutes && !input.repeat;
     const draft = parseBody(WorkInputSchema, {
       kind: 'work',
-      name: input.name ?? row?.name,
-      message: input.message ?? row?.message,
+      name: fullField(input.name, row?.name, 100),
+      message: fullField(input.message, row?.message, 300),
       onlyWhenNeeded: input.onlyWhenNeeded ?? (input.endAfterReport ? true : undefined),
       endAfterReport: input.endAfterReport,
       schedule: manual ? null : chatTime(input, previous, call.sentAt, clock.timeZone),
@@ -601,11 +609,12 @@ export class RoutinesService {
       const action = tools.find((t) => t.proposal?.id === proposalId);
       if (action?.status !== 'done' || action.proposal?.decision) throw stale();
       if (decision === 'save') {
-        const clock = await this.clock(tx, owner);
+        const clock = await this.clock(tx, owner, true);
         const first = after.schedule?.next[0];
         if (
           (row && (row.done !== before?.done || row.occurrenceId !== before.version)) ||
           card.timeZone !== clock.timeZone ||
+          (row?.enabled && row.date && row.time && dueInstant(row.date, row.time, clock.timeZone) <= clock.now) ||
           (first && Date.parse(first) <= clock.now.getTime())
         )
           throw new ConflictException('This task or its next time has changed. Ask for a new proposal.');

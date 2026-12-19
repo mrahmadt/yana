@@ -464,6 +464,7 @@ export default interface Resources {
       "empty": "No routines yet",
       "endAfterReport": "End this routine after the first scheduled match",
       "ended": "Ended",
+      "endedHint": "This task has ended. Change the schedule to start it again.",
       "estimate": "Estimated cost: {{amount}}",
       "every": "Every",
       "example": "Set a reminder or save a task for your assistant to run.",
