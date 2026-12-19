@@ -375,7 +375,12 @@ export const ProfileSchema = z.object({
   // null removes the photo; left out, it stays as it is.
   photo: PhotoSchema.nullable().optional(),
 });
-export const AboutYouSchema = z.object({ aboutYou: z.string().max(8000) });
+export const AboutYouSchema = z.object({
+  aboutYou: z.string().max(8000),
+  // The text the person's edit started from: a save that names it is refused (409) when About you changed meanwhile, as
+  // when a suggestion was added, so that it never erases a line.
+  before: z.string().max(8000).optional(),
+});
 
 export const NewSpaceSchema = z.object({
   name: z.string().trim().min(1, 'Enter a name').max(60),
