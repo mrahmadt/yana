@@ -1057,6 +1057,9 @@
     "title": "Settings",
     "back": "Back",
     "backTo": "Back to {{name}}",
+    "switchAssistant": "Switch assistant, current: {{name}}",
+    "assistantsIn": "Assistants in {{name}}",
+    "currentAssistant": "Current assistant",
     "groups": {
       "account": "Your account",
       "server": "This server"
