@@ -104,7 +104,7 @@ export type ToolCall = {
 
 export type RoutineMessage =
   | { kind: 'reminder'; dueAt: string; timeZone: string }
-  | { kind: 'work'; name: string | null; timeZone: string };
+  | { kind: 'work'; name: string | null; timeZone: string; routineId?: string; dueAt?: string; startedAt?: string };
 
 export type ChatMessage = {
   id: string;

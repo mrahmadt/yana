@@ -244,6 +244,7 @@ export const routines = pgTable(
     kind: text('kind', { enum: ['reminder', 'work'] })
       .notNull()
       .default('reminder'),
+    onlyWhenNeeded: boolean('only_when_needed').notNull().default(false),
     // Manual work has no schedule.
     date: text('date'),
     time: text('time'),
@@ -267,10 +268,13 @@ export const routineRuns = pgTable(
       .references(() => routines.id, { onDelete: 'cascade' }),
     dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
     firedAt: timestamp('fired_at', { withTimezone: true }).notNull().defaultNow(),
+    // A task can wait in the queue before it starts, or finish just before the next timer check.
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
     timeZone: text('time_zone').notNull(),
     missed: integer('missed').notNull().default(0),
     manual: boolean('manual').notNull().default(false),
-    status: text('status', { enum: ['running', 'complete', 'stopped', 'failed'] })
+    status: text('status', { enum: ['running', 'complete', 'stopped', 'failed', 'quiet', 'skipped'] })
       .notNull()
       .default('complete'),
   },

@@ -26,7 +26,7 @@ export const RepeatSchema = z
   ])
   .refine(
     (r) => r.kind !== 'interval' || r.unit !== 'minutes' || r.every >= 5,
-    'Reminders must be at least 5 minutes apart.',
+    'Runs must be at least 5 minutes apart.',
   )
   .refine(
     (r) => r.kind !== 'interval' || (!r.until && !r.days) || (r.until && r.days && r.unit !== 'days'),
@@ -63,13 +63,27 @@ const WorkInputSchema = z.strictObject({
   kind: z.literal('work'),
   name,
   message: z.string().trim().min(1, 'Write instructions for the assistant.').max(MESSAGE_MAX),
+  // A missing schedule preserves the current one on edit. Explicit null switches to manual only.
+  schedule: z
+    .strictObject({ ...schedule, expectedNext: z.iso.datetime().optional() })
+    .refine(validWindow, windowError)
+    .nullish(),
+  onlyWhenNeeded: z.boolean().optional(),
+  version: z.uuid().optional(),
 });
 export const RoutineInputSchema = z.discriminatedUnion('kind', [ReminderInputSchema, WorkInputSchema]);
 export const RoutineSwitchSchema = z.object({ enabled: z.boolean() });
 
 export type RoutineInput = z.input<typeof RoutineInputSchema>;
 export type WorkDraft = z.output<typeof WorkInputSchema>;
-export type AssistantWork = WorkDraft & { id: string; running: string | null; lastStatus: RoutineRun['status'] | null };
+export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
+  id: string;
+  occurrenceId: string;
+  schedule: RoutineSchedule | null;
+  onlyWhenNeeded: boolean;
+  running: string | null;
+  lastStatus: RoutineRun['status'] | null;
+};
 export type ReminderInput = z.input<typeof ReminderInputSchema>;
 export type ReminderDraft = z.output<typeof ReminderInputSchema>;
 export type RoutinePreview = { timeZone: string; next: string[] };
@@ -81,15 +95,24 @@ export type Reminder = Omit<ReminderDraft, 'version' | 'expectedNext'> & {
   start: LocalMinute | null;
   next?: string[];
 };
+export type RoutineSchedule = Omit<Reminder, 'id' | 'name' | 'kind' | 'message'>;
 export type Routine = Reminder | AssistantWork;
+export const scheduleOf = (row: Routine) => (row.kind === 'work' ? row.schedule : row);
+export const routineOrder = (a: Routine, b: Routine) => {
+  const left = scheduleOf(a);
+  const right = scheduleOf(b);
+  if (!left || !right) return left ? -1 : right ? 1 : (a.name || a.message).localeCompare(b.name || b.message);
+  return left.date.localeCompare(right.date) || left.time.localeCompare(right.time) || a.id.localeCompare(b.id);
+};
 export type RoutinesView = { timeZone: string; routines: Routine[] };
 export type RoutineRun = {
   id: string;
   dueAt: string;
   firedAt: string;
+  startedAt?: string;
   timeZone: string;
   missed: number;
   manual: boolean;
-  status: 'running' | 'complete' | 'stopped' | 'failed';
+  status: 'running' | 'complete' | 'stopped' | 'failed' | 'quiet' | 'skipped';
   usage?: UsageTotals;
 };

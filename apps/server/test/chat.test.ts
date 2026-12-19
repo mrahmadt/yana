@@ -1510,6 +1510,139 @@ describe('manual routine work', () => {
     return { id, space, assistant, path, work, item, routineId: created.json.id, runs, history, wait };
   };
 
+  const scheduled = async (repeat = false) => {
+    const task = await create();
+    const schedule = { date: '2099-01-01', time: '09:00', ...(repeat && { repeat: { kind: 'daily' } }) };
+    const res = await admin.put(task.item, { ...task.work, schedule, onlyWhenNeeded: true });
+    expect(res.status).toBe(200);
+    const due = async (minutesAgo = 15) => {
+      const date = new Date(Date.now() + (180 - minutesAgo - (repeat ? 2880 : 0)) * 60000).toISOString();
+      const at = { date: date.slice(0, 10), time: date.slice(11, 16) };
+      const result = await yana.db.pool.query(
+        'update routines set date=$2,time=$3,start=$4 where id=$1 returning occurrence_id',
+        [task.routineId, at.date, at.time, repeat ? at : null],
+      );
+      return { occurrence: result.rows[0].occurrence_id, at };
+    };
+    const row = async () => (await admin.get(task.path)).json.routines[0];
+    return { ...task, due, row };
+  };
+
+  it('runs scheduled work once after three missed times and supplies only its own reports', async () => {
+    const { id, path, runs, routineId, due, history, wait, row } = await scheduled(true);
+    const normal = ai.reply;
+    const scheduler = yana.app.get(RoutineScheduler);
+    try {
+      ai.reply = ['A train at noon.'];
+      ai.promptTokens = 75;
+      const before = ai.requests.length;
+      const { occurrence, at } = await due();
+      await Promise.all([scheduler.fire(occurrence), scheduler.fire(occurrence)]);
+      await wait('complete');
+      await scheduler.fire(occurrence);
+      const [first] = await history();
+      expect(await history()).toHaveLength(1);
+      expect(first).toMatchObject({ manual: false, missed: 2, usage: { calls: 1, input: 75 } });
+      expect(Date.parse(first.startedAt)).toBeGreaterThan(Date.parse(first.dueAt));
+      expect(ai.requests.length - before).toBe(1);
+      const sent = String(ai.requests.at(-1)?.messages.at(-1)?.content);
+      expect(sent).toContain(at.time);
+      expect(sent).toMatch(/late/i);
+      const [report] = await messagesOf(admin, id);
+      expect(report?.routine).toMatchObject({
+        kind: 'work',
+        routineId,
+        dueAt: first.dueAt,
+        startedAt: first.startedAt,
+      });
+      const pending = (await row()).schedule;
+      expect(pending.enabled).toBe(true);
+      expect(pending.occurrenceId).not.toBe(occurrence);
+      const other = await admin.post(path, { kind: 'work', message: 'A different task' });
+      ai.reply = ['Private other report'];
+      const otherRuns = `${path}/${other.json.id}/runs`;
+      await admin.post(otherRuns);
+      await vi.waitFor(async () => expect((await admin.get(otherRuns)).json[0]?.status).toBe('complete'), {
+        timeout: 8000,
+      });
+      expect(JSON.stringify(ai.requests.at(-1)?.messages)).not.toContain('A train at noon.');
+      ai.reply = ['NO_REPORT'];
+      await admin.post(runs);
+      await wait('quiet');
+      const follow = JSON.stringify(ai.requests.at(-1)?.messages);
+      expect(follow).toContain('A train at noon.');
+      expect(follow).not.toContain('Private other report');
+      expect(await messagesOf(admin, id)).toHaveLength(2);
+      expect((await history())[0].usage.calls).toBe(1);
+      expect((await row()).schedule.occurrenceId).toBe(pending.occurrenceId);
+    } finally {
+      ai.reply = normal;
+      ai.promptTokens = null;
+    }
+  });
+
+  it('records quiet scheduled work without making a chat, re-arms only a changed date and refuses quiet after a failed lookup', async () => {
+    const { id, assistant, item, work, due, row, wait, runs } = await scheduled();
+    const normal = ai.reply;
+    try {
+      ai.reply = ['NO_REPORT'];
+      const { occurrence, at } = await due();
+      await yana.app.get(RoutineScheduler).check();
+      await yana.app.get(RoutineScheduler).fire(occurrence);
+      await wait('quiet');
+      expect((await admin.get(assistant)).json.chatId).toBeNull();
+      expect((await row()).schedule).toMatchObject({ done: true, enabled: false });
+      expect((await admin.patch(item, { enabled: true })).status).toBe(400);
+      expect((await admin.put(item, { ...work, name: 'New', schedule: at })).json.schedule.done).toBe(true);
+      const changed = await admin.put(item, { ...work, schedule: { date: '2099-10-01', time: '10:00' } });
+      expect(changed.json.schedule).toMatchObject({ enabled: true, done: false });
+      ai.calls.push({ name: 'web_fetch', args: [{ url: 'https://unmentioned.invalid' }] });
+      await admin.post(runs);
+      await wait('failed');
+      expect((await row()).lastStatus).toBe('failed');
+      expect((await messagesOf(admin, id)).every((m) => m.text !== 'NO_REPORT')).toBe(true);
+    } finally {
+      ai.reply = normal;
+      ai.calls = [];
+    }
+  });
+
+  it('skips overlapping scheduled work and keeps Stop available after more than twenty skips', async () => {
+    const { runs, routineId, row, due, history, id } = await scheduled(true);
+    const scheduler = yana.app.get(RoutineScheduler);
+    const before = ai.requests.length;
+    ai.hold = true;
+    try {
+      const first = await admin.post(runs);
+      await vi.waitFor(() => expect(ai.requests.length - before).toBe(1), { timeout: 8000 });
+      for (let index = 0; index < 21; index++) await scheduler.fire((await due()).occurrence);
+      expect((await history())[0].status).toBe('skipped');
+      expect((await row()).running).toBe(first.json.id);
+      expect((await admin.post(runs)).status).toBe(409);
+      expect((await admin.post(`${runs}/${first.json.id}/stop`)).status).toBe(204);
+      expect(ai.requests.length - before).toBe(1);
+      expect(await messagesOf(admin, id)).toEqual([]);
+      expect((await yana.db.pool.query('select id from routine_runs where routine_id=$1', [routineId])).rowCount).toBe(
+        20,
+      );
+    } finally {
+      ai.hold = false;
+      ai.release();
+    }
+  });
+
+  it('skips scheduled work when the previous run finished between the due minute and the timer check', async () => {
+    const { routineId, due, history } = await scheduled(true);
+    await yana.db.pool.query(
+      `insert into routine_runs (id,routine_id,due_at,fired_at,finished_at,time_zone,manual) values (gen_random_uuid(),$1, now()-interval '25 minutes',now()-interval '25 minutes',now()-interval '2 minutes','Asia/Riyadh',true)`,
+      [routineId],
+    );
+    const before = ai.requests.length;
+    await yana.app.get(RoutineScheduler).fire((await due()).occurrence);
+    expect((await history())[0].status).toBe('skipped');
+    expect(ai.requests.length - before).toBe(0);
+  });
+
   it('uses the assistant model with read-only context beside a normal chat and accounts for its own calls', async () => {
     const { id, space, assistant, path, routineId, runs, history, wait } = await create();
     const other = await startFakeAi();

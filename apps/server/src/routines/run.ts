@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { DBOS } from '@dbos-inc/dbos-sdk';
 import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { enqueueWork, WORK_FLOW, workflowState } from '../chat/durable';
@@ -18,6 +18,17 @@ import { RoutineWork } from './work';
 let runner: ManualRuns;
 DBOS.registerWorkflow(async (runId: string) => runner.execute(runId), { name: WORK_FLOW });
 const active = (id: string) => and(eq(routineRuns.id, id), eq(routineRuns.status, 'running'));
+
+// Run now and timer starts need the same connection for the run row and its queue entry.
+export async function runTransaction<T>(db: Db, work: (tx: Db, client: pg.PoolClient) => Promise<T>) {
+  const pool = (db as unknown as { $client: pg.Pool }).$client;
+  const client = await pool.connect();
+  try {
+    return await drizzle(client, { schema }).transaction((tx) => work(tx, client));
+  } finally {
+    client.release();
+  }
+}
 
 @Injectable()
 export class ManualRuns implements OnModuleDestroy {
@@ -41,11 +52,7 @@ export class ManualRuns implements OnModuleDestroy {
   // Use one PostgreSQL transaction for the run and its durable queue entry, as for joined replies.
   // A plain reminder needs no queue: deliver an extra copy without touching the scheduled occurrence.
   async start(owner: RoutineOwner, routineId: string) {
-    const pool = (this.db as unknown as { $client: pg.Pool }).$client;
-    const client = await pool.connect();
-    try {
-      await client.query('begin');
-      const tx = drizzle(client, { schema });
+    const { run, event } = await runTransaction(this.db, async (tx, client) => {
       const [row] = await tx
         .select()
         .from(routines)
@@ -73,15 +80,10 @@ export class ManualRuns implements OnModuleDestroy {
           ? await deliver(tx, owner, row.message, { kind: 'reminder', dueAt: now.toISOString(), timeZone })
           : null;
       await trimHistory(tx, routineId);
-      await client.query('commit');
-      if (event) this.events.publish(owner.userId, event);
-      return { id: run.id, status: run.status };
-    } catch (error) {
-      await client.query('rollback').catch(() => {});
-      throw error;
-    } finally {
-      client.release();
-    }
+      return { run, event };
+    });
+    if (event) this.events.publish(owner.userId, event);
+    return { id: run.id, status: run.status };
   }
 
   async stop(owner: RoutineOwner, routineId: string, runId: string) {
@@ -94,7 +96,7 @@ export class ManualRuns implements OnModuleDestroy {
     // Commit first. If the process exits before cancellation, even a recovered workflow sees Stop.
     const [won] = await this.db
       .update(routineRuns)
-      .set({ status: 'stopped' })
+      .set({ status: 'stopped', finishedAt: sql`clock_timestamp()` })
       .where(active(runId))
       .returning({ id: routineRuns.id });
     if (!won) throw new ConflictException('This run has already ended.');
@@ -117,28 +119,42 @@ export class ManualRuns implements OnModuleDestroy {
     this.live.set(runId, controller);
     try {
       // Read ownership and state afresh, outside any replayed step. This also covers Stop before dequeue.
+      const [run] = await this.db
+        .update(routineRuns)
+        .set({ startedAt: sql`coalesce(${routineRuns.startedAt},clock_timestamp())` })
+        .where(active(runId))
+        .returning();
+      if (!run?.startedAt || controller.signal.aborted) return;
       const [current] = await this.db
-        .select({ task: routines, run: routineRuns })
-        .from(routineRuns)
-        .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+        .select({ task: routines })
+        .from(routines)
         .innerJoin(assistants, and(eq(assistants.id, routines.assistantId), eq(assistants.userId, routines.userId)))
-        .where(and(active(runId), eq(routines.kind, 'work')));
+        .where(and(eq(routines.id, run.routineId), eq(routines.kind, 'work')));
       if (!current || controller.signal.aborted) return;
-      const { task, run } = current;
-      const result = await this.work.perform(task, runId, run.firedAt, run.timeZone, controller.signal);
+      const { task } = current;
+      const startedAt = run.startedAt;
+      const dueAt = run.manual ? undefined : run.dueAt;
+      const result = await this.work.perform(task, runId, startedAt, run.timeZone, controller.signal, dueAt);
       if (this.closing) return new Promise<never>(() => {});
       const event = await this.db.transaction(async (tx) => {
         const [won] = await tx
           .update(routineRuns)
-          .set({ status: 'complete' })
+          .set({ status: result.quiet ? 'quiet' : 'complete', finishedAt: sql`clock_timestamp()` })
           .where(active(runId))
           .returning({ id: routineRuns.id });
-        if (!won) return;
+        if (!won || result.quiet) return;
         return deliver(
           tx,
           task,
           result.text,
-          { kind: 'work', name: task.name, timeZone: run.timeZone },
+          {
+            kind: 'work',
+            routineId: task.id,
+            name: task.name,
+            timeZone: run.timeZone,
+            dueAt: dueAt?.toISOString(),
+            startedAt: startedAt.toISOString(),
+          },
           result.sources,
         );
       });
@@ -149,7 +165,7 @@ export class ManualRuns implements OnModuleDestroy {
       this.logger.warn(`Run failed: ${kindOf(error)}`);
       await this.db
         .update(routineRuns)
-        .set({ status: 'failed' })
+        .set({ status: 'failed', finishedAt: sql`clock_timestamp()` })
         .where(active(runId))
         .catch(() => {
           throw new Error('Could not finish routine');
@@ -169,7 +185,10 @@ export class ManualRuns implements OnModuleDestroy {
       if (this.live.has(id)) continue;
       const state = await workflowState(id);
       if (state !== 'PENDING' && state !== 'ENQUEUED')
-        await this.db.update(routineRuns).set({ status: 'failed' }).where(active(id));
+        await this.db
+          .update(routineRuns)
+          .set({ status: 'failed', finishedAt: sql`clock_timestamp()` })
+          .where(active(id));
     }
     const ended = await DBOS.listWorkflows({
       workflowName: WORK_FLOW,

@@ -11,7 +11,8 @@ export async function trimHistory(tx: Tx, routineId: string) {
     .select({ id: routineRuns.id })
     .from(routineRuns)
     .where(eq(routineRuns.routineId, routineId))
-    .orderBy(desc(routineRuns.firedAt))
+    // Skips can outnumber the history window during a long task. Keep its active slot.
+    .orderBy(desc(sql`${routineRuns.status} = 'running'`), desc(routineRuns.firedAt))
     .offset(20);
   await tx.delete(routineRuns).where(inArray(routineRuns.id, older));
 }
