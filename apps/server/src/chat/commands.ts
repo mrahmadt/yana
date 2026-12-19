@@ -10,6 +10,7 @@ import type {
 } from '@app/contracts';
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import { AboutYouSuggestions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { aiUsage, chatSummaries, chats, messages } from '../db/schema';
@@ -37,6 +38,7 @@ export class ChatCommands {
     @Inject(MemoryService) private readonly memory: MemoryService,
     @Inject(SummaryService) private readonly summaries: SummaryService,
     @Inject(ChatEvents) private readonly events: ChatEvents,
+    @Inject(AboutYouSuggestions) private readonly suggestions: AboutYouSuggestions,
   ) {}
 
   // Serialize changes to history with Send, Try again and Keep going. Summary work includes learning after a reply.
@@ -102,6 +104,8 @@ export class ChatCommands {
       // also removes its file links, file reads and speech cache; the files themselves belong to the assistant.
       await tx.delete(chatSummaries).where(eq(chatSummaries.chatId, chatId));
       await tx.delete(messages).where(and(eq(messages.chatId, chatId), older));
+      // The cards for About you of the deleted replies go; what the person dismissed stays.
+      await this.suggestions.forgetWaiting(tx, { chatId });
       await tx
         .update(chats)
         .set({ deletedThrough: throughSeq, searchThrough: 0, summaryFailedSeq: null })

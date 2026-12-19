@@ -1,4 +1,6 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { AboutYouSuggestions } from './about-you/suggestions';
+import { AboutYouSuggestionsController } from './about-you/suggestions.controller';
 import { AiController } from './ai/ai.controller';
 import { AiService } from './ai/ai.service';
 import { ModelCatalogService } from './ai/model-catalog';
@@ -59,6 +61,7 @@ export class AppModule {
         SavedRepliesController,
         RoutinesController,
         SnoozeController,
+        AboutYouSuggestionsController,
         ChatController,
         MemoryController,
         OpenWorkController,
@@ -102,6 +105,7 @@ export class AppModule {
         SummaryService,
         MemoryService,
         OpenWorkService,
+        AboutYouSuggestions,
         FactsService,
         SessionGuard,
         SignedInGuard,

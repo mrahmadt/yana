@@ -450,6 +450,36 @@ export const routineChanges = pgTable(
   (table) => [uniqueIndex('routine_changes_call_idx').on(table.replyId, table.workflowId, table.step, table.callId)],
 );
 
+// A line that an assistant suggested for the person's About you, and the person's decision: the one record of it (the
+// reply's call holds only its id and texts). Waiting ones go with their chat's messages and their assistant; a dismissed
+// one stays for the person, without its assistant, so that the same text is not suggested again.
+export const aboutYouSuggestions = pgTable(
+  'about_you_suggestions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    assistantId: uuid('assistant_id').references(() => assistants.id, { onDelete: 'set null' }),
+    chatId: uuid('chat_id').references(() => chats.id, { onDelete: 'set null' }),
+    replyId: uuid('reply_id').references(() => messages.id, { onDelete: 'set null' }),
+    // The reply's try and its call, which a recovered reply calls again.
+    workflowId: text('workflow_id').notNull(),
+    callId: text('call_id').notNull(),
+    content: text('content').notNull(),
+    replaces: text('replaces'),
+    status: text('status', { enum: ['waiting', 'added', 'dismissed'] })
+      .notNull()
+      .default('waiting'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('about_you_suggestions_call_idx').on(table.replyId, table.workflowId, table.callId),
+    index('about_you_suggestions_user_idx').on(table.userId, table.status),
+  ],
+);
+
 // A copy kept by the person in a space. Removing its chat clears the link but keeps the author and the answer.
 export const savedReplies = pgTable(
   'saved_replies',

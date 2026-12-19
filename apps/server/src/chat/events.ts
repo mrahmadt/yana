@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { FastifyReply } from 'fastify';
+import { AboutYouSuggestions, carriesCard } from '../about-you/suggestions';
 import type { Db } from '../db';
 import type { AuthedRequest } from '../guards';
 import { DB } from '../tokens';
@@ -24,7 +25,13 @@ export class ChatEvents implements BeforeApplicationShutdown {
   private readonly revisions = new Map<string, string>();
   private snapshot?: string;
 
-  constructor(@Inject(DB) private readonly db: Db) {}
+  // Per person, the events that wait for a card's decision to be read.
+  private readonly queues = new Map<string, Promise<void>>();
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(AboutYouSuggestions) private readonly suggestions: AboutYouSuggestions,
+  ) {}
 
   // Compare database visibility before a read and after subscribing. The whole snapshot includes
   // transactions already in progress. Unrelated commits can cause an extra refresh, which is safe.
@@ -47,6 +54,23 @@ export class ChatEvents implements BeforeApplicationShutdown {
   publish(userId: string, event: ChatEvent): void {
     // Text and tool updates can reach the page before they are written to the database.
     this.revisions.delete(userId);
+    // A card for About you goes with its decision, read first; the person's later events wait for it, in order.
+    const queued = this.queues.get(userId);
+    if (!queued && !carriesCard(event)) {
+      this.deliver(userId, event);
+      return;
+    }
+    const next = (queued ?? Promise.resolve()).then(async () => {
+      const shown = carriesCard(event) ? await this.suggestions.markEvent(userId, event).catch(() => event) : event;
+      this.deliver(userId, shown);
+    });
+    this.queues.set(userId, next);
+    void next.finally(() => {
+      if (this.queues.get(userId) === next) this.queues.delete(userId);
+    });
+  }
+
+  private deliver(userId: string, event: ChatEvent): void {
     for (const listener of this.listeners.get(userId) ?? []) listener.next(event);
   }
 
