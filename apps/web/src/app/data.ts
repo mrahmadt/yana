@@ -9,17 +9,16 @@ import { withEvents } from './activity';
 // the session identifies its owner. A sign-in may have changed while either request was in flight.
 export function profileReader() {
   let first: Promise<Me | null> | undefined;
-  const get = () => api<Me>('GET', '/api/me');
   return {
     start() {
-      first ??= get().catch(() => null);
+      first ??= api<Me>('GET', '/api/me', undefined, { 'profile-prefetch': '1' }).catch(() => null);
     },
     async read(userId: string | undefined) {
       const pending = first;
       first = undefined;
       const early = pending && (await pending);
       if (early && early.user.id === userId) return early;
-      const me = await get();
+      const me = await api<Me>('GET', '/api/me');
       if (me.user.id !== userId) throw new Error(i18n.t('shell.loadFailed'));
       return me;
     },

@@ -43,6 +43,20 @@ it('uses the matching profile once and reads fresh settings on invalidation', as
   await expect(reader.read('sam')).resolves.toEqual(profile('sam'));
 });
 
+it('marks only the early profile read so the browser can still receive its session renewal', async () => {
+  const early: (string | null)[] = [];
+  vi.stubGlobal('sessionStorage', { getItem: () => null });
+  vi.stubGlobal('fetch', async (_path: string, options: RequestInit) => {
+    early.push(new Headers(options.headers).get('profile-prefetch'));
+    return Response.json(profile('sam'));
+  });
+  const reader = profileReader();
+  reader.start();
+  await reader.read('sam');
+  await reader.read('sam');
+  expect(early).toEqual(['1', null]);
+});
+
 it('discards a different account from a read that raced sign-in', async () => {
   const reader = serve(Response.json(profile('before')), Response.json(profile('after', true)));
   reader.start();
