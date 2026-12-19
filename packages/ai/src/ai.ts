@@ -720,7 +720,7 @@ export type ChatTool = {
 // each model call (`step`, from 0) what it took.
 export type ReplyPart =
   | { type: 'text'; text: string }
-  | { type: 'usage'; step: number; usage: Usage }
+  | { type: 'usage'; step: number; usage: Usage; incomplete?: true }
   // The provider ran it (`own`) and may say what it looked for with the call or with its result.
   | { type: 'tool-call'; id: string; name: string; own?: true; queries?: string[] }
   | {
@@ -1077,7 +1077,12 @@ export async function* streamReply(
             if (queries.length) yield { type: 'search-queries', step, queries };
           }
           reported.clear();
-          yield { type: 'usage', step: step++, usage: usageOf(part.usage) };
+          yield {
+            type: 'usage',
+            step: step++,
+            usage: usageOf(part.usage),
+            ...(part.finishReason !== 'stop' && { incomplete: true as const }),
+          };
         }
         if (part.type === 'text-delta' && part.text !== '') {
           gave = true;
