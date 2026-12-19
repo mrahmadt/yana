@@ -430,6 +430,20 @@ export default interface Resources {
       "namePlaceholder": "For example, Work",
       "title": "New space"
     },
+    "openWork": {
+      "changeFailed": "Open work could not be changed. Try again.",
+      "clearDone": "Clear done",
+      "done": "Done · {{count}}",
+      "doneLeave": "Done items leave this list after 30 days.",
+      "doneOn": "Done {{date}}",
+      "empty": "Nothing open",
+      "emptyText": "When <name>{{name}}</name> promises to do something later, it appears here.",
+      "intro": "What <name>{{name}}</name> has promised to do for you and has not finished. <name>{{name}}</name> reads the open items with every message you send. Tick an item when it is done.",
+      "link": "Open work",
+      "loading": "Loading open work…",
+      "moreActions": "More actions for {{title}}",
+      "open": "Open · {{count}}"
+    },
     "pages": {
       "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
       "createAssistant": "Create assistant",
@@ -771,6 +785,7 @@ export default interface Resources {
           "instructions": "Instructions",
           "memory": "Memory",
           "model": "Model and effort",
+          "openWork": "Open work",
           "profile": "Profile",
           "routines": "Routines"
         },
