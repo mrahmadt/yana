@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { conversationOf, fitConversation, instructionsFor, stampOf, webReferences } from './instructions';
+import {
+  conversationOf,
+  fitConversation,
+  instructionsFor,
+  recallBlock,
+  recallThatFits,
+  stampOf,
+  webReferences,
+} from './instructions';
 
 const at = (time: string) => new Date(`2026-12-08T${time}:00Z`);
 
@@ -328,5 +336,22 @@ describe('conversationOf', () => {
     expect(conversationOf(after, 'UTC', 10).map((turn) => turn.content)).toEqual([
       `[Tue 2026-12-08 09:04]\n${'f'.repeat(40)}`,
     ]);
+  });
+});
+
+describe('recallThatFits', () => {
+  const facts = ['- Likes green tea (id 1)', '- Works as a nurse (id 2)'];
+  const block = (kept: string[]) => recallBlock('Omar', kept);
+  const length = (text: string) => text.length;
+
+  it('counts the two characters that join the block to its message', () => {
+    const whole = block(facts).length;
+    expect(recallThatFits(facts, block, whole + 2, length)).toEqual(facts);
+    expect(recallThatFits(facts, block, whole + 1, length)).toEqual(facts.slice(0, 1));
+  });
+
+  it('gives way to fewer facts, then none', () => {
+    expect(recallThatFits(facts, block, block(facts.slice(0, 1)).length + 2, length)).toEqual(facts.slice(0, 1));
+    expect(recallThatFits(facts, block, 10, length)).toEqual([]);
   });
 });
