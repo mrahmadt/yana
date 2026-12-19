@@ -118,7 +118,6 @@ import {
   dayOf,
   fitConversation,
   instructionsFor,
-  openWorkBlock,
   recallBlock,
   stampOf,
   webReferences,
@@ -188,7 +187,7 @@ type Run = {
     images?: { sees: boolean; tools: boolean };
     pdf?: { message: boolean; tool: boolean };
     practice?: boolean;
-    // The open items as the reply read them when it started, saved so that a recovered reply sends the same request.
+    // The open items as the reply read them when it started, saved so that a recovered reply sends the same instructions.
     // Missing on a reply that began on a build without open work: it has neither the block nor the tools.
     openWork?: { id: string; title: string; notes: string; added: string }[];
   };
@@ -2336,7 +2335,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         web: withTools,
         files: withTools && Boolean(run.choices?.fileTools),
         routines: withTools && Boolean(run.choices?.reminderAt),
-        ...(run.choices?.openWork && { openWork: { canChange: withTools } }),
+        ...(run.choices?.openWork && { openWork: { canChange: withTools, items: run.choices.openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         ...(summary &&
           summaryText && {
@@ -2357,11 +2356,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     let toolsText = toolsTextOf(runTools);
     // The facts that fit go with the person's newest message, in this request only: in the instructions they would
     // change the start of every request, and the provider's cache of the conversation would be lost.
-    const block = [
-      memory?.kind === 'advanced' ? recallBlock(firstName, memory.recalled.map(factLine)) : '',
-      openWorkBlock(firstName, run.choices.openWork ?? []),
-      retry,
-    ]
+    const block = [memory?.kind === 'advanced' ? recallBlock(firstName, memory.recalled.map(factLine)) : '', retry]
       .filter(Boolean)
       .join('\n\n');
     // The person's attached files: their content in their messages while in view, a reference line afterwards.
