@@ -4122,3 +4122,13 @@ a.file-row-name:hover {
 .nav-needs {
   color: var(--color-ink);
 }
+
+/* A Copy button keeps its word whole; the field beside it gives up the room. */
+.copy-field > .button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.copy-field > .input {
+  min-width: 0;
+}

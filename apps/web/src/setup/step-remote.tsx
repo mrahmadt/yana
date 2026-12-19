@@ -550,7 +550,7 @@ function Connected({
 }
 
 // An address with a Copy button. Over plain HTTP the clipboard API is unavailable, so the text is selected and copied.
-function CopyField({ value, label }: { value: string; label: string }) {
+export function CopyField({ value, label }: { value: string; label: string }) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const [copied, setCopied] = useState(false);
@@ -565,7 +565,7 @@ function CopyField({ value, label }: { value: string; label: string }) {
     setTimeout(() => setCopied(false), 2000);
   };
   return (
-    <div className="row nowrap">
+    <div className="row nowrap copy-field">
       <input ref={input} className="input code" aria-label={label} value={value} readOnly />
       <Button onClick={copy}>
         <Copy size={16} aria-hidden="true" />
