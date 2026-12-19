@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import type { ReplyPart } from '@app/ai';
 import { type AssistantView, type ChatEvent, type ChatMessage, isUnread } from '@app/contracts';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AiService } from '../src/ai/ai.service';
 import { ChatService } from '../src/chat/chat.service';
 import { ChatEvents } from '../src/chat/events';
@@ -2399,6 +2399,7 @@ describe('sending while the assistant works', () => {
     slow = createServer((_request, response) => {
       hits += 1;
       free = () => {
+        if (response.headersSent) return;
         response.setHeader('content-type', 'text/plain');
         response.end(body);
       };
@@ -2412,6 +2413,19 @@ describe('sending while the assistant works', () => {
     page.close();
   });
   afterAll(() => slow.close());
+  // A test that failed midway leaves nothing held for the next ones, which share the chat: the page and the model
+  // answer, and the replies end.
+  afterEach(async () => {
+    free();
+    ai.hold = false;
+    ai.holdAfterTool = false;
+    ai.cut = false;
+    ai.fail = 0;
+    ai.release();
+    await vi.waitFor(async () => expect((await rows()).some((row) => row.status === 'streaming')).toBe(false), {
+      timeout: 30_000,
+    });
+  });
 
   it('lets a message sent during a page read join the task: the reply ends, and the next one takes it on', async () => {
     const page = await listen(admin);
