@@ -215,6 +215,9 @@ export const assistants = pgTable(
     model: jsonb('model'),
     backgroundModel: jsonb('background_model'),
     effortLevel: text('effort_level', { enum: ['quick', 'balanced', 'thorough'] }),
+    chatSearch: text('chat_search', { enum: ['off', 'keyword', 'semantic'] })
+      .notNull()
+      .default('keyword'),
     // Whether it writes a short description of each new file.
     describeFiles: boolean('describe_files').notNull().default(true),
     // The voice that reads its replies (a VoiceChoice); null: the default voice.
@@ -251,6 +254,8 @@ export const chats = pgTable('chats', {
   readAttempt: integer('read_attempt').notNull().default(0),
   // The last message removed by a reset, so reconnecting pages can discard older messages and summaries.
   deletedThrough: bigint('deleted_through', { mode: 'number' }).notNull().default(0),
+  // The older part omitted for size, even when a summary has not been written yet.
+  searchThrough: bigint('search_through', { mode: 'number' }).notNull().default(0),
   // A summary that could not be written after the reply with this seq: the next try waits until the chat has grown.
   summaryFailedSeq: bigint('summary_failed_seq', { mode: 'number' }),
   // Basic memory's save before a summary has read the messages up to this seq.
@@ -351,6 +356,20 @@ const vector = customType<{ data: number[]; driverData: string }>({
   toDriver: (value) => JSON.stringify(value),
   fromDriver: (value) => JSON.parse(value) as number[],
 });
+
+// Only for Semantic chat search. The text stays on the original message; long messages have several parts.
+export const messageEmbeddings = pgTable(
+  'message_embeddings',
+  {
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    start: integer('start').notNull(),
+    model: text('model').notNull(),
+    embedding: vector('embedding').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.messageId, table.start] })],
+);
 
 // An assistant's facts about its person: Advanced memory.
 export const memoryFacts = pgTable(

@@ -12,7 +12,6 @@ import type {
   ChatMessage,
   ChatView,
   EffortLevel,
-  MemorySettings,
   MessageFile,
   ModelRef,
   Personality,
@@ -85,6 +84,7 @@ import {
   QUIET_MS,
   withFile,
 } from './attachments';
+import { ChatSearch, type SearchScope } from './chat-search';
 import {
   cancelReply,
   durableReply,
@@ -104,7 +104,15 @@ import {
 } from './durable';
 import { ChatEvents } from './events';
 import { cannotSee, fileTools, noToolImages, pagePicture } from './file-tools';
-import { conversationOf, dayOf, instructionsFor, recallBlock, stampOf, webReferences } from './instructions';
+import {
+  conversationOf,
+  dayOf,
+  fitConversation,
+  instructionsFor,
+  recallBlock,
+  stampOf,
+  webReferences,
+} from './instructions';
 import { messageView } from './message-view';
 import {
   multiplierOf,
@@ -219,7 +227,7 @@ type Continuation = {
 };
 const KEEP_FOR = 7 * 24 * 3_600_000;
 const LEARN_WAIT_MS = 15_000;
-// What a continuation keeps: its newest steps, each call's result cut to a size, and no memory search results.
+// What a continuation keeps: its newest steps, each call's result cut to a size, and no private search results.
 const KEPT_STEPS = 12;
 const KEPT_OUTPUT = 20_000;
 const keptSteps = (steps: SavedStep[]): SavedStep[] =>
@@ -228,6 +236,8 @@ const keptSteps = (steps: SavedStep[]): SavedStep[] =>
     calls: step.calls.map((call) => {
       if (call.name === 'memory_search')
         return { ...call, output: { note: 'Left out; search memory again if needed.' } };
+      if (call.name === 'chat_search')
+        return { ...call, output: { note: 'Left out; search this chat again if needed.' } };
       // A part of a file is kept as where it is, and read again when the steps are sent: a file deleted meanwhile is
       // then not sent.
       const outcome = call.output as
@@ -272,7 +282,7 @@ const LEFT_OUT = '(left out to fit the window)';
 type Block = { fileId: string; name: string; start: number; end: number; gone: string };
 
 // What one request of a reply holds, and what it is counted as.
-type Built = Awaited<ReturnType<ChatService['request']>>;
+type Built = Awaited<ReturnType<ChatService['kept']>>;
 
 // How many of a chat's newest messages a page is given, and how many earlier ones each Show earlier messages adds.
 const SHOWN_MESSAGES = 200;
@@ -372,6 +382,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(MemoryService) private readonly memory: MemoryService,
     @Inject(FactsService) private readonly facts: FactsService,
     @Inject(SummaryService) private readonly summaries: SummaryService,
+    @Inject(ChatSearch) private readonly search: ChatSearch,
     @Inject(ServerSettingsService) private readonly serverSettings: ServerSettingsService,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(FilesService) private readonly files: FilesService,
@@ -1694,10 +1705,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       pictures: request.pictures,
       documents: request.documents,
       counted: request.counted,
+      search: request.search,
       withoutTools: request.withoutTools ?? null,
     }));
+    // Keep the search boundary of the saved conversation, even after a restart with a different model window.
+    if (saved.search) request.runTools.chat_search = this.search.tool(saved.search);
     return {
       ...request,
+      tools: this.chatTools(run, request.runTools),
       system: saved.system,
       systemWithoutTools: saved.systemWithoutTools,
       // A request saved by a build before this one holds its messages whole.
@@ -1761,7 +1776,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // Shared by a reply and the commands that report or use the chat's settings.
   async participants(chatId: string) {
     const [found] = await this.db
-      .select({ assistant: assistants, space: spaces, person: user })
+      .select({ assistant: assistants, space: spaces, person: user, searchThrough: chats.searchThrough })
       .from(chats)
       .innerJoin(assistants, eq(assistants.id, chats.assistantId))
       .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
@@ -1783,7 +1798,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   private async request(run: Run, window: number) {
-    const { assistant, space, person, zone, firstName } = await this.participants(run.chatId);
+    const { assistant, space, person, zone, firstName, searchThrough } = await this.participants(run.chatId);
     const multiplier = await this.multiplier(run.chatId, run.model.ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * multiplier);
     // A smaller window, as after a refusal, also asks for less output.
@@ -1957,10 +1972,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               : { kind: 'advanced' as const, canSave: withTools },
         }),
       });
-    const toolsText = Object.entries(runTools)
-      .map(([name, tool]) =>
-        JSON.stringify({ name, description: tool.description, schema: z.toJSONSchema(tool.input) }),
-      )
+    const toolText = (name: string, tool: RunTool) =>
+      JSON.stringify({ name, description: tool.description, schema: z.toJSONSchema(tool.input) });
+    let toolsText = Object.entries(runTools)
+      .map(([name, tool]) => toolText(name, tool))
       .join('\n');
     // The facts that fit go with the person's newest message, in this request only: in the instructions they would
     // change the start of every request, and the provider's cache of the conversation would be lost.
@@ -2015,7 +2030,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       };
     });
     const offered = new Set(Object.keys(runTools));
-    const fixed = cost(instructions(true, '')) + cost(toolsText);
     // What each turn costs as it is sent: its text, its calls and the message around it, and its pictures by their
     // pixels. One count for the fitting, the check and the estimate.
     const pictures = (images: ImageRef[] | undefined) =>
@@ -2039,29 +2053,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       (sum, turn) => sum + turnCost(turn, cost),
       cost(block),
     );
-    if (fixed + mandatory > room) throw new AiError('context', messageTooLong(run.model.ref.model));
-    // The summary is optional: it gives way to the newest messages, and takes at most a quarter of the room.
-    const summaryText = summary
-      ? newestLines(summary.text, Math.min(summaryBudget(room), room - fixed - mandatory - TOOL_ROOM), cost)
-      : '';
-    const system = instructions(true, summaryText);
-    const left = room - cost(system) - cost(toolsText) - cost(block) - TOOL_ROOM;
-    const mode = ((await this.settings.get()).memory as MemorySettings | null)?.mode ?? 'off';
-    run.summary = {
-      chatId: run.chatId,
-      userId: person.id,
-      assistantId: assistant.id,
-      assistant: assistant.name,
-      person: firstName,
-      zone,
-      replyId: run.id,
-      replySeq: run.seq,
-      attempt: run.attempt,
-      room,
-      fixed: cost(system) + cost(toolsText),
-      multiplier,
-      memory: mode,
-    };
     // Keep going: the reply's own steps so far, then the line that asks it to go on. They take at most half of what is
     // left: what the oldest calls gave is left out first, then the oldest steps.
     const going: ChatTurn[] = [];
@@ -2089,6 +2080,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           }),
         });
       going.push({ role: 'user', content: KEEP_GOING });
+    }
+    // First fit without chat_search: the tool should not itself push the first message out of view.
+    const base = cost(instructions(true, ''));
+    const fit = () => {
+      const fixed = base + cost(toolsText);
+      if (fixed + mandatory > room) throw new AiError('context', messageTooLong(run.model.ref.model));
+      // A summary gives way to the newest messages, and takes at most a quarter of the room.
+      const summaryText = summary
+        ? newestLines(summary.text, Math.min(summaryBudget(room), room - fixed - mandatory - TOOL_ROOM), cost)
+        : '';
+      const system = instructions(true, summaryText);
+      const left = room - cost(system) - cost(toolsText) - cost(block) - TOOL_ROOM;
       const goingCost = () => going.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
       for (const turn of going) {
         if (goingCost() <= left / 2) break;
@@ -2100,15 +2103,50 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           }
       }
       while (going.length > 1 && goingCost() > left / 2) going.shift();
+      const fitted = fitConversation(saved, zone, left - goingCost(), offered, cost, PER_MESSAGE);
+      return { ...fitted, system, summaryText, left };
+    };
+    const mode = memory?.kind ?? 'off';
+    let fitted = fit();
+    let search: SearchScope | null = null;
+    if (assistant.chatSearch !== 'off' && (summary || fitted.throughSeq)) {
+      const scope = {
+        userId: person.id,
+        assistantId: assistant.id,
+        chatId: run.chatId,
+        throughSeq: 0,
+        zone,
+        memoryOff: mode === 'off',
+      };
+      const withSearch = `${toolsText}\n${toolText('chat_search', this.search.tool(scope))}`;
+      // Do not fail an otherwise valid reply just to include an optional tool.
+      if (base + cost(withSearch) + mandatory <= room) {
+        toolsText = withSearch;
+        offered.add('chat_search');
+        fitted = fit();
+        search = { ...scope, throughSeq: fitted.throughSeq || summary?.throughSeq || 0 };
+      }
     }
-    const conversation = conversationOf(
-      saved,
+    const { turns: conversation, system, summaryText, left } = fitted;
+    if (fitted.throughSeq !== searchThrough)
+      await this.db.update(chats).set({ searchThrough: fitted.throughSeq }).where(eq(chats.id, run.chatId));
+    if (assistant.chatSearch === 'semantic' && mode === 'advanced' && (summary || fitted.throughSeq))
+      this.search.schedule(assistant.id);
+    run.summary = {
+      chatId: run.chatId,
+      userId: person.id,
+      assistantId: assistant.id,
+      assistant: assistant.name,
+      person: firstName,
       zone,
-      left - going.reduce((sum, turn) => sum + turnCost(turn, cost), 0),
-      offered,
-      cost,
-      PER_MESSAGE,
-    );
+      replyId: run.id,
+      replySeq: run.seq,
+      attempt: run.attempt,
+      room,
+      fixed: cost(system) + cost(toolsText),
+      multiplier,
+      memory: mode,
+    };
     conversation.push(...going);
     // The page reads together may take half of what is left once the conversation is in, in characters at this count.
     const leftAfter = left + TOOL_ROOM - conversation.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
@@ -2139,7 +2177,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return {
       system,
       systemWithoutTools: instructions(false, summaryText),
-      tools: this.chatTools(run, runTools),
+      search,
       runTools,
       maxSteps: MAX_STEPS,
       // With a file that goes only in part, a server that refuses tools is not asked again without them.

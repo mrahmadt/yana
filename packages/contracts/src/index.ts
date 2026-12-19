@@ -448,6 +448,9 @@ export const EffortSettingsSchema = z
   );
 export type EffortSettings = z.output<typeof EffortSettingsSchema>;
 
+export const CHAT_SEARCH_MODES = ['off', 'keyword', 'semantic'] as const;
+export type ChatSearchMode = (typeof CHAT_SEARCH_MODES)[number];
+
 // An assistant's settings. Each field sent is changed; the others stay as they are.
 // photo null: the kite shows again. model, backgroundModel and effortLevel null: the server's default.
 export const AssistantUpdateSchema = FirstAssistantSchema.omit({ photo: true })
@@ -456,6 +459,7 @@ export const AssistantUpdateSchema = FirstAssistantSchema.omit({ photo: true })
     model: ModelRefSchema.nullable(),
     backgroundModel: ModelRefSchema.nullable(),
     effortLevel: z.enum(EFFORT_LEVELS).nullable(),
+    chatSearch: z.enum(CHAT_SEARCH_MODES),
     // null: the default voice.
     voice: VoiceChoiceSchema.nullable(),
     // Whether it writes a short description of each new file.
@@ -470,6 +474,7 @@ export type AssistantDetail = AssistantView & {
   model: ModelRef | null;
   backgroundModel: ModelRef | null;
   effortLevel: EffortLevel | null;
+  chatSearch: ChatSearchMode;
   // Whether it writes a short description of each new file (Files, "Describe new files").
   describeFiles?: boolean;
 };
@@ -477,6 +482,7 @@ export type AssistantDetail = AssistantView & {
 // What a person can choose for an assistant: the connections' models, without the connections' details, and what
 // the server's defaults are now.
 export type ModelChoices = {
+  semanticChatSearch: boolean;
   connections: { id: string; label: string; models: Model[] }[];
   defaults: {
     model: ModelRef | null;
