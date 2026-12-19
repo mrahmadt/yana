@@ -403,6 +403,11 @@ export const messages = pgTable(
     delivery: text('delivery', { enum: ['waiting', 'joined'] }),
     // A reply that took on the task of another reply, which ended so that the person's messages could join: its id.
     continues: uuid('continues'),
+    // A message of the person, with Advanced memory: the <memory> block that its reply added to it, exactly as sent,
+    // with the facts in it, so that every later request sends the message the same (the provider's cache). An empty
+    // block: decided, nothing new. Null: not decided (a message from before, or no reply with Advanced memory yet).
+    // Never shown, searched or summarized.
+    memory: jsonb('memory').$type<StoredRecall>(),
     // A reply: the model that writes it (`connectionId:model`), and when it ended. The quiet time of the follow-up
     // rule of attached files counts from the end of the previous reply.
     model: text('model'),
@@ -548,6 +553,12 @@ export const chatSummaries = pgTable(
 // The estimate of a call. `provider`: the connection's kind when the call was made (which says plan or API key);
 // `earlier`: priced after the fact, for a call made before Yana kept prices; `pending`: waiting for the model catalog.
 // `usd`: a decimal number as text, set only when `status` is `priced`.
+// A message's stored memory block (`messages.memory`): the block as sent, and its facts as they were then.
+export type StoredRecall = {
+  block: string;
+  facts: { id: string; content: string; kind: 'fact' | 'preference' }[];
+};
+
 export type UsageCost = {
   provider: string | null;
   earlier: boolean;
