@@ -659,14 +659,6 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
             busy={busy}
             error={error}
             onClose={close}
-            runSaved={
-              editing === 'new'
-                ? undefined
-                : () => {
-                    close();
-                    void run(editing);
-                  }
-            }
             save={(draft) => (editing === 'new' ? change('POST', undefined, draft) : change('PUT', editing.id, draft))}
           />
         )}
@@ -707,7 +699,6 @@ function Editor({
   timeZone,
   busy,
   error,
-  runSaved,
   save,
   onClose,
 }: {
@@ -722,7 +713,6 @@ function Editor({
   timeZone: string;
   busy: boolean;
   error: string | null;
-  runSaved?: () => void;
   save: (draft: RoutineInput) => Promise<void>;
   onClose: () => void;
 }) {
@@ -762,8 +752,9 @@ function Editor({
         },
   );
   const [draft, setDraft] = useState(original);
-  const saved =
-    runSaved &&
+  // An edit with nothing changed: Save stays off.
+  const unchanged =
+    reminder !== 'new' &&
     JSON.stringify(draft) === JSON.stringify(original) &&
     (!task ||
       (trigger === (task.webhook ? 'webhook' : task.schedule ? 'schedule' : 'manual') &&
@@ -1034,13 +1025,7 @@ function Editor({
         <Button variant="quiet" disabled={busy} onClick={onClose}>
           {t('common.cancel')}
         </Button>
-        {saved && (
-          <Button disabled={busy} onClick={runSaved}>
-            <Play size={16} aria-hidden="true" />
-            {t('routines.run')}
-          </Button>
-        )}
-        <Button type="submit" variant="primary" busy={busy} disabled={!ready || saved}>
+        <Button type="submit" variant="primary" busy={busy} disabled={!ready || unchanged}>
           {t(reminder === 'new' ? (work ? 'routines.saveWork' : 'routines.save') : 'common.save')}
         </Button>
       </div>
