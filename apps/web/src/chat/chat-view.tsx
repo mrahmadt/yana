@@ -954,6 +954,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   web_fetch: Globe,
   google_search: Globe,
   memory_search: Search,
+  chat_search: Search,
   remember: BookmarkCheck,
   learned: BookmarkCheck,
   files_find: FolderSearch,
