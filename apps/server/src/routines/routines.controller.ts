@@ -131,20 +131,21 @@ export class RoutinesController {
     return { ...item, modelMissing: !this.ai.offeredIn(connections, item.model) };
   }
 
-  private async withModel<T extends Reminder | AssistantWork>(item: T): Promise<T> {
-    if (item.kind !== 'work' || !item.model) return item;
-    return this.marked(item, await this.ai.list());
-  }
-
-  // A chosen model is checked before the write's transaction, once the task or assistant is known to be the
-  // person's: the check reads the connections on a connection of its own.
-  private async writeWork(owner: ReturnType<typeof scope>, routineId: string | null, body: unknown) {
-    const change = parseBody(RoutineInputSchema, body);
-    if (change.kind === 'work' && change.model) {
-      await this.service.ensureOwned(owner, routineId);
-      await this.ai.requireModel(change.model, 'models');
-    }
-    return this.withModel(await this.service.write(owner, routineId, change));
+  // The connections are read before the write's transaction, on a database connection of their own, and never after
+  // it: a failed read after the save would report a saved task as failed. A chosen model is checked once the task or
+  // assistant is known to be the person's.
+  private async writeWork(
+    owner: ReturnType<typeof scope>,
+    routineId: string | null,
+    change:
+      | ReturnType<typeof parseBody<typeof RoutineInputSchema>>
+      | ReturnType<typeof parseBody<typeof RoutineSwitchSchema>>,
+  ) {
+    const model = 'kind' in change && change.kind === 'work' ? change.model : undefined;
+    if (model) await this.service.ensureOwned(owner, routineId);
+    const connections = await this.ai.list();
+    if (model) await this.ai.requireModel(model, 'models', connections);
+    return this.marked(await this.service.write(owner, routineId, change), connections);
   }
 
   @Get(':routineId/runs')
@@ -224,7 +225,7 @@ export class RoutinesController {
 
   @Post()
   add(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    return this.writeWork(scope(request, id), null, body);
+    return this.writeWork(scope(request, id), null, parseBody(RoutineInputSchema, body));
   }
 
   @Put(':routineId')
@@ -234,7 +235,7 @@ export class RoutinesController {
     @Param('routineId', ParseUUIDPipe) routineId: string,
     @Body() body: unknown,
   ) {
-    return this.writeWork(scope(request, id), routineId, body);
+    return this.writeWork(scope(request, id), routineId, parseBody(RoutineInputSchema, body));
   }
 
   @Patch(':routineId')
@@ -244,9 +245,7 @@ export class RoutinesController {
     @Param('routineId', ParseUUIDPipe) routineId: string,
     @Body() body: unknown,
   ) {
-    return this.service
-      .write(scope(request, id), routineId, parseBody(RoutineSwitchSchema, body))
-      .then((item) => this.withModel(item));
+    return this.writeWork(scope(request, id), routineId, parseBody(RoutineSwitchSchema, body));
   }
 
   @Delete(':routineId')

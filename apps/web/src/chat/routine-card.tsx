@@ -68,7 +68,7 @@ export function RoutineCard({
   const [busy, setBusy] = useState<'save' | 'dismiss' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { id, assistantId, decision, routineId, before, after, timeZone } = proposal;
-  const models = useModelChoices(!!proposal.model);
+  const models = useModelChoices(!!proposal.model && !decision && active && !!chat);
   if (decision || !active || !chat)
     return (
       <li className="tool-line">
