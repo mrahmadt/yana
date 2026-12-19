@@ -1,4 +1,4 @@
-import { type AboutYouDecision, AboutYouSchema, type ToolCall } from '@app/contracts';
+import { type AboutYouDecision, AboutYouSchema, type ChatEvent, type ChatMessage, type ToolCall } from '@app/contracts';
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, count, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -18,7 +18,8 @@ export const plain = (text: string) => text.normalize('NFKC').replace(/\s+/g, ' 
 // Where `piece` is in `about`, when it is a whole line or a whole sentence of it and occurs once; else null.
 export function wholeAt(about: string, piece: string): number | null {
   const wanted = piece.trim();
-  if (!wanted) return null;
+  // One sentence or one line: never a piece across lines, which would take more than it names.
+  if (!wanted || /[\r\n]/.test(wanted)) return null;
   const at = about.indexOf(wanted);
   if (at < 0 || about.indexOf(wanted, at + 1) >= 0) return null;
   const before = about.slice(0, at);
@@ -28,8 +29,33 @@ export function wholeAt(about: string, piece: string): number | null {
   return starts && ends ? at : null;
 }
 
+const END = /(?<=[.!?؟。])\s+/u;
+// A sentence or line as compared: spaces, case and its closing mark ignored.
+const unit = (text: string) =>
+  plain(text)
+    .replace(/[.!?؟。]+$/u, '')
+    .trim();
+
+// Whether About you already says `content`: as one of its whole lines or sentences, never inside a longer one ("I live
+// in Riyadh." is not in "I do not live in Riyadh.").
+export function alreadyIn(about: string, content: string): boolean {
+  const wanted = unit(content);
+  if (!wanted) return false;
+  return about.split('\n').some((line) => unit(line) === wanted || line.split(END).some((one) => unit(one) === wanted));
+}
+
+// From the start of the line before `from` to the end of the line after `to`.
+function around(text: string, from: number, to: number) {
+  const line = text.lastIndexOf('\n', from - 1);
+  const start = line < 0 ? 0 : text.lastIndexOf('\n', line - 1) + 1;
+  const next = text.indexOf('\n', to);
+  const after = next < 0 ? -1 : text.indexOf('\n', next + 1);
+  return { start, end: next < 0 ? text.length : after < 0 ? text.length : after };
+}
+
 // About you with the suggestion in it: a change in place of its piece, an addition on a new line at the end. Also the
-// line where the new text lands, for the secret check. Null when the piece to change is not there once, whole.
+// lines around where the new text lands, with it and as they were without it, for the secret check. Null when the piece
+// to change is not there once, whole.
 export function applied(about: string, content: string, replaces: string | null) {
   let text: string;
   let at: number;
@@ -43,25 +69,26 @@ export function applied(about: string, content: string, replaces: string | null)
     text = kept ? `${kept}\n${content}` : content;
     at = text.length - content.length;
   }
-  const start = text.lastIndexOf('\n', at - 1) + 1;
-  const end = text.indexOf('\n', at + content.length);
-  return { text, line: text.slice(start, end < 0 ? text.length : end) };
+  const { start, end } = around(text, at, at + content.length);
+  const near = text.slice(start, end);
+  const offset = at - start;
+  const nearBefore = near.slice(0, offset) + (replaces?.trim() ?? '') + near.slice(offset + content.length);
+  return { text, near, nearBefore };
 }
 
+// Whether the suggestion makes a secret where it lands, with the lines next to it ("Door PIN:" and then "4471"). A secret
+// that was there before is the person's own and does not block a line beside it.
+export const makesSecret = (result: { near: string; nearBefore: string }) =>
+  describeSecret(result.near) && !describeSecret(result.nearBefore);
+
 const input = z.object({
-  content: z
-    .string()
-    .max(CONTENT_MAX)
-    .describe('The line for About you, in the first person, as the person would write it: one short sentence.'),
-  replaces: z
-    .string()
-    .max(2000)
-    .optional()
-    .describe('For a change: the exact sentence or line of About you that the new line takes the place of.'),
+  content: z.string().max(CONTENT_MAX).describe('One short sentence, first person.'),
+  replaces: z.string().max(1000).optional().describe('For a change: the exact old sentence or line.'),
 });
 
 const RESULT = {
   suggested: 'Suggested to the person; nothing is saved until they press Add. Do not ask again in words.',
+  changed: 'Suggested to the person; nothing is changed until they press Change. Do not ask again in words.',
   there: 'This is already in About you; nothing was suggested.',
   secret: 'Not suggested: it looks like a password or a code. Do not repeat it.',
   oneLine: 'Not suggested: content must be one line.',
@@ -72,6 +99,21 @@ const RESULT = {
   full: `Not suggested: ${WAITING_MAX} suggestions already wait for the person’s answer.`,
   once: 'Not suggested: one suggestion per reply.',
 };
+
+// Whether an event carries a card whose decision must be read before it goes out.
+export const carriesCard = (event: ChatEvent) =>
+  (event.type === 'message' && event.message.tools.some((call) => call.aboutYou)) ||
+  (event.type === 'tool' && Boolean(event.call.aboutYou));
+
+// The cards of these calls with the decisions given: one that waits (or is gone) has none.
+export function withDecisions(tools: ToolCall[], decided: Map<string, AboutYouDecision | 'waiting'>): ToolCall[] {
+  return tools.map((call) => {
+    if (!call.aboutYou) return call;
+    const { decision: _, ...card } = call.aboutYou;
+    const status = decided.get(card.id);
+    return { ...call, aboutYou: status && status !== 'waiting' ? { ...card, decision: status } : card };
+  });
+}
 
 // What the model reads of a card later in the chat, by its decision.
 export const LATER: Record<AboutYouDecision | 'waiting', string> = {
@@ -102,8 +144,7 @@ export class AboutYouSuggestions {
   tool(context: SuggestContext): RunTool {
     return {
       input,
-      description:
-        'Suggest a line for About you, which every assistant of the person reads. Nothing is saved: the person decides with Add or Dismiss on a card in your reply.',
+      description: 'Suggest a line for About you. Nothing is saved until the person answers the card.',
       pending: 'Suggesting for About you…',
       run: async (raw, { callId }) => {
         if (!callId) return refused(RESULT.once);
@@ -128,7 +169,7 @@ export class AboutYouSuggestions {
         .for('update');
       const about = person?.aboutYou ?? '';
       const card = (row: { id: string; content: string; replaces: string | null }): ToolOutcome => ({
-        output: RESULT.suggested,
+        output: row.replaces ? RESULT.changed : RESULT.suggested,
         status: 'done',
         summary: 'Suggested for About you',
         aboutYou: { id: row.id, content: row.content, ...(row.replaces && { replaces: row.replaces }) },
@@ -146,11 +187,10 @@ export class AboutYouSuggestions {
         );
       if (replayed) return card(replayed);
       const result = applied(about, content, replaces);
-      if (describeSecret(content) || (replaces && describeSecret(replaces)) || (result && describeSecret(result.line)))
+      if (describeSecret(content) || (replaces && describeSecret(replaces)) || (result && makesSecret(result)))
         return refused(RESULT.secret, 'Not suggested: it looked like a password or a code.');
       if (!result) return refused(RESULT.replaces);
-      if (plain(about).includes(plain(content)))
-        return { output: RESULT.there, status: 'done', summary: 'Already in About you' };
+      if (alreadyIn(about, content)) return { output: RESULT.there, status: 'done', summary: 'Already in About you' };
       const mine = eq(aboutYouSuggestions.userId, context.userId);
       const same = await tx
         .select({ status: aboutYouSuggestions.status, content: aboutYouSuggestions.content })
@@ -218,11 +258,11 @@ export class AboutYouSuggestions {
       if (decision === 'add') {
         const about = person.aboutYou;
         // An addition already there counts as added, even when About you is full.
-        const there = !suggestion.replaces && plain(about).includes(plain(suggestion.content));
+        const there = !suggestion.replaces && alreadyIn(about, suggestion.content);
         if (!there) {
           const result = applied(about, suggestion.content, suggestion.replaces);
           if (!result) throw new ConflictException('About you has changed; the line to change is no longer there.');
-          if (describeSecret(result.line))
+          if (makesSecret(result))
             throw new ConflictException('This would put something like a password or a code in About you.');
           if (!AboutYouSchema.safeParse({ aboutYou: result.text }).success)
             throw new ConflictException('About you would pass 8,000 characters. Shorten it in Settings first.');
@@ -250,24 +290,36 @@ export class AboutYouSuggestions {
 
   // The cards of these calls with their decisions, as the page shows them.
   async marked(userId: string, tools: ToolCall[]): Promise<ToolCall[]> {
-    const decided = await this.decisions(userId, tools);
-    return tools.map((call) => {
-      const status = call.aboutYou && decided.get(call.aboutYou.id);
-      return call.aboutYou && status && status !== 'waiting'
-        ? { ...call, aboutYou: { ...call.aboutYou, decision: status } }
-        : call;
-    });
+    return withDecisions(tools, await this.decisions(userId, tools));
+  }
+
+  // A message or a call as it goes out to the person's pages, its card's decision read from the table: the call never
+  // holds it, so that no later write of the reply can bring back a waiting card.
+  async markMessage(userId: string, message: ChatMessage): Promise<ChatMessage> {
+    return message.tools.some((call) => call.aboutYou)
+      ? { ...message, tools: await this.marked(userId, message.tools) }
+      : message;
+  }
+
+  async markEvent(userId: string, event: ChatEvent): Promise<ChatEvent> {
+    if (event.type === 'message') return { ...event, message: await this.markMessage(userId, event.message) };
+    if (event.type === 'tool' && event.call.aboutYou) {
+      const [call] = await this.marked(userId, [event.call]);
+      return call ? { ...event, call } : event;
+    }
+    return event;
   }
 
   // The waiting suggestions of a chat (reset) or of an assistant (deletion) go; dismissed ones stay for the person.
-  async forgetWaiting(db: Pick<Db, 'delete'>, which: { chatId: string } | { assistantId: string }) {
+  async forgetWaiting(db: Pick<Db, 'delete'>, which: { chatId: string } | { assistantIds: string[] }) {
+    if ('assistantIds' in which && which.assistantIds.length === 0) return;
     await db.delete(aboutYouSuggestions).where(
       and(
         eq(aboutYouSuggestions.status, 'waiting'),
         // A reset keeps its newest messages: only the cards whose reply it deleted go.
         'chatId' in which
           ? and(eq(aboutYouSuggestions.chatId, which.chatId), sql`${aboutYouSuggestions.replyId} is null`)
-          : eq(aboutYouSuggestions.assistantId, which.assistantId),
+          : inArray(aboutYouSuggestions.assistantId, which.assistantIds),
       ),
     );
   }

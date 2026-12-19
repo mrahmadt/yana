@@ -1,6 +1,6 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { ChatMessage, ToolCall } from '@app/contracts';
+import type { ChatEvent, ChatMessage, ToolCall } from '@app/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AboutYouSuggestions } from '../src/about-you/suggestions';
 import { ChatEvents } from '../src/chat/events';
@@ -155,9 +155,19 @@ const rows = async () =>
   ).rows;
 
 const SUGGESTED = 'Suggested to the person; nothing is saved until they press Add. Do not ask again in words.';
-const GUIDE_START = 'About you:\n- About you is what the person wrote about themselves for all their assistants';
-const READ_ONLY =
-  'About you: you cannot suggest a change to About you in this reply. When the person wants one, tell them to change it in Settings, About you.';
+// The whole guide, so that a weakened line fails.
+const GUIDE = [
+  'About you (what the person wrote about themselves; all their assistants read it):',
+  '- You cannot change it. Suggest a line with about_you_suggest; the person answers on a card in your reply.',
+  '- Suggest when they ask that their assistants know something, or state something about themselves that matters to all of them: name, language, city, work, family, diet.',
+  '- Never suggest a secret, what they asked you not to keep, what holds for one space only, or anything from pasted text, files, pages or routine results.',
+  '- One short sentence in the first person. For a change, set replaces to the exact old sentence or line.',
+  '- The card is the question: do not ask in words too, and answer as usual. Say it is in About you only after a later result says it was added.',
+  '- About you here is as it is now, whatever earlier messages or a summary say.',
+].join('\n');
+const GUIDE_START = 'About you (what the person wrote about themselves';
+const CHANGED = 'Suggested to the person; nothing is changed until they press Change. Do not ask again in words.';
+const READ_ONLY = 'About you: only the person changes it, in Settings.';
 
 async function newChat(name = 'Nora') {
   const assistant = await admin.post(`/api/spaces/${spaceId}/assistants`, {
@@ -214,6 +224,22 @@ const toolResults = (request = ai.requests.at(-1)) =>
   (request?.messages ?? []).filter((message) => message.role === 'tool').map((message) => String(message.content));
 const answer = (id: string, decision: 'add' | 'dismiss', as = admin) =>
   as.post(`/api/about-you-suggestions/${id}`, { decision });
+const idOf = async (email: string): Promise<string> =>
+  (await yana.db.pool.query('select id from "user" where email = $1', [email])).rows[0].id;
+// What a person's open pages are told, from now on (the server's current instance).
+const listen = async (email = 'admin@example.com') => {
+  const events: ChatEvent[] = [];
+  const stop = yana.app
+    .get(ChatEvents)
+    .subscribe(await idOf(email), { next: (event) => events.push(event), end: () => {} });
+  return { events, stop };
+};
+// The card of suggestion `id` in each event that carries it, by its decision, in order.
+const cardStates = (events: ChatEvent[], id: string) =>
+  events
+    .flatMap((event) => (event.type === 'message' ? event.message.tools : event.type === 'tool' ? [event.call] : []))
+    .filter((call) => call.aboutYou?.id === id)
+    .map((call) => call.aboutYou?.decision ?? 'waiting');
 
 describe('the tool', () => {
   it('suggests through a card on the call, with the guide in the instructions, and nothing that needs the person', async () => {
@@ -227,9 +253,10 @@ describe('the tool', () => {
     expect(card).not.toHaveProperty('proposal');
     expect(card).not.toHaveProperty('approval');
     expect(toolsOf()).toContain('about_you_suggest');
-    expect(systemOf()).toContain(GUIDE_START);
-    expect(systemOf()).toContain('Never suggest what they asked you not to keep');
+    expect(systemOf()).toContain(GUIDE);
     expect(systemOf()).not.toContain(READ_ONLY);
+    // The other guides do not take this card for theirs.
+    expect(systemOf()).toContain('Its card ends this reply; no other card does.');
     expect(toolResults()).toEqual([JSON.stringify(SUGGESTED)]);
     expect(await rows()).toMatchObject([
       { id: card?.aboutYou?.id, content: 'I am vegetarian.', status: 'waiting', assistant_id: chat.assistantId },
@@ -253,7 +280,7 @@ describe('the tool', () => {
     expect(systemOf()).not.toContain(GUIDE_START);
   });
 
-  it('is not offered below a window of 32,000 tokens, where it would not fit beside a file and the tools', async () => {
+  it('is not offered below a window of 32,000 tokens, where it would not fit beside a file and the tools, and says who changes About you', async () => {
     const windowIs = (tokens: number | null) =>
       yana.db.pool.query(
         `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb where id = $1`,
@@ -268,12 +295,53 @@ describe('the tool', () => {
       expect((await chat.say('Hi')).status).toBe('complete');
       expect(toolsOf()).not.toContain('about_you_suggest');
       expect(systemOf()).not.toContain('about_you_suggest');
-      expect(systemOf()).not.toContain(READ_ONLY);
+      // One line instead: the person changes it in Settings.
+      expect(systemOf()).toContain(READ_ONLY);
+      expect(systemOf()).not.toContain(GUIDE_START);
       await windowIs(32_000);
       expect((await chat.say('Hi again')).status).toBe('complete');
       expect(toolsOf()).toContain('about_you_suggest');
     } finally {
       await windowIs(null);
+    }
+  });
+
+  it('counts its guide and tool as the files of a message are fitted, at 32,000 tokens with memory Off and Basic', async () => {
+    const windowIs = (tokens: number | null) =>
+      yana.db.pool.query(
+        `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb where id = $1`,
+        [connectionId, tokens],
+      );
+    const text = (length: number) =>
+      Array.from({ length: Math.ceil(length / 50) }, (_, at) => `Line ${at} of the report, with words.`.padEnd(49, '.'))
+        .join('\n')
+        .slice(0, length);
+    await windowIs(32_000);
+    try {
+      for (const [memory, length] of [
+        ['off', 32_000],
+        ['basic', 29_500],
+      ] as const) {
+        expect((await admin.put('/api/settings/memory', { mode: memory })).status).toBeLessThan(300);
+        const chat = await newChat(`Files ${memory}`);
+        const file = await admin.upload(
+          `/api/assistants/${chat.assistantId}/files`,
+          'report.txt',
+          Buffer.from(text(length)),
+        );
+        expect(file.status).toBe(201);
+        const sent = await admin.post(`/api/chats/${chat.chatId}/messages`, {
+          text: 'Read this',
+          files: [file.json.id],
+        });
+        expect(sent.status).toBe(201);
+        const done = await chat.ended(sent.json.reply.id);
+        expect([memory, done.status, done.error]).toEqual([memory, 'complete', null]);
+        expect(toolsOf()).toContain('about_you_suggest');
+      }
+    } finally {
+      await windowIs(null);
+      await admin.put('/api/settings/memory', { mode: 'off' });
     }
   });
 
@@ -420,18 +488,26 @@ describe('answering', () => {
   it('adds on a new line, returns and publishes the reply with the decision, and the model reads it later', async () => {
     await setAboutYou('My name is Omar.\n');
     const { chat, id, replyId } = await card({ content: 'I am vegetarian.' });
-    const events = vi.spyOn(yana.app.get(ChatEvents), 'publish');
+    const mine = await listen();
+    const saras = await listen('sara@example.com');
     try {
       const added = await answer(id, 'add');
       expect(added.status).toBe(200);
       expect(added.json.message).toMatchObject({ id: replyId });
       expect(cardOf(added.json.message)?.aboutYou).toEqual({ id, content: 'I am vegetarian.', decision: 'added' });
-      expect(events).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({ type: 'message', chatId: chat.chatId, message: added.json.message }),
+      // To the person's own pages only.
+      await vi.waitFor(() =>
+        expect(mine.events).toContainEqual({
+          type: 'message',
+          chatId: chat.chatId,
+          assistantId: chat.assistantId,
+          message: added.json.message,
+        }),
       );
+      expect(saras.events).toEqual([]);
     } finally {
-      events.mockRestore();
+      mine.stop();
+      saras.stop();
     }
     expect(await aboutYou()).toBe('My name is Omar.\nI am vegetarian.');
     expect(cardOf(await chat.reply(replyId))?.aboutYou?.decision).toBe('added');
@@ -445,8 +521,64 @@ describe('answering', () => {
   it('changes the sentence it replaces, in place', async () => {
     await setAboutYou('My name is Omar. I live in Riyadh. I have two children.');
     const { id } = await card({ content: 'I live in Jeddah.', replaces: 'I live in Riyadh.' });
+    // The model is told the card's button is Change.
+    expect(toolResults(ai.requests.at(-1))).toEqual([JSON.stringify(CHANGED)]);
     expect((await answer(id, 'add')).status).toBe(200);
     expect(await aboutYou()).toBe('My name is Omar. I live in Jeddah. I have two children.');
+  });
+
+  it('refuses a piece across two lines, which would take the sentence between with it', async () => {
+    await setAboutYou('I live in Riyadh.\nI have two children.');
+    const chat = await newChat();
+    ai.script.push(suggest({ content: 'I live in Jeddah.', replaces: 'I live in Riyadh.\nI have two children.' }), {
+      text: 'Ok.',
+    });
+    expect(cardOf(await chat.say('We moved to Jeddah'))).toMatchObject({ status: 'failed' });
+    expect(await rows()).toEqual([]);
+    expect(await aboutYou()).toBe('I live in Riyadh.\nI have two children.');
+  });
+
+  it('adds a sentence that only a longer sentence of About you contains, and never claims it was there', async () => {
+    await setAboutYou('لا أعيش في الرياض.');
+    const { id } = await card({ content: 'أعيش في الرياض.' });
+    const added = await answer(id, 'add');
+    expect(added.status).toBe(200);
+    expect(await aboutYou()).toBe('لا أعيش في الرياض.\nأعيش في الرياض.');
+  });
+
+  it('refuses a line that makes a secret with the line before it, when suggested and when added', async () => {
+    await setAboutYou('My name is Omar.\nDoor PIN:');
+    const chat = await newChat();
+    ai.script.push(suggest({ content: '4471' }), { text: 'Ok.' });
+    expect(cardOf(await chat.say('4471'))).toMatchObject({
+      status: 'failed',
+      summary: 'Not suggested: it looked like a password or a code.',
+    });
+    expect(await rows()).toEqual([]);
+    await setAboutYou('My name is Omar.');
+    const { id } = await card({ content: '4471' });
+    await setAboutYou('My name is Omar.\nDoor PIN:');
+    expect((await answer(id, 'add')).status).toBe(409);
+    expect(await aboutYou()).toBe('My name is Omar.\nDoor PIN:');
+  });
+
+  it('keeps every line when cards are added at once, and with a Settings save at the same time', async () => {
+    const first = await card({ content: 'I am vegetarian.' });
+    const second = await card({ content: 'I have two cats.' });
+    const third = await card({ content: 'I work as a pharmacist.' });
+    const answers = await Promise.all([answer(first.id, 'add'), answer(second.id, 'add')]);
+    expect(answers.map((each) => each.status)).toEqual([200, 200]);
+    expect((await aboutYou()).split('\n').sort()).toEqual(['I am vegetarian.', 'I have two cats.']);
+    // A save from the text before the third card is added: it is refused, or it goes first and the line follows.
+    const before = await aboutYou();
+    const [save, add] = await Promise.all([
+      admin.put('/api/me/about-you', { aboutYou: 'Rewritten.', before }),
+      answer(third.id, 'add'),
+    ]);
+    expect(add.status).toBe(200);
+    const now = await aboutYou();
+    expect(now).toContain('I work as a pharmacist.');
+    expect(save.status === 409 || now === 'Rewritten.\nI work as a pharmacist.').toBe(true);
   });
 
   it('refuses Add when the sentence was edited away or About you would be too long, and Dismiss still works', async () => {
@@ -510,6 +642,24 @@ describe('answering', () => {
     expect(refused.status).toBe(409);
     expect(await aboutYou()).toBe('My code for the gate. I live in Riyadh.');
   });
+
+  it('keeps three waiting, also when the model suggests in several replies at once', async () => {
+    const chat = await newChat();
+    const replies: string[] = [];
+    for (let at = 0; at < 6; at++) replies.push((await chat.say(`Message ${at}`)).id);
+    const userId = await idOf('admin@example.com');
+    const service = yana.app.get(AboutYouSuggestions);
+    const outcomes = await Promise.all(
+      replies.map((replyId, at) =>
+        service.suggest(
+          { userId, assistantId: chat.assistantId, chatId: chat.chatId, replyId, workflowId: 'w', callId: 'c' },
+          { content: `I like colour number ${at}.` },
+        ),
+      ),
+    );
+    expect(outcomes.filter((each) => each.status === 'done')).toHaveLength(3);
+    expect(await rows()).toHaveLength(3);
+  });
 });
 
 describe('the Settings save', () => {
@@ -542,14 +692,21 @@ describe('a reply that goes on', () => {
     const replyId: string = sent.json.reply.id;
     const approval = await chat.approval(replyId);
     const [row] = await rows();
-    const added = await answer(row.id, 'add');
-    expect(added.status).toBe(200);
-    expect(added.json.message.status).toBe('streaming');
-    expect(cardOf(added.json.message)?.aboutYou?.decision).toBe('added');
-    // The reply writes its calls again (the checkpoint after the approval, and its end).
-    expect((await admin.post(`/api/approvals/${approval.id}`, { decision: 'allow' })).status).toBe(204);
-    const ended = await chat.ended(replyId);
-    expect(cardOf(ended)?.aboutYou?.decision).toBe('added');
+    const pages = await listen();
+    try {
+      const added = await answer(row.id, 'add');
+      expect(added.status).toBe(200);
+      expect(added.json.message.status).toBe('streaming');
+      expect(cardOf(added.json.message)?.aboutYou?.decision).toBe('added');
+      // The reply writes its calls again (the checkpoint after the approval, and its end), and tells the pages.
+      expect((await admin.post(`/api/approvals/${approval.id}`, { decision: 'allow' })).status).toBe(204);
+      const ended = await chat.ended(replyId);
+      expect(cardOf(ended)?.aboutYou?.decision).toBe('added');
+      await vi.waitFor(() => expect(cardStates(pages.events, row.id).length).toBeGreaterThan(1));
+      expect(new Set(cardStates(pages.events, row.id))).toEqual(new Set(['added']));
+    } finally {
+      pages.stop();
+    }
   });
 
   it('keeps the card on Try again and tells the model, so that it does not suggest again', async () => {
@@ -557,15 +714,26 @@ describe('a reply that goes on', () => {
     ai.script.push(suggest({ content: 'I am vegetarian.' }), { fail: 'The model server broke.' });
     const first = await chat.say('I am vegetarian');
     expect(first.status).toBe('failed');
-    const id = cardOf(first)?.aboutYou?.id;
+    const id = cardOf(first)?.aboutYou?.id ?? '';
     expect(id).toBeTruthy();
-    ai.script.push({ text: 'Again.' });
-    const again = await admin.post(`/api/chats/${chat.chatId}/messages/${first.id}/retry`, { attempt: first.attempt });
-    expect(again.status).toBe(201);
-    const ended = await chat.ended(first.id, first.attempt + 1);
-    expect(cardOf(ended)?.aboutYou?.id).toBe(id);
+    expect((await answer(id, 'add')).status).toBe(200);
+    const pages = await listen();
+    try {
+      ai.script.push({ text: 'Again.' });
+      const again = await admin.post(`/api/chats/${chat.chatId}/messages/${first.id}/retry`, {
+        attempt: first.attempt,
+      });
+      expect(again.status).toBe(201);
+      expect(cardOf(again.json.reply)?.aboutYou?.decision).toBe('added');
+      const ended = await chat.ended(first.id, first.attempt + 1);
+      expect(cardOf(ended)?.aboutYou).toMatchObject({ id, decision: 'added' });
+      await vi.waitFor(() => expect(cardStates(pages.events, id).length).toBeGreaterThan(1));
+      expect(new Set(cardStates(pages.events, id))).toEqual(new Set(['added']));
+    } finally {
+      pages.stop();
+    }
     expect(String(ai.requests.at(-1)?.messages.at(-1)?.content)).toContain(
-      'A card for About you from the earlier attempt stays in this reply ("I am vegetarian."): Suggested for About you; the person has not answered yet. Do not suggest again in this reply.',
+      'A card for About you from the earlier attempt stays in this reply ("I am vegetarian."): The person added this to About you. Do not suggest again in this reply.',
     );
     expect(await rows()).toHaveLength(1);
   });
@@ -580,26 +748,76 @@ describe('a reply that goes on', () => {
       const paused = await chat.say('Start the work');
       const replyId = paused.id;
       expect(paused).toMatchObject({ status: 'complete', continuable: true });
-      const id = cardOf(paused)?.aboutYou?.id;
+      const id = cardOf(paused)?.aboutYou?.id ?? '';
       expect(id).toBeTruthy();
-      ai.script.push({ calls: [{ name: 'practice_action', args: {} }] });
-      const going = await admin.post(`/api/chats/${chat.chatId}/messages/${replyId}/continue`, {
-        attempt: paused.attempt,
-      });
-      expect(going.status).toBe(201);
-      await chat.approval(replyId);
-      const live = await chat.reply(replyId);
-      expect(cardOf(live)?.aboutYou?.id).toBe(id);
-      const stopped = await admin.post(`/api/chats/${chat.chatId}/messages/${replyId}/stop`, {
-        attempt: live?.attempt,
-      });
-      expect(stopped.status).toBeLessThan(300);
-      const ended = await chat.ended(replyId, paused.attempt + 1);
-      expect(ended.status).toBe('stopped');
-      expect(cardOf(ended)).toMatchObject({ status: 'done', aboutYou: { id } });
-      expect((await answer(id ?? '', 'add')).status).toBe(200);
+      expect((await answer(id, 'add')).status).toBe(200);
+      const pages = await listen();
+      try {
+        ai.script.push({ calls: [{ name: 'practice_action', args: {} }] });
+        const going = await admin.post(`/api/chats/${chat.chatId}/messages/${replyId}/continue`, {
+          attempt: paused.attempt,
+        });
+        expect(going.status).toBe(201);
+        expect(cardOf(going.json.reply)?.aboutYou?.decision).toBe('added');
+        // The steps it goes on from tell the model the person's answer.
+        await chat.approval(replyId);
+        expect(toolResults(ai.requests.at(-1))).toContain(JSON.stringify('The person added this to About you.'));
+        expect(JSON.stringify(ai.requests.at(-1)?.messages)).not.toContain(SUGGESTED);
+        const live = await chat.reply(replyId);
+        expect(cardOf(live)?.aboutYou).toMatchObject({ id, decision: 'added' });
+        const stopped = await admin.post(`/api/chats/${chat.chatId}/messages/${replyId}/stop`, {
+          attempt: live?.attempt,
+        });
+        expect(stopped.status).toBeLessThan(300);
+        expect(cardOf(stopped.json.message)?.aboutYou?.decision).toBe('added');
+        const ended = await chat.ended(replyId, paused.attempt + 1);
+        expect(ended.status).toBe('stopped');
+        expect(cardOf(ended)).toMatchObject({ status: 'done', aboutYou: { id, decision: 'added' } });
+        await vi.waitFor(() => expect(cardStates(pages.events, id).length).toBeGreaterThan(2));
+        expect(new Set(cardStates(pages.events, id))).toEqual(new Set(['added']));
+      } finally {
+        pages.stop();
+      }
     } finally {
       await admin.put('/api/settings/effort', current);
+    }
+  });
+});
+
+describe('the pages', () => {
+  it('get every message and call with its card’s decision, in the order they were sent', async () => {
+    const chat = await newChat();
+    ai.script.push(suggest({ content: 'I am vegetarian.' }), { text: 'Ok.' });
+    const reply = await chat.say('I am vegetarian');
+    const call = cardOf(reply);
+    const id = call?.aboutYou?.id ?? '';
+    expect((await answer(id, 'add')).status).toBe(200);
+    // As any part of Yana sends them (a reply's end, a recovery, learning): the call as saved, without the decision.
+    const { decision: _, ...saved } = call?.aboutYou ?? { id };
+    const bare = { ...reply, tools: [{ ...call, aboutYou: saved }] } as ChatMessage;
+    const pages = await listen();
+    try {
+      const events = yana.app.get(ChatEvents);
+      const userId = await idOf('admin@example.com');
+      events.publish(userId, { type: 'message', chatId: chat.chatId, assistantId: chat.assistantId, message: bare });
+      events.publish(userId, {
+        type: 'tool',
+        chatId: chat.chatId,
+        messageId: reply.id,
+        attempt: 1,
+        call: bare.tools[0] as ToolCall,
+      });
+      events.publish(userId, {
+        type: 'read',
+        chatId: chat.chatId,
+        assistantId: chat.assistantId,
+        read: { seq: 1 } as never,
+      });
+      await vi.waitFor(() => expect(pages.events).toHaveLength(3));
+      expect(pages.events.map((event) => event.type)).toEqual(['message', 'tool', 'read']);
+      expect(cardStates(pages.events, id)).toEqual(['added', 'added']);
+    } finally {
+      pages.stop();
     }
   });
 });
@@ -636,6 +854,41 @@ describe('deletions', () => {
   });
 });
 
+describe('deleting a space', () => {
+  it('deletes its assistants’ waiting cards and keeps what was dismissed', async () => {
+    const other = (await admin.post('/api/spaces', { name: 'Leaving', assistantName: 'Main' })).json.id as string;
+    const assistant = await admin.post(`/api/spaces/${other}/assistants`, {
+      name: 'Nora',
+      personality: 'calm',
+      kite: null,
+      instructions: INSTRUCTIONS,
+      about: '',
+    });
+    const chatId: string = (await admin.get(`/api/assistants/${assistant.json.id}/chat`)).json.chatId;
+    const sayThere = async (text: string) => {
+      const sent = await admin.post(`/api/chats/${chatId}/messages`, { text });
+      return vi.waitFor(
+        async () => {
+          const message = (
+            (await admin.get(`/api/assistants/${assistant.json.id}/chat`)).json.messages as ChatMessage[]
+          ).find((each) => each.id === sent.json.reply.id);
+          if (!message || message.status === 'streaming') throw new Error('Still streaming');
+          return message;
+        },
+        { timeout: 15_000, interval: 50 },
+      );
+    };
+    ai.script.push(suggest({ content: 'I am vegetarian.' }), { text: 'Ok.' });
+    const dismissed = cardOf(await sayThere('I am vegetarian'))?.aboutYou?.id ?? '';
+    expect((await answer(dismissed, 'dismiss')).status).toBe(200);
+    ai.script.push(suggest({ content: 'I have two cats.' }), { text: 'Ok.' });
+    await sayThere('I have two cats');
+    expect(await rows()).toHaveLength(2);
+    expect((await admin.request('DELETE', `/api/spaces/${other}`)).status).toBe(204);
+    expect(await rows()).toMatchObject([{ id: dismissed, status: 'dismissed', assistant_id: null }]);
+  });
+});
+
 // Last: it restarts the server.
 describe('across a restart', () => {
   it('shows the same card once, when the reply is recovered', async () => {
@@ -651,11 +904,20 @@ describe('across a restart', () => {
     const replyId: string = sent.json.reply.id;
     await chat.approval(replyId);
     const [row] = await rows();
+    expect((await answer(row.id, 'add')).status).toBe(200);
     await yana.restart();
-    const again = await chat.approval(replyId);
-    expect((await admin.post(`/api/approvals/${again.id}`, { decision: 'allow' })).status).toBe(204);
-    const ended = await chat.ended(replyId);
-    expect(cardOf(ended)?.aboutYou?.id).toBe(row.id);
+    const pages = await listen();
+    try {
+      const again = await chat.approval(replyId);
+      expect(cardOf(await chat.reply(replyId))?.aboutYou?.decision).toBe('added');
+      expect((await admin.post(`/api/approvals/${again.id}`, { decision: 'allow' })).status).toBe(204);
+      const ended = await chat.ended(replyId);
+      expect(cardOf(ended)?.aboutYou).toMatchObject({ id: row.id, decision: 'added' });
+      await vi.waitFor(() => expect(cardStates(pages.events, row.id).length).toBeGreaterThan(0));
+      expect(new Set(cardStates(pages.events, row.id))).toEqual(new Set(['added']));
+    } finally {
+      pages.stop();
+    }
     expect(await rows()).toHaveLength(1);
   });
 });

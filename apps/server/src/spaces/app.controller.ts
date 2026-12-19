@@ -356,6 +356,8 @@ export class AppController {
       .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
       .where(and(eq(spaces.id, id), eq(spaces.userId, owner)));
     await this.chat.closeApprovalsOf({ assistantIds: inside.map((each) => each.id) });
+    // Its assistants' cards for About you go with their chats; what the person dismissed stays.
+    await this.suggestions.forgetWaiting(this.db, { assistantIds: inside.map((each) => each.id) });
     const deleted = await this.db
       .delete(spaces)
       .where(and(eq(spaces.id, id), eq(spaces.userId, owner)))
@@ -455,7 +457,7 @@ export class AppController {
     // Its replies that wait for an approval are woken and end first.
     await this.chat.closeApprovalsOf({ assistantIds: [row.id] });
     // Its cards for About you go with its chat; what the person dismissed stays, so that it is not suggested again.
-    await this.suggestions.forgetWaiting(this.db, { assistantId: row.id });
+    await this.suggestions.forgetWaiting(this.db, { assistantIds: [row.id] });
     await this.db.delete(assistants).where(eq(assistants.id, row.id));
     await this.manual.abortDeleted();
   }

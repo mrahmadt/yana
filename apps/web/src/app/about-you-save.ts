@@ -22,3 +22,40 @@ export async function saveAboutYou(
     return { ok: false, line: cause.message, ...(now !== undefined && { before: now }) };
   }
 }
+
+// The box of the About you page: the person's text (none while it shows About you as saved), the text it was started
+// from, and the text before a Help me write draft (for Undo). The starting text is taken when the person first types,
+// or when Help me write begins, since its draft is written from what the box showed then; `saved` is About you as the
+// page last read it.
+export type AboutYouEdit = { text: string | null; base: string | null; undo: string | null };
+export type AboutYouEditAction =
+  | { type: 'type'; value: string; saved: string }
+  | { type: 'help'; saved: string }
+  | { type: 'cancelHelp' }
+  | { type: 'use'; draft: string; saved: string }
+  | { type: 'undo' }
+  | { type: 'saved' }
+  | { type: 'refused'; now?: string };
+
+export const NO_EDIT: AboutYouEdit = { text: null, base: null, undo: null };
+
+export function aboutYouEdit(state: AboutYouEdit, action: AboutYouEditAction): AboutYouEdit {
+  switch (action.type) {
+    case 'type':
+      return { text: action.value, base: state.base ?? action.saved, undo: null };
+    case 'help':
+      return { ...state, base: state.base ?? action.saved };
+    case 'cancelHelp':
+      // Nothing written yet: the next edit starts from About you as it is then.
+      return state.text === null ? NO_EDIT : state;
+    case 'use':
+      return { text: action.draft, base: state.base ?? action.saved, undo: state.text ?? action.saved };
+    case 'undo':
+      return state.undo === null ? state : { ...state, text: state.undo, undo: null };
+    case 'saved':
+      return NO_EDIT;
+    case 'refused':
+      // The text stays; after a 409, it starts from About you as it is now, so that a second Save replaces it.
+      return action.now === undefined ? state : { ...state, base: action.now };
+  }
+}
