@@ -1,6 +1,9 @@
 import {
+  type AssistantWork,
+  type Connection,
   HookKeySchema,
   HookStandardSchema,
+  type Reminder,
   RoutineDecisionSchema,
   RoutineInputSchema,
   RoutinePreviewSchema,
@@ -24,6 +27,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { and, desc, eq } from 'drizzle-orm';
+import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { routineRuns, routines } from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
@@ -45,6 +49,7 @@ export class RoutinesController {
     @Inject(ManualRuns) private readonly runs: ManualRuns,
     @Inject(UsageService) private readonly usage: UsageService,
     @Inject(RoutineHooks) private readonly hooks: RoutineHooks,
+    @Inject(AiService) private readonly ai: AiService,
   ) {}
 
   @Get(':routineId/hook')
@@ -113,8 +118,37 @@ export class RoutinesController {
   }
 
   @Get()
-  list(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
-    return this.service.list(scope(request, id));
+  async list(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    const view = await this.service.list(scope(request, id));
+    if (!view.routines.some((item) => item.kind === 'work' && item.model)) return view;
+    const connections = await this.ai.list();
+    return { ...view, routines: view.routines.map((item) => this.marked(item, connections)) };
+  }
+
+  // A task's own model that no connection offers any more: its runs fail until another is chosen.
+  private marked<T extends Reminder | AssistantWork>(item: T, connections: Connection[]): T {
+    if (item.kind !== 'work' || !item.model) return item;
+    return { ...item, modelMissing: !this.ai.offeredIn(connections, item.model) };
+  }
+
+  // The connections are read before the write's transaction, on a database connection of their own, and never after
+  // it: a failed read after the save would report a saved task as failed. A chosen model is checked once the task or
+  // assistant is known to be the person's.
+  private async writeWork(
+    owner: ReturnType<typeof scope>,
+    routineId: string | null,
+    change:
+      | ReturnType<typeof parseBody<typeof RoutineInputSchema>>
+      | ReturnType<typeof parseBody<typeof RoutineSwitchSchema>>,
+  ) {
+    const model = 'kind' in change && change.kind === 'work' ? change.model : undefined;
+    if (model) await this.service.ensureOwned(owner, routineId);
+    // A reminder, or a new task without a model of its own, has no model to check or mark.
+    const plain = 'message' in change && (change.kind !== 'work' || (!routineId && !model));
+    if (plain) return this.service.write(owner, routineId, change);
+    const connections = await this.ai.list();
+    if (model) await this.ai.requireModel(model, 'models', connections);
+    return this.marked(await this.service.write(owner, routineId, change), connections);
   }
 
   @Get(':routineId/runs')
@@ -194,7 +228,7 @@ export class RoutinesController {
 
   @Post()
   add(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    return this.service.write(scope(request, id), null, parseBody(RoutineInputSchema, body));
+    return this.writeWork(scope(request, id), null, parseBody(RoutineInputSchema, body));
   }
 
   @Put(':routineId')
@@ -204,7 +238,7 @@ export class RoutinesController {
     @Param('routineId', ParseUUIDPipe) routineId: string,
     @Body() body: unknown,
   ) {
-    return this.service.write(scope(request, id), routineId, parseBody(RoutineInputSchema, body));
+    return this.writeWork(scope(request, id), routineId, parseBody(RoutineInputSchema, body));
   }
 
   @Patch(':routineId')
@@ -214,7 +248,7 @@ export class RoutinesController {
     @Param('routineId', ParseUUIDPipe) routineId: string,
     @Body() body: unknown,
   ) {
-    return this.service.write(scope(request, id), routineId, parseBody(RoutineSwitchSchema, body));
+    return this.writeWork(scope(request, id), routineId, parseBody(RoutineSwitchSchema, body));
   }
 
   @Delete(':routineId')
