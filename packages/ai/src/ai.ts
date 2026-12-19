@@ -694,8 +694,10 @@ export function messageSize(message: ModelMessage, size: (text: string) => numbe
 export type ChatTool = {
   description: string;
   input: z.ZodType;
-  // `id`: the call's id, as the reply's parts name it; `step`: the model call it belongs to, from 0.
-  run(input: unknown, call: { id: string; step: number }): Promise<unknown>;
+  // `step` counts model calls from 0. `ordinal` counts local tools from 1 within that step, including replays.
+  run(input: unknown, call: { id: string; step: number; ordinal: number }): Promise<unknown>;
+  // Account for a tool's output before the next tool starts, even if the result came from a checkpoint.
+  completed?: (output: unknown) => void;
   // What of `run`'s result the model is given; all of it when absent. The rest is for Yana.
   forModel?: (result: unknown) => unknown;
   // A result that gives the model words and pictures, as file_read on a picture: null for one that goes by `forModel`.
@@ -831,7 +833,11 @@ export function fitted(
   return messages.filter((_, index) => index >= from && !dropped.has(index));
 }
 
-function sdkTools(tools: Record<string, ChatTool>, step: () => number, load?: ImageLoader) {
+function sdkTools(
+  tools: Record<string, ChatTool>,
+  position: () => { step: number; ordinal: number },
+  load?: ImageLoader,
+) {
   const json = (chatTool: ChatTool, output: unknown) => ({
     type: 'json' as const,
     value: ((chatTool.forModel ? chatTool.forModel(output) : output) ?? null) as never,
@@ -855,7 +861,7 @@ function sdkTools(tools: Record<string, ChatTool>, step: () => number, load?: Im
         }),
         execute: async (input: unknown, { toolCallId }: { toolCallId: string }) => {
           try {
-            return await chatTool.run(input, { id: toolCallId, step: step() });
+            return await chatTool.run(input, { id: toolCallId, ...position() });
           } catch {
             throw new Error(TOOL_FAILED);
           }
@@ -891,6 +897,8 @@ export async function* streamReply(
     fit?: { room: number; size: (text: string) => number; shorter?: string };
     // The effort limits; without them, at most `maxSteps` model calls.
     effort?: Effort;
+    // A completed provider call may be followed by a long tool that the person stops.
+    onModelUsage?: (step: number, usage: Usage) => Promise<void>;
     // Asked after each step that called Yana's tools, with the number of steps so far: true ends the reply there, so
     // that another reply takes its task on with the person's new messages. It must give the same answer when a
     // recovered reply asks again (the server saves it as a step).
@@ -926,6 +934,7 @@ export async function* streamReply(
       );
       const model = request.durable ? request.durable.model(plain) : plain;
       let current = 0;
+      let ordinal = 0;
       let lastTurn = false;
       let handoff = false;
       const keep = new WeakSet<object>();
@@ -934,7 +943,10 @@ export async function* streamReply(
         tools && ownSearch
           ? Object.fromEntries(Object.entries(tools).filter(([name]) => !ownSearch?.replaces.includes(name)))
           : tools;
-      const local = kept && Object.keys(kept).length > 0 ? sdkTools(kept, () => current, request.images) : undefined;
+      const local =
+        kept && Object.keys(kept).length > 0
+          ? sdkTools(kept, () => ({ step: current, ordinal }), request.images)
+          : undefined;
       const offered: ToolSet | undefined =
         local || ownSearch
           ? ({ ...(local && (request.durable ? request.durable.tools(local) : local)), ...ownSearch?.tools } as ToolSet)
@@ -946,10 +958,14 @@ export async function* streamReply(
         abortSignal: options.signal,
         maxRetries: request.maxRetries ?? 1,
         onError: quiet,
+        ...(request.onModelUsage && {
+          onLanguageModelCallEnd: ({ usage }) => request.onModelUsage?.(current, usageOf(usage)),
+        }),
         maxOutputTokens: request.maxOutputTokens,
         ...((request.fit || effort || request.imageLimit) && {
           prepareStep: ({ stepNumber, messages, steps }) => {
             current = stepNumber;
+            ordinal = 0;
             const fit = request.fit;
             const system = tools || !request.tools ? request.system : (request.systemWithoutTools ?? request.system);
             // The last turn, at the limit or when stuck: no tool calls, and a message at the end that says so. The tools
@@ -993,6 +1009,14 @@ export async function* streamReply(
           ],
           // Calls of one step run one after another: two saves of the same notes must not read them at once.
           toolCallConcurrency: 1,
+          // These callbacks surround the durable wrapper. A replay skips execute, but must still
+          // consume the same tool slot and page budget as the original execution.
+          onToolExecutionStart: () => {
+            ordinal++;
+          },
+          onToolExecutionEnd: ({ toolCall, toolOutput }) => {
+            if (toolOutput.type === 'tool-result') kept?.[toolCall.toolName]?.completed?.(toolOutput.output);
+          },
         }),
       });
       let step = 0;

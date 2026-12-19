@@ -103,9 +103,15 @@ export class RoutineWork {
   }
 
   async perform(task: Task, runId: string, now: Date, zone: string, signal: AbortSignal) {
+    // Only the choice goes in the checkpoint. Secrets and provider objects are loaded on this server.
+    const settings = await this.settings.searchSettings();
+    let own: Record<string, unknown> | null = null;
     const input = await savedOnce('task', async () => {
       try {
-        return await this.input(task, runId, now, zone, signal);
+        const prepared = await this.input(task, runId, now, zone, signal);
+        if (settings?.useModelSearch)
+          own = await this.ai.ownSearchFor(prepared.ref, prepared.effort.callsPerTurn).catch(() => null);
+        return { ...prepared, engine: !!settings, nativeSearch: own !== null };
       } catch (error) {
         throw new Error(`Could not prepare routine: ${kindOf(error)}`);
       }
@@ -113,11 +119,7 @@ export class RoutineWork {
     signal.throwIfAborted();
     const { ref, system, systemWithoutTools, room, content, effort, maxOutputTokens } = input;
     const run = { routineId: task.id, routineRunId: runId };
-    // Load credentials here, never in the workflow's saved request.
-    const settings = await this.settings.searchSettings();
-    const own = settings?.useModelSearch
-      ? await this.ai.ownSearchFor(ref, effort.callsPerTurn).catch(() => null)
-      : null;
+    if (input.nativeSearch && !own) own = await this.ai.ownSearchFor(ref, effort.callsPerTurn, true).catch(() => null);
     const addresses = new AllowedAddresses();
     for (const url of addressesIn(task.message)) addresses.add(url);
     const sources: ChatMessage['sources'] = [];
@@ -128,7 +130,7 @@ export class RoutineWork {
     let pageRoom = 0;
     const offered = {
       ...webTools({
-        settings,
+        settings: input.engine ? settings : null,
         maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
         used: (text) => {
           pageRoom = Math.max(0, pageRoom - rawTokens(text) * 4);
@@ -172,11 +174,19 @@ export class RoutineWork {
       signal,
       { kind: 'routine', userId: task.userId, assistantId: task.assistantId, workflowId: runId, estimate, ...run },
     );
+    // Only a finished answer belongs in chat. A progress sentence before a tool is not a result.
     let text = '';
+    let turn = '';
+    let called = false;
     for await (const part of stream) {
       signal.throwIfAborted();
-      if (part.type === 'text') text += part.text;
-      else if (part.type === 'source') cite(part);
+      if (part.type === 'text') turn += part.text;
+      else if (part.type === 'tool-call' && !part.own) called = true;
+      else if (part.type === 'usage') {
+        text = called ? '' : turn;
+        turn = '';
+        called = false;
+      } else if (part.type === 'source') cite(part);
       else if (part.type === 'own-search-refused') this.ai.ownSearchRefused(ref);
     }
     if (!text.trim()) throw new Error('No routine result');

@@ -43,6 +43,23 @@ describe('instructionsFor', () => {
 });
 
 describe('webReferences', () => {
+  it('keeps the sources the person saw when asking a queued question, even if another result arrives', () => {
+    const result = {
+      role: 'assistant' as const,
+      seq: 1,
+      status: 'complete' as const,
+      tools: [],
+      routine: { kind: 'work' as const, name: 'Trip', timeZone: 'UTC' },
+      sources: [{ title: 'Train', url: 'https://example.org/train' }],
+    };
+    const question = { role: 'user' as const, seq: 2, status: 'complete' as const, tools: [], sources: [] };
+    const late = { ...result, seq: 3, sources: [{ title: 'Hotels', url: 'https://example.org/hotels' }] };
+    expect(webReferences([result, question, late])?.addresses.get('source:1:1')).toBe('https://example.org/train');
+    expect(webReferences([result, question, late, { ...question, seq: 4 }])?.addresses.get('source:3:1')).toBe(
+      'https://example.org/hotels',
+    );
+  });
+
   it('keeps only the latest result list and citations, with their original numbering', () => {
     const search = (title: string) => ({
       name: 'web_search',

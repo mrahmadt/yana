@@ -218,7 +218,9 @@ const modelOutput = (outcome: unknown) =>
 // For “open the second result”: keep the last list in display order, with its reply, without replaying page
 // contents or long addresses. References only select a stored address; web_fetch still checks it before use.
 export function webReferences(saved: Pick<ChatMessage, 'role' | 'seq' | 'status' | 'tools' | 'sources'>[]) {
-  for (let index = saved.length - 1; index >= 0; index -= 1) {
+  // A delivery newer than the queued question cannot be what the person was referring to.
+  const lastUser = saved.findLastIndex((row) => row.role === 'user');
+  for (let index = lastUser - 1; index >= 0; index -= 1) {
     const reply = saved[index];
     if (reply?.role !== 'assistant' || reply.status === 'streaming') continue;
     const results = reply.tools.findLast(

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { DBOS } from '@dbos-inc/dbos-sdk';
 import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { enqueueWork, WORK_FLOW, workflowState } from '../chat/durable';
@@ -100,6 +100,16 @@ export class ManualRuns implements OnModuleDestroy {
     if (!won) throw new ConflictException('This run has already ended.');
     this.live.get(runId)?.abort();
     await DBOS.cancelWorkflow(runId).catch((error) => this.logger.warn(`Could not cancel routine: ${kindOf(error)}`));
+  }
+
+  // Deleting an assistant, space or person cascades to its run rows. Stop outstanding calls too,
+  // before a tool result can start another paid turn with the deleted person's context.
+  async abortDeleted() {
+    const ids = [...this.live.keys()];
+    if (!ids.length) return;
+    const rows = await this.db.select({ id: routineRuns.id }).from(routineRuns).where(inArray(routineRuns.id, ids));
+    const kept = new Set(rows.map((row) => row.id));
+    for (const id of ids) if (!kept.has(id)) this.live.get(id)?.abort();
   }
 
   async execute(runId: string): Promise<void> {

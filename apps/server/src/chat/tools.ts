@@ -30,6 +30,7 @@ export type RunTool = {
   description: string;
   input: z.ZodType;
   pending: string;
+  completed?: (outcome: ToolOutcome) => void;
   // `signal`: aborts when the reply is stopped; `callId`: identifies a call across steps of the reply.
   run(input: unknown, context: { signal: AbortSignal; callId?: string; step?: number }): Promise<ToolOutcome>;
 };
@@ -62,27 +63,25 @@ export function modelTools(
     read?: (outcome: ToolOutcome) => void;
   },
 ): Record<string, ChatTool> {
-  const callsInStep = new Map<number, number>();
   const offered: Record<string, ChatTool> = {};
   for (const [name, tool] of Object.entries(tools))
     offered[name] = {
       description: tool.description,
       input: tool.input,
       forModelContent: options.forModelContent,
-      forModel(result) {
-        if (!result || typeof result !== 'object' || !('output' in result)) return result;
+      forModel: (result) => (result && typeof result === 'object' && 'output' in result ? result.output : result),
+      completed(result) {
+        if (!result || typeof result !== 'object' || !('output' in result)) return;
+        tool.completed?.(result as ToolOutcome);
         options.read?.(result as ToolOutcome);
-        return result.output;
       },
-      async run(input, { id, step }) {
+      async run(input, { id, step, ordinal }) {
         const callId = options.callId?.(step, id) ?? id;
-        const calls = (callsInStep.get(step) ?? 0) + 1;
-        callsInStep.set(step, calls);
         const finish = (outcome: ToolOutcome) => {
           options.outcomes?.set(callId, { ...outcome, name });
           return outcome;
         };
-        if (calls > options.callsPerTurn)
+        if (ordinal > options.callsPerTurn)
           return finish({
             output: { error: `Only ${options.callsPerTurn} tool calls run in one step; this one did not run.` },
             status: 'failed',
