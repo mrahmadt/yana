@@ -195,7 +195,8 @@ export type ChatEvent =
   | { type: 'notices'; assistantId: string; files?: true }
   | ChatDelta
   | ChatToolEvent
-  | { type: 'ping' };
+  // On opt-in, the opening ping reports the state covered by this subscription.
+  | { type: 'ping'; revision?: string };
 
 // How far a call has come: running, waiting for approval, running once answered (it keeps its `approval`), ended.
 const callStage = (call: ToolCall) =>

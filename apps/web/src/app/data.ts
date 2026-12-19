@@ -1,7 +1,7 @@
 import type { AssistantView, Me } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { api } from '../api';
+import { api, chatSnapshot } from '../api';
 import { i18n } from '../i18n';
 import { withEvents } from './activity';
 
@@ -38,17 +38,23 @@ export function useMe(userId: string | undefined, pending: boolean) {
   });
 }
 
-// The sidebar mounts first. Yield until the page has started its own reads so the visible
-// chat gets first use of warm connections. The sidebar never waits for those responses.
-export async function sidebarRead<T>(path: string) {
-  await Promise.resolve();
-  return api<T>('GET', path);
+export function sidebarQuery<T extends object>(path: string, prepare?: (data: T) => T) {
+  return {
+    // Keep the returned array and its revision together even if a previous read had identical rows.
+    structuralSharing: false,
+    queryFn: async () => {
+      // The sidebar mounts first. Give the visible chat first use of warm connections
+      // without waiting for any of the page's responses.
+      await Promise.resolve();
+      return chatSnapshot(path, prepare);
+    },
+  };
 }
 
 export function useAssistants(spaceId: string | undefined) {
   return useQuery({
     queryKey: ['assistants', spaceId],
-    queryFn: async () => withEvents(await sidebarRead<AssistantView[]>(`/api/spaces/${spaceId}/assistants`)),
+    ...sidebarQuery<AssistantView[]>(`/api/spaces/${spaceId}/assistants`, withEvents),
     enabled: Boolean(spaceId),
   });
 }

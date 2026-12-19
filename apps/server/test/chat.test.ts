@@ -284,11 +284,11 @@ let ai: Awaited<ReturnType<typeof startFakeAi>>;
 const streams: { close(): void }[] = [];
 
 // A page that listens to the person's events.
-async function listen(person: ReturnType<Yana['browser']>) {
+async function listen(person: ReturnType<Yana['browser']>, revisions = false) {
   const controller = new AbortController();
   const events: ChatEvent[] = [];
   const response = await fetch(`${yana.url}/api/events`, {
-    headers: { cookie: person.cookie() },
+    headers: { cookie: person.cookie(), ...(revisions && { 'chat-revision': '1' }) },
     signal: controller.signal,
   });
   expect(response.status).toBe(200);
@@ -313,6 +313,7 @@ async function listen(person: ReturnType<Yana['browser']>) {
   })().catch(() => {});
   const stream = {
     events,
+    opening: response.headers.get('chat-revision'),
     close: () => controller.abort(),
     // The first event that `find` accepts, waited for.
     async until<T>(find: (event: ChatEvent) => T | undefined | false): Promise<T> {
@@ -413,6 +414,69 @@ const waitForDelivery = async (item: string) => {
 };
 
 describe('chat', () => {
+  it('matches quiet snapshots with a subscribed stream and detects both live and stored changes', async () => {
+    const me = (await admin.get('/api/me')).json;
+    const spaceId = me.spaces[0].id;
+    const chat = `/api/assistants/${assistantId}/chat?spaceId=${spaceId}`;
+    const paths = [chat, `/api/spaces/${spaceId}/assistants`, `/api/spaces/${spaceId}/saved-replies/marks`];
+    const snapshot = async (path: string) => {
+      const response = await admin.raw('GET', path, undefined, { 'chat-revision': '1' });
+      expect(response.status).toBe(200);
+      expect(response.headers['cache-control']).toContain('no-store');
+      const revision = response.headers['chat-revision'];
+      expect(revision).toBeTypeOf('string');
+      expect(revision).not.toContain(me.user.id);
+      return revision;
+    };
+    const subscribed = async (person: typeof admin) => {
+      const page = await listen(person, true);
+      try {
+        expect(page.opening).toBe('ping');
+        const first = await page.until((event) => event);
+        expect(first.type).toBe('ping');
+        return first.type === 'ping' ? first.revision : undefined;
+      } finally {
+        page.close();
+      }
+    };
+    const initial = [];
+    for (const path of paths) initial.push(await snapshot(path));
+    const start = await subscribed(admin);
+    expect(initial).toEqual([start, start, start]);
+    expect(await subscribed(sara)).not.toBe(start);
+    // Text may have been published before it reaches the database, with no listeners connected.
+    yana.app.get(ChatEvents).publish(me.user.id, {
+      type: 'delta',
+      chatId,
+      messageId: 'live',
+      attempt: 1,
+      offset: 0,
+      text: 'next',
+    });
+    const changed = await subscribed(admin);
+    expect(changed).not.toBe(start);
+    expect(await snapshot(chat)).toBe(changed);
+    // An assistant edited in another tab need not cause a chat event.
+    const other = await admin.post(`/api/spaces/${spaceId}/assistants`, {
+      name: 'Other',
+      personality: 'calm',
+      kite: null,
+      instructions: 'Test',
+      about: '',
+    });
+    expect(other.status).toBe(201);
+    try {
+      const after = await subscribed(admin);
+      expect(after).not.toBe(changed);
+      expect(await snapshot(`/api/spaces/${spaceId}/assistants`)).toBe(after);
+    } finally {
+      await admin.request('DELETE', `/api/assistants/${other.json.id}`);
+    }
+    expect((await admin.raw('GET', chat)).headers['chat-revision']).toBeUndefined();
+    expect((await sara.raw('GET', chat, undefined, { 'chat-revision': '1' })).status).toBe(404);
+    expect((await yana.browser().raw('GET', chat, undefined, { 'chat-revision': '1' })).status).toBe(401);
+  });
+
   it('needs a default model', async () => {
     const { rows } = await yana.db.pool.query('select ai_defaults from server_settings');
     await yana.db.pool.query("update server_settings set ai_defaults = '{}'");

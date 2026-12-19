@@ -10,7 +10,7 @@ export type AccessPause = { message: string; retry(): void };
 type Listener = {
   onEvent(event: ChatEvent): void;
   // The stream has begun, the first time or again: events before this moment may have been missed.
-  onOpen(): void;
+  onOpen(revision?: string): void;
   onPause?(pause: AccessPause): void;
   onAuthRequired?(): void;
 };
@@ -66,7 +66,7 @@ function connect(): () => void {
     let response: Response;
     try {
       response = await fetch('/api/events', {
-        headers: { accept: 'text/event-stream' },
+        headers: { accept: 'text/event-stream', 'chat-revision': '1' },
         credentials: 'same-origin',
         cache: 'no-store',
         signal: controller.signal,
@@ -89,8 +89,13 @@ function connect(): () => void {
         return pause({ message: reason.message, resetAt: reason.retryMs ? Date.now() + reason.retryMs : null });
     }
     if (!response.ok || !response.body) return unavailable();
-    open = true;
-    for (const listener of [...listeners]) listener.onOpen();
+    const opened = (revision?: string) => {
+      open = true;
+      for (const listener of [...listeners]) listener.onOpen(revision);
+    };
+    // Older servers have no opening ping. A live event arriving before that ping also calls for
+    // a full refresh: load the snapshot first so the feed can queue the event behind it.
+    if (response.headers.get('chat-revision') !== 'ping') opened();
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     const parser = new SseParser();
     try {
@@ -102,8 +107,10 @@ function connect(): () => void {
           try {
             event = JSON.parse(data) as ChatEvent;
           } catch {
+            if (!open) opened();
             continue;
           }
+          if (!open) opened(event.type === 'ping' ? event.revision : undefined);
           if (event.type !== 'ping') for (const listener of [...listeners]) listener.onEvent(event);
         }
       }

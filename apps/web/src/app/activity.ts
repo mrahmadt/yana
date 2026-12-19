@@ -10,6 +10,7 @@ import {
 } from '@app/contracts';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { snapshotRevision } from '../api';
 import { type AccessPause, listenToChats } from '../chat/events';
 import { playDone } from '../components/kite';
 import { useSession } from '../hooks';
@@ -149,6 +150,21 @@ function listed(queryClient: QueryClient, assistantId: string): AssistantView | 
   return undefined;
 }
 
+// If the stream beats a list's first response, wait for that read before comparing revisions.
+// Invalidating it immediately could share the in-flight request and miss a change in the gap.
+export async function refreshActivity(client: QueryClient, revision?: string) {
+  const lists = client.getQueryCache().findAll({
+    predicate: ({ queryKey }) => queryKey[0] === 'assistants' || queryKey[0] === 'saved-replies',
+  });
+  await Promise.all(
+    lists.map(async (query) => {
+      if (query.state.fetchStatus === 'fetching') await query.promise?.catch(() => undefined);
+      if (revision && query.state.status === 'success' && snapshotRevision(query.state.data) === revision) return;
+      await client.invalidateQueries({ queryKey: query.queryKey, exact: true }, { cancelRefetch: false });
+    }),
+  );
+}
+
 // Keeps what each assistant is doing up to date from the events of the person's chats, without loading the lists
 // (and their photos) again; only when the stream starts again, since events may have been missed. Rendered once, by
 // the app's frame, once the person is let in.
@@ -158,10 +174,9 @@ export function ActivityFeed({ onPause }: { onPause: (pause: AccessPause | null)
   useEffect(
     () =>
       listenToChats({
-        onOpen: () => {
+        onOpen: (revision) => {
           onPause(null);
-          void queryClient.invalidateQueries({ queryKey: ['assistants'] });
-          void queryClient.invalidateQueries({ queryKey: ['saved-replies'] });
+          void refreshActivity(queryClient, revision);
         },
         onPause,
         onAuthRequired: () => {
