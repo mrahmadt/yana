@@ -186,6 +186,8 @@ function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, 
     hookStandard: webhook ? row?.hookStandard : null,
     // Left out keeps the task's model: the chat never sets one. Null goes back to the assistant's.
     model: draft.model === undefined ? row?.model : draft.model,
+    // Left out keeps the setting: the chat never sets it.
+    openWork: draft.openWork ?? row?.openWork ?? false,
   };
 }
 
@@ -371,6 +373,7 @@ export class RoutinesService {
         model: (task.model as ModelRef | null) ?? null,
         // Set by the controller, which knows what the connections offer.
         modelMissing: false,
+        openWork: task.openWork,
         hasGithub: !!task.hookGithub,
         hasStandard: !!task.hookStandard,
         refused: task.hookRefused,

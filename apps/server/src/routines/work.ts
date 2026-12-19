@@ -4,7 +4,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import { durableReply, savedOnce } from '../chat/durable';
-import { instructionsFor, recallBlock, stampOf } from '../chat/instructions';
+import { dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
 import { outputShare, rawMessage, rawTokens, roomOf, UNCALIBRATED } from '../chat/size';
 import { addSource, modelTools, toolFailed, toolsTextOf } from '../chat/tools';
 import { AllowedAddresses, addressesIn } from '../chat/web-addresses';
@@ -17,6 +17,7 @@ import { FactsService, factLine } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
 import { looksLikeSecret } from '../memory/secret-like';
+import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/open-work.service';
 import { kindOf } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { CONFIG, DB } from '../tokens';
@@ -65,6 +66,7 @@ export class RoutineWork {
     @Inject(MemoryService) private readonly memory: MemoryService,
     @Inject(FactsService) private readonly facts: FactsService,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(OpenWorkService) private readonly openWork: OpenWorkService,
   ) {}
 
   private async input(task: Task, runId: string, now: Date, zone: string, signal: AbortSignal, dueAt?: Date) {
@@ -95,6 +97,17 @@ export class RoutineWork {
     if (!ref) throw new WorkFailure('model');
     const { limits } = await this.settings.effectiveEffort(assistant.effortLevel);
     const { window, maxOutput } = await this.ai.windowOf(ref);
+    // Only for a task that asked for it. Read without the clean-up of old done items: a run changes nothing. A model
+    // too small for the list fails rather than reporting an empty list.
+    if (task.openWork && window < OPEN_WORK_MIN_WINDOW) throw new WorkFailure('size');
+    const openWork = task.openWork
+      ? (await this.openWork.openThrough(this.db, assistant.id)).map((item) => ({
+          id: shortId(item.id),
+          title: item.title,
+          notes: item.notes,
+          added: dayOf(item.createdAt, zone),
+        }))
+      : undefined;
     signal.throwIfAborted();
     const memory = await this.memory.forWork(
       assistant.id,
@@ -117,6 +130,7 @@ export class RoutineWork {
         zone,
         web,
         work: true,
+        ...(openWork && { openWork: { canChange: false, items: openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         memory: !memory
           ? undefined

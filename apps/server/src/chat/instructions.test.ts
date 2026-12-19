@@ -59,6 +59,9 @@ describe('instructionsFor', () => {
     expect(readOnly).not.toContain('Your open work:');
     expect(readOnly).not.toContain(reminder);
     expect(instructionsFor(input)).not.toContain('open_work');
+    const run = instructionsFor({ ...input, work: true, openWork: { canChange: false, items: [] } });
+    expect(run).toContain('with no such block, the list is empty. You cannot change it on this run.');
+    expect(run).not.toContain('in this reply');
   });
 
   it('puts the open items last, after the notes, and nothing when none is open', () => {
