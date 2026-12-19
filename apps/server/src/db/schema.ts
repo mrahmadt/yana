@@ -1,4 +1,4 @@
-import type { LocalMinute, Reminder, Repeat, RoutineMessage } from '@app/contracts';
+import type { LocalMinute, Reminder, Repeat, RoutineFailure, RoutineMessage } from '@app/contracts';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -246,6 +246,10 @@ export const routines = pgTable(
       .default('reminder'),
     onlyWhenNeeded: boolean('only_when_needed').notNull().default(false),
     endAfterReport: boolean('end_after_report').notNull().default(false),
+    failures: integer('failures').notNull().default(0),
+    // Distinct causes already reported during this streak, newest first.
+    causes: jsonb('causes').$type<RoutineFailure[]>().notNull().default(sql`'[]'::jsonb`),
+    autoPaused: boolean('auto_paused').notNull().default(false),
     // Manual work has no schedule.
     date: text('date'),
     time: text('time'),
@@ -272,6 +276,10 @@ export const routineRuns = pgTable(
     // A task can wait in the queue before it starts, or finish just before the next timer check.
     startedAt: timestamp('started_at', { withTimezone: true }),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
+    // A delayed retry keeps the same history row and the same active slot.
+    retryAt: timestamp('retry_at', { withTimezone: true }),
+    retried: boolean('retried').notNull().default(false),
+    failure: text('failure').$type<RoutineFailure>(),
     timeZone: text('time_zone').notNull(),
     missed: integer('missed').notNull().default(0),
     manual: boolean('manual').notNull().default(false),

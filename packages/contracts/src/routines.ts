@@ -78,6 +78,16 @@ export const RoutineDecisionSchema = z.strictObject({ decision: z.enum(['save', 
 
 export type RoutineInput = z.input<typeof RoutineInputSchema>;
 export type WorkDraft = z.output<typeof WorkInputSchema>;
+export type RoutineFailure =
+  | 'auth'
+  | 'model'
+  | 'offline'
+  | 'limit'
+  | 'size'
+  | 'sensitive'
+  | 'check'
+  | 'provider'
+  | 'interrupted';
 export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   id: string;
   occurrenceId: string;
@@ -85,6 +95,10 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   onlyWhenNeeded: boolean;
   endAfterReport: boolean;
   running: string | null;
+  retryAt: string | null;
+  failures: number;
+  failure: RoutineFailure | null;
+  autoPaused: boolean;
   lastStatus: RoutineRun['status'] | null;
 };
 // The owner reviews these exact values. Only the decision is sent back by the browser.
@@ -116,7 +130,9 @@ export type Reminder = Omit<ReminderDraft, 'version' | 'expectedNext'> & {
 export type RoutineSchedule = Omit<Reminder, 'id' | 'name' | 'kind' | 'message'>;
 export type Routine = Reminder | AssistantWork;
 export const scheduleOf = (row: Routine) => (row.kind === 'work' ? row.schedule : row);
+export const needsAttention = (row: Routine) => row.kind === 'work' && (row.autoPaused || !!row.failure);
 export const routineOrder = (a: Routine, b: Routine) => {
+  if (needsAttention(a) !== needsAttention(b)) return needsAttention(a) ? -1 : 1;
   const left = scheduleOf(a);
   const right = scheduleOf(b);
   if (!left || !right) return left ? -1 : right ? 1 : (a.name || a.message).localeCompare(b.name || b.message);
@@ -128,6 +144,9 @@ export type RoutineRun = {
   dueAt: string;
   firedAt: string;
   startedAt?: string;
+  retryAt: string | null;
+  retried: boolean;
+  failure: RoutineFailure | null;
   timeZone: string;
   missed: number;
   manual: boolean;

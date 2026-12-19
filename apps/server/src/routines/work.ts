@@ -1,4 +1,5 @@
-import type { ChatMessage, Personality } from '@app/contracts';
+import { AiError } from '@app/ai';
+import type { ChatMessage, Personality, RoutineFailure } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
@@ -25,6 +26,30 @@ const cost = (text: string) => rawTokens(text) * UNCALIBRATED;
 const QUIET = 'NO_REPORT';
 const MATCH = 'MATCH\n';
 
+// A safe reason for the owner. Only an unavailable service before the first response may be retried.
+export class WorkFailure extends Error {
+  constructor(
+    readonly reason: RoutineFailure,
+    readonly retry = false,
+  ) {
+    super(reason);
+  }
+}
+
+function providerFailure(error: AiError, started: boolean) {
+  if (error.code === 'auth') return new WorkFailure('auth');
+  if (error.code === 'not_found' || error.code === 'unsupported') return new WorkFailure('model');
+  if (error.code === 'rate_limited') return new WorkFailure('limit');
+  if (error.code === 'context' || error.code === 'too_large') return new WorkFailure('size');
+  if (
+    error.code === 'network' ||
+    error.status === 408 ||
+    (error.status !== undefined && error.status >= 500 && error.status < 600)
+  )
+    return new WorkFailure('offline', !started);
+  return new WorkFailure('provider');
+}
+
 // Only this routine's own reports go with the saved instruction. Resetting the chat clears them.
 @Injectable()
 export class RoutineWork {
@@ -38,7 +63,7 @@ export class RoutineWork {
   ) {}
 
   private async input(task: Task, runId: string, now: Date, zone: string, signal: AbortSignal, dueAt?: Date) {
-    if (looksLikeSecret(`${task.name ?? ''} ${task.message}`)) throw new Error('Sensitive task');
+    if (looksLikeSecret(`${task.name ?? ''} ${task.message}`)) throw new WorkFailure('sensitive');
     const [owner] = await this.db
       .select({
         assistant: assistants,
@@ -55,7 +80,7 @@ export class RoutineWork {
     const { assistant, space, spaceAboutYou, aboutYou } = owner;
     const person = owner.name.trim().split(/\s+/)[0] || 'the person';
     const ref = (await this.ai.assistantModels(assistant.id)).reply;
-    if (!ref) throw new Error('Model missing');
+    if (!ref) throw new WorkFailure('model');
     const { limits } = await this.settings.effectiveEffort(assistant.effortLevel);
     const { window, maxOutput } = await this.ai.windowOf(ref);
     signal.throwIfAborted();
@@ -138,7 +163,15 @@ export class RoutineWork {
     };
   }
 
-  async perform(task: Task, runId: string, now: Date, zone: string, signal: AbortSignal, dueAt?: Date) {
+  async perform(
+    task: Task,
+    runId: string,
+    now: Date,
+    zone: string,
+    signal: AbortSignal,
+    dueAt?: Date,
+    workflowId = runId,
+  ) {
     // Only the choice goes in the checkpoint. Secrets and provider objects are loaded on this server.
     const settings = await this.settings.searchSettings();
     let own: Record<string, unknown> | null = null;
@@ -149,10 +182,12 @@ export class RoutineWork {
           own = await this.ai.ownSearchFor(prepared.ref, prepared.effort.callsPerTurn).catch(() => null);
         return { ...prepared, engine: !!settings, nativeSearch: own !== null };
       } catch (error) {
+        if (error instanceof WorkFailure) return { failure: error.reason };
         throw new Error(`Could not prepare routine: ${kindOf(error)}`);
       }
     });
     signal.throwIfAborted();
+    if ('failure' in input && input.failure) throw new WorkFailure(input.failure);
     const { ref, system, systemWithoutTools, room, effort, maxOutputTokens } = input;
     const run = { routineId: task.id, routineRunId: runId };
     if (input.nativeSearch && !own) own = await this.ai.ownSearchFor(ref, effort.callsPerTurn, true).catch(() => null);
@@ -187,14 +222,19 @@ export class RoutineWork {
       reports.unshift({ role: 'user', content: report });
     }
     const left = room - estimate * UNCALIBRATED;
-    if (left < 0) throw new Error('Task too long');
+    if (left < 0) throw new WorkFailure('size');
     pageRoom = Math.max(400, Math.floor(left / 2 / UNCALIBRATED) * 4);
     let failedCheck = false;
+    let started = false;
     const tools = modelTools(offered, {
       signal,
       callsPerTurn: effort.callsPerTurn,
+      started: () => {
+        started = true;
+      },
       // Called when giving a result back to the model, including a replayed search.
       read: (outcome) => {
+        started = true;
         if (outcome.status === 'failed') failedCheck = true;
         if (outcome.status === 'done') for (const link of outcome.links ?? []) cite(link);
       },
@@ -209,6 +249,7 @@ export class RoutineWork {
         tools,
         callIds: [],
         durable: durableReply,
+        maxRetries: 0,
         maxOutputTokens,
         fit: { room: room - cost(description), size: cost },
         ...(own && { ownSearch: { tools: own, replaces: ['web_search'] } }),
@@ -219,7 +260,7 @@ export class RoutineWork {
         },
       },
       signal,
-      { kind: 'routine', userId: task.userId, assistantId: task.assistantId, workflowId: runId, estimate, ...run },
+      { kind: 'routine', userId: task.userId, assistantId: task.assistantId, workflowId, estimate, ...run },
     );
     // Only a finished answer belongs in chat. A progress sentence before a tool is not a result.
     let text = '';
@@ -227,33 +268,39 @@ export class RoutineWork {
     let called = false;
     let finished = false;
     const pending = new Set<string>();
-    for await (const part of stream) {
-      signal.throwIfAborted();
-      if (part.type === 'text') turn += part.text;
-      else if (part.type === 'tool-call') {
-        pending.add(part.id);
-        if (!part.own) called = true;
-      } else if (part.type === 'tool-result') pending.delete(part.id);
-      else if (part.type === 'usage') {
-        finished = !part.incomplete;
-        text = called ? '' : turn;
-        turn = '';
-        called = false;
-      } else if (part.type === 'source') cite(part);
-      else if (part.type === 'tool-error') failedCheck = true;
-      else if (part.type === 'own-search-refused') this.ai.ownSearchRefused(ref);
+    try {
+      for await (const part of stream) {
+        signal.throwIfAborted();
+        if (part.type !== 'own-search-refused') started = true;
+        if (part.type === 'text') turn += part.text;
+        else if (part.type === 'tool-call') {
+          pending.add(part.id);
+          if (!part.own) called = true;
+        } else if (part.type === 'tool-result') pending.delete(part.id);
+        else if (part.type === 'usage') {
+          finished = !part.incomplete;
+          text = called ? '' : turn;
+          turn = '';
+          called = false;
+        } else if (part.type === 'source') cite(part);
+        else if (part.type === 'tool-error') failedCheck = true;
+        else if (part.type === 'own-search-refused') this.ai.ownSearchRefused(ref);
+      }
+    } catch (error) {
+      if (error instanceof AiError) throw providerFailure(error, started);
+      throw error;
     }
-    if (!text.trim()) throw new Error('No routine result');
+    if (!text.trim()) throw new WorkFailure('check');
     const quiet = task.onlyWhenNeeded && text.trim() === QUIET;
     const answer = text.trimStart().replaceAll('\r\n', '\n');
     const matched = task.endAfterReport && answer.startsWith(MATCH);
     if (matched) {
       text = answer.slice(MATCH.length).trim();
       if (!text || text.split('\n').some((line) => line.trim() === QUIET || line.trim() === MATCH.trim()))
-        throw new Error('Conflicting routine result');
+        throw new WorkFailure('check');
     }
     if ((quiet || task.endAfterReport) && (failedCheck || !finished || pending.size > 0 || (!quiet && !matched)))
-      throw new Error('Could not verify the task');
+      throw new WorkFailure('check');
     return { text, sources, quiet, end: matched && !!dueAt };
   }
 }
