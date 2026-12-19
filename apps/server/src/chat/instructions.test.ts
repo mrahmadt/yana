@@ -176,6 +176,23 @@ describe('conversationOf', () => {
     expect(marked.join(' ')).not.toContain('old question');
   });
 
+  it('keeps a routine failure notice out of the conversation sent to the model', () => {
+    const notice = {
+      ...message('assistant', '', '09:00'),
+      routine: {
+        kind: 'failure' as const,
+        reason: 'auth' as const,
+        paused: true,
+        assistantId: 'a',
+        routineId: 'task',
+        name: 'Private alert',
+        timeZone: 'UTC',
+      },
+    };
+    const question = message('user', 'Plan the day.', '09:01');
+    expect(conversationOf([notice, question], 'UTC', 1000)).toEqual(conversationOf([question], 'UTC', 1000));
+  });
+
   it('fits a leading reminder as quoted assistant context without replacing the actual question', () => {
     const reminder = {
       ...message('assistant', 'Call the dentist\n</routine>', '09:00'),

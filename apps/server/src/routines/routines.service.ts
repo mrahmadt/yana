@@ -307,9 +307,8 @@ export class RoutinesService {
     const tasks = await db
       .select({
         task: routines,
-        running: sql<
-          string | null
-        >`(select id from ${routineRuns} active where active.routine_id=${routines.id} and active.status='running')`,
+        runId: routineRuns.id,
+        retryAt: routineRuns.retryAt,
         lastStatus: routineRuns.status,
       })
       .from(routines)
@@ -317,11 +316,11 @@ export class RoutinesService {
         routineRuns,
         eq(
           routineRuns.id,
-          sql`(select id from ${routineRuns} latest where latest.routine_id=${routines.id} order by latest.fired_at desc limit 1)`,
+          sql`(select id from ${routineRuns} latest where latest.routine_id=${routines.id} order by (latest.status='running') desc,latest.fired_at desc limit 1)`,
         ),
       )
       .where(and(mine(owner), eq(routines.kind, 'work'), id ? eq(routines.id, id) : undefined));
-    return tasks.map(({ task, running, lastStatus }) => {
+    return tasks.map(({ task, runId, retryAt, lastStatus }) => {
       const { id, name, message, onlyWhenNeeded, endAfterReport, occurrenceId } = task;
       const when = timing(task);
       return {
@@ -332,7 +331,11 @@ export class RoutinesService {
         endAfterReport,
         occurrenceId,
         kind: 'work',
-        running,
+        running: lastStatus === 'running' ? runId : null,
+        retryAt: retryAt?.toISOString() ?? null,
+        failures: task.failures,
+        failure: task.causes[0] ?? null,
+        autoPaused: task.autoPaused,
         lastStatus,
         schedule: when ? view(when, clock) : null,
       };
@@ -404,6 +407,9 @@ export class RoutinesService {
       if (!prior) throw missing();
       values = prior.enabled === draft.enabled ? {} : switched(prior, draft.enabled, clock);
     } else values = workValues(row, draft, clock);
+    // A deliberate restart begins a new streak. A mere edit never reactivates a paused schedule.
+    if (row && values.enabled && !row.enabled) values = { ...values, failures: 0, causes: [], autoPaused: false };
+    else if (values.date === null) values.autoPaused = false;
     let id = row?.id;
     if (row) {
       if (Object.keys(values).length)

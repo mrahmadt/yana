@@ -503,8 +503,16 @@ describe('assistant routines', () => {
         ]),
       { timeout: 10000 },
     );
-    expect((await owner.get(`/api/assistants/${assistant}`)).json.chatId).toBeNull();
-    expect((await owner.get(path)).json.routines[0]).toMatchObject({ running: null, lastStatus: 'failed' });
+    expect((await owner.get(`/api/assistants/${assistant}/chat`)).json.messages).toMatchObject([
+      { text: '', routine: { kind: 'failure', reason: 'model', paused: false } },
+    ]);
+    expect((await owner.get(path)).json.routines[0]).toMatchObject({
+      running: null,
+      lastStatus: 'failed',
+      failures: 1,
+      failure: 'model',
+      autoPaused: false,
+    });
     expect((await owner.request('DELETE', item)).status).toBe(204);
   });
 

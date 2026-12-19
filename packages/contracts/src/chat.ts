@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { MessageFile } from './files';
 import type { EffortLevel, MemorySettings } from './index';
-import type { RoutineProposal } from './routines';
+import type { RoutineFailure, RoutineProposal } from './routines';
 
 // The assistant chat: its messages, what a page is told while it is open, and how a page puts the two together.
 
@@ -106,6 +106,15 @@ export type ToolCall = {
 
 export type RoutineMessage =
   | { kind: 'reminder'; dueAt: string; timeZone: string }
+  | {
+      kind: 'failure';
+      assistantId: string;
+      routineId: string;
+      name: string | null;
+      timeZone: string;
+      reason: RoutineFailure;
+      paused: boolean;
+    }
   | { kind: 'work'; name: string | null; timeZone: string; routineId?: string; dueAt?: string; startedAt?: string };
 
 export type ChatMessage = {
