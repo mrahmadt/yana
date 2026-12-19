@@ -28,6 +28,17 @@ export const setupToken = {
   clear: () => sessionStorage.removeItem(SETUP_TOKEN_KEY),
 };
 
+// Yana Cloud closes a remote channel six minutes after its last request, and the next request waits for a new one.
+// A small read as the person begins a message opens one before Send. On the local network it costs one short answer.
+const QUIET_MS = 5 * 60_000;
+let lastRequest = Date.now();
+
+export function warmUp() {
+  if (Date.now() - lastRequest < QUIET_MS) return;
+  lastRequest = Date.now();
+  void fetch('/api/setup/status', { credentials: 'same-origin' }).catch(() => {});
+}
+
 // `body`: sent as JSON, or as it is when it is a file (with `headers` saying what it is).
 async function request(
   method: string,
@@ -40,6 +51,7 @@ async function request(
   if (body !== undefined && !raw) headers['content-type'] = 'application/json';
   const token = setupToken.get();
   if (token) headers['x-setup-token'] = token;
+  lastRequest = Date.now();
   let response: Response;
   try {
     response = await fetch(path, {
