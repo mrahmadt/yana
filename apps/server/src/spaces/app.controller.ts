@@ -41,11 +41,13 @@ import {
   Req,
   ServiceUnavailableException,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import { ChatService } from '../chat/chat.service';
 import { ChatSearch } from '../chat/chat-search';
+import { ChatSnapshot } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, chats, messages, spaces, user } from '../db/schema';
 import { DescribeService } from '../files/describe';
@@ -348,6 +350,7 @@ export class AppController {
 
   @Get('spaces/:id/assistants')
   @UseGuards(SignedInGuard)
+  @UseInterceptors(ChatSnapshot)
   async assistants(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<AssistantView[]> {
     const space = await this.ownSpace(request, id);
     const rows = await this.db

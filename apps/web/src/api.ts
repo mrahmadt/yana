@@ -29,12 +29,12 @@ export const setupToken = {
 };
 
 // `body`: sent as JSON, or as it is when it is a file (with `headers` saying what it is).
-export async function api<T = void>(
+async function request(
   method: string,
   path: string,
   body?: unknown,
   extraHeaders?: Record<string, string>,
-): Promise<T> {
+): Promise<Response> {
   const raw = body instanceof Blob;
   const headers: Record<string, string> = { ...extraHeaders };
   if (body !== undefined && !raw) headers['content-type'] = 'application/json';
@@ -60,8 +60,35 @@ export async function api<T = void>(
     } catch {}
     throw new ApiError(message, response.status);
   }
+  return response;
+}
+
+export async function api<T = void>(
+  method: string,
+  path: string,
+  body?: unknown,
+  extraHeaders?: Record<string, string>,
+): Promise<T> {
+  const response = await request(method, path, body, extraHeaders);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
+}
+
+// Keep the revision with the actual successful result. An older response, a cancelled load or a
+// locally edited list cannot stamp a different cache entry. No data is retained by this map.
+const revisions = new WeakMap<object, string>();
+
+export async function chatSnapshot<T extends object>(path: string, prepare?: (data: T) => T): Promise<T> {
+  const response = await request('GET', path, undefined, { 'chat-revision': '1' });
+  const data = (await response.json()) as T;
+  const result = prepare ? prepare(data) : data;
+  const revision = response.headers.get('chat-revision');
+  if (revision) revisions.set(result, revision);
+  return result;
+}
+
+export function snapshotRevision(data: unknown) {
+  return data && typeof data === 'object' ? revisions.get(data) : undefined;
 }
 
 export function errorText(error: unknown): string {

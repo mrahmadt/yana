@@ -1,5 +1,6 @@
 import type { ChatEvent, ChatView } from '@app/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { chatSnapshot } from '../api';
 import { chatFeed } from './chat-feed';
 import type { ChatAction } from './chat-state';
 
@@ -30,9 +31,65 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
+async function snapshot(revision: string) {
+  vi.stubGlobal('sessionStorage', { getItem: () => null });
+  vi.stubGlobal('fetch', async () => Response.json(view, { headers: { 'chat-revision': revision } }));
+  return chatSnapshot<ChatView>('/api/assistants/a/chat');
+}
+
 describe('chatFeed', () => {
+  it('skips a matching load, but recovers a gap and still honors an explicit reload', async () => {
+    const { feed, answers, kinds } = setUp();
+    feed.load();
+    answers[0]?.resolve(await snapshot('one'));
+    await settled();
+    feed.load('one');
+    expect(answers).toHaveLength(1);
+    feed.load('two');
+    expect(answers).toHaveLength(2);
+    feed.load();
+    feed.load('two');
+    answers[1]?.resolve(await snapshot('two'));
+    await settled();
+    expect(answers).toHaveLength(3);
+    answers[2]?.resolve(view);
+    await settled();
+    expect(kinds()).toEqual(['loaded', 'loaded', 'loaded']);
+  });
+
+  it.each(['same', 'changed', undefined])(
+    'checks a subscription while the first read is pending: %s',
+    async (opening) => {
+      const { feed, answers, kinds } = setUp();
+      feed.load();
+      feed.load(opening);
+      feed.event(piece('a'));
+      answers[0]?.resolve(await snapshot('same'));
+      await settled();
+      expect(kinds()).toEqual(['loaded', 'a']);
+      expect(answers).toHaveLength(opening === 'same' ? 1 : 2);
+      answers[1]?.resolve(view);
+      feed.close();
+    },
+  );
+
+  it('does not rely on a previous revision after a failed load', async () => {
+    const { feed, answers } = setUp();
+    feed.load();
+    answers[0]?.resolve(await snapshot('same'));
+    await settled();
+    feed.load();
+    feed.load('same');
+    answers[1]?.reject(new Error('Lost reply'));
+    await settled();
+    expect(answers).toHaveLength(3);
+    answers[2]?.resolve(view);
+    feed.close();
+  });
+
   it('applies an event at once when no chat is loading', () => {
     const { feed, kinds } = setUp();
     feed.event(piece('a'));
