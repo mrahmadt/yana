@@ -347,6 +347,29 @@
       "missing": "The model chosen for this task is no longer available. Choose another in Edit task.",
       "assistantPlain": "Assistant’s model",
       "failed": "Couldn’t load the models."
+    },
+    "openWork": {
+      "label": "Can read open work",
+      "hint": "Each run gets a read-only copy of {{name}}’s open work and sends it to the task’s model.",
+      "row": "Reads open work"
+    },
+    "ideas": {
+      "title": "Start with an idea",
+      "checkIn": {
+        "name": "Open work check-in",
+        "description": "Every morning, a short update on what is still open. Only when there is something.",
+        "message": "Go through your open work with me. List every open item briefly, even when it has not changed, oldest first, with how long it has waited (from the day it was added). Point out what has waited more than a week and what seems stuck or is waiting on me. If your earlier reports show that something was finished or added since, say so. Change nothing. If nothing is open, there is nothing to report."
+      },
+      "planWeek": {
+        "name": "Plan the week",
+        "description": "A reminder every Sunday morning.",
+        "message": "Plan the week: look at what is coming and choose three priorities."
+      },
+      "stretch": {
+        "name": "Stretch break",
+        "description": "A reminder every 2 hours during the day.",
+        "message": "Stand up, stretch and drink some water."
+      }
     }
   },
   "later": {

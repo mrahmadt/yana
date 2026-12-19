@@ -17,7 +17,7 @@ import {
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, Globe2, History, KeyRound, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
@@ -29,6 +29,7 @@ import { ModelFields } from '../setup/step-ai';
 import { modelName, useModelChoices } from './model-names';
 import { NextTimes, RepeatDescription, RepeatFields, RepeatPicker } from './repeat-fields';
 import { HookDetails } from './routine-hook';
+import { IDEAS, ideaStart, type RoutineStart } from './routine-ideas';
 import { useAssistantDetail } from './settings-nav';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
@@ -61,6 +62,7 @@ function editingVersion(opened: Routine, latest: Routine | undefined) {
     opened.onlyWhenNeeded === latest.onlyWhenNeeded &&
     opened.endAfterReport === latest.endAfterReport &&
     opened.webhook === latest.webhook &&
+    opened.openWork === latest.openWork &&
     sameModel(opened.model, latest.model) &&
     original.enabled === current.enabled &&
     original.done === current.done &&
@@ -222,6 +224,15 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
   const models = useModelChoices();
   const [keyBusy, setKeyBusy] = useState(false);
   const [editing, setEditing] = useState<Routine | 'new' | null>(null);
+  // The idea that filled in a new routine; after it is saved the idea is gone, so focus moves to Add routine.
+  const [idea, setIdea] = useState<RoutineStart | null>(null);
+  const [focusAdd, setFocusAdd] = useState(false);
+  const addRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focusAdd || editing) return;
+    addRef.current?.focus();
+    setFocusAdd(false);
+  }, [focusAdd, editing]);
   const [deleting, setDeleting] = useState<Routine | null>(null);
   const [sent, setSent] = useState<string>();
   const [acting, setActing] = useState<string>();
@@ -264,6 +275,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
   const full = routines.length >= ROUTINE_LIMIT;
   const close = () => {
     setEditing(null);
+    setIdea(null);
     setDeleting(null);
     setError(null);
   };
@@ -290,6 +302,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
         return { ...view, routines: rows };
       });
       void client.invalidateQueries({ queryKey });
+      if (method === 'POST' && idea) setFocusAdd(true);
       if (method !== 'PATCH') close();
     } catch (e) {
       setError(errorText(e));
@@ -362,10 +375,12 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
       title={t('settings.pages.assistant.routines')}
       action={
         <Button
+          ref={addRef}
           variant="primary"
           disabled={full || busy}
           onClick={() => {
             setError(null);
+            setIdea(null);
             setEditing('new');
           }}
         >
@@ -389,6 +404,39 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
             <CalendarPlus className="routines-empty-icon" size={32} aria-hidden="true" />
             <h2>{t('routines.empty')}</h2>
             <p className="supporting">{t('routines.example')}</p>
+            {!failure && (
+              <section className="stack-8 routine-ideas" aria-labelledby="routine-ideas">
+                <h3 id="routine-ideas">{t('routines.ideas.title')}</h3>
+                <ul className="routine-ideas-list">
+                  {IDEAS.map((id) => (
+                    <li key={id}>
+                      <button
+                        type="button"
+                        className="routine-idea"
+                        disabled={busy}
+                        aria-describedby={`routine-idea-${id}`}
+                        onClick={() => {
+                          setError(null);
+                          setIdea(
+                            ideaStart(
+                              id,
+                              { name: t(`routines.ideas.${id}.name`), message: t(`routines.ideas.${id}.message`) },
+                              timeZone,
+                            ),
+                          );
+                          setEditing('new');
+                        }}
+                      >
+                        <span className="routine-idea-title">{t(`routines.ideas.${id}.name`)}</span>
+                        <span className="supporting" id={`routine-idea-${id}`}>
+                          {t(`routines.ideas.${id}.description`)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
           </section>
         ) : (
           groups
@@ -436,6 +484,9 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                               {r.failure && <p>{t(`routines.failure.${r.failure}`)}</p>}
                               {r.autoPaused && <p className="supporting">{t('routines.autoPaused')}</p>}
                             </div>
+                          )}
+                          {r.kind === 'work' && r.openWork && (
+                            <p className="supporting">{t('routines.openWork.row')}</p>
                           )}
                           {r.kind === 'work' && r.model && (
                             <p className="supporting" role={r.modelMissing ? 'status' : undefined}>
@@ -589,6 +640,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
       >
         {editing && (
           <Editor
+            start={editing === 'new' ? (idea ?? undefined) : undefined}
             reminder={
               editing === 'new'
                 ? editing
@@ -645,6 +697,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
 
 function Editor({
   reminder,
+  start,
   assistantName,
   assistantModel,
   path,
@@ -657,6 +710,8 @@ function Editor({
   onClose,
 }: {
   reminder: Routine | 'new';
+  // An idea's values for a new routine.
+  start?: RoutineStart;
   assistantName: string;
   // The assistant's own model; null follows the server's default.
   assistantModel: ModelRef | null;
@@ -671,12 +726,14 @@ function Editor({
 }) {
   const { t } = useTranslation();
   const task = reminder !== 'new' && reminder.kind === 'work' ? reminder : null;
-  const [work, setWork] = useState(!!task);
+  const [work, setWork] = useState(!!task || !!start?.work);
   const [trigger, setTrigger] = useState<'schedule' | 'manual' | 'webhook'>(
     task?.webhook ? 'webhook' : task && !task.schedule ? 'manual' : 'schedule',
   );
   const manual = trigger !== 'schedule';
-  const [onlyWhenNeeded, setOnlyWhenNeeded] = useState(!!task?.onlyWhenNeeded);
+  const [onlyWhenNeeded, setOnlyWhenNeeded] = useState(!!(task ? task.onlyWhenNeeded : start?.onlyWhenNeeded));
+  const [openWork, setOpenWork] = useState(!!(task ? task.openWork : start?.openWork));
+  const openWorkHint = useId();
   const [endAfterReport, setEndAfterReport] = useState(!!task?.endAfterReport);
   const [model, setModel] = useState<ModelRef | null>(task?.model ?? null);
   const choices = useModelChoices(work);
@@ -692,7 +749,7 @@ function Editor({
   const when = reminder === 'new' ? null : scheduleOf(reminder);
   const [original] = useState<ReminderInput>(() =>
     reminder === 'new'
-      ? { message: '', date: '', time: '' }
+      ? (start?.draft ?? { message: '', date: '', time: '' })
       : {
           name: reminder.name,
           message: reminder.message,
@@ -710,6 +767,7 @@ function Editor({
       (trigger === (task.webhook ? 'webhook' : task.schedule ? 'schedule' : 'manual') &&
         onlyWhenNeeded === task.onlyWhenNeeded &&
         endAfterReport === task.endAfterReport &&
+        openWork === task.openWork &&
         sameModel(model, task.model)));
   const { date, time, repeat } = draft;
   const staysEnded =
@@ -758,6 +816,7 @@ function Editor({
         endAfterReport: scheduled && !!repeat && onlyWhenNeeded && endAfterReport,
         webhook: trigger === 'webhook',
         schedule: scheduled ? { ...schedule, expectedNext } : null,
+        ...(openWork !== !!task?.openWork && { openWork }),
         // Sent only when changed: an edit never re-sends a model that may have gone meanwhile.
         ...(!sameModel(model, task?.model ?? null) && { model }),
       });
@@ -918,6 +977,23 @@ function Editor({
           />
           {t('routines.onlyWhenNeeded')}
         </label>
+      )}
+      {work && (
+        <div className="tight">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={openWork}
+              disabled={busy}
+              aria-describedby={openWorkHint}
+              onChange={(e) => setOpenWork(e.target.checked)}
+            />
+            {t('routines.openWork.label')}
+          </label>
+          <p className="supporting" id={openWorkHint}>
+            {t('routines.openWork.hint', { name: assistantName })}
+          </p>
+        </div>
       )}
       {work &&
         (choices.isPending ? (
