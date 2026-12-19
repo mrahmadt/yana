@@ -1,4 +1,5 @@
 import {
+  HookKeySchema,
   RoutineDecisionSchema,
   RoutineInputSchema,
   RoutinePreviewSchema,
@@ -61,8 +62,9 @@ export class RoutinesController {
     @Req() request: AuthedRequest,
     @Param('id', ParseUUIDPipe) id: string,
     @Param('routineId', ParseUUIDPipe) routineId: string,
+    @Body() body: unknown,
   ) {
-    return this.hooks.rotate(scope(request, id), routineId);
+    return this.hooks.rotate(scope(request, id), routineId, parseBody(HookKeySchema, body ?? {}).replace);
   }
 
   @Get()

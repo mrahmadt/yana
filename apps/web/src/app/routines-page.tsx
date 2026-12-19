@@ -554,7 +554,6 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
             <HookDetails
               path={`${path}/${hook.id}`}
               userId={userId}
-              hasKey={hook.hasKey}
               admin={admin}
               onKey={() => void client.invalidateQueries({ queryKey })}
             />
@@ -774,7 +773,7 @@ function Editor({
             >
               <option value="schedule">{t('routines.webhook.onSchedule')}</option>
               <option value="manual">{t('routines.manualOnly')}</option>
-              <option value="webhook">{t('routines.webhook.when')}</option>
+              <option value="webhook">{t('routines.webhook.option')}</option>
             </select>
           )}
         </Field>

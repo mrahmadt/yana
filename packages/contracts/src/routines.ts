@@ -113,11 +113,15 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   refusedAt: string | null;
 };
 // Where other services send requests, as this server is reached now.
-export type RoutineHook = { url: string; reach: 'cloud' | 'custom' | 'local' };
+export type RoutineHook = { url: string; reach: 'cloud' | 'custom' | 'local'; hasKey: boolean };
 export const HOOK_MAX_BYTES = 64 * 1024;
+// Replacing a key is an explicit choice: a second Create never swaps a key in use.
+export const HookKeySchema = z.strictObject({ replace: z.boolean().default(false) });
 export const HOOK_RUNS_PER_HOUR = 12;
 // The owner reviews these exact values. Only the decision is sent back by the browser.
-export type WorkPlan = Pick<AssistantWork, 'name' | 'message' | 'onlyWhenNeeded' | 'endAfterReport' | 'webhook'> & {
+export type WorkPlan = Pick<AssistantWork, 'name' | 'message' | 'onlyWhenNeeded' | 'endAfterReport'> & {
+  // Missing on cards saved before Step 11.
+  webhook?: boolean;
   schedule: (LocalMinute & { repeat: Repeat | null; next: string[] }) | null;
   paused: boolean;
   done: boolean;

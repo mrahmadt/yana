@@ -697,7 +697,8 @@ export class RoutinesService {
   async fromChat(call: ChatWrite, input: RoutineCommand): Promise<ToolOutcome> {
     if (input.action === 'list_work') return this.listWork(call, input.offset ?? 0);
     if (input.action === 'propose') return this.propose(call, input);
-    if (input.onlyWhenNeeded || input.endAfterReport) throw new BadRequestException('Use propose for assistant work.');
+    if (input.onlyWhenNeeded || input.endAfterReport || input.webhook)
+      throw new BadRequestException('Use propose for assistant work.');
     if (input.action === 'list') {
       const { timeZone, routines: rows } = await this.reminders(call, await this.clock(this.db, call));
       const offset = input.offset ?? 0;

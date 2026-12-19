@@ -19,6 +19,7 @@ export const ASSISTANT_PAGES: Page[] = [
   { path: 'instructions', label: 'settings.pages.assistant.instructions' },
   { path: 'model', label: 'settings.pages.assistant.model' },
   { path: 'memory', label: 'settings.pages.assistant.memory' },
+  { path: 'open-work', label: 'settings.pages.assistant.openWork' },
   { path: 'routines', label: 'settings.pages.assistant.routines' },
 ];
 export const ACCOUNT_PAGES: Page[] = [

@@ -430,6 +430,29 @@ export default interface Resources {
       "namePlaceholder": "For example, Work",
       "title": "New space"
     },
+    "openWork": {
+      "announce": {
+        "cleared": "Done items cleared",
+        "deleted": "Deleted: {{title}}",
+        "done": "Marked done: {{title}}",
+        "opened": "Opened again: {{title}}"
+      },
+      "changeFailed": "Open work could not be changed. Try again.",
+      "clearDone": "Clear done",
+      "doneLeave": "Done items leave this list after 30 days.",
+      "doneOn": "Done {{date}}",
+      "done_one": "Done · {{count}}",
+      "done_other": "Done · {{count}}",
+      "empty": "Nothing open",
+      "emptyText": "When <name>{{name}}</name> promises to do something later, it appears here.",
+      "intro": "What <name>{{name}}</name> has promised to do for you and has not finished. <name>{{name}}</name> reads the open items with every message you send. Tick an item when it is done.",
+      "link": "Open work",
+      "loading": "Loading open work…",
+      "moreActions": "More actions for {{title}}",
+      "open_one": "Open · {{count}}",
+      "open_other": "Open · {{count}}",
+      "readFailed": "Open work could not be read."
+    },
     "pages": {
       "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
       "createAssistant": "Create assistant",
@@ -605,9 +628,10 @@ export default interface Resources {
         "noKey": "Create a key so other services can start this task.",
         "onSchedule": "On a schedule",
         "openRemote": "Access from anywhere",
+        "option": "When its address is called",
         "paused": "Paused · Requests to its address are refused",
-        "refused_one": "{{count}} request was refused because this task already ran 12 times in an hour. Last refused {{at}}.",
-        "refused_other": "{{count}} requests were refused because this task already ran 12 times in an hour. Last refused {{at}}.",
+        "refused_one": "{{count}} request was refused because this task reached its limit of 12 runs an hour. Last refused {{at}}.",
+        "refused_other": "{{count}} requests were refused because this task reached its limit of 12 runs an hour. Last refused {{at}}.",
         "rotate": "Replace key",
         "rotateHint": "For security, the key was shown only once. Replacing it stops the current key from working right away.",
         "starts": "Starts",
@@ -795,6 +819,7 @@ export default interface Resources {
           "instructions": "Instructions",
           "memory": "Memory",
           "model": "Model and effort",
+          "openWork": "Open work",
           "profile": "Profile",
           "routines": "Routines"
         },
