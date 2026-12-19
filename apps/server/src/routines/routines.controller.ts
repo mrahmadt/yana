@@ -1,6 +1,9 @@
 import {
+  type AssistantWork,
   HookKeySchema,
   HookStandardSchema,
+  type ModelRef,
+  type Reminder,
   RoutineDecisionSchema,
   RoutineInputSchema,
   RoutinePreviewSchema,
@@ -24,6 +27,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { and, desc, eq } from 'drizzle-orm';
+import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
 import { routineRuns, routines } from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
@@ -45,6 +49,7 @@ export class RoutinesController {
     @Inject(ManualRuns) private readonly runs: ManualRuns,
     @Inject(UsageService) private readonly usage: UsageService,
     @Inject(RoutineHooks) private readonly hooks: RoutineHooks,
+    @Inject(AiService) private readonly ai: AiService,
   ) {}
 
   @Get(':routineId/hook')
@@ -113,9 +118,18 @@ export class RoutinesController {
   }
 
   @Get()
-  list(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
-    return this.service.list(scope(request, id));
+  async list(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    const view = await this.service.list(scope(request, id));
+    return { ...view, routines: await Promise.all(view.routines.map((item) => this.withModel(item))) };
   }
+
+  // A task's own model that no connection offers any more: its runs fail until another is chosen.
+  private async withModel<T extends Reminder | AssistantWork>(item: T): Promise<T> {
+    if (item.kind !== 'work' || !item.model) return item;
+    return { ...item, modelMissing: !(await this.ai.offersModel(item.model)) };
+  }
+
+  private readonly check = (ref: ModelRef) => this.ai.requireModel(ref, 'models');
 
   @Get(':routineId/runs')
   async history(
@@ -194,7 +208,9 @@ export class RoutinesController {
 
   @Post()
   add(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    return this.service.write(scope(request, id), null, parseBody(RoutineInputSchema, body));
+    return this.service
+      .write(scope(request, id), null, parseBody(RoutineInputSchema, body), this.check)
+      .then((item) => this.withModel(item));
   }
 
   @Put(':routineId')
@@ -204,7 +220,9 @@ export class RoutinesController {
     @Param('routineId', ParseUUIDPipe) routineId: string,
     @Body() body: unknown,
   ) {
-    return this.service.write(scope(request, id), routineId, parseBody(RoutineInputSchema, body));
+    return this.service
+      .write(scope(request, id), routineId, parseBody(RoutineInputSchema, body), this.check)
+      .then((item) => this.withModel(item));
   }
 
   @Patch(':routineId')
@@ -214,7 +232,9 @@ export class RoutinesController {
     @Param('routineId', ParseUUIDPipe) routineId: string,
     @Body() body: unknown,
   ) {
-    return this.service.write(scope(request, id), routineId, parseBody(RoutineSwitchSchema, body));
+    return this.service
+      .write(scope(request, id), routineId, parseBody(RoutineSwitchSchema, body))
+      .then((item) => this.withModel(item));
   }
 
   @Delete(':routineId')

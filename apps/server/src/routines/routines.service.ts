@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   type AssistantWork,
   type LocalMinute,
+  type ModelRef,
   type Reminder,
   type ReminderDraft,
   ReminderInputSchema,
@@ -71,6 +72,9 @@ const fields = {
   enabled: routines.enabled,
   done: routines.done,
 };
+// Refuses a model that no connection offers (with its reasoning effort).
+type ModelCheck = (ref: ModelRef) => Promise<void>;
+
 export const mine = ({ userId, assistantId }: RoutineOwner) =>
   and(eq(routines.userId, userId), eq(routines.assistantId, assistantId));
 const remindersOf = (owner: RoutineOwner) => and(mine(owner), eq(routines.kind, 'reminder'));
@@ -183,11 +187,13 @@ function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, 
     hookKey: webhook ? row?.hookKey : null,
     hookGithub: webhook ? row?.hookGithub : null,
     hookStandard: webhook ? row?.hookStandard : null,
+    // Left out keeps the task's model: the chat never sets one. Null goes back to the assistant's.
+    model: draft.model === undefined ? row?.model : draft.model,
   };
 }
 
 function planOf(
-  row: Omit<ReturnType<typeof workValues>, 'hookKey' | 'hookGithub' | 'hookStandard'>,
+  row: Omit<ReturnType<typeof workValues>, 'hookKey' | 'hookGithub' | 'hookStandard' | 'model'>,
   clock: Clock,
 ): WorkPlan {
   const { date, time, repeat, name, message, onlyWhenNeeded, endAfterReport, done, webhook } = row;
@@ -354,6 +360,9 @@ export class RoutinesService {
         webhook: task.webhook,
         enabled: task.enabled,
         hasKey: !!task.hookKey,
+        model: (task.model as ModelRef | null) ?? null,
+        // Set by the controller, which knows what the connections offer.
+        modelMissing: false,
         hasGithub: !!task.hookGithub,
         hasStandard: !!task.hookStandard,
         refused: task.hookRefused,
@@ -426,8 +435,11 @@ export class RoutinesService {
     row: typeof routines.$inferSelect | null,
     draft: WorkDraft | { enabled: boolean },
     clock: Clock,
+    check?: ModelCheck,
   ): Promise<AssistantWork> {
     if (row && row.kind !== 'work') throw missing();
+    // Only once the task is known to be the person's.
+    if (!('enabled' in draft) && draft.model) await check?.(draft.model);
     const prior = row && timing(row);
     let values: Partial<typeof routines.$inferInsert>;
     if ('enabled' in draft) {
@@ -458,12 +470,17 @@ export class RoutinesService {
     return task;
   }
 
-  async write(owner: RoutineOwner, id: string | null, change: Changes | WorkDraft): Promise<Reminder | AssistantWork> {
+  async write(
+    owner: RoutineOwner,
+    id: string | null,
+    change: Changes | WorkDraft,
+    check?: ModelCheck,
+  ): Promise<Reminder | AssistantWork> {
     return this.db.transaction(async (tx) => {
       await this.lock(tx, owner);
       const clock = await this.clock(tx, owner);
       if ('kind' in change && change.kind === 'work')
-        return this.work(tx, owner, id ? await this.idle(tx, owner, id) : null, change, clock);
+        return this.work(tx, owner, id ? await this.idle(tx, owner, id) : null, change, clock, check);
       if (id && 'enabled' in change) {
         // An address can be paused while it runs: the run finishes, and nothing more is accepted.
         const [hook] = await tx
@@ -612,6 +629,7 @@ export class RoutinesService {
       timeZone: clock.timeZone,
       after,
       ...(row && { before: { ...planOf(row, clock), id: row.id, version: row.occurrenceId } }),
+      ...(row?.model ? { modelName: (row.model as ModelRef).model } : {}),
     };
     const summary = `Proposed assistant task: ${JSON.stringify((after.name || after.message).slice(0, 100))}. Not saved.`;
     return { status: 'done', summary, output: { result: summary }, proposal };

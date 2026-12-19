@@ -334,6 +334,14 @@ export class AiService {
     await this.setup.mark('ai', 'done');
   }
 
+  // Whether a connection still offers the model, with its effort level when one is chosen.
+  async offersModel(ref: ModelRef): Promise<boolean> {
+    return this.requireModel(ref, 'models').then(
+      () => true,
+      () => false,
+    );
+  }
+
   // Checks that a connection offers the model, and the effort level when one is chosen.
   async requireModel(ref: ModelRef, list: ModelList): Promise<void> {
     const connection = (await this.list()).find((item) => item.id === ref.connectionId);

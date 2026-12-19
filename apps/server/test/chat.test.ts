@@ -3019,6 +3019,185 @@ describe('manual routine work', () => {
   });
 });
 
+describe('a model for each routine', () => {
+  // A second AI server, so the test can tell which model a call went to.
+  let cheap: Server;
+  let cheapId: string;
+  const cheapCalls: { model: string }[] = [];
+  // The next calls that answer 503, as an unavailable provider does.
+  let cheapFail = 0;
+  beforeAll(async () => {
+    cheap = createServer(async (request, response) => {
+      if (request.url === '/v1/models') {
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify({ data: [{ id: 'cheap-model' }] }));
+        return;
+      }
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      cheapCalls.push(JSON.parse(raw));
+      if (cheapFail > 0) {
+        cheapFail--;
+        response.statusCode = 503;
+        response.end('{"error":{"message":"unavailable"}}');
+        return;
+      }
+      response.setHeader('content-type', 'text/event-stream');
+      const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
+        response.write(
+          `data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 0, model: 'cheap-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`,
+        );
+      chunk({ role: 'assistant', content: 'Cheap report' });
+      chunk({}, 'stop');
+      response.end('data: [DONE]\n\n');
+    });
+    await new Promise<void>((resolve) => cheap.listen(0, '127.0.0.1', resolve));
+    const { port } = cheap.address() as AddressInfo;
+    const added = await admin.post('/api/ai/connections', {
+      provider: 'openai-compatible',
+      label: 'Cheap',
+      baseUrl: `http://127.0.0.1:${port}/v1`,
+    });
+    expect(added.status).toBe(201);
+    cheapId = added.json.id;
+  });
+  afterAll(() => {
+    cheap?.closeAllConnections();
+    cheap?.close();
+  });
+
+  const task = async (person = admin) => {
+    const { mainAssistantId: id } = (await person.post('/api/spaces', { name: 'Digest', assistantName: 'Nora' })).json;
+    const path = `/api/assistants/${id}/routines`;
+    return { id, path };
+  };
+
+  it('runs the whole task on its own model, keeps it on edits and refuses what no connection offers', async () => {
+    const { id, path } = await task();
+    const model = { connectionId: cheapId, model: 'cheap-model' };
+    expect(
+      (await admin.post(path, { kind: 'work', message: 'Sum up the news.', model: { ...model, model: 'nope' } }))
+        .status,
+    ).toBe(400);
+    expect(
+      (await admin.post(path, { kind: 'work', message: 'Sum up the news.', model: { ...model, effort: 'high' } }))
+        .status,
+    ).toBe(400);
+    const created = await admin.post(path, { kind: 'work', name: 'News', message: 'Sum up the news.', model });
+    expect(created.status).toBe(201);
+    expect(created.json).toMatchObject({ model, modelMissing: false });
+    const item = `${path}/${created.json.id}`;
+    expect((await sara.put(item, { kind: 'work', message: 'Mine.', model })).status).toBe(404);
+    const main = ai.requests.length;
+    const before = cheapCalls.length;
+    const run = (await admin.post(`${item}/runs`)).json;
+    await vi.waitFor(async () => expect((await admin.get(`${item}/runs`)).json[0]?.status).toBe('complete'), {
+      timeout: 10000,
+    });
+    expect(cheapCalls.length).toBeGreaterThan(before);
+    expect(cheapCalls.slice(before).every((call) => call.model === 'cheap-model')).toBe(true);
+    expect(ai.requests.length).toBe(main);
+    expect((await messagesOf(admin, id)).at(-1)).toMatchObject({ text: 'Cheap report', routine: { kind: 'work' } });
+    const { rows } = await yana.db.pool.query(
+      "select model, connection_id from ai_usage where kind = 'routine' and routine_run_id = $1",
+      [run.id ?? run.runId],
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.model === 'cheap-model' && row.connection_id === cheapId)).toBe(true);
+    // A reply in the chat stays on the assistant's model.
+    const page = await listen(admin);
+    const { chatId: chat } = (await admin.get(`/api/assistants/${id}/chat`)).json;
+    const { reply } = (await admin.post(`/api/chats/${chat}/messages`, { text: 'Tell me more' })).json;
+    await page.ended(reply.id);
+    page.close();
+    expect(ai.requests.length).toBe(main + 1);
+    // Edits that leave the model out keep it, including a new trigger; null goes back to the assistant's.
+    expect(
+      (await admin.put(item, { kind: 'work', name: 'News', message: 'Sum up the news briefly.' })).json.model,
+    ).toEqual(model);
+    const timed = await admin.put(item, {
+      kind: 'work',
+      message: 'Sum up the news briefly.',
+      schedule: { date: '2099-01-01', time: '08:00' },
+    });
+    expect(timed.json.model).toEqual(model);
+    expect(
+      (await admin.put(item, { kind: 'work', message: 'Sum up the news briefly.', webhook: true })).json.model,
+    ).toEqual(model);
+    // An edit proposed in the chat shows the model and keeps it.
+    const proposal = await listen(admin);
+    ai.calls.push({
+      name: 'routine',
+      args: [{ action: 'propose', id: created.json.id, message: 'Sum up only tech news.' }],
+    });
+    const asked = (await admin.post(`/api/chats/${chat}/messages`, { text: 'Only tech news' })).json.reply;
+    const end = await proposal.ended(asked.id);
+    proposal.close();
+    const card = end.tools.at(-1)?.proposal;
+    expect(card?.modelName).toBe('cheap-model');
+    expect((await admin.post(`${path}/proposals/${end.id}/${card?.id}`, { decision: 'save' })).status).toBe(204);
+    const saved = (await admin.get(path)).json.routines.find((r: { id: string }) => r.id === created.json.id);
+    expect(saved).toMatchObject({ message: 'Sum up only tech news.', model });
+    expect(
+      (await admin.put(item, { kind: 'work', message: 'Sum up only tech news.', model: null })).json.model,
+    ).toBeNull();
+  });
+
+  it('retries a run later on the same model', async () => {
+    const { ManualRuns } = await import('../src/routines/run');
+    const runner = yana.app.get(ManualRuns);
+    const { path } = await task();
+    const created = await admin.post(path, {
+      kind: 'work',
+      message: 'Sum up the news.',
+      model: { connectionId: cheapId, model: 'cheap-model' },
+    });
+    const runs = `${path}/${created.json.id}/runs`;
+    const main = ai.requests.length;
+    const before = cheapCalls.length;
+    cheapFail = 1;
+    const started = (await admin.post(runs)).json;
+    await vi.waitFor(async () => expect((await admin.get(runs)).json[0]?.retryAt).toBeTruthy(), { timeout: 10000 });
+    await yana.db.pool.query("update routine_runs set retry_at=now()-interval '1 minute' where id=$1", [started.id]);
+    await runner.sweep();
+    await vi.waitFor(
+      async () => expect((await admin.get(runs)).json[0]).toMatchObject({ status: 'complete', retried: true }),
+      {
+        timeout: 10000,
+      },
+    );
+    expect(cheapCalls.length - before).toBe(2);
+    expect(ai.requests.length).toBe(main);
+  });
+
+  it('fails a run whose model is gone, without another model, and lets a member choose one', async () => {
+    const { path } = await task(sara);
+    const model = { connectionId: cheapId, model: 'cheap-model' };
+    const created = await sara.post(path, { kind: 'work', name: 'Weekly', message: 'Sum up my week.', model });
+    expect(created.status).toBe(201);
+    const item = `${path}/${created.json.id}`;
+    await yana.db.pool.query(
+      `update routines set model = jsonb_set(model, '{model}', '"retired-model"') where id = $1`,
+      [created.json.id],
+    );
+    const listed = (await sara.get(path)).json.routines.find((r: { id: string }) => r.id === created.json.id);
+    expect(listed.modelMissing).toBe(true);
+    const main = ai.requests.length;
+    const before = cheapCalls.length;
+    await sara.post(`${item}/runs`);
+    await vi.waitFor(async () => expect((await sara.get(`${item}/runs`)).json[0]?.status).toBe('failed'), {
+      timeout: 10000,
+    });
+    expect((await sara.get(`${item}/runs`)).json[0]).toMatchObject({ failure: 'model' });
+    expect(ai.requests.length).toBe(main);
+    expect(cheapCalls.length).toBe(before);
+    // Choosing again repairs it.
+    expect((await sara.put(item, { kind: 'work', message: 'Sum up my week.', model })).json).toMatchObject({
+      modelMissing: false,
+    });
+  });
+});
+
 describe('webhook routine work', () => {
   const order = (id: string) => JSON.stringify({ order: id, items: [{ name: 'Tea', qty: 2 }] });
   const create = async (extra: Record<string, unknown> = {}) => {

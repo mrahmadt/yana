@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ReadMark, ReplyMark } from './chat';
+import { type ModelRef, ModelRefSchema, type ReasoningEffort } from './models';
 
 // The API between Yana Server and its apps.
 
@@ -61,8 +62,6 @@ export const LaterSchema = z.object({ step: z.enum(OPTIONAL_STEPS) });
 
 export type ProviderKind = 'api_key' | 'server' | 'subscription';
 export type Provider = { id: string; label: string; kind: ProviderKind };
-export const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
-export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
 // `efforts`: the reasoning effort levels the model accepts; empty when it has no effort setting.
 export type Model = { id: string; name: string; contextWindow: number | null; efforts: ReasoningEffort[] };
@@ -93,14 +92,6 @@ export const AddConnectionSchema = z.object({
   baseUrl: z.url().optional(),
 });
 export type AddConnection = z.output<typeof AddConnectionSchema>;
-
-// A model of a connection. `effort` left out or null: the provider's default.
-export const ModelRefSchema = z.object({
-  connectionId: z.uuid(),
-  model: z.string().min(1).max(300),
-  effort: z.enum(REASONING_EFFORTS).nullable().optional(),
-});
-export type ModelRef = z.output<typeof ModelRefSchema>;
 
 export const DictationSchema = z.discriminatedUnion('kind', [
   // The phone's or the browser's own speech recognition.
@@ -551,6 +542,7 @@ export type AboutYouHelpStep = { kind: 'question'; question: string } | { kind: 
 // The assistant chat
 export * from './chat';
 export * from './files';
+export * from './models';
 export * from './routines';
 export * from './speech';
 export * from './usage';
