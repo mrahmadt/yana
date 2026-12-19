@@ -430,7 +430,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                               {r.autoPaused && <p className="supporting">{t('routines.autoPaused')}</p>}
                             </div>
                           )}
-                          {r.kind === 'work' && r.webhook && !r.hasKey && (
+                          {r.kind === 'work' && r.webhook && !r.hasKey && !r.hasGithub && !r.hasStandard && (
                             <div className="row spread">
                               <span className="supporting">{t('routines.webhook.noKey')}</span>
                               <Button disabled={busy} onClick={() => setHook(r.id)}>

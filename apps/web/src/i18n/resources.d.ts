@@ -621,6 +621,16 @@ export default interface Resources {
         "events_other": "Started by {{count}} requests",
         "example": "Example request",
         "exampleHint": "Send the key in the Authorization header. Add an Idempotency-Key header so a repeated delivery runs only once. Requests can be up to 64 KB.",
+        "github": {
+          "create": "Create GitHub secret",
+          "hint": "In your repository’s settings, add a webhook: paste the address as the Payload URL, choose application/json as the Content type, and paste a secret made here. Requests from GitHub can be up to 1 MB.",
+          "once": "Copy the secret now and paste it in GitHub. It won’t be shown again.",
+          "remove": "Remove",
+          "rotate": "Replace GitHub secret",
+          "rotateHint": "For security, the secret was shown only once. Replacing it stops the current one right away, so paste the new one in GitHub too.",
+          "secret": "GitHub secret",
+          "title": "GitHub"
+        },
         "keyLabel": "Key",
         "keyOnce": "Copy the key now. It won’t be shown again.",
         "local": "Only devices on this network can reach this address. Turn on Access from anywhere so other services can call it.",
@@ -634,6 +644,16 @@ export default interface Resources {
         "refused_other": "{{count}} requests were refused because this task reached its limit of 12 runs an hour. Last refused {{at}}.",
         "rotate": "Replace key",
         "rotateHint": "For security, the key was shown only once. Replacing it stops the current key from working right away.",
+        "standard": {
+          "hint": "For services that sign requests with Standard Webhooks, such as those built on Svix. Paste the signing secret the service gives you.",
+          "invalid": "Paste the signing secret that starts with whsec_.",
+          "remove": "Remove",
+          "replace": "New signing secret",
+          "save": "Save",
+          "saved": "A signing secret is saved. For security, it isn’t shown again.",
+          "secret": "Signing secret",
+          "title": "Another service that signs requests"
+        },
         "starts": "Starts",
         "when": "Runs when its address receives a request"
       },
