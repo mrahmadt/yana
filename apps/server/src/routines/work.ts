@@ -84,7 +84,12 @@ export class RoutineWork {
     const { limits } = await this.settings.effectiveEffort(assistant.effortLevel);
     const { window, maxOutput } = await this.ai.windowOf(ref);
     signal.throwIfAborted();
-    const memory = await this.memory.forWork(assistant.id, task.message, { routineId: task.id, routineRunId: runId });
+    const memory = await this.memory.forWork(
+      assistant.id,
+      task.message,
+      { routineId: task.id, routineRunId: runId },
+      signal,
+    );
     const system = (web: boolean) =>
       instructionsFor({
         assistant: {
@@ -250,9 +255,10 @@ export class RoutineWork {
         callIds: [],
         durable: durableReply,
         maxRetries: 0,
+        protectProgress: true,
         maxOutputTokens,
         fit: { room: room - cost(description), size: cost },
-        ...(own && { ownSearch: { tools: own, replaces: ['web_search'] } }),
+        ...(own && { ownSearch: { tools: own, replaces: ['web_search'], requireExplicitRefusal: true } }),
         effort: {
           ...effort,
           failed: toolFailed,

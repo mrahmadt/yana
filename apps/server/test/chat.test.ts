@@ -41,6 +41,7 @@ function startFakeAi() {
     // The answer ends after its first piece, as when a connection is cut.
     cut: false,
     finishReason: 'stop',
+    interrupt: null as 'reasoning' | 'tool-input' | null,
     // Tool calls that the next answers make, one answer each, before the answers with text.
     calls: [] as { name: string; args: (Record<string, unknown> | ((history: string) => Record<string, unknown>))[] }[],
     reuseCallId: false,
@@ -54,6 +55,9 @@ function startFakeAi() {
     learnRequests: [] as { messages: { role: string; content: string }[] }[],
     // Embeddings fail, as when the embedding model cannot be reached.
     failEmbed: false,
+    holdEmbed: false,
+    abortedEmbed: false,
+    releaseEmbed: () => {},
     embedRequests: [] as string[],
     // Wait before the memory model answers, until `releaseLearn` is called.
     holdLearn: false,
@@ -94,7 +98,12 @@ function startFakeAi() {
     saveCalls: [] as Record<string, unknown>[],
     saveRequests: [] as { messages: { role: string; content: string }[] }[],
   };
-  const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
+  const send = (
+    response: ServerResponse,
+    delta: Record<string, unknown>,
+    finish: string | null = null,
+    written?: () => void,
+  ) =>
     response.write(
       `data: ${JSON.stringify({
         id: 'chatcmpl-1',
@@ -103,6 +112,7 @@ function startFakeAi() {
         model: 'test-model',
         choices: [{ index: 0, delta, finish_reason: finish }],
       })}\n\n`,
+      written,
     );
   const sendUsage = (response: ServerResponse) => {
     if (state.promptTokens === null) return;
@@ -131,13 +141,21 @@ function startFakeAi() {
       const parsed = JSON.parse(body);
       if (request.url === '/v1/embeddings') {
         response.setHeader('content-type', 'application/json');
+        const inputs: string[] = Array.isArray(parsed.input) ? parsed.input : [parsed.input];
+        state.embedRequests.push(...inputs);
+        if (state.holdEmbed) {
+          response.on('close', () => {
+            if (!response.writableEnded) state.abortedEmbed = true;
+          });
+          await new Promise<void>((resolve) => {
+            state.releaseEmbed = resolve;
+          });
+        }
         if (state.failEmbed) {
           response.statusCode = 500;
           response.end(JSON.stringify({ error: { message: 'down' } }));
           return;
         }
-        const inputs: string[] = Array.isArray(parsed.input) ? parsed.input : [parsed.input];
-        state.embedRequests.push(...inputs);
         response.end(
           JSON.stringify({
             object: 'list',
@@ -205,6 +223,24 @@ function startFakeAi() {
         return;
       }
       state.requests.push(parsed);
+      if (state.interrupt) {
+        // Close a chunked HTTP response after partial model output, before a final tool or usage event.
+        response.setHeader('content-type', 'text/event-stream');
+        send(
+          response,
+          state.interrupt === 'reasoning'
+            ? { role: 'assistant', reasoning_content: 'partial' }
+            : {
+                role: 'assistant',
+                tool_calls: [
+                  { index: 0, id: 't1', type: 'function', function: { name: 'web_fetch', arguments: '{"url":' } },
+                ],
+              },
+          null,
+          () => response.socket?.end(),
+        );
+        return;
+      }
       const refusal =
         state.refuse.shift() ??
         (parsed.messages.some((message: { role: string }) => message.role === 'tool') ? state.refuseAfterTool : null);
@@ -1959,6 +1995,98 @@ describe('manual routine work', () => {
       } finally {
         stream.mockRestore();
       }
+    }
+  });
+
+  it.each(['reasoning', 'tool-input'] as const)(
+    'does not schedule a routine retry after an interrupted %s stream',
+    async (interrupt) => {
+      const { runs, history } = await create();
+      const before = ai.requests.length;
+      try {
+        ai.interrupt = interrupt;
+        await admin.post(runs);
+        await vi.waitFor(
+          async () => {
+            const first = (await history())[0];
+            expect(first && (first.retryAt || first.status !== 'running')).toBeTruthy();
+          },
+          { timeout: 12000 },
+        );
+        expect((await history())[0]).toMatchObject({ status: 'failed', retryAt: null, retried: false });
+        expect(ai.requests.length - before).toBe(1);
+      } finally {
+        ai.interrupt = null;
+      }
+    },
+  );
+
+  it('updates the clock for a routine retry after downtime and keeps the original attempt in history', async () => {
+    const { ManualRuns } = await import('../src/routines/run');
+    const { runs, history, wait } = await create();
+    try {
+      ai.fail = 503;
+      const started = (await admin.post(runs)).json;
+      await waitingForRetry(history);
+      ai.fail = 0;
+      const stale = '2024-01-01T12:00:00.000Z';
+      await yana.db.pool.query("update routine_runs set retry_at=now()-interval '1 hour',started_at=$2 where id=$1", [
+        started.id,
+        stale,
+      ]);
+      await yana.app.get(ManualRuns).sweep();
+      await wait('complete');
+      const localDay = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
+      expect(String(ai.requests.at(-1)?.messages.at(-1)?.content)).toContain(localDay);
+      expect((await history())[0].startedAt).toBe(stale);
+    } finally {
+      ai.fail = 0;
+    }
+  });
+
+  it('keeps initial and tool memory queries to one embedding request each on a routine failure', async () => {
+    const { runs, wait } = await create();
+    try {
+      await admin.put('/api/settings/memory', {
+        mode: 'advanced',
+        memoryModel: { connectionId, model: 'test-model' },
+        embeddingModel: { connectionId, model: 'text-embedding-test' },
+      });
+      const before = ai.embedRequests.length;
+      ai.failEmbed = true;
+      ai.calls.push({ name: 'memory_search', args: [{ query: 'ticket' }] });
+      await admin.post(runs);
+      await wait('complete');
+      expect(ai.embedRequests.slice(before)).toEqual(['Find a train.', 'ticket']);
+    } finally {
+      ai.calls = [];
+      ai.failEmbed = false;
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
+  it('cancels a pending memory request with Stop before a routine retry or reply', async () => {
+    const { runs, wait } = await create();
+    try {
+      await admin.put('/api/settings/memory', {
+        mode: 'advanced',
+        memoryModel: { connectionId, model: 'test-model' },
+        embeddingModel: { connectionId, model: 'text-embedding-test' },
+      });
+      const before = ai.requests.length;
+      const lookups = ai.embedRequests.length;
+      ai.abortedEmbed = false;
+      ai.holdEmbed = true;
+      const run = await admin.post(runs);
+      await vi.waitFor(() => expect(ai.embedRequests.length).toBeGreaterThan(lookups), { timeout: 8000 });
+      expect((await admin.post(`${runs}/${run.json.id}/stop`)).status).toBe(204);
+      await wait('stopped');
+      await vi.waitFor(() => expect(ai.abortedEmbed).toBe(true), { timeout: 2000 });
+      expect(ai.requests.length).toBe(before);
+    } finally {
+      ai.holdEmbed = false;
+      ai.releaseEmbed();
+      await admin.put('/api/settings/memory', { mode: 'off' });
     }
   });
 
