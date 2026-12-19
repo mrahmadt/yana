@@ -74,18 +74,20 @@ export async function enqueueReply(tx: pg.ClientBase, messageId: string, workflo
   );
 }
 
-// This queue is independent of the chat. The run ID is both the workflow ID and its only argument.
-export async function enqueueWork(tx: pg.ClientBase, runId: string) {
+// Separate checkpoints for the two attempts, one run in the owner's history.
+export const workWorkflowId = (runId: string, retried: boolean) => (retried ? `${runId}:retry` : runId);
+export async function enqueueWork(tx: pg.ClientBase, runId: string, retried = false) {
   if (!client) throw new Error('Routine work is not ready');
-  await client.enqueueInTransaction<(id: string) => Promise<void>>(
+  await client.enqueueInTransaction<(id: string, retried: boolean) => Promise<void>>(
     tx,
     {
       queueName: WORK_FLOW,
       workflowName: WORK_FLOW,
-      workflowID: runId,
+      workflowID: workWorkflowId(runId, retried),
       appVersion: REPLY_WORKFLOW_VERSION,
     },
     runId,
+    retried,
   );
 }
 

@@ -26,7 +26,7 @@ export const RepeatSchema = z
   ])
   .refine(
     (r) => r.kind !== 'interval' || r.unit !== 'minutes' || r.every >= 5,
-    'Reminders must be at least 5 minutes apart.',
+    'Runs must be at least 5 minutes apart.',
   )
   .refine(
     (r) => r.kind !== 'interval' || (!r.until && !r.days) || (r.until && r.days && r.unit !== 'days'),
@@ -59,17 +59,63 @@ export const ReminderInputSchema = z
     expectedNext: z.iso.datetime().optional(),
   })
   .refine(validWindow, windowError);
-const WorkInputSchema = z.strictObject({
+export const WorkInputSchema = z.strictObject({
   kind: z.literal('work'),
   name,
   message: z.string().trim().min(1, 'Write instructions for the assistant.').max(MESSAGE_MAX),
+  // A missing schedule preserves the current one on edit. Explicit null switches to manual only.
+  schedule: z
+    .strictObject({ ...schedule, expectedNext: z.iso.datetime().optional() })
+    .refine(validWindow, windowError)
+    .nullish(),
+  onlyWhenNeeded: z.boolean().optional(),
+  endAfterReport: z.boolean().optional(),
+  version: z.uuid().optional(),
 });
 export const RoutineInputSchema = z.discriminatedUnion('kind', [ReminderInputSchema, WorkInputSchema]);
 export const RoutineSwitchSchema = z.object({ enabled: z.boolean() });
+export const RoutineDecisionSchema = z.strictObject({ decision: z.enum(['save', 'dismiss']) });
 
 export type RoutineInput = z.input<typeof RoutineInputSchema>;
 export type WorkDraft = z.output<typeof WorkInputSchema>;
-export type AssistantWork = WorkDraft & { id: string; running: string | null; lastStatus: RoutineRun['status'] | null };
+export type RoutineFailure =
+  | 'auth'
+  | 'model'
+  | 'offline'
+  | 'limit'
+  | 'size'
+  | 'sensitive'
+  | 'check'
+  | 'provider'
+  | 'interrupted';
+export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
+  id: string;
+  occurrenceId: string;
+  schedule: RoutineSchedule | null;
+  onlyWhenNeeded: boolean;
+  endAfterReport: boolean;
+  running: string | null;
+  retryAt: string | null;
+  failures: number;
+  failure: RoutineFailure | null;
+  autoPaused: boolean;
+  lastStatus: RoutineRun['status'] | null;
+};
+// The owner reviews these exact values. Only the decision is sent back by the browser.
+export type WorkPlan = Pick<AssistantWork, 'name' | 'message' | 'onlyWhenNeeded' | 'endAfterReport'> & {
+  schedule: (LocalMinute & { repeat: Repeat | null; next: string[] }) | null;
+  paused: boolean;
+  done: boolean;
+};
+export type RoutineProposal = {
+  id: string;
+  assistantId: string;
+  timeZone: string;
+  before?: WorkPlan & { id: string; version: string };
+  after: WorkPlan;
+  decision?: 'saved' | 'dismissed';
+  routineId?: string;
+};
 export type ReminderInput = z.input<typeof ReminderInputSchema>;
 export type ReminderDraft = z.output<typeof ReminderInputSchema>;
 export type RoutinePreview = { timeZone: string; next: string[] };
@@ -81,15 +127,29 @@ export type Reminder = Omit<ReminderDraft, 'version' | 'expectedNext'> & {
   start: LocalMinute | null;
   next?: string[];
 };
+export type RoutineSchedule = Omit<Reminder, 'id' | 'name' | 'kind' | 'message'>;
 export type Routine = Reminder | AssistantWork;
+export const scheduleOf = (row: Routine) => (row.kind === 'work' ? row.schedule : row);
+export const needsAttention = (row: Routine) => row.kind === 'work' && (row.autoPaused || !!row.failure);
+export const routineOrder = (a: Routine, b: Routine) => {
+  if (needsAttention(a) !== needsAttention(b)) return needsAttention(a) ? -1 : 1;
+  const left = scheduleOf(a);
+  const right = scheduleOf(b);
+  if (!left || !right) return left ? -1 : right ? 1 : (a.name || a.message).localeCompare(b.name || b.message);
+  return left.date.localeCompare(right.date) || left.time.localeCompare(right.time) || a.id.localeCompare(b.id);
+};
 export type RoutinesView = { timeZone: string; routines: Routine[] };
 export type RoutineRun = {
   id: string;
   dueAt: string;
   firedAt: string;
+  startedAt?: string;
+  retryAt: string | null;
+  retried: boolean;
+  failure: RoutineFailure | null;
   timeZone: string;
   missed: number;
   manual: boolean;
-  status: 'running' | 'complete' | 'stopped' | 'failed';
+  status: 'running' | 'complete' | 'stopped' | 'failed' | 'quiet' | 'skipped';
   usage?: UsageTotals;
 };

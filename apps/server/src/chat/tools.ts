@@ -18,6 +18,7 @@ export type ToolOutcome = {
   // The person's file that the call read or handed back.
   file?: MessageFile;
   reminder?: ToolCall['reminder'];
+  proposal?: ToolCall['proposal'];
   // A picture that the call gives the model beside `output`: read when the request is sent, never kept as bytes. And
   // pictures of a PDF's pages, and a PDF as itself, the same way.
   image?: ImageRef;

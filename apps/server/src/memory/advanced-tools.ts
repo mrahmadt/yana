@@ -88,11 +88,11 @@ export function memorySearch(
       'Find saved facts about the person that are not in <memory>. Call it before saying that you do not know or do not remember something. An empty result means nothing that fits is saved.',
     input: SearchInput,
     pending: 'Searching memory…',
-    run: async (raw, { step, callId }) => {
+    run: async (raw, { step, callId, signal }) => {
       const { query } = SearchInput.parse(raw);
       const found = await facts.recall(assistantId, query, {
         limit: 10,
-        ...(run && { usage: { ...run, workflowId: `recall:${run.routineRunId}:${step}:${callId}` } }),
+        ...(run && { signal, usage: { ...run, workflowId: `recall:${run.routineRunId}:${step}:${callId}` } }),
       });
       // At most SEARCH_MAX_CHARS, so that the next call of the reply fits the model.
       const lines: string[] = [];

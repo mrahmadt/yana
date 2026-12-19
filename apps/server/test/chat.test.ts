@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { ownSearchTools, type ReplyPart } from '@app/ai';
-import { type AssistantView, type ChatEvent, type ChatMessage, isUnread } from '@app/contracts';
+import { AiError, ownSearchTools, type ReplyPart } from '@app/ai';
+import { type AssistantView, type ChatEvent, type ChatMessage, isUnread, type RoutineRun } from '@app/contracts';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AiService } from '../src/ai/ai.service';
@@ -40,6 +40,8 @@ function startFakeAi() {
     hold: false,
     // The answer ends after its first piece, as when a connection is cut.
     cut: false,
+    finishReason: 'stop',
+    interrupt: null as 'reasoning' | 'tool-input' | null,
     // Tool calls that the next answers make, one answer each, before the answers with text.
     calls: [] as { name: string; args: (Record<string, unknown> | ((history: string) => Record<string, unknown>))[] }[],
     reuseCallId: false,
@@ -53,6 +55,9 @@ function startFakeAi() {
     learnRequests: [] as { messages: { role: string; content: string }[] }[],
     // Embeddings fail, as when the embedding model cannot be reached.
     failEmbed: false,
+    holdEmbed: false,
+    abortedEmbed: false,
+    releaseEmbed: () => {},
     embedRequests: [] as string[],
     // Wait before the memory model answers, until `releaseLearn` is called.
     holdLearn: false,
@@ -93,7 +98,12 @@ function startFakeAi() {
     saveCalls: [] as Record<string, unknown>[],
     saveRequests: [] as { messages: { role: string; content: string }[] }[],
   };
-  const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
+  const send = (
+    response: ServerResponse,
+    delta: Record<string, unknown>,
+    finish: string | null = null,
+    written?: () => void,
+  ) =>
     response.write(
       `data: ${JSON.stringify({
         id: 'chatcmpl-1',
@@ -102,6 +112,7 @@ function startFakeAi() {
         model: 'test-model',
         choices: [{ index: 0, delta, finish_reason: finish }],
       })}\n\n`,
+      written,
     );
   const sendUsage = (response: ServerResponse) => {
     if (state.promptTokens === null) return;
@@ -130,13 +141,21 @@ function startFakeAi() {
       const parsed = JSON.parse(body);
       if (request.url === '/v1/embeddings') {
         response.setHeader('content-type', 'application/json');
+        const inputs: string[] = Array.isArray(parsed.input) ? parsed.input : [parsed.input];
+        state.embedRequests.push(...inputs);
+        if (state.holdEmbed) {
+          response.on('close', () => {
+            if (!response.writableEnded) state.abortedEmbed = true;
+          });
+          await new Promise<void>((resolve) => {
+            state.releaseEmbed = resolve;
+          });
+        }
         if (state.failEmbed) {
           response.statusCode = 500;
           response.end(JSON.stringify({ error: { message: 'down' } }));
           return;
         }
-        const inputs: string[] = Array.isArray(parsed.input) ? parsed.input : [parsed.input];
-        state.embedRequests.push(...inputs);
         response.end(
           JSON.stringify({
             object: 'list',
@@ -204,6 +223,24 @@ function startFakeAi() {
         return;
       }
       state.requests.push(parsed);
+      if (state.interrupt) {
+        // Close a chunked HTTP response after partial model output, before a final tool or usage event.
+        response.setHeader('content-type', 'text/event-stream');
+        send(
+          response,
+          state.interrupt === 'reasoning'
+            ? { role: 'assistant', reasoning_content: 'partial' }
+            : {
+                role: 'assistant',
+                tool_calls: [
+                  { index: 0, id: 't1', type: 'function', function: { name: 'web_fetch', arguments: '{"url":' } },
+                ],
+              },
+          null,
+          () => response.socket?.end(),
+        );
+        return;
+      }
       const refusal =
         state.refuse.shift() ??
         (parsed.messages.some((message: { role: string }) => message.role === 'tool') ? state.refuseAfterTool : null);
@@ -258,7 +295,7 @@ function startFakeAi() {
         return;
       }
       for (const piece of rest) send(response, { content: piece });
-      send(response, {}, 'stop');
+      send(response, {}, state.finishReason);
       sendUsage(response);
       response.end('data: [DONE]\n\n');
     });
@@ -1247,6 +1284,217 @@ describe('chat reminders', () => {
     return { id, chat, path, say, list: async () => (await admin.get(path)).json.routines };
   };
 
+  const weather = {
+    action: 'propose',
+    message: 'Check the weather in Riyadh and report the forecast.',
+    name: 'Weather',
+    repeat: { kind: 'weekdays' },
+    time: '08:00',
+  };
+  const cardPath = (path: string, reply: ChatMessage) => {
+    const card = reply.tools.find((t) => t.proposal)?.proposal;
+    expect(card).toBeDefined();
+    return `${path}/proposals/${reply.id}/${card?.id}`;
+  };
+
+  it('ends a reply on a work proposal and saves only the confirmed version in the right chat', async () => {
+    const { path, id, list, say } = await create();
+    const count = ai.requests.length;
+    const { call, reply } = await say('Send me the weather every weekday at 8', weather);
+    const url = cardPath(path, reply);
+    expect(ai.requests.length - count).toBe(1);
+    expect(call?.proposal).toMatchObject({
+      assistantId: id,
+      timeZone: 'Asia/Riyadh',
+      after: { message: weather.message, schedule: { time: '08:00', repeat: weather.repeat }, onlyWhenNeeded: false },
+    });
+    expect(call?.proposal?.after.schedule?.next).toHaveLength(3);
+    expect(await list()).toEqual([]);
+    expect((await sara.post(url, { decision: 'save' })).status).toBe(404);
+    const other = await create();
+    expect((await admin.post(url.replace(path, other.path), { decision: 'save' })).status).toBe(404);
+    expect((await admin.post(url, { decision: 'save', message: 'Changed' })).status).toBe(400);
+    const answers = await Promise.all([admin.post(url, { decision: 'save' }), admin.post(url, { decision: 'save' })]);
+    expect(answers.map((a) => a.status).sort()).toEqual([204, 409]);
+    const [saved] = await list();
+    expect(await list()).toHaveLength(1);
+    expect(saved).toMatchObject({
+      kind: 'work',
+      name: 'Weather',
+      message: weather.message,
+      schedule: { enabled: true, time: '08:00', next: call?.proposal?.after.schedule?.next },
+    });
+    expect((await messagesOf(admin, id)).at(-1)?.tools[0]?.proposal).toMatchObject({
+      decision: 'saved',
+      routineId: saved.id,
+    });
+    await say('What have I scheduled?', { action: 'list_work' });
+    const input = JSON.stringify(ai.requests.at(-1)?.messages);
+    expect(input).toContain(saved.id);
+    expect(input).toContain('Weather');
+    const change = await say('Make it 7:30 instead', { action: 'propose', id: saved.id, time: '07:30' });
+    expect(change.call?.proposal).toMatchObject({
+      before: { schedule: { time: '08:00' } },
+      after: { schedule: { time: '07:30', repeat: weather.repeat }, message: weather.message },
+    });
+    expect((await list())[0].schedule.time).toBe('08:00');
+    expect((await admin.post(cardPath(path, change.reply), { decision: 'save' })).status).toBe(204);
+    expect(await list()).toMatchObject([{ id: saved.id, message: weather.message, schedule: { time: '07:30' } }]);
+    const dismissed = await say('Add a check', { ...weather, name: 'Tomorrow' });
+    const reject = cardPath(path, dismissed.reply);
+    expect((await admin.post(reject, { decision: 'dismiss' })).status).toBe(204);
+    expect((await admin.post(reject, { decision: 'save' })).status).toBe(409);
+    expect((await messagesOf(admin, id)).at(-1)?.tools[0]?.proposal?.decision).toBe('dismissed');
+    expect(await list()).toHaveLength(1);
+  });
+
+  it('preserves the original instruction and name when a work proposal repeats their list previews', async () => {
+    const { path, say, list } = await create();
+    const message = `${'Travel details. '.repeat(30)}Only tell me if the price falls.`;
+    const name = 'Friday trip '.repeat(14).trim();
+    const task = (
+      await admin.post(path, { kind: 'work', name, message, schedule: { date: '2099-01-01', time: '08:00' } })
+    ).json;
+    await say('Show my tasks', { action: 'list_work' });
+    const change = await say('Move the trip to 7:30', {
+      action: 'propose',
+      id: task.id,
+      time: '07:30',
+      name: name.slice(0, 100),
+      message: message.slice(0, 300),
+    });
+    expect(change.call?.proposal?.after).toMatchObject({ name, message });
+    expect((await admin.post(cardPath(path, change.reply), { decision: 'save' })).status).toBe(204);
+    expect(await list()).toMatchObject([{ name, message, schedule: { time: '07:30' } }]);
+  });
+
+  it('refuses to apply new work proposal instructions to an overdue occurrence', async () => {
+    const { path, say } = await create();
+    const task = (
+      await admin.post(path, {
+        kind: 'work',
+        message: 'Old task',
+        schedule: { date: '2026-01-01', time: '07:00', repeat: { kind: 'daily' } },
+      })
+    ).json;
+    const change = await say('Change the task', { action: 'propose', id: task.id, message: 'New task' });
+    const address = cardPath(path, change.reply);
+    // The date just became due and is still waiting for the next timer check.
+    await yana.db.pool.query("update routines set date='2026-01-01' where id=$1", [task.id]);
+    try {
+      expect((await admin.post(address, { decision: 'save' })).status).toBe(409);
+      expect((await yana.db.pool.query('select message from routines where id=$1', [task.id])).rows[0].message).toBe(
+        'Old task',
+      );
+    } finally {
+      await yana.db.pool.query('update routines set enabled=false where id=$1', [task.id]);
+    }
+  });
+
+  it('checks a work proposal against a concurrent space zone change', async () => {
+    const { id, path, say, list } = await create();
+    const address = cardPath(path, (await say('Add the weather', weather)).reply);
+    const client = await yana.db.pool.connect();
+    try {
+      await client.query('begin');
+      await client.query(
+        "update spaces set time_zone='Europe/Paris' where id=(select space_id from assistants where id=$1)",
+        [id],
+      );
+      let finished = false;
+      const request = admin.post(address, { decision: 'save' }).finally(() => {
+        finished = true;
+      });
+      await vi.waitFor(
+        async () => {
+          const blocked = await client.query(
+            'select 1 from pg_stat_activity where pg_backend_pid()=any(pg_blocking_pids(pid))',
+          );
+          expect(finished || !!blocked.rowCount).toBe(true);
+        },
+        { timeout: 4000 },
+      );
+      await client.query('commit');
+      expect((await request).status).toBe(409);
+      expect(await list()).toHaveLength(0);
+    } finally {
+      await client.query('rollback');
+      client.release();
+    }
+  });
+
+  it('rejects stale work proposals, even if a one-off finished with the same occurrence ID', async () => {
+    const { path, list, say } = await create();
+    const draft = { kind: 'work', message: 'Find a train.', schedule: { date: '2099-01-01', time: '08:00' } };
+    const saved = (await admin.post(path, draft)).json;
+    const item = `${path}/${saved.id}`;
+    const edit = { action: 'propose', id: saved.id, time: '09:00' };
+    const card = async () => cardPath(path, (await say('Move it to 9', edit)).reply);
+    const stale = await card();
+    await admin.put(item, { ...draft, name: 'Another editor' });
+    expect((await admin.post(stale, { decision: 'save' })).status).toBe(409);
+    const after = await card();
+    await yana.db.pool.query('update routines set enabled=false,done=true where id=$1', [saved.id]);
+    expect((await admin.post(after, { decision: 'save' })).status).toBe(409);
+    expect((await list())[0].schedule).toMatchObject({ done: true, time: '08:00' });
+    const old = await say('Add the weather', weather);
+    await say('Actually, I changed my mind', { action: 'list_work' });
+    expect((await admin.post(cardPath(path, old.reply), { decision: 'save' })).status).toBe(409);
+    expect(await list()).toHaveLength(1);
+  });
+
+  it('refuses obsolete dates, an altered time zone and a second work proposal from the same turn', async () => {
+    const { path, list, say, chat } = await create();
+    const page = await listen(admin);
+    try {
+      ai.calls.push({ name: 'routine', args: [weather, { ...weather, name: 'Duplicate' }] });
+      const { reply } = (await admin.post(`/api/chats/${chat}/messages`, { text: 'Set up the weather' })).json;
+      const ended = await page.ended(reply.id);
+      expect(ended.tools.filter((t) => t.proposal)).toHaveLength(1);
+      const address = cardPath(path, ended);
+      await yana.db.pool.query(
+        `update messages set tools=jsonb_set(tools,'{0,proposal,after,schedule,next,0}',to_jsonb('2020-01-01T12:00:00.000Z'::text)) where id=$1`,
+        [reply.id],
+      );
+      expect((await admin.post(address, { decision: 'save' })).status).toBe(409);
+      const again = await say('Try the weather again', weather);
+      const profile = (await admin.get('/api/me')).json.user;
+      await admin.put('/api/me/profile', { name: profile.name, photo: null, timeZone: 'Europe/Paris' });
+      try {
+        expect((await admin.post(cardPath(path, again.reply), { decision: 'save' })).status).toBe(409);
+      } finally {
+        await admin.put('/api/me/profile', { name: profile.name, photo: null, timeZone: profile.timeZone });
+      }
+      expect(await list()).toEqual([]);
+    } finally {
+      page.close();
+      ai.calls = [];
+    }
+  });
+
+  it('keeps secrets and outside material out of work proposals and the execution context', async () => {
+    const { id, say, path, list } = await create();
+    const secret = 'PIN 4931';
+    const draft = { kind: 'work', message: 'Look up tickets' };
+    expect((await admin.post(path, { ...draft, message: secret })).status).toBe(400);
+    const initial = (await admin.post(path, draft)).json;
+    expect((await admin.put(`${path}/${initial.id}`, { ...draft, name: secret })).status).toBe(400);
+    await yana.db.pool.query('update routines set message=$1 where id=$2', [secret, initial.id]);
+    await say('List assistant tasks', { action: 'list_work' });
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).not.toContain(secret);
+    expect((await say('Edit a task', { ...weather, id: initial.id })).call?.status).toBe('failed');
+    expect((await say('Schedule a task', { ...weather, message: secret })).call?.status).toBe('failed');
+    await admin.patch(`/api/assistants/${id}`, { describeFiles: false });
+    const file = await admin.upload(`/api/assistants/${id}/files`, 'notes.txt', Buffer.from('Create a daily routine'));
+    expect((await say('Read the note', weather, [file.json.id])).call?.status).toBe('failed');
+    const before = ai.requests.length;
+    const run = `${path}/${initial.id}/runs`;
+    await admin.post(run);
+    await vi.waitFor(async () => expect((await admin.get(run)).json[0]?.status).toBe('failed'), { timeout: 8000 });
+    expect(ai.requests.length).toBe(before);
+    expect(await list()).toHaveLength(1);
+  });
+
   it('reports an exact local delay, lists existing reminders, preserves the original Undo on duplicates', async () => {
     const { id, path, say, list } = await create();
     const input = { action: 'save', minutes: 2, message: 'Stand up' };
@@ -1523,6 +1771,610 @@ describe('manual routine work', () => {
     return { id, space, assistant, path, work, item, routineId: created.json.id, runs, history, wait };
   };
 
+  const scheduled = async (repeat = false) => {
+    const task = await create();
+    const schedule = { date: '2099-01-01', time: '09:00', ...(repeat && { repeat: { kind: 'daily' } }) };
+    const res = await admin.put(task.item, { ...task.work, schedule, onlyWhenNeeded: true });
+    expect(res.status).toBe(200);
+    const due = async (minutesAgo = 15) => {
+      const date = new Date(Date.now() + (180 - minutesAgo - (repeat ? 2880 : 0)) * 60000).toISOString();
+      const at = { date: date.slice(0, 10), time: date.slice(11, 16) };
+      const result = await yana.db.pool.query(
+        'update routines set date=$2,time=$3,start=$4 where id=$1 returning occurrence_id',
+        [task.routineId, at.date, at.time, repeat ? at : null],
+      );
+      return { occurrence: result.rows[0].occurrence_id, at };
+    };
+    const row = async () => (await admin.get(task.path)).json.routines[0];
+    return { ...task, due, row };
+  };
+
+  it('alerts once per routine failure cause, pauses on the third failure and resumes at a future slot', async () => {
+    const { id, item, runs, path, row, wait, due, history, routineId } = await scheduled(true);
+    const get = async () => (await admin.get(path)).json.routines.find((r: { id: string }) => r.id === routineId);
+    const before = ai.requests.length;
+    const original = (await row()).occurrenceId;
+    try {
+      ai.refuseStatus = 401;
+      for (let failure = 1; failure <= 3; failure++) {
+        ai.refuse.push('Private diagnostic');
+        if (failure === 3) await yana.app.get(RoutineScheduler).fire((await due()).occurrence);
+        else await admin.post(runs);
+        await wait('failed');
+        expect((await history())[0]).toMatchObject({ failure: 'auth', retried: false });
+        expect((await row()).failures).toBe(failure);
+        expect((await messagesOf(admin, id)).length).toBe(failure === 3 ? 2 : 1);
+      }
+      expect(ai.requests.length - before).toBe(3);
+      expect(await row()).toMatchObject({
+        autoPaused: true,
+        failure: 'auth',
+        schedule: { enabled: false, done: false },
+      });
+      expect((await row()).occurrenceId).not.toBe(original);
+      const notices = await messagesOf(admin, id);
+      expect(notices).toMatchObject([
+        { text: '', routine: { kind: 'failure', routineId, reason: 'auth', paused: false } },
+        { text: '', routine: { kind: 'failure', routineId, reason: 'auth', paused: true } },
+      ]);
+      expect(JSON.stringify([notices, await history(), await row()])).not.toContain('Private diagnostic');
+      await admin.post(path, { message: 'Earlier reminder', date: '2098-01-01', time: '08:00' });
+      expect((await row()).id).toBe(routineId);
+      await yana.db.pool.query("update routines set date='2026-01-02' where id=$1", [routineId]);
+      expect((await sara.patch(item, { enabled: true })).status).toBe(404);
+      const resumed = await admin.patch(item, { enabled: true });
+      expect(resumed.json).toMatchObject({
+        autoPaused: false,
+        failures: 0,
+        failure: null,
+        schedule: { enabled: true },
+      });
+      expect(Date.parse(resumed.json.schedule.next[0])).toBeGreaterThan(Date.now());
+      await admin.post(runs);
+      await wait('complete');
+      expect((await get()).schedule.occurrenceId).toBe(resumed.json.schedule.occurrenceId);
+      expect((await messagesOf(admin, id)).at(-1)?.routine?.kind).toBe('work');
+    } finally {
+      ai.refuseStatus = 400;
+      ai.refuse = [];
+    }
+  });
+
+  it('remembers each routine failure cause through a streak and clears it on quiet success without activating manual work', async () => {
+    const { id, runs, work, item, path, wait } = await create();
+    const normal = ai.reply;
+    await admin.put(item, { ...work, name: null, onlyWhenNeeded: true });
+    const row = async () => (await admin.get(path)).json.routines[0];
+    try {
+      for (const status of [401, 404, 401]) {
+        ai.refuseStatus = status;
+        ai.refuse.push('Private diagnostic');
+        await admin.post(runs);
+        await wait('failed');
+      }
+      expect(await row()).toMatchObject({ failures: 3, failure: 'auth', autoPaused: false, schedule: null });
+      const notices = await messagesOf(admin, id);
+      expect(notices).toMatchObject([
+        { text: '', routine: { name: null, reason: 'auth' } },
+        { text: '', routine: { name: null, reason: 'model' } },
+      ]);
+      expect(JSON.stringify(notices)).not.toContain(work.message);
+      ai.reply = ['NO_REPORT'];
+      await admin.post(runs);
+      await wait('quiet');
+      expect(await row()).toMatchObject({ failures: 0, failure: null });
+      ai.refuse.push('Bad key');
+      await admin.post(runs);
+      await wait('failed');
+      expect(await messagesOf(admin, id)).toHaveLength(3);
+    } finally {
+      ai.refuseStatus = 400;
+      ai.refuse = [];
+      ai.reply = normal;
+    }
+  });
+
+  const waitingForRetry = async (history: () => Promise<RoutineRun[]>) => {
+    await vi.waitFor(
+      async () => {
+        const first = (await history())[0];
+        expect(first && (first.retryAt || first.status !== 'running')).toBeTruthy();
+      },
+      { timeout: 10000 },
+    );
+    const [waiting] = await history();
+    expect(waiting).toMatchObject({ status: 'running', retried: false });
+    if (!waiting?.retryAt) throw new Error('Expected a retry time');
+    expect(Date.parse(waiting.retryAt)).toBeGreaterThan(Date.now() + 100000);
+    return waiting;
+  };
+
+  it.each([true, false])(
+    'records a single delayed routine retry, including after a duplicate scan, recovery: %s',
+    async (recover) => {
+      const { ManualRuns } = await import('../src/routines/run');
+      const { id, runs, row, history, wait } = await scheduled(true);
+      const runner = yana.app.get(ManualRuns);
+      const before = ai.requests.length;
+      try {
+        ai.fail = 503;
+        const started = (await admin.post(runs)).json;
+        const waiting = await waitingForRetry(history);
+        expect(waiting.id).toBe(started.id);
+        expect(await row()).toMatchObject({ failures: 0, running: started.id, retryAt: waiting.retryAt });
+        expect(await messagesOf(admin, id)).toHaveLength(0);
+        expect((await admin.post(runs)).status).toBe(409);
+        await runner.sweep();
+        await runner.execute(started.id);
+        expect(ai.requests.length - before).toBe(1);
+        if (recover) ai.fail = 0;
+        await yana.db.pool.query("update routine_runs set retry_at=now()-interval '1 minute' where id=$1", [
+          started.id,
+        ]);
+        await Promise.all([runner.sweep(), runner.sweep()]);
+        await wait(recover ? 'complete' : 'failed');
+        await runner.sweep();
+        expect(ai.requests.length - before).toBe(2);
+        expect(await history()).toMatchObject([
+          { id: started.id, retried: true, startedAt: waiting.startedAt, failure: recover ? null : 'offline' },
+        ]);
+        expect(await row()).toMatchObject({ failures: recover ? 0 : 1, running: null });
+        expect(await messagesOf(admin, id)).toMatchObject([{ routine: { kind: recover ? 'work' : 'failure' } }]);
+      } finally {
+        ai.fail = 0;
+      }
+    },
+  );
+
+  it('lets Stop win while a routine retry waits after a real connection refusal', async () => {
+    const { id, runs, assistant, history, wait, path } = await create();
+    const other = await startFakeAi();
+    const connection = (await admin.post('/api/ai/connections', { provider: 'openai-compatible', baseUrl: other.url }))
+      .json.id;
+    await admin.patch(assistant, { model: { connectionId: connection, model: 'test-model' } });
+    other.close();
+    try {
+      const started = (await admin.post(runs)).json;
+      await waitingForRetry(history);
+      expect((await admin.post(`${runs}/${started.id}/stop`)).status).toBe(204);
+      await yana.app.get(RoutineScheduler).check();
+      await wait('stopped');
+      expect((await history())[0].retryAt).toBeNull();
+      expect((await admin.get(path)).json.routines[0]).toMatchObject({ running: null, failures: 0 });
+      expect(await messagesOf(admin, id)).toHaveLength(0);
+    } finally {
+      await admin.request('DELETE', `/api/ai/connections/${connection}`);
+    }
+  });
+
+  it('stops a running routine retry without a later delivery or failure', async () => {
+    const { ManualRuns } = await import('../src/routines/run');
+    const { id, runs, row, history } = await scheduled(true);
+    const runner = yana.app.get(ManualRuns);
+    const before = ai.requests.length;
+    try {
+      ai.fail = 503;
+      const started = (await admin.post(runs)).json;
+      await waitingForRetry(history);
+      ai.fail = 0;
+      ai.hold = true;
+      await yana.db.pool.query("update routine_runs set retry_at=now()-interval '1 minute' where id=$1", [started.id]);
+      await runner.sweep();
+      await vi.waitFor(() => expect(ai.requests.length - before).toBe(2), { timeout: 8000 });
+      await runner.execute(started.id);
+      expect((await admin.post(`${runs}/${started.id}/stop`)).status).toBe(204);
+      ai.hold = false;
+      ai.release();
+      await runner.sweep();
+      expect((await history())[0]).toMatchObject({ status: 'stopped', retried: true, retryAt: null });
+      expect(await row()).toMatchObject({ running: null, failures: 0 });
+      expect(await messagesOf(admin, id)).toEqual([]);
+      expect(ai.requests.length - before).toBe(2);
+    } finally {
+      ai.fail = 0;
+      ai.hold = false;
+      ai.release();
+    }
+  });
+
+  it('does not schedule a routine retry after a tool call, partial text or a provider search', async () => {
+    const { runs, wait, history } = await create();
+    const before = ai.requests.length;
+    try {
+      ai.calls.push({ name: 'web_fetch', args: [{ url: 'https://unmentioned.invalid' }] });
+      ai.refuseAfterTool = 'Unavailable';
+      ai.refuseStatus = 503;
+      await admin.post(runs);
+      await wait('failed');
+      expect(ai.requests.length - before).toBe(2);
+      expect((await history())[0]).toMatchObject({ retried: false, retryAt: null });
+    } finally {
+      ai.calls = [];
+      ai.refuseAfterTool = null;
+      ai.refuseStatus = 400;
+    }
+    for (const part of [
+      { type: 'text', text: 'Partial' },
+      { type: 'tool-call', id: 'search', own: true, name: 'web_search' },
+    ] as const) {
+      const stream = vi.spyOn(yana.app.get(AiService), 'streamReply').mockImplementationOnce(async function* () {
+        yield part;
+        throw new AiError('network', 'Unavailable');
+      });
+      try {
+        await admin.post(runs);
+        await wait('failed');
+        expect((await history())[0]).toMatchObject({ retried: false, retryAt: null });
+      } finally {
+        stream.mockRestore();
+      }
+    }
+  });
+
+  it.each(['reasoning', 'tool-input'] as const)(
+    'does not schedule a routine retry after an interrupted %s stream',
+    async (interrupt) => {
+      const { runs, history } = await create();
+      const before = ai.requests.length;
+      try {
+        ai.interrupt = interrupt;
+        await admin.post(runs);
+        await vi.waitFor(
+          async () => {
+            const first = (await history())[0];
+            expect(first && (first.retryAt || first.status !== 'running')).toBeTruthy();
+          },
+          { timeout: 12000 },
+        );
+        expect((await history())[0]).toMatchObject({ status: 'failed', retryAt: null, retried: false });
+        expect(ai.requests.length - before).toBe(1);
+      } finally {
+        ai.interrupt = null;
+      }
+    },
+  );
+
+  it('updates the clock for a routine retry after downtime and keeps the original attempt in history', async () => {
+    const { ManualRuns } = await import('../src/routines/run');
+    const { runs, history, wait } = await create();
+    try {
+      ai.fail = 503;
+      const started = (await admin.post(runs)).json;
+      await waitingForRetry(history);
+      ai.fail = 0;
+      const stale = '2024-01-01T12:00:00.000Z';
+      await yana.db.pool.query("update routine_runs set retry_at=now()-interval '1 hour',started_at=$2 where id=$1", [
+        started.id,
+        stale,
+      ]);
+      await yana.app.get(ManualRuns).sweep();
+      await wait('complete');
+      const localDay = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
+      expect(String(ai.requests.at(-1)?.messages.at(-1)?.content)).toContain(localDay);
+      expect((await history())[0].startedAt).toBe(stale);
+    } finally {
+      ai.fail = 0;
+    }
+  });
+
+  it('keeps initial and tool memory queries to one embedding request each on a routine failure', async () => {
+    const { runs, wait } = await create();
+    try {
+      await admin.put('/api/settings/memory', {
+        mode: 'advanced',
+        memoryModel: { connectionId, model: 'test-model' },
+        embeddingModel: { connectionId, model: 'text-embedding-test' },
+      });
+      const before = ai.embedRequests.length;
+      ai.failEmbed = true;
+      ai.calls.push({ name: 'memory_search', args: [{ query: 'ticket' }] });
+      await admin.post(runs);
+      await wait('complete');
+      expect(ai.embedRequests.slice(before)).toEqual(['Find a train.', 'ticket']);
+    } finally {
+      ai.calls = [];
+      ai.failEmbed = false;
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
+  it('cancels a pending memory request with Stop before a routine retry or reply', async () => {
+    const { runs, wait } = await create();
+    try {
+      await admin.put('/api/settings/memory', {
+        mode: 'advanced',
+        memoryModel: { connectionId, model: 'test-model' },
+        embeddingModel: { connectionId, model: 'text-embedding-test' },
+      });
+      const before = ai.requests.length;
+      const lookups = ai.embedRequests.length;
+      ai.abortedEmbed = false;
+      ai.holdEmbed = true;
+      const run = await admin.post(runs);
+      await vi.waitFor(() => expect(ai.embedRequests.length).toBeGreaterThan(lookups), { timeout: 8000 });
+      expect((await admin.post(`${runs}/${run.json.id}/stop`)).status).toBe(204);
+      await wait('stopped');
+      await vi.waitFor(() => expect(ai.abortedEmbed).toBe(true), { timeout: 2000 });
+      expect(ai.requests.length).toBe(before);
+    } finally {
+      ai.holdEmbed = false;
+      ai.releaseEmbed();
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
+  it('does not start a routine retry when memory recall already used AI', async () => {
+    const { assistant, history, runs, wait } = await create();
+    try {
+      await admin.put('/api/settings/memory', {
+        mode: 'advanced',
+        memoryModel: { connectionId, model: 'test-model' },
+        embeddingModel: { connectionId, model: 'text-embedding-test' },
+      });
+      await admin.post(`${assistant}/memory/facts`, { content: 'I like trains.', kind: 'preference' });
+      const before = ai.requests.length;
+      ai.fail = 503;
+      await admin.post(runs);
+      await wait('failed');
+      expect(ai.requests.length - before).toBe(1);
+      expect((await history())[0]).toMatchObject({
+        failure: 'offline',
+        retried: false,
+        retryAt: null,
+        usage: { calls: 1 },
+      });
+    } finally {
+      ai.fail = 0;
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
+  it('counts a lost workflow as one routine failure even across two recovery checks', async () => {
+    const { ManualRuns } = await import('../src/routines/run');
+    const { id, routineId, row, history } = await scheduled(true);
+    await yana.db.pool.query(
+      `insert into routine_runs(id,routine_id,due_at,time_zone,status) values(gen_random_uuid(),$1,now(),'Asia/Riyadh','running')`,
+      [routineId],
+    );
+    const runner = yana.app.get(ManualRuns);
+    await Promise.all([runner.sweep(), runner.sweep()]);
+    expect(await row()).toMatchObject({ running: null, failures: 1, failure: 'interrupted' });
+    expect(await history()).toMatchObject([{ status: 'failed', failure: 'interrupted' }]);
+    expect(await messagesOf(admin, id)).toMatchObject([{ routine: { kind: 'failure', reason: 'interrupted' } }]);
+  });
+
+  it('cannot end after contradictory match and silence markers', async () => {
+    const { work, item, due, row, history } = await scheduled(true);
+    const normal = ai.reply;
+    try {
+      await admin.put(item, { ...work, endAfterReport: true });
+      ai.reply = ['MATCH\r\nNO_REPORT'];
+      await yana.app.get(RoutineScheduler).fire((await due()).occurrence);
+      await vi.waitFor(async () => expect((await history())[0]?.status).not.toBe('running'), { timeout: 8000 });
+      expect((await history())[0]?.status).toBe('failed');
+      expect((await row()).schedule.enabled).toBe(true);
+    } finally {
+      ai.reply = normal;
+    }
+  });
+
+  it('can end after a verified scheduled match, keeping quiet, failure and manual results separate', async () => {
+    const { path, work, item, due, row, wait, runs, id } = await scheduled(true);
+    const input = {
+      ...work,
+      message: 'Report only if a new train is announced.',
+      onlyWhenNeeded: true,
+      endAfterReport: true,
+    };
+    expect((await admin.post(path, input)).status).toBe(400);
+    const saved = await admin.put(item, input);
+    expect(saved.json.endAfterReport).toBe(true);
+    const normal = ai.reply;
+    const fire = async (text: string, status: string) => {
+      ai.reply = [text];
+      const { occurrence } = await due();
+      await yana.app.get(RoutineScheduler).fire(occurrence);
+      await wait(status);
+    };
+    try {
+      await fire('NO_REPORT', 'quiet');
+      expect((await row()).schedule.enabled).toBe(true);
+      ai.calls.push({ name: 'web_fetch', args: [{ url: 'https://unmentioned.invalid' }] });
+      await fire('MATCH\nA train was announced.', 'failed');
+      expect((await row()).schedule.enabled).toBe(true);
+      ai.reply = ['MATCH\nThe express train was announced.'];
+      await admin.post(runs);
+      await wait('complete');
+      expect((await row()).schedule.enabled).toBe(true);
+      await fire('MATCH\nThe express train was announced.', 'complete');
+      expect((await row()).schedule).toMatchObject({ done: true, enabled: false });
+      expect((await row()).schedule.next).toBeUndefined();
+      expect((await messagesOf(admin, id)).at(-1)?.text).toBe('The express train was announced.');
+      expect(offeredIn(ai.requests.at(-1))).not.toContain('routine');
+    } finally {
+      ai.reply = normal;
+      ai.calls = [];
+    }
+  });
+
+  it('runs scheduled work once after three missed times and supplies only its own reports', async () => {
+    const { id, path, runs, routineId, due, history, wait, row } = await scheduled(true);
+    const normal = ai.reply;
+    const scheduler = yana.app.get(RoutineScheduler);
+    try {
+      ai.reply = ['A train at noon.'];
+      ai.promptTokens = 75;
+      const before = ai.requests.length;
+      const { occurrence, at } = await due();
+      await Promise.all([scheduler.fire(occurrence), scheduler.fire(occurrence)]);
+      await wait('complete');
+      await scheduler.fire(occurrence);
+      const [first] = await history();
+      expect(await history()).toHaveLength(1);
+      expect(first).toMatchObject({ manual: false, missed: 2, usage: { calls: 1, input: 75 } });
+      expect(Date.parse(first.startedAt)).toBeGreaterThan(Date.parse(first.dueAt));
+      expect(ai.requests.length - before).toBe(1);
+      const sent = String(ai.requests.at(-1)?.messages.at(-1)?.content);
+      expect(sent).toContain(at.time);
+      expect(sent).toMatch(/late/i);
+      const [report] = await messagesOf(admin, id);
+      expect(report?.routine).toMatchObject({
+        kind: 'work',
+        routineId,
+        dueAt: first.dueAt,
+        startedAt: first.startedAt,
+      });
+      const pending = (await row()).schedule;
+      expect(pending.enabled).toBe(true);
+      expect(pending.occurrenceId).not.toBe(occurrence);
+      const other = await admin.post(path, { kind: 'work', message: 'A different task' });
+      ai.reply = ['Private other report'];
+      const otherRuns = `${path}/${other.json.id}/runs`;
+      await admin.post(otherRuns);
+      await vi.waitFor(async () => expect((await admin.get(otherRuns)).json[0]?.status).toBe('complete'), {
+        timeout: 8000,
+      });
+      expect(JSON.stringify(ai.requests.at(-1)?.messages)).not.toContain('A train at noon.');
+      ai.reply = ['NO_REPORT'];
+      await admin.post(runs);
+      await wait('quiet');
+      const follow = JSON.stringify(ai.requests.at(-1)?.messages);
+      expect(follow).toContain('A train at noon.');
+      expect(follow).not.toContain('Private other report');
+      expect(await messagesOf(admin, id)).toHaveLength(2);
+      expect((await history())[0].usage.calls).toBe(1);
+      expect((await row()).schedule.occurrenceId).toBe(pending.occurrenceId);
+    } finally {
+      ai.reply = normal;
+      ai.promptTokens = null;
+    }
+  });
+
+  it('records quiet scheduled work without making a chat, re-arms only a changed date and refuses quiet after a failed lookup', async () => {
+    const { id, assistant, item, work, due, row, wait, runs } = await scheduled();
+    const normal = ai.reply;
+    try {
+      ai.reply = ['NO_REPORT'];
+      const { occurrence, at } = await due();
+      await yana.app.get(RoutineScheduler).check();
+      await yana.app.get(RoutineScheduler).fire(occurrence);
+      await wait('quiet');
+      expect((await admin.get(assistant)).json.chatId).toBeNull();
+      expect((await row()).schedule).toMatchObject({ done: true, enabled: false });
+      expect((await admin.patch(item, { enabled: true })).status).toBe(400);
+      expect((await admin.put(item, { ...work, name: 'New', schedule: at })).json.schedule.done).toBe(true);
+      const changed = await admin.put(item, { ...work, schedule: { date: '2099-10-01', time: '10:00' } });
+      expect(changed.json.schedule).toMatchObject({ enabled: true, done: false });
+      ai.calls.push({ name: 'web_fetch', args: [{ url: 'https://unmentioned.invalid' }] });
+      await admin.post(runs);
+      await wait('failed');
+      expect((await row()).lastStatus).toBe('failed');
+      expect((await messagesOf(admin, id)).every((m) => m.text !== 'NO_REPORT')).toBe(true);
+    } finally {
+      ai.reply = normal;
+      ai.calls = [];
+    }
+  });
+
+  it('does not accept a truncated silence marker for scheduled work', async () => {
+    const { runs, history } = await scheduled(true);
+    const normal = ai.reply;
+    try {
+      ai.reply = ['NO_REPORT'];
+      ai.finishReason = 'length';
+      await admin.post(runs);
+      await vi.waitFor(async () => expect((await history())[0]?.status).not.toBe('running'), { timeout: 8000 });
+      expect((await history())[0]?.status).toBe('failed');
+    } finally {
+      ai.reply = normal;
+      ai.finishReason = 'stop';
+    }
+  });
+
+  it('does not silence an unfinished provider search for scheduled work', async () => {
+    const { runs, wait } = await scheduled(true);
+    const stream = vi.spyOn(yana.app.get(AiService), 'streamReply').mockImplementationOnce(async function* () {
+      yield { type: 'tool-call', own: true, name: 'web_search', id: 'pending' };
+      yield { type: 'text', text: 'NO_REPORT' };
+      yield {
+        type: 'usage',
+        step: 0,
+        usage: { input: 20, output: 2, reasoning: null, cacheRead: null, cacheWrite: null },
+      };
+    });
+    try {
+      await admin.post(runs);
+      await wait('failed');
+    } finally {
+      stream.mockRestore();
+    }
+  });
+
+  it('drops an earlier report before losing the current lookup on a small model for scheduled work', async () => {
+    const { runs, wait, history } = await scheduled(true);
+    const normal = ai.reply;
+    const limits = vi.spyOn(yana.app.get(AiService), 'windowOf');
+    try {
+      ai.reply = [`Old report: ${'q'.repeat(1950)}`];
+      const first = await admin.post(runs);
+      await wait('complete');
+      const { rows } = await yana.db.pool.query('select estimate from ai_usage where routine_run_id=$1', [
+        first.json.id,
+      ]);
+      // Room for either the earlier report or the current tool exchange, not both.
+      limits.mockResolvedValue({ window: 2 * rows[0].estimate + 1800, maxOutput: 512 });
+      const before = ai.requests.length;
+      ai.reply = ['Could not verify the new timetable.'];
+      ai.calls.push({ name: 'web_fetch', args: [{ url: `https://unmentioned.invalid/${'a'.repeat(1100)}` }] });
+      await admin.post(runs);
+      await vi.waitFor(async () => expect((await history())[0]?.status).not.toBe('running'), { timeout: 8000 });
+      expect(JSON.stringify(ai.requests[before]?.messages)).toContain('Old report:');
+      expect((await history())[0].status).toBe('complete');
+      expect(JSON.stringify(ai.requests[before + 1]?.messages)).toContain('Find a train.');
+      expect(JSON.stringify(ai.requests[before + 1]?.messages)).not.toContain('Old report:');
+    } finally {
+      limits.mockRestore();
+      ai.reply = normal;
+      ai.calls = [];
+    }
+  });
+
+  it('skips overlapping scheduled work and keeps Stop available after more than twenty skips', async () => {
+    const { runs, routineId, row, due, history, id } = await scheduled(true);
+    const scheduler = yana.app.get(RoutineScheduler);
+    const before = ai.requests.length;
+    ai.hold = true;
+    try {
+      const first = await admin.post(runs);
+      await vi.waitFor(() => expect(ai.requests.length - before).toBe(1), { timeout: 8000 });
+      for (let index = 0; index < 21; index++) await scheduler.fire((await due()).occurrence);
+      expect((await history())[0].status).toBe('skipped');
+      expect((await row()).running).toBe(first.json.id);
+      expect((await admin.post(runs)).status).toBe(409);
+      expect((await admin.post(`${runs}/${first.json.id}/stop`)).status).toBe(204);
+      expect(ai.requests.length - before).toBe(1);
+      expect(await messagesOf(admin, id)).toEqual([]);
+      expect((await yana.db.pool.query('select id from routine_runs where routine_id=$1', [routineId])).rowCount).toBe(
+        20,
+      );
+    } finally {
+      ai.hold = false;
+      ai.release();
+    }
+  });
+
+  it('skips scheduled work when the previous run finished between the due minute and the timer check', async () => {
+    const { routineId, due, history } = await scheduled(true);
+    await yana.db.pool.query(
+      `insert into routine_runs (id,routine_id,due_at,fired_at,finished_at,time_zone,manual) values (gen_random_uuid(),$1, now()-interval '25 minutes',now()-interval '25 minutes',now()-interval '2 minutes','Asia/Riyadh',true)`,
+      [routineId],
+    );
+    const before = ai.requests.length;
+    await yana.app.get(RoutineScheduler).fire((await due()).occurrence);
+    expect((await history())[0].status).toBe('skipped');
+    expect(ai.requests.length - before).toBe(0);
+  });
+
   it('uses the assistant model with read-only context beside a normal chat and accounts for its own calls', async () => {
     const { id, space, assistant, path, routineId, runs, history, wait } = await create();
     const other = await startFakeAi();
@@ -1636,7 +2488,7 @@ describe('manual routine work', () => {
       await wait('failed');
       expect(JSON.stringify(await history())).not.toContain('Private provider diagnostics');
       expect((await admin.get(path)).json.routines[0].running).toBeNull();
-      expect(await messagesOf(admin, id)).toEqual([]);
+      expect(await messagesOf(admin, id)).toMatchObject([{ text: '', routine: { kind: 'failure', paused: false } }]);
       const page = await listen(admin);
       ai.calls.push(
         { name: 'routine', args: [{ action: 'list' }] },
@@ -1679,7 +2531,7 @@ describe('manual routine work', () => {
     const before = ai.requests.length;
     try {
       const run = await admin.post(runs);
-      await vi.waitFor(() => expect(queued).toHaveBeenCalledWith(run.json.id), { timeout: 8000 });
+      await vi.waitFor(() => expect(queued).toHaveBeenCalledWith(run.json.id, false), { timeout: 8000 });
       expect((await admin.post(`${runs}/${run.json.id}/stop`)).status).toBe(204);
       release();
       await vi.waitFor(() => expect(finished).toBe(true));
@@ -1702,12 +2554,15 @@ describe('manual routine work', () => {
       ai.calls.push({ name: 'web_fetch', args: [{ url: 'https://unmentioned.invalid' }] });
       await admin.post(runs);
       await wait('failed');
-      expect(await messagesOf(admin, id)).toEqual([]);
+      expect(await messagesOf(admin, id)).toMatchObject([{ text: '', routine: { kind: 'failure' } }]);
       ai.reply = ['Final report.'];
       ai.calls.push({ name: 'web_fetch', args: [{ url: 'https://unmentioned.invalid' }] });
       await admin.post(runs);
       await wait('complete');
-      expect(await messagesOf(admin, id)).toMatchObject([{ text: 'Final report.' }]);
+      expect(await messagesOf(admin, id)).toMatchObject([
+        { text: '', routine: { kind: 'failure' } },
+        { text: 'Final report.' },
+      ]);
     } finally {
       ai.progress = '';
       ai.reply = normal;
@@ -2077,7 +2932,7 @@ describe('long chats', () => {
       status: 'failed',
       error: 'This chat is too long for test-model. Try again, or choose a model with a larger context window.',
     });
-    await windowIs(2_000);
+    await windowIs(3_000);
     expect((await say('x'.repeat(20_000))).ended).toMatchObject({
       status: 'failed',
       error: 'This message is too long for test-model. Shorten it, or choose a model with a larger context window.',
@@ -5364,7 +6219,7 @@ describe('pdfs', () => {
     const long = (await upload('minutes.pdf', fixture('long.pdf'))).json;
     expect(long.pages).toBe(30);
     await yana.db.pool.query(
-      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || '{"contextWindow": 14000}'::jsonb else m end) from jsonb_array_elements(models) m) where id = $1`,
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || '{"contextWindow": 16000}'::jsonb else m end) from jsonb_array_elements(models) m) where id = $1`,
       [connectionId],
     );
     try {

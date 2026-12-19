@@ -449,6 +449,33 @@ describe('assistant routines', () => {
     expect((await yana.db.pool.query('select id from ai_usage where assistant_id=$1', [assistant])).rowCount).toBe(0);
   });
 
+  it('previews, pauses and clears scheduled work without activating existing manual tasks', async () => {
+    const { path } = await space('Scheduled');
+    const work = { kind: 'work', message: 'Check the latest prices.' };
+    const schedule = { date: draft.date, time: draft.time, repeat: { kind: 'daily' } };
+    const { next } = (await owner.post(`${path}/preview`, schedule)).json;
+    expect(next).toHaveLength(3);
+    expect((await owner.post(path, { ...work, schedule: { ...schedule, expectedNext: next[1] } })).status).toBe(409);
+    const saved = await owner.post(path, { ...work, schedule, onlyWhenNeeded: true });
+    expect(saved.status).toBe(201);
+    expect(saved.json.schedule).toMatchObject({ ...schedule, enabled: true, done: false, next });
+    const item = `${path}/${saved.json.id}`;
+    expect((await admin.patch(item, { enabled: false })).status).toBe(404);
+    expect((await owner.patch(item, { enabled: false })).json.schedule.enabled).toBe(false);
+    const edited = await owner.put(item, { ...work, name: 'Watch' });
+    expect(edited.json).toMatchObject({ schedule: { enabled: false, next }, onlyWhenNeeded: true });
+    expect((await owner.patch(item, { enabled: true })).json.schedule.enabled).toBe(true);
+    const stale = await owner.put(item, {
+      ...work,
+      schedule: { ...schedule, time: '10:00', version: saved.json.schedule.occurrenceId },
+    });
+    expect(stale.status).toBe(409);
+    expect((await owner.put(item, { ...work, schedule: null })).json.schedule).toBeNull();
+    expect((await owner.patch(item, { enabled: true })).status).toBe(404);
+    expect((await owner.put(item, { ...work, schedule })).json.schedule.enabled).toBe(true);
+    expect((await owner.get(path)).json.routines[0].schedule.next).toEqual(next);
+  });
+
   it('keeps manual work out of the timer, isolates it from admins and records a failed start without a model', async () => {
     const { path, assistant } = await space('Manual only');
     const work = { kind: 'work', name: 'Headlines', message: 'Check the news.' };
@@ -476,8 +503,16 @@ describe('assistant routines', () => {
         ]),
       { timeout: 10000 },
     );
-    expect((await owner.get(`/api/assistants/${assistant}`)).json.chatId).toBeNull();
-    expect((await owner.get(path)).json.routines[0]).toMatchObject({ running: null, lastStatus: 'failed' });
+    expect((await owner.get(`/api/assistants/${assistant}/chat`)).json.messages).toMatchObject([
+      { text: '', routine: { kind: 'failure', reason: 'model', paused: false } },
+    ]);
+    expect((await owner.get(path)).json.routines[0]).toMatchObject({
+      running: null,
+      lastStatus: 'failed',
+      failures: 1,
+      failure: 'model',
+      autoPaused: false,
+    });
     expect((await owner.request('DELETE', item)).status).toBe(204);
   });
 

@@ -211,6 +211,10 @@ const scrub = (text: string) =>
 
 export function cleanError(error: unknown): unknown {
   if (error instanceof AiError) return error;
+  // Keep the connection classification across a saved call without carrying the nested error,
+  // which can include the request. An HTTP response still takes precedence over its cause.
+  const connection = [...chain(error)].find((item) => typeof item.code === 'string' && CONNECTION_CODES.has(item.code));
+  const cause = connection ? { code: connection.code } : isTimeout(error) ? { name: 'TimeoutError' } : undefined;
   if (APICallError.isInstance(error))
     return new APICallError({
       message: scrub(error.message),
@@ -220,6 +224,7 @@ export function cleanError(error: unknown): unknown {
       responseHeaders: error.responseHeaders,
       responseBody: error.responseBody === undefined ? undefined : scrub(error.responseBody),
       isRetryable: error.isRetryable,
+      cause,
     });
   // A streamed failure may be a plain object, as OpenRouter's: its message, or the whole of it, is what is kept.
   if (!(error instanceof Error)) {
@@ -236,6 +241,7 @@ export function cleanError(error: unknown): unknown {
   const clean = Object.assign(new Error(scrub(error.message)), { name: error.name });
   const { statusCode, responseBody, code } = error as Error & Record<string, unknown>;
   return Object.assign(clean, {
+    ...(cause && { cause }),
     ...(typeof statusCode === 'number' && { statusCode }),
     ...(typeof responseBody === 'string' && { responseBody: scrub(responseBody) }),
     ...(typeof code === 'string' && { code }),

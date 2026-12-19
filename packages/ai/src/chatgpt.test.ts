@@ -1,6 +1,6 @@
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { describe, expect, it, vi } from 'vitest';
-import { listModels, testModel } from './ai';
+import { listModels, ownSearchTools, streamReply, testModel } from './ai';
 import { type ChatGptAttempt, finishChatGptSignIn, startChatGptSignIn } from './chatgpt';
 import { type Call, json, stubFetch } from './test-helpers';
 import type { ChatGptTokens, Credential } from './types';
@@ -159,6 +159,26 @@ describe('ChatGPT connection', () => {
       code: 'auth',
       message: 'The ChatGPT sign-in has ended. Sign in to ChatGPT again.',
     });
+  });
+
+  it('does not diagnose an unexplained HTTP 400 as a search refusal on a routine', async () => {
+    const { fetch, calls } = stubFetch(() => json({ error: { message: 'Bad Request' } }, 400));
+    const credential = { provider: 'chatgpt' as const, tokens: tokens('rt-valid', Date.now() + 3600000) };
+    const tools = ownSearchTools(credential, 'test-model', 1);
+    if (!tools) throw new Error('Expected provider search');
+    const request = {
+      system: '',
+      messages: [{ role: 'user' as const, content: 'News?' }],
+      maxRetries: 0,
+      ownSearch: { tools, replaces: ['web_search'], requireExplicitRefusal: true },
+    };
+    const parts: unknown[] = [];
+    const collect = async () => {
+      for await (const part of streamReply(credential, 'test-model', request, { fetch })) parts.push(part);
+    };
+    await expect(collect()).rejects.toMatchObject({ status: 400 });
+    expect(calls).toHaveLength(1);
+    expect(parts).toEqual([]);
   });
 
   it('sends a reply request that a plan takes', async () => {

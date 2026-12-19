@@ -1,27 +1,41 @@
 import { randomUUID } from 'node:crypto';
 import { DBOS } from '@dbos-inc/dbos-sdk';
 import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
-import { enqueueWork, WORK_FLOW, workflowState } from '../chat/durable';
+import { enqueueWork, WORK_FLOW, workflowState, workWorkflowId } from '../chat/durable';
 import { ChatEvents } from '../chat/events';
 import { type Db, schema } from '../db';
-import { assistants, routineRuns, routines } from '../db/schema';
+import { aiUsage, assistants, routineRuns, routines } from '../db/schema';
+import { looksLikeSecret } from '../memory/secret-like';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { deliver, trimHistory } from './delivery';
 import { mine, missing, type RoutineOwner, RoutinesService } from './routines.service';
-import { RoutineWork } from './work';
+import { RoutineWork, WorkFailure } from './work';
 
-// Bind before DBOS launches. Only the run ID crosses the queue; a stopped or deleted run has no work.
+// Bind before DBOS launches. Work queued before retries were added has only a run ID.
 let runner: ManualRuns;
-DBOS.registerWorkflow(async (runId: string) => runner.execute(runId), { name: WORK_FLOW });
+DBOS.registerWorkflow(async (runId: string, retried?: boolean) => runner.execute(runId, retried), { name: WORK_FLOW });
 const active = (id: string) => and(eq(routineRuns.id, id), eq(routineRuns.status, 'running'));
+const attempt = (id: string, retried: boolean) =>
+  and(active(id), eq(routineRuns.retried, retried), isNull(routineRuns.retryAt));
+
+// Run now and timer starts need the same connection for the run row and its queue entry.
+export async function runTransaction<T>(db: Db, work: (tx: Db, client: pg.PoolClient) => Promise<T>) {
+  const pool = (db as unknown as { $client: pg.Pool }).$client;
+  const client = await pool.connect();
+  try {
+    return await drizzle(client, { schema }).transaction((tx) => work(tx, client));
+  } finally {
+    client.release();
+  }
+}
 
 @Injectable()
 export class ManualRuns implements OnModuleDestroy {
-  private readonly live = new Map<string, AbortController>();
+  private readonly live = new Map<string, { runId: string; controller: AbortController }>();
   private readonly logger = new Logger('Routine work');
   private closing = false;
 
@@ -41,11 +55,7 @@ export class ManualRuns implements OnModuleDestroy {
   // Use one PostgreSQL transaction for the run and its durable queue entry, as for joined replies.
   // A plain reminder needs no queue: deliver an extra copy without touching the scheduled occurrence.
   async start(owner: RoutineOwner, routineId: string) {
-    const pool = (this.db as unknown as { $client: pg.Pool }).$client;
-    const client = await pool.connect();
-    try {
-      await client.query('begin');
-      const tx = drizzle(client, { schema });
+    const { run, event } = await runTransaction(this.db, async (tx, client) => {
       const [row] = await tx
         .select()
         .from(routines)
@@ -73,15 +83,10 @@ export class ManualRuns implements OnModuleDestroy {
           ? await deliver(tx, owner, row.message, { kind: 'reminder', dueAt: now.toISOString(), timeZone })
           : null;
       await trimHistory(tx, routineId);
-      await client.query('commit');
-      if (event) this.events.publish(owner.userId, event);
-      return { id: run.id, status: run.status };
-    } catch (error) {
-      await client.query('rollback').catch(() => {});
-      throw error;
-    } finally {
-      client.release();
-    }
+      return { run, event };
+    });
+    if (event) this.events.publish(owner.userId, event);
+    return { id: run.id, status: run.status };
   }
 
   async stop(owner: RoutineOwner, routineId: string, runId: string) {
@@ -94,51 +99,91 @@ export class ManualRuns implements OnModuleDestroy {
     // Commit first. If the process exits before cancellation, even a recovered workflow sees Stop.
     const [won] = await this.db
       .update(routineRuns)
-      .set({ status: 'stopped' })
+      .set({ status: 'stopped', finishedAt: sql`clock_timestamp()`, retryAt: null })
       .where(active(runId))
-      .returning({ id: routineRuns.id });
+      .returning({ retried: routineRuns.retried });
     if (!won) throw new ConflictException('This run has already ended.');
-    this.live.get(runId)?.abort();
-    await DBOS.cancelWorkflow(runId).catch((error) => this.logger.warn(`Could not cancel routine: ${kindOf(error)}`));
+    const workflowId = workWorkflowId(runId, won.retried);
+    this.live.get(workflowId)?.controller.abort();
+    await DBOS.cancelWorkflow(workflowId).catch((error) =>
+      this.logger.warn(`Could not cancel routine: ${kindOf(error)}`),
+    );
   }
 
   // Deleting an assistant, space or person cascades to its run rows. Stop outstanding calls too,
   // before a tool result can start another paid turn with the deleted person's context.
   async abortDeleted() {
-    const ids = [...this.live.keys()];
-    if (!ids.length) return;
+    const calls = [...this.live.values()];
+    if (!calls.length) return;
+    const ids = calls.map((c) => c.runId);
     const rows = await this.db.select({ id: routineRuns.id }).from(routineRuns).where(inArray(routineRuns.id, ids));
     const kept = new Set(rows.map((row) => row.id));
-    for (const id of ids) if (!kept.has(id)) this.live.get(id)?.abort();
+    for (const call of calls) if (!kept.has(call.runId)) call.controller.abort();
   }
 
-  async execute(runId: string): Promise<void> {
+  async execute(runId: string, retried = false): Promise<void> {
     const controller = new AbortController();
-    this.live.set(runId, controller);
+    const workflowId = workWorkflowId(runId, retried);
+    this.live.set(workflowId, { runId, controller });
     try {
       // Read ownership and state afresh, outside any replayed step. This also covers Stop before dequeue.
+      const [run] = await this.db
+        .update(routineRuns)
+        .set({ startedAt: sql`coalesce(${routineRuns.startedAt},clock_timestamp())` })
+        .where(attempt(runId, retried))
+        .returning();
+      if (!run?.startedAt || controller.signal.aborted) return;
       const [current] = await this.db
-        .select({ task: routines, run: routineRuns })
-        .from(routineRuns)
-        .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+        .select({ task: routines })
+        .from(routines)
         .innerJoin(assistants, and(eq(assistants.id, routines.assistantId), eq(assistants.userId, routines.userId)))
-        .where(and(active(runId), eq(routines.kind, 'work')));
+        .where(and(eq(routines.id, run.routineId), eq(routines.kind, 'work')));
       if (!current || controller.signal.aborted) return;
-      const { task, run } = current;
-      const result = await this.work.perform(task, runId, run.firedAt, run.timeZone, controller.signal);
+      const { task } = current;
+      const startedAt = run.startedAt;
+      const dueAt = run.manual ? undefined : run.dueAt;
+      const result = await this.work.perform(
+        task,
+        runId,
+        // The retry checkpoints its own clock. Keep the first start for History and the late label.
+        retried ? new Date() : startedAt,
+        run.timeZone,
+        controller.signal,
+        dueAt,
+        workflowId,
+      );
       if (this.closing) return new Promise<never>(() => {});
       const event = await this.db.transaction(async (tx) => {
+        if (result.end || task.failures)
+          await tx.select({ id: routines.id }).from(routines).where(eq(routines.id, task.id)).for('update');
         const [won] = await tx
           .update(routineRuns)
-          .set({ status: 'complete' })
-          .where(active(runId))
+          .set({ status: result.quiet ? 'quiet' : 'complete', finishedAt: sql`clock_timestamp()` })
+          .where(attempt(runId, retried))
           .returning({ id: routineRuns.id });
         if (!won) return;
+        if (result.end || task.failures)
+          await tx
+            .update(routines)
+            .set({
+              failures: 0,
+              causes: [],
+              ...(result.end && { done: true, enabled: false, occurrenceId: randomUUID() }),
+            })
+            .where(and(mine(task), eq(routines.id, task.id)));
+        if (result.quiet) return;
         return deliver(
           tx,
           task,
           result.text,
-          { kind: 'work', name: task.name, timeZone: run.timeZone },
+          {
+            kind: 'work',
+            routineId: task.id,
+            name: task.name,
+            timeZone: run.timeZone,
+            dueAt: dueAt?.toISOString(),
+            startedAt: startedAt.toISOString(),
+          },
           result.sources,
         );
       });
@@ -146,30 +191,95 @@ export class ManualRuns implements OnModuleDestroy {
     } catch (error) {
       if (this.closing) return new Promise<never>(() => {});
       if (controller.signal.aborted) return;
-      this.logger.warn(`Run failed: ${kindOf(error)}`);
-      await this.db
-        .update(routineRuns)
-        .set({ status: 'failed' })
-        .where(active(runId))
-        .catch(() => {
-          throw new Error('Could not finish routine');
-        });
+      const problem = error instanceof WorkFailure ? error : new WorkFailure('interrupted');
+      this.logger.warn(`Run failed: ${problem.reason}`);
+      await this.fail(runId, retried, problem).catch(() => {
+        throw new Error('Could not finish routine');
+      });
     } finally {
-      this.live.delete(runId);
+      if (this.live.get(workflowId)?.controller === controller) this.live.delete(workflowId);
     }
+  }
+
+  // The active attempt owns both the failure count and the notice. Stop, a late first workflow
+  // and a second sweep cannot report the same failure or pause a different schedule.
+  private async fail(id: string, retried: boolean, problem: WorkFailure) {
+    const delivery = await this.db.transaction(async (tx) => {
+      const current = attempt(id, retried);
+      if (problem.retry && !retried) {
+        // Even an initial memory lookup can have used the person's AI connection.
+        const [billed] = await tx
+          .select({ id: aiUsage.routineRunId })
+          .from(aiUsage)
+          .where(eq(aiUsage.routineRunId, id))
+          .limit(1);
+        if (!billed) {
+          await tx.update(routineRuns).set({ retryAt: sql`clock_timestamp()+interval '2 minutes'` }).where(current);
+          return;
+        }
+      }
+      const target = tx.select({ id: routineRuns.routineId }).from(routineRuns).where(current);
+      const [task] = await tx.select().from(routines).where(inArray(routines.id, target)).for('update');
+      if (!task) return;
+      const { reason } = problem;
+      const [won] = await tx
+        .update(routineRuns)
+        .set({ status: 'failed', failure: reason, finishedAt: sql`clock_timestamp()` })
+        .where(current)
+        .returning({ timeZone: routineRuns.timeZone });
+      if (!won) return;
+      const failures = task.failures + 1;
+      const paused = failures >= 3 && task.enabled && !task.done && !!task.date;
+      await tx
+        .update(routines)
+        .set({
+          failures,
+          causes: [reason, ...task.causes.filter((c) => c !== reason)],
+          ...(paused && { enabled: false, autoPaused: true, occurrenceId: randomUUID() }),
+        })
+        .where(eq(routines.id, task.id));
+      if (!paused && task.causes.includes(reason)) return;
+      const event = await deliver(tx, task, '', {
+        kind: 'failure',
+        assistantId: task.assistantId,
+        routineId: task.id,
+        name: task.name && !looksLikeSecret(task.name) ? task.name : null,
+        timeZone: won.timeZone,
+        reason,
+        paused,
+      });
+      return { userId: task.userId, event };
+    });
+    if (delivery) this.events.publish(delivery.userId, delivery.event);
+  }
+
+  // The timer claims a due retry and enqueues the alternate workflow in one transaction.
+  private async retry(id: string) {
+    await runTransaction(this.db, async (tx, client) => {
+      const [won] = await tx
+        .update(routineRuns)
+        .set({ retryAt: null, retried: true })
+        .where(and(active(id), eq(routineRuns.retried, false), sql`${routineRuns.retryAt} <= clock_timestamp()`))
+        .returning({ id: routineRuns.id });
+      if (won) await enqueueWork(client, id, true);
+    });
   }
 
   // A failed or exhausted workflow cannot strand the controls on Running. Keep accepted queued work.
   async sweep() {
     const pending = await this.db
-      .select({ id: routineRuns.id })
+      .select({ id: routineRuns.id, retryAt: routineRuns.retryAt, retried: routineRuns.retried })
       .from(routineRuns)
       .where(eq(routineRuns.status, 'running'));
-    for (const { id } of pending) {
-      if (this.live.has(id)) continue;
-      const state = await workflowState(id);
-      if (state !== 'PENDING' && state !== 'ENQUEUED')
-        await this.db.update(routineRuns).set({ status: 'failed' }).where(active(id));
+    for (const { id, retryAt, retried } of pending) {
+      if (retryAt) {
+        if (retryAt.getTime() <= Date.now()) await this.retry(id);
+        continue;
+      }
+      const workflowId = workWorkflowId(id, retried);
+      if (this.live.has(workflowId)) continue;
+      const state = await workflowState(workflowId);
+      if (state !== 'PENDING' && state !== 'ENQUEUED') await this.fail(id, retried, new WorkFailure('interrupted'));
     }
     const ended = await DBOS.listWorkflows({
       workflowName: WORK_FLOW,
