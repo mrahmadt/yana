@@ -943,7 +943,7 @@ describe('Basic memory', () => {
     const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Hi' });
     await page.ended(sent.json.reply.id);
     page.close();
-    expect(offeredIn(ai.requests.at(-1))).toEqual(['routine', 'web_fetch']);
+    expect(offeredIn(ai.requests.at(-1))).toEqual(['open_work_add', 'open_work_update', 'routine', 'web_fetch']);
     expect(lastSystem()).toContain('or save notes outside this chat');
     // The notes are hidden, and /api/me says so.
     expect((await admin.get(`/api/assistants/${assistantId}/memory`)).status).toBe(404);
@@ -968,7 +968,13 @@ describe('Basic memory', () => {
     expect(told).toEqual(['running', 'running', 'done', 'done']);
     expect((await memoryOf()).notes).toBe('My sister is Lina\nPrefers short answers');
     // The first request offered the tool and the guide; the next gave the model what remember did.
-    expect(offeredIn(ai.requests.at(-2))).toEqual(['remember', 'routine', 'web_fetch']);
+    expect(offeredIn(ai.requests.at(-2))).toEqual([
+      'open_work_add',
+      'open_work_update',
+      'remember',
+      'routine',
+      'web_fetch',
+    ]);
     expect(lastSystem()).toContain('Keep stable facts about the person');
     expect(lastSystem()).not.toContain('or save notes outside this chat');
     expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('added');
@@ -1141,7 +1147,14 @@ describe('Advanced memory', () => {
     expect(lastUser()).toContain('Likes green tea');
     expect(lastSystem()).not.toContain('Likes green tea');
     expect(lastSystem()).toContain('memory_search');
-    expect(offeredIn(ai.requests.at(-1))).toEqual(['memory_search', 'remember', 'routine', 'web_fetch']);
+    expect(offeredIn(ai.requests.at(-1))).toEqual([
+      'memory_search',
+      'open_work_add',
+      'open_work_update',
+      'remember',
+      'routine',
+      'web_fetch',
+    ]);
     // memory_search finds facts that were not recalled.
     ai.calls.push({ name: 'memory_search', args: [{ query: 'nurse job' }] });
     const searched = await say('Where do I work?');
@@ -2723,7 +2736,13 @@ describe('webhook routine work', () => {
 
   it('runs with the request as outside data, without the key, and refuses any other key', async () => {
     const { id, item, key, address, send, history, row, settled, path } = await create();
-    expect((await admin.get(`${item}/hook`)).json).toEqual({ url: `${PUBLIC_URL}${address}`, reach: 'local' });
+    expect((await admin.get(`${item}/hook`)).json).toEqual({
+      url: `${PUBLIC_URL}${address}`,
+      reach: 'local',
+      hasKey: true,
+    });
+    // A second Create never replaces a key in use.
+    expect((await admin.post(`${item}/hook/key`)).status).toBe(409);
     expect((await sara.get(`${item}/hook`)).status).toBe(404);
     expect((await sara.post(`${item}/hook/key`)).status).toBe(404);
     expect(await row()).toMatchObject({ webhook: true, enabled: true, hasKey: true, schedule: null });
@@ -2755,7 +2774,7 @@ describe('webhook routine work', () => {
         headers: { authorization: `Bearer ${key}` },
       });
     expect(unknown.statusCode).toBe(401);
-    const rotated = (await admin.post(`${item}/hook/key`)).json.key;
+    const rotated = (await admin.post(`${item}/hook/key`, { replace: true })).json.key;
     expect(rotated).not.toBe(key);
     expect((await send(order('y'))).status).toBe(401);
     expect((await send(order('y'), {}, rotated)).status).toBe(202);
@@ -2828,6 +2847,70 @@ describe('webhook routine work', () => {
     expect(JSON.stringify(ai.requests.at(-1)?.messages)).not.toContain('"stopped');
   });
 
+  it('keeps every start within the hourly limit when requests race, and Run now after promised runs', async () => {
+    const { routineId, send, history, settled, runs, key } = await create();
+    const earlier = (n: number) =>
+      yana.db.pool.query(
+        "insert into routine_runs (id, routine_id, due_at, fired_at, time_zone, status) select gen_random_uuid(), $1, now(), now() - interval '10 minutes', 'UTC', 'complete' from generate_series(1, $2::int)",
+        [routineId, n],
+      );
+    await earlier(9);
+    const before = ai.requests.length;
+    ai.hold = true;
+    let accepted = 0;
+    try {
+      expect((await send('order-small', { 'content-type': 'text/plain' })).status).toBe(202);
+      await vi.waitFor(() => expect(ai.requests.length - before).toBe(1), { timeout: 8000 });
+      const sizes = [12, 24, 12, 12, 24];
+      const answers = await Promise.all(
+        sizes.map((kb) => send(Buffer.alloc(kb * 1024, 'a'), { 'content-type': 'text/plain' })),
+      );
+      accepted = answers.filter((a) => a.status === 202).length;
+      expect(answers.every((a) => a.status === 202 || a.status === 429)).toBe(true);
+      ai.hold = false;
+      ai.release();
+    } finally {
+      ai.hold = false;
+      ai.release();
+    }
+    await vi.waitFor(
+      async () => {
+        const { rows } = await yana.db.pool.query(
+          'select count(*)::int as n from routine_events where routine_id=$1 and claimed=false',
+          [routineId],
+        );
+        expect(rows[0].n).toBe(0);
+        expect((await history()).some((r) => r.status === 'running')).toBe(false);
+      },
+      { timeout: 20000 },
+    );
+    const mine = (await history()).filter((r) => r.events > 0);
+    expect(mine.reduce((sum, r) => sum + r.events, 0)).toBe(1 + accepted);
+    expect(9 + mine.length).toBeLessThanOrEqual(12);
+    void settled;
+    // Eleven starts and one request waiting for its run: Run now would be the thirteenth.
+    await yana.db.pool.query('delete from routine_runs where routine_id=$1', [routineId]);
+    await earlier(11);
+    await yana.db.pool.query("insert into routine_events (routine_id, body) values ($1, 'order-waiting')", [routineId]);
+    const manual = await admin.post(runs);
+    expect(manual.status).toBe(409);
+    void key;
+    await yana.db.pool.query('delete from routines where id=$1', [routineId]);
+  });
+
+  it('answers an unexpected failure without its details', async () => {
+    const { RoutineHooks } = await import('../src/routines/hooks');
+    const { send } = await create();
+    const spy = vi.spyOn(RoutineHooks.prototype, 'receive').mockRejectedValueOnce(new Error('Secret internal detail'));
+    try {
+      const answer = await send(order('z'));
+      expect(answer.status).toBe(503);
+      expect(answer.json).toEqual({ error: 'unavailable' });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('starts waiting requests after a restart', async () => {
     const { routineId, history, settled } = await create();
     await yana.restart(async () => {
@@ -2838,7 +2921,7 @@ describe('webhook routine work', () => {
     await yana.app.get(RoutineScheduler).check();
     await settled(1);
     expect((await history())[0]).toMatchObject({ events: 1, status: 'complete' });
-    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('order-restart');
+    expect(ai.requests.some((r) => JSON.stringify(r.messages).includes('order-restart'))).toBe(true);
   });
 
   it('limits size, text, rate and runs an hour, and notes refused requests', async () => {
@@ -2958,6 +3041,17 @@ describe('webhook routine work', () => {
     const [saved] = (await admin.get(path)).json.routines;
     expect(saved).toMatchObject({ webhook: true, enabled: true, hasKey: false, schedule: null });
     expect((await admin.get(`${path}/${saved.id}/hook`)).status).toBe(200);
+    // Saving work started by an address always needs the card.
+    const direct = await listen(admin);
+    ai.calls.push({
+      name: 'routine',
+      args: [{ action: 'save', message: 'Sum up the order.', webhook: true, minutes: 5 }],
+    });
+    const refusedReply = (await admin.post(`/api/chats/${chat}/messages`, { text: 'Just save it' })).json.reply;
+    const refusedEnd = await direct.ended(refusedReply.id);
+    direct.close();
+    expect(refusedEnd.tools.at(-1)).toMatchObject({ status: 'failed' });
+    expect((await admin.get(path)).json.routines).toHaveLength(1);
   });
 });
 

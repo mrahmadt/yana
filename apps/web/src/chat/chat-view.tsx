@@ -24,6 +24,8 @@ import {
   FolderSearch,
   Globe,
   Hand,
+  ListChecks,
+  ListPlus,
   Loader2,
   Paperclip,
   Play,
@@ -34,6 +36,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import {
+  createContext,
   type FormEvent,
   type KeyboardEvent,
   useCallback,
@@ -458,69 +461,71 @@ export function ChatView({
           {(chat.messages.length > 0 || onItsWay) && (
             <OpenFile.Provider value={setPreviewing}>
               <Approvals.Provider value={approvals}>
-                <PictureAddresses.Provider value={pictures}>
-                  <ol ref={followList} className="chat-messages">
-                    {chat.messages.flatMap((message) => [
-                      <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
-                        {message.role === 'user' ? (
-                          <>
-                            {message.files && <MessageFiles files={message.files} onOpen={setPreviewing} />}
-                            {message.text !== '' && (
-                              <div className="bubble">
-                                <p dir={dirOf(message.text)}>{message.text}</p>
-                              </div>
-                            )}
-                            {message.delivery && (
-                              <p className="message-note">
-                                {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
-                              </p>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            <Reply
-                              message={message}
-                              name={assistant.name}
-                              current={message === newest && !onItsWay}
-                              onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
-                              onKeepGoing={
-                                message === newest && message.continuable
-                                  ? () => void chat.keepGoing(message)
-                                  : undefined
-                              }
-                              busy={chat.busy}
-                            />
-                            <ReplyActions
-                              message={message}
-                              scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
-                              savedId={saved ? (saved.get(message.id) ?? null) : undefined}
-                              timeZone={me.user.timeZone ?? undefined}
-                              readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
-                              announce={setAnnounce}
-                            />
-                          </>
-                        )}
-                      </li>,
-                      ...(chat.summary?.throughSeq === message.seq
-                        ? [
-                            <li key="summary" className="chat-divider">
-                              {t('chat.summarized', { name: assistant.name })}
-                            </li>,
-                          ]
-                        : []),
-                    ])}
-                    {onItsWay && (
-                      <li className="message user">
-                        <MessageFiles files={onItsWay.files} />
-                        {onItsWay.text !== '' && (
-                          <div className="bubble">
-                            <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
-                          </div>
-                        )}
-                      </li>
-                    )}
-                  </ol>
-                </PictureAddresses.Provider>
+                <ChatAssistant.Provider value={assistant.id}>
+                  <PictureAddresses.Provider value={pictures}>
+                    <ol ref={followList} className="chat-messages">
+                      {chat.messages.flatMap((message) => [
+                        <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
+                          {message.role === 'user' ? (
+                            <>
+                              {message.files && <MessageFiles files={message.files} onOpen={setPreviewing} />}
+                              {message.text !== '' && (
+                                <div className="bubble">
+                                  <p dir={dirOf(message.text)}>{message.text}</p>
+                                </div>
+                              )}
+                              {message.delivery && (
+                                <p className="message-note">
+                                  {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              <Reply
+                                message={message}
+                                name={assistant.name}
+                                current={message === newest && !onItsWay}
+                                onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
+                                onKeepGoing={
+                                  message === newest && message.continuable
+                                    ? () => void chat.keepGoing(message)
+                                    : undefined
+                                }
+                                busy={chat.busy}
+                              />
+                              <ReplyActions
+                                message={message}
+                                scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
+                                savedId={saved ? (saved.get(message.id) ?? null) : undefined}
+                                timeZone={me.user.timeZone ?? undefined}
+                                readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
+                                announce={setAnnounce}
+                              />
+                            </>
+                          )}
+                        </li>,
+                        ...(chat.summary?.throughSeq === message.seq
+                          ? [
+                              <li key="summary" className="chat-divider">
+                                {t('chat.summarized', { name: assistant.name })}
+                              </li>,
+                            ]
+                          : []),
+                      ])}
+                      {onItsWay && (
+                        <li className="message user">
+                          <MessageFiles files={onItsWay.files} />
+                          {onItsWay.text !== '' && (
+                            <div className="bubble">
+                              <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
+                            </div>
+                          )}
+                        </li>
+                      )}
+                    </ol>
+                  </PictureAddresses.Provider>
+                </ChatAssistant.Provider>
               </Approvals.Provider>
             </OpenFile.Provider>
           )}
@@ -1053,7 +1058,12 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   files_find: FolderSearch,
   file_read: FileText,
   file_share: FileText,
+  open_work_add: ListPlus,
+  open_work_update: ListChecks,
 };
+
+// The assistant whose chat this is, for the links of its calls (Open work).
+export const ChatAssistant = createContext<string | null>(null);
 
 type PagePicture = { url: string; alt: string };
 
@@ -1210,6 +1220,9 @@ function CallLine({
           : (TOOL_ICONS[call.name] ?? Check);
   const links = call.links ?? [];
   const openFile = useContext(OpenFile);
+  // A change of open work that went through links to the assistant's Open work page.
+  const chatAssistant = useContext(ChatAssistant);
+  const openWork = call.name.startsWith('open_work_') && call.status === 'done' && chatAssistant !== null;
   // A file read opens its preview, as a page read links its page; a deleted file is only named.
   const readFile = call.name === 'file_read' && call.status === 'done' && call.file?.id ? call.file : undefined;
   const page = call.name === 'web_fetch' && links.length === 1 ? links[0] : undefined;
@@ -1241,9 +1254,18 @@ function CallLine({
               <FileSummary call={call} />
             </span>
           ) : (
-            <span dir={dirOf(call.query ?? queries[0] ?? call.summary)}>{call.summary}</span>
+            // Open work's lines start with the app's words and end with a title: the first letter sets the direction.
+            <span dir={call.name.startsWith('open_work_') ? 'auto' : dirOf(call.query ?? queries[0] ?? call.summary)}>
+              {call.summary}
+            </span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}
+          {openWork && (
+            <>
+              {' · '}
+              <Link to={`/settings/assistant/${chatAssistant}/open-work`}>{t('openWork.link')}</Link>
+            </>
+          )}
           {more && (
             <>
               {' · '}

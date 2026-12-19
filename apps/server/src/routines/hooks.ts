@@ -64,16 +64,17 @@ export class RoutineHooks {
   ) {}
 
   async address(owner: RoutineOwner, routineId: string): Promise<RoutineHook> {
-    await this.owned(this.db, owner, routineId);
+    const { hasKey } = await this.owned(this.db, owner, routineId);
     const { url, reach } = await this.remote.publicAddress();
-    return { url: new URL(`/api/hooks/${routineId}`, url).href, reach };
+    return { url: new URL(`/api/hooks/${routineId}`, url).href, reach, hasKey };
   }
 
-  // A new key replaces the old one at once. Only its digest is kept.
-  async rotate(owner: RoutineOwner, routineId: string) {
+  // A new key replaces the old one at once, and only when asked to. Only its digest is kept.
+  async rotate(owner: RoutineOwner, routineId: string, replace: boolean) {
     const key = `yrk_${randomBytes(32).toString('base64url')}`;
     await this.db.transaction(async (tx) => {
-      await this.owned(tx, owner, routineId, true);
+      const { hasKey } = await this.owned(tx, owner, routineId, true);
+      if (hasKey && !replace) throw new ConflictException('This task already has a key. Replace it to get a new one.');
       await tx
         .update(routines)
         .set({ hookKey: digest(key).toString('hex') })
@@ -84,11 +85,12 @@ export class RoutineHooks {
 
   private async owned(db: Pick<Db, 'select'>, owner: RoutineOwner, routineId: string, lock = false) {
     const query = db
-      .select({ id: routines.id })
+      .select({ hasKey: sql<boolean>`${routines.hookKey} is not null` })
       .from(routines)
       .where(and(mine(owner), eq(routines.id, routineId), eq(routines.kind, 'work'), eq(routines.webhook, true)));
     const [row] = await (lock ? query.for('update') : query);
     if (!row) throw missing();
+    return row;
   }
 
   async receive(routineId: string, authorization: string | undefined, delivery: string | undefined, raw: Buffer) {
@@ -120,27 +122,40 @@ export class RoutineHooks {
         .select({ n: count() })
         .from(routineEvents)
         .where(
-          and(eq(routineEvents.routineId, row.id), gt(routineEvents.receivedAt, sql`now() - interval '1 minute'`)),
+          and(
+            eq(routineEvents.routineId, row.id),
+            gt(routineEvents.receivedAt, sql`clock_timestamp() - interval '1 minute'`),
+          ),
         );
       if ((recent?.n ?? 0) >= PER_MINUTE) return answer(429, 'too_many_requests', 60);
-      const waiting = await tx
-        .select({ size: sql<number>`octet_length(${routineEvents.body})` })
-        .from(routineEvents)
-        .where(and(eq(routineEvents.routineId, row.id), eq(routineEvents.claimed, false)))
-        .orderBy(asc(routineEvents.receivedAt));
       const hour = await this.startsThisHour(tx, row.id);
-      if (hour.count + batches([...waiting.map((w) => Number(w.size ?? 0)), raw.length]) > HOOK_RUNS_PER_HOUR) {
+      if (hour.count + (await this.waitingBatches(tx, row.id, raw.length)) > HOOK_RUNS_PER_HOUR) {
         await tx
           .update(routines)
-          .set({ hookRefused: sql`${routines.hookRefused} + 1`, hookRefusedAt: sql`now()` })
+          .set({ hookRefused: sql`${routines.hookRefused} + 1`, hookRefusedAt: sql`clock_timestamp()` })
           .where(eq(routines.id, row.id));
         return answer(429, 'too_many_runs', hour.retryAfter);
       }
-      await tx.insert(routineEvents).values({ routineId: row.id, deliveryId, body });
-      if (row.hookRefused) await tx.update(routines).set({ hookRefused: 0 }).where(eq(routines.id, row.id));
+      // Stamped after the lock, so the waiting line keeps the order in which its requests were counted.
+      await tx
+        .insert(routineEvents)
+        .values({ routineId: row.id, deliveryId, body, receivedAt: sql`clock_timestamp()` });
+      if (row.hookRefused || row.hookRefusedAt)
+        await tx.update(routines).set({ hookRefused: 0, hookRefusedAt: null }).where(eq(routines.id, row.id));
       await this.startNext(tx, client, row);
       return { status: 202, body: { status: 'accepted' } };
     });
+  }
+
+  // The runs that the waiting requests (and one more of `extra` bytes) still need, in the order runs take them.
+  private async waitingBatches(tx: Pick<Db, 'select'>, routineId: string, extra?: number) {
+    const waiting = await tx
+      .select({ size: sql<number>`coalesce(octet_length(${routineEvents.body}), 0)` })
+      .from(routineEvents)
+      .where(and(eq(routineEvents.routineId, routineId), eq(routineEvents.claimed, false)))
+      .orderBy(asc(routineEvents.receivedAt), asc(routineEvents.id));
+    const sizes = waiting.map((w) => Number(w.size));
+    return batches(extra === undefined ? sizes : [...sizes, extra]);
   }
 
   // Every start counts: by request, by hand or a retry's first attempt.
@@ -148,7 +163,9 @@ export class RoutineHooks {
     const rows = await tx
       .select({ firedAt: routineRuns.firedAt })
       .from(routineRuns)
-      .where(and(eq(routineRuns.routineId, routineId), gt(routineRuns.firedAt, sql`now() - interval '1 hour'`)))
+      .where(
+        and(eq(routineRuns.routineId, routineId), gt(routineRuns.firedAt, sql`clock_timestamp() - interval '1 hour'`)),
+      )
       .orderBy(asc(routineRuns.firedAt));
     const oldest = rows[0]?.firedAt.getTime() ?? Date.now();
     return { count: rows.length, retryAfter: Math.max(1, Math.ceil((oldest + 3_600_000 - Date.now()) / 1000)) };
@@ -159,7 +176,7 @@ export class RoutineHooks {
   async startNext(tx: Tx, client: Parameters<typeof enqueueWork>[0], row: Row) {
     if (!row.webhook || !row.enabled || row.done) return;
     const waiting = await tx
-      .select({ id: routineEvents.id, size: sql<number>`octet_length(${routineEvents.body})` })
+      .select({ id: routineEvents.id, size: sql<number>`coalesce(octet_length(${routineEvents.body}), 0)` })
       .from(routineEvents)
       .where(and(eq(routineEvents.routineId, row.id), eq(routineEvents.claimed, false)))
       .orderBy(asc(routineEvents.receivedAt), asc(routineEvents.id))
@@ -168,9 +185,9 @@ export class RoutineHooks {
     const batch: string[] = [];
     let bytes = 0;
     for (const { id, size } of waiting) {
-      if (batch.length && bytes + Number(size ?? 0) > BATCH_BYTES) break;
+      if (batch.length && bytes + Number(size) > BATCH_BYTES) break;
       batch.push(id);
-      bytes += Number(size ?? 0);
+      bytes += Number(size);
     }
     const { timeZone } = await this.definitions.clock(tx, row);
     const [run] = await tx
@@ -226,7 +243,9 @@ export class RoutineHooks {
   // Run now counts toward the same hourly limit.
   async checkManual(tx: Pick<Db, 'select'>, row: Row) {
     if (!row.webhook) return;
-    if ((await this.startsThisHour(tx, row.id)).count >= HOOK_RUNS_PER_HOUR)
+    // The runs already promised to waiting requests come first. The caller holds the routine's lock.
+    const promised = (await this.startsThisHour(tx, row.id)).count + (await this.waitingBatches(tx, row.id));
+    if (promised >= HOOK_RUNS_PER_HOUR)
       throw new ConflictException('This routine has run 12 times in the last hour. Try again later.');
   }
 }
@@ -234,7 +253,17 @@ export class RoutineHooks {
 // The address takes any text up to 64 KiB, read as raw bytes in a scope of its own: the app's JSON and upload
 // parsers do not apply here.
 export async function acceptHooks(fastify: FastifyInstance, hooks: () => RoutineHooks) {
+  const logger = new Logger('Routine webhooks');
   await fastify.register(async (scope) => {
+    // Callers are not signed in: they get a status and a short code, never what went wrong inside.
+    scope.setErrorHandler((error: { statusCode?: number }, _request, reply) => {
+      const status = error.statusCode;
+      if (status === 413) return reply.status(413).send({ error: 'too_large' });
+      if (status === 415) return reply.status(415).send({ error: 'not_text' });
+      if (status && status >= 400 && status < 500) return reply.status(400).send({ error: 'bad_request' });
+      logger.warn(`Request failed: ${kindOf(error)}`);
+      return reply.status(503).header('retry-after', '60').send({ error: 'unavailable' });
+    });
     scope.removeAllContentTypeParsers();
     scope.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: HOOK_MAX_BYTES }, (_request, body, done) =>
       done(null, body),

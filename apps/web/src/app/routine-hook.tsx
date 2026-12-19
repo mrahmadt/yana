@@ -13,13 +13,11 @@ import { CopyField } from '../setup/step-remote';
 export function HookDetails({
   path,
   userId,
-  hasKey,
   admin,
   onKey,
 }: {
   path: string;
   userId: string;
-  hasKey: boolean;
   admin: boolean;
   onKey: () => void;
 }) {
@@ -32,15 +30,17 @@ export function HookDetails({
   const [key, setKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const make = async () => {
+  // Replace only a key the server says exists. If another tab made one meanwhile, the server refuses a plain Create.
+  const make = async (replace: boolean) => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      setKey((await api<{ key: string }>('POST', `${path}/hook/key`)).key);
+      setKey((await api<{ key: string }>('POST', `${path}/hook/key`, { replace })).key);
       onKey();
     } catch (cause) {
       setError(errorText(cause));
+      void hook.refetch();
     } finally {
       setBusy(false);
     }
@@ -53,7 +53,7 @@ export function HookDetails({
         <Button onClick={() => void hook.refetch()}>{t('chat.tryAgain')}</Button>
       </Notice>
     );
-  const { url, reach } = hook.data;
+  const { url, reach, hasKey } = hook.data;
   const example = `curl -X POST '${url}' -H 'Authorization: Bearer ${key ?? '<key>'}' -H 'Idempotency-Key: order-1042' -H 'Content-Type: application/json' -d '{"order":"1042"}'`;
   return (
     <div className="stack">
@@ -80,7 +80,12 @@ export function HookDetails({
         {error && <Notice tone="error">{error}</Notice>}
         {!key && (
           <div className="row">
-            <Button variant={hasKey ? 'secondary' : 'primary'} busy={busy} disabled={busy} onClick={() => void make()}>
+            <Button
+              variant={hasKey ? 'secondary' : 'primary'}
+              busy={busy}
+              disabled={busy}
+              onClick={() => void make(hasKey)}
+            >
               <KeyRound size={16} aria-hidden="true" />
               {t(hasKey ? 'routines.webhook.rotate' : 'routines.webhook.create')}
             </Button>

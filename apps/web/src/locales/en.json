@@ -81,6 +81,29 @@
     "couldNotPlay": "Couldn’t play a sample.",
     "notPlayed": "The sample could not be played."
   },
+  "openWork": {
+    "loading": "Loading open work…",
+    "intro": "What <name>{{name}}</name> has promised to do for you and has not finished. <name>{{name}}</name> reads the open items with every message you send. Tick an item when it is done.",
+    "open_one": "Open · {{count}}",
+    "open_other": "Open · {{count}}",
+    "done_one": "Done · {{count}}",
+    "done_other": "Done · {{count}}",
+    "doneOn": "Done {{date}}",
+    "empty": "Nothing open",
+    "emptyText": "When <name>{{name}}</name> promises to do something later, it appears here.",
+    "moreActions": "More actions for {{title}}",
+    "clearDone": "Clear done",
+    "doneLeave": "Done items leave this list after 30 days.",
+    "changeFailed": "Open work could not be changed. Try again.",
+    "readFailed": "Open work could not be read.",
+    "announce": {
+      "done": "Marked done: {{title}}",
+      "opened": "Opened again: {{title}}",
+      "deleted": "Deleted: {{title}}",
+      "cleared": "Done items cleared"
+    },
+    "link": "Open work"
+  },
   "memory": {
     "loading": "Loading memory…",
     "title": "Memory",
@@ -274,10 +297,11 @@
       "keyOnce": "Copy the key now. It won’t be shown again.",
       "example": "Example request",
       "exampleHint": "Send the key in the Authorization header. Add an Idempotency-Key header so a repeated delivery runs only once. Requests can be up to 64 KB.",
-      "refused_one": "{{count}} request was refused because this task already ran 12 times in an hour. Last refused {{at}}.",
-      "refused_other": "{{count}} requests were refused because this task already ran 12 times in an hour. Last refused {{at}}.",
+      "refused_one": "{{count}} request was refused because this task reached its limit of 12 runs an hour. Last refused {{at}}.",
+      "refused_other": "{{count}} requests were refused because this task reached its limit of 12 runs an hour. Last refused {{at}}.",
       "events_one": "Started by {{count}} request",
-      "events_other": "Started by {{count}} requests"
+      "events_other": "Started by {{count}} requests",
+      "option": "When its address is called"
     }
   },
   "later": {
@@ -965,6 +989,7 @@
         "instructions": "Instructions",
         "model": "Model and effort",
         "memory": "Memory",
+        "openWork": "Open work",
         "routines": "Routines"
       },
       "account": {
