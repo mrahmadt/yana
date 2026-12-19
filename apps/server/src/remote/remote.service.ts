@@ -44,6 +44,8 @@ export class RemoteAccessService implements OnApplicationShutdown {
   private link: PendingLink | null = null;
   private linkGeneration = 0;
   private connector: ReturnType<typeof startTunnelConnector> | null = null;
+  // One connect at a time: two that overlap would each start a connector, and the first could never be closed.
+  private connecting: Promise<void> = Promise.resolve();
   private status: ConnectorStatus = { state: 'offline' };
   // The extra addresses that sign-in accepts, kept in step with the settings.
   private origins: string[] = [];
@@ -289,19 +291,23 @@ export class RemoteAccessService implements OnApplicationShutdown {
     await this.setup.mark('remote', 'done');
   }
 
-  private async connect(tunnelUrl: string) {
-    await this.disconnect();
-    const credential = await this.settings.secret(CREDENTIAL);
-    if (!credential) return;
-    this.connector = startTunnelConnector({
-      tunnelUrl,
-      credential,
-      target: { host: '127.0.0.1', port: this.config.PORT },
-      onStatus: (status) => {
-        if (status.state !== this.status.state) this.logger.warn(`Yana Cloud tunnel ${status.state}`);
-        this.status = status;
-      },
+  private connect(tunnelUrl: string): Promise<void> {
+    const next = this.connecting.then(async () => {
+      await this.disconnect();
+      const credential = await this.settings.secret(CREDENTIAL);
+      if (!credential) return;
+      this.connector = startTunnelConnector({
+        tunnelUrl,
+        credential,
+        target: { host: '127.0.0.1', port: this.config.PORT },
+        onStatus: (status) => {
+          if (status.state !== this.status.state) this.logger.warn(`Yana Cloud tunnel ${status.state}`);
+          this.status = status;
+        },
+      });
     });
+    this.connecting = next.catch(() => {});
+    return next;
   }
 
   private async disconnect(replyPort?: number) {

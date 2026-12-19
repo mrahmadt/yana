@@ -9,6 +9,7 @@ import {
   MAX_DATA_CHUNK_BYTES,
   MAX_INSTALLATION_STREAMS,
   parseControlMessage,
+  TUNNEL_REPLACED,
 } from './tunnel';
 
 // The Yana server's side of the tunnel, kept here as the reference the server uses. It reconnects with backoff and
@@ -87,13 +88,15 @@ export function startTunnelConnector(options: ConnectorOptions): {
         socket.terminate();
       }
     });
-    socket.once('close', () => {
+    socket.once('close', (code) => {
       clearInterval(heartbeat);
       control = undefined;
       for (const channel of streams) channel.stop();
       if (connected) publish({ state: 'offline' });
       connected = false;
       if (stopped) return;
+      // Another server holds the same link. Taking it straight back would make the two swap without end.
+      if (code === TUNNEL_REPLACED) failures = 6;
       const cap = Math.min(MAX_BACKOFF_MS, 500 * 2 ** Math.min(failures++, 6));
       reconnect = setTimeout(connectControl, cap * (0.5 + Math.random() * 0.5)).unref();
     });
