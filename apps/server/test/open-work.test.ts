@@ -901,4 +901,47 @@ describe('open work across a restart', () => {
     expect(systemOf()).toBe(first);
     expect(systemOf()).not.toContain('Added meanwhile');
   });
+  it('sends the memory block it stored after a restart, though its fact was deleted meanwhile', async () => {
+    const memory = {
+      mode: 'advanced',
+      memoryModel: { connectionId, model: 'test-model' },
+      embeddingModel: { connectionId, model: 'test-model' },
+    };
+    // Saved as the settings page would, without its live check of the embedding model, which this fake model lacks.
+    await yana.db.pool.query('update server_settings set memory = $1 where id = 1', [memory]);
+    try {
+      const chat = await newChat();
+      // This fake model has no embeddings: the fact is found by its words.
+      expect(
+        (
+          await admin.post(`/api/assistants/${chat.assistantId}/memory/facts`, {
+            content: 'Has a cat named Zaytoon',
+            kind: 'fact',
+          })
+        ).status,
+      ).toBe(204);
+      ai.script.push({ calls: [{ name: 'practice_action', args: {} }] }, { text: 'Ran it.' });
+      const sent = await admin.post(`/api/chats/${chat.chatId}/messages`, { text: 'Try an approval for Zaytoon' });
+      const id: string = sent.json.reply.id;
+      await chat.card(id);
+      const asked = ai.requests.at(-1)?.messages.at(-1)?.content ?? '';
+      expect(asked).toContain('Has a cat named Zaytoon');
+      const stored = async () =>
+        (await yana.db.pool.query('select memory from messages where id = $1', [sent.json.message.id])).rows[0].memory;
+      const before = await stored();
+      expect(asked).toContain(before.block);
+      const [fact] = (await admin.get(`/api/assistants/${chat.assistantId}/memory`)).json.facts;
+      expect(
+        (await admin.request('DELETE', `/api/assistants/${chat.assistantId}/memory/facts/${fact.id}`)).status,
+      ).toBe(204);
+      await yana.restart();
+      const again = await chat.card(id);
+      expect((await admin.post(`/api/approvals/${again.approval.id}`, { decision: 'allow' })).status).toBe(204);
+      await chat.ended(id);
+      expect(ai.requests.at(-1)?.messages.map((message) => message.content)).toContain(asked);
+      expect(await stored()).toEqual(before);
+    } finally {
+      expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
+    }
+  });
 });
