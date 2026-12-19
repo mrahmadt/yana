@@ -736,23 +736,24 @@ export class AiService {
     meta: UsageMeta & { estimate?: number },
   ): AsyncGenerator<ReplyPart> {
     const { row, credential, save } = await this.credential(ref.connectionId);
-    for await (const part of streamReply(credential(), ref.model, request, {
+    const record = (step: number, usage: Usage) =>
+      this.record(
+        ref,
+        row.provider,
+        step === 0 ? meta : { ...meta, images: undefined },
+        step,
+        usage,
+        step === 0 ? meta.estimate : undefined,
+      );
+    // Routine usage must survive Stop during a subsequent tool. A recovered provider call has the
+    // same workflow and step, so its usage row is counted once.
+    const input = meta.routineRunId ? { ...request, onModelUsage: record } : request;
+    for await (const part of streamReply(credential(), ref.model, input, {
       onCredentialChange: save,
       reasoningEffort: ref.effort ?? undefined,
       signal,
     })) {
-      if (part.type === 'usage') {
-        const recorded = this.record(
-          ref,
-          row.provider,
-          part.step === 0 ? meta : { ...meta, images: undefined },
-          part.step,
-          part.usage,
-          part.step === 0 ? meta.estimate : undefined,
-        );
-        // The completed run's history must include its last call when it becomes visible.
-        if (meta.routineRunId) await recorded;
-      }
+      if (part.type === 'usage' && !meta.routineRunId) void record(part.step, part.usage);
       yield part;
     }
   }

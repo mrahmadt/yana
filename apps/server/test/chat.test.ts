@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { ReplyPart } from '@app/ai';
+import { ownSearchTools, type ReplyPart } from '@app/ai';
 import { type AssistantView, type ChatEvent, type ChatMessage, isUnread } from '@app/contracts';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -39,6 +39,7 @@ function startFakeAi() {
     // Tool calls that the next answers make, one answer each, before the answers with text.
     calls: [] as { name: string; args: (Record<string, unknown> | ((history: string) => Record<string, unknown>))[] }[],
     reuseCallId: false,
+    progress: '',
     // Refuse a request that offers tools, as a model server without tool support does.
     refuseTools: false,
     // Wait before answering a request that follows a tool call, until `release` is called.
@@ -216,6 +217,7 @@ function startFakeAi() {
       const next = parsed.tool_choice === 'none' ? undefined : state.calls.shift();
       if (next) {
         response.setHeader('content-type', 'text/event-stream');
+        if (state.progress) send(response, { role: 'assistant', content: state.progress });
         send(response, {
           role: 'assistant',
           tool_calls: next.args.map((args, index) => ({
@@ -1660,6 +1662,28 @@ describe('manual routine work', () => {
     }
   });
 
+  it('never publishes progress as the result when the last call was empty', async () => {
+    const { id, runs, wait } = await create();
+    const normal = ai.reply;
+    try {
+      ai.progress = 'I am checking the page.';
+      ai.reply = [''];
+      ai.calls.push({ name: 'web_fetch', args: [{ url: 'https://unmentioned.invalid' }] });
+      await admin.post(runs);
+      await wait('failed');
+      expect(await messagesOf(admin, id)).toEqual([]);
+      ai.reply = ['Final report.'];
+      ai.calls.push({ name: 'web_fetch', args: [{ url: 'https://unmentioned.invalid' }] });
+      await admin.post(runs);
+      await wait('complete');
+      expect(await messagesOf(admin, id)).toMatchObject([{ text: 'Final report.' }]);
+    } finally {
+      ai.progress = '';
+      ai.reply = normal;
+      ai.calls = [];
+    }
+  });
+
   it('reads facts without conversion or learning and counts recall separately at the routine effort limit', async () => {
     const { id, assistant, runs, history, wait } = await create();
     const original = (await admin.get('/api/settings/effort')).json;
@@ -2317,6 +2341,7 @@ describe('the web', () => {
   // Every request that reached the fake web, by its path and query.
   const hits: string[] = [];
   let webChat: string;
+  let heldPage: ServerResponse | undefined;
   const say = async (text: string) => {
     const page = await listen(admin);
     const sent = await admin.post(`/api/chats/${webChat}/messages`, { text });
@@ -2350,7 +2375,10 @@ describe('the web', () => {
     web = createServer((request, response) => {
       hits.push(request.url ?? '');
       const url = new URL(request.url ?? '/', 'http://x');
-      if (url.pathname === '/search' && url.searchParams.get('q')?.includes('insurance')) {
+      if (url.pathname === '/held') {
+        response.setHeader('content-type', 'text/plain');
+        heldPage = response;
+      } else if (url.pathname === '/search' && url.searchParams.get('q')?.includes('insurance')) {
         searches.push(url.searchParams.get('q') ?? '');
         response.setHeader('content-type', 'application/json');
         response.end(
@@ -2613,6 +2641,86 @@ describe('the web', () => {
     } finally {
       page.close();
       ai.calls = [];
+    }
+  });
+
+  it.each(['stop', 'delete'])('protects manual routine work during a slow page read: %s', async (action) => {
+    const { ManualRuns } = await import('../src/routines/run');
+    const runner = vi.spyOn(yana.app.get(ManualRuns), 'execute');
+    const space = (await admin.post('/api/spaces', { name: 'Research', assistantName: 'Nora' })).json;
+    const path = `/api/assistants/${space.mainAssistantId}/routines`;
+    const work = (await admin.post(path, { kind: 'work', message: `Read ${site}/held` })).json;
+    const runs = `${path}/${work.id}/runs`;
+    const before = ai.requests.length;
+    ai.promptTokens = 87;
+    heldPage = undefined;
+    const release = () => {
+      if (heldPage && !heldPage.writableEnded) heldPage.end('Meeting on Monday.');
+    };
+    try {
+      ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/held` }] });
+      const run = await admin.post(runs);
+      await vi.waitFor(() => expect(heldPage).toBeDefined(), { timeout: 8000 });
+      expect(ai.requests.length - before).toBe(1);
+      if (action === 'stop') {
+        expect((await admin.post(`${runs}/${run.json.id}/stop`)).status).toBe(204);
+        release();
+        expect((await admin.get(runs)).json[0]).toMatchObject({
+          status: 'stopped',
+          usage: { input: 87, output: 3, calls: 1 },
+        });
+      } else {
+        expect((await admin.request('DELETE', `/api/spaces/${space.id}`)).status).toBe(204);
+        release();
+        await runner.mock.results[0]?.value;
+        expect(ai.requests.length - before).toBe(1);
+        expect((await admin.get(runs)).status).toBe(404);
+      }
+    } finally {
+      release();
+      ai.calls = [];
+      ai.promptTokens = null;
+      runner.mockRestore();
+    }
+  });
+
+  it('keeps the engine tool after recovery even if native search becomes available', async () => {
+    const { DBOS } = await import('@dbos-inc/dbos-sdk');
+    const id = (await admin.post('/api/spaces', { name: 'Search', assistantName: 'Researcher' })).json.mainAssistantId;
+    const path = `/api/assistants/${id}/routines`;
+    const work = (await admin.post(path, { kind: 'work', message: 'Search for rail news.' })).json;
+    await admin.put('/api/settings/search', {
+      engine: 'searxng',
+      backupEngine: null,
+      searxngUrl: site,
+      keys: {},
+      useModelSearch: true,
+    });
+    const native = vi
+      .spyOn(yana.app.get(AiService), 'ownSearchFor')
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(ownSearchTools({ provider: 'openai' }, 'test-model', 2));
+    const before = ai.requests.length;
+    ai.hold = true;
+    try {
+      const run = await admin.post(`${path}/${work.id}/runs`);
+      await vi.waitFor(() => expect(ai.requests).toHaveLength(before + 1), { timeout: 8000 });
+      expect(offeredIn(ai.requests[before])).toContain('web_search');
+      const steps = (await DBOS.listWorkflowSteps(run.json.id)) ?? [];
+      const task = steps.find((s) => s.name === 'task');
+      expect(task).toBeDefined();
+      ai.hold = false;
+      const recovered = await DBOS.forkWorkflow(run.json.id, (task?.functionID ?? 0) + 1, {
+        newWorkflowID: `${run.json.id}:recovered`,
+      });
+      await recovered.getResult();
+      expect(offeredIn(ai.requests[before + 1])).toContain('web_search');
+      expect(await messagesOf(admin, id)).toHaveLength(1);
+    } finally {
+      ai.hold = false;
+      ai.release();
+      native.mockRestore();
+      await useFakeSearch();
     }
   });
 

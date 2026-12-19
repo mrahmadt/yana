@@ -49,6 +49,7 @@ import { assistants, chats, messages, spaces, user } from '../db/schema';
 import { DescribeService } from '../files/describe';
 import { type AuthedRequest, SessionGuard, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { ManualRuns } from '../routines/run';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { UsageService } from '../settings/usage.service';
@@ -112,6 +113,7 @@ export class AppController {
     @Inject(ServerSettingsService) private readonly serverSettings: ServerSettingsService,
     @Inject(DescribeService) private readonly describer: DescribeService,
     @Inject(UsageService) private readonly usage: UsageService,
+    @Inject(ManualRuns) private readonly manual: ManualRuns,
   ) {}
 
   // The models a person can choose for an assistant, and the server's defaults. Only each connection's name and chat
@@ -329,6 +331,7 @@ export class AppController {
       .where(and(eq(spaces.id, id), eq(spaces.userId, owner)))
       .returning({ id: spaces.id });
     if (deleted.length === 0) throw new NotFoundException('This space no longer exists');
+    await this.manual.abortDeleted();
   }
 
   @Get('spaces/:id/assistants')
@@ -416,6 +419,7 @@ export class AppController {
     if (space.mainAssistantId === row.id)
       throw new BadRequestException('Make another assistant the main one before deleting this one');
     await this.db.delete(assistants).where(eq(assistants.id, row.id));
+    await this.manual.abortDeleted();
   }
 
   // The chat of each assistant, its newest reply and what the person has seen there.
