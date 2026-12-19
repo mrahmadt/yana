@@ -42,6 +42,20 @@ const delta = (over: Partial<ChatDelta> = {}): ChatDelta => ({
 });
 
 describe('mergeMessages', () => {
+  it('takes the reminder copy with the higher snooze revision, in either order', () => {
+    const reminder = (revision: number | undefined, snoozedUntil: string | null) =>
+      reply({
+        text: 'Water the plants',
+        status: 'complete',
+        routine: { kind: 'reminder', dueAt: '2026-12-16T10:00:00.000Z', timeZone: 'UTC', revision, snoozedUntil },
+      });
+    const snoozed = reminder(1, '2026-12-16T11:00:00.000Z');
+    const cancelled = reminder(2, null);
+    expect(mergeMessages([reminder(undefined, null)], [snoozed])[0]).toEqual(snoozed);
+    expect(mergeMessages([snoozed], [cancelled])[0]).toEqual(cancelled);
+    expect(mergeMessages([cancelled], [snoozed])[0]).toEqual(cancelled);
+  });
+
   it('adds new messages in the order of the chat', () => {
     expect(mergeMessages([reply()], [question]).map((message) => message.id)).toEqual(['q1', 'r1']);
   });

@@ -195,10 +195,12 @@ export function MenuButton({
   label: string;
   trigger: ReactNode;
   className?: string;
-  placement: 'up' | 'down';
+  // `auto` opens towards the side of the window with more room, for a button that may be anywhere in a list.
+  placement: 'up' | 'down' | 'auto';
   children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [side, setSide] = useState<'up' | 'down'>('down');
   const wrapper = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menuId = useId();
@@ -238,12 +240,16 @@ export function MenuButton({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          const box = button.current?.getBoundingClientRect();
+          if (box) setSide(box.top > window.innerHeight - box.bottom ? 'up' : 'down');
+          setOpen(!open);
+        }}
       >
         {trigger}
       </button>
       {open && (
-        <div id={menuId} role="menu" className={`menu ${placement}`}>
+        <div id={menuId} role="menu" className={`menu ${placement === 'auto' ? side : placement}`}>
           {children(() => setOpen(false))}
         </div>
       )}

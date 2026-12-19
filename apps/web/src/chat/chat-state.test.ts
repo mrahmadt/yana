@@ -33,6 +33,25 @@ const ended: ChatEvent = {
 };
 
 describe('reduceChat', () => {
+  it('applies a snooze change only to a reminder it has loaded; a new copy arrives as usual', () => {
+    const reminder = (id: string, seq: number, revision?: number) =>
+      reply({
+        id,
+        seq,
+        status: 'complete',
+        routine: { kind: 'reminder', timeZone: 'UTC', dueAt: '2026-12-16T10:00:00.000Z', revision },
+      });
+    const view = { chatId: 'c1', messages: [reminder('kept', 301)], hasEarlier: true, summary: null };
+    const state = reduceChat(emptyChat, { type: 'loaded', view });
+    const event = (message: ChatMessage): ChatEvent => ({ type: 'message', chatId: 'c1', assistantId: 'a1', message });
+    const old = reduceChat(state, { type: 'event', event: event(reminder('old', 20, 1)) });
+    expect(old.messages.map((m) => m.id)).toEqual(['kept']);
+    const changed = reduceChat(old, { type: 'event', event: event(reminder('kept', 301, 1)) });
+    expect(changed.messages[0]?.routine).toMatchObject({ revision: 1 });
+    const copy = reduceChat(changed, { type: 'event', event: event(reminder('copy', 302)) });
+    expect(copy.messages.map((m) => m.id)).toEqual(['kept', 'copy']);
+  });
+
   it('keeps an approval above older pages available until paging reaches it, including on reconnect', () => {
     const active = reply({ id: 'pending', seq: 2 });
     const delivery = (seq: number) =>
