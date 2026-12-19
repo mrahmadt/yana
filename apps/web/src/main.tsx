@@ -6,6 +6,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { AssistantInstructionsPage, AssistantModelPage, AssistantProfilePage } from './app/assistant-settings';
 import { FilesPage } from './app/files-page';
 import { MemoryPage } from './app/memory-page';
+import { OpenWorkPage } from './app/open-work-page';
 import { AssistantPage, ComingLater, NewAssistantPage, SpaceHome } from './app/pages';
 import { RoutinesPage } from './app/routines-page';
 import { SavedRepliesPage } from './app/saved-replies-page';
@@ -70,6 +71,7 @@ function App() {
                 <Route path="instructions" element={<AssistantInstructionsPage />} />
                 <Route path="model" element={<AssistantModelPage />} />
                 <Route path="memory" element={<MemoryPage />} />
+                <Route path="open-work" element={<OpenWorkPage />} />
                 <Route path="routines" element={<RoutinesPage />} />
               </Route>
               <Route path="space/:spaceId">
