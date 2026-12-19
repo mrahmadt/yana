@@ -25,6 +25,9 @@ let open = false;
 
 function connect(): () => void {
   let closed = false;
+  // Once a stream of this subscription was open, later ones are renewals, which Yana Cloud may start on an idle channel.
+  // Only a hint: the server checks every stream, and each one still begins with a refresh.
+  let renewing = false;
   let controller: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -66,7 +69,7 @@ function connect(): () => void {
     let response: Response;
     try {
       response = await fetch('/api/events', {
-        headers: { accept: 'text/event-stream', 'chat-revision': '1' },
+        headers: { accept: 'text/event-stream', 'chat-revision': '1', ...(renewing && { 'chat-reconnect': '1' }) },
         credentials: 'same-origin',
         cache: 'no-store',
         signal: controller.signal,
@@ -91,6 +94,7 @@ function connect(): () => void {
     if (!response.ok || !response.body) return unavailable();
     const opened = (revision?: string) => {
       open = true;
+      renewing = true;
       for (const listener of [...listeners]) listener.onOpen(revision);
     };
     // Older servers have no opening ping. A live event arriving before that ping also calls for

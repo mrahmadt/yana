@@ -2,7 +2,6 @@ import 'reflect-metadata';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { FILE_MAX_BYTES } from '@app/contracts';
-import fastifyStatic from '@fastify/static';
 import { PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -20,6 +19,7 @@ import { acceptHooks, RoutineHooks } from './routines/hooks';
 import { RoutineScheduler } from './routines/scheduler';
 import { SettingsStore } from './settings/settings-store';
 import { AUTH } from './tokens';
+import { serveWeb } from './web';
 
 // Better Auth works on Web Requests. Inside its scope every body stays raw bytes for Better Auth to read.
 async function mountAuth(fastify: FastifyInstance, auth: Auth, origin: string) {
@@ -76,15 +76,6 @@ function acceptUploads(fastify: FastifyInstance) {
     );
     payload.on('close', () => size > limit && end(new PayloadTooLargeException('This file is larger than 10 MB.')));
     payload.on('error', (error) => end(error));
-  });
-}
-
-// Serves the built web app, and its index page for every other address that is not the API.
-async function serveWeb(fastify: FastifyInstance, dir: string) {
-  await fastify.register(fastifyStatic, { root: dir, wildcard: false, preCompressed: true });
-  fastify.get('/*', (request, reply) => {
-    if (request.url.startsWith('/api/')) return reply.status(404).send({ statusCode: 404, message: 'Not found' });
-    return reply.sendFile('index.html');
   });
 }
 
