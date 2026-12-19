@@ -1,8 +1,9 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ChatMessage, ToolCall } from '@app/contracts';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { multiplierOf, roomOf } from '../src/chat/size';
+import { FactsService } from '../src/memory/facts';
 import { OpenWorkService } from '../src/open-work/open-work.service';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -901,47 +902,92 @@ describe('open work across a restart', () => {
     expect(systemOf()).toBe(first);
     expect(systemOf()).not.toContain('Added meanwhile');
   });
-  it('sends the memory block it stored after a restart, though its fact was deleted meanwhile', async () => {
-    const memory = {
+});
+
+describe('memory across a restart', () => {
+  // Saved as the settings page would, without its live check of the embedding model, which this fake model lacks.
+  const memoryIs = (memory: object) =>
+    yana.db.pool.query('update server_settings set memory = $1 where id = 1', [memory]);
+  const windowIs = (tokens: number | null) =>
+    yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb where id = $1`,
+      [connectionId, tokens],
+    );
+  // A reply in Advanced memory that waits for its approval card, with a fact recalled into its message's block.
+  const paused = async () => {
+    await memoryIs({
       mode: 'advanced',
       memoryModel: { connectionId, model: 'test-model' },
       embeddingModel: { connectionId, model: 'test-model' },
-    };
-    // Saved as the settings page would, without its live check of the embedding model, which this fake model lacks.
-    await yana.db.pool.query('update server_settings set memory = $1 where id = 1', [memory]);
-    try {
-      const chat = await newChat();
-      // This fake model has no embeddings: the fact is found by its words.
-      expect(
-        (
-          await admin.post(`/api/assistants/${chat.assistantId}/memory/facts`, {
-            content: 'Has a cat named Zaytoon',
-            kind: 'fact',
-          })
-        ).status,
-      ).toBe(204);
-      ai.script.push({ calls: [{ name: 'practice_action', args: {} }] }, { text: 'Ran it.' });
-      const sent = await admin.post(`/api/chats/${chat.chatId}/messages`, { text: 'Try an approval for Zaytoon' });
-      const id: string = sent.json.reply.id;
-      await chat.card(id);
-      const asked = ai.requests.at(-1)?.messages.at(-1)?.content ?? '';
-      expect(asked).toContain('Has a cat named Zaytoon');
-      const stored = async () =>
-        (await yana.db.pool.query('select memory from messages where id = $1', [sent.json.message.id])).rows[0].memory;
-      const before = await stored();
-      expect(asked).toContain(before.block);
-      const [fact] = (await admin.get(`/api/assistants/${chat.assistantId}/memory`)).json.facts;
-      expect(
-        (await admin.request('DELETE', `/api/assistants/${chat.assistantId}/memory/facts/${fact.id}`)).status,
-      ).toBe(204);
+    });
+    const chat = await newChat();
+    // This fake model has no embeddings: the fact is found by its words.
+    expect(
+      (
+        await admin.post(`/api/assistants/${chat.assistantId}/memory/facts`, {
+          content: 'Has a cat named Zaytoon',
+          kind: 'fact',
+        })
+      ).status,
+    ).toBe(204);
+    ai.script.push({ calls: [{ name: 'practice_action', args: {} }] }, { text: 'Ran it.' });
+    const sent = await admin.post(`/api/chats/${chat.chatId}/messages`, { text: 'Try an approval for Zaytoon' });
+    const id: string = sent.json.reply.id;
+    await chat.card(id);
+    const asked = ai.requests.at(-1)?.messages.at(-1)?.content ?? '';
+    expect(asked).toContain('Has a cat named Zaytoon');
+    const stored = async () =>
+      (await yana.db.pool.query('select memory from messages where id = $1', [sent.json.message.id])).rows[0].memory;
+    return { chat, id, asked, stored };
+  };
+  afterEach(async () => {
+    ai.script.length = 0;
+    await memoryIs({ mode: 'off' });
+    await windowIs(null);
+  });
+
+  it('sends the memory block it stored after a restart, though its fact was deleted meanwhile', async () => {
+    const recalls = vi.spyOn(FactsService.prototype, 'recall');
+    const { chat, id, asked, stored } = await paused();
+    const before = await stored();
+    expect(asked).toContain(before.block);
+    const [fact] = (await admin.get(`/api/assistants/${chat.assistantId}/memory`)).json.facts;
+    expect((await admin.request('DELETE', `/api/assistants/${chat.assistantId}/memory/facts/${fact.id}`)).status).toBe(
+      204,
+    );
+    await yana.restart();
+    const again = await chat.card(id);
+    expect((await admin.post(`/api/approvals/${again.approval.id}`, { decision: 'allow' })).status).toBe(204);
+    await chat.ended(id);
+    expect(ai.requests.at(-1)?.messages.map((message) => message.content)).toContain(asked);
+    expect(await stored()).toEqual(before);
+    // The recall was saved with the reply's choices: none again on recovery.
+    expect(recalls).toHaveBeenCalledTimes(1);
+    recalls.mockRestore();
+  });
+
+  it.each(['basic', 'off'])(
+    'ends a reply recovered after memory was set to %s, and sends none of its facts',
+    async (mode) => {
+      const { chat, id } = await paused();
+      const sentBefore = ai.requests.length;
+      await memoryIs({ mode });
       await yana.restart();
-      const again = await chat.card(id);
-      expect((await admin.post(`/api/approvals/${again.approval.id}`, { decision: 'allow' })).status).toBe(204);
-      await chat.ended(id);
-      expect(ai.requests.at(-1)?.messages.map((message) => message.content)).toContain(asked);
-      expect(await stored()).toEqual(before);
-    } finally {
-      expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
-    }
+      const ended = await chat.ended(id);
+      expect(ended).toMatchObject({ status: 'failed', error: expect.stringContaining('Try again') });
+      expect(JSON.stringify(ai.requests.slice(sentBefore))).not.toContain('Zaytoon');
+    },
+  );
+
+  it('goes on after a restart with a window learned smaller, from the request it saved', async () => {
+    const { chat, id, asked } = await paused();
+    await windowIs(4_000);
+    await yana.restart();
+    const again = await chat.card(id);
+    expect((await admin.post(`/api/approvals/${again.approval.id}`, { decision: 'allow' })).status).toBe(204);
+    // Its workflow ends it: not a reply left for the chat's next opening to settle.
+    const ended = await chat.ended(id);
+    expect(ended).toMatchObject({ status: 'complete', text: 'Ran it.' });
+    expect(ai.requests.at(-1)?.messages.map((message) => message.content)).toContain(asked);
   });
 });

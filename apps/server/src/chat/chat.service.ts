@@ -106,6 +106,7 @@ import {
   patched,
   replyWorkflowId,
   savedOnce,
+  savedStep,
   setReplyRunner,
   shutdownDurable,
   startReply,
@@ -125,6 +126,7 @@ import {
   openWorkBlock,
   openWorkGuide,
   recallBlock,
+  recallThatFits,
   stampOf,
   webReferences,
 } from './instructions';
@@ -150,6 +152,8 @@ type MessageRow = typeof messages.$inferSelect;
 type FileRow = typeof files.$inferSelect;
 type Model = { ref: ModelRef; window: number; maxOutput: number | null };
 
+const MEMORY_CHANGED = 'Memory was changed while this reply was being written. Try again.';
+
 // A reply that is being written. It is in `runs` before its row says `streaming`, with `attempt` 0 until the row is
 // written. `ended` is set once, by whatever ends it first.
 type Run = {
@@ -170,6 +174,8 @@ type Run = {
   ended: Promise<ChatMessage | null> | null;
   // With Advanced memory: what learning after the reply needs.
   learn?: LearnJob;
+  // Ended before its saved steps were replayed (Advanced memory turned off during recovery): see `endUnsaved`.
+  endsUnsaved?: boolean;
   // Whether a tool has begun to run: after that, a refused request is not sent again.
   toolStarted: boolean;
   outsideRead?: boolean;
@@ -1588,7 +1594,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // throws.
   private async write(run: Run): Promise<void> {
     try {
-      let request = await this.kept(run, 'request', await this.request(run, run.model.window));
+      let request = await this.kept(run, 'request', await this.rebuilt(run, run.model.window, 'request'));
       try {
         await this.stream(run, request);
       } catch (error) {
@@ -1602,7 +1608,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           error.limit ?? Number.POSITIVE_INFINITY,
           windowFor(Math.floor(request.counted * 0.75), run.model.maxOutput),
         );
-        request = await this.kept(run, 'request-smaller', await this.request(run, smaller));
+        request = await this.kept(run, 'request-smaller', await this.rebuilt(run, smaller, 'request-smaller'));
         try {
           await this.stream(run, request);
         } catch (again) {
@@ -1650,11 +1656,56 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         await this.picturesLeave(run).catch((failure) =>
           this.logger.warn(`Pictures could not leave the view: ${kindOf(failure)}`),
         );
+      if (run.endsUnsaved) {
+        await this.endUnsaved(run, error instanceof Error ? error.message : UNEXPECTED);
+        return;
+      }
       const known = error instanceof AiError || error instanceof HttpException;
       if (!known) this.logger.error(`A reply failed: ${kindOf(error)}`);
       if (error instanceof AiError && error.code === 'context') run.tooLong = true;
       await this.finish(run, 'failed', known ? error.message : UNEXPECTED);
     }
+  }
+
+  // Ends a recovered reply before its saved steps are replayed. Its end cannot be a saved step (the next step number is
+  // its saved request's), so it is written as a start ends a reply that no workflow writes: failed, with Try again,
+  // its requests for approval closed and what waited for it answered with the person's next message.
+  private async endUnsaved(run: Run, error: string): Promise<void> {
+    run.controller.abort();
+    run.ended ??= (async () => {
+      try {
+        const [chat] = await this.db.select().from(chats).where(eq(chats.id, run.chatId));
+        const [row] = await this.db
+          .update(messages)
+          .set({
+            status: 'failed',
+            endedAt: new Date(),
+            error,
+            tools: withEnded(run.tools),
+            continuable: false,
+            continuation: null,
+          })
+          .where(this.mine(run))
+          .returning();
+        if (!row) return null;
+        await this.db
+          .update(approvals)
+          .set({ state: 'denied', how: 'stop', decidedAt: new Date() })
+          .where(and(eq(approvals.messageId, run.id), eq(approvals.state, 'waiting')));
+        await this.db
+          .update(messages)
+          .set({ delivery: null })
+          .where(and(eq(messages.chatId, run.chatId), eq(messages.delivery, 'waiting')));
+        if (chat) {
+          this.publish(chat, row);
+          await this.release(chat);
+        }
+        return view(row);
+      } finally {
+        this.forget(run);
+      }
+    })();
+    await run.ended;
   }
 
   // One request of the reply: tells the pages each piece and each tool call as it comes.
@@ -2169,7 +2220,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return this.serverSettings.effectiveEffort(choice);
   }
 
-  private async request(run: Run, window: number) {
+  // A reply's request. On recovery, a request that its workflow saved is sent again as it was, also when it no longer
+  // fits a window learned smaller since: it is built without that check, and `kept` gives back the saved one.
+  private async rebuilt(run: Run, window: number, name: string) {
+    try {
+      return await this.request(run, window);
+    } catch (error) {
+      if (!(error instanceof AiError) || error.code !== 'context' || !run.workflowId) throw error;
+      if (!(await savedStep(this.pool, run.workflowId, name))) throw error;
+      return this.request(run, window, true);
+    }
+  }
+
+  // `replay`: rebuilt for a request that its workflow saved; nothing is refused or shortened for the room.
+  private async request(run: Run, window: number, replay = false) {
     const { assistant, space, person, zone, firstName, searchThrough } = await this.participants(run.chatId);
     const multiplier = await this.multiplier(run.chatId, run.model.ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * multiplier);
@@ -2182,7 +2246,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .where(eq(chatSummaries.chatId, run.chatId))
       .orderBy(desc(chatSummaries.throughSeq))
       .limit(1);
-    const before = await this.readBack(run, summary?.throughSeq ?? 0, room, cost);
+    // The stored memory blocks are sent, and counted, only with Advanced memory.
+    const before = await this.readBack(
+      run,
+      summary?.throughSeq ?? 0,
+      room,
+      cost,
+      (await this.memory.mode()) === 'advanced',
+    );
     const undone = await this.routines.undone(run.userId, run.assistantId, [
       ...run.tools,
       ...before.flatMap((row) => row.tools),
@@ -2248,6 +2319,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // Advanced memory: the facts recalled when the reply started. A reply begun on an older build recalls them for each
     // request and sends them in that request only, as it did.
     const advanced = memory?.kind === 'advanced';
+    // A reply that began with Advanced memory, rebuilt after it was turned off: its saved request holds facts that are
+    // no longer to be sent. It ends, and Try again writes it as memory is now.
+    // Its end is written outside a saved step: a recovered workflow is at the step of its saved request, not its end.
+    if (run.choices.recalled !== undefined && !advanced) {
+      run.endsUnsaved = true;
+      throw new ConflictException(MEMORY_CHANGED);
+    }
     const legacyRecall = advanced && run.choices.recalled === undefined;
     const recalled = memory?.kind !== 'advanced' ? [] : (run.choices.recalled ?? (await memory.recall()));
     // A recovered reply may already show a reminder from its own saved steps. It gets the same ID
@@ -2404,12 +2482,33 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // The facts that fit go with the person's newest message inside <memory>, and stay with it: the block is stored on the
     // message once, and every later request sends that message again unchanged, so that the provider's cache of the
     // conversation holds. Only the facts not already in a block that is sent; no block in Basic or Off.
-    const decide = advanced && !legacyRecall && asked !== undefined && asked.memory === null;
-    let candidates = decide ? recalled : [];
+    // The block of the person's newest message: `stored` when an earlier try of the reply decided it, else decided here
+    // from the recall (`decide`). Either gives way to the room (fewer facts, then none); the blocks of earlier
+    // messages are sent as they are.
+    const own = advanced && !legacyRecall && asked !== undefined;
+    const stored = own ? (asked.memory ?? null) : null;
+    const decide = own && stored === null;
+    let candidates: Fact[] = stored ? stored.facts : decide ? recalled : [];
     const newBlock = (facts: Fact[]) => recallBlock(firstName, facts.map(factLine));
     const withMemory = (row: (typeof before)[number], text: string) => {
-      const stored = advanced && row.role === 'user' ? row.memory?.block : '';
-      return stored ? `${text}\n\n${stored}` : text;
+      const block = advanced && row.role === 'user' && !(own && row.id === asked?.id) ? row.memory?.block : '';
+      return block ? `${text}\n\n${block}` : text;
+    };
+    // Written only while this try of the reply is the one being written (a stopped one writes nothing).
+    const writeOwn = async (value: StoredRecall, over: boolean) => {
+      if (!asked) return false;
+      const rows = await this.db
+        .update(messages)
+        .set({ memory: value })
+        .where(
+          and(
+            eq(messages.id, asked.id),
+            over ? undefined : isNull(messages.memory),
+            sql`exists (select 1 from messages reply where reply.id = ${run.id} and reply.attempt = ${run.attempt} and reply.status = 'streaming')`,
+          ),
+        )
+        .returning({ id: messages.id });
+      return rows.length > 0 && !run.ended;
     };
     // In this request only: the facts of a reply begun on an older build, and Try again's notice.
     const block = [legacyRecall ? newBlock(recalled) : '', retry].filter(Boolean).join('\n\n');
@@ -2514,14 +2613,21 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
     // First fit without chat_search: the tool should not itself push the first message out of view.
     const base = cost(instructions(true, ''));
-    // A new recall takes at most the room left once what must be sent is in: the last facts give way first.
-    while (candidates.length > 0 && base + cost(toolsText) + mandatory + cost(newBlock(candidates)) > room)
-      candidates = candidates.slice(0, -1);
-    reserve = candidates.length > 0 ? cost(`\n\n${newBlock(candidates)}`) : 0;
+    // The newest message's block takes at most the room left once what must be sent is in: the last facts give way
+    // first. The two characters that join it to its message count too.
+    const blockCost = (facts: Fact[]) => (facts.length > 0 ? cost(`\n\n${newBlock(facts)}`) : 0);
+    if (!replay) candidates = recallThatFits(candidates, newBlock, room - base - cost(toolsText) - mandatory, cost);
+    const entry = asked && saved.find((each) => each.id === asked.id);
+    if (stored && entry) {
+      // Decided by an earlier try: sent as it was, unless the room is now smaller.
+      const block = candidates.length === stored.facts.length ? stored.block : newBlock(candidates);
+      if (block !== stored.block) await writeOwn({ block, facts: candidates }, true);
+      if (block) entry.text = `${entry.text}\n\n${block}`;
+    } else reserve = blockCost(candidates);
     mandatory = mandatoryOf();
-    const fit = () => {
+    const fit = (rows = saved) => {
       const fixed = base + cost(toolsText);
-      if (fixed + mandatory > room) throw new AiError('context', messageTooLong(run.model.ref.model));
+      if (fixed + mandatory > room && !replay) throw new AiError('context', messageTooLong(run.model.ref.model));
       // A summary gives way to the newest messages, and takes at most a quarter of the room.
       const summaryText = summary
         ? newestLines(summary.text, Math.min(summaryBudget(room), room - fixed - mandatory - TOOL_ROOM), cost)
@@ -2539,7 +2645,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           }
       }
       while (going.length > 1 && goingCost() > left / 2) going.shift();
-      const fitted = fitConversation(saved, zone, left - goingCost(), offered, cost, PER_MESSAGE);
+      const fitted = fitConversation(rows, zone, left - goingCost(), offered, cost, PER_MESSAGE);
       return { ...fitted, system, summaryText, left };
     };
     const mode = memory?.kind ?? 'off';
@@ -2576,18 +2682,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         facts: fresh.map(({ id, content, kind }) => ({ id, content, kind })),
       };
       // Written once, before the request is sent: a recovered reply, Keep going and Try again find it on the message.
-      await this.db
-        .update(messages)
-        .set({ memory: decided })
-        .where(and(eq(messages.id, asked.id), isNull(messages.memory)));
+      await writeOwn(decided, false);
       const [row] = await this.db.select({ memory: messages.memory }).from(messages).where(eq(messages.id, asked.id));
-      const kept = row?.memory ?? decided;
-      const entry = saved.find((each) => each.id === asked.id);
-      if (entry && kept.block) entry.text = `${entry.text}\n\n${kept.block}`;
+      const kept = row?.memory;
+      if (entry && kept?.block) entry.text = `${entry.text}\n\n${kept.block}`;
       reserve = 0;
       mandatory = mandatoryOf();
-      fitted = fit();
-      if (search) search = { ...search, throughSeq: fitted.throughSeq || summary?.throughSeq || 0 };
+      // The history stays as it was selected: the room the block did not take brings no older message back, whose
+      // facts the block may already hold.
+      const selected = fitted;
+      fitted = { ...fit(saved.filter((each) => selected.sent.has(each.seq))), throughSeq: selected.throughSeq };
+      fitted.sent = selected.sent;
     }
     const { turns: conversation, system, summaryText, left } = fitted;
     if (fitted.throughSeq !== searchThrough)
@@ -2672,7 +2777,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       },
       maxOutputTokens: outputShare(effective, run.model.maxOutput),
       // Each later call of the reply is fitted again with what the tools gave back.
-      fit: { room: room - cost(toolsText), size: cost, shorter: instructions(true, '') },
+      // Rebuilt for a saved request: its later calls are not fitted to a window learned smaller since, before their saved
+      // steps (the provider refuses one that is too long, inside its step, and the reply ends as usual).
+      fit: {
+        room: replay ? Number.POSITIVE_INFINITY : room - cost(toolsText),
+        size: cost,
+        shorter: instructions(true, ''),
+      },
       estimate: raw,
       pictures: sentPictures,
       documents: sentDocuments,
@@ -3329,7 +3440,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // The messages before the reply and after the summary's boundary, oldest first, read back in pages until they hold
   // more than the room.
-  private async readBack(run: Run, after: number, room: number, cost: (text: string) => number) {
+  private async readBack(run: Run, after: number, room: number, cost: (text: string) => number, blocks: boolean) {
     const rows: MessageRow[] = [];
     let below = run.seq;
     let used = 0;
@@ -3341,7 +3452,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .orderBy(desc(messages.seq))
         .limit(HISTORY_PAGE);
       rows.push(...page);
-      used += page.reduce((sum, row) => sum + cost(row.text) + (row.memory?.block ? cost(row.memory.block) : 0), 0);
+      used += page.reduce(
+        (sum, row) => sum + cost(row.text) + (blocks && row.memory?.block ? cost(`\n\n${row.memory.block}`) : 0),
+        0,
+      );
       const oldest = page.at(-1);
       if (!oldest || page.length < HISTORY_PAGE) break;
       below = oldest.seq;
