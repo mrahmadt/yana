@@ -2,6 +2,7 @@ import { type ChatEvent, isUnread } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ChatEvents } from '../src/chat/events';
 import { RoutineScheduler } from '../src/routines/scheduler';
+import { ReminderSnooze } from '../src/routines/snooze';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -542,5 +543,128 @@ describe('assistant routines', () => {
     const { user } = (await owner.get('/api/me')).json;
     await admin.request('DELETE', `/api/people/${user.id}`);
     expect(await remaining()).toEqual([]);
+  });
+});
+
+describe('reminder snooze', () => {
+  // Its own person: the routine tests before it remove their account.
+  let owner: ReturnType<Yana['browser']>;
+  const space = async (name: string) => {
+    const { json } = await owner.post('/api/spaces', { name, assistantName: 'Nora' });
+    return { id: json.id, assistant: json.mainAssistantId, path: routes(json.mainAssistantId) };
+  };
+  beforeAll(async () => {
+    const person = { name: 'Lina', email: 'lina@example.com', password: 'correct horse 3' };
+    await admin.post('/api/people', person);
+    owner = yana.browser();
+    await owner.post('/api/auth/sign-in/email', { email: person.email, password: person.password });
+  });
+
+  // A reminder delivered by Run now, in a fresh space.
+  const delivered = async (name: string, message = 'Water the plants') => {
+    const { path, assistant } = await space(name);
+    const saved = (await owner.post(path, { ...draft, message })).json;
+    await owner.post(`${path}/${saved.id}/runs`);
+    const view = async () => (await owner.get(`/api/assistants/${assistant}/chat`)).json;
+    const chat = await view();
+    const reminder = chat.messages.at(-1);
+    const url = `/api/chats/${chat.chatId}/messages/${reminder.id}/snooze`;
+    const due = () =>
+      yana.db.pool.query("update messages set snooze_at = now() - interval '1 second' where id=$1", [reminder.id]);
+    return { path, assistant, saved, chatId: chat.chatId, reminder, url, view, due };
+  };
+
+  it('sends the words again once, keeps the routine as it was and marks the copy', async () => {
+    const { path, saved, chatId, reminder, url, view, due } = await delivered('Snooze once');
+    const before = Date.now();
+    const snoozed = await owner.post(url, { choice: '10m' });
+    expect(snoozed.status).toBe(200);
+    const until = Date.parse(snoozed.json.message.routine.snoozedUntil);
+    expect(until - before).toBeGreaterThanOrEqual(10 * 60_000 - 1000);
+    expect(until - Date.now()).toBeLessThanOrEqual(10 * 60_000);
+    expect(snoozed.json.message.routine).toMatchObject({ kind: 'reminder', revision: 1, snoozeZone: 'Asia/Riyadh' });
+    const routines = (await owner.get(path)).json.routines;
+    // The routine itself may go: the snooze belongs to the message.
+    await owner.request('DELETE', `${path}/${saved.id}`);
+    await due();
+    const hub = yana.app.get(ChatEvents);
+    const events: ChatEvent[] = [];
+    const stop = hub.subscribe((await owner.get('/api/me')).json.user.id, {
+      next: (e) => events.push(e),
+      end: () => {},
+    });
+    const snooze = yana.app.get(ReminderSnooze);
+    await Promise.all([snooze.sweep(), snooze.sweep()]);
+    await snooze.sweep();
+    stop();
+    const chat = await view();
+    expect(chat.messages).toHaveLength(2);
+    const [original, copy] = chat.messages;
+    expect(original).toMatchObject({ id: reminder.id, routine: { snoozedUntil: null, revision: 2 } });
+    expect(copy).toMatchObject({
+      text: 'Water the plants',
+      routine: { kind: 'reminder', snoozed: true, timeZone: 'Asia/Riyadh' },
+    });
+    expect(events.filter((e) => e.type === 'message').map((e) => e.type === 'message' && e.message.id)).toEqual([
+      reminder.id,
+      copy.id,
+    ]);
+    const { rows } = await yana.db.pool.query('select routine_seq from chats where id=$1', [chatId]);
+    expect(Number(rows[0].routine_seq)).toBe(copy.seq);
+    expect(routines).toHaveLength(1);
+    // The copy can be snoozed again.
+    expect((await owner.post(`/api/chats/${chatId}/messages/${copy.id}/snooze`, { choice: '1h' })).status).toBe(200);
+  });
+
+  it('replaces, cancels and refuses what is not the person’s reminder', async () => {
+    const { chatId, reminder, url, view } = await delivered('Snooze choices');
+    await owner.post(url, { choice: '1h' });
+    const tomorrow = (await owner.post(url, { choice: 'tomorrow' })).json.message.routine;
+    const localTomorrow = new Date(Date.now() + 3 * 3_600_000 + 86_400_000).toISOString().slice(0, 10);
+    expect(tomorrow).toMatchObject({ snoozedUntil: `${localTomorrow}T06:00:00.000Z`, revision: 2 });
+    const cancelled = await owner.request('DELETE', url);
+    expect(cancelled.json.message.routine).toMatchObject({ snoozedUntil: null, revision: 3 });
+    expect((await owner.request('DELETE', url)).json.message.routine.revision).toBe(3);
+    const { rows } = await yana.db.pool.query('select snooze_at from messages where id=$1', [reminder.id]);
+    expect(rows[0].snooze_at).toBeNull();
+    expect((await owner.post(url, { choice: '2h' })).status).toBe(400);
+    expect((await admin.post(url, { choice: '1h' })).status).toBe(404);
+    expect((await admin.request('DELETE', url)).status).toBe(404);
+    const other = await delivered('Another chat');
+    expect((await owner.post(url.replace(chatId, other.chatId), { choice: '1h' })).status).toBe(404);
+    await owner.post(`/api/chats/${chatId}/read`, { messageId: reminder.id, attempt: 1 });
+    // Not a reminder: a failure notice in the same chat.
+    const {
+      rows: [notice],
+    } = await yana.db.pool.query(
+      `insert into messages (chat_id, role, text, routine) values ($1, 'assistant', '', '{"kind":"failure","assistantId":"x","routineId":"x","name":null,"timeZone":"UTC","reason":"auth","paused":false}') returning id`,
+      [chatId],
+    );
+    expect((await owner.post(`/api/chats/${chatId}/messages/${notice.id}/snooze`, { choice: '1h' })).status).toBe(404);
+    expect((await view()).messages).toHaveLength(2);
+  });
+
+  it('forgets a snooze with a reminder that reset removed, and sends the kept one after a restart', async () => {
+    const { chatId, assistant, path, reminder: old, url: oldUrl } = await delivered('Snooze reset', 'Old reminder');
+    await owner.post(oldUrl, { choice: '10m' });
+    await yana.db.pool.query("update messages set created_at = now() - interval '2 days' where id=$1", [old.id]);
+    const kept = (await owner.post(path, { ...draft, message: 'Kept reminder' })).json;
+    await owner.post(`${path}/${kept.id}/runs`);
+    const messagesNow = (await owner.get(`/api/assistants/${assistant}/chat`)).json.messages;
+    const keptMessage = messagesNow.at(-1);
+    await owner.post(`/api/chats/${chatId}/messages/${keptMessage.id}/snooze`, { choice: '10m' });
+    const preview = (await owner.get(`/api/chats/${chatId}/reset-messages`)).json;
+    expect((await owner.post(`/api/chats/${chatId}/reset-messages`, { ...preview, confirm: true })).status).toBe(200);
+    await yana.db.pool.query(
+      "update messages set snooze_at = now() - interval '1 second' where snooze_at is not null and chat_id=$1",
+      [chatId],
+    );
+    await yana.restart();
+    await yana.app.get(ReminderSnooze).sweep();
+    const after = (await owner.get(`/api/assistants/${assistant}/chat`)).json.messages;
+    expect(after.map((m: { text: string }) => m.text)).toEqual(['Kept reminder', 'Kept reminder']);
+    expect(after[1].routine).toMatchObject({ snoozed: true });
+    await yana.app.get(ReminderSnooze).sweep();
+    expect((await owner.get(`/api/assistants/${assistant}/chat`)).json.messages).toHaveLength(2);
   });
 });

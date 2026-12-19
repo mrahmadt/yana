@@ -14,6 +14,7 @@ import { RoutineHooks } from './hooks';
 import { ManualRuns } from './run';
 import { runTransaction } from './run-transaction';
 import { schedule } from './schedule';
+import { ReminderSnooze } from './snooze';
 
 // Like the reply runner, bind before DBOS recovers work at server startup. The workflow stores only an ID.
 let runner: RoutineScheduler;
@@ -68,6 +69,7 @@ export class RoutineScheduler implements OnModuleDestroy {
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(ManualRuns) private readonly manual: ManualRuns,
     @Inject(RoutineHooks) private readonly hooks: RoutineHooks,
+    @Inject(ReminderSnooze) private readonly snooze: ReminderSnooze,
   ) {
     runner = this;
   }
@@ -114,6 +116,7 @@ export class RoutineScheduler implements OnModuleDestroy {
     if (ended.length) await DBOS.deleteWorkflows(ended.map((row) => row.workflowID));
     await this.manual.sweep();
     await this.hooks.sweep();
+    await this.snooze.sweep();
   }
 
   async fire(occurrence: string): Promise<void> {

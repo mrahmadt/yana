@@ -28,6 +28,7 @@ import { RoutinesController } from './routines/routines.controller';
 import { RoutinesService } from './routines/routines.service';
 import { ManualRuns } from './routines/run';
 import { RoutineScheduler } from './routines/scheduler';
+import { ReminderSnooze, SnoozeController } from './routines/snooze';
 import { RoutineWork } from './routines/work';
 import { SecretBox } from './secret-box';
 import { ServerSettingsController } from './settings/server-settings.controller';
@@ -57,6 +58,7 @@ export class AppModule {
         PeopleController,
         SavedRepliesController,
         RoutinesController,
+        SnoozeController,
         ChatController,
         MemoryController,
         OpenWorkController,
@@ -88,6 +90,7 @@ export class AppModule {
         ChatEvents,
         RoutineScheduler,
         RoutineHooks,
+        ReminderSnooze,
         RoutinesService,
         ManualRuns,
         RoutineWork,
