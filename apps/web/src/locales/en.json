@@ -1002,6 +1002,21 @@
       "allow": "Allow once",
       "deny": "Deny",
       "messageCounts": "Sending a message counts as Deny."
+    },
+    "aboutYou": {
+      "addTitle": "Add to About you",
+      "changeTitle": "Change About you",
+      "everyone": "Every assistant in every space reads About you.",
+      "now": "Now",
+      "instead": "Instead",
+      "waitsAdd": "Nothing is saved until you press Add. This waits while you keep chatting.",
+      "waitsChange": "Nothing is saved until you press Change. This waits while you keep chatting.",
+      "add": "Add",
+      "change": "Change",
+      "dismiss": "Dismiss",
+      "added": "Added to About you: <text>{{content}}</text>",
+      "changed": "Changed in About you: <text>{{content}}</text>",
+      "dismissed": "Not added to About you."
     }
   },
   "savedReplies": {

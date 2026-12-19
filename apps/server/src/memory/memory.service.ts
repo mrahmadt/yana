@@ -67,8 +67,9 @@ export class MemoryService {
     return ((await this.settings.get()).memory as MemorySettings | null)?.mode ?? 'off';
   }
 
-  async notes(assistantId: string): Promise<string> {
-    const [row] = await this.db
+  // Read through `db` when given (a transaction that fits a message's files), so as not to take a second connection.
+  async notes(assistantId: string, db: Pick<Db, 'select'> = this.db): Promise<string> {
+    const [row] = await db
       .select({ content: memoryNotes.content })
       .from(memoryNotes)
       .where(eq(memoryNotes.assistantId, assistantId));
@@ -122,7 +123,7 @@ export class MemoryService {
     if (!changed) throw new ConflictException(NOTES_CHANGED);
   }
 
-  private remember(assistantId: string, userId: string): RunTool {
+  remember(assistantId: string, userId: string): RunTool {
     return {
       description: REMEMBER,
       input: RememberInput,
