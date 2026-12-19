@@ -842,7 +842,7 @@ describe('Basic memory', () => {
     const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Hi' });
     await page.ended(sent.json.reply.id);
     page.close();
-    expect(offeredIn(ai.requests.at(-1))).toEqual(['routine', 'web_fetch']);
+    expect(offeredIn(ai.requests.at(-1))).toEqual(['open_work_add', 'open_work_update', 'routine', 'web_fetch']);
     expect(lastSystem()).toContain('or save notes outside this chat');
     // The notes are hidden, and /api/me says so.
     expect((await admin.get(`/api/assistants/${assistantId}/memory`)).status).toBe(404);
@@ -867,7 +867,13 @@ describe('Basic memory', () => {
     expect(told).toEqual(['running', 'running', 'done', 'done']);
     expect((await memoryOf()).notes).toBe('My sister is Lina\nPrefers short answers');
     // The first request offered the tool and the guide; the next gave the model what remember did.
-    expect(offeredIn(ai.requests.at(-2))).toEqual(['remember', 'routine', 'web_fetch']);
+    expect(offeredIn(ai.requests.at(-2))).toEqual([
+      'open_work_add',
+      'open_work_update',
+      'remember',
+      'routine',
+      'web_fetch',
+    ]);
     expect(lastSystem()).toContain('Keep stable facts about the person');
     expect(lastSystem()).not.toContain('or save notes outside this chat');
     expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('added');
@@ -1040,7 +1046,14 @@ describe('Advanced memory', () => {
     expect(lastUser()).toContain('Likes green tea');
     expect(lastSystem()).not.toContain('Likes green tea');
     expect(lastSystem()).toContain('memory_search');
-    expect(offeredIn(ai.requests.at(-1))).toEqual(['memory_search', 'remember', 'routine', 'web_fetch']);
+    expect(offeredIn(ai.requests.at(-1))).toEqual([
+      'memory_search',
+      'open_work_add',
+      'open_work_update',
+      'remember',
+      'routine',
+      'web_fetch',
+    ]);
     // memory_search finds facts that were not recalled.
     ai.calls.push({ name: 'memory_search', args: [{ query: 'nurse job' }] });
     const searched = await say('Where do I work?');
@@ -5351,7 +5364,7 @@ describe('pdfs', () => {
     const long = (await upload('minutes.pdf', fixture('long.pdf'))).json;
     expect(long.pages).toBe(30);
     await yana.db.pool.query(
-      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || '{"contextWindow": 12000}'::jsonb else m end) from jsonb_array_elements(models) m) where id = $1`,
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || '{"contextWindow": 14000}'::jsonb else m end) from jsonb_array_elements(models) m) where id = $1`,
       [connectionId],
     );
     try {
