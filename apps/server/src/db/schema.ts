@@ -245,6 +245,7 @@ export const routines = pgTable(
       .notNull()
       .default('reminder'),
     onlyWhenNeeded: boolean('only_when_needed').notNull().default(false),
+    endAfterReport: boolean('end_after_report').notNull().default(false),
     // Manual work has no schedule.
     date: text('date'),
     time: text('time'),

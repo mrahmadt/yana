@@ -1,4 +1,10 @@
-import { RoutineInputSchema, RoutinePreviewSchema, type RoutineRun, RoutineSwitchSchema } from '@app/contracts';
+import {
+  RoutineDecisionSchema,
+  RoutineInputSchema,
+  RoutinePreviewSchema,
+  type RoutineRun,
+  RoutineSwitchSchema,
+} from '@app/contracts';
 import {
   Body,
   Controller,
@@ -97,6 +103,19 @@ export class RoutinesController {
   @Post('preview')
   preview(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.service.preview(scope(request, id), parseBody(RoutinePreviewSchema, body));
+  }
+
+  @Post('proposals/:replyId/:proposalId')
+  @HttpCode(204)
+  decide(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('replyId', ParseUUIDPipe) replyId: string,
+    @Param('proposalId', ParseUUIDPipe) proposalId: string,
+    @Body() body: unknown,
+  ) {
+    const { decision } = parseBody(RoutineDecisionSchema, body);
+    return this.service.decide(scope(request, id), replyId, proposalId, decision);
   }
 
   @Post()

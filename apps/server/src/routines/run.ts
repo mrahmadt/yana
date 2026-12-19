@@ -137,12 +137,19 @@ export class ManualRuns implements OnModuleDestroy {
       const result = await this.work.perform(task, runId, startedAt, run.timeZone, controller.signal, dueAt);
       if (this.closing) return new Promise<never>(() => {});
       const event = await this.db.transaction(async (tx) => {
+        if (result.end)
+          await tx.select({ id: routines.id }).from(routines).where(eq(routines.id, task.id)).for('update');
         const [won] = await tx
           .update(routineRuns)
           .set({ status: result.quiet ? 'quiet' : 'complete', finishedAt: sql`clock_timestamp()` })
           .where(active(runId))
           .returning({ id: routineRuns.id });
         if (!won || result.quiet) return;
+        if (result.end)
+          await tx
+            .update(routines)
+            .set({ done: true, enabled: false, occurrenceId: randomUUID() })
+            .where(and(mine(task), eq(routines.id, task.id)));
         return deliver(
           tx,
           task,

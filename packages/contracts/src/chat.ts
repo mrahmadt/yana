@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { MessageFile } from './files';
 import type { EffortLevel, MemorySettings } from './index';
+import type { RoutineProposal } from './routines';
 
 // The assistant chat: its messages, what a page is told while it is open, and how a page puts the two together.
 
@@ -100,6 +101,7 @@ export type ToolCall = {
   file?: MessageFile;
   // A plain reminder action in this assistant's chat. Never the message or the previous values.
   reminder?: { assistantId: string; id: string; receiptId?: string; undone?: boolean };
+  proposal?: RoutineProposal;
 };
 
 export type RoutineMessage =
@@ -230,8 +232,21 @@ function newer(current: ChatMessage, next: ChatMessage): ChatMessage {
   // An ended reply only gains calls afterwards, as when memory learns from it: the copy with more is the later one.
   // Keep going is only ever taken away within a try: the copy without it is the later one.
   if (current.status !== 'streaming' && next.status !== 'streaming') {
-    if (next.tools.length !== current.tools.length) return next.tools.length > current.tools.length ? next : current;
-    return current.continuable && !next.continuable ? next : current;
+    const later =
+      next.tools.length !== current.tools.length
+        ? next.tools.length > current.tools.length
+        : current.continuable && !next.continuable;
+    const kept = later ? next : current;
+    const answered = (later ? current : next).tools.find((call) => call.proposal?.decision);
+    if (
+      !answered ||
+      !kept.tools.some((call) => call.proposal?.id === answered.proposal?.id && !call.proposal?.decision)
+    )
+      return kept;
+    return {
+      ...kept,
+      tools: kept.tools.map((call) => (call.proposal?.id === answered.proposal?.id ? answered : call)),
+    };
   }
   if (current.status !== 'streaming') return current;
   if (next.status !== 'streaming') return next;
