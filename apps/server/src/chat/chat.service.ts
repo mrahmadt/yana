@@ -61,7 +61,7 @@ import { drawPages } from '../files/pdf';
 import { FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
-import { OpenWorkService, shortId } from '../open-work/open-work.service';
+import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/open-work.service';
 import { openWorkTools } from '../open-work/tools';
 import { kindOf } from '../quiet-errors';
 import { RoutinesService } from '../routines/routines.service';
@@ -118,6 +118,9 @@ import {
   dayOf,
   fitConversation,
   instructionsFor,
+  type OpenWorkLine,
+  openWorkBlock,
+  openWorkGuide,
   recallBlock,
   stampOf,
   webReferences,
@@ -188,7 +191,8 @@ type Run = {
     pdf?: { message: boolean; tool: boolean };
     practice?: boolean;
     // The open items as the reply read them when it started, saved so that a recovered reply sends the same instructions.
-    // Missing on a reply that began on a build without open work: it has neither the block nor the tools.
+    // Missing on a reply whose model's window is below OPEN_WORK_MIN_WINDOW, or that began on a build without open work:
+    // it has neither the list nor the tools.
     openWork?: { id: string; title: string; notes: string; added: string }[];
   };
   // Requests for approval made so far, in order (the same order when a recovered reply makes them again); the tools
@@ -778,6 +782,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     let free =
       room -
       Math.min(FIXED_ALLOWANCE, Math.floor(room / 4)) -
+      (await this.openWorkCost(chat, model, tokensOf, db)) -
       tokensOf(others) -
       otherImages -
       references.reduce((sum, each) => sum + each, 0);
@@ -845,6 +850,28 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       else plan.push({ end: null, included: false });
     }
     return plan;
+  }
+
+  // The open items as a reply reads them: short ids, and the day each was added in the person's time zone.
+  private async openWorkLines(assistantId: string, zone: string): Promise<OpenWorkLine[]> {
+    return (await this.openWork.open(assistantId)).map((item) => ({
+      id: shortId(item.id),
+      title: item.title,
+      notes: item.notes,
+      added: dayOf(item.createdAt, zone),
+    }));
+  }
+
+  // What open work adds to a reply's request, as the files of a message are fitted: its guide, its tools and the list
+  // as it is now. Nothing below OPEN_WORK_MIN_WINDOW, where a reply has none of it.
+  private async openWorkCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number, db: Reader) {
+    if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
+    const [person] = await db.select({ name: user.name }).from(user).where(eq(user.id, chat.userId));
+    const first = person?.name.trim().split(/\s+/)[0] || 'the person';
+    const lines = await this.openWorkLines(chat.assistantId, 'UTC');
+    return tokensOf(
+      `${openWorkGuide(true)}\n\n${toolsTextOf(openWorkTools(this.openWork, chat.assistantId, chat.userId))}\n\n${openWorkBlock(first, lines)}`,
+    );
   }
 
   // Files added in the message box that a sent message carries: they wait to be described after its reply, with its
@@ -2201,12 +2228,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ownSearch: ownSearch !== null,
       // The practice action, while the server offers it: a recovered reply offers what the first try did.
       practice: this.config.APPROVAL_PRACTICE === 'on',
-      openWork: (await this.openWork.open(assistant.id)).map((item) => ({
-        id: shortId(item.id),
-        title: item.title,
-        notes: item.notes,
-        added: dayOf(item.createdAt, zone),
-      })),
+      // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
+      openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
     }));
     // A recovered reply may already show a reminder from its own saved steps. It gets the same ID
     // on replay. Only Try again inherits changes that the model must not make a second time.

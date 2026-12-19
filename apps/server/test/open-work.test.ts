@@ -2,6 +2,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ChatMessage, ToolCall } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { multiplierOf, roomOf } from '../src/chat/size';
 import { OpenWorkService } from '../src/open-work/open-work.service';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -22,6 +23,9 @@ async function startFakeAi() {
     script: [] as ({ calls: { name: string; args: Record<string, unknown> }[] } | { text: string })[],
     requests: [] as Request[],
     refuseTools: false,
+    // The next reply request is refused as too long, after `beforeRefusal` ran.
+    refuseOnce: false,
+    beforeRefusal: async () => {},
   };
   const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
     response.write(
@@ -46,6 +50,16 @@ async function startFakeAi() {
     request.on('end', () => {
       const parsed = JSON.parse(body);
       const reply = String(parsed.messages?.[0]?.content ?? '').includes(INSTRUCTIONS);
+      if (reply && state.refuseOnce) {
+        state.refuseOnce = false;
+        state.requests.push(parsed);
+        void state.beforeRefusal().then(() => {
+          response.statusCode = 400;
+          response.setHeader('content-type', 'application/json');
+          response.end(JSON.stringify({ error: { message: 'prompt is too long: 40000 tokens > 30000 maximum' } }));
+        });
+        return;
+      }
       if (reply && state.refuseTools && parsed.tools) {
         response.statusCode = 400;
         response.setHeader('content-type', 'application/json');
@@ -306,6 +320,115 @@ describe('the service', () => {
     expect((await work.list(assistantId)).map((row) => [row.title, row.notes])).toEqual([['Log in for me later', '']]);
   });
 
+  it('refuses a secret split between the title and the notes, also as an update would leave it', async () => {
+    const { assistantId } = await newChat();
+    const userId = await userIdOf();
+    expect(await work.add(assistantId, userId, { title: 'Gate PIN', notes: '4821' })).toEqual({ error: 'secret' });
+    const added = await work.add(assistantId, userId, { title: 'Gate PIN' });
+    if (!('item' in added)) throw new Error('not added');
+    const id = short(added.item.id);
+    expect(await work.update(assistantId, id, { notes: '4821' })).toEqual({ error: 'secret' });
+    const plain = await work.add(assistantId, userId, { title: 'Open the gate', notes: '4821' });
+    if (!('item' in plain)) throw new Error('not added');
+    expect(await work.update(assistantId, short(plain.item.id), { title: 'Gate PIN' })).toEqual({ error: 'secret' });
+    expect(await work.update(assistantId, short(plain.item.id), { title: 'Password: lavender' })).toEqual({
+      error: 'secret',
+    });
+    expect((await work.list(assistantId)).map((row) => [row.title, row.notes])).toEqual([
+      ['Gate PIN', ''],
+      ['Open the gate', '4821'],
+    ]);
+  });
+
+  it('checks a secret before the limit', async () => {
+    const { assistantId } = await newChat();
+    const userId = await userIdOf();
+    for (let at = 0; at < 20; at++) await work.add(assistantId, userId, { title: `Item ${at}` });
+    expect(await work.add(assistantId, userId, { title: 'Log in', notes: 'Password: lavender' })).toEqual({
+      error: 'secret',
+    });
+    expect(await work.add(assistantId, userId, { title: 'One more' })).toEqual({ error: 'full' });
+  });
+
+  it('takes only an id of exactly eight hexadecimal characters, bare or in square brackets', async () => {
+    const { assistantId } = await newChat();
+    const added = await work.add(assistantId, await userIdOf(), { title: 'Only one' });
+    if (!('item' in added)) throw new Error('not added');
+    const id = short(added.item.id);
+    for (const wrong of [`${id}, 98761002`, `${id}0`, `[${id}`, `${id}]`, `[${id}] and more`, id.slice(0, 7)])
+      expect(await work.update(assistantId, wrong, { status: 'done' })).toMatchObject({
+        error: 'unknown',
+        open: [{ title: 'Only one' }],
+      });
+    expect((await work.list(assistantId))[0]?.status).toBe('open');
+    expect(await work.update(assistantId, ` [${id.toUpperCase()}] `, { status: 'done' })).toMatchObject({
+      change: 'done',
+    });
+  });
+
+  it('answers a missing item when it is deleted while the page ticks it', async () => {
+    const chat = await newChat();
+    const added = await work.add(chat.assistantId, await userIdOf(), { title: 'Going away' });
+    if (!('item' in added)) throw new Error('not added');
+    const client = await yana.db.pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('delete from open_work where id = $1', [added.item.id]);
+      const ticked = admin.patch(`${chat.path}/${added.item.id}`, { status: 'done' });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await client.query('commit');
+      expect((await ticked).status).toBe(404);
+    } finally {
+      client.release();
+    }
+  });
+
+  it('keeps the limit when the page opens an item again while the model adds', async () => {
+    for (let round = 0; round < 3; round++) {
+      const { assistantId } = await newChat();
+      const userId = await userIdOf();
+      for (let at = 0; at < 19; at++) await work.add(assistantId, userId, { title: `Item ${at}` });
+      const done = await work.add(assistantId, userId, { title: 'Done one' });
+      if (!('item' in done)) throw new Error('not added');
+      await work.setStatus(assistantId, done.item.id, 'done');
+      await Promise.all([
+        work.setStatus(assistantId, done.item.id, 'open'),
+        work.add(assistantId, userId, { title: 'Racing A' }),
+        work.add(assistantId, userId, { title: 'Racing B' }),
+      ]);
+      expect(await work.open(assistantId)).toHaveLength(20);
+    }
+  });
+
+  it('removes done items older than 30 days when an item is added, and when a reply reads the list', async () => {
+    const { assistantId } = await newChat();
+    const userId = await userIdOf();
+    let count = 0;
+    const old = async () => {
+      count += 1;
+      const added = await work.add(assistantId, userId, { title: `Old item ${'again '.repeat(count)}` });
+      if (!('item' in added)) throw new Error('not added');
+      await yana.db.pool.query(
+        "update open_work set status = 'done', done_at = now() - interval '31 days' where id = $1",
+        [added.item.id],
+      );
+    };
+    const done = async () =>
+      (
+        await yana.db.pool.query(
+          "select count(*)::int as n from open_work where assistant_id = $1 and status = 'done'",
+          [assistantId],
+        )
+      ).rows[0].n;
+    await old();
+    expect(await done()).toBe(1);
+    await work.add(assistantId, userId, { title: 'New' });
+    expect(await done()).toBe(0);
+    await old();
+    await work.open(assistantId);
+    expect(await done()).toBe(0);
+  });
+
   it('deletes a done item 30 days after it was done, when the list is read or added to', async () => {
     const { assistantId } = await newChat();
     const userId = await userIdOf();
@@ -344,7 +467,7 @@ describe('the tools and the list', () => {
     expect(systemOf()).toContain(
       'Your open work:\n- Open work is your list of work you will do for the person. It is at the end of these instructions inside <open_work>; with no such block, the list is empty.',
     );
-    expect(systemOf()).toContain('Use routine only when the person directly asks for a reminder.');
+    expect(systemOf()).toContain('What routine saves is not an open work item.');
 
     await chat.say('Thanks');
     const asked = ai.requests.at(-1);
@@ -410,40 +533,60 @@ describe('the tools and the list', () => {
   });
 
   it('counts the list in the room of the request', async () => {
-    const chat = await newChat();
-    const userId = await userIdOf();
-    const windowIs = (tokens: number | null) =>
-      yana.db.pool.query(
-        `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb where id = $1`,
-        [connectionId, tokens],
-      );
-    // Yana's count of the request, without and with a full list in Arabic.
-    const estimate = async () =>
+    // Yana's count of a request, from the newest usage row of an assistant.
+    const estimate = async (assistantId: string) =>
       (
         await yana.db.pool.query(
           'select estimate from ai_usage where assistant_id = $1 order by created_at desc limit 1',
-          [chat.assistantId],
+          [assistantId],
         )
       ).rows[0].estimate as number;
-    await chat.say('Hello');
-    const without = await estimate();
+    const userId = await userIdOf();
+    const empty = await newChat();
+    await empty.say('x');
+    const plain = await estimate(empty.assistantId);
+    const words = await newChat();
+    await words.say(`x ${'عربي '.repeat(4000)}`);
+    const perWord = ((await estimate(words.assistantId)) - plain) / 4000;
+    const chat = await newChat();
     for (let at = 0; at < 20; at++)
       await work.add(chat.assistantId, userId, { title: `مهمة ${at} ${'ع'.repeat(100)}`, notes: 'ن'.repeat(400) });
-    await chat.say('Hello');
-    const full = await estimate();
-    expect(full - without).toBeGreaterThan(4000);
-    // A window whose room (three quarters of it, less a margin) lies between the two, with the room for tools.
-    await windowIs(Math.ceil(((without + full) / 2 + 1000 + 64) / 0.75));
+    await chat.say('x');
+    const list = (await estimate(chat.assistantId)) - plain;
+    expect(list).toBeGreaterThan(4000);
+    // The room at the default window of 32,000 tokens, less the 1,000 kept for tools, in raw tokens (this chat is not
+    // calibrated yet): a message that leaves half the list's size free without it, and so does not fit with it.
+    const room = (roomOf(32_000, null) - 1_000) / multiplierOf(undefined);
+    const message = `x ${'عربي '.repeat(Math.floor((room - plain - list / 2) / perWord))}`;
+    expect(await chat.say(message)).toMatchObject({
+      status: 'failed',
+      error: 'This message is too long for test-model. Shorten it, or choose a model with a larger context window.',
+    });
+    await yana.db.pool.query('delete from open_work where assistant_id = $1', [chat.assistantId]);
+    expect((await chat.say(message)).status).toBe('complete');
+  });
+
+  it('keeps the list it read when it started, also when it builds its request again after a refusal', async () => {
+    const chat = await newChat();
+    const userId = await userIdOf();
+    // Earlier messages that the smaller request leaves out.
+    for (let at = 0; at < 3; at++) await chat.say(`Older ${at} ${'word '.repeat(3000)}`);
+    await work.add(chat.assistantId, userId, { title: 'Read at the start' });
+    ai.refuseOnce = true;
+    ai.beforeRefusal = async () => {
+      await work.add(chat.assistantId, userId, { title: 'Added meanwhile' });
+    };
+    const before = ai.requests.length;
     try {
-      expect(await chat.say('Hello')).toMatchObject({
-        status: 'failed',
-        error: 'This message is too long for test-model. Shorten it, or choose a model with a larger context window.',
-      });
-      await yana.db.pool.query('delete from open_work where assistant_id = $1', [chat.assistantId]);
       expect((await chat.say('Hello')).status).toBe('complete');
     } finally {
-      await windowIs(null);
+      ai.beforeRefusal = async () => {};
+      await yana.db.pool.query(`update ai_connections set limits = '{}'::jsonb where id = $1`, [connectionId]);
     }
+    const [refused, smaller] = ai.requests.slice(before);
+    expect(listOf(refused)).toContain('Read at the start');
+    expect(listOf(smaller)).toContain('Read at the start');
+    expect(listOf(smaller)).not.toContain('Added meanwhile');
   });
 
   it('reads the list again on Keep going', async () => {
@@ -515,6 +658,73 @@ describe('the tools and the list', () => {
       expect(JSON.stringify(request.messages)).not.toContain('Compare the laptops');
       expect(toolsOf(request).filter((name) => name.startsWith('open_work'))).toEqual([]);
     }
+  });
+});
+
+describe('the window', () => {
+  const windowIs = (tokens: number | null) =>
+    yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb where id = $1`,
+      [connectionId, tokens],
+    );
+  const fourteen = async (assistantId: string) => {
+    const userId = await userIdOf();
+    for (let at = 0; at < 14; at++)
+      await work.add(assistantId, userId, { title: `Ordinary item number ${at}`, notes: 'Waiting for the details.' });
+  };
+
+  it('gives a model below 32,000 tokens nothing of open work, with a file and 14 items', async () => {
+    const chat = await newChat();
+    await fourteen(chat.assistantId);
+    expect(
+      (await admin.upload(`/api/assistants/${chat.assistantId}/files`, 'notes.txt', Buffer.from('Some notes.'))).status,
+    ).toBe(201);
+    await windowIs(8_192);
+    try {
+      expect((await chat.say('Hi')).status).toBe('complete');
+    } finally {
+      await windowIs(null);
+    }
+    expect(toolsOf().filter((name) => name.startsWith('open_work'))).toEqual([]);
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).not.toContain('open_work');
+    expect(systemOf()).not.toContain('Open work');
+    expect(systemOf()).not.toContain('Ordinary item number');
+  });
+
+  it('gives a model of exactly 32,000 tokens open work', async () => {
+    const chat = await newChat();
+    await fourteen(chat.assistantId);
+    await windowIs(32_000);
+    try {
+      expect((await chat.say('Hi')).status).toBe('complete');
+    } finally {
+      await windowIs(null);
+    }
+    expect(toolsOf()).toEqual(expect.arrayContaining(['open_work_add', 'open_work_update']));
+    expect(listOf()).toContain('Ordinary item number 13');
+  });
+
+  it('lets a long file give way to a full list at 32,000 tokens, never failing where it would fit without open work', async () => {
+    const chat = await newChat();
+    const userId = await userIdOf();
+    for (let at = 0; at < 20; at++)
+      await work.add(chat.assistantId, userId, { title: `مهمة ${at} ${'ع'.repeat(100)}`, notes: 'ن'.repeat(400) });
+    const long = Array.from({ length: 4000 }, (_, at) => `Line ${at} of the report, with a few words in it.`).join(
+      '\n',
+    );
+    const file = await admin.upload(`/api/assistants/${chat.assistantId}/files`, 'report.txt', Buffer.from(long));
+    expect(file.status).toBe(201);
+    await windowIs(32_000);
+    try {
+      const sent = await admin.post(`/api/chats/${chat.chatId}/messages`, { text: 'Read this', files: [file.json.id] });
+      expect(sent.status).toBe(201);
+      expect(await chat.ended(sent.json.reply.id)).toMatchObject({ status: 'complete' });
+    } finally {
+      await windowIs(null);
+    }
+    const sentText = JSON.stringify(ai.requests.at(-1)?.messages.slice(1));
+    expect(sentText).toContain('The file goes on');
+    expect(listOf()).toContain('مهمة 19');
   });
 });
 

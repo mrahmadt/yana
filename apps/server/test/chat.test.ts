@@ -2996,7 +2996,7 @@ describe('long chats', () => {
       status: 'failed',
       error: 'This chat is too long for test-model. Try again, or choose a model with a larger context window.',
     });
-    await windowIs(3_000);
+    await windowIs(2_000);
     expect((await say('x'.repeat(20_000))).ended).toMatchObject({
       status: 'failed',
       error: 'This message is too long for test-model. Shorten it, or choose a model with a larger context window.',
@@ -6283,7 +6283,7 @@ describe('pdfs', () => {
     const long = (await upload('minutes.pdf', fixture('long.pdf'))).json;
     expect(long.pages).toBe(30);
     await yana.db.pool.query(
-      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || '{"contextWindow": 16000}'::jsonb else m end) from jsonb_array_elements(models) m) where id = $1`,
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || '{"contextWindow": 12000}'::jsonb else m end) from jsonb_array_elements(models) m) where id = $1`,
       [connectionId],
     );
     try {
