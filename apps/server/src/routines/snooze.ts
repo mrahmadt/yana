@@ -146,7 +146,8 @@ export class ReminderSnooze {
       const copy = await deliver(tx, chat, message.text, {
         kind: 'reminder',
         dueAt: message.snoozeAt.toISOString(),
-        timeZone: routine.timeZone,
+        // The zone of the space when it was snoozed, so the copy's due time reads as chosen.
+        timeZone: routine.snoozeZone ?? routine.timeZone,
         snoozed: true,
       });
       return { chat, original, copy };

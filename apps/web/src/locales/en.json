@@ -145,7 +145,8 @@
       "tomorrow": "Tomorrow at 9:00",
       "until": "Snoozed until {{date}}",
       "cancel": "Cancel snooze",
-      "copy": "Snoozed reminder"
+      "copy": "Snoozed reminder",
+      "late": "Snoozed reminder · Due {{date}} ({{zone}})"
     },
     "type": "Type",
     "work": "The assistant does the work",
