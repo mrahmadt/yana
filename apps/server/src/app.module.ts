@@ -21,6 +21,7 @@ import { MemoryController } from './memory/memory.controller';
 import { MemoryService } from './memory/memory.service';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
+import { RoutineHooks } from './routines/hooks';
 import { RoutinesController } from './routines/routines.controller';
 import { RoutinesService } from './routines/routines.service';
 import { ManualRuns } from './routines/run';
@@ -83,6 +84,7 @@ export class AppModule {
         RemoteAccessService,
         ChatEvents,
         RoutineScheduler,
+        RoutineHooks,
         RoutinesService,
         ManualRuns,
         RoutineWork,

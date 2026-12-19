@@ -30,6 +30,7 @@ import {
   chats,
   messages,
   routineChanges,
+  routineEvents,
   routineRuns,
   routines,
   serverSettings,
@@ -40,6 +41,7 @@ import { parseBody } from '../http';
 import { looksLikeSecret } from '../memory/secret-like';
 import { DB } from '../tokens';
 import { dueInstant, localMinute } from './clock';
+import { dropWaiting } from './delivery';
 import { intervalStart, pattern, schedule } from './schedule';
 import type { RoutineCommand } from './tool';
 
@@ -154,8 +156,11 @@ function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, 
   if (sensitive(draft)) throw new BadRequestException('Keep passwords and codes out of routine instructions.');
   const prior = row && timing(row);
   const { message, name } = draft;
-  const when =
-    draft.schedule === undefined
+  // One trigger: a schedule, the address, or neither (by hand only). A new schedule replaces the address.
+  const webhook = draft.webhook ?? (draft.schedule ? false : (row?.webhook ?? false));
+  const when = webhook
+    ? null
+    : draft.schedule === undefined
       ? prior
       : draft.schedule && definition(prior, { ...draft.schedule, message, name }, clock);
   const onlyWhenNeeded = draft.onlyWhenNeeded ?? row?.onlyWhenNeeded ?? false;
@@ -171,13 +176,15 @@ function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, 
     time: when?.time ?? null,
     repeat: when?.repeat ?? null,
     start: when?.start ?? null,
-    enabled: when ? (when.enabled ?? prior?.enabled ?? true) : false,
+    enabled: when ? (when.enabled ?? prior?.enabled ?? true) : webhook ? (row?.webhook ? row.enabled : true) : false,
     done: when ? (when.done ?? prior?.done ?? false) : false,
+    webhook,
+    hookKey: webhook ? row?.hookKey : null,
   };
 }
 
-function planOf(row: ReturnType<typeof workValues>, clock: Clock): WorkPlan {
-  const { date, time, repeat, name, message, onlyWhenNeeded, endAfterReport, done } = row;
+function planOf(row: Omit<ReturnType<typeof workValues>, 'hookKey'>, clock: Clock): WorkPlan {
+  const { date, time, repeat, name, message, onlyWhenNeeded, endAfterReport, done, webhook } = row;
   const start = row.start ?? (date && time ? { date, time } : null);
   const next =
     !date || !time || !start || done
@@ -190,7 +197,8 @@ function planOf(row: ReturnType<typeof workValues>, clock: Clock): WorkPlan {
     message,
     onlyWhenNeeded,
     endAfterReport,
-    paused: !!start && !row.enabled && !done,
+    webhook,
+    paused: (!!start || webhook) && !row.enabled && !done,
     done,
     schedule: start ? { date: start.date, time: start.time, repeat, next } : null,
   };
@@ -337,6 +345,11 @@ export class RoutinesService {
         failure: task.causes[0] ?? null,
         autoPaused: task.autoPaused,
         lastStatus,
+        webhook: task.webhook,
+        enabled: task.enabled,
+        hasKey: !!task.hookKey,
+        refused: task.hookRefused,
+        refusedAt: task.hookRefusedAt?.toISOString() ?? null,
         schedule: when ? view(when, clock) : null,
       };
     });
@@ -390,6 +403,12 @@ export class RoutinesService {
       .from(routineRuns)
       .where(and(eq(routineRuns.routineId, id), eq(routineRuns.status, 'running')));
     if (active) throw new ConflictException('Stop this run before changing the routine.');
+    const [waiting] = await tx
+      .select({ id: routineEvents.id })
+      .from(routineEvents)
+      .where(and(eq(routineEvents.routineId, id), eq(routineEvents.claimed, false)))
+      .limit(1);
+    if (waiting) throw new ConflictException('Requests are waiting for this routine. Try again in a moment.');
     return item;
   }
 
@@ -404,12 +423,15 @@ export class RoutinesService {
     const prior = row && timing(row);
     let values: Partial<typeof routines.$inferInsert>;
     if ('enabled' in draft) {
-      if (!prior) throw missing();
-      values = prior.enabled === draft.enabled ? {} : switched(prior, draft.enabled, clock);
+      if (row?.webhook) values = row.enabled === draft.enabled ? {} : { enabled: draft.enabled };
+      else if (!prior) throw missing();
+      else values = prior.enabled === draft.enabled ? {} : switched(prior, draft.enabled, clock);
     } else values = workValues(row, draft, clock);
-    // A deliberate restart begins a new streak. A mere edit never reactivates a paused schedule.
+    // A deliberate restart begins a new streak. A mere edit never reactivates a paused schedule or address.
     if (row && values.enabled && !row.enabled) values = { ...values, failures: 0, causes: [], autoPaused: false };
-    else if (values.date === null) values.autoPaused = false;
+    else if (values.date === null && !values.webhook) values.autoPaused = false;
+    // Requests that wait were sent for the routine as it was.
+    if (row?.webhook && Object.keys(values).length) await dropWaiting(tx, row.id);
     let id = row?.id;
     if (row) {
       if (Object.keys(values).length)
@@ -435,6 +457,13 @@ export class RoutinesService {
       if ('kind' in change && change.kind === 'work')
         return this.work(tx, owner, id ? await this.idle(tx, owner, id) : null, change, clock);
       if (id && 'enabled' in change) {
+        // An address can be paused while it runs: the run finishes, and nothing more is accepted.
+        const [hook] = await tx
+          .select()
+          .from(routines)
+          .where(and(mine(owner), eq(routines.id, id), eq(routines.webhook, true)))
+          .for('update');
+        if (hook) return this.work(tx, owner, hook, change, clock);
         const item = await this.idle(tx, owner, id);
         if (item.kind === 'work') return this.work(tx, owner, item, change, clock);
       }
@@ -557,13 +586,14 @@ export class RoutinesService {
       : [];
     if (input.id && (!row || sensitive(row))) throw missing();
     const previous = row ? timing(row) : null;
-    const manual = row && !previous && !input.date && !input.time && !input.minutes && !input.repeat;
+    const manual = input.webhook || (row && !previous && !input.date && !input.time && !input.minutes && !input.repeat);
     const draft = parseBody(WorkInputSchema, {
       kind: 'work',
       name: fullField(input.name, row?.name, 100),
       message: fullField(input.message, row?.message, 300),
       onlyWhenNeeded: input.onlyWhenNeeded ?? (input.endAfterReport ? true : undefined),
       endAfterReport: input.endAfterReport,
+      webhook: input.webhook,
       schedule: manual ? null : chatTime(input, previous, call.sentAt, clock.timeZone),
     });
     const after = planOf(workValues(row ?? null, draft, clock), clock);
@@ -624,7 +654,7 @@ export class RoutinesService {
           (first && Date.parse(first) <= clock.now.getTime())
         )
           throw new ConflictException('This task or its next time has changed. Ask for a new proposal.');
-        const { schedule, name, message, onlyWhenNeeded, endAfterReport } = after;
+        const { schedule, name, message, onlyWhenNeeded, endAfterReport, webhook } = after;
         const saved = await this.work(
           tx,
           owner,
@@ -635,6 +665,7 @@ export class RoutinesService {
             message,
             onlyWhenNeeded,
             endAfterReport,
+            webhook,
             version: before?.version,
             schedule: schedule && {
               date: schedule.date,

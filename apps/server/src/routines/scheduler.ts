@@ -10,7 +10,9 @@ import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { dueInstant } from './clock';
 import { deliver, trimHistory } from './delivery';
-import { ManualRuns, runTransaction } from './run';
+import { RoutineHooks } from './hooks';
+import { ManualRuns } from './run';
+import { runTransaction } from './run-transaction';
 import { schedule } from './schedule';
 
 // Like the reply runner, bind before DBOS recovers work at server startup. The workflow stores only an ID.
@@ -65,6 +67,7 @@ export class RoutineScheduler implements OnModuleDestroy {
     @Inject(DB) private readonly db: Db,
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(ManualRuns) private readonly manual: ManualRuns,
+    @Inject(RoutineHooks) private readonly hooks: RoutineHooks,
   ) {
     runner = this;
   }
@@ -110,6 +113,7 @@ export class RoutineScheduler implements OnModuleDestroy {
     });
     if (ended.length) await DBOS.deleteWorkflows(ended.map((row) => row.workflowID));
     await this.manual.sweep();
+    await this.hooks.sweep();
   }
 
   async fire(occurrence: string): Promise<void> {
