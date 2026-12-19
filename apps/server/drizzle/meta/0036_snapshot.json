@@ -1,5 +1,5 @@
 {
-  "id": "85eb6f2a-f3a3-4007-ba87-8f4035557138",
+  "id": "6b10f1bd-8fca-467c-bc87-db0cc2702bb1",
   "prevId": "442cc2a7-ae7a-47b6-b6d6-58c4e3009225",
   "version": "7",
   "dialect": "postgresql",
@@ -2064,6 +2064,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "memory": {
+          "name": "memory",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "model": {
           "name": "model",
           "type": "text",
@@ -2072,12 +2078,6 @@
         },
         "ended_at": {
           "name": "ended_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "snooze_at": {
-          "name": "snooze_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -2140,22 +2140,6 @@
           ],
           "isUnique": false,
           "where": "\"messages\".\"continuation\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "messages_snooze_idx": {
-          "name": "messages_snooze_idx",
-          "columns": [
-            {
-              "expression": "snooze_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"messages\".\"snooze_at\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
