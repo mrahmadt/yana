@@ -764,3 +764,27 @@ export const approvals = pgTable(
     index('approvals_message_idx').on(table.messageId),
   ],
 );
+
+// What an assistant owes the person: a promise for later, or work that waits for something. At most OPEN_WORK_MAX open
+// items per assistant; a done item is deleted 30 days after it was done, when the list is read or added to.
+export const openWork = pgTable(
+  'open_work',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    notes: text('notes').notNull().default(''),
+    status: text('status', { enum: ['open', 'done'] })
+      .notNull()
+      .default('open'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    doneAt: timestamp('done_at', { withTimezone: true }),
+  },
+  (table) => [index('open_work_assistant_status_idx').on(table.assistantId, table.status)],
+);

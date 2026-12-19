@@ -61,6 +61,8 @@ import { drawPages } from '../files/pdf';
 import { FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
+import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/open-work.service';
+import { openWorkTools } from '../open-work/tools';
 import { kindOf } from '../quiet-errors';
 import { RoutinesService } from '../routines/routines.service';
 import { outsideCall, routineTool } from '../routines/tool';
@@ -116,6 +118,9 @@ import {
   dayOf,
   fitConversation,
   instructionsFor,
+  type OpenWorkLine,
+  openWorkBlock,
+  openWorkGuide,
   recallBlock,
   stampOf,
   webReferences,
@@ -185,6 +190,10 @@ type Run = {
     images?: { sees: boolean; tools: boolean };
     pdf?: { message: boolean; tool: boolean };
     practice?: boolean;
+    // The open items as the reply read them when it started, saved so that a recovered reply sends the same instructions.
+    // Missing on a reply whose model's window is below OPEN_WORK_MIN_WINDOW, or that began on a build without open work:
+    // it has neither the list nor the tools.
+    openWork?: { id: string; title: string; notes: string; added: string }[];
   };
   // Requests for approval made so far, in order (the same order when a recovered reply makes them again); the tools
   // the person did not allow, refused by code for the rest of the reply; and whether the reply ends after this step,
@@ -448,6 +457,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(MemoryService) private readonly memory: MemoryService,
+    @Inject(OpenWorkService) private readonly openWork: OpenWorkService,
     @Inject(FactsService) private readonly facts: FactsService,
     @Inject(SummaryService) private readonly summaries: SummaryService,
     @Inject(ChatSearch) private readonly search: ChatSearch,
@@ -772,6 +782,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     let free =
       room -
       Math.min(FIXED_ALLOWANCE, Math.floor(room / 4)) -
+      (await this.openWorkCost(chat, model, tokensOf, db)) -
       tokensOf(others) -
       otherImages -
       references.reduce((sum, each) => sum + each, 0);
@@ -839,6 +850,30 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       else plan.push({ end: null, included: false });
     }
     return plan;
+  }
+
+  // The open items as a reply reads them: short ids, and the day each was added in the person's time zone.
+  // `db`: read through that reader only, with nothing removed (as a message's files are fitted).
+  private async openWorkLines(assistantId: string, zone: string, db?: Reader): Promise<OpenWorkLine[]> {
+    const rows = db ? await this.openWork.openThrough(db, assistantId) : await this.openWork.open(assistantId);
+    return rows.map((item) => ({
+      id: shortId(item.id),
+      title: item.title,
+      notes: item.notes,
+      added: dayOf(item.createdAt, zone),
+    }));
+  }
+
+  // What open work adds to a reply's request, as the files of a message are fitted: its guide, its tools and the list
+  // as it is now. Nothing below OPEN_WORK_MIN_WINDOW, where a reply has none of it.
+  private async openWorkCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number, db: Reader) {
+    if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
+    const [person] = await db.select({ name: user.name }).from(user).where(eq(user.id, chat.userId));
+    const first = person?.name.trim().split(/\s+/)[0] || 'the person';
+    const lines = await this.openWorkLines(chat.assistantId, 'UTC', db);
+    return tokensOf(
+      `${openWorkGuide(true)}\n\n${toolsTextOf(openWorkTools(this.openWork, chat.assistantId, chat.userId))}\n\n${openWorkBlock(first, lines)}`,
+    );
   }
 
   // Files added in the message box that a sent message carries: they wait to be described after its reply, with its
@@ -2195,6 +2230,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ownSearch: ownSearch !== null,
       // The practice action, while the server offers it: a recovered reply offers what the first try did.
       practice: this.config.APPROVAL_PRACTICE === 'on',
+      // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
+      openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
     }));
     // A recovered reply may already show a reminder from its own saved steps. It gets the same ID
     // on replay. Only Try again inherits changes that the model must not make a second time.
@@ -2216,6 +2253,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const runTools: Record<string, RunTool> = {
       ...(run.choices.practice && practiceTools()),
       ...memory?.tools,
+      ...(run.choices.openWork && openWorkTools(this.openWork, assistant.id, person.id)),
       ...(run.choices.reminderAt && {
         routine: routineTool(
           this.routines,
@@ -2327,6 +2365,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         web: withTools,
         files: withTools && Boolean(run.choices?.fileTools),
         routines: withTools && Boolean(run.choices?.reminderAt),
+        ...(run.choices?.openWork && { openWork: { canChange: withTools, items: run.choices.openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         ...(summary &&
           summaryText && {
