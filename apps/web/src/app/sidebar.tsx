@@ -172,7 +172,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
           const to = `${base}/a/${assistant.id}`;
           const activity = stateOf(assistant.newest);
           // The chat that is open says it has been seen as soon as it is.
-          const unread = pathname !== to && isUnread(assistant.newest, assistant.read);
+          const unread = pathname !== to && isUnread(assistant.newest, assistant.read, assistant.routineSeq);
           const main = assistant.isMain && many;
           const words = [
             assistant.name,

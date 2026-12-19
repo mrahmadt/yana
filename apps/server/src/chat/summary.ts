@@ -11,7 +11,7 @@ import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { ChatSearch } from './chat-search';
 import { ChatEvents } from './events';
-import { dayOf, stampOf } from './instructions';
+import { dayOf, routineContext, stampOf } from './instructions';
 import { messageView } from './message-view';
 import { keepOf, newestLines, outputShare, PER_MESSAGE, rawTokens, roomOf, thresholdOf, UNCALIBRATED } from './size';
 
@@ -228,7 +228,10 @@ export class SummaryService {
     usable.forEach((row, index) => {
       if (!looksLikeSecret(row.text)) return;
       secret.add(index);
-      const other = row.role === 'user' ? index + 1 : index - 1;
+      if (row.routine) return;
+      const direction = row.role === 'user' ? 1 : -1;
+      let other = index + direction;
+      while (usable[other]?.routine) other += direction;
       if (usable[other] && usable[other]?.role !== row.role) secret.add(other);
     });
     const part = usable.slice(0, first).filter((_, index) => !secret.has(index));
@@ -241,6 +244,7 @@ export class SummaryService {
       const target = rows.findLast(
         (row) =>
           row.role === 'assistant' &&
+          !row.routine &&
           row.status === 'complete' &&
           (manual ? row.seq <= job.replySeq : row.id === job.replyId && row.attempt === job.attempt),
       );
@@ -360,11 +364,16 @@ export class SummaryService {
     }
     const pieceRoom = room - cost(system) - Math.floor(room * SHARE) - laterCost - 200;
     if (pieceRoom < 500) return null;
-    const who = (row: MessageRow) => (row.role === 'user' ? job.person : job.assistant);
+    const who = (row: MessageRow) =>
+      row.routine ? `${job.assistant} (routine)` : row.role === 'user' ? job.person : job.assistant;
     const lines = part
       .filter((row) => !looksLikeSecret(row.text))
       .flatMap((row) =>
-        chunksOf(row.text, pieceRoom - 50, cost).map((text) => ({
+        chunksOf(
+          row.routine ? routineContext(row.routine, row.createdAt, row.text, job.zone) : row.text,
+          pieceRoom - 50,
+          cost,
+        ).map((text) => ({
           at: dayOf(row.createdAt, job.zone),
           who: who(row),
           text,
@@ -427,7 +436,7 @@ export class SummaryService {
     const ref = (await this.ai.assistantModels(job.assistantId)).reply;
     if (!ref) return 'skipped';
     if ((await this.memory.mode()) !== 'basic') return 'skipped';
-    const unsaved = part.filter((row) => row.seq > savedThrough);
+    const unsaved = part.filter((row) => row.seq > savedThrough && !row.routine);
     if (unsaved.length === 0) return 'skipped';
     const { window, maxOutput } = await this.ai.windowOf(ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * job.multiplier);

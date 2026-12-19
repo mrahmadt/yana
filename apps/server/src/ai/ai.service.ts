@@ -67,6 +67,8 @@ export type UsageMeta = {
   messageId?: string | null;
   attempt?: number | null;
   workflowId?: string | null;
+  routineId?: string;
+  routineRunId?: string;
   // What the pictures of the first call count, apart from `estimate`.
   images?: number;
 };
@@ -734,20 +736,24 @@ export class AiService {
     meta: UsageMeta & { estimate?: number },
   ): AsyncGenerator<ReplyPart> {
     const { row, credential, save } = await this.credential(ref.connectionId);
-    for await (const part of streamReply(credential(), ref.model, request, {
+    const record = (step: number, usage: Usage) =>
+      this.record(
+        ref,
+        row.provider,
+        step === 0 ? meta : { ...meta, images: undefined },
+        step,
+        usage,
+        step === 0 ? meta.estimate : undefined,
+      );
+    // Routine usage must survive Stop during a subsequent tool. A recovered provider call has the
+    // same workflow and step, so its usage row is counted once.
+    const input = meta.routineRunId ? { ...request, onModelUsage: record } : request;
+    for await (const part of streamReply(credential(), ref.model, input, {
       onCredentialChange: save,
       reasoningEffort: ref.effort ?? undefined,
       signal,
     })) {
-      if (part.type === 'usage')
-        this.record(
-          ref,
-          row.provider,
-          part.step === 0 ? meta : { ...meta, images: undefined },
-          part.step,
-          part.usage,
-          part.step === 0 ? meta.estimate : undefined,
-        );
+      if (part.type === 'usage' && !meta.routineRunId) void record(part.step, part.usage);
       yield part;
     }
   }
@@ -772,7 +778,7 @@ export class AiService {
       onCredentialChange: save,
       reasoningEffort: ref.effort ?? undefined,
     });
-    this.record(ref, row.provider, meta, 0, reply.usage);
+    void this.record(ref, row.provider, meta, 0, reply.usage);
     return reply;
   }
 
@@ -783,13 +789,14 @@ export class AiService {
       onCredentialChange: save,
       timeoutMs,
     });
-    this.record(ref, row.provider, meta, 0, {
+    const recorded = this.record(ref, row.provider, meta, 0, {
       input: tokens,
       output: null,
       cacheRead: null,
       cacheWrite: null,
       reasoning: null,
     });
+    if (meta.routineRunId) await recorded;
     return embeddings;
   }
 
@@ -802,7 +809,7 @@ export class AiService {
     step: number,
     usage: Usage | null,
     estimate?: number,
-  ): void {
+  ): Promise<void> {
     const at = new Date();
     const cost = this.costOf(provider, ref.model, at, meta.kind === 'embed', usage);
     const assistantId = meta.assistantId ?? null;
@@ -810,36 +817,40 @@ export class AiService {
     const space = meta.userId
       ? sql`(select ${assistants.spaceId} from ${assistants} where ${assistants.id} = ${assistantId} and ${assistants.userId} = ${meta.userId})`
       : sql`(select ${assistants.spaceId} from ${assistants} where ${assistants.id} = ${assistantId})`;
-    void this.db
-      .insert(aiUsage)
-      .values({
-        createdAt: at,
-        kind: meta.kind,
-        userId: meta.userId ?? (assistantId ? owner : null),
-        assistantId,
-        spaceId: assistantId ? space : null,
-        cost,
-        chatId: meta.chatId ?? null,
-        messageId: meta.messageId ?? null,
-        attempt: meta.attempt ?? null,
-        workflowId: meta.workflowId ?? null,
-        connectionId: ref.connectionId,
-        model: ref.model,
-        step,
-        estimate: estimate ?? null,
-        images: meta.images ?? null,
-        input: usage?.input ?? null,
-        output: usage?.output ?? null,
-        cacheRead: usage?.cacheRead ?? null,
-        cacheWrite: usage?.cacheWrite ?? null,
-        reasoning: usage?.reasoning ?? null,
-      })
-      .onConflictDoNothing()
-      // A catalog read while the row was written has already priced what waited: this row is priced now.
-      .then(() => {
-        if (cost.status === 'pending' && this.catalog.current()) void this.catalog.priceWaiting();
-      })
-      .catch((error) => this.logger.warn(`AI use was not recorded: ${kindOf(error)}`));
+    return (
+      this.db
+        .insert(aiUsage)
+        .values({
+          createdAt: at,
+          kind: meta.kind,
+          userId: meta.userId ?? (assistantId ? owner : null),
+          assistantId,
+          spaceId: assistantId ? space : null,
+          cost,
+          chatId: meta.chatId ?? null,
+          messageId: meta.messageId ?? null,
+          attempt: meta.attempt ?? null,
+          workflowId: meta.workflowId ?? null,
+          routineId: meta.routineId,
+          routineRunId: meta.routineRunId,
+          connectionId: ref.connectionId,
+          model: ref.model,
+          step,
+          estimate: estimate ?? null,
+          images: meta.images ?? null,
+          input: usage?.input ?? null,
+          output: usage?.output ?? null,
+          cacheRead: usage?.cacheRead ?? null,
+          cacheWrite: usage?.cacheWrite ?? null,
+          reasoning: usage?.reasoning ?? null,
+        })
+        .onConflictDoNothing()
+        // A catalog read while the row was written has already priced what waited: this row is priced now.
+        .then(() => {
+          if (cost.status === 'pending' && this.catalog.current()) void this.catalog.priceWaiting();
+        })
+        .catch((error) => this.logger.warn(`AI use was not recorded: ${kindOf(error)}`))
+    );
   }
 
   // Before the catalog is read, the price waits for it.

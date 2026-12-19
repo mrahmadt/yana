@@ -696,6 +696,8 @@ export type ChatTool = {
   input: z.ZodType;
   // `id`: the call's id, as the reply's parts name it; `step`: the model call it belongs to, from 0.
   run(input: unknown, call: { id: string; step: number }): Promise<unknown>;
+  // Account for a tool's output before the next tool starts, even if the result came from a checkpoint.
+  completed?: (output: unknown) => void;
   // What of `run`'s result the model is given; all of it when absent. The rest is for Yana.
   forModel?: (result: unknown) => unknown;
   // A result that gives the model words and pictures, as file_read on a picture: null for one that goes by `forModel`.
@@ -931,6 +933,8 @@ export async function* streamReply(
     fit?: { room: number; size: (text: string) => number; shorter?: string };
     // The effort limits; without them, at most `maxSteps` model calls.
     effort?: Effort;
+    // A completed provider call may be followed by a long tool that the person stops.
+    onModelUsage?: (step: number, usage: Usage) => Promise<void>;
     // Asked after each step that called Yana's tools, with the number of steps so far: true ends the reply there, so
     // that another reply takes its task on with the person's new messages. It must give the same answer when a
     // recovered reply asks again (the server saves it as a step).
@@ -998,6 +1002,9 @@ export async function* streamReply(
         abortSignal: options.signal,
         maxRetries: request.maxRetries ?? 1,
         onError: quiet,
+        ...(request.onModelUsage && {
+          onLanguageModelCallEnd: ({ usage }) => request.onModelUsage?.(current, usageOf(usage)),
+        }),
         maxOutputTokens: request.maxOutputTokens,
         ...((request.fit || effort || request.imageLimit) && {
           prepareStep: ({ stepNumber, messages, steps }) => {
@@ -1047,6 +1054,10 @@ export async function* streamReply(
           ],
           // Calls of one step run one after another: two saves of the same notes must not read them at once.
           toolCallConcurrency: 1,
+          // A replay skips execute, but the page must still consume its part of the budget.
+          onToolExecutionEnd: ({ toolCall, toolOutput }) => {
+            if (toolOutput.type === 'tool-result') kept?.[toolCall.toolName]?.completed?.(toolOutput.output);
+          },
         }),
       });
       let step = 0;

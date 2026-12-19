@@ -1693,7 +1693,8 @@ a {
   color: var(--color-ink);
 }
 
-.bubble p {
+.bubble p,
+.reminder-text {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -3798,6 +3799,83 @@ a.file-row-name:hover {
 
 .switch:disabled {
   cursor: default;
+}
+
+.routines-empty {
+  align-items: center;
+  padding-block: var(--space-24);
+  text-wrap: balance;
+}
+
+.routines-empty-icon {
+  color: var(--color-ink-muted);
+  margin-block-end: var(--space-4);
+}
+
+.list.routines-list > li {
+  flex-wrap: nowrap;
+  gap: var(--space-4);
+}
+
+.routines-list > li:target {
+  background: var(--color-selection);
+  border-radius: var(--radius-control);
+  padding-inline: var(--space-8);
+}
+
+.routines-list .switch-row {
+  min-inline-size: 0;
+  gap: var(--space-8);
+}
+
+.routines-list .switch-text .label {
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+  font-weight: var(--text-section-title-weight);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+
+.routine-when {
+  display: grid;
+  gap: var(--space-12);
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+}
+
+.routine-when .input {
+  min-inline-size: 0;
+  padding-inline: var(--space-8);
+}
+
+.routine-window {
+  grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 33rem) {
+  .routine-window {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .routine-window > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.routine-days .check {
+  min-block-size: var(--control-touch-target);
+  padding-inline-end: var(--space-8);
+}
+
+.routine-times {
+  gap: var(--space-4) var(--space-16);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 23.99rem) {
+  .routine-when {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Usage: one summary, a table grouped one way at a time, and how it is calculated. */

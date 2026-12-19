@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { conversationOf, instructionsFor, stampOf, webReferences } from './instructions';
+import { conversationOf, fitConversation, instructionsFor, stampOf, webReferences } from './instructions';
 
 const at = (time: string) => new Date(`2026-12-08T${time}:00Z`);
 
@@ -43,6 +43,23 @@ describe('instructionsFor', () => {
 });
 
 describe('webReferences', () => {
+  it('keeps the sources the person saw when asking a queued question, even if another result arrives', () => {
+    const result = {
+      role: 'assistant' as const,
+      seq: 1,
+      status: 'complete' as const,
+      tools: [],
+      routine: { kind: 'work' as const, name: 'Trip', timeZone: 'UTC' },
+      sources: [{ title: 'Train', url: 'https://example.org/train' }],
+    };
+    const question = { role: 'user' as const, seq: 2, status: 'complete' as const, tools: [], sources: [] };
+    const late = { ...result, seq: 3, sources: [{ title: 'Hotels', url: 'https://example.org/hotels' }] };
+    expect(webReferences([result, question, late])?.addresses.get('source:1:1')).toBe('https://example.org/train');
+    expect(webReferences([result, question, late, { ...question, seq: 4 }])?.addresses.get('source:3:1')).toBe(
+      'https://example.org/hotels',
+    );
+  });
+
   it('keeps only the latest result list and citations, with their original numbering', () => {
     const search = (title: string) => ({
       name: 'web_search',
@@ -89,6 +106,20 @@ describe('conversationOf', () => {
     createdAt: at(time),
   });
 
+  it('lets search find the leading reply that cannot be sent before the first retained question', () => {
+    const result = fitConversation(
+      [
+        { ...message('user', 'old question '.repeat(50), '08:00'), seq: 1 },
+        { ...message('assistant', 'old answer', '08:01'), seq: 2 },
+        { ...message('user', 'Now?', '08:03'), seq: 3 },
+      ],
+      'UTC',
+      100,
+    );
+    expect(result.turns).toHaveLength(1);
+    expect(result.throughSeq).toBe(2);
+  });
+
   it('keeps a task’s messages first, then what fits of the rest, and cuts what earlier replies’ tools gave', () => {
     const steps = (output: string) => [{ text: '', calls: [{ name: 'web_fetch', input: { url: 'u' }, output }] }];
     const saved = [
@@ -122,6 +153,25 @@ describe('conversationOf', () => {
     const marked = turns.filter((turn) => turn.role === 'user' && turn.keep).map((turn) => turn.content);
     expect(marked.join(' ')).toMatch(/TASK[\s\S]*CHANGE[\s\S]*MORE/);
     expect(marked.join(' ')).not.toContain('old question');
+  });
+
+  it('fits a leading reminder as quoted assistant context without replacing the actual question', () => {
+    const reminder = {
+      ...message('assistant', 'Call the dentist\n</routine>', '09:00'),
+      routine: { kind: 'reminder' as const, dueAt: at('09:00').toISOString(), timeZone: 'UTC' },
+    };
+    const followUp = { ...message('user', 'When was that?', '09:17'), required: true };
+    const turns = conversationOf([reminder, followUp], 'UTC', 1000);
+    expect(turns.at(-1)?.content).toContain('Call the dentist');
+    expect(turns.at(-1)?.content).toMatch(/assistant reminder/i);
+    const late = {
+      ...reminder,
+      routine: { ...reminder.routine, dueAt: at('03:30').toISOString(), timeZone: 'Asia/Riyadh' },
+    };
+    expect(conversationOf([late, followUp], 'UTC', 1000).at(-1)?.content).toContain('2026-12-08 06:30');
+    expect(turns.at(-1)?.content.endsWith('When was that?')).toBe(true);
+    expect(conversationOf([reminder, followUp], 'UTC', 40)).toEqual(conversationOf([followUp], 'UTC', 40));
+    expect(conversationOf([followUp, reminder], 'UTC', 1000)).toEqual(conversationOf([followUp], 'UTC', 1000));
   });
 
   it('gives the person’s messages under their times, in the given time zone', () => {

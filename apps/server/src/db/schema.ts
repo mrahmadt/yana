@@ -1,3 +1,4 @@
+import type { LocalMinute, Reminder, Repeat, RoutineMessage } from '@app/contracts';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -227,6 +228,58 @@ export const assistants = pgTable(
   (table) => [index('assistants_space_id_idx').on(table.spaceId)],
 );
 
+// A reminder follows the space's clock: 09:00 stays 09:00 if the space changes time zone.
+export const routines = pgTable(
+  'routines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    name: text('name'),
+    message: text('message').notNull(),
+    kind: text('kind', { enum: ['reminder', 'work'] })
+      .notNull()
+      .default('reminder'),
+    // Manual work has no schedule.
+    date: text('date'),
+    time: text('time'),
+    // date/time advance with the timer. The original local anchor stays fixed, including while paused.
+    start: jsonb('start').$type<LocalMinute>(),
+    repeat: jsonb('repeat').$type<Repeat>(),
+    enabled: boolean('enabled').notNull().default(true),
+    done: boolean('done').notNull().default(false),
+    // Only a check of the current occurrence may fire. Edits and switches replace it.
+    occurrenceId: uuid('occurrence_id').notNull().defaultRandom().unique(),
+  },
+  (table) => [index('routines_assistant_idx').on(table.assistantId)],
+);
+
+export const routineRuns = pgTable(
+  'routine_runs',
+  {
+    id: uuid('id').primaryKey(),
+    routineId: uuid('routine_id')
+      .notNull()
+      .references(() => routines.id, { onDelete: 'cascade' }),
+    dueAt: timestamp('due_at', { withTimezone: true }).notNull(),
+    firedAt: timestamp('fired_at', { withTimezone: true }).notNull().defaultNow(),
+    timeZone: text('time_zone').notNull(),
+    missed: integer('missed').notNull().default(0),
+    manual: boolean('manual').notNull().default(false),
+    status: text('status', { enum: ['running', 'complete', 'stopped', 'failed'] })
+      .notNull()
+      .default('complete'),
+  },
+  (table) => [
+    index('routine_runs_history_idx').on(table.routineId, table.firedAt),
+    uniqueIndex('routine_runs_active_idx').on(table.routineId).where(sql`${table.status} = 'running'`),
+  ],
+);
+
 // The model information file of models.dev or LiteLLM: what each model supports and costs. One row, id 1, refreshed
 // every day. `source` says which of the two it is; the copy saved before the column existed came from LiteLLM.
 export const modelCatalog = pgTable('model_catalog', {
@@ -252,6 +305,8 @@ export const chats = pgTable('chats', {
   // failed, was seen and then succeeded on Try again is news again.
   readSeq: bigint('read_seq', { mode: 'number' }).notNull().default(0),
   readAttempt: integer('read_attempt').notNull().default(0),
+  routineSeq: bigint('routine_seq', { mode: 'number' }).notNull().default(0),
+  readRoutineSeq: bigint('read_routine_seq', { mode: 'number' }).notNull().default(0),
   // The last message removed by a reset, so reconnecting pages can discard older messages and summaries.
   deletedThrough: bigint('deleted_through', { mode: 'number' }).notNull().default(0),
   // The older part omitted for size, even when a summary has not been written yet.
@@ -274,6 +329,7 @@ export const messages = pgTable(
       .references(() => chats.id, { onDelete: 'cascade' }),
     role: text('role', { enum: ['user', 'assistant'] }).notNull(),
     text: text('text').notNull().default(''),
+    routine: jsonb('routine').$type<RoutineMessage>(),
     // A reply is `streaming` while it is written. It ends as complete, stopped (by the person) or failed.
     status: text('status', { enum: ['complete', 'streaming', 'stopped', 'failed'] })
       .notNull()
@@ -309,6 +365,26 @@ export const messages = pgTable(
     // The few replies that keep what Keep going or a later reply of their task goes on from, for the hourly expiry.
     index('messages_continuation_idx').on(table.id).where(sql`${table.continuation} is not null`),
   ],
+);
+
+// A receipt for a change made by the assistant. It outlives cancellation, but not a chat reset.
+export const routineChanges = pgTable(
+  'routine_changes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    replyId: uuid('reply_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    workflowId: text('workflow_id').notNull(),
+    step: integer('step').notNull(),
+    callId: text('call_id').notNull(),
+    routineId: uuid('routine_id').notNull(),
+    occurrenceId: uuid('occurrence_id'),
+    before: jsonb('before').$type<Reminder>(),
+    summary: text('summary').notNull(),
+    undone: boolean('undone').notNull().default(false),
+  },
+  (table) => [uniqueIndex('routine_changes_call_idx').on(table.replyId, table.workflowId, table.step, table.callId)],
 );
 
 // A copy kept by the person in a space. Removing its chat clears the link but keeps the author and the answer.
@@ -442,8 +518,11 @@ export const aiUsage = pgTable(
     chatId: uuid('chat_id').references(() => chats.id, { onDelete: 'set null' }),
     messageId: uuid('message_id'),
     attempt: integer('attempt'),
+    // Usage outlives the short run history and the saved routine, as it outlives chat messages.
+    routineId: uuid('routine_id'),
+    routineRunId: uuid('routine_run_id'),
     kind: text('kind', {
-      enum: ['reply', 'learn', 'memory-save', 'summary', 'embed', 'draft', 'about-you', 'describe'],
+      enum: ['reply', 'routine', 'learn', 'memory-save', 'summary', 'embed', 'draft', 'about-you', 'describe'],
     }).notNull(),
     connectionId: uuid('connection_id').references(() => aiConnections.id, { onDelete: 'set null' }),
     model: text('model').notNull(),
@@ -467,6 +546,7 @@ export const aiUsage = pgTable(
     index('ai_usage_chat_idx').on(table.chatId, table.createdAt),
     index('ai_usage_created_idx').on(table.createdAt),
     index('ai_usage_space_idx').on(table.spaceId, table.createdAt),
+    index('ai_usage_run_idx').on(table.routineRunId).where(sql`${table.routineRunId} is not null`),
     uniqueIndex('ai_usage_workflow_step_idx')
       .on(table.workflowId, table.step)
       .where(sql`${table.workflowId} is not null`),

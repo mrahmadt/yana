@@ -16,7 +16,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, desc, eq, isNotNull, lt } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, lt } from 'drizzle-orm';
 import type { Db } from '../db';
 import { assistants, chats, messages, savedReplies, spaces } from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
@@ -90,6 +90,7 @@ export class SavedRepliesController {
           text: messages.text,
           sources: messages.sources,
           status: messages.status,
+          routine: messages.routine,
           attempt: messages.attempt,
           chatId: messages.chatId,
           seq: messages.seq,
@@ -114,12 +115,14 @@ export class SavedRepliesController {
       if (reply.attempt !== attempt) throw new ConflictException('This reply has changed. Open it again.');
       if (reply.status === 'streaming' || reply.status === 'failed' || !reply.text.trim())
         throw new BadRequestException('This reply cannot be saved');
-      const [before] = await tx
-        .select({ role: messages.role, text: messages.text })
-        .from(messages)
-        .where(and(eq(messages.chatId, reply.chatId), lt(messages.seq, reply.seq)))
-        .orderBy(desc(messages.seq))
-        .limit(1);
+      const [before] = reply.routine
+        ? []
+        : await tx
+            .select({ role: messages.role, text: messages.text })
+            .from(messages)
+            .where(and(eq(messages.chatId, reply.chatId), lt(messages.seq, reply.seq), isNull(messages.routine)))
+            .orderBy(desc(messages.seq))
+            .limit(1);
       const [saved] = await tx
         .insert(savedReplies)
         .values({

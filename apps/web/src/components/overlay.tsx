@@ -7,6 +7,7 @@ export function Dialog({
   open,
   title,
   onClose,
+  busy,
   className,
   actions,
   children,
@@ -14,6 +15,7 @@ export function Dialog({
   open: boolean;
   title: ReactNode;
   onClose: () => void;
+  busy?: boolean;
   // `sheet`: a bottom sheet on a phone, a small dialog on wider screens.
   className?: string;
   // Buttons in the header, before Close.
@@ -30,7 +32,13 @@ export function Dialog({
     if (!open && dialog.open) dialog.close();
   }, [open]);
   return (
-    <dialog ref={ref} className={`dialog ${className ?? ''}`} aria-labelledby={titleId} onClose={onClose}>
+    <dialog
+      ref={ref}
+      className={`dialog ${className ?? ''}`}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      onCancel={busy ? (event) => event.preventDefault() : undefined}
+    >
       {open && (
         <div className="stack">
           <div className="dialog-header">
@@ -41,6 +49,7 @@ export function Dialog({
               className="icon-button"
               aria-label={t('common.close')}
               title={t('common.close')}
+              disabled={busy}
               onClick={onClose}
             >
               <X size={18} aria-hidden="true" />
@@ -57,7 +66,7 @@ export function Dialog({
 export type MenuItem = { label: string; onSelect: () => void; danger?: boolean; icon?: ReactNode };
 
 // The ⋯ menu of a list row. Risky items come last, after a separator.
-export function RowMenu({ label, items }: { label: string; items: MenuItem[] }) {
+export function RowMenu({ label, items, disabled }: { label: string; items: MenuItem[]; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -110,6 +119,7 @@ export function RowMenu({ label, items }: { label: string; items: MenuItem[] }) 
       <button
         ref={trigger}
         type="button"
+        disabled={disabled}
         className="icon-button"
         aria-label={label}
         title={label}
@@ -120,7 +130,7 @@ export function RowMenu({ label, items }: { label: string; items: MenuItem[] }) 
       >
         <MoreHorizontal size={18} aria-hidden="true" />
       </button>
-      {open && (
+      {open && !disabled && (
         <div id={menuId} role="menu" className="menu">
           {safe.map(render)}
           {safe.length > 0 && risky.length > 0 && <hr className="menu-separator" />}
@@ -265,11 +275,11 @@ export function ConfirmDialog({
 }) {
   const { t } = useTranslation();
   return (
-    <Dialog open={open} title={title} onClose={onClose} className={className}>
+    <Dialog open={open} title={title} onClose={onClose} className={className} busy={busy}>
       <div className="stack">
         <div className="stack-8">{body}</div>
         <div className="row spread">
-          <button type="button" className="button quiet" onClick={onClose}>
+          <button type="button" className="button quiet" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </button>
           <button

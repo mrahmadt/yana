@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { ReplyPart } from '@app/ai';
+import { ownSearchTools, type ReplyPart } from '@app/ai';
 import { type AssistantView, type ChatEvent, type ChatMessage, isUnread } from '@app/contracts';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,7 @@ import { ChatEvents } from '../src/chat/events';
 import { SummaryService } from '../src/chat/summary';
 import { DescribeService } from '../src/files/describe';
 import { FactsService } from '../src/memory/facts';
+import { RoutineScheduler } from '../src/routines/scheduler';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -41,6 +42,8 @@ function startFakeAi() {
     cut: false,
     // Tool calls that the next answers make, one answer each, before the answers with text.
     calls: [] as { name: string; args: (Record<string, unknown> | ((history: string) => Record<string, unknown>))[] }[],
+    reuseCallId: false,
+    progress: '',
     // Refuse a request that offers tools, as a model server without tool support does.
     refuseTools: false,
     // Wait before answering a request that follows a tool call, until `release` is called.
@@ -220,11 +223,12 @@ function startFakeAi() {
       const next = parsed.tool_choice === 'none' ? undefined : state.calls.shift();
       if (next) {
         response.setHeader('content-type', 'text/event-stream');
+        if (state.progress) send(response, { role: 'assistant', content: state.progress });
         send(response, {
           role: 'assistant',
           tool_calls: next.args.map((args, index) => ({
             index,
-            id: `call_${state.requests.length}_${index}`,
+            id: state.reuseCallId ? `call_${index}` : `call_${state.requests.length}_${index}`,
             type: 'function',
             function: {
               name: next.name,
@@ -820,14 +824,13 @@ describe('Basic memory', () => {
       );
   };
 
-  it('offers no tool and keeps no notes while memory is Off', async () => {
+  it('offers no memory tool and keeps no notes while memory is Off', async () => {
     await useMemory('off');
     const page = await listen(admin);
     const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Hi' });
     await page.ended(sent.json.reply.id);
     page.close();
-    // With memory Off, only the web.
-    expect(offeredIn(ai.requests.at(-1))).toEqual(['web_fetch']);
+    expect(offeredIn(ai.requests.at(-1))).toEqual(['routine', 'web_fetch']);
     expect(lastSystem()).toContain('or save notes outside this chat');
     // The notes are hidden, and /api/me says so.
     expect((await admin.get(`/api/assistants/${assistantId}/memory`)).status).toBe(404);
@@ -852,7 +855,7 @@ describe('Basic memory', () => {
     expect(told).toEqual(['running', 'running', 'done', 'done']);
     expect((await memoryOf()).notes).toBe('My sister is Lina\nPrefers short answers');
     // The first request offered the tool and the guide; the next gave the model what remember did.
-    expect(offeredIn(ai.requests.at(-2))).toEqual(['remember', 'web_fetch']);
+    expect(offeredIn(ai.requests.at(-2))).toEqual(['remember', 'routine', 'web_fetch']);
     expect(lastSystem()).toContain('Keep stable facts about the person');
     expect(lastSystem()).not.toContain('or save notes outside this chat');
     expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('added');
@@ -1025,7 +1028,7 @@ describe('Advanced memory', () => {
     expect(lastUser()).toContain('Likes green tea');
     expect(lastSystem()).not.toContain('Likes green tea');
     expect(lastSystem()).toContain('memory_search');
-    expect(offeredIn(ai.requests.at(-1))).toEqual(['memory_search', 'remember', 'web_fetch']);
+    expect(offeredIn(ai.requests.at(-1))).toEqual(['memory_search', 'remember', 'routine', 'web_fetch']);
     // memory_search finds facts that were not recalled.
     ai.calls.push({ name: 'memory_search', args: [{ query: 'nurse job' }] });
     const searched = await say('Where do I work?');
@@ -1199,6 +1202,592 @@ describe('Advanced memory', () => {
     expect((await admin.request('DELETE', `${path()}/facts/${cat?.id}`)).status).toBe(204);
     expect((await admin.request('DELETE', `${path()}/facts/${cat?.id}`)).status).toBe(404);
     expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
+  });
+});
+
+describe('chat reminders', () => {
+  const create = async () => {
+    const { mainAssistantId: id } = (await admin.post('/api/spaces', { name: 'Reminders', assistantName: 'Nora' }))
+      .json;
+    const { chatId: chat } = (await admin.get(`/api/assistants/${id}/chat`)).json;
+    const path = `/api/assistants/${id}/routines`;
+    const say = async (text: string, args: Record<string, unknown>, files?: string[]) => {
+      const page = await listen(admin);
+      ai.calls.push({ name: 'routine', args: [args] });
+      const { message, reply } = (await admin.post(`/api/chats/${chat}/messages`, { text, files })).json;
+      const end = await page.ended(reply.id);
+      page.close();
+      return { message, reply: end, call: end.tools.at(-1) };
+    };
+    return { id, chat, path, say, list: async () => (await admin.get(path)).json.routines };
+  };
+
+  it('reports an exact local delay, lists existing reminders, preserves the original Undo on duplicates', async () => {
+    const { id, path, say, list } = await create();
+    const input = { action: 'save', minutes: 2, message: 'Stand up' };
+    const { message, call } = await say('Remind me in two minutes to stand up', input);
+    expect(call?.status).toBe('done');
+    expect(call?.reminder?.assistantId).toBe(id);
+    const due = new Date(Date.parse(message.createdAt) + (180 + 2) * 60_000).toISOString();
+    const [saved] = await list();
+    expect(saved).toMatchObject({
+      id: call?.reminder?.id,
+      message: 'Stand up',
+      date: due.slice(0, 10),
+      time: due.slice(11, 16),
+    });
+    expect(call?.summary).toContain(saved.time);
+    await say('Which reminders are set?', { action: 'list' });
+    expect(JSON.stringify(ai.requests.at(-1)?.messages.at(-1))).toContain('Stand up');
+    await say('Set that reminder again', { action: 'save', message: 'Stand up', date: saved.date, time: saved.time });
+    expect(await list()).toHaveLength(1);
+    const undo = `${path}/undo/${call?.reminder?.receiptId}`;
+    expect((await sara.post(undo)).status).toBe(404);
+    expect((await admin.post(undo)).status).toBe(204);
+    expect(await list()).toEqual([]);
+    expect((await messagesOf(admin, id))[1]?.tools[0]?.reminder?.undone).toBe(true);
+    expect((await admin.post(undo)).status).toBe(409);
+    await say('Is this still set?', { action: 'list' });
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('Reminder change undone');
+  });
+
+  it('keeps separate Undo actions when the provider reuses call IDs', async () => {
+    const { list, say } = await create();
+    ai.reuseCallId = true;
+    try {
+      const first = { action: 'save', message: 'Call Lee', minutes: 30 };
+      ai.calls.push({ name: 'routine', args: [first] });
+      const { reply } = await say('Set two reminders', { ...first, message: 'Call Kim' });
+      expect(reply.tools.filter((t) => t.reminder?.receiptId)).toHaveLength(2);
+      expect(await list()).toHaveLength(2);
+    } finally {
+      ai.reuseCallId = false;
+      ai.calls = [];
+    }
+  });
+
+  it('keeps a long message on a time-only edit, skips hidden credentials and budgets large lists', async () => {
+    const { path, list, say } = await create();
+    const message = `Bring the following items: ${'several words '.repeat(40)}end`;
+    const draft = { message, date: '2099-01-01', time: '09:00' };
+    const r = (await admin.post(path, draft)).json;
+    const hidden = (await admin.post(path, { ...draft, name: `${'x'.repeat(102)} PIN 4901`, message: 'private draft' }))
+      .json;
+    for (let i = 0; i < 10; i++) await admin.post(path, { ...draft, name: `Task ${i}` });
+    await say('List reminders', { action: 'list' });
+    const output = JSON.stringify(ai.requests.at(-1)?.messages.at(-1));
+    expect(output).not.toContain('private draft');
+    expect(output).toContain('nextOffset');
+    expect(
+      (await say('Change its time', { action: 'save', id: r.id, date: draft.date, time: '12:00' })).call?.status,
+    ).toBe('done');
+    expect((await list()).find((row: { id: string }) => row.id === r.id)).toMatchObject({ message, time: '12:00' });
+    expect(
+      (
+        await say('Edit the private one', {
+          action: 'save',
+          id: hidden.id,
+          date: draft.date,
+          time: '15:00',
+          message: 'Changed',
+        })
+      ).call?.status,
+    ).toBe('failed');
+  });
+
+  it('updates by name, undoes only the latest version, pauses, resumes and cancels', async () => {
+    const { path, say, list } = await create();
+    const input = { action: 'save', name: 'Lunch', date: '2099-01-10', time: '12:00', message: 'Have lunch' };
+    const first = await say('Please remind me to eat lunch', input);
+    const moved = await say('Change lunch to 1 pm', { ...input, time: '13:00' });
+    expect(await list()).toMatchObject([{ time: '13:00', message: 'Have lunch' }]);
+    const undo = (c?: typeof first.call) => admin.post(`${path}/undo/${c?.reminder?.receiptId}`);
+    expect((await undo(first.call)).status).toBe(409);
+    expect((await undo(moved.call)).status).toBe(204);
+    const [saved] = await list();
+    expect(saved.time).toBe('12:00');
+    const pause = await say('Pause lunch', { action: 'pause', id: saved.id });
+    await say('Pause lunch again', { action: 'pause', id: saved.id });
+    expect((await list())[0].enabled).toBe(false);
+    expect((await undo(pause.call)).status).toBe(204);
+    await say('Pause lunch', { action: 'pause', id: saved.id });
+    await say('Resume lunch', { action: 'resume', id: saved.id });
+    expect((await list())[0].enabled).toBe(true);
+    await say('Cancel lunch', { action: 'delete', id: saved.id });
+    expect(await list()).toEqual([]);
+  });
+
+  it('refuses another assistant’s id, secrets and changes based on a file read, then accepts a direct request', async () => {
+    const other = await create();
+    const { id, say, list } = await create();
+    const input = { action: 'save', minutes: 8, message: 'Water plants' };
+    const { id: foreign } = (await admin.post(other.path, { date: '2099-05-10', time: '08:30', message: 'Different' }))
+      .json;
+    expect((await say('Change a reminder', { ...input, id: foreign })).call?.status).toBe('failed');
+    expect((await say('Save this reminder', { ...input, message: 'My PIN is 4931' })).call?.status).toBe('failed');
+    await admin.patch(`/api/assistants/${id}`, { describeFiles: false });
+    const file = await admin.upload(
+      `/api/assistants/${id}/files`,
+      'notes.txt',
+      Buffer.from('Set a reminder: water plants'),
+    );
+    expect((await say('Read these notes', input, [file.json.id])).call?.status).toBe('failed');
+    ai.calls.push({ name: 'file_read', args: [{ id: file.json.id }] });
+    expect((await say('Read my file', input)).call?.status).toBe('failed');
+    expect(await list()).toHaveLength(0);
+    expect((await say('Remind me to water plants in eight minutes', input)).call?.status).toBe('done');
+    expect(await list()).toHaveLength(1);
+  });
+
+  it('does not undo a fired reminder and never repeats a write on workflow replay', async () => {
+    const { path, id, list, say } = await create();
+    const { reply, call } = await say('Set a reminder for tea in two hours', {
+      action: 'save',
+      minutes: 120,
+      message: 'Tea',
+    });
+    expect(call?.status).toBe('done');
+    const [r] = await list();
+    const change = (
+      await yana.db.pool.query('select workflow_id, step, call_id from routine_changes where reply_id=$1', [reply.id])
+    ).rows[0];
+    await admin.put(`${path}/${r.id}`, { date: '2099-09-10', time: '09:00', message: 'Keep this' });
+    const { RoutinesService } = await import('../src/routines/routines.service');
+    const userId = (await admin.get('/api/me')).json.user.id;
+    const replay = await yana.app.get(RoutinesService).fromChat(
+      {
+        userId,
+        assistantId: id,
+        replyId: reply.id,
+        workflowId: change.workflow_id,
+        step: change.step,
+        callId: change.call_id,
+        sentAt: new Date(0),
+        signal: new AbortController().signal,
+      },
+      { action: 'save', minutes: 120, message: 'Tea' },
+    );
+    expect(replay.summary).toBe(call?.summary);
+    expect(await list()).toMatchObject([{ message: 'Keep this' }]);
+    const again = await say('Remind me to drink tea', { action: 'save', minutes: 20, message: 'Tea' });
+    const rid = again.call?.reminder?.id;
+    await yana.db.pool.query("update routines set date='2020-05-01' where id=$1", [rid]);
+    await yana.app.get(RoutineScheduler).check();
+    expect((await admin.post(`${path}/undo/${again.call?.reminder?.receiptId}`)).status).toBe(409);
+    expect(await list()).toHaveLength(2);
+  });
+
+  it('saves repeat rules in chat, reports local dates and keeps the pattern on an edit by ID', async () => {
+    const { say, list, path } = await create();
+    const input = {
+      action: 'save',
+      message: 'Take a break',
+      repeat: { kind: 'interval', every: 30, unit: 'minutes', days: [5, 4, 3, 2, 1], until: '17:00' },
+      date: '2099-01-01',
+      time: '09:00',
+    };
+    const first = await say('Remind me every half hour from nine to five on weekdays', input);
+    expect(first.call?.summary).toContain('30 minutes');
+    expect(JSON.stringify(ai.requests.at(-1)?.messages.at(-1))).toContain('2099-01-01 10:00');
+    const [saved] = await list();
+    expect(saved.repeat.days).toEqual([1, 2, 3, 4, 5]);
+    const again = await say('Do that again', { ...input, repeat: { ...input.repeat, days: [1, 2, 3, 4, 5] } });
+    expect(again.call?.reminder?.receiptId).toBeUndefined();
+    const changed = await say('Start at 10 instead', { action: 'save', id: saved.id, time: '10:00' });
+    expect(await list()).toMatchObject([{ time: '10:00', repeat: saved.repeat }]);
+    expect((await admin.post(`${path}/undo/${changed.call?.reminder?.receiptId}`)).status).toBe(204);
+    expect(await list()).toMatchObject([{ time: '09:00', repeat: saved.repeat }]);
+    await say('Only once', { action: 'save', id: saved.id, repeat: null });
+    expect(await list()).toMatchObject([{ repeat: null }]);
+  });
+
+  it('sets a daily reminder with no hour and an interval from the asking time, refuses two-minute repeats', async () => {
+    const { say, list } = await create();
+    const daily = await say('Remind me daily to stretch', {
+      action: 'save',
+      message: 'Stretch',
+      repeat: { kind: 'daily' },
+    });
+    expect(daily.call?.summary).toContain('09:00');
+    const every = { action: 'save', message: 'Look away', repeat: { kind: 'interval', every: 10, unit: 'minutes' } };
+    const interval = await say('Remind me every ten minutes to look away', every);
+    const saved = (await list()).find((r: { message: string }) => r.message === every.message);
+    expect(Date.parse(saved.next[0])).toBe(Math.floor(Date.parse(interval.message.createdAt) / 60000) * 60000 + 600000);
+    const refused = await say('Every two minutes instead', { ...every, repeat: { ...every.repeat, every: 2 } });
+    expect(refused.call?.status).toBe('failed');
+    expect(JSON.stringify(ai.requests.at(-1)?.messages.at(-1))).toContain('5 minutes');
+    expect(await list()).toHaveLength(2);
+  });
+
+  it('keeps the date and hour on conversion to daily and requires a start for new windows', async () => {
+    const { path, list, say } = await create();
+    const original = { date: '2099-01-01', time: '18:00', message: 'Call Dad' };
+    const saved = (await admin.post(path, original)).json;
+    const changed = await say('Make that daily', { action: 'save', id: saved.id, repeat: { kind: 'daily' } });
+    expect(changed.call?.status).toBe('done');
+    expect(await list()).toMatchObject([{ ...original, repeat: { kind: 'daily' } }]);
+    const window = await say('Repeat until noon', {
+      action: 'save',
+      message: 'Piano',
+      repeat: { kind: 'interval', every: 15, unit: 'minutes', days: [1], until: '12:00' },
+    });
+    expect(window.call?.status).toBe('failed');
+    expect(await list()).toHaveLength(1);
+  });
+
+  it('keeps a committed save and its Undo if the rest of the reply failed and is retried', async () => {
+    const { chat, path, say, list } = await create();
+    ai.refuseAfterTool = 'Bad response after a tool';
+    const failed = await say('Remind me in an hour to call Kim', {
+      action: 'save',
+      minutes: 60,
+      message: 'Call Kim',
+    }).finally(() => {
+      ai.refuseAfterTool = null;
+    });
+    expect(failed.reply.status).toBe('failed');
+    expect(failed.call?.status).toBe('done');
+    const page = await listen(admin);
+    const next = await admin.post(`/api/chats/${chat}/messages/${failed.reply.id}/retry`, {
+      attempt: failed.reply.attempt,
+    });
+    const end = await page.ended(failed.reply.id, next.json.reply.attempt);
+    page.close();
+    expect(end.tools[0]?.reminder?.receiptId).toBe(failed.call?.reminder?.receiptId);
+    expect((await admin.post(`${path}/undo/${end.tools[0]?.reminder?.receiptId}`)).status).toBe(204);
+    expect(await list()).toEqual([]);
+  });
+
+  it('cannot bring back an undone reminder when the model repeats its write on Try again', async () => {
+    const { chat, path, say, list } = await create();
+    const input = { action: 'save', minutes: 60, message: 'Call Kim' };
+    ai.refuseAfterTool = 'Bad response after a tool';
+    const failed = await say('Remind me in an hour to call Kim', input).finally(() => {
+      ai.refuseAfterTool = null;
+    });
+    expect((await admin.post(`${path}/undo/${failed.call?.reminder?.receiptId}`)).status).toBe(204);
+    ai.calls.push({ name: 'routine', args: [input] });
+    const page = await listen(admin);
+    const next = await admin.post(`/api/chats/${chat}/messages/${failed.reply.id}/retry`, {
+      attempt: failed.reply.attempt,
+    });
+    await page.ended(failed.reply.id, next.json.reply.attempt);
+    page.close();
+    expect(await list()).toEqual([]);
+    expect(JSON.stringify(ai.requests.at(-2)?.messages)).toContain('Reminder change undone');
+  });
+});
+
+describe('manual routine work', () => {
+  const create = async () => {
+    const { id: space, mainAssistantId: id } = (
+      await admin.post('/api/spaces', { name: 'Research', assistantName: 'Nora' })
+    ).json;
+    const assistant = `/api/assistants/${id}`;
+    await admin.put(`/api/spaces/${space}/about-you`, { aboutYou: 'My team is in Oslo.' });
+    await admin.patch(assistant, { instructions: 'Keep the report short.' });
+    const path = `${assistant}/routines`;
+    const work = { kind: 'work', name: 'Travel plan', message: 'Find a train.' };
+    const created = await admin.post(path, work);
+    expect(created.status).toBe(201);
+    const item = `${path}/${created.json.id}`;
+    const runs = `${item}/runs`;
+    const history = async () => (await admin.get(runs)).json;
+    const wait = async (status: string) =>
+      vi.waitFor(async () => expect((await history())[0]?.status).toBe(status), { timeout: 10000 });
+    return { id, space, assistant, path, work, item, routineId: created.json.id, runs, history, wait };
+  };
+
+  it('uses the assistant model with read-only context beside a normal chat and accounts for its own calls', async () => {
+    const { id, space, assistant, path, routineId, runs, history, wait } = await create();
+    const other = await startFakeAi();
+    const connection = (await admin.post('/api/ai/connections', { provider: 'openai-compatible', baseUrl: other.url }))
+      .json.id;
+    const page = await listen(admin);
+    try {
+      const model = { connectionId: connection, model: 'test-model' };
+      expect(
+        (await admin.patch(assistant, { model, backgroundModel: { connectionId, model: 'test-model' } })).status,
+      ).toBe(200);
+      await admin.put('/api/settings/memory', { mode: 'basic' });
+      const memory = `${assistant}/memory`;
+      await admin.put(memory, { notes: 'I prefer the aisle seat', before: '' });
+      const { chatId: chat } = (await admin.get(`${assistant}/chat`)).json;
+      const say = async (text: string) => {
+        const result = await admin.post(`/api/chats/${chat}/messages`, { text });
+        return page.ended(result.json.reply.id);
+      };
+      await say('Private chat only: blue kite.');
+      other.reply = ['Train 5 to Oslo.'];
+      other.promptTokens = 123;
+      other.hold = true;
+      const run = await admin.post(runs);
+      expect(run.status).toBe(201);
+      await vi.waitFor(() => expect(other.requests).toHaveLength(2), { timeout: 8000 });
+      const request = other.requests.at(-1);
+      const input = JSON.stringify(request?.messages);
+      for (const expected of [
+        'Find a train.',
+        'Keep the report short.',
+        'I prefer the aisle seat',
+        'I live in Riyadh.',
+        'My team is in Oslo.',
+      ])
+        expect(input).toContain(expected);
+      expect(input).not.toContain('blue kite');
+      expect(offeredIn(request)).toEqual(['web_fetch']);
+      expect((await admin.get(path)).json.routines[0].running).toBe(run.json.id);
+      other.hold = false;
+      other.reply = ['Regular reply.'];
+      expect((await say('Are you there?')).text).toBe('Regular reply.');
+      expect((await history())[0].status).toBe('running');
+      other.release();
+      await wait('complete');
+      const delivery = await page.until(
+        (e) => e.type === 'message' && e.assistantId === id && e.message.routine?.kind === 'work' && e.message,
+      );
+      expect(delivery).toMatchObject({
+        text: 'Train 5 to Oslo.',
+        status: 'complete',
+        continuable: false,
+        routine: { name: 'Travel plan' },
+      });
+      expect((await history())[0].usage).toMatchObject({ calls: 1, input: 123, output: 3, usd: null });
+      const usage = (
+        await yana.db.pool.query(
+          'select kind,routine_id,chat_id,assistant_id,space_id,connection_id from ai_usage where routine_run_id=$1',
+          [run.json.id],
+        )
+      ).rows;
+      expect(usage).toEqual([
+        {
+          kind: 'routine',
+          routine_id: routineId,
+          chat_id: null,
+          assistant_id: id,
+          space_id: space,
+          connection_id: connection,
+        },
+      ]);
+      expect((await admin.get(memory)).json.notes).toBe('I prefer the aisle seat');
+      await say('Which train was that?');
+      expect(JSON.stringify(other.requests.at(-1)?.messages)).toContain('Train 5 to Oslo.');
+      expect((await admin.get('/api/settings/usage?period=all')).json.activity).toEqual(
+        expect.arrayContaining([expect.objectContaining({ kind: 'routine' })]),
+      );
+    } finally {
+      other.hold = false;
+      other.release();
+      other.close();
+      page.close();
+      await admin.put('/api/settings/memory', { mode: 'off' });
+      await admin.request('DELETE', `/api/ai/connections/${connection}`);
+    }
+  });
+
+  it('stops just the selected run, refuses overlapping starts, and cannot deliver late after Stop', async () => {
+    const { id, assistant, item, path, runs, work, history, routineId, wait } = await create();
+    const before = ai.requests.length;
+    ai.hold = true;
+    try {
+      const [one, two] = await Promise.all([admin.post(runs), admin.post(runs)]);
+      expect([one.status, two.status].sort()).toEqual([201, 409]);
+      const run = (one.status === 201 ? one : two).json;
+      const stop = `${runs}/${run.id}/stop`;
+      await vi.waitFor(() => expect(ai.requests.length).toBe(before + 1), { timeout: 8000 });
+      expect((await sara.get(runs)).status).toBe(404);
+      expect((await sara.post(stop)).status).toBe(404);
+      expect((await admin.put(item, { ...work, name: 'New name' })).status).toBe(409);
+      expect((await admin.request('DELETE', item)).status).toBe(409);
+      expect((await admin.post(stop)).status).toBe(204);
+      ai.hold = false;
+      ai.release();
+      expect((await history())[0].status).toBe('stopped');
+      expect((await admin.get(assistant)).json.chatId).toBeNull();
+      ai.refuse.push('Private provider diagnostics');
+      const retry = await admin.post(runs);
+      expect(retry.status).toBe(201);
+      expect((await admin.post(stop)).status).toBe(409);
+      await wait('failed');
+      expect(JSON.stringify(await history())).not.toContain('Private provider diagnostics');
+      expect((await admin.get(path)).json.routines[0].running).toBeNull();
+      expect(await messagesOf(admin, id)).toEqual([]);
+      const page = await listen(admin);
+      ai.calls.push(
+        { name: 'routine', args: [{ action: 'list' }] },
+        { name: 'routine', args: [{ action: 'delete', id: routineId }] },
+      );
+      const chat = (await admin.get(`${assistant}/chat`)).json.chatId;
+      const sent = await admin.post(`/api/chats/${chat}/messages`, { text: 'What reminders do I have?' });
+      const reply = await page.ended(sent.json.reply.id);
+      page.close();
+      expect(reply.tools.at(-1)?.status).toBe('failed');
+      expect(JSON.stringify(ai.requests.at(-1)?.messages)).not.toContain('Travel plan');
+      expect((await admin.get(path)).json.routines[0].id).toBe(routineId);
+    } finally {
+      ai.hold = false;
+      ai.release();
+      ai.refuse = [];
+      ai.calls = [];
+    }
+  });
+
+  it('honors a committed Stop before execution even if workflow cancellation was interrupted', async () => {
+    const { ManualRuns } = await import('../src/routines/run');
+    const { DBOS } = await import('@dbos-inc/dbos-sdk');
+    const { runs, id, history } = await create();
+    const runner = yana.app.get(ManualRuns);
+    const execute = runner.execute.bind(runner);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let finished = false;
+    const queued = vi.spyOn(runner, 'execute').mockImplementationOnce(async (runId) => {
+      await gate;
+      await execute(runId);
+      finished = true;
+    });
+    const cancellation = vi.spyOn(DBOS, 'cancelWorkflow').mockImplementationOnce(async () => {
+      throw new Error('Interrupted');
+    });
+    const before = ai.requests.length;
+    try {
+      const run = await admin.post(runs);
+      await vi.waitFor(() => expect(queued).toHaveBeenCalledWith(run.json.id), { timeout: 8000 });
+      expect((await admin.post(`${runs}/${run.json.id}/stop`)).status).toBe(204);
+      release();
+      await vi.waitFor(() => expect(finished).toBe(true));
+      expect((await history())[0].status).toBe('stopped');
+      expect(ai.requests).toHaveLength(before);
+      expect(await messagesOf(admin, id)).toEqual([]);
+    } finally {
+      release();
+      queued.mockRestore();
+      cancellation.mockRestore();
+    }
+  });
+
+  it('never publishes progress as the result when the last call was empty', async () => {
+    const { id, runs, wait } = await create();
+    const normal = ai.reply;
+    try {
+      ai.progress = 'I am checking the page.';
+      ai.reply = [''];
+      ai.calls.push({ name: 'web_fetch', args: [{ url: 'https://unmentioned.invalid' }] });
+      await admin.post(runs);
+      await wait('failed');
+      expect(await messagesOf(admin, id)).toEqual([]);
+      ai.reply = ['Final report.'];
+      ai.calls.push({ name: 'web_fetch', args: [{ url: 'https://unmentioned.invalid' }] });
+      await admin.post(runs);
+      await wait('complete');
+      expect(await messagesOf(admin, id)).toMatchObject([{ text: 'Final report.' }]);
+    } finally {
+      ai.progress = '';
+      ai.reply = normal;
+      ai.calls = [];
+    }
+  });
+
+  it('reads facts without conversion or learning and counts recall separately at the routine effort limit', async () => {
+    const { id, assistant, runs, history, wait } = await create();
+    const original = (await admin.get('/api/settings/effort')).json;
+    const learns = ai.learnRequests.length;
+    try {
+      await admin.put('/api/settings/effort', {
+        ...original,
+        levels: { ...original.levels, balanced: { ...original.levels.balanced, routineTurns: 2, callsPerTurn: 1 } },
+      });
+      await admin.put('/api/settings/memory', {
+        mode: 'advanced',
+        memoryModel: { connectionId, model: 'test-model' },
+        embeddingModel: { connectionId, model: 'text-embedding-test' },
+      });
+      await admin.post(`${assistant}/memory/facts`, { content: 'Prefers a sleeper train', kind: 'preference' });
+      await yana.db.pool.query(
+        `insert into memory_notes (assistant_id,user_id,content) select id,user_id,'Do not convert me' from assistants where id=$1`,
+        [id],
+      );
+      const before = ai.requests.length;
+      ai.calls.push(
+        { name: 'memory_search', args: [{ query: 'train' }, { query: 'not allowed' }] },
+        { name: 'memory_search', args: [{ query: 'further' }] },
+      );
+      const run = await admin.post(runs);
+      await wait('complete');
+      expect(ai.requests.length - before).toBe(2);
+      expect(offeredIn(ai.requests[before])).toEqual(['memory_search', 'web_fetch']);
+      expect(JSON.stringify(ai.requests[before]?.messages)).toContain('Prefers a sleeper train');
+      expect(ai.requests.at(-1)?.tool_choice).toBe('none');
+      expect(ai.requests.at(-1)?.messages.at(-1)?.content).not.toContain('Keep going');
+      expect(ai.learnRequests).toHaveLength(learns);
+      expect((await yana.db.pool.query('select content from memory_facts where assistant_id=$1', [id])).rows).toEqual([
+        { content: 'Prefers a sleeper train' },
+      ]);
+      const usage = (
+        await yana.db.pool.query('select kind from ai_usage where routine_run_id=$1 order by kind', [run.json.id])
+      ).rows;
+      expect(usage.map((r) => r.kind)).toEqual(['embed', 'embed', 'routine', 'routine']);
+      expect((await history())[0].usage.calls).toBe(4);
+    } finally {
+      ai.calls = [];
+      await admin.put('/api/settings/effort', original);
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+});
+
+describe('routine delivery', () => {
+  it('remains separate from a streaming reply and the user messages waiting for it', async () => {
+    const space = (await admin.post('/api/spaces', { name: 'Schedule', assistantName: 'Nora' })).json;
+    const id = space.mainAssistantId;
+    const fire = async (message: string) => {
+      const r = await admin.post(`/api/assistants/${id}/routines`, { date: '2099-09-10', time: '09:00', message });
+      await yana.db.pool.query("update routines set date='2025-01-01' where id=$1", [r.json.id]);
+      await yana.app.get(RoutineScheduler).check();
+    };
+    await fire('Call the dentist');
+    const { chatId: chat } = (await admin.get(`/api/assistants/${id}/chat`)).json;
+    const page = await listen(admin);
+    ai.hold = true;
+    try {
+      const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'What did you remind me of?' });
+      const reply = first.json.reply;
+      await page.until((e) => e.type === 'delta' && e.messageId === reply.id);
+      expect(ai.requests.at(-1)?.messages.at(-1)?.content).toContain('Call the dentist');
+      const waiting = await admin.post(`/api/chats/${chat}/messages`, { text: 'Just the name please' });
+      expect(waiting.json.reply).toBeNull();
+      await fire('Collect the parcel');
+      const delivered = (await messagesOf(admin, id)).at(-1);
+      expect(delivered?.text).toBe('Collect the parcel');
+      const seen = await admin.post(`/api/chats/${chat}/read`, { messageId: delivered?.id, attempt: 1 });
+      expect(seen.json).toMatchObject({ seq: 0, routineSeq: delivered?.seq });
+      expect((await admin.get(`/api/assistants/${id}`)).json.newest).toMatchObject({
+        id: reply.id,
+        status: 'streaming',
+      });
+      ai.hold = false;
+      ai.release();
+      await page.ended(reply.id);
+      await page.until(
+        (e) =>
+          e.type === 'message' &&
+          e.message.role === 'assistant' &&
+          e.message.status === 'complete' &&
+          e.message.seq > (delivered?.seq ?? 0),
+      );
+      const latest = ai.requests.at(-1)?.messages.at(-1);
+      expect(latest?.role).toBe('user');
+      expect(latest?.content).toContain('Just the name please');
+      expect(latest?.content).not.toContain('Collect the parcel');
+      const listed = (await admin.get(`/api/assistants/${id}`)).json;
+      expect(isUnread(listed.newest, listed.read)).toBe(true);
+    } finally {
+      ai.hold = false;
+      ai.release();
+      page.close();
+    }
   });
 });
 
@@ -1391,6 +1980,8 @@ describe('long chats', () => {
   });
 
   it('fits a small window, keeps the newest messages, and uses the chat’s own count once it has one', async () => {
+    // Start uncalibrated even when the preceding usage test reported its artificial 1,234 tokens.
+    await yana.db.pool.query('delete from ai_usage where chat_id = $1', [longChat]);
     await fill(40, 400);
     await windowIs(16_000);
     await say('How many do you see?');
@@ -1578,6 +2169,32 @@ describe('summaries', () => {
     expect((await admin.get(`/api/chats/${chat}/summary?through=${summary?.through_seq}`)).status).toBe(404);
   });
 
+  it('keeps a late reminder separate from a private exchange during compaction', async () => {
+    await fresh();
+    await admin.put('/api/settings/memory', { mode: 'basic' });
+    const start = ai.summaryRequests.length;
+    const saves = ai.saveRequests.length;
+    try {
+      await yana.db.pool.query(
+        `insert into messages (chat_id,role,text,routine) values
+        ($1,'user','My PIN is 4971',null),($1,'assistant','Collect parcel',$2),($1,'assistant','You said 4971',null)`,
+        [chat, { kind: 'reminder', dueAt: '2020-01-04T06:00:00.000Z', timeZone: 'Asia/Riyadh' }],
+      );
+      await fill(30, 300);
+      ai.summary = 'The assistant sent a reminder.';
+      const { page } = await say('What happened?');
+      page.close();
+      const summary = JSON.stringify(ai.summaryRequests.slice(start));
+      expect(summary).not.toContain('4971');
+      expect(summary).toContain('Collect parcel');
+      expect(summary).toContain('2020-01-04 09:00');
+      expect(ai.saveRequests.length).toBeGreaterThan(saves);
+      expect(JSON.stringify(ai.saveRequests.slice(saves))).not.toMatch(/4971|Collect parcel/);
+    } finally {
+      await admin.put('/api/settings/memory', { mode: 'off' });
+    }
+  });
+
   it('keeps no summary that is empty or not smaller, and tries again only once the chat has grown', async () => {
     await fresh();
     await fill(30, 300);
@@ -1730,6 +2347,7 @@ describe('the web', () => {
   // Every request that reached the fake web, by its path and query.
   const hits: string[] = [];
   let webChat: string;
+  let heldPage: ServerResponse | undefined;
   const say = async (text: string) => {
     const page = await listen(admin);
     const sent = await admin.post(`/api/chats/${webChat}/messages`, { text });
@@ -1763,7 +2381,10 @@ describe('the web', () => {
     web = createServer((request, response) => {
       hits.push(request.url ?? '');
       const url = new URL(request.url ?? '/', 'http://x');
-      if (url.pathname === '/search' && url.searchParams.get('q')?.includes('insurance')) {
+      if (url.pathname === '/held') {
+        response.setHeader('content-type', 'text/plain');
+        heldPage = response;
+      } else if (url.pathname === '/search' && url.searchParams.get('q')?.includes('insurance')) {
         searches.push(url.searchParams.get('q') ?? '');
         response.setHeader('content-type', 'application/json');
         response.end(
@@ -1972,6 +2593,141 @@ describe('the web', () => {
     const ended = await say('Open the second source');
     expect(JSON.stringify(ai.requests[asked]?.messages)).not.toContain('source=2');
     expect(ended.tools[0]).toMatchObject({ status: 'done', links: [{ url: `${site}/landing?source=2` }] });
+  });
+
+  it('blocks a reminder after a successful page read even across reused call IDs', async () => {
+    ai.reuseCallId = true;
+    try {
+      ai.calls.push(
+        { name: 'web_fetch', args: [{ url: `${site}/node` }] },
+        { name: 'routine', args: [{ action: 'list' }] },
+        { name: 'routine', args: [{ action: 'save', message: 'Do not add me', minutes: 30 }] },
+      );
+      const ended = await say(`Read ${site}/node and check my reminders`);
+      expect(ended.tools.map((t) => [t.name, t.status])).toEqual([
+        ['web_fetch', 'done'],
+        ['routine', 'done'],
+        ['routine', 'failed'],
+      ]);
+    } finally {
+      ai.reuseCallId = false;
+      ai.calls = [];
+    }
+  });
+
+  it('delivers ordered sources from manual routine work to a fresh chat and lets the person open the second', async () => {
+    await useFakeSearch();
+    const id = (await admin.post('/api/spaces', { name: 'Guides', assistantName: 'Guide' })).json.mainAssistantId;
+    const path = `/api/assistants/${id}/routines`;
+    const work = await admin.post(path, { kind: 'work', message: 'Search for travel guidebooks.' });
+    expect(work.status).toBe(201);
+    const page = await listen(admin);
+    try {
+      ai.calls.push(
+        { name: 'web_search', args: [{ query: 'guidebooks' }] },
+        { name: 'web_fetch', args: [{ url: `${site}/node?guide=1` }] },
+      );
+      expect((await admin.post(`${path}/${work.json.id}/runs`)).status).toBe(201);
+      const result = await page.until(
+        (e) => e.type === 'message' && e.assistantId === id && e.message.routine?.kind === 'work' && e.message,
+      );
+      expect(result.sources).toEqual([
+        { title: 'City guide', url: `${site}/node?guide=1` },
+        { title: 'Coast guide', url: `${site}/landing?guide=2` },
+      ]);
+      expect(hits.at(-1)).toBe('/node?guide=1');
+      const chat = (await admin.get(`/api/assistants/${id}/chat`)).json.chatId;
+      ai.calls.push({
+        name: 'web_fetch',
+        args: [(history) => ({ url: history.match(/source:\d+:\d+/g)?.[1] ?? 'missing' })],
+      });
+      const next = await admin.post(`/api/chats/${chat}/messages`, { text: 'Tell me more about the second source.' });
+      const ended = await page.ended(next.json.reply.id);
+      expect(ended.tools[0]).toMatchObject({ status: 'done', links: [{ url: `${site}/landing?guide=2` }] });
+    } finally {
+      page.close();
+      ai.calls = [];
+    }
+  });
+
+  it.each(['stop', 'delete'])('protects manual routine work during a slow page read: %s', async (action) => {
+    const { ManualRuns } = await import('../src/routines/run');
+    const runner = vi.spyOn(yana.app.get(ManualRuns), 'execute');
+    const space = (await admin.post('/api/spaces', { name: 'Research', assistantName: 'Nora' })).json;
+    const path = `/api/assistants/${space.mainAssistantId}/routines`;
+    const work = (await admin.post(path, { kind: 'work', message: `Read ${site}/held` })).json;
+    const runs = `${path}/${work.id}/runs`;
+    const before = ai.requests.length;
+    ai.promptTokens = 87;
+    heldPage = undefined;
+    const release = () => {
+      if (heldPage && !heldPage.writableEnded) heldPage.end('Meeting on Monday.');
+    };
+    try {
+      ai.calls.push({ name: 'web_fetch', args: [{ url: `${site}/held` }] });
+      const run = await admin.post(runs);
+      await vi.waitFor(() => expect(heldPage).toBeDefined(), { timeout: 8000 });
+      expect(ai.requests.length - before).toBe(1);
+      if (action === 'stop') {
+        expect((await admin.post(`${runs}/${run.json.id}/stop`)).status).toBe(204);
+        release();
+        expect((await admin.get(runs)).json[0]).toMatchObject({
+          status: 'stopped',
+          usage: { input: 87, output: 3, calls: 1 },
+        });
+      } else {
+        expect((await admin.request('DELETE', `/api/spaces/${space.id}`)).status).toBe(204);
+        release();
+        await runner.mock.results[0]?.value;
+        expect(ai.requests.length - before).toBe(1);
+        expect((await admin.get(runs)).status).toBe(404);
+      }
+    } finally {
+      release();
+      ai.calls = [];
+      ai.promptTokens = null;
+      runner.mockRestore();
+    }
+  });
+
+  it('keeps the engine tool after recovery even if native search becomes available', async () => {
+    const { DBOS } = await import('@dbos-inc/dbos-sdk');
+    const id = (await admin.post('/api/spaces', { name: 'Search', assistantName: 'Researcher' })).json.mainAssistantId;
+    const path = `/api/assistants/${id}/routines`;
+    const work = (await admin.post(path, { kind: 'work', message: 'Search for rail news.' })).json;
+    await admin.put('/api/settings/search', {
+      engine: 'searxng',
+      backupEngine: null,
+      searxngUrl: site,
+      keys: {},
+      useModelSearch: true,
+    });
+    const native = vi
+      .spyOn(yana.app.get(AiService), 'ownSearchFor')
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(ownSearchTools({ provider: 'openai' }, 'test-model', 2));
+    const before = ai.requests.length;
+    ai.hold = true;
+    try {
+      const run = await admin.post(`${path}/${work.id}/runs`);
+      await vi.waitFor(() => expect(ai.requests).toHaveLength(before + 1), { timeout: 8000 });
+      expect(offeredIn(ai.requests[before])).toContain('web_search');
+      const steps = (await DBOS.listWorkflowSteps(run.json.id)) ?? [];
+      const task = steps.find((s) => s.name === 'task');
+      expect(task).toBeDefined();
+      ai.hold = false;
+      const recovered = await DBOS.forkWorkflow(run.json.id, (task?.functionID ?? 0) + 1, {
+        newWorkflowID: `${run.json.id}:recovered`,
+      });
+      await recovered.getResult();
+      expect(offeredIn(ai.requests[before + 1])).toContain('web_search');
+      expect(await messagesOf(admin, id)).toHaveLength(1);
+    } finally {
+      ai.hold = false;
+      ai.release();
+      native.mockRestore();
+      await useFakeSearch();
+    }
   });
 
   it('shows and saves the provider’s actual searches and page actions', async () => {
@@ -2222,6 +2978,11 @@ describe('effort and Keep going', () => {
     expect(last?.messages[0]?.content).toBe(ai.requests.at(-2)?.messages[0]?.content);
     expect(JSON.stringify(last?.messages.at(-1))).toContain('press Keep going');
 
+    // A reminder after the reply is independent; it does not consume Keep going.
+    await yana.db.pool.query(
+      "insert into messages (chat_id,role,text,routine) values ($1,'assistant','Take a break',$2)",
+      [chat, { kind: 'reminder', dueAt: '2020-01-04T06:00:00Z', timeZone: 'Asia/Riyadh' }],
+    );
     // Keep going: the same message goes on, after what it said, from its steps.
     const page = await listen(admin);
     const going = await admin.post(`/api/chats/${chat}/messages/${ended.id}/continue`, { attempt: ended.attempt });
@@ -3862,6 +4623,20 @@ describe('chat commands', () => {
       expect(result.matches[0].text.length).toBeLessThanOrEqual(700);
       expect(JSON.stringify(reply.tools)).not.toContain('Porto');
       expect((await admin.get(`/api/assistants/${assistant}`)).json.chatSearch).toBe('keyword');
+    });
+
+    it('keeps a routine searchable without splitting a private exchange around it', async () => {
+      const { chat } = await fresh();
+      await yana.db.pool.query(
+        `insert into messages (chat_id,role,text,routine) values
+         ($1,'user','Door PIN 5678',null),
+         ($1,'assistant','Train ticket for Oslo',$2),
+         ($1,'assistant','The train ticket number is 5678',null)`,
+        [chat, { kind: 'reminder', dueAt: '2026-12-19T08:00:00.000Z', timeZone: 'UTC' }],
+      );
+      await summarized(chat, 'Trip planning');
+      const { result } = await ask(chat, 'train ticket');
+      expect(result.matches.map((hit: { text: string }) => hit.text)).toEqual(['Train ticket for Oslo']);
     });
 
     it('filters by speaker and local calendar day, and limits broad searches', async () => {

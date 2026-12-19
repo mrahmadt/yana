@@ -1,6 +1,6 @@
-import type { ImageRef, PdfRef } from '@app/ai';
-import type { MessageFile } from '@app/contracts';
-import type { z } from 'zod';
+import type { ChatTool, ImageRef, PdfRef } from '@app/ai';
+import type { ChatMessage, MessageFile, ToolCall } from '@app/contracts';
+import { z } from 'zod';
 
 // What a tool did, for the model and for the page. `output` goes to the model only; `summary` is the line the page
 // shows, written so that it never holds what was refused, such as a password.
@@ -17,6 +17,7 @@ export type ToolOutcome = {
   queries?: string[];
   // The person's file that the call read or handed back.
   file?: MessageFile;
+  reminder?: ToolCall['reminder'];
   // A picture that the call gives the model beside `output`: read when the request is sent, never kept as bytes. And
   // pictures of a PDF's pages, and a PDF as itself, the same way.
   image?: ImageRef;
@@ -29,10 +30,100 @@ export type RunTool = {
   description: string;
   input: z.ZodType;
   pending: string;
-  // `signal`: aborts when the reply is stopped; `callId`: the call's id, as the provider named it, in a reply.
-  run(input: unknown, context: { signal: AbortSignal; callId?: string }): Promise<ToolOutcome>;
   // Whether this call needs the person's approval, and what the card says. Null: it runs without asking. Written by code
   // from the call's input, never by the model, so the card shows what will really run. `action` completes
   // "{{name}} wants to …" and "Not allowed: …".
   approval?: (input: unknown) => { action: string; detail?: string } | null;
+  completed?: (outcome: ToolOutcome) => void;
+  // `signal`: aborts when the reply is stopped; `callId`: identifies a call across steps of the reply.
+  run(input: unknown, context: { signal: AbortSignal; callId?: string; step?: number }): Promise<ToolOutcome>;
 };
+
+export function addSource(sources: ChatMessage['sources'], { url, title }: { url: string; title: string }) {
+  if (sources.length < 20 && /^https?:\/\//i.test(url) && !sources.some((source) => source.url === url))
+    sources.push({ url, title: title || url });
+}
+
+export const toolsTextOf = (tools: Record<string, RunTool>) =>
+  Object.entries(tools)
+    .map(([name, tool]) => JSON.stringify({ name, description: tool.description, schema: z.toJSONSchema(tool.input) }))
+    .join('\n');
+
+export const toolFailed = (output: unknown) =>
+  Boolean(output && typeof output === 'object' && (output as ToolOutcome).status === 'failed');
+
+// The same model/tool loop runs in chat and beside it. Keep the whole outcome for replay. The
+// model only reads `output`, also when a recovered workflow has already executed the tool.
+export function modelTools(
+  tools: Record<string, RunTool>,
+  options: {
+    signal: AbortSignal;
+    callsPerTurn: number;
+    // Replies from before approval checks counted calls inside their saved steps.
+    legacy?: boolean;
+    approve?: (
+      name: string,
+      tool: RunTool,
+      input: unknown,
+      call: { id: string; step: number },
+    ) => Promise<{ allowed: true } | { allowed: false; result: ToolOutcome }>;
+    started?: (name: string) => void;
+    running?: Set<Promise<unknown>>;
+    outcomes?: Map<string, ToolOutcome & { name: string }>;
+    forModelContent?: ChatTool['forModelContent'];
+    read?: (outcome: ToolOutcome) => void;
+  },
+): Record<string, ChatTool> {
+  const offered: Record<string, ChatTool> = {};
+  const callsInStep = new Map<number, number>();
+  const overLimit = (name: string, { id, step }: { id: string; step: number }) => {
+    const calls = (callsInStep.get(step) ?? 0) + 1;
+    callsInStep.set(step, calls);
+    if (calls <= options.callsPerTurn) return null;
+    const outcome: ToolOutcome = {
+      output: { error: `Only ${options.callsPerTurn} tool calls run in one step; this one did not run.` },
+      status: 'failed',
+      summary: 'Not run: too many calls at once',
+    };
+    options.outcomes?.set(id, { ...outcome, name });
+    return outcome;
+  };
+  for (const [name, tool] of Object.entries(tools))
+    offered[name] = {
+      description: tool.description,
+      input: tool.input,
+      forModelContent: options.forModelContent,
+      forModel: (result) => (result && typeof result === 'object' && 'output' in result ? result.output : result),
+      completed(result) {
+        if (!result || typeof result !== 'object' || !('output' in result)) return;
+        tool.completed?.(result as ToolOutcome);
+        options.read?.(result as ToolOutcome);
+      },
+      // This check wraps the durable step. Replaying a finished call still takes one slot.
+      async approve(input, call) {
+        if (options.legacy) return { allowed: true };
+        const refusal = overLimit(name, call);
+        if (refusal) return { allowed: false, result: refusal };
+        return options.approve ? options.approve(name, tool, input, call) : { allowed: true };
+      },
+      async run(input, { id: callId, step }) {
+        if (options.legacy) {
+          const refusal = overLimit(name, { id: callId, step });
+          if (refusal) return refusal;
+        }
+        if (options.signal.aborted)
+          return { output: { error: 'The reply was stopped, so this did not run.' }, status: 'failed', summary: '' };
+        options.started?.(name);
+        const pending = tool.run(input, { signal: options.signal, callId, step });
+        options.running?.add(pending);
+        try {
+          const outcome = await pending;
+          options.outcomes?.set(callId, { ...outcome, name });
+          return outcome;
+        } finally {
+          options.running?.delete(pending);
+        }
+      },
+    };
+  return offered;
+}

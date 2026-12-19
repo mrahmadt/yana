@@ -91,6 +91,18 @@ export class MemoryService {
     return { kind: 'advanced', recalled, tools: advancedTools(this.facts, assistantId, userId) };
   }
 
+  // A routine is a reader only: no conversion of notes, remember tool or post-reply learning.
+  async forWork(assistantId: string, query: string, run: { routineId: string; routineRunId: string }) {
+    const kind = await this.mode();
+    if (kind === 'basic') return { kind, notes: await this.notes(assistantId) } as const;
+    if (kind !== 'advanced') return null;
+    const recalled = await this.facts.recall(assistantId, query, {
+      preferences: true,
+      usage: { ...run, workflowId: `recall:${run.routineRunId}:initial` },
+    });
+    return { kind, recalled } as const;
+  }
+
   // The person's own edit, from the Memory page. `before`: the notes as the page read them; a save made from notes
   // that changed since is refused, so that it never erases what the assistant saved meanwhile.
   async save(assistantId: string, userId: string, notes: string, before: string): Promise<void> {
