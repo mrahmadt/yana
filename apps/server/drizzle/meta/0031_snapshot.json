@@ -1,5 +1,5 @@
 {
-  "id": "21cd504b-5716-49e1-9ea1-1c9f54602b31",
+  "id": "861feeb7-b29d-4d0c-9544-3b50d2f784d6",
   "prevId": "a62accab-5733-4aa6-b376-feeeddc49755",
   "version": "7",
   "dialect": "postgresql",
@@ -2199,127 +2199,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.open_work": {
-      "name": "open_work",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "assistant_id": {
-          "name": "assistant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "notes": {
-          "name": "notes",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'open'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "done_at": {
-          "name": "done_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "open_work_assistant_status_idx": {
-          "name": "open_work_assistant_status_idx",
-          "columns": [
-            {
-              "expression": "assistant_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "open_work_assistant_id_assistants_id_fk": {
-          "name": "open_work_assistant_id_assistants_id_fk",
-          "tableFrom": "open_work",
-          "tableTo": "assistants",
-          "columnsFrom": [
-            "assistant_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "open_work_user_id_user_id_fk": {
-          "name": "open_work_user_id_user_id_fk",
-          "tableFrom": "open_work",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.rate_limit": {
       "name": "rate_limit",
       "schema": "",
@@ -2517,6 +2396,18 @@
           "notNull": true,
           "default": "now()"
         },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "time_zone": {
           "name": "time_zone",
           "type": "text",
@@ -2646,6 +2537,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'reminder'"
+        },
+        "only_when_needed": {
+          "name": "only_when_needed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "date": {
           "name": "date",

@@ -1,0 +1,1 @@
+ALTER TABLE "routines" ADD COLUMN "end_after_report" boolean DEFAULT false NOT NULL;

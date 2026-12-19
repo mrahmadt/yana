@@ -10,12 +10,19 @@ import {
   ROUTINE_LIMIT,
   type RoutinePreview,
   RoutinePreviewSchema,
+  type RoutineProposal,
+  type RoutineSchedule,
   type RoutinesView,
+  routineOrder,
   type ToolCall,
   type WorkDraft,
+  WorkInputSchema,
+  type WorkPlan,
 } from '@app/contracts';
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, count, eq, inArray, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { ChatEvents } from '../chat/events';
+import { messageView } from '../chat/message-view';
 import type { ToolOutcome } from '../chat/tools';
 import type { Db } from '../db';
 import {
@@ -53,7 +60,7 @@ const fields = {
   id: routines.id,
   name: routines.name,
   message: routines.message,
-  // Selected only for reminders, which always have a date and time.
+  // Only scheduled rows have a date and time.
   date: sql<string>`${routines.date}`,
   time: sql<string>`${routines.time}`,
   start: routines.start,
@@ -66,9 +73,15 @@ export const mine = ({ userId, assistantId }: RoutineOwner) =>
   and(eq(routines.userId, userId), eq(routines.assistantId, assistantId));
 const remindersOf = (owner: RoutineOwner) => and(mine(owner), eq(routines.kind, 'reminder'));
 export const missing = () => new NotFoundException('This routine no longer exists.');
-const stale = () => new ConflictException('This reminder has already run or changed. Check Routines.');
+const stale = () => new ConflictException('This routine has already run or changed. Check Routines.');
 const match = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
 const sensitive = (row: Pick<Reminder, 'name' | 'message'>) => looksLikeSecret(`${row.name ?? ''} ${row.message}`);
+
+// A model can repeat the shortened field it read while changing only the time.
+function fullField(value: string | undefined, original: string | null | undefined, limit: number) {
+  if (value === undefined) return original;
+  return original && original.length > limit && value.trim() === original.slice(0, limit).trim() ? original : value;
+}
 
 function upcoming(start: LocalMinute, repeat: Repeat, { timeZone, now }: Clock) {
   return schedule(start, repeat, timeZone, now).next.map((slot) => slot.at.toISOString());
@@ -81,8 +94,10 @@ function fromPending(row: LocalMinute, clock: Clock): Clock {
   return { ...clock, now: new Date(Math.max(earliest, clock.now.getTime())) };
 }
 
-function view(row: Reminder, clock: Clock): Reminder {
-  return row.start && row.repeat ? { ...row, next: upcoming(row.start, row.repeat, fromPending(row, clock)) } : row;
+function view<T extends RoutineSchedule>(row: T, clock: Clock): T & { next?: string[] } {
+  return !row.done && row.start && row.repeat
+    ? { ...row, next: upcoming(row.start, row.repeat, fromPending(row, clock)) }
+    : row;
 }
 
 function nextTime(start: LocalMinute, repeat: Repeat | null | undefined, { timeZone, now }: Clock) {
@@ -98,12 +113,12 @@ function nextTime(start: LocalMinute, repeat: Repeat | null | undefined, { timeZ
 
 // JSONB can reorder keys. Weekdays are sorted before storing, so their selection order doesn't count as an edit.
 const ruleKey = (r?: Repeat | null) => (r ? JSON.stringify(r, Object.keys(r).sort()) : null);
-function sameSchedule(row: Reminder, start: LocalMinute, repeat?: Repeat | null) {
+function sameSchedule(row: RoutineSchedule, start: LocalMinute, repeat?: Repeat | null) {
   const previous = row.start ?? row;
   return previous.date === start.date && previous.time === start.time && ruleKey(row.repeat) === ruleKey(repeat);
 }
 
-function definition(row: Reminder | null, draft: ReminderDraft, clock: Clock) {
+function definition(row: RoutineSchedule | null, draft: ReminderDraft, clock: Clock) {
   const repeat = draft.repeat === undefined ? (row?.repeat ?? null) : draft.repeat;
   if (repeat && 'days' in repeat) repeat.days?.sort((a, b) => a - b);
   const start = { date: draft.date, time: draft.time };
@@ -125,6 +140,89 @@ function definition(row: Reminder | null, draft: ReminderDraft, clock: Clock) {
     message: draft.message,
     name: draft.name,
     ...(!same && row?.done && { done: false, enabled: true }),
+  };
+}
+
+function timing(row: typeof routines.$inferSelect): RoutineSchedule | null {
+  const { date, time, start, repeat, enabled, done, occurrenceId } = row;
+  return date && time ? { date, time, start, repeat, enabled, done, occurrenceId } : null;
+}
+
+// The chat card and the actual write use the same local schedule and reporting rules.
+function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, clock: Clock) {
+  if (draft.version && draft.version !== row?.occurrenceId) throw stale();
+  if (sensitive(draft)) throw new BadRequestException('Keep passwords and codes out of routine instructions.');
+  const prior = row && timing(row);
+  const { message, name } = draft;
+  const when =
+    draft.schedule === undefined
+      ? prior
+      : draft.schedule && definition(prior, { ...draft.schedule, message, name }, clock);
+  const onlyWhenNeeded = draft.onlyWhenNeeded ?? row?.onlyWhenNeeded ?? false;
+  const endAfterReport = draft.endAfterReport ?? row?.endAfterReport ?? false;
+  if (endAfterReport && (!when?.repeat || !onlyWhenNeeded))
+    throw new BadRequestException('Choose a repeating task that only reports a match.');
+  return {
+    message,
+    name,
+    onlyWhenNeeded,
+    endAfterReport,
+    date: when?.date ?? null,
+    time: when?.time ?? null,
+    repeat: when?.repeat ?? null,
+    start: when?.start ?? null,
+    enabled: when ? (when.enabled ?? prior?.enabled ?? true) : false,
+    done: when ? (when.done ?? prior?.done ?? false) : false,
+  };
+}
+
+function planOf(row: ReturnType<typeof workValues>, clock: Clock): WorkPlan {
+  const { date, time, repeat, name, message, onlyWhenNeeded, endAfterReport, done } = row;
+  const start = row.start ?? (date && time ? { date, time } : null);
+  const next =
+    !date || !time || !start || done
+      ? []
+      : repeat
+        ? upcoming(start, repeat, fromPending({ date, time }, clock))
+        : [dueInstant(date, time, clock.timeZone).toISOString()];
+  return {
+    name,
+    message,
+    onlyWhenNeeded,
+    endAfterReport,
+    paused: !!start && !row.enabled && !done,
+    done,
+    schedule: start ? { date: start.date, time: start.time, repeat, next } : null,
+  };
+}
+
+function chatTime(input: RoutineCommand, before: RoutineSchedule | null, sentAt: Date, timeZone: string) {
+  const repeat =
+    input.repeat === undefined ? (before?.repeat ?? null) : parseBody(RepeatSchema.nullable(), input.repeat);
+  const previous = repeat ? (before?.start ?? before) : before;
+  if (repeat?.kind === 'interval' && repeat.until && !input.time && !previous)
+    throw new BadRequestException('Ask what time the repeating window starts.');
+  if (input.minutes && (input.date || input.time || repeat))
+    throw new BadRequestException('Choose either a date and time, a repeat or a one-time delay.');
+  const initial =
+    repeat?.kind === 'interval' && !repeat.until && !previous && !input.time
+      ? intervalStart(sentAt, repeat, timeZone)
+      : previous;
+  const stamp = localMinute(new Date(sentAt.getTime() + (input.minutes ?? 0) * 60000), timeZone);
+  return {
+    date: input.minutes
+      ? stamp.slice(0, 10)
+      : (input.date ?? initial?.date ?? (repeat ? stamp.slice(0, 10) : undefined)),
+    time: input.minutes ? stamp.slice(11) : (input.time ?? initial?.time ?? (repeat ? '09:00' : undefined)),
+    repeat,
+  };
+}
+
+function switched(row: RoutineSchedule, enabled: boolean, clock: Clock) {
+  if (row.done && enabled) throw new BadRequestException('Edit the date or time to set this routine again.');
+  return {
+    enabled,
+    ...(enabled && nextTime(row.start ?? row, row.repeat, row.repeat ? fromPending(row, clock) : clock)),
   };
 }
 
@@ -154,17 +252,22 @@ function reported(change: typeof routineChanges.$inferSelect, assistantId: strin
 
 @Injectable()
 export class RoutinesService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(ChatEvents) private readonly events: ChatEvents,
+  ) {}
 
-  async clock(db: Pick<Db, 'select'>, { userId, assistantId }: RoutineOwner) {
+  async clock(db: Pick<Db, 'select'>, { userId, assistantId }: RoutineOwner, lock = false) {
     const zone = sql<string>`coalesce(${spaces.timeZone}, ${user.timeZone}, ${serverSettings.timeZone})`;
-    const [row] = await db
+    const query = db
       .select({ timeZone: zone })
       .from(assistants)
       .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
       .innerJoin(user, eq(user.id, assistants.userId))
       .innerJoin(serverSettings, eq(serverSettings.id, 1))
       .where(and(eq(assistants.id, assistantId), eq(assistants.userId, userId)));
+    // Keep all three sources of the reviewed time zone stable until the decision commits.
+    const [row] = await (lock ? query.for('share') : query);
     if (!row) throw new NotFoundException('This assistant no longer exists.');
     return { timeZone: row.timeZone, now: new Date() };
   }
@@ -178,8 +281,8 @@ export class RoutinesService {
       const [row] = await this.db
         .select(fields)
         .from(routines)
-        .where(and(remindersOf(owner), eq(routines.occurrenceId, input.version)));
-      if (row && sameSchedule(row, input, input.repeat))
+        .where(and(mine(owner), eq(routines.occurrenceId, input.version)));
+      if (row?.date && row.time && sameSchedule(row, input, input.repeat))
         return { timeZone: clock.timeZone, next: upcoming(input, input.repeat, fromPending(row, clock)) };
     }
     const next = input.repeat
@@ -189,13 +292,23 @@ export class RoutinesService {
   }
 
   async list(owner: RoutineOwner): Promise<RoutinesView> {
-    const { timeZone, routines: reminders } = await this.reminders(owner);
-    const tasks = await this.db
+    const clock = await this.clock(this.db, owner);
+    const reminders = await this.reminders(owner, clock);
+    const tasks = await this.tasks(this.db, owner, clock);
+    return { timeZone: clock.timeZone, routines: [...reminders.routines, ...tasks].sort(routineOrder) };
+  }
+
+  private async tasks(
+    db: Pick<Db, 'select'>,
+    owner: RoutineOwner,
+    clock: Clock,
+    id?: string,
+  ): Promise<AssistantWork[]> {
+    const tasks = await db
       .select({
-        id: routines.id,
-        name: routines.name,
-        message: routines.message,
+        task: routines,
         runId: routineRuns.id,
+        retryAt: routineRuns.retryAt,
         lastStatus: routineRuns.status,
       })
       .from(routines)
@@ -203,26 +316,33 @@ export class RoutinesService {
         routineRuns,
         eq(
           routineRuns.id,
-          sql`(select id from ${routineRuns} latest where latest.routine_id=${routines.id} order by latest.fired_at desc limit 1)`,
+          sql`(select id from ${routineRuns} latest where latest.routine_id=${routines.id} order by (latest.status='running') desc,latest.fired_at desc limit 1)`,
         ),
       )
-      .where(and(mine(owner), eq(routines.kind, 'work')))
-      .orderBy(routines.name, routines.id);
-    return {
-      timeZone,
-      routines: [
-        ...reminders,
-        ...tasks.map(({ runId, ...row }) => ({
-          ...row,
-          kind: 'work' as const,
-          running: row.lastStatus === 'running' ? runId : null,
-        })),
-      ],
-    };
+      .where(and(mine(owner), eq(routines.kind, 'work'), id ? eq(routines.id, id) : undefined));
+    return tasks.map(({ task, runId, retryAt, lastStatus }) => {
+      const { id, name, message, onlyWhenNeeded, endAfterReport, occurrenceId } = task;
+      const when = timing(task);
+      return {
+        id,
+        name,
+        message,
+        onlyWhenNeeded,
+        endAfterReport,
+        occurrenceId,
+        kind: 'work',
+        running: lastStatus === 'running' ? runId : null,
+        retryAt: retryAt?.toISOString() ?? null,
+        failures: task.failures,
+        failure: task.causes[0] ?? null,
+        autoPaused: task.autoPaused,
+        lastStatus,
+        schedule: when ? view(when, clock) : null,
+      };
+    });
   }
 
-  private async reminders(owner: RoutineOwner) {
-    const clock = await this.clock(this.db, owner);
+  private async reminders(owner: RoutineOwner, clock: Clock) {
     const rows = await this.db
       .select(fields)
       .from(routines)
@@ -260,7 +380,7 @@ export class RoutinesService {
   // while it is being used, including during recovery after a restart.
   private async idle(tx: Tx, owner: RoutineOwner, id: string) {
     const [item] = await tx
-      .select({ kind: routines.kind })
+      .select()
       .from(routines)
       .where(and(mine(owner), eq(routines.id, id)))
       .for('update');
@@ -270,30 +390,55 @@ export class RoutinesService {
       .from(routineRuns)
       .where(and(eq(routineRuns.routineId, id), eq(routineRuns.status, 'running')));
     if (active) throw new ConflictException('Stop this run before changing the routine.');
-    return item.kind;
+    return item;
   }
 
-  private async work(tx: Tx, owner: RoutineOwner, id: string | null, draft: WorkDraft): Promise<AssistantWork> {
-    if (id) {
-      if ((await this.idle(tx, owner, id)) !== 'work') throw missing();
-    } else await this.room(tx, owner);
-    const [saved] = await (id
-      ? tx
+  private async work(
+    tx: Tx,
+    owner: RoutineOwner,
+    row: typeof routines.$inferSelect | null,
+    draft: WorkDraft | { enabled: boolean },
+    clock: Clock,
+  ): Promise<AssistantWork> {
+    if (row && row.kind !== 'work') throw missing();
+    const prior = row && timing(row);
+    let values: Partial<typeof routines.$inferInsert>;
+    if ('enabled' in draft) {
+      if (!prior) throw missing();
+      values = prior.enabled === draft.enabled ? {} : switched(prior, draft.enabled, clock);
+    } else values = workValues(row, draft, clock);
+    // A deliberate restart begins a new streak. A mere edit never reactivates a paused schedule.
+    if (row && values.enabled && !row.enabled) values = { ...values, failures: 0, causes: [], autoPaused: false };
+    else if (values.date === null) values.autoPaused = false;
+    let id = row?.id;
+    if (row) {
+      if (Object.keys(values).length)
+        await tx
           .update(routines)
-          .set(draft)
-          .where(and(mine(owner), eq(routines.id, id)))
-      : tx.insert(routines).values({ ...owner, ...draft, enabled: false })
-    ).returning();
-    if (!saved) throw missing();
-    return { ...draft, id: saved.id, running: null, lastStatus: null };
+          .set({ ...values, occurrenceId: randomUUID() })
+          .where(and(mine(owner), eq(routines.id, row.id)));
+    } else {
+      if ('enabled' in draft) throw missing();
+      await this.room(tx, owner);
+      id = randomUUID();
+      await tx.insert(routines).values({ ...owner, id, kind: 'work', message: draft.message, ...values });
+    }
+    const [task] = await this.tasks(tx, owner, clock, id);
+    if (!task) throw missing();
+    return task;
   }
 
   async write(owner: RoutineOwner, id: string | null, change: Changes | WorkDraft): Promise<Reminder | AssistantWork> {
     return this.db.transaction(async (tx) => {
       await this.lock(tx, owner);
-      if ('kind' in change && change.kind === 'work') return this.work(tx, owner, id, change);
-      const before = id ? await this.find(tx, owner, id) : null;
       const clock = await this.clock(tx, owner);
+      if ('kind' in change && change.kind === 'work')
+        return this.work(tx, owner, id ? await this.idle(tx, owner, id) : null, change, clock);
+      if (id && 'enabled' in change) {
+        const item = await this.idle(tx, owner, id);
+        if (item.kind === 'work') return this.work(tx, owner, item, change, clock);
+      }
+      const before = id ? await this.find(tx, owner, id) : null;
       return view(await this.apply(tx, owner, before, change, clock, randomUUID()), clock);
     });
   }
@@ -319,13 +464,8 @@ export class RoutinesService {
     }
     let values: Partial<typeof routines.$inferInsert>;
     if ('enabled' in change) {
-      if (row.done && change.enabled)
-        throw new BadRequestException('Edit the date or time to set this reminder again.');
       if (row.enabled === change.enabled) return row;
-      values = {
-        ...change,
-        ...(change.enabled && nextTime(row.start ?? row, row.repeat, row.repeat ? fromPending(row, clock) : clock)),
-      };
+      values = switched(row, change.enabled, clock);
     } else {
       const draft = definition(row, change, clock);
       if (
@@ -366,9 +506,169 @@ export class RoutinesService {
     await tx.update(routineChanges).set({ before: null }).where(eq(routineChanges.routineId, id));
   }
 
+  private async listWork(call: ChatWrite, offset: number): Promise<ToolOutcome> {
+    const clock = await this.clock(this.db, call);
+    const rows = await this.db
+      .select()
+      .from(routines)
+      .where(and(mine(call), eq(routines.kind, 'work')))
+      .orderBy(routines.id);
+    const visible = rows.filter((row) => !sensitive(row)).slice(offset);
+    let budget = Math.min(3200, call.listBudget?.() ?? 3200);
+    const tasks = [];
+    for (const row of visible) {
+      const { schedule, ...plan } = planOf(row, clock);
+      const preview = row.message.length > 300 || (row.name?.length ?? 0) > 100;
+      const item = {
+        ...plan,
+        id: row.id,
+        name: row.name?.slice(0, 100),
+        message: row.message.slice(0, 300),
+        ...(preview && { preview }),
+        schedule: schedule && {
+          date: schedule.date,
+          time: schedule.time,
+          repeat: schedule.repeat,
+          next: schedule.next.map((t) => localMinute(new Date(t), clock.timeZone)),
+        },
+      };
+      budget -= Buffer.byteLength(JSON.stringify(item)) + 1;
+      if (budget < 0 && tasks.length) break;
+      tasks.push(item);
+    }
+    return {
+      status: 'done',
+      summary: 'Checked assistant tasks',
+      output: {
+        timeZone: clock.timeZone,
+        tasks,
+        ...(tasks.length < visible.length && { nextOffset: offset + tasks.length }),
+      },
+    };
+  }
+
+  private async propose(call: ChatWrite, input: RoutineCommand): Promise<ToolOutcome> {
+    const clock = await this.clock(this.db, call);
+    const [row] = input.id
+      ? await this.db
+          .select()
+          .from(routines)
+          .where(and(mine(call), eq(routines.kind, 'work'), eq(routines.id, input.id)))
+      : [];
+    if (input.id && (!row || sensitive(row))) throw missing();
+    const previous = row ? timing(row) : null;
+    const manual = row && !previous && !input.date && !input.time && !input.minutes && !input.repeat;
+    const draft = parseBody(WorkInputSchema, {
+      kind: 'work',
+      name: fullField(input.name, row?.name, 100),
+      message: fullField(input.message, row?.message, 300),
+      onlyWhenNeeded: input.onlyWhenNeeded ?? (input.endAfterReport ? true : undefined),
+      endAfterReport: input.endAfterReport,
+      schedule: manual ? null : chatTime(input, previous, call.sentAt, clock.timeZone),
+    });
+    const after = planOf(workValues(row ?? null, draft, clock), clock);
+    if (after.done) throw new BadRequestException('This task has ended. Choose a new date or schedule.');
+    const proposal: RoutineProposal = {
+      id: randomUUID(),
+      assistantId: call.assistantId,
+      timeZone: clock.timeZone,
+      after,
+      ...(row && { before: { ...planOf(row, clock), id: row.id, version: row.occurrenceId } }),
+    };
+    const summary = `Proposed assistant task: ${JSON.stringify((after.name || after.message).slice(0, 100))}. Not saved.`;
+    return { status: 'done', summary, output: { result: summary }, proposal };
+  }
+
+  // A proposal lives on the reply. The person confirms its ID; no task data comes from the client.
+  async decide(owner: RoutineOwner, replyId: string, proposalId: string, decision: 'save' | 'dismiss') {
+    const message = await this.db.transaction(async (tx) => {
+      await this.lock(tx, owner);
+      const [reply] = await tx
+        .select({ chatId: chats.id, tools: messages.tools })
+        .from(messages)
+        .innerJoin(chats, eq(chats.id, messages.chatId))
+        .where(
+          and(
+            eq(messages.id, replyId),
+            eq(messages.status, 'complete'),
+            eq(messages.role, 'assistant'),
+            eq(chats.userId, owner.userId),
+            eq(chats.assistantId, owner.assistantId),
+          ),
+        );
+      const card = (reply?.tools as ToolCall[] | undefined)?.find((t) => t.proposal?.id === proposalId)?.proposal;
+      if (!reply || !card || card.assistantId !== owner.assistantId) throw missing();
+      if (card.decision) throw new ConflictException('This proposal has already been answered.');
+      const { before, after } = card;
+      // Lock work before chat, in the same order as delivery. New messages supersede older cards.
+      const row = before && decision === 'save' ? await this.idle(tx, owner, before.id) : null;
+      await tx.select({ id: chats.id }).from(chats).where(eq(chats.id, reply.chatId)).for('update');
+      const [latest] = await tx
+        .select()
+        .from(messages)
+        .where(and(eq(messages.chatId, reply.chatId), isNull(messages.routine)))
+        .orderBy(desc(messages.seq))
+        .limit(1)
+        .for('update');
+      if (!latest || latest.id !== replyId || latest.status !== 'complete' || latest.continuable) throw stale();
+      const tools = latest.tools as ToolCall[];
+      const action = tools.find((t) => t.proposal?.id === proposalId);
+      if (action?.status !== 'done' || action.proposal?.decision) throw stale();
+      if (decision === 'save') {
+        const clock = await this.clock(tx, owner, true);
+        const first = after.schedule?.next[0];
+        if (
+          (row && (row.done !== before?.done || row.occurrenceId !== before.version)) ||
+          card.timeZone !== clock.timeZone ||
+          (row?.enabled && row.date && row.time && dueInstant(row.date, row.time, clock.timeZone) <= clock.now) ||
+          (first && Date.parse(first) <= clock.now.getTime())
+        )
+          throw new ConflictException('This task or its next time has changed. Ask for a new proposal.');
+        const { schedule, name, message, onlyWhenNeeded, endAfterReport } = after;
+        const saved = await this.work(
+          tx,
+          owner,
+          row,
+          {
+            kind: 'work',
+            name,
+            message,
+            onlyWhenNeeded,
+            endAfterReport,
+            version: before?.version,
+            schedule: schedule && {
+              date: schedule.date,
+              time: schedule.time,
+              repeat: schedule.repeat,
+              expectedNext: first,
+            },
+          },
+          clock,
+        );
+        action.proposal = { ...card, decision: 'saved', routineId: saved.id };
+        action.summary = `Saved assistant task ${JSON.stringify((name || message).slice(0, 100))} (id ${saved.id}).`;
+      } else {
+        action.proposal = { ...card, decision: 'dismissed' };
+        action.summary = 'Assistant task proposal dismissed. Nothing was saved.';
+      }
+      const [updated] = await tx.update(messages).set({ tools }).where(eq(messages.id, replyId)).returning();
+      if (!updated) throw missing();
+      return updated;
+    });
+    this.events.publish(owner.userId, {
+      type: 'message',
+      assistantId: owner.assistantId,
+      chatId: message.chatId,
+      message: messageView(message),
+    });
+  }
+
   async fromChat(call: ChatWrite, input: RoutineCommand): Promise<ToolOutcome> {
+    if (input.action === 'list_work') return this.listWork(call, input.offset ?? 0);
+    if (input.action === 'propose') return this.propose(call, input);
+    if (input.onlyWhenNeeded || input.endAfterReport) throw new BadRequestException('Use propose for assistant work.');
     if (input.action === 'list') {
-      const { timeZone, routines: rows } = await this.reminders(call);
+      const { timeZone, routines: rows } = await this.reminders(call, await this.clock(this.db, call));
       const offset = input.offset ?? 0;
       const visible = rows.filter((row) => !sensitive(row)).slice(offset);
       const reminders = [];
@@ -436,26 +736,10 @@ export class RoutinesService {
             throw new BadRequestException('Several reminders match. Ask which one and use its ID.');
           before = matches[0] ?? null;
         }
-        const repeat =
-          input.repeat === undefined ? (before?.repeat ?? null) : parseBody(RepeatSchema.nullable(), input.repeat);
-        const previous = repeat ? (before?.start ?? before) : before;
-        if (repeat?.kind === 'interval' && repeat.until && !input.time && !previous)
-          throw new BadRequestException('Ask what time the repeating window starts.');
-        if (input.minutes && (input.date || input.time || repeat))
-          throw new BadRequestException('Choose either a date and time, a repeat or a one-time delay.');
-        const initial =
-          repeat?.kind === 'interval' && !repeat.until && !previous && !input.time
-            ? intervalStart(call.sentAt, repeat, timeZone)
-            : previous;
-        const stamp = localMinute(new Date(call.sentAt.getTime() + (input.minutes ?? 0) * 60000), timeZone);
         const draft = parseBody(ReminderInputSchema, {
           name: input.name ?? before?.name,
           message: input.message ?? before?.message,
-          date: input.minutes
-            ? stamp.slice(0, 10)
-            : (input.date ?? initial?.date ?? (repeat ? stamp.slice(0, 10) : undefined)),
-          time: input.minutes ? stamp.slice(11) : (input.time ?? initial?.time ?? (repeat ? '09:00' : undefined)),
-          repeat,
+          ...chatTime(input, before, call.sentAt, timeZone),
         });
         if (sensitive(draft)) throw new BadRequestException('Keep passwords and codes out of reminders.');
         saved = await this.apply(tx, call, before, draft, clock, occurrenceId);

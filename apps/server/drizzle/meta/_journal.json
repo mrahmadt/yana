@@ -222,8 +222,29 @@
     {
       "idx": 31,
       "version": "7",
-      "when": 1797666264316,
-      "tag": "0031_open_work",
+      "when": 1797666269868,
+      "tag": "0031_scheduled_work",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797667794166,
+      "tag": "0032_routine_conditions",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797669258378,
+      "tag": "0033_routine_failures",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797672420288,
+      "tag": "0034_open_work",
       "breakpoints": true
     }
   ]

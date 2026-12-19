@@ -1,4 +1,10 @@
-import { RoutineInputSchema, RoutinePreviewSchema, type RoutineRun, RoutineSwitchSchema } from '@app/contracts';
+import {
+  RoutineDecisionSchema,
+  RoutineInputSchema,
+  RoutinePreviewSchema,
+  type RoutineRun,
+  RoutineSwitchSchema,
+} from '@app/contracts';
 import {
   Body,
   Controller,
@@ -59,12 +65,16 @@ export class RoutinesController {
       .limit(20);
     const usage = await this.usage.byRun(
       id,
-      rows.filter(({ run }) => run.manual).map(({ run }) => run.id),
+      rows.map(({ run }) => run.id),
     );
     return rows.map(({ run }) => ({
       id: run.id,
       dueAt: run.dueAt.toISOString(),
       firedAt: run.firedAt.toISOString(),
+      startedAt: run.startedAt?.toISOString(),
+      retryAt: run.retryAt?.toISOString() ?? null,
+      retried: run.retried,
+      failure: run.failure,
       timeZone: run.timeZone,
       missed: run.missed,
       manual: run.manual,
@@ -96,6 +106,19 @@ export class RoutinesController {
   @Post('preview')
   preview(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.service.preview(scope(request, id), parseBody(RoutinePreviewSchema, body));
+  }
+
+  @Post('proposals/:replyId/:proposalId')
+  @HttpCode(204)
+  decide(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('replyId', ParseUUIDPipe) replyId: string,
+    @Param('proposalId', ParseUUIDPipe) proposalId: string,
+    @Body() body: unknown,
+  ) {
+    const { decision } = parseBody(RoutineDecisionSchema, body);
+    return this.service.decide(scope(request, id), replyId, proposalId, decision);
   }
 
   @Post()

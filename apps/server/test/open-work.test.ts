@@ -417,10 +417,23 @@ describe('the tools and the list', () => {
         `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb where id = $1`,
         [connectionId, tokens],
       );
-    // A full list in Arabic, about 5,000 tokens by Yana's count, in a window whose room is 5,000.
+    // Yana's count of the request, without and with a full list in Arabic.
+    const estimate = async () =>
+      (
+        await yana.db.pool.query(
+          'select estimate from ai_usage where assistant_id = $1 order by created_at desc limit 1',
+          [chat.assistantId],
+        )
+      ).rows[0].estimate as number;
+    await chat.say('Hello');
+    const without = await estimate();
     for (let at = 0; at < 20; at++)
       await work.add(chat.assistantId, userId, { title: `مهمة ${at} ${'ع'.repeat(100)}`, notes: 'ن'.repeat(400) });
-    await windowIs(6_752);
+    await chat.say('Hello');
+    const full = await estimate();
+    expect(full - without).toBeGreaterThan(4000);
+    // A window whose room (three quarters of it, less a margin) lies between the two, with the room for tools.
+    await windowIs(Math.ceil(((without + full) / 2 + 1000 + 64) / 0.75));
     try {
       expect(await chat.say('Hello')).toMatchObject({
         status: 'failed',

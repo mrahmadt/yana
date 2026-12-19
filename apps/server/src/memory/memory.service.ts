@@ -92,13 +92,19 @@ export class MemoryService {
   }
 
   // A routine is a reader only: no conversion of notes, remember tool or post-reply learning.
-  async forWork(assistantId: string, query: string, run: { routineId: string; routineRunId: string }) {
+  async forWork(
+    assistantId: string,
+    query: string,
+    run: { routineId: string; routineRunId: string },
+    signal: AbortSignal,
+  ) {
     const kind = await this.mode();
     if (kind === 'basic') return { kind, notes: await this.notes(assistantId) } as const;
     if (kind !== 'advanced') return null;
     const recalled = await this.facts.recall(assistantId, query, {
       preferences: true,
       usage: { ...run, workflowId: `recall:${run.routineRunId}:initial` },
+      signal,
     });
     return { kind, recalled } as const;
   }

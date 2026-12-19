@@ -92,6 +92,7 @@ import { Markdown, PictureAddresses } from './markdown';
 import { readPaste } from './paste';
 import { replyPieces } from './reply-pieces';
 import { replyTime } from './reply-time';
+import { RoutineCard } from './routine-card';
 import type { useChat } from './use-chat';
 import { type ReadAloud, useReadAloud } from './use-read-aloud';
 
@@ -480,6 +481,7 @@ export function ChatView({
                             <Reply
                               message={message}
                               name={assistant.name}
+                              current={message === newest && !onItsWay}
                               onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
                               onKeepGoing={
                                 message === newest && message.continuable
@@ -677,12 +679,14 @@ export function ChatView({
 export function Reply({
   message,
   name,
+  current = false,
   onRetry,
   onKeepGoing,
   busy = false,
 }: {
   message: ChatMessage;
   name: string;
+  current?: boolean;
   onRetry?: () => void;
   onKeepGoing?: () => void;
   // A request of the chat is on its way: Keep going shows that it is.
@@ -694,6 +698,23 @@ export function Reply({
   // The files the assistant handed back, as cards under what it wrote.
   const shared = sharedFiles(message);
   const openFile = useContext(OpenFile);
+  if (message.routine?.kind === 'failure') {
+    const { name: taskName, reason, paused, assistantId, routineId } = message.routine;
+    return (
+      <Notice tone="warning">
+        <div className="stack-8">
+          <strong className="reminder-text" dir="auto">
+            {taskName ? t('routines.failureName', { name: taskName }) : t('routines.failureTitle')}
+          </strong>
+          <p>{t(`routines.failure.${reason}`)}</p>
+          {paused && <p>{t('routines.autoPaused')}</p>}
+          <Link to={`/settings/assistant/${assistantId}/routines#${routineId}`}>
+            {t('settings.pages.assistant.routines')}
+          </Link>
+        </div>
+      </Notice>
+    );
+  }
   if (message.routine?.kind === 'reminder') {
     const { dueAt, timeZone } = message.routine;
     const late = Date.parse(message.createdAt) >= Date.parse(dueAt) + 60_000;
@@ -730,6 +751,21 @@ export function Reply({
           </span>
         </p>
       )}
+      {message.routine?.kind === 'work' &&
+        message.routine.dueAt &&
+        message.routine.startedAt &&
+        Date.parse(message.routine.startedAt) >= Date.parse(message.routine.dueAt) + 60_000 && (
+          <p className="message-note">
+            {t('routines.lateWork', {
+              date: formatDate(message.routine.dueAt, {
+                timeZone: message.routine.timeZone,
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              }),
+              zone: message.routine.timeZone,
+            })}
+          </p>
+        )}
       {pieces.map((piece, index) =>
         piece.kind === 'text' ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of a reply only grow at the end.
@@ -737,13 +773,22 @@ export function Reply({
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: as above.
           <ul key={index} className="tool-lines">
-            {piece.calls.map((call) => (
-              <ToolLine
-                key={call.id}
-                call={call}
-                pictures={shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none'}
-              />
-            ))}
+            {piece.calls.map((call) =>
+              call.proposal && message.status !== 'streaming' ? (
+                <RoutineCard
+                  key={call.proposal.id}
+                  proposal={call.proposal}
+                  replyId={message.id}
+                  active={current && message.status === 'complete' && !message.continuable}
+                />
+              ) : (
+                <ToolLine
+                  key={call.id}
+                  call={call}
+                  pictures={shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none'}
+                />
+              ),
+            )}
           </ul>
         ),
       )}

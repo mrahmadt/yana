@@ -22,9 +22,37 @@ export function withAnthropicCache(params: CallParams): CallParams {
   return withProviderOptions(params, 'anthropic', { cacheControl: { type: 'ephemeral' } });
 }
 
+// After output, a lost connection is an interrupted answer. Make the distinction inside the
+// durable call: a replay of a failed step sees the error alone, without the preceding deltas.
+// Track only the presence of output, including reasoning and unfinished tool input.
+function guardProgress<T extends { type: string }>(stream: ReadableStream<T>) {
+  const reader = stream.getReader();
+  let started = false;
+  return new ReadableStream<T>({
+    async pull(controller) {
+      try {
+        const part = await reader.read();
+        if (part.done) {
+          controller.close();
+          return;
+        }
+        const { type } = part.value;
+        if (type === 'error' && started) throw new Error('Interrupted response');
+        if (type !== 'stream-start' && type !== 'response-metadata' && type !== 'raw' && type !== 'error')
+          started = true;
+        controller.enqueue(part.value);
+      } catch (error) {
+        controller.error(started ? new Error('The model stopped after starting its answer.') : error);
+        await reader.cancel().catch(() => {});
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+}
+
 // A model whose failures hold nothing of what was sent: thrown, or as a stream's error part. Wrapped inside the durable
 // wrapper, so that what a saved step keeps of a failure is already clean.
-export function withCleanErrors(model: WrappableModel): LanguageModel {
+export function withCleanErrors(model: WrappableModel, protectProgress = false): LanguageModel {
   return wrapLanguageModel({
     model,
     middleware: {
@@ -38,9 +66,10 @@ export function withCleanErrors(model: WrappableModel): LanguageModel {
       wrapStream: async ({ doStream }) => {
         try {
           const result = await doStream();
+          const stream = protectProgress ? guardProgress(result.stream) : result.stream;
           return {
             ...result,
-            stream: result.stream.pipeThrough(
+            stream: stream.pipeThrough(
               new TransformStream({
                 transform(part, controller) {
                   controller.enqueue(part.type === 'error' ? { ...part, error: cleanError(part.error) } : part);

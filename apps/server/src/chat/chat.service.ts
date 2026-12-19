@@ -391,6 +391,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.file && { file: outcome.file }),
   ...(call.approval && { approval: call.approval }),
   ...(outcome.reminder && { reminder: outcome.reminder }),
+  ...(outcome.proposal && { proposal: outcome.proposal }),
 });
 
 // What a request for approval waits, unless the server says less (the tests); and what the model and the card say of a
@@ -1748,6 +1749,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   private chatTools(run: Run, tools: Record<string, RunTool>): Record<string, ChatTool> {
     return modelTools(tools, {
       signal: run.controller.signal,
+      // The proposal is the reply. This hook also runs for a completed tool replayed after restart.
+      read: (outcome) => {
+        if (outcome.proposal) run.stopNow = true;
+      },
       callsPerTurn: run.effort?.callsPerTurn ?? Infinity,
       legacy: !run.checked,
       approve: (name, tool, input, call) => this.beforeCall(run, name, tool, input, call),

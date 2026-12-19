@@ -69,6 +69,47 @@ describe('mergeMessages', () => {
 });
 
 describe('mergeMessages with an ended reply', () => {
+  it('keeps the decision on a work proposal across late events and additional memory lines', () => {
+    const offer: ToolCall = {
+      id: 'offer',
+      name: 'routine',
+      offset: 0,
+      status: 'done',
+      summary: 'Review',
+      proposal: {
+        id: 'card',
+        assistantId: 'a',
+        timeZone: 'UTC',
+        after: {
+          name: null,
+          message: 'News',
+          schedule: { date: '2099-01-01', time: '08:00', repeat: null, next: ['2099-01-01T08:00:00.000Z'] },
+          onlyWhenNeeded: false,
+          endAfterReport: false,
+          paused: false,
+          done: false,
+        },
+      },
+    };
+    const resolved: ToolCall = {
+      ...offer,
+      summary: 'Saved',
+      proposal: offer.proposal && { ...offer.proposal, decision: 'saved', routineId: 'task' },
+    };
+    const added: ToolCall = { id: 'l1', name: 'learned', offset: 0, status: 'done', summary: 'Remembered' };
+    const ended = (...tools: ToolCall[]) => reply({ status: 'complete', tools });
+    for (const [a, b] of [
+      [ended(offer), ended(resolved)],
+      [ended(resolved), ended(offer)],
+      [ended(offer, added), ended(resolved)],
+      [ended(resolved), ended(offer, added)],
+    ] as const) {
+      const [message] = mergeMessages([a], [b]);
+      expect(message?.tools[0]).toEqual(resolved);
+      expect(message?.tools.length).toBe(Math.max(a.tools.length, b.tools.length));
+    }
+  });
+
   it('takes the copy of an ended reply that has more calls, in either order', () => {
     const ended = reply({ text: 'Hi', status: 'complete' });
     const learned = reply({

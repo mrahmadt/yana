@@ -124,6 +124,20 @@ describe('toAiError', () => {
     expect(toAiError(timeout, 'Groq')).toMatchObject({ code: 'network', message: 'Groq did not answer in time.' });
   });
 
+  it('preserves a refused connection for a routine retry without saving the request or the nested diagnostic', () => {
+    const cause = Object.assign(new Error('Private diagnostic'), { code: 'ECONNREFUSED' });
+    const clean = cleanError(
+      new APICallError({
+        message: 'Cannot connect',
+        url: 'http://localhost/v1',
+        requestBodyValues: { input: 'Private request' },
+        cause,
+      }),
+    );
+    expect(toAiError(clean, 'Server').code).toBe('network');
+    expect(JSON.stringify(clean)).not.toContain('Private');
+  });
+
   it('keeps an AiError as it is', () => {
     const error = new AiError('unsupported', 'No.');
     expect(toAiError(error, 'X')).toBe(error);

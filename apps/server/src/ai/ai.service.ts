@@ -783,11 +783,19 @@ export class AiService {
   }
 
   // The embeddings of texts with a chosen embedding model. Throws an AiError when the provider fails or is slow.
-  async embed(ref: ModelRef, texts: string[], meta: UsageMeta, timeoutMs?: number): Promise<number[][]> {
+  async embed(
+    ref: ModelRef,
+    texts: string[],
+    meta: UsageMeta,
+    timeoutMs?: number,
+    signal?: AbortSignal,
+  ): Promise<number[][]> {
     const { row, credential, save } = await this.credential(ref.connectionId);
     const { embeddings, tokens } = await embedTexts(credential(), ref.model, texts, {
       onCredentialChange: save,
       timeoutMs,
+      signal,
+      ...(meta.routineRunId && { maxRetries: 0 }),
     });
     const recorded = this.record(ref, row.provider, meta, 0, {
       input: tokens,
