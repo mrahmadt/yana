@@ -730,6 +730,21 @@ export function Reply({
           </span>
         </p>
       )}
+      {message.routine?.kind === 'work' &&
+        message.routine.dueAt &&
+        message.routine.startedAt &&
+        Date.parse(message.routine.startedAt) >= Date.parse(message.routine.dueAt) + 60_000 && (
+          <p className="message-note">
+            {t('routines.lateWork', {
+              date: formatDate(message.routine.dueAt, {
+                timeZone: message.routine.timeZone,
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              }),
+              zone: message.routine.timeZone,
+            })}
+          </p>
+        )}
       {pieces.map((piece, index) =>
         piece.kind === 'text' ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of a reply only grow at the end.

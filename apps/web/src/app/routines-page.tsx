@@ -1,6 +1,5 @@
 import {
   MESSAGE_MAX,
-  type Reminder,
   type ReminderInput,
   ROUTINE_LIMIT,
   type Routine,
@@ -8,7 +7,10 @@ import {
   type RoutinePreview,
   RoutinePreviewSchema,
   type RoutineRun,
+  type RoutineSchedule,
   type RoutinesView,
+  routineOrder,
+  scheduleOf,
   usageTokens,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -33,15 +35,19 @@ export function RoutinesPage() {
 }
 
 const titleOf = (r: Routine) => r.name || r.message;
-const order = (a: Routine, b: Routine) => {
-  if (a.kind === 'work') return b.kind === 'work' ? titleOf(a).localeCompare(titleOf(b)) : 1;
-  if (b.kind === 'work') return -1;
-  return a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.id.localeCompare(b.id);
-};
 
 // Use UTC only as a formatting frame: 09:00 in the space must still read 09:00 on a device abroad.
-function When({ reminder, timeZone, paused }: { reminder: Reminder; timeZone: string; paused?: boolean }) {
+function When({
+  reminder,
+  timeZone,
+  paused,
+}: {
+  reminder: RoutineSchedule | null;
+  timeZone: string;
+  paused?: boolean;
+}) {
   const { t } = useTranslation();
+  if (!reminder) return t('routines.onDemand');
   if (reminder.repeat && reminder.start)
     return (
       <span className="tight">
@@ -107,12 +113,20 @@ function RunHistory({ path, userId }: { path: string; userId: string }) {
       {history.data.map((run) => {
         const stamp = (at: string) =>
           formatDate(at, { timeZone: run.timeZone, dateStyle: 'medium', timeStyle: 'short' });
-        const late = Date.parse(run.firedAt) >= Date.parse(run.dueAt) + 60_000;
+        const started = run.startedAt ?? run.firedAt;
+        const skipped = run.status === 'skipped';
+        const late = !run.manual && !skipped && Date.parse(started) >= Date.parse(run.dueAt) + 60_000;
         return (
           <li key={run.id}>
             <div className="stack-8">
-              {run.manual && <span className="label">{t(`routines.status.${run.status}`)}</span>}
-              <span>{t(run.manual ? 'routines.manual' : 'routines.fired', { at: stamp(run.firedAt) })}</span>
+              {(run.manual || run.startedAt || run.status !== 'complete') && (
+                <span className="label">{t(`routines.status.${run.status}`)}</span>
+              )}
+              <span>
+                {t(skipped ? 'routines.scheduledFor' : run.manual ? 'routines.manual' : 'routines.fired', {
+                  at: stamp(skipped ? run.dueAt : started),
+                })}
+              </span>
               {late && <span className="supporting">{t('routines.due', { at: stamp(run.dueAt) })}</span>}
               {run.missed > 0 && <span>{t('routines.missed', { count: run.missed })}</span>}
               <span className="supporting">{run.timeZone}</span>
@@ -149,7 +163,7 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
     refetchInterval: (query) => {
       const rows = query.state.data?.routines ?? [];
       if (rows.some((r) => r.kind === 'work' && r.running)) return 1500;
-      return rows.some((r) => r.kind !== 'work' && r.enabled) ? 10000 : false;
+      return rows.some((r) => scheduleOf(r)?.enabled) ? 10000 : false;
     },
   });
   const [historyId, setHistory] = useState<string | null>(null);
@@ -210,7 +224,7 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
         if (!view) return view;
         const rows = view.routines.filter((row) => row.id !== (saved?.id ?? id));
         if (saved) rows.push(saved);
-        rows.sort(order);
+        rows.sort(routineOrder);
         return { ...view, routines: rows };
       });
       void client.invalidateQueries({ queryKey });
@@ -316,15 +330,33 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
           </section>
         ) : (
           <ul className="list routines-list">
-            {routines.map((r) => (
-              <li key={r.id} id={r.id}>
-                <div className="grow stack-8">
-                  {r.kind === 'work' ? (
-                    <div className="row nowrap">
-                      <div className="grow switch-text">
+            {routines.map((r) => {
+              const when = scheduleOf(r);
+              return (
+                <li key={r.id} id={r.id}>
+                  <div className="grow stack-8">
+                    {!when || when.done || (r.kind === 'work' && r.running) ? (
+                      <div className="switch-text">
                         <span className="label" dir="auto">
                           {titleOf(r)}
                         </span>
+                        {when && (
+                          <span className="supporting">
+                            <When reminder={when} timeZone={timeZone} paused={!when.enabled} />
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <Switch
+                        label={titleOf(r)}
+                        checked={when.enabled}
+                        busy={busy}
+                        description={<When reminder={when} timeZone={timeZone} paused={!when.enabled} />}
+                        onChange={(enabled) => void change('PATCH', r.id, { enabled })}
+                      />
+                    )}
+                    {r.kind === 'work' && (
+                      <div className="row spread">
                         {r.running ? (
                           <Waiting label={t('routines.status.running')} kite={assistant.data.kite} />
                         ) : (
@@ -333,71 +365,56 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
                             {r.lastStatus === 'complete' && <Link to={chat}>{t('routines.openChat')}</Link>}
                           </span>
                         )}
+                        {runButton(r)}
                       </div>
-                      {runButton(r)}
-                    </div>
-                  ) : r.done ? (
-                    <div className="switch-text">
-                      <span className="label">{titleOf(r)}</span>
-                      <span className="supporting">
-                        <When reminder={r} timeZone={timeZone} />
-                      </span>
-                    </div>
-                  ) : (
-                    <Switch
-                      label={titleOf(r)}
-                      checked={r.enabled}
-                      busy={busy}
-                      description={<When reminder={r} timeZone={timeZone} paused={!r.enabled} />}
-                      onChange={(enabled) => void change('PATCH', r.id, { enabled })}
-                    />
-                  )}
-                  {failedId === r.id && problem}
-                  {sent === r.id && sentNotice}
-                </div>
-                <RowMenu
-                  disabled={busy}
-                  label={t('routines.moreActions', { name: titleOf(r) })}
-                  items={[
-                    ...(r.kind === 'work'
-                      ? []
-                      : [
-                          {
-                            label: t('routines.run'),
-                            icon: <Play size={16} aria-hidden="true" />,
-                            onSelect: () => void run(r),
-                          },
-                        ]),
-                    {
-                      label: t('routines.history'),
-                      icon: <History size={16} aria-hidden="true" />,
-                      onSelect: () => setHistory(r.id),
-                    },
-                    ...(r.kind === 'work' && r.running
-                      ? []
-                      : [
-                          {
-                            label: t(r.kind === 'work' ? 'routines.editWork' : 'routines.edit'),
-                            icon: <Pencil size={16} aria-hidden="true" />,
-                            onSelect: () => {
-                              setError(null);
-                              setEditing(r);
+                    )}
+                    {failedId === r.id && problem}
+                    {sent === r.id && sentNotice}
+                  </div>
+                  <RowMenu
+                    disabled={busy}
+                    label={t('routines.moreActions', { name: titleOf(r) })}
+                    items={[
+                      ...(r.kind === 'work'
+                        ? []
+                        : [
+                            {
+                              label: t('routines.run'),
+                              icon: <Play size={16} aria-hidden="true" />,
+                              onSelect: () => void run(r),
                             },
-                          },
-                          {
-                            label: t(r.kind === 'work' ? 'routines.removeWork' : 'routines.remove'),
-                            icon: <Trash2 size={16} aria-hidden="true" />,
-                            danger: true,
-                            onSelect: () => {
-                              setError(null);
-                              setDeleting(r);
+                          ]),
+                      {
+                        label: t('routines.history'),
+                        icon: <History size={16} aria-hidden="true" />,
+                        onSelect: () => setHistory(r.id),
+                      },
+                      ...(r.kind === 'work' && r.running
+                        ? []
+                        : [
+                            {
+                              label: t(r.kind === 'work' ? 'routines.editWork' : 'routines.edit'),
+                              icon: <Pencil size={16} aria-hidden="true" />,
+                              onSelect: () => {
+                                setError(null);
+                                setEditing(r);
+                              },
                             },
-                          },
-                        ]),
-                  ]}
-                />
-              </li>
-            ))}
+                            {
+                              label: t(r.kind === 'work' ? 'routines.removeWork' : 'routines.remove'),
+                              icon: <Trash2 size={16} aria-hidden="true" />,
+                              danger: true,
+                              onSelect: () => {
+                                setError(null);
+                                setDeleting(r);
+                              },
+                            },
+                          ]),
+                    ]}
+                  />
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
@@ -423,6 +440,7 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
         {editing && (
           <Editor
             reminder={editing}
+            assistantName={assistant.data.name}
             path={path}
             userId={userId}
             timeZone={timeZone}
@@ -450,7 +468,7 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
               <div className="tight">
                 <strong dir="auto">{titleOf(deleting)}</strong>
                 <span className="supporting">
-                  {deleting.kind === 'work' ? t('routines.onDemand') : <When reminder={deleting} timeZone={timeZone} />}
+                  <When reminder={scheduleOf(deleting)} timeZone={timeZone} />
                 </span>
               </div>
               <p>{t('routines.loss')}</p>
@@ -469,6 +487,7 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
 
 function Editor({
   reminder,
+  assistantName,
   path,
   userId,
   timeZone,
@@ -479,6 +498,7 @@ function Editor({
   onClose,
 }: {
   reminder: Routine | 'new';
+  assistantName: string;
   path: string;
   userId: string;
   timeZone: string;
@@ -489,23 +509,29 @@ function Editor({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const [work, setWork] = useState(reminder !== 'new' && reminder.kind === 'work');
+  const task = reminder !== 'new' && reminder.kind === 'work' ? reminder : null;
+  const [work, setWork] = useState(!!task);
+  const [manual, setManual] = useState(!!task && !task.schedule);
+  const [onlyWhenNeeded, setOnlyWhenNeeded] = useState(!!task?.onlyWhenNeeded);
+  const scheduled = !work || !manual;
+  const when = reminder === 'new' ? null : scheduleOf(reminder);
   const [original] = useState<ReminderInput>(() =>
     reminder === 'new'
       ? { message: '', date: '', time: '' }
-      : reminder.kind === 'work'
-        ? { name: reminder.name, message: reminder.message, date: '', time: '' }
-        : {
-            name: reminder.name,
-            message: reminder.message,
-            date: reminder.start?.date ?? reminder.date,
-            time: reminder.start?.time ?? reminder.time,
-            repeat: reminder.repeat,
-            version: reminder.occurrenceId,
-          },
+      : {
+          name: reminder.name,
+          message: reminder.message,
+          date: when?.start?.date ?? when?.date ?? '',
+          time: when?.start?.time ?? when?.time ?? '',
+          repeat: when?.repeat,
+          version: when?.occurrenceId,
+        },
   );
   const [draft, setDraft] = useState(original);
-  const saved = runSaved && JSON.stringify(draft) === JSON.stringify(original);
+  const saved =
+    runSaved &&
+    JSON.stringify(draft) === JSON.stringify(original) &&
+    (!task || (manual === !task.schedule && onlyWhenNeeded === task.onlyWhenNeeded));
   const { date, time, repeat } = draft;
   const schedule = { date, time, repeat, version: draft.version };
   const windowed = repeat?.kind === 'interval' && repeat.days;
@@ -518,7 +544,7 @@ function Editor({
   const preview = useQuery({
     queryKey: ['routine-preview', userId, path, timeZone, schedule],
     queryFn: () => api<RoutinePreview>('POST', `${path}/preview`, schedule),
-    enabled: !work && !!repeat && valid,
+    enabled: scheduled && !!repeat && valid,
     gcTime: 0,
     staleTime: 0,
     retry: false,
@@ -529,22 +555,25 @@ function Editor({
     },
   });
   const checked = valid && !preview.isFetching && !preview.isError && preview.data;
-  const ready = Boolean(draft.message.trim() && (work || (valid && (!repeat || checked))));
+  const ready = Boolean(draft.message.trim() && (!scheduled || (valid && (!repeat || checked))));
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!ready || busy) return;
-    if (work) {
-      void save({ kind: 'work', name: draft.name, message: draft.message });
+    const expectedNext = repeat && checked ? checked.next[0] : undefined;
+    if (scheduled && repeat && (!expectedNext || Date.parse(expectedNext) <= Date.now())) {
+      void preview.refetch();
       return;
     }
-    if (repeat && checked) {
-      const expectedNext = checked.next[0];
-      if (!expectedNext || Date.parse(expectedNext) <= Date.now()) {
-        void preview.refetch();
-        return;
-      }
-      void save({ ...draft, expectedNext });
-    } else void save(draft);
+    if (work) {
+      void save({
+        kind: 'work',
+        name: draft.name,
+        message: draft.message,
+        version: task?.occurrenceId,
+        onlyWhenNeeded,
+        schedule: scheduled ? { ...schedule, expectedNext } : null,
+      });
+    } else void save({ ...draft, expectedNext });
   };
   return (
     <form className="stack" onSubmit={submit}>
@@ -564,12 +593,15 @@ function Editor({
           )}
         </Field>
       )}
-      <Field label={t(work ? 'routines.instructions' : 'routines.message')} hint={work ? t('routines.workHint') : null}>
+      <Field
+        label={t(work ? 'routines.instructions' : 'routines.message')}
+        hint={t(work ? 'routines.workHint' : 'routines.reminderHint', { name: assistantName })}
+      >
         {(props) => (
           <textarea
             {...props}
             className="textarea"
-            rows={work ? 5 : 2}
+            rows={work ? 3 : 2}
             dir="auto"
             required
             readOnly={busy}
@@ -579,7 +611,13 @@ function Editor({
           />
         )}
       </Field>
-      <div className={work ? undefined : 'routine-when'}>
+      {work && (
+        <label className="check">
+          <input type="checkbox" checked={manual} disabled={busy} onChange={(e) => setManual(e.target.checked)} />
+          {t('routines.manualOnly')}
+        </label>
+      )}
+      <div className={scheduled ? 'routine-when' : undefined}>
         <Field label={t('routines.name')}>
           {(props) => (
             <input
@@ -592,9 +630,9 @@ function Editor({
             />
           )}
         </Field>
-        {!work && <RepeatPicker {...repeatProps} />}
+        {scheduled && <RepeatPicker {...repeatProps} />}
       </div>
-      {!work && (
+      {scheduled && (
         <>
           <RepeatFields {...repeatProps} />
           <div className="stack-8">
@@ -669,6 +707,17 @@ function Editor({
             </Notice>
           )}
         </>
+      )}
+      {work && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={onlyWhenNeeded}
+            disabled={busy}
+            onChange={(e) => setOnlyWhenNeeded(e.target.checked)}
+          />
+          {t('routines.onlyWhenNeeded')}
+        </label>
       )}
       {error && <Notice tone="error">{error}</Notice>}
       <div className="row spread">

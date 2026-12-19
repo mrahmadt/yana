@@ -470,13 +470,15 @@ export default interface Resources {
       "history": "History",
       "instructions": "Instructions",
       "lateReminder": "Reminder · Due {{date}} ({{zone}})",
+      "lateWork": "Started late · Due {{date}} ({{zone}})",
       "laterEnd": "Choose an end time after the start time.",
       "limit": "You’ve saved {{max}} routines for this assistant. Delete one to make room for another.",
       "loading": "Loading routines…",
       "loss": "This cannot be undone.",
       "manual": "Started by you on {{at}}",
+      "manualOnly": "Run manually only",
       "message": "Message",
-      "minimum": "Reminders must be at least 5 minutes apart.",
+      "minimum": "Runs must be at least 5 minutes apart.",
       "missed_one": "Missed {{count}}",
       "missed_other": "Missed {{count}}",
       "missingEnd": "Choose an end time.",
@@ -487,6 +489,7 @@ export default interface Resources {
       "next": "Next three times",
       "noRuns": "No runs yet",
       "onDemand": "Assistant task",
+      "onlyWhenNeeded": "Only message me when there’s something to report",
       "openChat": "Open chat",
       "partialEstimate": "Partial estimate: {{amount}}",
       "patterns": {
@@ -500,6 +503,7 @@ export default interface Resources {
       "paused": "{{date}} · {{time}} · Paused",
       "pickDays": "Choose at least one day.",
       "reminder": "Reminder",
+      "reminderHint": "{{name}} will post these exact words in your chat. No AI is used.",
       "remove": "Delete reminder",
       "removeWork": "Delete task",
       "repeat": "Repeat",
@@ -521,13 +525,16 @@ export default interface Resources {
         "weekly": "{{days}} at {{time}}",
         "window": "{{interval}} from {{start}} until {{end}} on {{days}}"
       },
+      "scheduledFor": "Scheduled for {{at}}",
       "sent": "Reminder sent to chat.",
       "skipMonth": "Months without this day are skipped.",
       "start": "Start date",
       "status": {
         "complete": "Sent to chat",
         "failed": "Run failed",
+        "quiet": "Nothing to report",
         "running": "Running…",
+        "skipped": "Skipped while another run was in progress",
         "stopped": "Stopped"
       },
       "time": "Time",
@@ -547,7 +554,7 @@ export default interface Resources {
       "wholeNumber": "Enter a whole number above zero.",
       "window": "Limit to part of the day",
       "work": "The assistant does the work",
-      "workHint": "Run this task when you need it. The result will appear in your chat.",
+      "workHint": "{{name}} will use AI for each run and send the result to your chat. Usage charges may apply.",
       "zone": "Times in {{zone}}"
     },
     "savedReplies": {
