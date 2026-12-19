@@ -95,6 +95,21 @@ export default interface Resources {
       "wrongPassword": "That password is not right."
     },
     "chat": {
+      "aboutYou": {
+        "add": "Add",
+        "addTitle": "Add to About you",
+        "added": "Added to About you: <text>{{content}}</text>",
+        "change": "Change",
+        "changeTitle": "Change About you",
+        "changed": "Changed in About you: <text>{{content}}</text>",
+        "dismiss": "Dismiss",
+        "dismissed": "Not added to About you.",
+        "everyone": "Every assistant in every space reads About you.",
+        "instead": "Instead",
+        "now": "Now",
+        "waitsAdd": "Nothing is saved until you press Add. This waits while you keep chatting.",
+        "waitsChange": "Nothing is saved until you press Change. This waits while you keep chatting."
+      },
       "announceJoined": "Your message was added to the current task",
       "announceWaiting": "Your message waits for the current reply",
       "approval": {
