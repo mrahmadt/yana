@@ -56,14 +56,6 @@ async function startFakeAi() {
     request.on('end', async () => {
       const parsed = JSON.parse(body);
       const reply = String(parsed.messages?.[0]?.content ?? '').includes(INSTRUCTIONS);
-      if (reply && state.holdNext) {
-        state.holdNext = false;
-        state.requests.push(parsed);
-        await new Promise<void>((resolve) => {
-          state.release = resolve;
-        });
-        state.requests.pop();
-      }
       if (reply && state.refuseOnce) {
         state.refuseOnce = false;
         state.requests.push(parsed);
@@ -90,6 +82,12 @@ async function startFakeAi() {
       }
       response.setHeader('content-type', 'text/event-stream');
       if (reply) state.requests.push(parsed);
+      if (reply && state.holdNext) {
+        state.holdNext = false;
+        await new Promise<void>((resolve) => {
+          state.release = resolve;
+        });
+      }
       const next = reply ? state.script.shift() : undefined;
       if (next && 'calls' in next && parsed.tool_choice !== 'none') {
         send(response, {
