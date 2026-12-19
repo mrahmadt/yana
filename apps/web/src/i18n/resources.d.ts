@@ -509,6 +509,24 @@ export default interface Resources {
       "fired": "Ran on {{at}}",
       "from": "From",
       "history": "History",
+      "ideas": {
+        "checkIn": {
+          "description": "Every morning, a short update on what is still open. Only when there is something.",
+          "message": "Go through your open work with me. List every open item briefly, even when it has not changed, oldest first, with how long it has waited (from the day it was added). Point out what has waited more than a week and what seems stuck or is waiting on me. If your earlier reports show that something was finished or added since, say so. Change nothing. If nothing is open, there is nothing to report.",
+          "name": "Open work check-in"
+        },
+        "planWeek": {
+          "description": "A reminder every Sunday morning.",
+          "message": "Plan the week: look at what is coming and choose three priorities.",
+          "name": "Plan the week"
+        },
+        "stretch": {
+          "description": "A reminder every 2 hours during the day.",
+          "message": "Stand up, stretch and drink some water.",
+          "name": "Stretch break"
+        },
+        "title": "Start with an idea"
+      },
       "instructions": "Instructions",
       "lateReminder": "Reminder · Due {{date}} ({{zone}})",
       "lateWork": "Started late · Due {{date}} ({{zone}})",
@@ -543,6 +561,11 @@ export default interface Resources {
       "onDemand": "Assistant task",
       "onlyWhenNeeded": "Only message me when there’s something to report",
       "openChat": "Open chat",
+      "openWork": {
+        "hint": "Each run gets a read-only copy of {{name}}’s open work and sends it to the task’s model.",
+        "label": "Can read open work",
+        "row": "Reads open work"
+      },
       "others": "Other routines",
       "partialEstimate": "Partial estimate: {{amount}}",
       "patterns": {

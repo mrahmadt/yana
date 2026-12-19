@@ -1,0 +1,35 @@
+import { ReminderInputSchema, WorkInputSchema } from '@app/contracts';
+import { describe, expect, it } from 'vitest';
+import { IDEAS, ideaStart, todayIn } from './routine-ideas';
+
+describe('routine ideas', () => {
+  it('gives today in the space, across midnight', () => {
+    const at = new Date('2026-12-19T22:30:00Z');
+    expect(todayIn('Asia/Riyadh', at)).toBe('2026-12-20');
+    expect(todayIn('America/New_York', at)).toBe('2026-12-19');
+  });
+
+  it('fills in valid reminders and tasks', () => {
+    for (const id of IDEAS) {
+      const start = ideaStart(id, { name: 'Name', message: 'Message' }, 'Asia/Riyadh');
+      const { date, time, repeat } = start.draft;
+      const parsed = start.work
+        ? WorkInputSchema.safeParse({
+            kind: 'work',
+            name: 'Name',
+            message: 'Message',
+            onlyWhenNeeded: start.onlyWhenNeeded,
+            openWork: start.openWork,
+            schedule: { date, time, repeat },
+          })
+        : ReminderInputSchema.safeParse(start.draft);
+      expect(parsed.success, id).toBe(true);
+    }
+    expect(ideaStart('checkIn', { name: '', message: '' }, 'UTC')).toMatchObject({
+      work: true,
+      onlyWhenNeeded: true,
+      openWork: true,
+    });
+    expect(ideaStart('stretch', { name: '', message: '' }, 'UTC').draft.repeat).toMatchObject({ until: '17:00' });
+  });
+});

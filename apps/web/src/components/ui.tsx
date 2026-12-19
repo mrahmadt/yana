@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from 'lucide-react';
-import { type ButtonHTMLAttributes, type ReactNode, useId } from 'react';
+import { type ComponentProps, type ReactNode, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import logoDark from '../../../../brand/logo/svg/yana-horizontal-color-dark.svg';
 import logoLight from '../../../../brand/logo/svg/yana-horizontal-color-light.svg';
@@ -13,7 +13,7 @@ export function Button({
   children,
   className,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean }) {
+}: ComponentProps<'button'> & { variant?: Variant; busy?: boolean }) {
   return (
     <button
       type="button"
