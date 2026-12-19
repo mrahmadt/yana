@@ -99,6 +99,8 @@ describe('the Open work page', () => {
 
   it('says when the list could not be read, with Try again, above the list it still shows', () => {
     const html = draw({ readFailed: true });
+    // Focus finds Try again by its id after a failed re-read.
+    expect(html).toMatch(/<button type="button" id="open-work-retry"[^>]*>Try again<\/button>/);
     expect(html).toMatch(/Open work could not be read\.<button[^>]*>Try again<\/button>/);
     expect(html.indexOf('Open work could not be read.')).toBeLessThan(html.indexOf('Compare the three laptops'));
     expect(draw({ items: [], readFailed: true })).not.toContain('Nothing open');
@@ -236,6 +238,15 @@ describe('changing open work', () => {
       focus: ['#open-work-done button', '.page h1'],
     });
     expect(outcomeOf(items, { kind: 'clear' }, ok).said).toBe('Done items cleared');
+    // When the list could not be read again, focus goes to Try again and nothing is announced, whether the change went
+    // through or not.
+    for (const sent of [ok, { ok: false, line: 'x' }])
+      expect(
+        outcomeOf(items, { kind: 'status', item: first, status: 'done' }, { ...sent, readOk: false }),
+      ).toMatchObject({
+        said: '',
+        focus: ['#open-work-retry', '.page h1'],
+      });
     // A failed change keeps focus on its own row and says nothing.
     expect(outcomeOf(items, { kind: 'delete', item: second }, { ok: false, line: 'x' })).toMatchObject({
       said: '',
