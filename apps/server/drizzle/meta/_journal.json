@@ -253,6 +253,13 @@
       "when": 1797685107006,
       "tag": "0035_routine_webhooks",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797687082941,
+      "tag": "0036_message_memory",
+      "breakpoints": true
     }
   ]
 }

@@ -15,7 +15,7 @@ import { looksLikeSecret, SECRET_REFUSED } from './secret-like';
 export type MemoryMode = MemorySettings['mode'];
 export type ReplyMemory =
   | { kind: 'basic'; notes: string; tools: Record<string, RunTool> }
-  | { kind: 'advanced'; recalled: Fact[]; tools: Record<string, RunTool> };
+  | { kind: 'advanced'; recall: () => Promise<Fact[]>; tools: Record<string, RunTool> };
 
 const NOTES_CHANGED =
   'These notes changed while you were editing them, perhaps because the assistant saved one. Nothing was saved. Your text is still in the box: save again to replace the notes with it.';
@@ -76,7 +76,8 @@ export class MemoryService {
   }
 
   // What a reply of the assistant gets. Basic: its notes and remember. Advanced: the facts that fit the person's newest
-  // words (`query`), as a block for their newest message, and remember and memory_search. Off: nothing.
+  // words (`query`), recalled when the reply asks (once: a recovered reply has them saved), and remember and
+  // memory_search. Off: nothing.
   async forReply(assistantId: string, userId: string, query: string): Promise<ReplyMemory | null> {
     const mode = await this.mode();
     if (mode === 'basic')
@@ -87,8 +88,11 @@ export class MemoryService {
       };
     if (mode !== 'advanced') return null;
     await this.facts.convertNotes(assistantId, userId);
-    const recalled = await this.facts.recall(assistantId, query, { preferences: true });
-    return { kind: 'advanced', recalled, tools: advancedTools(this.facts, assistantId, userId) };
+    return {
+      kind: 'advanced',
+      recall: () => this.facts.recall(assistantId, query, { preferences: true }),
+      tools: advancedTools(this.facts, assistantId, userId),
+    };
   }
 
   // A routine is a reader only: no conversion of notes, remember tool or post-reply learning.
