@@ -92,6 +92,7 @@ import { Markdown, PictureAddresses } from './markdown';
 import { readPaste } from './paste';
 import { replyPieces } from './reply-pieces';
 import { replyTime } from './reply-time';
+import { RoutineCard } from './routine-card';
 import type { useChat } from './use-chat';
 import { type ReadAloud, useReadAloud } from './use-read-aloud';
 
@@ -480,6 +481,7 @@ export function ChatView({
                             <Reply
                               message={message}
                               name={assistant.name}
+                              current={message === newest && !onItsWay}
                               onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
                               onKeepGoing={
                                 message === newest && message.continuable
@@ -677,12 +679,14 @@ export function ChatView({
 export function Reply({
   message,
   name,
+  current = false,
   onRetry,
   onKeepGoing,
   busy = false,
 }: {
   message: ChatMessage;
   name: string;
+  current?: boolean;
   onRetry?: () => void;
   onKeepGoing?: () => void;
   // A request of the chat is on its way: Keep going shows that it is.
@@ -752,13 +756,22 @@ export function Reply({
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: as above.
           <ul key={index} className="tool-lines">
-            {piece.calls.map((call) => (
-              <ToolLine
-                key={call.id}
-                call={call}
-                pictures={shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none'}
-              />
-            ))}
+            {piece.calls.map((call) =>
+              call.proposal && message.status !== 'streaming' ? (
+                <RoutineCard
+                  key={call.proposal.id}
+                  proposal={call.proposal}
+                  replyId={message.id}
+                  active={current && message.status === 'complete' && !message.continuable}
+                />
+              ) : (
+                <ToolLine
+                  key={call.id}
+                  call={call}
+                  pictures={shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none'}
+                />
+              ),
+            )}
           </ul>
         ),
       )}
