@@ -123,6 +123,7 @@
     "onlyWhenNeeded": "Only message me when there’s something to report",
     "endAfterReport": "End this routine after the first scheduled match",
     "ended": "Ended",
+    "endedHint": "This task has ended. Change the schedule to start it again.",
     "proposal": {
       "create": "Save this routine?",
       "change": "Change this routine?",

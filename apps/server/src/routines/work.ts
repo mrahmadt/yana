@@ -245,16 +245,14 @@ export class RoutineWork {
     }
     if (!text.trim()) throw new Error('No routine result');
     const quiet = task.onlyWhenNeeded && text.trim() === QUIET;
-    const matched = task.endAfterReport && text.trimStart().replaceAll('\r\n', '\n').startsWith(MATCH);
-    if (matched)
-      text = text
-        .trimStart()
-        .slice(text.trimStart().indexOf('\n') + 1)
-        .trim();
-    if (
-      (quiet || task.endAfterReport) &&
-      (failedCheck || !finished || pending.size > 0 || !text || (!quiet && !matched))
-    )
+    const answer = text.trimStart().replaceAll('\r\n', '\n');
+    const matched = task.endAfterReport && answer.startsWith(MATCH);
+    if (matched) {
+      text = answer.slice(MATCH.length).trim();
+      if (!text || text.split('\n').some((line) => line.trim() === QUIET || line.trim() === MATCH.trim()))
+        throw new Error('Conflicting routine result');
+    }
+    if ((quiet || task.endAfterReport) && (failedCheck || !finished || pending.size > 0 || (!quiet && !matched)))
       throw new Error('Could not verify the task');
     return { text, sources, quiet, end: matched && !!dueAt };
   }

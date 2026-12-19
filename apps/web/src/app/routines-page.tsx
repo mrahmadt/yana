@@ -562,6 +562,11 @@ function Editor({
     (!task ||
       (manual === !task.schedule && onlyWhenNeeded === task.onlyWhenNeeded && endAfterReport === task.endAfterReport));
   const { date, time, repeat } = draft;
+  const staysEnded =
+    task?.schedule?.done &&
+    date === original.date &&
+    time === original.time &&
+    JSON.stringify(repeat) === JSON.stringify(original.repeat);
   const schedule = { date, time, repeat, version: when?.occurrenceId };
   const windowed = repeat?.kind === 'interval' && repeat.days;
   const repeatProps = {
@@ -573,7 +578,7 @@ function Editor({
   const preview = useQuery({
     queryKey: ['routine-preview', userId, path, timeZone, schedule],
     queryFn: () => api<RoutinePreview>('POST', `${path}/preview`, schedule),
-    enabled: scheduled && !!repeat && valid,
+    enabled: scheduled && !!repeat && valid && !staysEnded,
     gcTime: 0,
     staleTime: 0,
     retry: false,
@@ -583,13 +588,13 @@ function Editor({
       return first ? Math.max(500, Math.min(60000, Date.parse(first) - Date.now() + 50)) : false;
     },
   });
-  const checked = valid && !preview.isFetching && !preview.isError && preview.data;
-  const ready = Boolean(draft.message.trim() && (!scheduled || (valid && (!repeat || checked))));
+  const checked = valid && !staysEnded && !preview.isFetching && !preview.isError && preview.data;
+  const ready = Boolean(draft.message.trim() && (!scheduled || (valid && (!repeat || staysEnded || checked))));
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!ready || busy) return;
     const expectedNext = repeat && checked ? checked.next[0] : undefined;
-    if (scheduled && repeat && (!expectedNext || Date.parse(expectedNext) <= Date.now())) {
+    if (scheduled && repeat && !staysEnded && (!expectedNext || Date.parse(expectedNext) <= Date.now())) {
       void preview.refetch();
       return;
     }
@@ -720,6 +725,7 @@ function Editor({
             </div>
             <Zone timeZone={checked ? checked.timeZone : timeZone} />
           </div>
+          {staysEnded && <Notice>{t('routines.endedHint')}</Notice>}
           {repeat && checked && (
             <div className="stack-8" role="status">
               <span className="label">

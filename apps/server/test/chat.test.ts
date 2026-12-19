@@ -1299,6 +1299,81 @@ describe('chat reminders', () => {
     expect(await list()).toHaveLength(1);
   });
 
+  it('preserves the original instruction and name when a work proposal repeats their list previews', async () => {
+    const { path, say, list } = await create();
+    const message = `${'Travel details. '.repeat(30)}Only tell me if the price falls.`;
+    const name = 'Friday trip '.repeat(14).trim();
+    const task = (
+      await admin.post(path, { kind: 'work', name, message, schedule: { date: '2099-01-01', time: '08:00' } })
+    ).json;
+    await say('Show my tasks', { action: 'list_work' });
+    const change = await say('Move the trip to 7:30', {
+      action: 'propose',
+      id: task.id,
+      time: '07:30',
+      name: name.slice(0, 100),
+      message: message.slice(0, 300),
+    });
+    expect(change.call?.proposal?.after).toMatchObject({ name, message });
+    expect((await admin.post(cardPath(path, change.reply), { decision: 'save' })).status).toBe(204);
+    expect(await list()).toMatchObject([{ name, message, schedule: { time: '07:30' } }]);
+  });
+
+  it('refuses to apply new work proposal instructions to an overdue occurrence', async () => {
+    const { path, say } = await create();
+    const task = (
+      await admin.post(path, {
+        kind: 'work',
+        message: 'Old task',
+        schedule: { date: '2026-01-01', time: '07:00', repeat: { kind: 'daily' } },
+      })
+    ).json;
+    const change = await say('Change the task', { action: 'propose', id: task.id, message: 'New task' });
+    const address = cardPath(path, change.reply);
+    // The date just became due and is still waiting for the next timer check.
+    await yana.db.pool.query("update routines set date='2026-01-01' where id=$1", [task.id]);
+    try {
+      expect((await admin.post(address, { decision: 'save' })).status).toBe(409);
+      expect((await yana.db.pool.query('select message from routines where id=$1', [task.id])).rows[0].message).toBe(
+        'Old task',
+      );
+    } finally {
+      await yana.db.pool.query('update routines set enabled=false where id=$1', [task.id]);
+    }
+  });
+
+  it('checks a work proposal against a concurrent space zone change', async () => {
+    const { id, path, say, list } = await create();
+    const address = cardPath(path, (await say('Add the weather', weather)).reply);
+    const client = await yana.db.pool.connect();
+    try {
+      await client.query('begin');
+      await client.query(
+        "update spaces set time_zone='Europe/Paris' where id=(select space_id from assistants where id=$1)",
+        [id],
+      );
+      let finished = false;
+      const request = admin.post(address, { decision: 'save' }).finally(() => {
+        finished = true;
+      });
+      await vi.waitFor(
+        async () => {
+          const blocked = await client.query(
+            'select 1 from pg_stat_activity where pg_backend_pid()=any(pg_blocking_pids(pid))',
+          );
+          expect(finished || !!blocked.rowCount).toBe(true);
+        },
+        { timeout: 4000 },
+      );
+      await client.query('commit');
+      expect((await request).status).toBe(409);
+      expect(await list()).toHaveLength(0);
+    } finally {
+      await client.query('rollback');
+      client.release();
+    }
+  });
+
   it('rejects stale work proposals, even if a one-off finished with the same occurrence ID', async () => {
     const { path, list, say } = await create();
     const draft = { kind: 'work', message: 'Find a train.', schedule: { date: '2099-01-01', time: '08:00' } };
@@ -1664,6 +1739,21 @@ describe('manual routine work', () => {
     const row = async () => (await admin.get(task.path)).json.routines[0];
     return { ...task, due, row };
   };
+
+  it('cannot end after contradictory match and silence markers', async () => {
+    const { work, item, due, row, history } = await scheduled(true);
+    const normal = ai.reply;
+    try {
+      await admin.put(item, { ...work, endAfterReport: true });
+      ai.reply = ['MATCH\r\nNO_REPORT'];
+      await yana.app.get(RoutineScheduler).fire((await due()).occurrence);
+      await vi.waitFor(async () => expect((await history())[0]?.status).not.toBe('running'), { timeout: 8000 });
+      expect((await history())[0]?.status).toBe('failed');
+      expect((await row()).schedule.enabled).toBe(true);
+    } finally {
+      ai.reply = normal;
+    }
+  });
 
   it('can end after a verified scheduled match, keeping quiet, failure and manual results separate', async () => {
     const { path, work, item, due, row, wait, runs, id } = await scheduled(true);
