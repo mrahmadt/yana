@@ -10,6 +10,8 @@ export const CONTROL_PATH = '/v1/tunnel/control';
 export const DATA_PATH = '/v1/tunnel/data';
 export const MAX_DATA_CHUNK_BYTES = 65_536;
 export const MAX_INSTALLATION_STREAMS = 32;
+// The close code of a control connection that a newer one of the same installation replaced.
+export const TUNNEL_REPLACED = 4001;
 // The gateway can retain one channel this long after the last completed request.
 export const TUNNEL_IDLE_MS = 6 * 60_000;
 
