@@ -39,7 +39,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, ne, or, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
-import { LATER as ABOUT_YOU_LATER, AboutYouSuggestions } from '../about-you/suggestions';
+import { LATER as ABOUT_YOU_LATER, AboutYouSuggestions, withDecisions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
 import type { Config } from '../config';
 import { type Db, schema } from '../db';
@@ -120,10 +120,12 @@ import {
 import { ChatEvents } from './events';
 import { cannotSee, fileTools, noToolImages, pagePicture } from './file-tools';
 import {
+  ABOUT_YOU_GUIDE,
   conversationOf,
   dayOf,
   fitConversation,
   instructionsFor,
+  MEMORY_GUIDE,
   type OpenWorkLine,
   openWorkBlock,
   openWorkGuide,
@@ -557,14 +559,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const undone = await this.routines.undone(userId, assistantId, tools);
     const decided = await this.suggestions.decisions(userId, tools);
     const marked = (tools: ToolCall[]) =>
-      tools.map((call) =>
-        call.aboutYou && (decided.get(call.aboutYou.id) ?? 'waiting') !== 'waiting'
-          ? { ...call, aboutYou: { ...call.aboutYou, decision: decided.get(call.aboutYou.id) as AboutYouDecision } }
-          : call.reminder?.receiptId && undone.has(call.reminder.receiptId)
-            ? { ...call, reminder: { ...call.reminder, undone: true } }
-            : call.file?.id && !existing.has(call.file.id)
-              ? { ...call, file: { ...call.file, id: null } }
-              : call,
+      withDecisions(tools, decided).map((call) =>
+        call.reminder?.receiptId && undone.has(call.reminder.receiptId)
+          ? { ...call, reminder: { ...call.reminder, undone: true } }
+          : call.file?.id && !existing.has(call.file.id)
+            ? { ...call, file: { ...call.file, id: null } }
+            : call,
       );
     // Whether the chat's model sees pictures, for the notice above the message box (the first page only).
     const sight =
@@ -761,7 +761,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .where(and(eq(messages.chatId, chat.id), eq(messages.role, 'user'), gt(messages.seq, settled?.seq ?? 0)));
     // Their memory blocks too, as they are sent: with Advanced memory only.
     const [settings] = await db.select({ memory: serverSettings.memory }).from(serverSettings);
-    const advanced = (settings?.memory as MemorySettings | null)?.mode === 'advanced';
+    const mode = (settings?.memory as MemorySettings | null)?.mode;
+    const advanced = mode === 'advanced';
     const waiting = await db
       .select({
         file: messageFiles.fileId,
@@ -809,6 +810,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       room -
       Math.min(FIXED_ALLOWANCE, Math.floor(room / 4)) -
       (await this.openWorkCost(chat, model, tokensOf, db)) -
+      this.aboutYouCost(chat, model, tokensOf) -
+      (mode === 'basic' ? await this.notesCost(chat, tokensOf, db) : 0) -
       tokensOf(others) -
       otherImages -
       references.reduce((sum, each) => sum + each, 0);
@@ -902,6 +905,27 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     );
   }
 
+  // What Basic memory adds to a reply's request, as open work's: its guide, the notes and remember.
+  private async notesCost(chat: ChatRow, tokensOf: (part: string) => number, db: Reader) {
+    const notes = await this.memory.notes(chat.assistantId, db);
+    const tool = this.memory.remember(chat.assistantId, chat.userId);
+    return tokensOf(`${MEMORY_GUIDE}\n\n${notes}\n\n${toolsTextOf({ remember: tool })}`);
+  }
+
+  // What suggestions for About you add to a reply's request, as open work's: the guide and the tool, from the same
+  // window.
+  private aboutYouCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number) {
+    if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
+    const tool = this.suggestions.tool({
+      userId: chat.userId,
+      assistantId: chat.assistantId,
+      chatId: chat.id,
+      replyId: '',
+      workflowId: '',
+    });
+    return tokensOf(`${ABOUT_YOU_GUIDE}\n\n${toolsTextOf({ about_you_suggest: tool })}`);
+  }
+
   // Files added in the message box that a sent message carries: they wait to be described after its reply, with its
   // words. Only once: a file sent again keeps the first message.
   private async sentWith(tx: Pick<Db, 'update'>, fileIds: string[], messageId: string): Promise<void> {
@@ -953,7 +977,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (begun) void this.finish(begun, 'stopped');
     if (ended.row.workflowId) await cancelReply(ended.row.workflowId).catch(() => {});
     for (const each of [ended.row, ...ended.people]) this.publish(chat, each);
-    return view(ended.row);
+    return this.suggestions.markMessage(userId, view(ended.row));
   }
 
   // Keep going: the newest reply, stopped at its effort limit, goes on from its text and steps, in the same message.
@@ -1021,7 +1045,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     run.tools = [...run.from.tools];
     run.sources = [...run.from.sources];
     this.start(run, chat, { ...reply, text: run.text });
-    return view({ ...reply, text: run.text });
+    return this.suggestions.markMessage(userId, view({ ...reply, text: run.text }));
   }
 
   // Writes a failed reply again, in the same message. Only the chat's newest message can be tried again, only the
@@ -1082,7 +1106,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     run.continues = reply.continues;
     run.tools = reply.tools as ToolCall[];
     this.start(run, chat, reply);
-    return view(reply);
+    return this.suggestions.markMessage(userId, view(reply));
   }
 
   private async summaryMark(chatId: string): Promise<SummaryMark | null> {
@@ -1516,11 +1540,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const run = this.runs.get(replyId);
     const live = run && found.message.status === 'streaming' && run.attempt === found.message.attempt;
     const shown = view(found.message);
-    const message = {
+    const message = await this.suggestions.markMessage(userId, {
       ...shown,
-      ...(live && { text: run.text }),
-      tools: await this.suggestions.marked(userId, live ? run.tools : shown.tools),
-    };
+      ...(live && { text: run.text, tools: run.tools }),
+    });
     this.events.publish(userId, { type: 'message', chatId, assistantId: found.assistantId, message });
     return message;
   }
@@ -1733,7 +1756,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           this.publish(chat, row);
           await this.release(chat);
         }
-        return view(row);
+        return this.suggestions.markMessage(run.userId, view(row));
       } finally {
         this.forget(run);
       }
@@ -2510,7 +2533,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         web: withTools,
         files: withTools && Boolean(run.choices?.fileTools),
         routines: withTools && Boolean(run.choices?.reminderAt),
-        ...(run.choices?.aboutYou && { aboutYouSuggest: withTools }),
+        aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
         ...(run.choices?.openWork && { openWork: { canChange: withTools, items: run.choices.openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         ...(summary &&
@@ -3627,7 +3650,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           });
         // The next reply first, so that a page never sees the chat done between the two.
         tell(ended.next ? byId.get(ended.next) : undefined);
-        const message = view(row);
+        const message = await this.suggestions.markMessage(run.userId, view(row));
         tell(row);
         for (const id of ended.people) tell(byId.get(id));
         // A reply that handed its task on is not learned from, nor summarized: the reply that goes on is.
