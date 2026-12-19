@@ -213,6 +213,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
   });
   const [historyId, setHistory] = useState<string | null>(null);
   const [hookId, setHook] = useState<string | null>(null);
+  const [keyBusy, setKeyBusy] = useState(false);
   const [editing, setEditing] = useState<Routine | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Routine | null>(null);
   const [sent, setSent] = useState<string>();
@@ -547,7 +548,12 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
           </>
         )}
       </Dialog>
-      <Dialog open={!!hook} title={t('routines.webhook.address')} onClose={() => setHook(null)}>
+      <Dialog
+        open={!!hook}
+        busy={keyBusy}
+        title={t('routines.webhook.address')}
+        onClose={() => !keyBusy && setHook(null)}
+      >
         {hook?.kind === 'work' && (
           <>
             <strong dir="auto">{titleOf(hook)}</strong>
@@ -556,6 +562,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
               userId={userId}
               admin={admin}
               onKey={() => void client.invalidateQueries({ queryKey })}
+              onBusy={setKeyBusy}
             />
           </>
         )}
