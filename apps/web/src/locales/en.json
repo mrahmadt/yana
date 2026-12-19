@@ -162,7 +162,7 @@
       "dismiss": "Not now",
       "saved": "Routine saved",
       "dismissed": "Not saved",
-      "webhook": "Runs when its address receives a request. Create its key on the Routines page."
+      "webhook": "Runs when its address receives a request. Set up its key or secret on the Routines page."
     },
     "lateWork": "Started late · Due {{date}} ({{zone}})",
     "scheduledFor": "Scheduled for {{at}}",
@@ -304,7 +304,7 @@
       "option": "When its address is called",
       "github": {
         "title": "GitHub",
-        "hint": "In your repository’s settings, add a webhook: paste the address as the Payload URL, choose application/json as the Content type, and paste a secret made here. Requests from GitHub can be up to 1 MB.",
+        "hint": "In your repository’s settings, add a webhook: paste the address as the Payload URL, choose application/json as the Content type, and paste a secret made here. Requests from GitHub can be up to 1 MB; large ones are shortened before the assistant reads them.",
         "secret": "GitHub secret",
         "create": "Create GitHub secret",
         "rotate": "Replace GitHub secret",
@@ -321,7 +321,10 @@
         "remove": "Remove",
         "saved": "A signing secret is saved. For security, it isn’t shown again.",
         "invalid": "Paste the signing secret that starts with whsec_."
-      }
+      },
+      "proofs": "Callers prove they may use this address in one of three ways: a key in the request, a GitHub secret, or the signing secret of a service that signs its requests. Set up any of them.",
+      "keyOptional": "Optional. A key lets any service or script call this address.",
+      "refreshFailed": "Couldn’t refresh these details. What’s shown may be out of date."
     }
   },
   "later": {

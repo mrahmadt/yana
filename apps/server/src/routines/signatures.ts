@@ -22,7 +22,8 @@ export function standardSigned(secret: string, header: Headers, raw: Buffer, now
   const timestamp = header(`${names}-timestamp`);
   const signatures = header(`${names}-signature`);
   if (!id || id.length > 200 || id.includes('.') || !timestamp || !signatures) return null;
-  if (!/^\d{1,12}$/.test(timestamp) || Math.abs(now / 1000 - Number(timestamp)) > TOLERANCE_SECONDS) return null;
+  if (!/^\d{1,12}$/.test(timestamp) || Math.abs(Math.floor(now / 1000) - Number(timestamp)) > TOLERANCE_SECONDS)
+    return null;
   const key = Buffer.from(secret.slice('whsec_'.length), 'base64');
   const expected = createHmac('sha256', key)
     .update(Buffer.concat([Buffer.from(`${id}.${timestamp}.`), raw]))

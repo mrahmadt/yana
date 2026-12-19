@@ -101,6 +101,8 @@ describe('Standard Webhooks signatures', () => {
     expect(standardSigned(secret, headers(), body, at + 301_000)).toBeNull();
     expect(standardSigned(secret, headers(), body, at - 301_000)).toBeNull();
     expect(standardSigned(secret, headers(), body, at + 299_000)).not.toBeNull();
+    // Whole seconds, as the reference library counts them.
+    expect(standardSigned(secret, headers(), body, at + 300_999)).not.toBeNull();
     for (const over of [
       { 'webhook-signature': undefined },
       { 'webhook-timestamp': undefined },
