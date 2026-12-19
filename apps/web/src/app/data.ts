@@ -38,10 +38,17 @@ export function useMe(userId: string | undefined, pending: boolean) {
   });
 }
 
+// The sidebar mounts first. Yield until the page has started its own reads so the visible
+// chat gets first use of warm connections. The sidebar never waits for those responses.
+export async function sidebarRead<T>(path: string) {
+  await Promise.resolve();
+  return api<T>('GET', path);
+}
+
 export function useAssistants(spaceId: string | undefined) {
   return useQuery({
     queryKey: ['assistants', spaceId],
-    queryFn: async () => withEvents(await api<AssistantView[]>('GET', `/api/spaces/${spaceId}/assistants`)),
+    queryFn: async () => withEvents(await sidebarRead<AssistantView[]>(`/api/spaces/${spaceId}/assistants`)),
     enabled: Boolean(spaceId),
   });
 }
