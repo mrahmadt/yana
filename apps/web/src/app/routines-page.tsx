@@ -680,7 +680,11 @@ function Editor({
   const [endAfterReport, setEndAfterReport] = useState(!!task?.endAfterReport);
   const [model, setModel] = useState<ModelRef | null>(task?.model ?? null);
   const choices = useModelChoices(work);
-  const effective = assistantModel ?? choices.data?.defaults.model ?? null;
+  // The assistant's own model while a connection lists it, else the server's, as the run chooses.
+  const listed = choices.data?.connections
+    .find((item) => item.id === assistantModel?.connectionId)
+    ?.models.some((item) => item.id === assistantModel?.model);
+  const effective = (listed && assistantModel) || choices.data?.defaults.model || null;
   const inherited = effective
     ? t('routines.model.assistant', { name: modelName(choices.data, effective) })
     : t('routines.model.assistantPlain');
