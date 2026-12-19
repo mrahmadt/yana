@@ -767,7 +767,7 @@ export function Reply({
               </p>
             )}
             {snoozedUntil ? (
-              <Button variant="tonal" busy={snoozing} onClick={() => void snooze(null)}>
+              <Button variant="tonal" busy={snoozing} disabled={busy} onClick={() => void snooze(null)}>
                 {t('routines.snooze.cancel')}
               </Button>
             ) : snoozing ? (
@@ -793,6 +793,7 @@ export function Reply({
                       type="button"
                       role="menuitem"
                       className="menu-item"
+                      disabled={busy}
                       onClick={() => {
                         close();
                         void snooze(choice);
