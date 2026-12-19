@@ -598,6 +598,7 @@ export default interface Resources {
         "cancel": "Cancel snooze",
         "copy": "Snoozed reminder",
         "label": "Snooze",
+        "late": "Snoozed reminder · Due {{date}} ({{zone}})",
         "tomorrow": "Tomorrow at 9:00",
         "until": "Snoozed until {{date}}"
       },

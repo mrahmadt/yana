@@ -655,16 +655,56 @@ describe('reminder snooze', () => {
     await owner.post(`/api/chats/${chatId}/messages/${keptMessage.id}/snooze`, { choice: '10m' });
     const preview = (await owner.get(`/api/chats/${chatId}/reset-messages`)).json;
     expect((await owner.post(`/api/chats/${chatId}/reset-messages`, { ...preview, confirm: true })).status).toBe(200);
-    await yana.db.pool.query(
-      "update messages set snooze_at = now() - interval '1 second' where snooze_at is not null and chat_id=$1",
-      [chatId],
-    );
-    await yana.restart();
-    await yana.app.get(ReminderSnooze).sweep();
+    // Due while the server is down: the timer sends it after the start.
+    await yana.restart(async () => {
+      await yana.db.pool.query(
+        "update messages set snooze_at = now() - interval '1 second' where snooze_at is not null and chat_id=$1",
+        [chatId],
+      );
+    });
+    await yana.app.get(RoutineScheduler).check();
     const after = (await owner.get(`/api/assistants/${assistant}/chat`)).json.messages;
     expect(after.map((m: { text: string }) => m.text)).toEqual(['Kept reminder', 'Kept reminder']);
     expect(after[1].routine).toMatchObject({ snoozed: true });
     await yana.app.get(ReminderSnooze).sweep();
     expect((await owner.get(`/api/assistants/${assistant}/chat`)).json.messages).toHaveLength(2);
+  });
+
+  it('keeps the snooze when sending fails, and gives the copy the zone it was snoozed in', async () => {
+    const { reminder, url, view, due, saved } = await delivered('Snooze zone', 'Call the bank');
+    void saved;
+    const spaceId = (
+      await yana.db.pool.query(
+        'select a.space_id from messages m join chats c on c.id=m.chat_id join assistants a on a.id=c.assistant_id where m.id=$1',
+        [reminder.id],
+      )
+    ).rows[0].space_id;
+    await yana.db.pool.query("update spaces set time_zone='America/New_York' where id=$1", [spaceId]);
+    const snoozed = (await owner.post(url, { choice: 'tomorrow' })).json.message.routine;
+    expect(snoozed).toMatchObject({ timeZone: 'Asia/Riyadh', snoozeZone: 'America/New_York' });
+    await due();
+    await yana.db.pool.query(`create function refuse_copy() returns trigger language plpgsql as $$
+      begin if new.routine->>'snoozed' = 'true' then raise exception 'refused'; end if; return new; end $$`);
+    await yana.db.pool.query(
+      'create trigger refuse_copy before insert on messages for each row execute function refuse_copy()',
+    );
+    const events: ChatEvent[] = [];
+    const stop = yana.app
+      .get(ChatEvents)
+      .subscribe((await owner.get('/api/me')).json.user.id, { next: (e) => events.push(e), end: () => {} });
+    try {
+      await yana.app.get(ReminderSnooze).sweep();
+    } finally {
+      await yana.db.pool.query('drop trigger refuse_copy on messages; drop function refuse_copy()');
+    }
+    expect(events).toEqual([]);
+    const { rows } = await yana.db.pool.query('select snooze_at, routine from messages where id=$1', [reminder.id]);
+    expect(rows[0].snooze_at).not.toBeNull();
+    expect(rows[0].routine.snoozedUntil).toBe(snoozed.snoozedUntil);
+    await yana.app.get(ReminderSnooze).sweep();
+    stop();
+    const messages = (await view()).messages;
+    expect(messages).toHaveLength(2);
+    expect(messages[1].routine).toMatchObject({ snoozed: true, timeZone: 'America/New_York' });
   });
 });

@@ -1729,11 +1729,6 @@ a {
   gap: var(--space-8);
 }
 
-/* The quiet button's own padding would indent it from the reminder's words. */
-.snooze-start {
-  margin-inline-start: calc(-1 * var(--space-16));
-}
-
 .message > .reply-actions {
   margin-block-start: var(--space-4);
 }

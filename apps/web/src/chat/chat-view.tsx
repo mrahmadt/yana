@@ -496,7 +496,7 @@ export function ChatView({
                                     : undefined
                                 }
                                 busy={chat.busy}
-                                onSnooze={(choice) => void chat.snooze(message, choice)}
+                                onSnooze={(choice) => chat.snooze(message, choice)}
                               />
                               <ReplyActions
                                 message={message}
@@ -702,9 +702,19 @@ export function Reply({
   // A request of the chat is on its way: Keep going shows that it is.
   busy?: boolean;
   // `null` cancels the snooze of a reminder.
-  onSnooze?: (choice: SnoozeChoice | null) => void;
+  onSnooze?: (choice: SnoozeChoice | null) => Promise<unknown>;
 }) {
   const { t } = useTranslation();
+  const [snoozing, setSnoozing] = useState(false);
+  const snooze = async (choice: SnoozeChoice | null) => {
+    if (!onSnooze) return;
+    setSnoozing(true);
+    try {
+      await onSnooze(choice);
+    } finally {
+      setSnoozing(false);
+    }
+  };
   const pieces = replyPieces(message.text, message.tools);
   const { shownWith, folded } = pictureGalleries(message);
   // The files the assistant handed back, as cards under what it wrote.
@@ -729,13 +739,13 @@ export function Reply({
   }
   if (message.routine?.kind === 'reminder') {
     const { dueAt, timeZone, snoozed, snoozedUntil, snoozeZone } = message.routine;
-    const late = !snoozed && Date.parse(message.createdAt) >= Date.parse(dueAt) + 60_000;
+    const late = Date.parse(message.createdAt) >= Date.parse(dueAt) + 60_000;
     return (
       <>
         <p className="message-note">
           <Bell size={16} aria-hidden="true" />
           {late
-            ? t('routines.lateReminder', {
+            ? t(snoozed ? 'routines.snooze.late' : 'routines.lateReminder', {
                 date: formatDate(dueAt, { timeZone, dateStyle: 'medium', timeStyle: 'short' }),
                 zone: timeZone,
               })
@@ -757,13 +767,17 @@ export function Reply({
               </p>
             )}
             {snoozedUntil ? (
-              <Button variant="quiet" disabled={busy} onClick={() => onSnooze(null)}>
+              <Button variant="tonal" busy={snoozing} onClick={() => void snooze(null)}>
                 {t('routines.snooze.cancel')}
+              </Button>
+            ) : snoozing ? (
+              <Button variant="tonal" busy>
+                {t('routines.snooze.label')}
               </Button>
             ) : (
               <MenuButton
                 label={t('routines.snooze.label')}
-                className="button quiet snooze-start"
+                className="button tonal"
                 placement="auto"
                 trigger={
                   <>
@@ -779,10 +793,9 @@ export function Reply({
                       type="button"
                       role="menuitem"
                       className="menu-item"
-                      disabled={busy}
                       onClick={() => {
                         close();
-                        onSnooze(choice);
+                        void snooze(choice);
                       }}
                     >
                       {t(`routines.snooze.${choice}`)}
