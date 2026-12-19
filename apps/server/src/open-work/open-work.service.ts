@@ -12,6 +12,9 @@ export const OPEN_WORK_MAX = 20;
 export const OPEN_WORK_TITLE_MAX = 120;
 export const OPEN_WORK_NOTES_MAX = 400;
 const DONE_KEPT_DAYS = 30;
+// The smallest context window with which a reply keeps open work. Below it, a reply is as without open work: no guide,
+// no tools, no list, so that a small model keeps its room for the conversation and its files.
+export const OPEN_WORK_MIN_WINDOW = 32_000;
 
 type Row = typeof openWork.$inferSelect;
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -20,6 +23,12 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 export const shortId = (id: string) => id.slice(0, 8);
 // A title as the duplicate check compares it: whitespace collapsed, case folded.
 const sameTitle = (title: string) => title.replace(/\s+/g, ' ').trim().toLocaleLowerCase();
+// An item that holds a secret: in its title, in its notes, or split between them ("Gate PIN" and "4821").
+const holdsSecret = (title: string, notes: string) =>
+  Boolean(describeSecret(title) || describeSecret(notes) || describeSecret(`${title} ${notes}`));
+// The id as the model gives it: exactly eight hexadecimal characters, or the same inside square brackets.
+const idOf = (id: string) =>
+  /^(?:\[([0-9a-f]{8})\]|([0-9a-f]{8}))$/i.exec(id.trim())?.slice(1).find(Boolean)?.toLowerCase();
 
 export type AddResult = { error: 'secret' | 'full' } | { item: Row; change: 'added' | 'existing'; notesKept?: boolean };
 export type UpdateResult =
@@ -67,7 +76,7 @@ export class OpenWorkService {
   async add(assistantId: string, userId: string, input: { title: string; notes?: string }): Promise<AddResult> {
     const title = input.title.trim();
     const notes = (input.notes ?? '').trim();
-    if (describeSecret(title) || describeSecret(notes)) return { error: 'secret' };
+    if (holdsSecret(title, notes)) return { error: 'secret' };
     return this.db.transaction(async (tx) => {
       await this.lock(tx, assistantId);
       await this.forgetOldDone(tx, assistantId);
@@ -87,10 +96,11 @@ export class OpenWorkService {
     id: string,
     input: { title?: string; notes?: string; status?: 'open' | 'done' },
   ): Promise<UpdateResult> {
-    const title = input.title?.trim();
+    const title = input.title?.trim() || undefined;
     const notes = input.notes?.trim();
-    if ((title && describeSecret(title)) || (notes && describeSecret(notes))) return { error: 'secret' };
-    const prefix = /^\[?([0-9a-f]{8})/i.exec(id.trim())?.[1]?.toLowerCase();
+    // A secret in what is given is refused before the item is looked for.
+    if (holdsSecret(title ?? '', notes ?? '')) return { error: 'secret' };
+    const prefix = idOf(id);
     return this.db.transaction(async (tx) => {
       await this.lock(tx, assistantId);
       const found = prefix
@@ -98,11 +108,14 @@ export class OpenWorkService {
             .select()
             .from(openWork)
             .where(and(eq(openWork.assistantId, assistantId), sql`${openWork.id}::text like ${`${prefix}%`}`))
+            .for('update')
         : [];
       if (found.length > 1) return { error: 'shared' as const, items: found };
       const row = found[0];
       if (!row) return { error: 'unknown' as const, open: await this.openIn(tx, assistantId) };
-      return this.change(tx, row, { title: title || undefined, notes, status: input.status });
+      // The item as it would be after the change.
+      if (holdsSecret(title ?? row.title, notes ?? row.notes)) return { error: 'secret' as const };
+      return this.change(tx, row, { title, notes, status: input.status });
     });
   }
 
@@ -113,8 +126,11 @@ export class OpenWorkService {
       const [row] = await tx
         .select()
         .from(openWork)
-        .where(and(eq(openWork.assistantId, assistantId), eq(openWork.id, itemId)));
-      return row ? this.change(tx, row, { status }) : null;
+        .where(and(eq(openWork.assistantId, assistantId), eq(openWork.id, itemId)))
+        .for('update');
+      if (!row) return null;
+      const result = await this.change(tx, row, { status });
+      return 'error' in result && result.error === 'unknown' ? null : result;
     });
   }
 
@@ -156,7 +172,8 @@ export class OpenWorkService {
       })
       .where(eq(openWork.id, row.id))
       .returning();
-    if (!item) throw new Error('The item was not changed');
+    // Deleted meanwhile: as an item that is not there.
+    if (!item) return { error: 'unknown', open: await this.openIn(tx, row.assistantId) };
     return { item, change: closing ? 'done' : opening ? 'opened' : 'changed' };
   }
 

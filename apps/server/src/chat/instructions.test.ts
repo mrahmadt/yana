@@ -29,12 +29,22 @@ describe('instructionsFor', () => {
   });
 
   it('gives the open work guide with its tools, the reminder line only with routine, and one line without tools', () => {
-    const reminder = 'Use routine only when the person directly asks for a reminder.';
+    const reminder = 'What routine saves is not an open work item.';
     const full = instructionsFor({ ...input, openWork: { canChange: true, items: [] }, routines: true });
     expect(full).toContain('Your open work:\n- Open work is your list of work you will do for the person.');
     expect(full).toContain(reminder);
     const plain = instructionsFor({ ...input, openWork: { canChange: true, items: [] } });
     expect(plain).toContain('Say that you added, changed or finished an item only after the tool confirms it.');
+    expect(plain).toContain(
+      '- Open work is only work that you will do. What the person will do or send is not an item of its own: put it in the notes of the item that waits for it. When they only say they will come back to something and there is nothing for you to do, add nothing.',
+    );
+    expect(plain).toContain(
+      '- Open work does not schedule anything, and you act only when the person writes to you. Never promise to come back on your own.',
+    );
+    expect(full).toContain(
+      '- Open work does not schedule anything. To come back at a set time, a reminder or a task has to be saved with routine, by its own rules; never promise to come back otherwise. What routine saves is not an open work item.',
+    );
+    expect(full).not.toContain('Never promise to come back on your own.');
     expect(plain).not.toContain(reminder);
     const readOnly = instructionsFor({ ...input, openWork: { canChange: false, items: [] }, routines: true });
     expect(readOnly).toContain('You cannot change it in this reply; when asked to, say that you could not this time.');
