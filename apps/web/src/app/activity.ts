@@ -10,7 +10,7 @@ import {
 } from '@app/contracts';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { snapshotRevision } from '../api';
+import { chatSnapshot, snapshotRevision } from '../api';
 import { type AccessPause, listenToChats } from '../chat/events';
 import { playDone } from '../components/kite';
 import { useSession } from '../hooks';
@@ -58,12 +58,23 @@ function withKnown(assistant: AssistantView): AssistantView {
 
 // A list of assistants as the server gave it, with what the events have said since; what the list has that is newer
 // is kept as known too, so that a later event is compared with it. Its members are the server's.
-export function withEvents(list: AssistantView[]): AssistantView[] {
+export function withEvents(list: AssistantView[], before: ReadonlyMap<string, Activity> = known): AssistantView[] {
   return list.map((assistant) => {
-    const merged = withKnown(assistant);
+    // An approval can start or finish without changing the reply or its attempt. Prefer the
+    // fetched mark on a tie unless a newer event reached this page during the read.
+    const seen = known.get(assistant.id);
+    const merged =
+      seen && before.get(assistant.id)?.newest === seen.newest
+        ? { ...assistant, ...mergeActivity(seen, assistant) }
+        : withKnown(assistant);
     learn(merged.id, merged);
     return merged;
   });
+}
+
+export function readAssistants(spaceId: string | undefined) {
+  const before = new Map(known);
+  return chatSnapshot<AssistantView[]>(`/api/spaces/${spaceId}/assistants`, (list) => withEvents(list, before));
 }
 
 function learn(assistantId: string, change: Partial<Activity>) {
