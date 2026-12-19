@@ -344,7 +344,9 @@
       "assistantEffort": "Follows the assistant’s model.",
       "gone": "{{name}} (not available)",
       "row": "Model: {{name}}",
-      "missing": "The model chosen for this task is no longer available. Choose another in Edit task."
+      "missing": "The model chosen for this task is no longer available. Choose another in Edit task.",
+      "assistantPlain": "Assistant’s model",
+      "failed": "Couldn’t load the models."
     }
   },
   "later": {
@@ -458,7 +460,8 @@
           "high": "High",
           "xhigh": "Extra high",
           "max": "Maximum"
-        }
+        },
+        "unavailable": "{{name}} (not available)"
       },
       "models": {
         "title": "Your models",

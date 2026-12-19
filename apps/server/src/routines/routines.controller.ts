@@ -1,8 +1,8 @@
 import {
   type AssistantWork,
+  type Connection,
   HookKeySchema,
   HookStandardSchema,
-  type ModelRef,
   type Reminder,
   RoutineDecisionSchema,
   RoutineInputSchema,
@@ -120,16 +120,32 @@ export class RoutinesController {
   @Get()
   async list(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
     const view = await this.service.list(scope(request, id));
-    return { ...view, routines: await Promise.all(view.routines.map((item) => this.withModel(item))) };
+    if (!view.routines.some((item) => item.kind === 'work' && item.model)) return view;
+    const connections = await this.ai.list();
+    return { ...view, routines: view.routines.map((item) => this.marked(item, connections)) };
   }
 
   // A task's own model that no connection offers any more: its runs fail until another is chosen.
-  private async withModel<T extends Reminder | AssistantWork>(item: T): Promise<T> {
+  private marked<T extends Reminder | AssistantWork>(item: T, connections: Connection[]): T {
     if (item.kind !== 'work' || !item.model) return item;
-    return { ...item, modelMissing: !(await this.ai.offersModel(item.model)) };
+    return { ...item, modelMissing: !this.ai.offeredIn(connections, item.model) };
   }
 
-  private readonly check = (ref: ModelRef) => this.ai.requireModel(ref, 'models');
+  private async withModel<T extends Reminder | AssistantWork>(item: T): Promise<T> {
+    if (item.kind !== 'work' || !item.model) return item;
+    return this.marked(item, await this.ai.list());
+  }
+
+  // A chosen model is checked before the write's transaction, once the task or assistant is known to be the
+  // person's: the check reads the connections on a connection of its own.
+  private async writeWork(owner: ReturnType<typeof scope>, routineId: string | null, body: unknown) {
+    const change = parseBody(RoutineInputSchema, body);
+    if (change.kind === 'work' && change.model) {
+      await this.service.ensureOwned(owner, routineId);
+      await this.ai.requireModel(change.model, 'models');
+    }
+    return this.withModel(await this.service.write(owner, routineId, change));
+  }
 
   @Get(':routineId/runs')
   async history(
@@ -208,9 +224,7 @@ export class RoutinesController {
 
   @Post()
   add(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    return this.service
-      .write(scope(request, id), null, parseBody(RoutineInputSchema, body), this.check)
-      .then((item) => this.withModel(item));
+    return this.writeWork(scope(request, id), null, body);
   }
 
   @Put(':routineId')
@@ -220,9 +234,7 @@ export class RoutinesController {
     @Param('routineId', ParseUUIDPipe) routineId: string,
     @Body() body: unknown,
   ) {
-    return this.service
-      .write(scope(request, id), routineId, parseBody(RoutineInputSchema, body), this.check)
-      .then((item) => this.withModel(item));
+    return this.writeWork(scope(request, id), routineId, body);
   }
 
   @Patch(':routineId')

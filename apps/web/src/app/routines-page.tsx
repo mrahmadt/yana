@@ -1,6 +1,5 @@
 import {
   MESSAGE_MAX,
-  type ModelChoices,
   type ModelRef,
   needsAttention,
   type ReminderInput,
@@ -27,6 +26,7 @@ import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { formatDate, formatNumber, formatUsd } from '../i18n/format';
 import { ModelFields } from '../setup/step-ai';
+import { modelName, useModelChoices } from './model-names';
 import { NextTimes, RepeatDescription, RepeatFields, RepeatPicker } from './repeat-fields';
 import { HookDetails } from './routine-hook';
 import { useAssistantDetail } from './settings-nav';
@@ -49,12 +49,6 @@ export function RoutinesPage() {
 const titleOf = (r: Routine) => r.name || r.message;
 const sameModel = (a: ModelRef | null, b: ModelRef | null) =>
   a?.connectionId === b?.connectionId && a?.model === b?.model && (a?.effort ?? null) === (b?.effort ?? null);
-const useModelChoices = (enabled = true) =>
-  useQuery({ queryKey: ['models'], queryFn: () => api<ModelChoices>('GET', '/api/models'), enabled });
-// A model's name as its connection lists it, else its ID.
-const modelName = (choices: ModelChoices | undefined, ref: ModelRef) =>
-  choices?.connections.find((item) => item.id === ref.connectionId)?.models.find((m) => m.id === ref.model)?.name ??
-  ref.model;
 
 // The timer moves a repeating task's next slot while the editor is open. Accept that new
 // occurrence only when the saved instruction, settings and original local schedule still match.
@@ -604,6 +598,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                   )
             }
             assistantName={assistant.data.name}
+            assistantModel={assistant.data.model}
             path={path}
             userId={userId}
             timeZone={timeZone}
@@ -651,6 +646,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
 function Editor({
   reminder,
   assistantName,
+  assistantModel,
   path,
   userId,
   timeZone,
@@ -662,6 +658,8 @@ function Editor({
 }: {
   reminder: Routine | 'new';
   assistantName: string;
+  // The assistant's own model; null follows the server's default.
+  assistantModel: ModelRef | null;
   path: string;
   userId: string;
   timeZone: string;
@@ -682,6 +680,10 @@ function Editor({
   const [endAfterReport, setEndAfterReport] = useState(!!task?.endAfterReport);
   const [model, setModel] = useState<ModelRef | null>(task?.model ?? null);
   const choices = useModelChoices(work);
+  const effective = assistantModel ?? choices.data?.defaults.model ?? null;
+  const inherited = effective
+    ? t('routines.model.assistant', { name: modelName(choices.data, effective) })
+    : t('routines.model.assistantPlain');
   const scheduled = !work || !manual;
   const when = reminder === 'new' ? null : scheduleOf(reminder);
   const [original] = useState<ReminderInput>(() =>
@@ -913,18 +915,27 @@ function Editor({
           {t('routines.onlyWhenNeeded')}
         </label>
       )}
-      {work && (
-        <ModelFields
-          label={t('routines.model.label')}
-          hint={t('routines.model.hint')}
-          empty={t('routines.model.assistant', { name: assistantName })}
-          emptyEffort={t('routines.model.assistantEffort')}
-          missing={model ? t('routines.model.gone', { name: model.model }) : undefined}
-          connections={choices.data?.connections ?? []}
-          value={model}
-          onChange={setModel}
-        />
-      )}
+      {work &&
+        (choices.isPending ? (
+          <Loading shape="rows" />
+        ) : !choices.data ? (
+          <Notice tone="error">
+            {t('routines.model.failed')}
+            <Button onClick={() => void choices.refetch()}>{t('chat.tryAgain')}</Button>
+          </Notice>
+        ) : (
+          <ModelFields
+            label={t('routines.model.label')}
+            hint={t('routines.model.hint')}
+            empty={inherited}
+            emptyEffort={t('routines.model.assistantEffort')}
+            missing={model ? t('routines.model.gone', { name: model.model }) : undefined}
+            connections={choices.data.connections}
+            value={model}
+            disabled={busy}
+            onChange={setModel}
+          />
+        ))}
       {work && scheduled && repeat && onlyWhenNeeded && (
         <label className="check">
           <input

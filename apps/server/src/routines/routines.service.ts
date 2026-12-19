@@ -72,9 +72,6 @@ const fields = {
   enabled: routines.enabled,
   done: routines.done,
 };
-// Refuses a model that no connection offers (with its reasoning effort).
-type ModelCheck = (ref: ModelRef) => Promise<void>;
-
 export const mine = ({ userId, assistantId }: RoutineOwner) =>
   and(eq(routines.userId, userId), eq(routines.assistantId, assistantId));
 const remindersOf = (owner: RoutineOwner) => and(mine(owner), eq(routines.kind, 'reminder'));
@@ -311,6 +308,17 @@ export class RoutinesService {
     return { timeZone: clock.timeZone, next };
   }
 
+  // 404 unless the assistant, and the task when there is one, is the person's.
+  async ensureOwned(owner: RoutineOwner, id: string | null) {
+    await this.clock(this.db, owner);
+    if (!id) return;
+    const [row] = await this.db
+      .select({ id: routines.id })
+      .from(routines)
+      .where(and(mine(owner), eq(routines.id, id)));
+    if (!row) throw missing();
+  }
+
   async list(owner: RoutineOwner): Promise<RoutinesView> {
     const clock = await this.clock(this.db, owner);
     const reminders = await this.reminders(owner, clock);
@@ -435,11 +443,8 @@ export class RoutinesService {
     row: typeof routines.$inferSelect | null,
     draft: WorkDraft | { enabled: boolean },
     clock: Clock,
-    check?: ModelCheck,
   ): Promise<AssistantWork> {
     if (row && row.kind !== 'work') throw missing();
-    // Only once the task is known to be the person's.
-    if (!('enabled' in draft) && draft.model) await check?.(draft.model);
     const prior = row && timing(row);
     let values: Partial<typeof routines.$inferInsert>;
     if ('enabled' in draft) {
@@ -470,17 +475,12 @@ export class RoutinesService {
     return task;
   }
 
-  async write(
-    owner: RoutineOwner,
-    id: string | null,
-    change: Changes | WorkDraft,
-    check?: ModelCheck,
-  ): Promise<Reminder | AssistantWork> {
+  async write(owner: RoutineOwner, id: string | null, change: Changes | WorkDraft): Promise<Reminder | AssistantWork> {
     return this.db.transaction(async (tx) => {
       await this.lock(tx, owner);
       const clock = await this.clock(tx, owner);
       if ('kind' in change && change.kind === 'work')
-        return this.work(tx, owner, id ? await this.idle(tx, owner, id) : null, change, clock, check);
+        return this.work(tx, owner, id ? await this.idle(tx, owner, id) : null, change, clock);
       if (id && 'enabled' in change) {
         // An address can be paused while it runs: the run finishes, and nothing more is accepted.
         const [hook] = await tx
@@ -629,7 +629,7 @@ export class RoutinesService {
       timeZone: clock.timeZone,
       after,
       ...(row && { before: { ...planOf(row, clock), id: row.id, version: row.occurrenceId } }),
-      ...(row?.model ? { modelName: (row.model as ModelRef).model } : {}),
+      ...(row?.model ? { model: row.model as ModelRef } : {}),
     };
     const summary = `Proposed assistant task: ${JSON.stringify((after.name || after.message).slice(0, 100))}. Not saved.`;
     return { status: 'done', summary, output: { result: summary }, proposal };

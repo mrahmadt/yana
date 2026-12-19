@@ -3026,6 +3026,8 @@ describe('a model for each routine', () => {
   const cheapCalls: { model: string }[] = [];
   // The next calls that answer 503, as an unavailable provider does.
   let cheapFail = 0;
+  // The next answers that call a tool before the report, as a run with several turns does.
+  let cheapTool = 0;
   beforeAll(async () => {
     cheap = createServer(async (request, response) => {
       if (request.url === '/v1/models') {
@@ -3047,6 +3049,23 @@ describe('a model for each routine', () => {
         response.write(
           `data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 0, model: 'cheap-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`,
         );
+      if (cheapTool > 0 && JSON.parse(raw).tool_choice !== 'none') {
+        cheapTool--;
+        chunk({
+          role: 'assistant',
+          tool_calls: [
+            {
+              index: 0,
+              id: `cheap_${cheapCalls.length}`,
+              type: 'function',
+              function: { name: 'web_fetch', arguments: JSON.stringify({ url: 'https://unmentioned.invalid' }) },
+            },
+          ],
+        });
+        chunk({}, 'tool_calls');
+        response.end('data: [DONE]\n\n');
+        return;
+      }
       chunk({ role: 'assistant', content: 'Cheap report' });
       chunk({}, 'stop');
       response.end('data: [DONE]\n\n');
@@ -3090,19 +3109,38 @@ describe('a model for each routine', () => {
     expect((await sara.put(item, { kind: 'work', message: 'Mine.', model })).status).toBe(404);
     const main = ai.requests.length;
     const before = cheapCalls.length;
-    const run = (await admin.post(`${item}/runs`)).json;
-    await vi.waitFor(async () => expect((await admin.get(`${item}/runs`)).json[0]?.status).toBe('complete'), {
-      timeout: 10000,
-    });
-    expect(cheapCalls.length).toBeGreaterThan(before);
+    // A run with search on asks for the chosen model's own search, and takes a tool turn before its report.
+    const { ServerSettingsService } = await import('../src/settings/server-settings.service');
+    const search = vi.spyOn(yana.app.get(ServerSettingsService), 'searchSettings').mockResolvedValue({
+      engine: 'searxng',
+      backupEngine: null,
+      searxngUrl: 'http://127.0.0.1:9',
+      keys: {},
+      useModelSearch: true,
+    } as Awaited<ReturnType<InstanceType<typeof ServerSettingsService>['searchSettings']>>);
+    const native = vi.spyOn(yana.app.get(AiService), 'ownSearchFor').mockResolvedValue(null);
+    cheapTool = 1;
+    let run: { id: string };
+    try {
+      run = (await admin.post(`${item}/runs`)).json;
+      await vi.waitFor(async () => expect((await admin.get(`${item}/runs`)).json[0]?.status).toBe('complete'), {
+        timeout: 10000,
+      });
+      expect(native).toHaveBeenCalledWith(model, expect.anything());
+    } finally {
+      cheapTool = 0;
+      search.mockRestore();
+      native.mockRestore();
+    }
+    expect(cheapCalls.length - before).toBe(2);
     expect(cheapCalls.slice(before).every((call) => call.model === 'cheap-model')).toBe(true);
     expect(ai.requests.length).toBe(main);
     expect((await messagesOf(admin, id)).at(-1)).toMatchObject({ text: 'Cheap report', routine: { kind: 'work' } });
     const { rows } = await yana.db.pool.query(
       "select model, connection_id from ai_usage where kind = 'routine' and routine_run_id = $1",
-      [run.id ?? run.runId],
+      [run.id],
     );
-    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.length).toBe(2);
     expect(rows.every((row) => row.model === 'cheap-model' && row.connection_id === cheapId)).toBe(true);
     // A reply in the chat stays on the assistant's model.
     const page = await listen(admin);
@@ -3134,7 +3172,7 @@ describe('a model for each routine', () => {
     const end = await proposal.ended(asked.id);
     proposal.close();
     const card = end.tools.at(-1)?.proposal;
-    expect(card?.modelName).toBe('cheap-model');
+    expect(card?.model).toEqual(model);
     expect((await admin.post(`${path}/proposals/${end.id}/${card?.id}`, { decision: 'save' })).status).toBe(204);
     const saved = (await admin.get(path)).json.routines.find((r: { id: string }) => r.id === created.json.id);
     expect(saved).toMatchObject({ message: 'Sum up only tech news.', model });
@@ -3191,6 +3229,14 @@ describe('a model for each routine', () => {
     expect((await sara.get(`${item}/runs`)).json[0]).toMatchObject({ failure: 'model' });
     expect(ai.requests.length).toBe(main);
     expect(cheapCalls.length).toBe(before);
+    // An effort level the model no longer offers counts as gone too.
+    await yana.db.pool.query(`update routines set model = $2 where id = $1`, [
+      created.json.id,
+      JSON.stringify({ ...model, effort: 'high' }),
+    ]);
+    expect(
+      (await sara.get(path)).json.routines.find((r: { id: string }) => r.id === created.json.id).modelMissing,
+    ).toBe(true);
     // Choosing again repairs it.
     expect((await sara.put(item, { kind: 'work', message: 'Sum up my week.', model })).json).toMatchObject({
       modelMissing: false,
