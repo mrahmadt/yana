@@ -853,8 +853,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // The open items as a reply reads them: short ids, and the day each was added in the person's time zone.
-  private async openWorkLines(assistantId: string, zone: string): Promise<OpenWorkLine[]> {
-    return (await this.openWork.open(assistantId)).map((item) => ({
+  // `db`: read through that reader only, with nothing removed (as a message's files are fitted).
+  private async openWorkLines(assistantId: string, zone: string, db?: Reader): Promise<OpenWorkLine[]> {
+    const rows = db ? await this.openWork.openThrough(db, assistantId) : await this.openWork.open(assistantId);
+    return rows.map((item) => ({
       id: shortId(item.id),
       title: item.title,
       notes: item.notes,
@@ -868,7 +870,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
     const [person] = await db.select({ name: user.name }).from(user).where(eq(user.id, chat.userId));
     const first = person?.name.trim().split(/\s+/)[0] || 'the person';
-    const lines = await this.openWorkLines(chat.assistantId, 'UTC');
+    const lines = await this.openWorkLines(chat.assistantId, 'UTC', db);
     return tokensOf(
       `${openWorkGuide(true)}\n\n${toolsTextOf(openWorkTools(this.openWork, chat.assistantId, chat.userId))}\n\n${openWorkBlock(first, lines)}`,
     );
