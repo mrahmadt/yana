@@ -56,7 +56,7 @@ export const emptyChat: ChatState = {
 // The messages with `incoming` merged in. The files of a person's message come from the newest copy that has them: a
 // message that the server sends again only for its other fields leaves them out, and the page keeps the cards it has.
 export function mergeWithFiles(messages: ChatMessage[], incoming: ChatMessage[], outsidePage?: string): ChatMessage[] {
-  const merged = mergeMessages(messages, incoming);
+  const merged = withAboutYouDecisions(mergeMessages(messages, incoming), [...messages, ...incoming]);
   // Keep the active controls in reach and the first row available for loading earlier history.
   const first = merged[0];
   if (first && first.id === outsidePage) {
@@ -86,6 +86,30 @@ export function mergeWithFiles(messages: ChatMessage[], incoming: ChatMessage[],
       };
     return next;
   });
+}
+
+// The decisions of About you cards, by the suggestion's id, from every copy the page has heard of: an answer reaches its
+// card even when the copy kept is the one from before it, and a later copy without the decision never clears it.
+function withAboutYouDecisions(merged: ChatMessage[], copies: ChatMessage[]): ChatMessage[] {
+  const decided = new Map(
+    copies.flatMap((message) =>
+      message.tools.flatMap((call) => (call.aboutYou?.decision ? [[call.aboutYou.id, call.aboutYou.decision]] : [])),
+    ) as [string, NonNullable<NonNullable<ToolCall['aboutYou']>['decision']>][],
+  );
+  if (decided.size === 0) return merged;
+  const missing = (call: ToolCall) => call.aboutYou && !call.aboutYou.decision && decided.has(call.aboutYou.id);
+  return merged.map((message) =>
+    message.tools.some(missing)
+      ? {
+          ...message,
+          tools: message.tools.map((call) =>
+            call.aboutYou && missing(call)
+              ? { ...call, aboutYou: { ...call.aboutYou, decision: decided.get(call.aboutYou.id) } }
+              : call,
+          ),
+        }
+      : message,
+  );
 }
 
 const callKey = (message: ChatMessage, callId: string, name: string) =>
@@ -205,12 +229,17 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       // A chat that is on screen stays there when loading it again fails.
       return state.phase === 'ready' ? state : { ...state, phase: 'failed', error: action.error };
     case 'merge': {
-      // A snooze change of a reminder that this page has not loaded stays out: adding it would move the history cursor.
+      // A snooze change of a reminder, or an answered About you card, of a reply that this page has not loaded stays out:
+      // adding it would move the history cursor.
       const loaded = new Set(state.messages.map((message) => message.id));
       const incoming = action.messages.filter(
         (message) =>
           message.seq > state.deletedThrough &&
-          !(message.routine?.kind === 'reminder' && (message.routine.revision ?? 0) > 0 && !loaded.has(message.id)),
+          !(
+            !loaded.has(message.id) &&
+            ((message.routine?.kind === 'reminder' && (message.routine.revision ?? 0) > 0) ||
+              message.tools.some((call) => call.aboutYou?.decision))
+          ),
       );
       return afterFailure(state, { ...state, messages: mergeWithFiles(state.messages, incoming, state.outsidePage) });
     }

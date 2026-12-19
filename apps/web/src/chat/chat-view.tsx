@@ -75,6 +75,7 @@ import {
 } from '../files/files';
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
 import { formatDate } from '../i18n/format';
+import { AboutYouCard } from './about-you-card';
 import { ApprovalCard, Approvals } from './approval-card';
 import { copyText } from './clipboard';
 import { useCommandMenu } from './command-menu';
@@ -189,7 +190,10 @@ export function ChatView({
     .join('\n');
   const pictures = useMemo(() => new Set(pictureList ? pictureList.split('\n') : []), [pictureList]);
   // What an approval card needs from the chat: whose request it is, and reading the chat again after an answer.
-  const approvals = useMemo(() => ({ name: assistant.name, reload: chat.reload }), [assistant.name, chat.reload]);
+  const approvals = useMemo(
+    () => ({ name: assistant.name, reload: chat.reload, merge: chat.take }),
+    [assistant.name, chat.reload, chat.take],
+  );
   const onItsWay = sending && (newest?.seq ?? 0) <= sending.after ? sending : null;
   const ready = readyFiles(attached);
   // A message can be sent while a reply is being written: it joins the reply's task, or waits for it. Files alone are
@@ -849,7 +853,9 @@ export function Reply({
           // biome-ignore lint/suspicious/noArrayIndexKey: as above.
           <ul key={index} className="tool-lines">
             {piece.calls.map((call) =>
-              call.proposal && message.status !== 'streaming' ? (
+              call.aboutYou ? (
+                <AboutYouCard key={call.aboutYou.id} card={call.aboutYou} />
+              ) : call.proposal && message.status !== 'streaming' ? (
                 <RoutineCard
                   key={call.proposal.id}
                   proposal={call.proposal}

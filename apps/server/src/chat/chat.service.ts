@@ -10,6 +10,7 @@ import {
   type SavedStep,
 } from '@app/ai';
 import type {
+  AboutYouDecision,
   ApprovalDecision,
   ChatMessage,
   ChatView,
@@ -38,6 +39,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, ne, or, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
+import { LATER as ABOUT_YOU_LATER, AboutYouSuggestions, withDecisions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
 import type { Config } from '../config';
 import { type Db, schema } from '../db';
@@ -118,10 +120,12 @@ import {
 import { ChatEvents } from './events';
 import { cannotSee, fileTools, noToolImages, pagePicture } from './file-tools';
 import {
+  ABOUT_YOU_GUIDE,
   conversationOf,
   dayOf,
   fitConversation,
   instructionsFor,
+  MEMORY_GUIDE,
   type OpenWorkLine,
   openWorkBlock,
   openWorkGuide,
@@ -199,6 +203,8 @@ type Run = {
     images?: { sees: boolean; tools: boolean };
     pdf?: { message: boolean; tool: boolean };
     practice?: boolean;
+    // Whether the reply suggests lines for About you (missing on a reply begun on a build without it).
+    aboutYou?: boolean;
     // The open items as the reply read them when it started, saved so that a recovered reply sends the same instructions.
     // Missing on a reply whose model's window is below OPEN_WORK_MIN_WINDOW, or that began on a build without open work:
     // it has neither the list nor the tools.
@@ -408,6 +414,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(call.approval && { approval: call.approval }),
   ...(outcome.reminder && { reminder: outcome.reminder }),
   ...(outcome.proposal && { proposal: outcome.proposal }),
+  ...(outcome.aboutYou && { aboutYou: outcome.aboutYou }),
 });
 
 // What a request for approval waits, unless the server says less (the tests); and what the model and the card say of a
@@ -470,6 +477,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(MemoryService) private readonly memory: MemoryService,
     @Inject(OpenWorkService) private readonly openWork: OpenWorkService,
+    @Inject(AboutYouSuggestions) private readonly suggestions: AboutYouSuggestions,
     @Inject(FactsService) private readonly facts: FactsService,
     @Inject(SummaryService) private readonly summaries: SummaryService,
     @Inject(ChatSearch) private readonly search: ChatSearch,
@@ -549,8 +557,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const named = tools.flatMap((call) => (call.file?.id ? [call.file.id] : []));
     const existing = await this.files.existing(named);
     const undone = await this.routines.undone(userId, assistantId, tools);
+    const decided = await this.suggestions.decisions(userId, tools);
     const marked = (tools: ToolCall[]) =>
-      tools.map((call) =>
+      withDecisions(tools, decided).map((call) =>
         call.reminder?.receiptId && undone.has(call.reminder.receiptId)
           ? { ...call, reminder: { ...call.reminder, undone: true } }
           : call.file?.id && !existing.has(call.file.id)
@@ -752,7 +761,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .where(and(eq(messages.chatId, chat.id), eq(messages.role, 'user'), gt(messages.seq, settled?.seq ?? 0)));
     // Their memory blocks too, as they are sent: with Advanced memory only.
     const [settings] = await db.select({ memory: serverSettings.memory }).from(serverSettings);
-    const advanced = (settings?.memory as MemorySettings | null)?.mode === 'advanced';
+    const mode = (settings?.memory as MemorySettings | null)?.mode;
+    const advanced = mode === 'advanced';
     const waiting = await db
       .select({
         file: messageFiles.fileId,
@@ -800,6 +810,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       room -
       Math.min(FIXED_ALLOWANCE, Math.floor(room / 4)) -
       (await this.openWorkCost(chat, model, tokensOf, db)) -
+      this.aboutYouCost(chat, model, tokensOf) -
+      (mode === 'basic' ? await this.notesCost(chat, tokensOf, db) : 0) -
       tokensOf(others) -
       otherImages -
       references.reduce((sum, each) => sum + each, 0);
@@ -893,6 +905,27 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     );
   }
 
+  // What Basic memory adds to a reply's request, as open work's: its guide, the notes and remember.
+  private async notesCost(chat: ChatRow, tokensOf: (part: string) => number, db: Reader) {
+    const notes = await this.memory.notes(chat.assistantId, db);
+    const tool = this.memory.remember(chat.assistantId, chat.userId);
+    return tokensOf(`${MEMORY_GUIDE}\n\n${notes}\n\n${toolsTextOf({ remember: tool })}`);
+  }
+
+  // What suggestions for About you add to a reply's request, as open work's: the guide and the tool, from the same
+  // window.
+  private aboutYouCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number) {
+    if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
+    const tool = this.suggestions.tool({
+      userId: chat.userId,
+      assistantId: chat.assistantId,
+      chatId: chat.id,
+      replyId: '',
+      workflowId: '',
+    });
+    return tokensOf(`${ABOUT_YOU_GUIDE}\n\n${toolsTextOf({ about_you_suggest: tool })}`);
+  }
+
   // Files added in the message box that a sent message carries: they wait to be described after its reply, with its
   // words. Only once: a file sent again keeps the first message.
   private async sentWith(tx: Pick<Db, 'update'>, fileIds: string[], messageId: string): Promise<void> {
@@ -944,7 +977,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (begun) void this.finish(begun, 'stopped');
     if (ended.row.workflowId) await cancelReply(ended.row.workflowId).catch(() => {});
     for (const each of [ended.row, ...ended.people]) this.publish(chat, each);
-    return view(ended.row);
+    return this.suggestions.markMessage(userId, view(ended.row));
   }
 
   // Keep going: the newest reply, stopped at its effort limit, goes on from its text and steps, in the same message.
@@ -1012,7 +1045,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     run.tools = [...run.from.tools];
     run.sources = [...run.from.sources];
     this.start(run, chat, { ...reply, text: run.text });
-    return view({ ...reply, text: run.text });
+    return this.suggestions.markMessage(userId, view({ ...reply, text: run.text }));
   }
 
   // Writes a failed reply again, in the same message. Only the chat's newest message can be tried again, only the
@@ -1036,8 +1069,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             status: 'streaming',
             text: '',
             error: null,
-            // A committed reminder belongs to the person even if the reply failed afterwards.
-            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder'), '[]'::jsonb)`,
+            // A committed reminder belongs to the person even if the reply failed afterwards; so does a card for About you,
+            // which waits until the person answers it.
+            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou'), '[]'::jsonb)`,
             sources: [],
             continuable: false,
             continuation: null,
@@ -1072,7 +1106,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     run.continues = reply.continues;
     run.tools = reply.tools as ToolCall[];
     this.start(run, chat, reply);
-    return view(reply);
+    return this.suggestions.markMessage(userId, view(reply));
   }
 
   private async summaryMark(chatId: string): Promise<SummaryMark | null> {
@@ -1420,7 +1454,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const from = found.row.continuation as Continuation | null;
     run.from = from;
     run.text = from?.text ? `${from.text}\n\n` : '';
-    run.tools = from ? [...from.tools] : (found.row.tools as ToolCall[]).filter((call) => call.reminder);
+    run.tools = from
+      ? [...from.tools]
+      : (found.row.tools as ToolCall[]).filter((call) => call.reminder || call.aboutYou);
     run.sources = [...(from?.sources ?? [])];
     const [row] = await this.db
       .update(messages)
@@ -1490,6 +1526,26 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         assistantId: found.assistantId,
         message: view(found.message),
       });
+  }
+
+  // A reply whose card for About you was answered: as the page shows it now (the reply in progress as its run has it),
+  // sent to the person's pages and returned.
+  async republish(userId: string, chatId: string, replyId: string): Promise<ChatMessage> {
+    const [found] = await this.db
+      .select({ message: messages, assistantId: chats.assistantId })
+      .from(messages)
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .where(and(eq(messages.id, replyId), eq(messages.chatId, chatId), eq(chats.userId, userId)));
+    if (!found) throw new NotFoundException('This message is no longer in the chat.');
+    const run = this.runs.get(replyId);
+    const live = run && found.message.status === 'streaming' && run.attempt === found.message.attempt;
+    const shown = view(found.message);
+    const message = await this.suggestions.markMessage(userId, {
+      ...shown,
+      ...(live && { text: run.text, tools: run.tools }),
+    });
+    this.events.publish(userId, { type: 'message', chatId, assistantId: found.assistantId, message });
+    return message;
   }
 
   private publish(chat: ChatRow, row: MessageRow, files?: MessageFile[]): void {
@@ -1700,7 +1756,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           this.publish(chat, row);
           await this.release(chat);
         }
-        return view(row);
+        return this.suggestions.markMessage(run.userId, view(row));
       } finally {
         this.forget(run);
       }
@@ -2258,8 +2314,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...run.tools,
       ...before.flatMap((row) => row.tools),
     ]);
+    // A card for About you reads as the person answered it, from its own record.
+    const cards = await this.suggestions.decisions(run.userId, [...run.tools, ...before.flatMap((row) => row.tools)]);
     const outcome = (call: ToolCall) =>
-      call.reminder?.receiptId && undone.has(call.reminder.receiptId) ? 'Reminder change undone.' : call.summary;
+      call.aboutYou
+        ? ABOUT_YOU_LATER[cards.get(call.aboutYou.id) ?? 'waiting']
+        : call.reminder?.receiptId && undone.has(call.reminder.receiptId)
+          ? 'Reminder change undone.'
+          : call.summary;
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
@@ -2312,6 +2374,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ownSearch: ownSearch !== null,
       // The practice action, while the server offers it: a recovered reply offers what the first try did.
       practice: this.config.APPROVAL_PRACTICE === 'on',
+      // As open work: only with a window of at least OPEN_WORK_MIN_WINDOW, where the guide and the tool fit.
+      aboutYou: run.model.window >= OPEN_WORK_MIN_WINDOW,
       // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
       openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
       recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
@@ -2347,6 +2411,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     let pageRoom = 32_000;
     const runTools: Record<string, RunTool> = {
       ...(run.choices.practice && practiceTools()),
+      ...(run.choices.aboutYou && {
+        about_you_suggest: this.suggestions.tool({
+          userId: person.id,
+          assistantId: assistant.id,
+          chatId: run.chatId,
+          replyId: run.id,
+          workflowId: run.workflowId,
+        }),
+      }),
       ...memory?.tools,
       ...(run.choices.openWork && openWorkTools(this.openWork, assistant.id, person.id)),
       ...(run.choices.reminderAt && {
@@ -2460,6 +2533,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         web: withTools,
         files: withTools && Boolean(run.choices?.fileTools),
         routines: withTools && Boolean(run.choices?.reminderAt),
+        aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
         ...(run.choices?.openWork && { openWork: { canChange: withTools, items: run.choices.openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         ...(summary &&
@@ -2511,7 +2585,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       return rows.length > 0 && !run.ended;
     };
     // In this request only: the facts of a reply begun on an older build, and Try again's notice.
-    const block = [legacyRecall ? newBlock(recalled) : '', retry].filter(Boolean).join('\n\n');
+    // Try again keeps the earlier attempt's card for About you: the reply has had its one.
+    const kept = run.from ? undefined : run.tools.find((call) => call.aboutYou && initialCallIds.includes(call.id));
+    const cardKept = kept?.aboutYou
+      ? `A card for About you from the earlier attempt stays in this reply ("${kept.aboutYou.content}"): ${outcome(kept)} Do not suggest again in this reply.`
+      : null;
+    const block = [legacyRecall ? newBlock(recalled) : '', retry, cardKept].filter(Boolean).join('\n\n');
     // The person's attached files: their content in their messages while in view, a reference line afterwards.
     const attached = await this.attachedFiles(
       run,
@@ -2531,7 +2610,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     for (const row of before)
       if (task.has(row.id)) {
         const steps = (row.continuation as Continuation | null)?.steps;
-        if (steps) taskSteps.set(row.id, await this.readSteps(run, steps, cost, undone));
+        if (steps) taskSteps.set(row.id, await this.readSteps(run, steps, cost, undone, cards));
       }
     const saved = before.map((row) => {
       const steps = taskSteps.get(row.id);
@@ -2587,7 +2666,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // left: what the oldest calls gave is left out first, then the oldest steps.
     const going: ChatTurn[] = [];
     if (run.from) {
-      for (const step of await this.readSteps(run, run.from.steps, cost, undone))
+      for (const step of await this.readSteps(run, run.from.steps, cost, undone, cards))
         going.push({
           role: 'assistant',
           content: step.text,
@@ -3338,6 +3417,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     steps: SavedStep[],
     cost: (text: string) => number,
     undone: Set<string>,
+    cards: Map<string, AboutYouDecision | 'waiting'>,
   ): Promise<SavedStep[]> {
     const out: SavedStep[] = [];
     const sight = run.images ?? { sees: false, tools: false };
@@ -3347,6 +3427,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         const receipt = (call.output as ToolOutcome | null)?.reminder?.receiptId;
         if (receipt && undone.has(receipt)) {
           calls.push({ ...call, output: { result: 'Reminder change undone.' } });
+          continue;
+        }
+        // A card for About you that the person answered meanwhile reads as answered.
+        const card = (call.output as ToolOutcome | null)?.aboutYou?.id;
+        const decided = card && cards.get(card);
+        if (decided && decided !== 'waiting') {
+          calls.push({ ...call, output: { output: ABOUT_YOU_LATER[decided], status: 'done', summary: '' } });
           continue;
         }
         const kept = (
@@ -3563,7 +3650,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           });
         // The next reply first, so that a page never sees the chat done between the two.
         tell(ended.next ? byId.get(ended.next) : undefined);
-        const message = view(row);
+        const message = await this.suggestions.markMessage(run.userId, view(row));
         tell(row);
         for (const id of ended.people) tell(byId.get(id));
         // A reply that handed its task on is not learned from, nor summarized: the reply that goes on is.

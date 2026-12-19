@@ -1,4 +1,4 @@
-import type { ToolCall } from '@app/contracts';
+import type { ChatMessage, ToolCall } from '@app/contracts';
 import { Hand } from 'lucide-react';
 import { createContext, useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -6,7 +6,12 @@ import { ApiError, api, errorText } from '../api';
 import { Button } from '../components/ui';
 
 // What a card needs from the chat it is in: the assistant's name, and reading the chat again.
-export const Approvals = createContext<{ name: string; reload: () => void } | null>(null);
+export const Approvals = createContext<{
+  name: string;
+  reload: () => void;
+  // Puts a message as the server answered it into the chat (an answered About you card).
+  merge?: (message: ChatMessage) => void;
+} | null>(null);
 
 // Answers a request for approval: 204, or the server's line ("This request was already answered.").
 export const answerApproval = (id: string, decision: 'allow' | 'deny', request: typeof api = api) =>
