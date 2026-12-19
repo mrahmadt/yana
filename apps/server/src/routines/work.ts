@@ -153,6 +153,8 @@ export class RoutineWork {
           eq(chats.userId, task.userId),
           eq(chats.assistantId, task.assistantId),
           sql`${messages.routine}->>'kind' = 'work' and ${messages.routine}->>'routineId' = ${task.id}`,
+          // A report written from open work carries it: without access now, the run does not get it back that way.
+          task.openWork ? undefined : sql`coalesce(${messages.routine}->>'openWork', 'false') <> 'true'`,
         ),
       )
       .orderBy(desc(messages.seq))
@@ -200,6 +202,7 @@ export class RoutineWork {
       .join('\n\n');
     return {
       ref,
+      openWork: !!openWork,
       system: system(true),
       systemWithoutTools: system(false),
       advanced: memory?.kind === 'advanced',
@@ -362,6 +365,6 @@ export class RoutineWork {
     }
     if ((quiet || task.endAfterReport) && (failedCheck || !finished || pending.size > 0 || (!quiet && !matched)))
       throw new WorkFailure('check');
-    return { text, sources, quiet, end: matched && !!dueAt };
+    return { text, sources, quiet, end: matched && !!dueAt, openWork: 'openWork' in input && input.openWork === true };
   }
 }

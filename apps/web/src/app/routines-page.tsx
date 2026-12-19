@@ -410,9 +410,9 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                 <ul className="routine-ideas-list">
                   {IDEAS.map((id) => (
                     <li key={id}>
-                      <button
-                        type="button"
+                      <Button
                         className="routine-idea"
+                        aria-labelledby={`routine-idea-${id}-name`}
                         disabled={busy}
                         aria-describedby={`routine-idea-${id}`}
                         onClick={() => {
@@ -427,11 +427,13 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                           setEditing('new');
                         }}
                       >
-                        <span className="routine-idea-title">{t(`routines.ideas.${id}.name`)}</span>
+                        <span className="routine-idea-title" id={`routine-idea-${id}-name`}>
+                          {t(`routines.ideas.${id}.name`)}
+                        </span>
                         <span className="supporting" id={`routine-idea-${id}`}>
                           {t(`routines.ideas.${id}.description`)}
                         </span>
-                      </button>
+                      </Button>
                     </li>
                   ))}
                 </ul>

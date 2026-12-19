@@ -184,6 +184,7 @@ export class ManualRuns implements OnModuleDestroy {
             timeZone: run.timeZone,
             dueAt: dueAt?.toISOString(),
             startedAt: startedAt.toISOString(),
+            ...(result.openWork && { openWork: true }),
           },
           result.sources,
         );
