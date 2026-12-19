@@ -1,5 +1,5 @@
 {
-  "id": "1f0aebb7-e470-455c-84e8-836b85d49db8",
+  "id": "6b10f1bd-8fca-467c-bc87-db0cc2702bb1",
   "prevId": "442cc2a7-ae7a-47b6-b6d6-58c4e3009225",
   "version": "7",
   "dialect": "postgresql",
@@ -2064,6 +2064,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "memory": {
+          "name": "memory",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "model": {
           "name": "model",
           "type": "text",
@@ -2511,18 +2517,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "event": {
-          "name": "event",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "body": {
           "name": "body",
           "type": "text",
@@ -2900,18 +2894,6 @@
         },
         "hook_key": {
           "name": "hook_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "hook_github": {
-          "name": "hook_github",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "hook_standard": {
-          "name": "hook_standard",
           "type": "text",
           "primaryKey": false,
           "notNull": false
