@@ -2351,7 +2351,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ownSearch: ownSearch !== null,
       // The practice action, while the server offers it: a recovered reply offers what the first try did.
       practice: this.config.APPROVAL_PRACTICE === 'on',
-      aboutYou: true,
+      // As open work: only with a window of at least OPEN_WORK_MIN_WINDOW, where the guide and the tool fit.
+      aboutYou: run.model.window >= OPEN_WORK_MIN_WINDOW,
       // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
       openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
       recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
@@ -2561,7 +2562,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       return rows.length > 0 && !run.ended;
     };
     // In this request only: the facts of a reply begun on an older build, and Try again's notice.
-    const block = [legacyRecall ? newBlock(recalled) : '', retry].filter(Boolean).join('\n\n');
+    // Try again keeps the earlier attempt's card for About you: the reply has had its one.
+    const kept = run.from ? undefined : run.tools.find((call) => call.aboutYou && initialCallIds.includes(call.id));
+    const cardKept = kept?.aboutYou
+      ? `A card for About you from the earlier attempt stays in this reply ("${kept.aboutYou.content}"): ${outcome(kept)} Do not suggest again in this reply.`
+      : null;
+    const block = [legacyRecall ? newBlock(recalled) : '', retry, cardKept].filter(Boolean).join('\n\n');
     // The person's attached files: their content in their messages while in view, a reference line afterwards.
     const attached = await this.attachedFiles(
       run,

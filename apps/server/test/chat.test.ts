@@ -945,7 +945,13 @@ describe('Basic memory', () => {
     const sent = await admin.post(`/api/chats/${chatId}/messages`, { text: 'Hi' });
     await page.ended(sent.json.reply.id);
     page.close();
-    expect(offeredIn(ai.requests.at(-1))).toEqual(['open_work_add', 'open_work_update', 'routine', 'web_fetch']);
+    expect(offeredIn(ai.requests.at(-1))).toEqual([
+      'about_you_suggest',
+      'open_work_add',
+      'open_work_update',
+      'routine',
+      'web_fetch',
+    ]);
     expect(lastSystem()).toContain('or save notes outside this chat');
     // The notes are hidden, and /api/me says so.
     expect((await admin.get(`/api/assistants/${assistantId}/memory`)).status).toBe(404);
@@ -971,6 +977,7 @@ describe('Basic memory', () => {
     expect((await memoryOf()).notes).toBe('My sister is Lina\nPrefers short answers');
     // The first request offered the tool and the guide; the next gave the model what remember did.
     expect(offeredIn(ai.requests.at(-2))).toEqual([
+      'about_you_suggest',
       'open_work_add',
       'open_work_update',
       'remember',
@@ -1150,6 +1157,7 @@ describe('Advanced memory', () => {
     expect(lastSystem()).not.toContain('Likes green tea');
     expect(lastSystem()).toContain('memory_search');
     expect(offeredIn(ai.requests.at(-1))).toEqual([
+      'about_you_suggest',
       'memory_search',
       'open_work_add',
       'open_work_update',

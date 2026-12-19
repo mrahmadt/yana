@@ -32,6 +32,7 @@ import { TwoStepStep } from '../setup/step-basics';
 import { MemoryStep } from '../setup/step-memory';
 import { RemoteStep } from '../setup/step-remote';
 import { SearchStep } from '../setup/step-search';
+import { saveAboutYou } from './about-you-save';
 import { groupCaption, type SettingsGroup } from './settings-nav';
 import type { ShellContext } from './shell';
 import { PersonMark, SpaceMark } from './sidebar';
@@ -568,6 +569,9 @@ function AboutYouEditor({
     queryFn: () => api<AiDefaultsView>('GET', '/api/ai/defaults'),
   });
   const [text, setText] = useState<string | null>(null);
+  // About you as it was when the person's text was started: a save names it, so that it never erases a line added
+  // meanwhile, as from a suggestion in a chat.
+  const [base, setBase] = useState<string | null>(null);
   const [undo, setUndo] = useState<string | null>(null);
   const [helping, setHelping] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -582,14 +586,24 @@ function AboutYouEditor({
     setBusy(true);
     setError(null);
     try {
-      await api('PUT', path, { aboutYou: value });
+      const done = await saveAboutYou(
+        path,
+        value,
+        base ?? savedText,
+        async () => (await about.refetch()).data?.aboutYou,
+      );
+      if (!done.ok) {
+        // The text stays in the box; after a 409, a second Save replaces About you as it is now.
+        setError(done.line);
+        if (done.before !== undefined) setBase(done.before);
+        return;
+      }
       // If the owner has signed out while saving, don't read /me again as the next person.
       await queryClient.invalidateQueries({ queryKey, exact: true });
       setText(null);
+      setBase(null);
       setUndo(null);
       saved.show();
-    } catch (cause) {
-      setError(errorText(cause));
     } finally {
       setBusy(false);
     }
@@ -614,6 +628,7 @@ function AboutYouEditor({
               spaceId={spaceId}
               onCancel={() => setHelping(false)}
               onUse={(draft) => {
+                if (text === null) setBase(savedText);
                 setUndo(value);
                 setText(draft);
                 setHelping(false);
@@ -634,6 +649,7 @@ function AboutYouEditor({
                 placeholder={placeholder}
                 value={value}
                 onChange={(event) => {
+                  if (text === null) setBase(savedText);
                   setText(event.target.value);
                   setUndo(null);
                 }}

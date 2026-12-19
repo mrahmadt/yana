@@ -610,8 +610,8 @@ describe('the tools and the list', () => {
     await empty.say('x');
     const plain = await estimate(empty.assistantId);
     const words = await newChat();
-    await words.say(`x ${'عربي '.repeat(4000)}`);
-    const perWord = ((await estimate(words.assistantId)) - plain) / 4000;
+    await words.say(`x ${'عربي '.repeat(3000)}`);
+    const perWord = ((await estimate(words.assistantId)) - plain) / 3000;
     const chat = await newChat();
     for (let at = 0; at < 20; at++)
       await work.add(chat.assistantId, userId, { title: `مهمة ${at} ${'ع'.repeat(100)}`, notes: 'ن'.repeat(400) });
