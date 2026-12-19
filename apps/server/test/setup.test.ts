@@ -105,6 +105,15 @@ describe('setup', () => {
 
     expect((await admin.post('/api/setup/finish')).status).toBe(204);
     expect((await stranger.get('/api/setup/status')).json.state).toBe('finished');
+    // The early profile can arrive first. Leave a due renewal to the session endpoint, which
+    // sends the updated cookie back to the browser along with the new expiry.
+    await db.pool.query("update session set expires_at = now() + interval '1 hour' where user_id = $1", [
+      signUp.json.user.id,
+    ]);
+    expect((await admin.get('/api/me', { 'profile-prefetch': '1' })).status).toBe(200);
+    const verified = await admin.raw('GET', '/api/auth/get-session');
+    expect(verified.status).toBe(200);
+    expect(Boolean(verified.headers['set-cookie'])).toBe(true);
     const me = await admin.get('/api/me');
     expect(me.json).toMatchObject({
       serverName: 'Home',
