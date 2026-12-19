@@ -246,7 +246,7 @@ export class RoutineHooks {
     // The runs already promised to waiting requests come first. The caller holds the routine's lock.
     const promised = (await this.startsThisHour(tx, row.id)).count + (await this.waitingBatches(tx, row.id));
     if (promised >= HOOK_RUNS_PER_HOUR)
-      throw new ConflictException('This routine has run 12 times in the last hour. Try again later.');
+      throw new ConflictException('This routine reached its limit of 12 runs an hour. Try again later.');
   }
 }
 

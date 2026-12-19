@@ -15,11 +15,14 @@ export function HookDetails({
   userId,
   admin,
   onKey,
+  onBusy,
 }: {
   path: string;
   userId: string;
   admin: boolean;
   onKey: () => void;
+  // The dialog stays open until the one-time key has arrived.
+  onBusy: (busy: boolean) => void;
 }) {
   const { t } = useTranslation();
   const hook = useQuery({
@@ -34,6 +37,7 @@ export function HookDetails({
   const make = async (replace: boolean) => {
     if (busy) return;
     setBusy(true);
+    onBusy(true);
     setError(null);
     try {
       setKey((await api<{ key: string }>('POST', `${path}/hook/key`, { replace })).key);
@@ -43,6 +47,7 @@ export function HookDetails({
       void hook.refetch();
     } finally {
       setBusy(false);
+      onBusy(false);
     }
   };
   if (hook.isPending) return <Loading shape="rows" />;
