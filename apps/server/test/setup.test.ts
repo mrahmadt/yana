@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RemoteAccessService } from '../src/remote/remote.service';
 import { SettingsStore } from '../src/settings/settings-store';
@@ -162,6 +164,43 @@ describe('setup', () => {
       expect(await settings.secret('cloud.credential')).toBeNull();
     } finally {
       api.mockRestore();
+    }
+  });
+
+  it('starts one connector when two switches to Yana Cloud overlap', async () => {
+    // A stand-in for the gateway: it counts the control connections that are dialed and answers none.
+    let dials = 0;
+    const gateway = createServer();
+    gateway.on('upgrade', (_request, socket) => {
+      dials++;
+      socket.on('error', () => {});
+    });
+    await new Promise<void>((resolve) => gateway.listen(0, '127.0.0.1', resolve));
+    const { port } = gateway.address() as AddressInfo;
+    const settings = yana.app.get(SettingsStore);
+    const remote = yana.app.get(RemoteAccessService);
+    const id = crypto.randomUUID();
+    const publicUrl = `http://connect-${id}.localhost:${port}`;
+    const cloud = { installationId: id, publicUrl, tunnelUrl: `http://connect.localhost:${port}` };
+    await settings.update({ remote: { mode: 'local', cloud } });
+    await settings.setSecret('cloud.credential', 'linked-server');
+    const api = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({
+        installation: { id, publicUrl, name: 'Home', enabled: true, createdAt: '2026-12-01T00:00:00Z' },
+        usage: { usedBytes: 10, limitBytes: 1_000, resetAt: '2027-01-01T00:00:00Z', paused: false },
+      }),
+    );
+    try {
+      await Promise.all([remote.useCloud(), remote.useCloud()]);
+      await vi.waitFor(() => expect(dials).toBeGreaterThan(0), { timeout: 5_000 });
+      // A second connector would have dialed at the same moment.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(dials).toBe(1);
+    } finally {
+      await remote.disconnectCloud();
+      api.mockRestore();
+      gateway.closeAllConnections();
+      gateway.close();
     }
   });
 });
