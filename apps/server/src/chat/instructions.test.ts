@@ -120,6 +120,27 @@ describe('conversationOf', () => {
     expect(result.throughSeq).toBe(2);
   });
 
+  it('keeps an orphaned reply searchable when a routine arrived just before it', () => {
+    const delivery = {
+      ...message('assistant', 'Lunch', '08:01'),
+      routine: { kind: 'reminder' as const, dueAt: at('08:01').toISOString(), timeZone: 'UTC' },
+    };
+    const result = fitConversation(
+      [
+        { ...message('user', 'old question '.repeat(100), '08:00'), seq: 1 },
+        { ...delivery, seq: 2 },
+        { ...message('assistant', 'old answer', '08:02'), seq: 3 },
+        { ...delivery, text: 'Walk the dog', seq: 4 },
+        { ...message('user', 'What was that?', '08:03'), seq: 5 },
+      ],
+      'UTC',
+      400,
+    );
+    expect(result.throughSeq).toBe(3);
+    expect(result.turns[0]?.content).toContain('Walk the dog');
+    expect(result.turns[0]?.content).not.toContain('Lunch');
+  });
+
   it('keeps a task’s messages first, then what fits of the rest, and cuts what earlier replies’ tools gave', () => {
     const steps = (output: string) => [{ text: '', calls: [{ name: 'web_fetch', input: { url: 'u' }, output }] }];
     const saved = [

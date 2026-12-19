@@ -212,6 +212,37 @@ const toolResults = () =>
     .map((message) => JSON.parse(message.content));
 
 describe('approvals', () => {
+  it('keeps a waiting approval available beyond a page of deliveries without skipping older messages', async () => {
+    const chat = await newChat();
+    ai.script.push({ calls: [PRACTICE] }, { text: 'I ran it.' });
+    const id = await chat.say('Try an approval');
+    const card = await chat.card(id);
+    const path = `/api/assistants/${chat.assistantId}/chat`;
+    try {
+      await yana.db.pool.query(
+        `insert into messages (chat_id,role,text,routine)
+        select $1, 'assistant', 'Reminder ' || n, $2::jsonb from generate_series(1,205) n`,
+        [chat.chatId, { kind: 'reminder', timeZone: 'UTC', dueAt: new Date().toISOString() }],
+      );
+      const latest = (await admin.get(path)).json;
+      expect(latest.messages).toHaveLength(200);
+      expect(latest.activeReply).toMatchObject({
+        id,
+        status: 'streaming',
+        tools: [{ status: 'waiting', approval: { id: card.approval.id } }],
+      });
+      const earlier = (await admin.get(`${path}?before=${latest.messages[0].seq}`)).json;
+      expect(earlier.messages).toHaveLength(7);
+      expect(earlier.messages[1].id).toBe(id);
+      expect(earlier.activeReply).toBeUndefined();
+      expect(earlier.hasEarlier).toBe(false);
+    } finally {
+      await answer(card.approval.id, 'allow');
+      await vi.waitFor(async () => expect((await chat.listed()).newest?.status).toBe('complete'), { timeout: 9000 });
+    }
+    expect((await admin.get(path)).json.activeReply).toBeUndefined();
+  });
+
   it('runs the practice action after Allow once, with Needs you while it waits', async () => {
     const chat = await newChat();
     ai.script.push({ calls: [PRACTICE] }, { text: 'I ran it.' });

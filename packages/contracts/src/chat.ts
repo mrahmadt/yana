@@ -151,6 +151,8 @@ export type ChatView = {
   // A load that left before a reset must never restore older messages or a summary that covered them.
   deletedThrough?: number;
   messages: ChatMessage[];
+  // An older reply still in progress, outside the newest page. It does not move the history cursor.
+  activeReply?: ChatMessage;
   // Whether the chat has messages older than these.
   hasEarlier: boolean;
   summary: SummaryMark | null;

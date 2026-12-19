@@ -398,9 +398,14 @@ export function fitConversation(
     if (oldestRequired < 0 || index < oldestRequired) break;
   }
   kept.reverse();
-  // A leading reply without its question remains searchable. A leading routine is sent with the
-  // next question, so it must stay inside the retained conversation.
-  while (kept[0]?.role === 'assistant' && !kept[0].routine) kept.shift();
+  // A reply whose question fell out of view stays searchable, even if a routine came before it.
+  // Keep only the deliveries after that reply with the first question still in view.
+  let start = 0;
+  for (const [index, message] of kept.entries()) {
+    if (message.role === 'user') break;
+    if (!message.routine) start = index + 1;
+  }
+  kept.splice(0, start);
   const turns: ChatTurn[] = [];
   let reminders = '';
   for (const message of kept) {
@@ -408,7 +413,6 @@ export function fitConversation(
       reminders += message.text;
       continue;
     }
-    if (!turns.length && message.role === 'assistant') continue;
     const last = turns.at(-1);
     if (message.role === 'user') {
       const content = `${reminders}${stampOf(message.createdAt, zone)}\n${message.text}`;

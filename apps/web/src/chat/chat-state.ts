@@ -16,6 +16,8 @@ export type ChatState = {
   chatId: string | null;
   deletedThrough: number;
   messages: ChatMessage[];
+  // A still-running reply loaded separately from history, until its own page arrives.
+  outsidePage?: string;
   phase: 'loading' | 'ready' | 'failed';
   // Why the chat could not be loaded.
   error: string | null;
@@ -53,8 +55,15 @@ export const emptyChat: ChatState = {
 
 // The messages with `incoming` merged in. The files of a person's message come from the newest copy that has them: a
 // message that the server sends again only for its other fields leaves them out, and the page keeps the cards it has.
-export function mergeWithFiles(messages: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
+export function mergeWithFiles(messages: ChatMessage[], incoming: ChatMessage[], outsidePage?: string): ChatMessage[] {
   const merged = mergeMessages(messages, incoming);
+  // Keep the active controls in reach and the first row available for loading earlier history.
+  const first = merged[0];
+  if (first && first.id === outsidePage) {
+    merged.shift();
+    const question = merged.findIndex((row) => row.role === 'user');
+    merged.splice(question < 0 ? merged.length : question, 0, first);
+  }
   const sent = new Map(incoming.filter((message) => message.files).map((message) => [message.id, message.files]));
   const had = new Map(messages.filter((message) => message.files).map((message) => [message.id, message.files]));
   // The files of calls known to be removed, from the page and from what arrives: by message, try, call and file name.
@@ -159,11 +168,29 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       const current = afterReset(state, through);
       // Earlier messages that the page loaded stay, and so does whether there are more before them.
       const oldest = action.view.messages[0]?.seq ?? Number.POSITIVE_INFINITY;
-      const keptEarlier = action.type === 'loaded' && current.messages.some((message) => message.seq < oldest);
+      const keptEarlier =
+        action.type === 'loaded' &&
+        current.messages.some((message) => message.id !== current.outsidePage && message.seq < oldest);
+      const extra = action.view.activeReply;
+      const previous =
+        action.type === 'loaded' && current.outsidePage && current.outsidePage !== extra?.id
+          ? current.messages.filter((m) => m.id !== current.outsidePage)
+          : current.messages;
+      // A reconnect can report an extra reply that this tab has already paged back to. Keep that
+      // reply in its usual position once its page has arrived.
+      let outsidePage = action.type === 'loaded' ? extra?.id : current.outsidePage;
+      if (outsidePage && action.view.messages.some((message) => message.id === outsidePage)) outsidePage = undefined;
+      if (outsidePage && outsidePage !== current.outsidePage && previous.some((message) => message.id === outsidePage))
+        outsidePage = undefined;
       return {
         ...current,
         chatId: action.view.chatId,
-        messages: mergeWithFiles(current.messages, action.view.messages),
+        messages: mergeWithFiles(
+          previous,
+          extra ? [...action.view.messages, extra] : action.view.messages,
+          outsidePage,
+        ),
+        outsidePage,
         phase: 'ready',
         error: null,
         stale: action.type === 'earlier' && state.stale,
@@ -179,7 +206,7 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       return state.phase === 'ready' ? state : { ...state, phase: 'failed', error: action.error };
     case 'merge': {
       const incoming = action.messages.filter((message) => message.seq > state.deletedThrough);
-      return afterFailure(state, { ...state, messages: mergeWithFiles(state.messages, incoming) });
+      return afterFailure(state, { ...state, messages: mergeWithFiles(state.messages, incoming, state.outsidePage) });
     }
     case 'reloading':
       return { ...state, stale: false };
