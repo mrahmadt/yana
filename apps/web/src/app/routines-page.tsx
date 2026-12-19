@@ -15,7 +15,7 @@ import {
   usageTokens,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, Globe2, History, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
+import { CalendarPlus, Globe2, History, KeyRound, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useOutletContext, useParams } from 'react-router';
@@ -25,6 +25,7 @@ import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { formatDate, formatNumber, formatUsd } from '../i18n/format';
 import { NextTimes, RepeatDescription, RepeatFields, RepeatPicker } from './repeat-fields';
+import { HookDetails } from './routine-hook';
 import { useAssistantDetail } from './settings-nav';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
@@ -32,7 +33,14 @@ import type { ShellContext } from './shell';
 export function RoutinesPage() {
   const { assistantId = '' } = useParams();
   const { me } = useOutletContext<ShellContext>();
-  return <Routines key={`${me.user.id}:${assistantId}`} userId={me.user.id} assistantId={assistantId} />;
+  return (
+    <Routines
+      key={`${me.user.id}:${assistantId}`}
+      userId={me.user.id}
+      admin={me.user.role === 'admin'}
+      assistantId={assistantId}
+    />
+  );
 }
 
 const titleOf = (r: Routine) => r.name || r.message;
@@ -47,6 +55,7 @@ function editingVersion(opened: Routine, latest: Routine | undefined) {
     opened.message === latest.message &&
     opened.onlyWhenNeeded === latest.onlyWhenNeeded &&
     opened.endAfterReport === latest.endAfterReport &&
+    opened.webhook === latest.webhook &&
     original.enabled === current.enabled &&
     original.done === current.done &&
     original.start?.date === current.start?.date &&
@@ -157,6 +166,9 @@ function RunHistory({ path, userId }: { path: string; userId: string }) {
                   },
                 )}
               </span>
+              {run.events > 0 && (
+                <span className="supporting">{t('routines.webhook.events', { count: run.events })}</span>
+              )}
               {run.retryAt && <span>{t('routines.retryAt', { at: stamp(run.retryAt) })}</span>}
               {run.retried && <span className="supporting">{t('routines.retried')}</span>}
               {run.failure && <span>{t(`routines.failure.${run.failure}`)}</span>}
@@ -182,7 +194,7 @@ function Zone({ timeZone }: { timeZone: string }) {
   );
 }
 
-function Routines({ userId, assistantId }: { userId: string; assistantId: string }) {
+function Routines({ userId, admin, assistantId }: { userId: string; admin: boolean; assistantId: string }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const assistant = useAssistantDetail(assistantId, userId);
@@ -196,10 +208,11 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
     refetchInterval: (query) => {
       const rows = query.state.data?.routines ?? [];
       if (rows.some((r) => r.kind === 'work' && r.running)) return 1500;
-      return rows.some((r) => scheduleOf(r)?.enabled) ? 10000 : false;
+      return rows.some((r) => scheduleOf(r)?.enabled || (r.kind === 'work' && r.webhook && r.enabled)) ? 10000 : false;
     },
   });
   const [historyId, setHistory] = useState<string | null>(null);
+  const [hookId, setHook] = useState<string | null>(null);
   const [editing, setEditing] = useState<Routine | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Routine | null>(null);
   const [sent, setSent] = useState<string>();
@@ -238,6 +251,7 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
       ]
     : [{ label: null, rows: routines }];
   const history = routines.find((row) => row.id === historyId);
+  const hook = routines.find((row) => row.id === hookId);
   const chat = `/s/${assistant.data.spaceId}/a/${assistantId}`;
   const full = routines.length >= ROUTINE_LIMIT;
   const close = () => {
@@ -377,10 +391,19 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
                 <ul className="list routines-list">
                   {group.rows.map((r) => {
                     const when = scheduleOf(r);
+                    const webhook = r.kind === 'work' && r.webhook;
                     return (
                       <li key={r.id} id={r.id}>
                         <div className="grow stack-8">
-                          {!when || when.done || (r.kind === 'work' && (r.running || r.autoPaused)) ? (
+                          {webhook && !r.autoPaused ? (
+                            <Switch
+                              label={titleOf(r)}
+                              checked={r.enabled}
+                              busy={busy}
+                              description={t(r.enabled ? 'routines.webhook.when' : 'routines.webhook.paused')}
+                              onChange={(enabled) => void change('PATCH', r.id, { enabled })}
+                            />
+                          ) : !when || when.done || (r.kind === 'work' && (r.running || r.autoPaused)) ? (
                             <div className="switch-text">
                               <span className="label" dir="auto">
                                 {titleOf(r)}
@@ -405,6 +428,23 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
                               {r.failure && <p>{t(`routines.failure.${r.failure}`)}</p>}
                               {r.autoPaused && <p className="supporting">{t('routines.autoPaused')}</p>}
                             </div>
+                          )}
+                          {r.kind === 'work' && r.webhook && !r.hasKey && (
+                            <div className="row spread">
+                              <span className="supporting">{t('routines.webhook.noKey')}</span>
+                              <Button disabled={busy} onClick={() => setHook(r.id)}>
+                                <KeyRound size={16} aria-hidden="true" />
+                                {t('routines.webhook.create')}
+                              </Button>
+                            </div>
+                          )}
+                          {r.kind === 'work' && r.webhook && r.refused > 0 && r.refusedAt && (
+                            <p className="supporting" role="status">
+                              {t('routines.webhook.refused', {
+                                count: r.refused,
+                                at: formatDate(r.refusedAt, { timeZone, dateStyle: 'medium', timeStyle: 'short' }),
+                              })}
+                            </p>
                           )}
                           {r.kind === 'work' && (
                             <div className="row spread">
@@ -449,6 +489,15 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
                                     onSelect: () => void run(r),
                                   },
                                 ]),
+                            ...(webhook
+                              ? [
+                                  {
+                                    label: t('routines.webhook.address'),
+                                    icon: <KeyRound size={16} aria-hidden="true" />,
+                                    onSelect: () => setHook(r.id),
+                                  },
+                                ]
+                              : []),
                             {
                               label: t('routines.history'),
                               icon: <History size={16} aria-hidden="true" />,
@@ -495,6 +544,20 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
             {failedId === history.id && problem}
             {sent === history.id && sentNotice}
             <RunHistory path={`${path}/${history.id}/runs`} userId={userId} />
+          </>
+        )}
+      </Dialog>
+      <Dialog open={!!hook} title={t('routines.webhook.address')} onClose={() => setHook(null)}>
+        {hook?.kind === 'work' && (
+          <>
+            <strong dir="auto">{titleOf(hook)}</strong>
+            <HookDetails
+              path={`${path}/${hook.id}`}
+              userId={userId}
+              hasKey={hook.hasKey}
+              admin={admin}
+              onKey={() => void client.invalidateQueries({ queryKey })}
+            />
           </>
         )}
       </Dialog>
@@ -585,7 +648,10 @@ function Editor({
   const { t } = useTranslation();
   const task = reminder !== 'new' && reminder.kind === 'work' ? reminder : null;
   const [work, setWork] = useState(!!task);
-  const [manual, setManual] = useState(!!task && !task.schedule);
+  const [trigger, setTrigger] = useState<'schedule' | 'manual' | 'webhook'>(
+    task?.webhook ? 'webhook' : task && !task.schedule ? 'manual' : 'schedule',
+  );
+  const manual = trigger !== 'schedule';
   const [onlyWhenNeeded, setOnlyWhenNeeded] = useState(!!task?.onlyWhenNeeded);
   const [endAfterReport, setEndAfterReport] = useState(!!task?.endAfterReport);
   const scheduled = !work || !manual;
@@ -607,7 +673,9 @@ function Editor({
     runSaved &&
     JSON.stringify(draft) === JSON.stringify(original) &&
     (!task ||
-      (manual === !task.schedule && onlyWhenNeeded === task.onlyWhenNeeded && endAfterReport === task.endAfterReport));
+      (trigger === (task.webhook ? 'webhook' : task.schedule ? 'schedule' : 'manual') &&
+        onlyWhenNeeded === task.onlyWhenNeeded &&
+        endAfterReport === task.endAfterReport));
   const { date, time, repeat } = draft;
   const staysEnded =
     task?.schedule?.done &&
@@ -653,6 +721,7 @@ function Editor({
         version: task?.occurrenceId,
         onlyWhenNeeded,
         endAfterReport: scheduled && !!repeat && onlyWhenNeeded && endAfterReport,
+        webhook: trigger === 'webhook',
         schedule: scheduled ? { ...schedule, expectedNext } : null,
       });
     } else void save({ ...draft, expectedNext });
@@ -694,10 +763,21 @@ function Editor({
         )}
       </Field>
       {work && (
-        <label className="check">
-          <input type="checkbox" checked={manual} disabled={busy} onChange={(e) => setManual(e.target.checked)} />
-          {t('routines.manualOnly')}
-        </label>
+        <Field label={t('routines.webhook.starts')}>
+          {(props) => (
+            <select
+              {...props}
+              className="select"
+              disabled={busy}
+              value={trigger}
+              onChange={(e) => setTrigger(e.target.value as typeof trigger)}
+            >
+              <option value="schedule">{t('routines.webhook.onSchedule')}</option>
+              <option value="manual">{t('routines.manualOnly')}</option>
+              <option value="webhook">{t('routines.webhook.when')}</option>
+            </select>
+          )}
+        </Field>
       )}
       <div className={scheduled ? 'routine-when' : undefined}>
         <Field label={t('routines.name')}>

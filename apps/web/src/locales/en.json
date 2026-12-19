@@ -138,7 +138,8 @@
       "expires": "Sending another message dismisses this proposal.",
       "dismiss": "Not now",
       "saved": "Routine saved",
-      "dismissed": "Not saved"
+      "dismissed": "Not saved",
+      "webhook": "Runs when its address receives a request. Create its key on the Routines page."
     },
     "lateWork": "Started late · Due {{date}} ({{zone}})",
     "scheduledFor": "Scheduled for {{at}}",
@@ -254,7 +255,30 @@
     "moreActions": "More actions for {{name}}",
     "remove": "Delete reminder",
     "confirm": "Delete this reminder?",
-    "loss": "This cannot be undone."
+    "loss": "This cannot be undone.",
+    "webhook": {
+      "starts": "Starts",
+      "onSchedule": "On a schedule",
+      "when": "Runs when its address receives a request",
+      "paused": "Paused · Requests to its address are refused",
+      "address": "Address and key",
+      "addressLabel": "Address",
+      "local": "Only devices on this network can reach this address. Turn on Access from anywhere so other services can call it.",
+      "localMember": "Only devices on this network can reach this address. Ask your admin to turn on Access from anywhere so other services can call it.",
+      "openRemote": "Access from anywhere",
+      "keyLabel": "Key",
+      "noKey": "Create a key so other services can start this task.",
+      "create": "Create key",
+      "rotate": "Replace key",
+      "rotateHint": "For security, the key was shown only once. Replacing it stops the current key from working right away.",
+      "keyOnce": "Copy the key now. It won’t be shown again.",
+      "example": "Example request",
+      "exampleHint": "Send the key in the Authorization header. Add an Idempotency-Key header so a repeated delivery runs only once. Requests can be up to 64 KB.",
+      "refused_one": "{{count}} request was refused because this task already ran 12 times in an hour. Last refused {{at}}.",
+      "refused_other": "{{count}} requests were refused because this task already ran 12 times in an hour. Last refused {{at}}.",
+      "events_one": "Started by {{count}} request",
+      "events_other": "Started by {{count}} requests"
+    }
   },
   "later": {
     "groups": {

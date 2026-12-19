@@ -31,7 +31,7 @@ function Plan({ plan, timeZone }: { plan: WorkPlan; timeZone: string }) {
           <NextTimes times={schedule.next} timeZone={timeZone} />
         </>
       ) : (
-        <span className="supporting">{t('routines.proposal.manual')}</span>
+        <span className="supporting">{t(plan.webhook ? 'routines.proposal.webhook' : 'routines.proposal.manual')}</span>
       )}
       <span className="supporting">
         {t(
