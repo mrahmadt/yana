@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, request, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -2740,6 +2741,8 @@ describe('webhook routine work', () => {
       url: `${PUBLIC_URL}${address}`,
       reach: 'local',
       hasKey: true,
+      hasGithub: false,
+      hasStandard: false,
     });
     // A second Create never replaces a key in use.
     expect((await admin.post(`${item}/hook/key`)).status).toBe(409);
@@ -3052,6 +3055,199 @@ describe('webhook routine work', () => {
     direct.close();
     expect(refusedEnd.tools.at(-1)).toMatchObject({ status: 'failed' });
     expect((await admin.get(path)).json.routines).toHaveLength(1);
+  });
+
+  describe('signed requests', () => {
+    const hmac = (key: string | Buffer, data: Buffer | string) => createHmac('sha256', key).update(data).digest();
+    const github = (secret: string, body: Buffer | string, event = 'push') => ({
+      'x-hub-signature-256': `sha256=${hmac(secret, body).toString('hex')}`,
+      'x-github-event': event,
+      'x-github-delivery': crypto.randomUUID(),
+    });
+    const whsec = () => `whsec_${randomBytes(32).toString('base64')}`;
+    const standard = (
+      secret: string,
+      body: string,
+      id = `msg_${crypto.randomUUID()}`,
+      at = Date.now(),
+      prefix = 'webhook',
+    ) => {
+      const timestamp = String(Math.floor(at / 1000));
+      const key = Buffer.from(secret.slice(6), 'base64');
+      const signature = hmac(key, `${id}.${timestamp}.${body}`).toString('base64');
+      return { [`${prefix}-id`]: id, [`${prefix}-timestamp`]: timestamp, [`${prefix}-signature`]: `v1,${signature}` };
+    };
+    const push = (message: string, pad = 0) =>
+      JSON.stringify({
+        ref: 'refs/heads/main',
+        commits: [{ message, url: 'https://api.github.com/x' }],
+        repository: {
+          name: 'shop',
+          full_name: 'mira/shop',
+          node_id: 'R1',
+          owner: { login: 'mira' },
+          html_url: 'https://github.com/mira/shop',
+          hooks_url: 'https://api.github.com/repos/mira/shop/hooks',
+        },
+        pad: 'p'.repeat(pad),
+      });
+    const input = () => JSON.stringify(ai.requests.at(-1)?.messages);
+
+    it('runs a GitHub event signed with its own secret, once, and refuses other signatures', async () => {
+      const { item, send, history, settled, row, key } = await create();
+      const made = await admin.post(`${item}/hook/github`);
+      expect(made.status).toBe(201);
+      const secret: string = made.json.secret;
+      expect(secret).toMatch(/^ygh_/);
+      expect((await admin.post(`${item}/hook/github`)).status).toBe(409);
+      expect((await sara.post(`${item}/hook/github`)).status).toBe(404);
+      expect((await admin.get(`${item}/hook`)).json).toMatchObject({
+        hasKey: true,
+        hasGithub: true,
+        hasStandard: false,
+      });
+      expect(await row()).toMatchObject({ hasGithub: true, hasStandard: false });
+      const body = push('Fix the café menu');
+      const signed = github(secret, body);
+      expect(await send(body, signed, null)).toMatchObject({ status: 202 });
+      await settled(1);
+      expect(input()).toContain('Fix the café menu');
+      expect(input()).toContain('event=\\"push\\"');
+      expect(input()).not.toContain('hooks_url');
+      expect(input()).not.toContain(secret);
+      // A copy with a new delivery header is the same event.
+      expect((await send(body, { ...signed, 'x-github-delivery': crypto.randomUUID() }, null)).json).toEqual({
+        status: 'duplicate',
+      });
+      for (const bad of [
+        github(`${secret}x`, body) as Record<string, string>,
+        { 'x-hub-signature-256': signed['x-hub-signature-256'].toUpperCase() },
+        { 'x-hub-signature-256': 'sha256=' },
+        {},
+      ])
+        expect((await send(push('other'), bad, null)).status).toBe(401);
+      // A signature header does not lower a key's limit, and a key still works beside it.
+      expect((await send(push('keyed'), {}, key)).status).toBe(202);
+      await settled(2);
+      // A ping starts nothing, but only with a valid signature.
+      const ping = JSON.stringify({ zen: 'Keep it logically awesome.', hook_id: 7 });
+      expect(await send(ping, github(secret, ping, 'ping'), null)).toMatchObject({
+        status: 200,
+        json: { status: 'ping' },
+      });
+      expect((await send(ping, github('ygh_wrong', ping, 'ping'), null)).status).toBe(401);
+      // An event name GitHub does not send stays out of the run.
+      const odd = push('odd event');
+      expect((await send(odd, github(secret, odd, 'push" note="x'), null)).status).toBe(202);
+      await settled(3);
+      expect(input()).toContain('odd event');
+      expect(input()).not.toContain('note=');
+      expect((await history()).length).toBe(3);
+      // Large events: GitHub's are taken and shortened for the run, others are refused.
+      const big = push('Big push', 200 * 1024);
+      expect((await send(big, github(secret, big), null)).status).toBe(202);
+      await settled(4);
+      expect(input()).toMatch(/\[Shortened: \d+ KB more not shown\]/);
+      expect((await send(big, {}, key)).status).toBe(413);
+      const huge = push('Huge', 1024 * 1024);
+      expect((await send(huge, github(secret, huge), null)).status).toBe(413);
+      // Replace and Remove take effect at once.
+      const replaced = (await admin.post(`${item}/hook/github`, { replace: true })).json.secret;
+      const next = push('after replace');
+      expect((await send(next, github(secret, next), null)).status).toBe(401);
+      expect((await send(next, github(replaced, next), null)).status).toBe(202);
+      await settled(5);
+      expect((await admin.request('DELETE', `${item}/hook/github`)).status).toBe(204);
+      const gone = push('after remove');
+      expect((await send(gone, github(replaced, gone), null)).status).toBe(401);
+      const { rows } = await yana.db.pool.query('select hook_github from routines where id=$1', [(await row()).id]);
+      expect(rows[0].hook_github).toBeNull();
+    });
+
+    it('runs a Standard Webhooks request signed with a pasted secret, without any key', async () => {
+      const { item, path, send, settled, history, routineId } = await create();
+      // The task's key goes: the signing secret alone sets it up.
+      await yana.db.pool.query('update routines set hook_key = null where id=$1', [routineId]);
+      expect((await admin.put(`${item}/hook/standard`, { secret: 'whsec_short' })).status).toBe(400);
+      expect((await admin.put(`${item}/hook/standard`, { secret: 'sk-not-a-secret' })).status).toBe(400);
+      expect((await sara.put(`${item}/hook/standard`, { secret: whsec() })).status).toBe(404);
+      const secret = whsec();
+      expect((await admin.put(`${item}/hook/standard`, { secret })).status).toBe(204);
+      expect((await admin.get(`${item}/hook`)).json).toMatchObject({ hasKey: false, hasStandard: true });
+      expect(JSON.stringify([(await admin.get(`${item}/hook`)).json, (await admin.get(path)).json])).not.toContain(
+        secret.slice(6, 20),
+      );
+      const body = order('signed-1');
+      const headers = standard(secret, body);
+      expect((await send(body, headers, null)).status).toBe(202);
+      await settled(1);
+      expect(input()).toContain('signed-1');
+      expect((await send(body, headers, null)).json).toEqual({ status: 'duplicate' });
+      // Several signatures: any valid one.
+      const two = order('signed-2');
+      const second = standard(secret, two);
+      second['webhook-signature'] = `v1,${randomBytes(32).toString('base64')} ${second['webhook-signature']}`;
+      expect((await send(two, second, null)).status).toBe(202);
+      await settled(2);
+      const svix = order('signed-3');
+      expect((await send(svix, standard(secret, svix, undefined, Date.now(), 'svix'), null)).status).toBe(202);
+      await settled(3);
+      const late = order('late');
+      for (const bad of [
+        standard(secret, late, undefined, Date.now() - 6 * 60_000),
+        standard(secret, late, undefined, Date.now() + 6 * 60_000),
+        standard(whsec(), late),
+        Object.fromEntries(Object.entries(standard(secret, late)).filter(([name]) => name !== 'webhook-timestamp')),
+      ])
+        expect((await send(late, bad, null)).status).toBe(401);
+      // The bytes that were signed, not a copy that reads the same.
+      expect((await send(`${late} `, standard(secret, late), null)).status).toBe(401);
+      expect((await send(late, standard(secret, late.replace('late', 'lâte')), null)).status).toBe(401);
+      // Replacing by pasting again, then removing.
+      const fresh = whsec();
+      expect((await admin.put(`${item}/hook/standard`, { secret: fresh })).status).toBe(204);
+      const after = order('after');
+      expect((await send(after, standard(secret, after), null)).status).toBe(401);
+      expect((await send(after, standard(fresh, after), null)).status).toBe(202);
+      await settled(4);
+      expect((await admin.request('DELETE', `${item}/hook/standard`)).status).toBe(204);
+      expect((await send(order('gone'), standard(fresh, order('gone')), null)).status).toBe(401);
+      expect((await history()).length).toBe(4);
+    });
+
+    it('forgets the key and both secrets when the task leaves its address, for an owner who is not an admin', async () => {
+      const { mainAssistantId: id } = (await sara.post('/api/spaces', { name: 'Sara shop', assistantName: 'Nora' }))
+        .json;
+      const path = `/api/assistants/${id}/routines`;
+      const created = await sara.post(path, { kind: 'work', name: 'Builds', message: 'Sum up builds.', webhook: true });
+      const item = `${path}/${created.json.id}`;
+      expect((await sara.post(`${item}/hook/key`)).status).toBe(201);
+      expect((await sara.post(`${item}/hook/github`)).status).toBe(201);
+      expect((await sara.put(`${item}/hook/standard`, { secret: whsec() })).status).toBe(204);
+      expect((await admin.get(`${item}/hook`)).status).toBe(404);
+      expect((await admin.request('DELETE', `${item}/hook/standard`)).status).toBe(404);
+      // Pause and an ordinary edit keep them.
+      await sara.patch(item, { enabled: false });
+      await sara.patch(item, { enabled: true });
+      expect((await sara.get(`${item}/hook`)).json).toMatchObject({ hasKey: true, hasGithub: true, hasStandard: true });
+      expect(
+        (
+          await sara.put(item, {
+            kind: 'work',
+            message: 'Sum up builds.',
+            schedule: { date: '2099-01-01', time: '08:00' },
+          })
+        ).status,
+      ).toBe(200);
+      expect((await sara.put(item, { kind: 'work', message: 'Sum up builds.', webhook: true })).json).toMatchObject({
+        webhook: true,
+      });
+      expect((await sara.get(`${item}/hook`)).json).toMatchObject({
+        hasKey: false,
+        hasGithub: false,
+        hasStandard: false,
+      });
+    });
   });
 });
 
