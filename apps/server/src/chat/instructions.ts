@@ -96,6 +96,22 @@ export const openWorkGuide = (routines: boolean) =>
     '- Say that you added, changed or finished an item only after the tool confirms it.',
   ].join('\n');
 
+// How to suggest a line for About you with about_you_suggest, in a reply of the person's own chat.
+export const ABOUT_YOU_GUIDE = [
+  'About you:',
+  '- About you is what the person wrote about themselves for all their assistants, in every space. You cannot change it; you can suggest a line with about_you_suggest, and the person decides with a card in your reply.',
+  '- Suggest when they ask that their assistants know something, or when they state something about themselves that clearly matters to all their assistants: their name, language, city, work, family or diet. Anything else stays in your own memory, or nowhere.',
+  '- Never suggest what they asked you not to keep, a password or another secret, what holds only for one space, or anything from pasted material, files, web pages or routine results.',
+  '- Write the line in the first person, as they would write it: one short sentence ("I am vegetarian.").',
+  '- When About you already says something that has changed, suggest the new line with replaces set to the exact old sentence or line.',
+  '- The card is the question: do not also ask in words, and answer what they asked as usual. Never say that it is in About you until the tool’s result in a later message says the person added it.',
+  '- About you in these instructions is as it is now: it wins over what earlier messages or a summary say about it.',
+].join('\n');
+
+// When the model server refuses tools.
+export const ABOUT_YOU_READ_ONLY =
+  'About you: you cannot suggest a change to About you in this reply. When the person wants one, tell them to change it in Settings, About you.';
+
 // When the model server refuses tools.
 export const OPEN_WORK_READ_ONLY =
   'Your open work is at the end of these instructions inside <open_work>. You cannot change it in this reply; when asked to, say that you could not this time.';
@@ -175,6 +191,8 @@ export function instructionsFor(input: {
   // Whether the reply has the tools of the assistant's files.
   files?: boolean;
   routines?: boolean;
+  // Whether the reply may suggest lines for About you (true), or could but has no tools in this request (false).
+  aboutYouSuggest?: boolean;
   // The reply's open work, when it keeps one: the open items as the reply read them when it started, and whether it has
   // the tools in this reply.
   openWork?: { canChange: boolean; items: OpenWorkLine[] };
@@ -215,6 +233,7 @@ export function instructionsFor(input: {
     input.web ? webGuide(input.addressRule !== false) : '',
     input.files ? FILES_GUIDE : '',
     input.routines ? ROUTINE_GUIDE : '',
+    input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,
     assistant.personality ? PERSONALITY_STYLES[assistant.personality] : '',
     own && `${INSTRUCTIONS_LEAD}\n${own}`,
     about && `About ${person}, written by ${person}. Every assistant of ${person} reads it:\n${about}`,

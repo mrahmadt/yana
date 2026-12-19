@@ -10,6 +10,7 @@ import {
   type SavedStep,
 } from '@app/ai';
 import type {
+  AboutYouDecision,
   ApprovalDecision,
   ChatMessage,
   ChatView,
@@ -38,6 +39,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, ne, or, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
+import { LATER as ABOUT_YOU_LATER, AboutYouSuggestions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
 import type { Config } from '../config';
 import { type Db, schema } from '../db';
@@ -199,6 +201,8 @@ type Run = {
     images?: { sees: boolean; tools: boolean };
     pdf?: { message: boolean; tool: boolean };
     practice?: boolean;
+    // Whether the reply suggests lines for About you (missing on a reply begun on a build without it).
+    aboutYou?: boolean;
     // The open items as the reply read them when it started, saved so that a recovered reply sends the same instructions.
     // Missing on a reply whose model's window is below OPEN_WORK_MIN_WINDOW, or that began on a build without open work:
     // it has neither the list nor the tools.
@@ -408,6 +412,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(call.approval && { approval: call.approval }),
   ...(outcome.reminder && { reminder: outcome.reminder }),
   ...(outcome.proposal && { proposal: outcome.proposal }),
+  ...(outcome.aboutYou && { aboutYou: outcome.aboutYou }),
 });
 
 // What a request for approval waits, unless the server says less (the tests); and what the model and the card say of a
@@ -470,6 +475,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(MemoryService) private readonly memory: MemoryService,
     @Inject(OpenWorkService) private readonly openWork: OpenWorkService,
+    @Inject(AboutYouSuggestions) private readonly suggestions: AboutYouSuggestions,
     @Inject(FactsService) private readonly facts: FactsService,
     @Inject(SummaryService) private readonly summaries: SummaryService,
     @Inject(ChatSearch) private readonly search: ChatSearch,
@@ -549,13 +555,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const named = tools.flatMap((call) => (call.file?.id ? [call.file.id] : []));
     const existing = await this.files.existing(named);
     const undone = await this.routines.undone(userId, assistantId, tools);
+    const decided = await this.suggestions.decisions(userId, tools);
     const marked = (tools: ToolCall[]) =>
       tools.map((call) =>
-        call.reminder?.receiptId && undone.has(call.reminder.receiptId)
-          ? { ...call, reminder: { ...call.reminder, undone: true } }
-          : call.file?.id && !existing.has(call.file.id)
-            ? { ...call, file: { ...call.file, id: null } }
-            : call,
+        call.aboutYou && (decided.get(call.aboutYou.id) ?? 'waiting') !== 'waiting'
+          ? { ...call, aboutYou: { ...call.aboutYou, decision: decided.get(call.aboutYou.id) as AboutYouDecision } }
+          : call.reminder?.receiptId && undone.has(call.reminder.receiptId)
+            ? { ...call, reminder: { ...call.reminder, undone: true } }
+            : call.file?.id && !existing.has(call.file.id)
+              ? { ...call, file: { ...call.file, id: null } }
+              : call,
       );
     // Whether the chat's model sees pictures, for the notice above the message box (the first page only).
     const sight =
@@ -1036,8 +1045,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             status: 'streaming',
             text: '',
             error: null,
-            // A committed reminder belongs to the person even if the reply failed afterwards.
-            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder'), '[]'::jsonb)`,
+            // A committed reminder belongs to the person even if the reply failed afterwards; so does a card for About you,
+            // which waits until the person answers it.
+            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou'), '[]'::jsonb)`,
             sources: [],
             continuable: false,
             continuation: null,
@@ -1420,7 +1430,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const from = found.row.continuation as Continuation | null;
     run.from = from;
     run.text = from?.text ? `${from.text}\n\n` : '';
-    run.tools = from ? [...from.tools] : (found.row.tools as ToolCall[]).filter((call) => call.reminder);
+    run.tools = from
+      ? [...from.tools]
+      : (found.row.tools as ToolCall[]).filter((call) => call.reminder || call.aboutYou);
     run.sources = [...(from?.sources ?? [])];
     const [row] = await this.db
       .update(messages)
@@ -1490,6 +1502,27 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         assistantId: found.assistantId,
         message: view(found.message),
       });
+  }
+
+  // A reply whose card for About you was answered: as the page shows it now (the reply in progress as its run has it),
+  // sent to the person's pages and returned.
+  async republish(userId: string, chatId: string, replyId: string): Promise<ChatMessage> {
+    const [found] = await this.db
+      .select({ message: messages, assistantId: chats.assistantId })
+      .from(messages)
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .where(and(eq(messages.id, replyId), eq(messages.chatId, chatId), eq(chats.userId, userId)));
+    if (!found) throw new NotFoundException('This message is no longer in the chat.');
+    const run = this.runs.get(replyId);
+    const live = run && found.message.status === 'streaming' && run.attempt === found.message.attempt;
+    const shown = view(found.message);
+    const message = {
+      ...shown,
+      ...(live && { text: run.text }),
+      tools: await this.suggestions.marked(userId, live ? run.tools : shown.tools),
+    };
+    this.events.publish(userId, { type: 'message', chatId, assistantId: found.assistantId, message });
+    return message;
   }
 
   private publish(chat: ChatRow, row: MessageRow, files?: MessageFile[]): void {
@@ -2258,8 +2291,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...run.tools,
       ...before.flatMap((row) => row.tools),
     ]);
+    // A card for About you reads as the person answered it, from its own record.
+    const cards = await this.suggestions.decisions(run.userId, [...run.tools, ...before.flatMap((row) => row.tools)]);
     const outcome = (call: ToolCall) =>
-      call.reminder?.receiptId && undone.has(call.reminder.receiptId) ? 'Reminder change undone.' : call.summary;
+      call.aboutYou
+        ? ABOUT_YOU_LATER[cards.get(call.aboutYou.id) ?? 'waiting']
+        : call.reminder?.receiptId && undone.has(call.reminder.receiptId)
+          ? 'Reminder change undone.'
+          : call.summary;
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
@@ -2312,6 +2351,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ownSearch: ownSearch !== null,
       // The practice action, while the server offers it: a recovered reply offers what the first try did.
       practice: this.config.APPROVAL_PRACTICE === 'on',
+      aboutYou: true,
       // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
       openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
       recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
@@ -2347,6 +2387,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     let pageRoom = 32_000;
     const runTools: Record<string, RunTool> = {
       ...(run.choices.practice && practiceTools()),
+      ...(run.choices.aboutYou && {
+        about_you_suggest: this.suggestions.tool({
+          userId: person.id,
+          assistantId: assistant.id,
+          chatId: run.chatId,
+          replyId: run.id,
+          workflowId: run.workflowId,
+        }),
+      }),
       ...memory?.tools,
       ...(run.choices.openWork && openWorkTools(this.openWork, assistant.id, person.id)),
       ...(run.choices.reminderAt && {
@@ -2460,6 +2509,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         web: withTools,
         files: withTools && Boolean(run.choices?.fileTools),
         routines: withTools && Boolean(run.choices?.reminderAt),
+        ...(run.choices?.aboutYou && { aboutYouSuggest: withTools }),
         ...(run.choices?.openWork && { openWork: { canChange: withTools, items: run.choices.openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         ...(summary &&
@@ -2531,7 +2581,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     for (const row of before)
       if (task.has(row.id)) {
         const steps = (row.continuation as Continuation | null)?.steps;
-        if (steps) taskSteps.set(row.id, await this.readSteps(run, steps, cost, undone));
+        if (steps) taskSteps.set(row.id, await this.readSteps(run, steps, cost, undone, cards));
       }
     const saved = before.map((row) => {
       const steps = taskSteps.get(row.id);
@@ -2587,7 +2637,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // left: what the oldest calls gave is left out first, then the oldest steps.
     const going: ChatTurn[] = [];
     if (run.from) {
-      for (const step of await this.readSteps(run, run.from.steps, cost, undone))
+      for (const step of await this.readSteps(run, run.from.steps, cost, undone, cards))
         going.push({
           role: 'assistant',
           content: step.text,
@@ -3338,6 +3388,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     steps: SavedStep[],
     cost: (text: string) => number,
     undone: Set<string>,
+    cards: Map<string, AboutYouDecision | 'waiting'>,
   ): Promise<SavedStep[]> {
     const out: SavedStep[] = [];
     const sight = run.images ?? { sees: false, tools: false };
@@ -3347,6 +3398,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         const receipt = (call.output as ToolOutcome | null)?.reminder?.receiptId;
         if (receipt && undone.has(receipt)) {
           calls.push({ ...call, output: { result: 'Reminder change undone.' } });
+          continue;
+        }
+        // A card for About you that the person answered meanwhile reads as answered.
+        const card = (call.output as ToolOutcome | null)?.aboutYou?.id;
+        const decided = card && cards.get(card);
+        if (decided && decided !== 'waiting') {
+          calls.push({ ...call, output: { output: ABOUT_YOU_LATER[decided], status: 'done', summary: '' } });
           continue;
         }
         const kept = (
