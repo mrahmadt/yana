@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MESSAGE_MAX } from './chat';
+import { type ModelRef, ModelRefSchema } from './models';
 import type { UsageTotals } from './usage';
 
 export const ROUTINE_LIMIT = 50;
@@ -73,6 +74,8 @@ export const WorkInputSchema = z
     endAfterReport: z.boolean().optional(),
     // Started by requests to its own address instead of a schedule.
     webhook: z.boolean().optional(),
+    // The model for the whole run; null is the assistant's model, left out keeps the task's. Set in the form only.
+    model: ModelRefSchema.nullable().optional(),
     version: z.uuid().optional(),
   })
   .refine((work) => !work.webhook || !work.schedule, 'Choose a schedule or an address, not both.');
@@ -104,6 +107,9 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   failure: RoutineFailure | null;
   autoPaused: boolean;
   lastStatus: RoutineRun['status'] | null;
+  // Its own model, or null for the assistant's; `modelMissing` when no connection offers it any more.
+  model: ModelRef | null;
+  modelMissing: boolean;
   // Started by requests to its address; `enabled` says whether it accepts them.
   webhook: boolean;
   enabled: boolean;
@@ -155,6 +161,8 @@ export type RoutineProposal = {
   timeZone: string;
   before?: WorkPlan & { id: string; version: string };
   after: WorkPlan;
+  // The task's own model when an edit keeps one. Shown only; saving never takes a model from the card.
+  model?: ModelRef;
   decision?: 'saved' | 'dismissed';
   routineId?: string;
 };

@@ -1,5 +1,5 @@
 import { AiError } from '@app/ai';
-import type { ChatMessage, Personality, RoutineFailure } from '@app/contracts';
+import type { ChatMessage, ModelRef, Personality, RoutineFailure } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
@@ -84,7 +84,14 @@ export class RoutineWork {
     if (!owner) throw new Error('Assistant missing');
     const { assistant, space, spaceAboutYou, aboutYou } = owner;
     const person = owner.name.trim().split(/\s+/)[0] || 'the person';
-    const ref = (await this.ai.assistantModels(assistant.id)).reply;
+    // The task's own model for the whole run, or the assistant's. A chosen model that is gone fails the run: it never
+    // moves to another model, which could be another provider at another price.
+    const own = task.model as ModelRef | null;
+    const ref = own
+      ? (await this.ai.offersModel(own))
+        ? own
+        : null
+      : (await this.ai.assistantModels(assistant.id)).reply;
     if (!ref) throw new WorkFailure('model');
     const { limits } = await this.settings.effectiveEffort(assistant.effortLevel);
     const { window, maxOutput } = await this.ai.windowOf(ref);

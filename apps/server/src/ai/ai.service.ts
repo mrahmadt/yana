@@ -334,9 +334,21 @@ export class AiService {
     await this.setup.mark('ai', 'done');
   }
 
+  // Whether one of `connections` (from `list()`) offers the chat model, with its effort level when one is chosen.
+  offeredIn(connections: Connection[], ref: ModelRef): boolean {
+    const model = connections
+      .find((item) => item.id === ref.connectionId)
+      ?.models.find((item) => item.id === ref.model);
+    return !!model && (!ref.effort || model.efforts.includes(ref.effort));
+  }
+
+  async offersModel(ref: ModelRef): Promise<boolean> {
+    return this.offeredIn(await this.list(), ref);
+  }
+
   // Checks that a connection offers the model, and the effort level when one is chosen.
-  async requireModel(ref: ModelRef, list: ModelList): Promise<void> {
-    const connection = (await this.list()).find((item) => item.id === ref.connectionId);
+  async requireModel(ref: ModelRef, list: ModelList, connections?: Connection[]): Promise<void> {
+    const connection = (connections ?? (await this.list())).find((item) => item.id === ref.connectionId);
     const model = connection?.[list].find((item) => item.id === ref.model);
     if (!model) throw new BadRequestException('Choose an available model');
     if (ref.effort && !model.efforts.includes(ref.effort))

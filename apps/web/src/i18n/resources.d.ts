@@ -513,7 +513,7 @@ export default interface Resources {
         "check": "The assistant couldn’t verify a result. Check the instructions and try again.",
         "interrupted": "The run was interrupted. Use Run now to try again.",
         "limit": "The AI service reported a usage limit. Ask the admin to check the account.",
-        "model": "The AI model is unavailable. Check the assistant’s reply model.",
+        "model": "The AI model is unavailable. Check the assistant’s reply model, or the model chosen for this task in Edit task.",
         "offline": "The AI service was unavailable. Check the connection and try again.",
         "provider": "The AI service couldn’t finish the task. Check the reply model and try again.",
         "sensitive": "Remove passwords and codes from the task before running it again.",
@@ -538,6 +538,17 @@ export default interface Resources {
       "missed_one": "Missed {{count}}",
       "missed_other": "Missed {{count}}",
       "missingEnd": "Choose an end time.",
+      "model": {
+        "assistant": "Assistant’s model ({{name}})",
+        "assistantEffort": "Follows the assistant’s model.",
+        "assistantPlain": "Assistant’s model",
+        "failed": "Couldn’t load the models.",
+        "gone": "{{name}} (not available)",
+        "hint": "Used for the whole run, including searches and the report. Replies in the chat use the assistant’s model.",
+        "label": "Model",
+        "missing": "The model chosen for this task is no longer available. Choose another in Edit task.",
+        "row": "Model: {{name}}"
+      },
       "monthDay": "Day of the month",
       "moreActions": "More actions for {{name}}",
       "name": "Name (optional)",
@@ -1043,7 +1054,8 @@ export default interface Resources {
             "xhigh": "Extra high"
           },
           "noSetting": "This model has no effort setting.",
-          "providerDefault": "Provider default"
+          "providerDefault": "Provider default",
+          "unavailable": "{{name}} (not available)"
         },
         "intro": "Connect an AI you already use, then choose your models. Every assistant on this server uses these connections.",
         "loading": "Loading AI connections…",

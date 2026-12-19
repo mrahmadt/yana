@@ -56,6 +56,7 @@ export function ModelSelect({
   onChange,
   list = 'models',
   empty,
+  missing,
   ...props
 }: {
   connections: ModelSource[];
@@ -63,8 +64,12 @@ export function ModelSelect({
   onChange: (value: ModelRef | null) => void;
   list?: List;
   empty: string;
+  // The label of a saved model that no connection offers any more, so it shows until another is chosen.
+  missing?: string;
   id?: string;
+  disabled?: boolean;
 }) {
+  const gone = missing && value && !findModel(connections, value, list);
   return (
     <select
       {...props}
@@ -76,6 +81,7 @@ export function ModelSelect({
       }}
     >
       <option value="">{empty}</option>
+      {gone && <option value={key(value)}>{missing}</option>}
       {connections
         .filter((connection) => (connection[list]?.length ?? 0) > 0)
         .map((connection) => (
@@ -100,6 +106,8 @@ export function ModelFields({
   value,
   onChange,
   emptyEffort,
+  missing,
+  disabled,
 }: {
   label: string;
   hint?: string;
@@ -109,14 +117,27 @@ export function ModelFields({
   onChange: (value: ModelRef | null) => void;
   // What the effort follows while no model is chosen.
   emptyEffort?: string;
+  missing?: string;
+  disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  const efforts = findModel(connections, value)?.efforts ?? [];
+  const found = findModel(connections, value);
+  const efforts = found?.efforts ?? [];
+  // A saved effort that the model no longer offers shows until another is chosen.
+  const goneEffort = found && value?.effort && !efforts.includes(value.effort) ? value.effort : null;
   return (
     <div className="stack">
       <Field label={label} hint={hint}>
         {(props) => (
-          <ModelSelect {...props} connections={connections} value={value} empty={empty} onChange={onChange} />
+          <ModelSelect
+            {...props}
+            connections={connections}
+            value={value}
+            empty={empty}
+            missing={missing}
+            disabled={disabled}
+            onChange={onChange}
+          />
         )}
       </Field>
       <Field
@@ -128,12 +149,15 @@ export function ModelFields({
             {...props}
             className="select"
             value={value?.effort ?? ''}
-            disabled={!value || efforts.length === 0}
+            disabled={disabled || !value || (efforts.length === 0 && !goneEffort)}
             onChange={(event) =>
               value && onChange({ ...value, effort: (event.target.value || null) as ReasoningEffort | null })
             }
           >
             <option value="">{t('setup.ai.effort.providerDefault')}</option>
+            {goneEffort && (
+              <option value={goneEffort}>{t('setup.ai.effort.unavailable', { name: effortName(goneEffort) })}</option>
+            )}
             {efforts.map((effort) => (
               <option key={effort} value={effort}>
                 {effortName(effort)}

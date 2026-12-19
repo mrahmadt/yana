@@ -256,6 +256,8 @@ export const routines = pgTable(
     // Sealed signing secrets: the one Yana made for GitHub, and one pasted from a Standard Webhooks sender.
     hookGithub: text('hook_github'),
     hookStandard: text('hook_standard'),
+    // A task's own model for the whole run (connection, model, reasoning effort); null is the assistant's model.
+    model: jsonb('model'),
     // Requests refused by the hourly limit since one was last accepted.
     hookRefused: integer('hook_refused').notNull().default(0),
     hookRefusedAt: timestamp('hook_refused_at', { withTimezone: true }),

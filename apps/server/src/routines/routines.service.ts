@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   type AssistantWork,
   type LocalMinute,
+  type ModelRef,
   type Reminder,
   type ReminderDraft,
   ReminderInputSchema,
@@ -183,11 +184,13 @@ function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, 
     hookKey: webhook ? row?.hookKey : null,
     hookGithub: webhook ? row?.hookGithub : null,
     hookStandard: webhook ? row?.hookStandard : null,
+    // Left out keeps the task's model: the chat never sets one. Null goes back to the assistant's.
+    model: draft.model === undefined ? row?.model : draft.model,
   };
 }
 
 function planOf(
-  row: Omit<ReturnType<typeof workValues>, 'hookKey' | 'hookGithub' | 'hookStandard'>,
+  row: Omit<ReturnType<typeof workValues>, 'hookKey' | 'hookGithub' | 'hookStandard' | 'model'>,
   clock: Clock,
 ): WorkPlan {
   const { date, time, repeat, name, message, onlyWhenNeeded, endAfterReport, done, webhook } = row;
@@ -305,6 +308,17 @@ export class RoutinesService {
     return { timeZone: clock.timeZone, next };
   }
 
+  // 404 unless the assistant, and the task when there is one, is the person's.
+  async ensureOwned(owner: RoutineOwner, id: string | null) {
+    await this.clock(this.db, owner);
+    if (!id) return;
+    const [row] = await this.db
+      .select({ id: routines.id })
+      .from(routines)
+      .where(and(mine(owner), eq(routines.id, id)));
+    if (!row) throw missing();
+  }
+
   async list(owner: RoutineOwner): Promise<RoutinesView> {
     const clock = await this.clock(this.db, owner);
     const reminders = await this.reminders(owner, clock);
@@ -354,6 +368,9 @@ export class RoutinesService {
         webhook: task.webhook,
         enabled: task.enabled,
         hasKey: !!task.hookKey,
+        model: (task.model as ModelRef | null) ?? null,
+        // Set by the controller, which knows what the connections offer.
+        modelMissing: false,
         hasGithub: !!task.hookGithub,
         hasStandard: !!task.hookStandard,
         refused: task.hookRefused,
@@ -612,6 +629,7 @@ export class RoutinesService {
       timeZone: clock.timeZone,
       after,
       ...(row && { before: { ...planOf(row, clock), id: row.id, version: row.occurrenceId } }),
+      ...(row?.model ? { model: row.model as ModelRef } : {}),
     };
     const summary = `Proposed assistant task: ${JSON.stringify((after.name || after.message).slice(0, 100))}. Not saved.`;
     return { status: 'done', summary, output: { result: summary }, proposal };
