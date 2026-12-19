@@ -637,3 +637,37 @@ export const fileReads = pgTable(
   },
   (table) => [primaryKey({ columns: [table.messageId, table.workflowId, table.callId] })],
 );
+
+// A request of a reply for the person's approval before a tool call runs. One per request of the reply's workflow, in
+// the order they were made (`seq`), so a reply recovered after a restart finds its own again. It is answered once:
+// whoever answers (the person, Stop, a new message, deleting the assistant, the deadline) changes it from `waiting`
+// first, then wakes the workflow.
+export const approvals = pgTable(
+  'approvals',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    attempt: integer('attempt').notNull(),
+    workflowId: text('workflow_id').notNull(),
+    seq: integer('seq').notNull(),
+    callId: text('call_id').notNull(),
+    tool: text('tool').notNull(),
+    // What the card says, written by Yana's code from the call's input.
+    action: text('action').notNull(),
+    detail: text('detail'),
+    state: text('state', { enum: ['waiting', 'allowed', 'denied', 'expired'] })
+      .notNull()
+      .default('waiting'),
+    // Who answered: the person, Stop, a new message, the assistant's deletion, or no one by the deadline.
+    how: text('how', { enum: ['person', 'stop', 'message', 'deleted', 'expired'] }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('approvals_workflow_seq_idx').on(table.workflowId, table.seq),
+    index('approvals_message_idx').on(table.messageId),
+  ],
+);

@@ -42,8 +42,9 @@ import {
   ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
+import { ChatService } from '../chat/chat.service';
 import { ChatSearch } from '../chat/chat-search';
 import type { Db } from '../db';
 import { assistants, chats, messages, spaces, user } from '../db/schema';
@@ -115,6 +116,7 @@ export class AppController {
     @Inject(DescribeService) private readonly describer: DescribeService,
     @Inject(ChatSearch) private readonly search: ChatSearch,
     @Inject(UsageService) private readonly usage: UsageService,
+    @Inject(ChatService) private readonly chat: ChatService,
   ) {}
 
   // The models a person can choose for an assistant, and the server's defaults. Only each connection's name and chat
@@ -328,6 +330,12 @@ export class AppController {
     const owner = userId(request);
     const [total] = await this.db.select({ n: count() }).from(spaces).where(eq(spaces.userId, owner));
     if ((total?.n ?? 0) <= 1) throw new BadRequestException('Your last space cannot be deleted');
+    const inside = await this.db
+      .select({ id: assistants.id })
+      .from(assistants)
+      .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
+      .where(and(eq(spaces.id, id), eq(spaces.userId, owner)));
+    await this.chat.closeApprovalsOf({ assistantIds: inside.map((each) => each.id) });
     const deleted = await this.db
       .delete(spaces)
       .where(and(eq(spaces.id, id), eq(spaces.userId, owner)))
@@ -422,6 +430,8 @@ export class AppController {
     const { row, space } = await this.ownAssistant(request, id);
     if (space.mainAssistantId === row.id)
       throw new BadRequestException('Make another assistant the main one before deleting this one');
+    // Its replies that wait for an approval are woken and end first.
+    await this.chat.closeApprovalsOf({ assistantIds: [row.id] });
     await this.db.delete(assistants).where(eq(assistants.id, row.id));
   }
 
@@ -447,6 +457,8 @@ export class AppController {
         seq: messages.seq,
         attempt: messages.attempt,
         status: messages.status,
+        // A call of the streaming reply waits for the person's approval.
+        needsYou: sql<boolean>`(${messages.status} = 'streaming' and exists (select 1 from jsonb_array_elements(${messages.tools}) call where call->>'status' = 'waiting'))`,
       })
       .from(messages)
       .where(
@@ -459,7 +471,12 @@ export class AppController {
         ),
       )
       .orderBy(messages.chatId, desc(messages.seq));
-    const byChat = new Map(newest.map(({ chatId, ...reply }) => [chatId, reply as ReplyMark]));
+    const byChat = new Map(
+      newest.map(({ chatId, needsYou, ...reply }) => [
+        chatId,
+        { ...reply, ...(needsYou && { needsYou }) } as ReplyMark,
+      ]),
+    );
     for (const row of rows)
       found.set(row.assistantId, {
         chatId: row.chatId,

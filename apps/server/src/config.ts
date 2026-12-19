@@ -49,10 +49,19 @@ const ConfigSchema = z.object({
     .toLowerCase()
     .pipe(z.enum(['on', 'off']))
     .catch('on'),
+  // 'on' offers a practice action that does nothing but ask for approval, for trying approvals. Any other value, or
+  // none, keeps it off.
+  APPROVAL_PRACTICE: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .pipe(z.enum(['on', 'off']))
+    .catch('off'),
 });
 
-// `WEB_ALLOW_LOOPBACK`: the tests' fake web on this machine may be read. Never set from the environment.
-export type Config = z.output<typeof ConfigSchema> & { WEB_ALLOW_LOOPBACK?: boolean };
+// `WEB_ALLOW_LOOPBACK`: the tests' fake web on this machine may be read; `APPROVAL_WAIT_MS`: how long a request for
+// approval waits (7 days unless a test says less). Never set from the environment.
+export type Config = z.output<typeof ConfigSchema> & { WEB_ALLOW_LOOPBACK?: boolean; APPROVAL_WAIT_MS?: number };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = ConfigSchema.safeParse(env);

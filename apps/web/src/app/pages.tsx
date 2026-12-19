@@ -1,4 +1,4 @@
-import { type AiDefaultsView, type AssistantView, activityOf, type SpaceView } from '@app/contracts';
+import { type AiDefaultsView, type AssistantView, type SpaceView, stateOf } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, FolderOpen, Settings } from 'lucide-react';
 import { useRef } from 'react';
@@ -74,7 +74,7 @@ function AssistantChat({
   if (!assistant.data || assistant.data.spaceId !== space.id)
     return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
   const view = listed ?? assistant.data;
-  const words = activityWords(activityOf(view.newest));
+  const words = activityWords(stateOf(view.newest));
   const detail = words ?? (view.isMain ? t('assistantSettings.profile.mainTitle') : null);
 
   return (

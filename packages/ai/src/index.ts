@@ -1,6 +1,7 @@
 export {
   type ChatTool,
   type ChatTurn,
+  deniedResult,
   type Effort,
   embeddingModel,
   embedTexts,

@@ -9,7 +9,9 @@ import {
   laterRead,
   laterReply,
   mergeMessages,
+  needsYouOf,
   type ReplyMark,
+  stateOf,
   type ToolCall,
 } from './chat';
 
@@ -152,6 +154,15 @@ describe('mergeMessages with tool calls', () => {
     expect(merged?.text).toBe('abcdef');
     expect(merged?.tools).toEqual([call({ status: 'done', summary: 'Saved' }), call({ id: 't2', offset: 6 })]);
   });
+  it('never takes a call back to waiting for approval once it was answered', () => {
+    const approval = { id: 'a1', action: 'run a practice action' };
+    const waiting = reply({ text: 'a', tools: [call({ status: 'waiting', approval })] });
+    const allowed = reply({ text: 'a', tools: [call({ approval })] });
+    expect(mergeMessages([waiting], [allowed])[0]?.tools).toEqual([call({ approval })]);
+    expect(mergeMessages([allowed], [waiting])[0]?.tools).toEqual([call({ approval })]);
+    // A call shown as running before its card arrived gives way to the card.
+    expect(mergeMessages([reply({ text: 'a', tools: [call()] })], [waiting])[0]?.tools).toEqual(waiting.tools);
+  });
 });
 
 describe('assistant activity and unread', () => {
@@ -168,6 +179,16 @@ describe('assistant activity and unread', () => {
     expect(activityOf(mark(2, 1, 'complete'))).toBe('ready');
     expect(activityOf(mark(2, 1, 'failed'))).toBe('couldnt-finish');
     expect(activityOf(mark(2, 1, 'stopped'))).toBe('paused');
+  });
+
+  it('says Needs you, over Working, while a call of the streaming reply waits for approval', () => {
+    expect(stateOf({ ...mark(2, 1, 'streaming'), needsYou: true })).toBe('needs-you');
+    expect(stateOf(mark(2, 1, 'streaming'))).toBe('working');
+    expect(stateOf({ ...mark(2, 1, 'stopped'), needsYou: true })).toBe('paused');
+    const waiting = { status: 'waiting' as const, id: 'c', name: 'practice_action', offset: 0, summary: '' };
+    expect(needsYouOf({ status: 'streaming', tools: [waiting] })).toBe(true);
+    expect(needsYouOf({ status: 'stopped', tools: [waiting] })).toBe(false);
+    expect(needsYouOf({ status: 'streaming', tools: [{ ...waiting, status: 'running' }] })).toBe(false);
   });
 
   it('never lets an older reply, an older try or a repeated event go back', () => {

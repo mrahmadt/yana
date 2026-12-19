@@ -1,4 +1,5 @@
 import {
+  ApprovalAnswerSchema,
   type ChatAbout,
   type ChatEvent,
   type ChatMatches,
@@ -134,6 +135,15 @@ export class ChatController {
   ): Promise<ReadMark> {
     const { messageId, attempt } = parseBody(ReplyReferenceSchema, body);
     return this.chat.read(userId(request), id, messageId, attempt);
+  }
+
+  // The person's answer on the card of a call that asks for approval: Allow once, or Deny. 404: not a request of theirs;
+  // 409: answered already, or its reply no longer waits.
+  @Post('approvals/:id')
+  @HttpCode(204)
+  async answer(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const { decision } = parseBody(ApprovalAnswerSchema, body);
+    await this.chat.answerApproval(userId(request), id, decision);
   }
 
   // `message` is null when that try of the reply was not being written any more.
