@@ -15,8 +15,10 @@ import {
   Query,
   Req,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { and, desc, eq, isNotNull, isNull, lt } from 'drizzle-orm';
+import { ChatSnapshot } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, chats, messages, savedReplies, spaces } from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
@@ -44,6 +46,7 @@ export class SavedRepliesController {
   }
 
   @Get('marks')
+  @UseInterceptors(ChatSnapshot)
   async marks(
     @Req() request: AuthedRequest,
     @Param('spaceId', ParseUUIDPipe) spaceId: string,

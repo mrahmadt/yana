@@ -5,7 +5,7 @@ import { createElement, isValidElement, type ReactElement, type ReactNode } from
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
-import { activityState, activityWords, heard } from '../app/activity';
+import { activityState, activityWords, heard, readAssistants, withEvents } from '../app/activity';
 import { startI18n } from '../i18n';
 import { ApprovalCard, Approvals, answerAndReload } from './approval-card';
 import { Reply, ToolLine } from './chat-view';
@@ -219,6 +219,45 @@ describe('Needs you', () => {
     expect(stateOf({ id: 'r1', seq: 2, attempt: 1, status: 'streaming', needsYou: true })).toBe('needs-you');
     // The kite reads the same state: the needs-you motion, and no Working outline.
     expect(stateOf({ id: 'r1', seq: 2, attempt: 1, status: 'streaming' })).toBe('working');
+  });
+
+  it.each([true, false])('recovers a missed approval transition on the same streaming attempt: %s', (needsYou) => {
+    const mark = { id: 'r1', seq: 2, attempt: 1, status: 'streaming' as const };
+    const row = (waiting: boolean) => ({
+      ...assistant(waiting ? { ...mark, needsYou: true } : mark),
+      id: `missed-${needsYou}`,
+      chatId: `missed-chat-${needsYou}`,
+    });
+    withEvents([row(!needsYou)]);
+    const refreshed = withEvents([row(needsYou)]);
+    expect(stateOf(refreshed[0]?.newest ?? null)).toBe(needsYou ? 'needs-you' : 'working');
+  });
+
+  it.each([true, false])('keeps a live approval transition that arrived during the list read: %s', async (needsYou) => {
+    const mark = { id: 'r1', seq: 2, attempt: 1, status: 'streaming' as const };
+    const id = `during-${needsYou}`;
+    const chatId = `during-chat-${needsYou}`;
+    const row = { ...assistant(needsYou ? mark : { ...mark, needsYou: true }), id, chatId };
+    const client = new QueryClient();
+    client.setQueryData(['assistants', 's1'], withEvents([row]));
+    const response = Promise.withResolvers<Response>();
+    vi.stubGlobal('sessionStorage', { getItem: () => null });
+    vi.stubGlobal('fetch', () => response.promise);
+    try {
+      const loading = readAssistants('s1');
+      heard(client, {
+        type: 'tool',
+        chatId,
+        messageId: 'r1',
+        attempt: 1,
+        call: needsYou ? waiting : { ...waiting, status: 'running', summary: 'Running the practice action' },
+      });
+      response.resolve(Response.json([row]));
+      const refreshed = await loading;
+      expect(stateOf(refreshed[0]?.newest ?? null)).toBe(needsYou ? 'needs-you' : 'working');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('follows the reply the page hears of: on with a waiting call, off once it is answered', () => {

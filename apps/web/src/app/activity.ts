@@ -10,6 +10,7 @@ import {
 } from '@app/contracts';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { chatSnapshot, snapshotRevision } from '../api';
 import { type AccessPause, listenToChats } from '../chat/events';
 import { playDone } from '../components/kite';
 import { useSession } from '../hooks';
@@ -57,12 +58,23 @@ function withKnown(assistant: AssistantView): AssistantView {
 
 // A list of assistants as the server gave it, with what the events have said since; what the list has that is newer
 // is kept as known too, so that a later event is compared with it. Its members are the server's.
-export function withEvents(list: AssistantView[]): AssistantView[] {
+export function withEvents(list: AssistantView[], before: ReadonlyMap<string, Activity> = known): AssistantView[] {
   return list.map((assistant) => {
-    const merged = withKnown(assistant);
+    // An approval can start or finish without changing the reply or its attempt. Prefer the
+    // fetched mark on a tie unless a newer event reached this page during the read.
+    const seen = known.get(assistant.id);
+    const merged =
+      seen && before.get(assistant.id)?.newest === seen.newest
+        ? { ...assistant, ...mergeActivity(seen, assistant) }
+        : withKnown(assistant);
     learn(merged.id, merged);
     return merged;
   });
+}
+
+export function readAssistants(spaceId: string | undefined) {
+  const before = new Map(known);
+  return chatSnapshot<AssistantView[]>(`/api/spaces/${spaceId}/assistants`, (list) => withEvents(list, before));
 }
 
 function learn(assistantId: string, change: Partial<Activity>) {
@@ -149,6 +161,21 @@ function listed(queryClient: QueryClient, assistantId: string): AssistantView | 
   return undefined;
 }
 
+// If the stream beats a list's first response, wait for that read before comparing revisions.
+// Invalidating it immediately could share the in-flight request and miss a change in the gap.
+export async function refreshActivity(client: QueryClient, revision?: string) {
+  const lists = client.getQueryCache().findAll({
+    predicate: ({ queryKey }) => queryKey[0] === 'assistants' || queryKey[0] === 'saved-replies',
+  });
+  await Promise.all(
+    lists.map(async (query) => {
+      if (query.state.fetchStatus === 'fetching') await query.promise?.catch(() => undefined);
+      if (revision && query.state.status === 'success' && snapshotRevision(query.state.data) === revision) return;
+      await client.invalidateQueries({ queryKey: query.queryKey, exact: true }, { cancelRefetch: false });
+    }),
+  );
+}
+
 // Keeps what each assistant is doing up to date from the events of the person's chats, without loading the lists
 // (and their photos) again; only when the stream starts again, since events may have been missed. Rendered once, by
 // the app's frame, once the person is let in.
@@ -158,10 +185,9 @@ export function ActivityFeed({ onPause }: { onPause: (pause: AccessPause | null)
   useEffect(
     () =>
       listenToChats({
-        onOpen: () => {
+        onOpen: (revision) => {
           onPause(null);
-          void queryClient.invalidateQueries({ queryKey: ['assistants'] });
-          void queryClient.invalidateQueries({ queryKey: ['saved-replies'] });
+          void refreshActivity(queryClient, revision);
         },
         onPause,
         onAuthRequired: () => {

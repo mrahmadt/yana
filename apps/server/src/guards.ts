@@ -23,8 +23,8 @@ export type SessionUser = {
 };
 export type AuthedRequest = FastifyRequest & { user?: SessionUser };
 
-async function sessionUser(auth: Auth, request: FastifyRequest): Promise<SessionUser | null> {
-  const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+async function sessionUser(auth: Auth, request: FastifyRequest, disableRefresh = false): Promise<SessionUser | null> {
+  const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers), query: { disableRefresh } });
   if (!session) return null;
   const { id, name, email, role, twoFactorEnabled } = session.user as typeof session.user & {
     role?: string;
@@ -40,7 +40,8 @@ export class SessionGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthedRequest>();
-    const user = await sessionUser(this.auth, request);
+    // A parallel /me read must leave renewal to get-session, which returns the new cookie.
+    const user = await sessionUser(this.auth, request, request.headers['profile-prefetch'] === '1');
     if (!user) throw new UnauthorizedException('Sign in to continue');
     request.user = user;
     return true;

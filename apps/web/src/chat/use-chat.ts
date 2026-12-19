@@ -1,6 +1,6 @@
 import type { ChatMessage, ChatReset, ChatView, ResetPreview } from '@app/contracts';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { api, errorText } from '../api';
+import { api, chatSnapshot, errorText } from '../api';
 import { chatFeed } from './chat-feed';
 import { emptyChat, reduceChat } from './chat-state';
 import { chatsStreamOpen, listenToChats } from './events';
@@ -17,11 +17,10 @@ export function useChat(assistantId: string, spaceId: string) {
   const path = `/api/assistants/${assistantId}/chat?spaceId=${spaceId}`;
 
   useEffect(() => {
-    const feed = chatFeed({ load: () => api<ChatView>('GET', path), dispatch });
+    const feed = chatFeed({ load: () => chatSnapshot<ChatView>(path), dispatch });
     reload.current = feed.load;
-    // Whatever happened before the stream began is in the chat that is loaded when it begins.
     const stop = listenToChats({ onOpen: feed.load, onEvent: feed.event });
-    // The chat shows without waiting for the stream; when the stream begins, the chat is loaded once more.
+    // Show the chat without waiting for the stream. On open, reload if that read might have missed changes.
     if (!chatsStreamOpen()) feed.load();
     return () => {
       feed.close();

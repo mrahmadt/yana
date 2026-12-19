@@ -1,7 +1,9 @@
 import type { AssistantView } from '@app/contracts';
-import { QueryClient } from '@tanstack/react-query';
-import { describe, expect, it } from 'vitest';
-import { sawReply, withEvents } from './activity';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { describe, expect, it, vi } from 'vitest';
+import { chatSnapshot } from '../api';
+import { readAssistants, refreshActivity, sawReply, withEvents } from './activity';
+import { sidebarQuery } from './data';
 
 const assistant = (over: Partial<AssistantView> = {}): AssistantView => ({
   id: 'a1',
@@ -27,6 +29,65 @@ describe('assistant activity', () => {
     expect(withEvents([fresh])[0]).toMatchObject({ routineSeq: 10, read: { seq: 4, routineSeq: 10 } });
     withEvents([{ ...fresh, deletedThrough: 10 }]);
     expect(withEvents([old])[0]?.routineSeq).toBe(0);
+  });
+
+  it.each(['same', 'changed', undefined])(
+    'checks the list still loading when the stream opens: %s',
+    async (opening) => {
+      const client = new QueryClient();
+      const answer = Promise.withResolvers<Response>();
+      const before = assistant({ id: 'waiting', name: 'Before' });
+      const after = { ...before, name: 'After' };
+      const requests: string[] = [];
+      vi.stubGlobal('sessionStorage', { getItem: () => null });
+      vi.stubGlobal('fetch', async (_path: string, options: RequestInit) => {
+        requests.push(new Headers(options.headers).get('chat-revision') ?? '');
+        return requests.length === 1
+          ? answer.promise
+          : Response.json([after], { headers: { 'chat-revision': 'changed' } });
+      });
+      const list = new QueryObserver(client, {
+        queryKey: ['assistants', 'space'],
+        ...sidebarQuery(() => readAssistants('space')),
+      });
+      const unsubscribe = list.subscribe(() => {});
+      try {
+        const refresh = refreshActivity(client, opening);
+        answer.resolve(Response.json([before], { headers: { 'chat-revision': 'same' } }));
+        await refresh;
+        expect(list.getCurrentResult().data?.[0]?.name).toBe(opening === 'same' ? 'Before' : 'After');
+        expect(requests).toEqual(opening === 'same' ? ['1'] : ['1', '1']);
+        // A second renewal at the same revision must also recognize the result of a refresh.
+        await refreshActivity(client, opening === 'same' ? 'same' : 'changed');
+        expect(requests).toHaveLength(opening === 'same' ? 1 : 2);
+      } finally {
+        unsubscribe();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it('skips current marks but refreshes unverified copies and later changes', async () => {
+    const client = new QueryClient();
+    const scope = { userId: 'sam', spaceId: 'work' };
+    const marks = ['saved-replies', scope, 'marks'];
+    const copies = ['saved-replies', scope, 'copies'];
+    vi.stubGlobal('sessionStorage', { getItem: () => null });
+    vi.stubGlobal('fetch', async () => Response.json([], { headers: { 'chat-revision': 'one' } }));
+    try {
+      await client.fetchQuery({
+        queryKey: marks,
+        ...sidebarQuery(() => chatSnapshot('/api/spaces/work/saved-replies/marks')),
+      });
+      client.setQueryData(copies, []);
+      await refreshActivity(client, 'one');
+      expect(client.getQueryState(marks)?.isInvalidated).toBe(false);
+      expect(client.getQueryState(copies)?.isInvalidated).toBe(true);
+      await refreshActivity(client, 'two');
+      expect(client.getQueryState(marks)?.isInvalidated).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('drops an old reply after a reset, even if an earlier sidebar load arrives later', () => {
