@@ -339,3 +339,17 @@ export type MemoryFact = {
 export type MemoryView =
   | { mode: 'basic'; notes: string; used: number; max: number }
   | { mode: 'advanced'; facts: MemoryFact[] };
+
+// An item of an assistant's open work: what it owes the person (`GET /api/assistants/:id/open-work`). Open items come
+// first, oldest first; then done items, newest first. A done item leaves the list 30 days after it was done.
+export type OpenWorkItem = {
+  id: string;
+  title: string;
+  notes: string;
+  status: 'open' | 'done';
+  createdAt: string;
+  doneAt: string | null;
+};
+export type OpenWorkView = { items: OpenWorkItem[]; max: number };
+// The page's change of an item: tick it done, or open it again.
+export const OpenWorkStatusSchema = z.object({ status: z.enum(['open', 'done']) });

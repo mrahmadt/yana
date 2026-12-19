@@ -61,6 +61,8 @@ import { drawPages } from '../files/pdf';
 import { FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
+import { OpenWorkService, shortId } from '../open-work/open-work.service';
+import { openWorkTools } from '../open-work/tools';
 import { kindOf } from '../quiet-errors';
 import { RoutinesService } from '../routines/routines.service';
 import { outsideCall, routineTool } from '../routines/tool';
@@ -116,6 +118,7 @@ import {
   dayOf,
   fitConversation,
   instructionsFor,
+  openWorkBlock,
   recallBlock,
   stampOf,
   webReferences,
@@ -185,6 +188,9 @@ type Run = {
     images?: { sees: boolean; tools: boolean };
     pdf?: { message: boolean; tool: boolean };
     practice?: boolean;
+    // The open items as the reply read them when it started, saved so that a recovered reply sends the same request.
+    // Missing on a reply that began on a build without open work: it has neither the block nor the tools.
+    openWork?: { id: string; title: string; notes: string; added: string }[];
   };
   // Requests for approval made so far, in order (the same order when a recovered reply makes them again); the tools
   // the person did not allow, refused by code for the rest of the reply; and whether the reply ends after this step,
@@ -447,6 +453,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(MemoryService) private readonly memory: MemoryService,
+    @Inject(OpenWorkService) private readonly openWork: OpenWorkService,
     @Inject(FactsService) private readonly facts: FactsService,
     @Inject(SummaryService) private readonly summaries: SummaryService,
     @Inject(ChatSearch) private readonly search: ChatSearch,
@@ -2190,6 +2197,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ownSearch: ownSearch !== null,
       // The practice action, while the server offers it: a recovered reply offers what the first try did.
       practice: this.config.APPROVAL_PRACTICE === 'on',
+      openWork: (await this.openWork.open(assistant.id)).map((item) => ({
+        id: shortId(item.id),
+        title: item.title,
+        notes: item.notes,
+        added: dayOf(item.createdAt, zone),
+      })),
     }));
     // A recovered reply may already show a reminder from its own saved steps. It gets the same ID
     // on replay. Only Try again inherits changes that the model must not make a second time.
@@ -2211,6 +2224,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const runTools: Record<string, RunTool> = {
       ...(run.choices.practice && practiceTools()),
       ...memory?.tools,
+      ...(run.choices.openWork && openWorkTools(this.openWork, assistant.id, person.id)),
       ...(run.choices.reminderAt && {
         routine: routineTool(
           this.routines,
@@ -2322,6 +2336,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         web: withTools,
         files: withTools && Boolean(run.choices?.fileTools),
         routines: withTools && Boolean(run.choices?.reminderAt),
+        ...(run.choices?.openWork && { openWork: { canChange: withTools } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         ...(summary &&
           summaryText && {
@@ -2342,7 +2357,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     let toolsText = toolsTextOf(runTools);
     // The facts that fit go with the person's newest message, in this request only: in the instructions they would
     // change the start of every request, and the provider's cache of the conversation would be lost.
-    const block = [memory?.kind === 'advanced' ? recallBlock(firstName, memory.recalled.map(factLine)) : '', retry]
+    const block = [
+      memory?.kind === 'advanced' ? recallBlock(firstName, memory.recalled.map(factLine)) : '',
+      openWorkBlock(firstName, run.choices.openWork ?? []),
+      retry,
+    ]
       .filter(Boolean)
       .join('\n\n');
     // The person's attached files: their content in their messages while in view, a reference line afterwards.

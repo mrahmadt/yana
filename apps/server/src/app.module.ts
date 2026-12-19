@@ -19,6 +19,8 @@ import { AdminGuard, SessionGuard, SetupTokenOrAdminGuard, SignedInGuard } from 
 import { FactsService } from './memory/facts';
 import { MemoryController } from './memory/memory.controller';
 import { MemoryService } from './memory/memory.service';
+import { OpenWorkController } from './open-work/open-work.controller';
+import { OpenWorkService } from './open-work/open-work.service';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
 import { RoutinesController } from './routines/routines.controller';
@@ -56,6 +58,7 @@ export class AppModule {
         RoutinesController,
         ChatController,
         MemoryController,
+        OpenWorkController,
         FilesController,
       ],
       providers: [
@@ -93,6 +96,7 @@ export class AppModule {
         ChatCommands,
         SummaryService,
         MemoryService,
+        OpenWorkService,
         FactsService,
         SessionGuard,
         SignedInGuard,

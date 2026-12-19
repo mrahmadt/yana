@@ -28,6 +28,21 @@ describe('instructionsFor', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
+  it('gives the open work guide with its tools, the reminder line only with routine, and one line without tools', () => {
+    const reminder = 'Use routine only when the person directly asks for a reminder.';
+    const full = instructionsFor({ ...input, openWork: { canChange: true }, routines: true });
+    expect(full).toContain('Your open work:\n- Open work is your list of work you owe the person.');
+    expect(full).toContain(reminder);
+    const plain = instructionsFor({ ...input, openWork: { canChange: true } });
+    expect(plain).toContain('Say that you added, changed or finished an item only after the tool confirms it.');
+    expect(plain).not.toContain(reminder);
+    const readOnly = instructionsFor({ ...input, openWork: { canChange: false }, routines: true });
+    expect(readOnly).toContain('You cannot change it in this reply; when asked to, say that you could not this time.');
+    expect(readOnly).not.toContain('Your open work:');
+    expect(readOnly).not.toContain(reminder);
+    expect(instructionsFor(input)).not.toContain('open_work');
+  });
+
   it('leaves out a part that has nothing in it', () => {
     const text = instructionsFor({
       ...input,
