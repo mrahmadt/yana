@@ -559,7 +559,7 @@ export default interface Resources {
         "ifResumed": "Next times if resumed",
         "manual": "Run manually only",
         "saved": "Routine saved",
-        "webhook": "Runs when its address receives a request. Create its key on the Routines page."
+        "webhook": "Runs when its address receives a request. Set up its key or secret on the Routines page."
       },
       "queuedAt": "Requested by you on {{at}}",
       "reminder": "Reminder",
@@ -623,7 +623,7 @@ export default interface Resources {
         "exampleHint": "Send the key in the Authorization header. Add an Idempotency-Key header so a repeated delivery runs only once. Requests can be up to 64 KB.",
         "github": {
           "create": "Create GitHub secret",
-          "hint": "In your repository’s settings, add a webhook: paste the address as the Payload URL, choose application/json as the Content type, and paste a secret made here. Requests from GitHub can be up to 1 MB.",
+          "hint": "In your repository’s settings, add a webhook: paste the address as the Payload URL, choose application/json as the Content type, and paste a secret made here. Requests from GitHub can be up to 1 MB; large ones are shortened before the assistant reads them.",
           "once": "Copy the secret now and paste it in GitHub. It won’t be shown again.",
           "remove": "Remove",
           "rotate": "Replace GitHub secret",
@@ -633,6 +633,7 @@ export default interface Resources {
         },
         "keyLabel": "Key",
         "keyOnce": "Copy the key now. It won’t be shown again.",
+        "keyOptional": "Optional. A key lets any service or script call this address.",
         "local": "Only devices on this network can reach this address. Turn on Access from anywhere so other services can call it.",
         "localMember": "Only devices on this network can reach this address. Ask your admin to turn on Access from anywhere so other services can call it.",
         "noKey": "Create a key so other services can start this task.",
@@ -640,6 +641,8 @@ export default interface Resources {
         "openRemote": "Access from anywhere",
         "option": "When its address is called",
         "paused": "Paused · Requests to its address are refused",
+        "proofs": "Callers prove they may use this address in one of three ways: a key in the request, a GitHub secret, or the signing secret of a service that signs its requests. Set up any of them.",
+        "refreshFailed": "Couldn’t refresh these details. What’s shown may be out of date.",
         "refused_one": "{{count}} request was refused because this task reached its limit of 12 runs an hour. Last refused {{at}}.",
         "refused_other": "{{count}} requests were refused because this task reached its limit of 12 runs an hour. Last refused {{at}}.",
         "rotate": "Replace key",
