@@ -33,6 +33,40 @@ const ended: ChatEvent = {
 };
 
 describe('reduceChat', () => {
+  it('keeps an approval above older pages available until paging reaches it, including on reconnect', () => {
+    const active = reply({ id: 'pending', seq: 2 });
+    const delivery = (seq: number) =>
+      reply({
+        id: `delivery-${seq}`,
+        seq,
+        status: 'complete',
+        routine: { kind: 'reminder', timeZone: 'UTC', dueAt: active.createdAt },
+      });
+    const view = {
+      chatId: 'c1',
+      messages: [delivery(7), delivery(8)],
+      activeReply: active,
+      hasEarlier: true,
+      summary: null,
+    };
+    const initial = reduceChat(emptyChat, { type: 'loaded', view });
+    expect(initial.messages.map((m) => m.id)).toEqual(['delivery-7', 'delivery-8', 'pending']);
+    const middle = reduceChat(initial, {
+      type: 'earlier',
+      view: { ...view, activeReply: undefined, messages: [delivery(5), delivery(6)] },
+    });
+    const again = reduceChat(middle, { type: 'loaded', view });
+    expect(again.messages[0]?.seq).toBe(5);
+    expect(again.messages.at(-1)?.id).toBe('pending');
+    const filled = reduceChat(again, {
+      type: 'earlier',
+      view: { ...view, messages: [active, delivery(3), delivery(4)], activeReply: undefined },
+    });
+    expect(filled.messages.map((m) => m.seq)).toEqual([2, 3, 4, 5, 6, 7, 8]);
+    const reopened = reduceChat(initial, { type: 'loaded', view: { ...view, activeReply: undefined } });
+    expect(reopened.messages.some((m) => m.status === 'streaming')).toBe(false);
+  });
+
   it('still offers earlier retained messages when a tab with more than one page reconnects after reset', () => {
     const rows = [5, 8, 10].map((seq) => reply({ id: String(seq), seq, status: 'complete' }));
     const view = { chatId: 'c1', messages: rows, hasEarlier: true, summary: null };

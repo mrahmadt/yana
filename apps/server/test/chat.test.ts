@@ -400,6 +400,18 @@ const offeredIn = (request: { tools?: unknown[] } | undefined) =>
 const messagesOf = async (person = admin, id = assistantId): Promise<ChatMessage[]> =>
   (await person.get(`/api/assistants/${id}/chat`)).json.messages;
 
+// A check can join a timer scan that read its due rows before the test moved this reminder.
+// Wait for the committed delivery before asking about it or trying to undo it.
+const waitForDelivery = async (item: string) => {
+  await vi.waitFor(
+    async () => {
+      await yana.app.get(RoutineScheduler).check();
+      expect((await admin.get(`${item}/runs`)).json).toHaveLength(1);
+    },
+    { timeout: 5000 },
+  );
+};
+
 describe('chat', () => {
   it('needs a default model', async () => {
     const { rows } = await yana.db.pool.query('select ai_defaults from server_settings');
@@ -1372,7 +1384,7 @@ describe('chat reminders', () => {
     const again = await say('Remind me to drink tea', { action: 'save', minutes: 20, message: 'Tea' });
     const rid = again.call?.reminder?.id;
     await yana.db.pool.query("update routines set date='2020-05-01' where id=$1", [rid]);
-    await yana.app.get(RoutineScheduler).check();
+    await waitForDelivery(`${path}/${rid}`);
     expect((await admin.post(`${path}/undo/${again.call?.reminder?.receiptId}`)).status).toBe(409);
     expect(await list()).toHaveLength(2);
   });
@@ -1743,9 +1755,10 @@ describe('routine delivery', () => {
     const space = (await admin.post('/api/spaces', { name: 'Schedule', assistantName: 'Nora' })).json;
     const id = space.mainAssistantId;
     const fire = async (message: string) => {
-      const r = await admin.post(`/api/assistants/${id}/routines`, { date: '2099-09-10', time: '09:00', message });
+      const path = `/api/assistants/${id}/routines`;
+      const r = await admin.post(path, { date: '2099-09-10', time: '09:00', message });
       await yana.db.pool.query("update routines set date='2025-01-01' where id=$1", [r.json.id]);
-      await yana.app.get(RoutineScheduler).check();
+      await waitForDelivery(`${path}/${r.json.id}`);
     };
     await fire('Call the dentist');
     const { chatId: chat } = (await admin.get(`/api/assistants/${id}/chat`)).json;

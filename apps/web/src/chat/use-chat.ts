@@ -108,7 +108,7 @@ export function useChat(assistantId: string, spaceId: string) {
 
   // The messages before the oldest the page has.
   const [loadingEarlier, setLoadingEarlier] = useState(false);
-  const oldest = state.messages[0]?.seq;
+  const oldest = state.messages.find((message) => message.id !== state.outsidePage)?.seq;
   const earlier = useCallback(async () => {
     if (oldest === undefined) return;
     setLoadingEarlier(true);

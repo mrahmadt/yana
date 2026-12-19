@@ -501,7 +501,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .from(chats)
       .where(and(eq(chats.assistantId, assistantId), eq(chats.userId, userId)));
     if (!chat) throw new NotFoundException('This chat no longer exists');
-    await this.settleOrphan(chat);
+    const activeId = await this.settleOrphan(chat);
     // One more than is shown, to know whether there are earlier ones.
     const rows = await this.db
       .select()
@@ -511,17 +511,21 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .limit((before === undefined ? SHOWN_MESSAGES : EARLIER_MESSAGES) + 1);
     const hasEarlier = rows.length > (before === undefined ? SHOWN_MESSAGES : EARLIER_MESSAGES);
     if (hasEarlier) rows.pop();
+    // Repeated deliveries can fill the newest page while a reply still waits for approval.
+    // Return that one extra reply separately so the person can answer or stop it without paging.
+    const [active] =
+      before === undefined && hasEarlier && activeId && !rows.some((row) => row.id === activeId)
+        ? await this.db
+            .select()
+            .from(messages)
+            .where(and(eq(messages.chatId, chat.id), eq(messages.id, activeId), eq(messages.status, 'streaming')))
+        : [];
     const cards = await this.files.cards(rows.filter((row) => row.role === 'user').map((row) => row.id));
     // A file that a reply read or handed back, and that was deleted since: its card says so.
-    const named = rows.flatMap((row) =>
-      (row.tools as ToolCall[]).flatMap((call) => (call.file?.id ? [call.file.id] : [])),
-    );
+    const tools = (active ? [...rows, active] : rows).flatMap((row) => row.tools as ToolCall[]);
+    const named = tools.flatMap((call) => (call.file?.id ? [call.file.id] : []));
     const existing = await this.files.existing(named);
-    const undone = await this.routines.undone(
-      userId,
-      assistantId,
-      rows.flatMap((row) => row.tools as ToolCall[]),
-    );
+    const undone = await this.routines.undone(userId, assistantId, tools);
     const marked = (tools: ToolCall[]) =>
       tools.map((call) =>
         call.reminder?.receiptId && undone.has(call.reminder.receiptId)
@@ -541,22 +545,24 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             };
           })()
         : {};
+    const render = (row: MessageRow) => {
+      // The row of a reply in progress is behind what its run has.
+      const run = this.runs.get(row.id);
+      return run && row.status === 'streaming' && run.attempt === row.attempt
+        ? { ...view(row), text: run.text, tools: marked(run.tools) }
+        : {
+            ...view(row, row.role === 'user' ? (cards.get(row.id) ?? []) : undefined),
+            tools: marked(row.tools as ToolCall[]),
+          };
+    };
     return {
       chatId: chat.id,
       ...(chat.deletedThrough > 0 && { deletedThrough: chat.deletedThrough }),
       hasEarlier,
       summary: await this.summaryMark(chat.id),
       ...sight,
-      messages: rows.reverse().map((row) => {
-        // The row of a reply in progress is behind what its run has.
-        const run = this.runs.get(row.id);
-        return run && row.status === 'streaming' && run.attempt === row.attempt
-          ? { ...view(row), text: run.text, tools: marked(run.tools) }
-          : {
-              ...view(row, row.role === 'user' ? (cards.get(row.id) ?? []) : undefined),
-              tools: marked(row.tools as ToolCall[]),
-            };
-      }),
+      ...(active && { activeReply: render(active) }),
+      messages: rows.reverse().map(render),
     };
   }
 
@@ -1502,13 +1508,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // Ends a reply that was cut off: by a restart, or because its ending could not be written. A chat has one
   // `streaming` row at most. Its run is in `runs` before the row is written, so a row that is read first and has no
-  // run after that belongs to no one.
-  private async settleOrphan(chat: ChatRow): Promise<void> {
+  // run after that belongs to no one. Return the ID when the reply is still active.
+  private async settleOrphan(chat: ChatRow): Promise<string | undefined> {
     const [row] = await this.db
       .select({ id: messages.id, attempt: messages.attempt, tools: messages.tools, workflowId: messages.workflowId })
       .from(messages)
       .where(and(eq(messages.chatId, chat.id), eq(messages.status, 'streaming')));
-    if (!row || this.runs.has(row.id) || (await this.pending(row.workflowId))) return;
+    if (!row || this.runs.has(row.id) || (await this.pending(row.workflowId))) return row?.id;
     const ended = await this.transact(async (tx, client) => {
       const [done] = await tx
         .update(messages)
