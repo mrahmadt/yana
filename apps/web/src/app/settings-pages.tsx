@@ -17,7 +17,7 @@ import {
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, House, Server, UserRound } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useMemo, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
@@ -32,6 +32,7 @@ import { TwoStepStep } from '../setup/step-basics';
 import { MemoryStep } from '../setup/step-memory';
 import { RemoteStep } from '../setup/step-remote';
 import { SearchStep } from '../setup/step-search';
+import { aboutYouEdit, NO_EDIT, saveAboutYou } from './about-you-save';
 import { groupCaption, type SettingsGroup } from './settings-nav';
 import type { ShellContext } from './shell';
 import { PersonMark, SpaceMark } from './sidebar';
@@ -567,8 +568,9 @@ function AboutYouEditor({
     queryKey: ['ai', 'defaults'],
     queryFn: () => api<AiDefaultsView>('GET', '/api/ai/defaults'),
   });
-  const [text, setText] = useState<string | null>(null);
-  const [undo, setUndo] = useState<string | null>(null);
+  // The person's text and the About you it was started from: a save names it, so that it never erases a line added
+  // meanwhile, as from a suggestion in a chat.
+  const [{ text, base, undo }, edit] = useReducer(aboutYouEdit, NO_EDIT);
   const [helping, setHelping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -582,14 +584,22 @@ function AboutYouEditor({
     setBusy(true);
     setError(null);
     try {
-      await api('PUT', path, { aboutYou: value });
+      const done = await saveAboutYou(
+        path,
+        value,
+        base ?? savedText,
+        async () => (await about.refetch()).data?.aboutYou,
+      );
+      if (!done.ok) {
+        // The text stays in the box; after a 409, a second Save replaces About you as it is now.
+        setError(done.line);
+        edit({ type: 'refused', now: done.before });
+        return;
+      }
       // If the owner has signed out while saving, don't read /me again as the next person.
       await queryClient.invalidateQueries({ queryKey, exact: true });
-      setText(null);
-      setUndo(null);
+      edit({ type: 'saved' });
       saved.show();
-    } catch (cause) {
-      setError(errorText(cause));
     } finally {
       setBusy(false);
     }
@@ -603,7 +613,13 @@ function AboutYouEditor({
         <form className="stack" onSubmit={save} noValidate>
           {defaults.data?.defaults && !helping && (
             <div>
-              <Button variant="tonal" onClick={() => setHelping(true)}>
+              <Button
+                variant="tonal"
+                onClick={() => {
+                  edit({ type: 'help', saved: savedText });
+                  setHelping(true);
+                }}
+              >
                 {value.trim() ? t('settings.aboutYou.helpImprove') : t('settings.aboutYou.helpWrite')}
               </Button>
             </div>
@@ -612,10 +628,12 @@ function AboutYouEditor({
             <AboutYouHelp
               notes={value}
               spaceId={spaceId}
-              onCancel={() => setHelping(false)}
+              onCancel={() => {
+                edit({ type: 'cancelHelp' });
+                setHelping(false);
+              }}
               onUse={(draft) => {
-                setUndo(value);
-                setText(draft);
+                edit({ type: 'use', draft, saved: savedText });
                 setHelping(false);
               }}
             />
@@ -633,23 +651,14 @@ function AboutYouEditor({
                 readOnly={helping}
                 placeholder={placeholder}
                 value={value}
-                onChange={(event) => {
-                  setText(event.target.value);
-                  setUndo(null);
-                }}
+                onChange={(event) => edit({ type: 'type', value: event.target.value, saved: savedText })}
               />
             )}
           </Field>
           {undo !== null && (
             <div className="row">
               <span className="supporting">{t('settings.aboutYou.draftInBox')}</span>
-              <Button
-                variant="quiet"
-                onClick={() => {
-                  setText(undo);
-                  setUndo(null);
-                }}
-              >
+              <Button variant="quiet" onClick={() => edit({ type: 'undo' })}>
                 {t('settings.aboutYou.undo')}
               </Button>
             </div>

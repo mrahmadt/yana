@@ -102,7 +102,19 @@ export type ToolCall = {
   // A plain reminder action in this assistant's chat. Never the message or the previous values.
   reminder?: { assistantId: string; id: string; receiptId?: string; undone?: boolean };
   proposal?: RoutineProposal;
+  // A suggestion for About you (`about_you_suggest`): its card. The call holds the suggestion's id and texts; the
+  // decision is the suggestion's own (`POST /api/about-you-suggestions/:id`), given when the chat is read and in the
+  // answer's message. With no decision, the card waits. `replaces`: the piece of About you that `content` changes.
+  aboutYou?: AboutYouCard;
 };
+
+export type AboutYouCard = { id: string; content: string; replaces?: string; decision?: AboutYouDecision };
+export const ABOUT_YOU_DECISIONS = ['added', 'dismissed'] as const;
+export type AboutYouDecision = (typeof ABOUT_YOU_DECISIONS)[number];
+// The answer to a card: Add (or Change, for a change) or Dismiss. The server answers `{ message }`, the reply with the
+// card as it is now, and publishes it to the person's other pages.
+export const AboutYouAnswerSchema = z.strictObject({ decision: z.enum(['add', 'dismiss']) });
+export type AboutYouAnswer = z.infer<typeof AboutYouAnswerSchema>;
 
 export const SNOOZE_CHOICES = ['10m', '1h', '3h', 'tomorrow'] as const;
 export const SnoozeSchema = z.strictObject({ choice: z.enum(SNOOZE_CHOICES) });

@@ -140,6 +140,8 @@ export function useChat(assistantId: string, spaceId: string) {
 
   // Reads the chat again, as after a file of its messages was deleted elsewhere.
   const reloadChat = useCallback(() => reload.current(), []);
+  // A message as the server answered it, as after an About you card was answered.
+  const take = useCallback((message: ChatMessage) => dispatch({ type: 'merge', messages: [message] }), []);
 
   return {
     ...state,
@@ -154,5 +156,6 @@ export function useChat(assistantId: string, spaceId: string) {
     earlier,
     loadingEarlier,
     reload: reloadChat,
+    take,
   };
 }

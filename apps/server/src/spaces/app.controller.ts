@@ -26,6 +26,7 @@ import {
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
@@ -44,6 +45,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { AboutYouSuggestions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
 import { ChatService } from '../chat/chat.service';
 import { ChatSearch } from '../chat/chat-search';
@@ -121,6 +123,7 @@ export class AppController {
     @Inject(UsageService) private readonly usage: UsageService,
     @Inject(ChatService) private readonly chat: ChatService,
     @Inject(ManualRuns) private readonly manual: ManualRuns,
+    @Inject(AboutYouSuggestions) private readonly suggestions: AboutYouSuggestions,
   ) {}
 
   // The models a person can choose for an assistant, and the server's defaults. Only each connection's name and chat
@@ -248,11 +251,24 @@ export class AppController {
   @UseGuards(SignedInGuard)
   @HttpCode(204)
   async saveAboutYou(@Req() request: AuthedRequest, @Body() body: unknown) {
-    const { aboutYou } = parseBody(AboutYouSchema, body);
-    await this.db
-      .update(user)
-      .set({ aboutYou })
-      .where(eq(user.id, userId(request)));
+    const { aboutYou, before } = parseBody(AboutYouSchema, body);
+    // Under the person's lock, as a suggestion is added: a save written from an older text never erases a line added
+    // meanwhile. The text stays in the page's box, and a second Save replaces what is there now.
+    await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ aboutYou: user.aboutYou })
+        .from(user)
+        .where(eq(user.id, userId(request)))
+        .for('update');
+      if (before !== undefined && row && row.aboutYou !== before)
+        throw new ConflictException(
+          'About you changed while you were editing it, perhaps because you added a suggestion. Nothing was saved. Your text is still in the box: save again to replace About you with it.',
+        );
+      await tx
+        .update(user)
+        .set({ aboutYou })
+        .where(eq(user.id, userId(request)));
+    });
   }
 
   // The AI use of the person's own space; nobody else's, the admin's neither.
@@ -340,6 +356,8 @@ export class AppController {
       .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
       .where(and(eq(spaces.id, id), eq(spaces.userId, owner)));
     await this.chat.closeApprovalsOf({ assistantIds: inside.map((each) => each.id) });
+    // Its assistants' cards for About you go with their chats; what the person dismissed stays.
+    await this.suggestions.forgetWaiting(this.db, { assistantIds: inside.map((each) => each.id) });
     const deleted = await this.db
       .delete(spaces)
       .where(and(eq(spaces.id, id), eq(spaces.userId, owner)))
@@ -438,6 +456,8 @@ export class AppController {
       throw new BadRequestException('Make another assistant the main one before deleting this one');
     // Its replies that wait for an approval are woken and end first.
     await this.chat.closeApprovalsOf({ assistantIds: [row.id] });
+    // Its cards for About you go with its chat; what the person dismissed stays, so that it is not suggested again.
+    await this.suggestions.forgetWaiting(this.db, { assistantIds: [row.id] });
     await this.db.delete(assistants).where(eq(assistants.id, row.id));
     await this.manual.abortDeleted();
   }
