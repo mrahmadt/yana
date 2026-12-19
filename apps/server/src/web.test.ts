@@ -15,27 +15,44 @@ const BUILT = {
   'assets/RethinkSans-VF-DKNCwTQx.ttf': { body: '\u0000\u0001font'.repeat(200), type: /^font\/ttf$/ },
 };
 
-let dir: string;
-let fastify: FastifyInstance;
+// Files that sit in assets/ without being part of the build, as a dated release note or a hand-made data file.
+const UNLISTED = ['assets/release-20261219.html', 'assets/schedule-20261219.js', 'assets/updates-20261219.json'];
 
-beforeAll(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'yana-web-'));
+const LIST = Object.keys(BUILT).flatMap((name) => [name, `${name}.br`, `${name}.gz`]);
+
+const servers: { dir: string; fastify: FastifyInstance }[] = [];
+
+// `list` is the content of built-assets.json, or undefined for a build without one.
+async function serveBuild(list: string | undefined) {
+  const dir = mkdtempSync(join(tmpdir(), 'yana-web-'));
   mkdirSync(join(dir, 'assets'));
   writeFileSync(join(dir, 'index.html'), '<script type="module" src="/assets/index-BqPx5JBS.js"></script>');
   writeFileSync(join(dir, 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   writeFileSync(join(dir, 'assets/plain.js'), 'console.log("not versioned");');
+  for (const name of UNLISTED) writeFileSync(join(dir, name), 'not from the build');
   for (const [name, { body }] of Object.entries(BUILT)) {
     writeFileSync(join(dir, name), body);
     writeFileSync(join(dir, `${name}.br`), brotliCompressSync(body));
     writeFileSync(join(dir, `${name}.gz`), gzipSync(body));
   }
-  fastify = Fastify();
+  if (list !== undefined) writeFileSync(join(dir, 'built-assets.json'), list);
+  const fastify = Fastify();
   await serveWeb(fastify, dir);
+  servers.push({ dir, fastify });
+  return fastify;
+}
+
+let fastify: FastifyInstance;
+
+beforeAll(async () => {
+  fastify = await serveBuild(JSON.stringify(LIST));
 });
 
 afterAll(async () => {
-  await fastify.close();
-  rmSync(dir, { recursive: true, force: true });
+  for (const server of servers) {
+    await server.fastify.close();
+    rmSync(server.dir, { recursive: true, force: true });
+  }
 });
 
 const get = (url: string, headers: Record<string, string> = {}, method: 'GET' | 'HEAD' = 'GET') =>
@@ -114,6 +131,25 @@ describe('serveWeb', () => {
     const again = await get('/', { 'if-none-match': etag });
     expect(again.statusCode).toBe(304);
     expect(again.headers['cache-control']).toBe('no-cache');
+  });
+
+  it('keeps for long only the files that the build lists', async () => {
+    for (const url of [...UNLISTED.map((name) => `/${name}`), '/built-assets.json']) {
+      const response = await get(url, { 'accept-encoding': 'br, gzip' });
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['cache-control']).toBe('no-cache');
+    }
+    // An older or hand-made build has no list, or a broken one, or one that names the page or data files.
+    const pages = ['index.html', 'assets/release-20261219.html', 'assets/updates-20261219.json'];
+    const lists = [undefined, '{', '{"assets/index-BqPx5JBS.js":true}', JSON.stringify(pages)];
+    for (const list of lists) {
+      const other = await serveBuild(list);
+      for (const url of ['/assets/index-BqPx5JBS.js', '/', ...UNLISTED.map((name) => `/${name}`)]) {
+        const response = await other.inject({ url, headers: { 'accept-encoding': 'br, gzip' } });
+        expect(response.statusCode).toBe(200);
+        expect(response.headers['cache-control']).toBe('no-cache');
+      }
+    }
   });
 
   it('leaves the API to its own answers', async () => {

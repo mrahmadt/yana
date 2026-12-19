@@ -12,8 +12,10 @@ export default defineConfig({
         order: 'post',
         handler(_options, bundle) {
           // Compress the final assets once, before they cross the tunnel. Keep the originals too.
+          // built-assets.json lists them with their copies: the server keeps only these for long.
+          const built: string[] = [];
           for (const file of Object.values(bundle)) {
-            if (!/\.(js|css|ttf)$/.test(file.fileName)) continue;
+            if (!/^assets\/[^/]+\.(js|css|ttf)$/.test(file.fileName)) continue;
             const source = file.type === 'chunk' ? Buffer.from(file.code) : Buffer.from(file.source);
             const mode = file.fileName.endsWith('.ttf') ? constants.BROTLI_MODE_FONT : constants.BROTLI_MODE_TEXT;
             const brotli = brotliCompressSync(source, {
@@ -25,7 +27,9 @@ export default defineConfig({
             });
             this.emitFile({ type: 'asset', fileName: `${file.fileName}.br`, source: brotli });
             this.emitFile({ type: 'asset', fileName: `${file.fileName}.gz`, source: gzipSync(source) });
+            built.push(file.fileName, `${file.fileName}.br`, `${file.fileName}.gz`);
           }
+          this.emitFile({ type: 'asset', fileName: 'built-assets.json', source: JSON.stringify(built.sort()) });
         },
       },
     },
