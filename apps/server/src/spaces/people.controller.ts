@@ -26,6 +26,7 @@ import { APIError } from 'better-auth/api';
 import { fromNodeHeaders } from 'better-auth/node';
 import { and, asc, eq, ne } from 'drizzle-orm';
 import type { Auth } from '../auth';
+import { ChatService } from '../chat/chat.service';
 import type { Db } from '../db';
 import { user } from '../db/schema';
 import { AdminGuard, type AuthedRequest } from '../guards';
@@ -53,6 +54,7 @@ export class PeopleController {
     @Inject(DB) private readonly db: Db,
     @Inject(AUTH) private readonly auth: Auth,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
+    @Inject(ChatService) private readonly chat: ChatService,
   ) {}
 
   @Get('people')
@@ -115,6 +117,8 @@ export class PeopleController {
   @HttpCode(204)
   async remove(@Req() request: AuthedRequest, @Param('id') id: string) {
     if (id === request.user?.id) throw new BadRequestException('You cannot delete your own account');
+    // Their replies that wait for an approval are woken and end first.
+    await this.chat.closeApprovalsOf({ userId: id });
     await this.auth.api
       .removeUser({ body: { userId: id }, headers: fromNodeHeaders(request.headers) })
       .catch(authProblem);

@@ -1,4 +1,4 @@
-import { DBOS, DBOSClient } from '@dbos-inc/dbos-sdk';
+import { DBOS, DBOSClient, Error as DBOSErrors } from '@dbos-inc/dbos-sdk';
 import { durableCalls, durableTools } from '@dbos-inc/vercel-ai';
 import { type LanguageModel, wrapLanguageModel } from 'ai';
 import type pg from 'pg';
@@ -81,6 +81,23 @@ export async function isFirstRun(tx: pg.Pool, workflowId: string): Promise<boole
   return rows.length === 0;
 }
 
+// The answer to a request for approval, as a reply's workflow waits for it: sent in the transaction of `tx`, where the
+// request's row is answered too, so an answered request always wakes its workflow (also one that waits again after a
+// restart). Answers that come while the server is down wait for the workflow in the database.
+const approvalTopic = (id: string) => `approval:${id}`;
+export async function wakeApproval(tx: pg.ClientBase, workflowId: string, approvalId: string): Promise<void> {
+  if (!client) throw new Error('Replies are not ready');
+  await client.sendInTransaction(tx, workflowId, { answered: true }, approvalTopic(approvalId));
+}
+
+// The workflow to wake is gone (an ended reply's, swept).
+export const isMissingWorkflow = (error: unknown) => error instanceof DBOSErrors.DBOSNonExistentWorkflowError;
+
+// Waits in a reply's workflow for that answer, until `deadline` (epoch milliseconds); null when none came by then.
+// DBOS saves what it received, so a recovered reply gets the same answer.
+export const waitApproval = (approvalId: string, deadline: number) =>
+  DBOS.recv<{ answered: true }>(approvalTopic(approvalId), { deadlineEpochMS: deadline });
+
 // Ends a workflow that has not started yet or is running, as when the person stops a queued reply.
 export async function cancelReply(workflowId: string): Promise<void> {
   await DBOS.cancelWorkflow(workflowId);
@@ -128,15 +145,17 @@ export async function workflowState(workflowId: string): Promise<string | null> 
 }
 
 // Deletes the workflows of replies that have ended, with their saved model answers and tool results. Run outside any
-// workflow, from a timer. `keep`: workflows whose reply can still go on (Keep going) stay.
-export async function sweepEnded(keep: (workflowId: string) => Promise<boolean> = async () => false): Promise<number> {
+// workflow, from a timer. `keep`: of these workflows, those that stay.
+export async function sweepEnded(
+  keep: (workflowIds: string[]) => Promise<Set<string>> = async () => new Set(),
+): Promise<number> {
   const ended = await DBOS.listWorkflows({
     workflowName: 'reply',
     status: ['SUCCESS', 'ERROR', 'CANCELLED', 'MAX_RECOVERY_ATTEMPTS_EXCEEDED'],
     limit: 200,
   });
-  const ids: string[] = [];
-  for (const workflow of ended) if (!(await keep(workflow.workflowID))) ids.push(workflow.workflowID);
+  const kept = await keep(ended.map((workflow) => workflow.workflowID));
+  const ids = ended.map((workflow) => workflow.workflowID).filter((id) => !kept.has(id));
   if (ids.length > 0) await DBOS.deleteWorkflows(ids);
   return ids.length;
 }

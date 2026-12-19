@@ -1,4 +1,4 @@
-import { type AssistantView, activityOf, defaultKite, KITE_COLOURS, KITE_SHAPES, KITES } from '@app/contracts';
+import { type AssistantView, defaultKite, KITE_COLOURS, KITE_SHAPES, KITES, stateOf } from '@app/contracts';
 import { Check } from 'lucide-react';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -102,7 +102,8 @@ export function AssistantMark({
 }) {
   const still = useLessMotion();
   const justDone = useDone(assistant.id);
-  const activity = activityOf(assistant.newest);
+  // Needs you wins over Working.
+  const activity = stateOf(assistant.newest);
   const state: MotionState = activity === 'ready' && justDone ? 'done' : activity;
   // Ready sways once when the kite appears, and is still when it comes back after another state.
   const moved = useRef(false);

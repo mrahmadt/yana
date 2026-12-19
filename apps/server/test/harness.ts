@@ -13,7 +13,8 @@ export const PUBLIC_URL = 'http://yana.test';
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 // A Yana server on a disposable PostgreSQL. `url` is where it listens, for requests that must stream.
-export async function startYana() {
+// `options`: settings that a test changes, as the practice action or a short wait for approval.
+export async function startYana(options: Partial<Config> = {}) {
   const container = await new PostgreSqlContainer('pgvector/pgvector:0.8.7-pg18-trixie').start();
   const db = createDb(container.getConnectionUri());
   await migrateDb(db.db);
@@ -34,10 +35,12 @@ export async function startYana() {
     // A folder of its own for each server's files.
     FILES_DIR: mkdtempSync(join(tmpdir(), 'yana-files-')),
     WEB_ALLOW_LOOPBACK: true,
+    APPROVAL_PRACTICE: 'off',
+    ...options,
   };
-  const app: NestFastifyApplication = await createApp(config, db.db);
+  let app: NestFastifyApplication = await createApp(config, db.db);
   await app.listen({ port: 0, host: '127.0.0.1' });
-  const { port } = app.getHttpServer().address() as AddressInfo;
+  let { port } = app.getHttpServer().address() as AddressInfo;
 
   // A browser: keeps cookies and sends the Origin header that Better Auth checks.
   function browser() {
@@ -93,17 +96,31 @@ export async function startYana() {
     };
   }
 
-  return {
+  const yana = {
     app,
     db,
+    // The server's settings, which a test may change while it runs.
+    config,
     url: `http://127.0.0.1:${port}`,
     browser,
+    // Stops the server as an update does (replies in progress are left to DBOS), and starts it again on the same
+    // database: `between` runs while it is down.
+    async restart(between?: () => Promise<void>) {
+      await app.close();
+      await between?.();
+      app = await createApp(config, db.db);
+      await app.listen({ port: 0, host: '127.0.0.1' });
+      ({ port } = app.getHttpServer().address() as AddressInfo);
+      yana.app = app;
+      yana.url = `http://127.0.0.1:${port}`;
+    },
     async close() {
       await app.close();
       await db.pool.end();
       await container.stop();
     },
   };
+  return yana;
 }
 
 export type Yana = Awaited<ReturnType<typeof startYana>>;

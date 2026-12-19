@@ -732,7 +732,13 @@
     "soundFailed": "The sound could not be played",
     "deviceSampleFailed": "This device could not read the sample.",
     "yesterday": "Yesterday {{time}}",
-    "dateAndTime": "{{date}}, {{time}}"
+    "dateAndTime": "{{date}}, {{time}}",
+    "approval": {
+      "title": "<name>{{name}}</name> wants to {{action}}",
+      "allow": "Allow once",
+      "deny": "Deny",
+      "messageCounts": "Sending a message counts as Deny."
+    }
   },
   "savedReplies": {
     "title": "Saved replies",
@@ -1113,6 +1119,7 @@
   },
   "activity": {
     "working": "Working…",
+    "needsYou": "Needs you",
     "couldntFinish": "Couldn’t finish",
     "paused": "Paused"
   },
@@ -1145,6 +1152,7 @@
     "state": {
       "main": "main assistant",
       "working": "working",
+      "needsYou": "needs you",
       "couldntFinish": "couldn’t finish",
       "paused": "paused",
       "newReply": "new reply"
