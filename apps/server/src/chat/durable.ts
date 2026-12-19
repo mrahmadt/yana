@@ -99,6 +99,15 @@ export async function isFirstRun(tx: pg.Pool, workflowId: string): Promise<boole
   return rows.length === 0;
 }
 
+// Whether the workflow saved a step of this name: a recovered reply's saved request.
+export async function savedStep(db: pg.Pool, workflowId: string, name: string): Promise<boolean> {
+  const { rows } = await db.query(
+    'select 1 from dbos.operation_outputs where workflow_uuid = $1 and function_name = $2 limit 1',
+    [workflowId, name],
+  );
+  return rows.length > 0;
+}
+
 // The answer to a request for approval, as a reply's workflow waits for it: sent in the transaction of `tx`, where the
 // request's row is answered too, so an answered request always wakes its workflow (also one that waits again after a
 // restart). Answers that come while the server is down wait for the workflow in the database.
