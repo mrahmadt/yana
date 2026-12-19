@@ -53,6 +53,52 @@ function listen(first: Response, check?: Response | Error) {
 }
 
 describe('remote chat events', () => {
+  it('opens at the subscribed revision and falls back to a full refresh on an older server', async () => {
+    const log: string[] = [];
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+      requests.push(new Headers(options.headers).get('chat-revision') ?? '');
+      const message = 'data: {"type":"notices","assistantId":"a"}\n\n';
+      return requests.length === 1
+        ? new Response(`data: {"type":"ping","revision":"start"}\n\n${message}`, {
+            headers: { 'chat-revision': 'ping' },
+          })
+        : new Response(message);
+    });
+    const stop = listenToChats({
+      onOpen: (revision) => log.push(revision ?? 'refresh'),
+      onEvent: (event) => log.push(event.type),
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(250);
+      expect(log).toEqual(['start', 'notices', 'refresh', 'notices']);
+      expect(requests).toEqual(['1', '1']);
+    } finally {
+      stop();
+    }
+  });
+
+  it('refreshes before applying live data that overtook the opening ping', async () => {
+    const log: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response('data: {"type":"notices","assistantId":"a"}\n\ndata: {"type":"ping","revision":"late"}\n\n', {
+          headers: { 'chat-revision': 'ping' },
+        }),
+    );
+    const stop = listenToChats({
+      onOpen: (revision) => log.push(revision ?? 'refresh'),
+      onEvent: (event) => log.push(event.type),
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(log).toEqual(['refresh', 'notices']);
+    } finally {
+      stop();
+    }
+  });
+
   it('waits until the advertised reset even when it is more than a timer can hold', async () => {
     const month = 30 * 24 * 60 * 60;
     const stream = listen(paused(month));

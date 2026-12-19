@@ -33,7 +33,7 @@ export function AppShell() {
   const { t } = useTranslation();
   const status = useSetupStatus();
   const session = useSession();
-  const me = useMe(session.user?.id);
+  const me = useMe(session.user?.id, session.pending);
   const location = useLocation();
   const { spaceId, assistantId } = useParams();
   const [drawer, setDrawer] = useState<string | null>(null);
