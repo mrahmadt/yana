@@ -795,6 +795,7 @@ export default interface Resources {
         "undo": "Undo",
         "unsaved": "Unsaved changes"
       },
+      "assistantsIn": "Assistants in {{name}}",
       "back": "Back",
       "backTo": "Back to {{name}}",
       "captions": {
@@ -846,6 +847,7 @@ export default interface Resources {
         "spec_other": "{{count}} CPUs · {{memory}} GB of memory",
         "tooBig": "This size does not fit this server. Choose fewer CPUs or less memory."
       },
+      "currentAssistant": "Current assistant",
       "effort": {
         "advanced": "Advanced: adjust the numbers of each level",
         "advancedText": "Changes apply to new replies only. The stuck guard always stays on: it ends a reply that keeps repeating the same action or failing.",
@@ -1021,6 +1023,7 @@ export default interface Resources {
         "timeZoneHint": "Routines and times of this space's assistants use it.",
         "yourTimeZone": "Your time zone ({{zone}})"
       },
+      "switchAssistant": "Switch assistant, current: {{name}}",
       "title": "Settings"
     },
     "setup": {
