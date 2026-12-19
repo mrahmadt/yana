@@ -170,13 +170,15 @@ export class RoutineWork {
       ...(input.advanced && { memory_search: memorySearch(this.facts, task.assistantId, run) }),
     };
     const description = toolsTextOf(offered);
-    let content = input.content;
-    const fixed = cost(system) + cost(description);
+    // Earlier reports are optional on every model call. Let the oldest yield to a new tool result.
+    const reports: { role: 'user'; content: string }[] = [];
+    let estimate = rawTokens(system) + rawMessage(input.content) + rawTokens(description);
     for (const report of input.reports ?? []) {
-      if (fixed + rawMessage(content + report) * UNCALIBRATED > room) break;
-      content += report;
+      const withReport = estimate + rawMessage(report);
+      if (withReport * UNCALIBRATED > room) break;
+      estimate = withReport;
+      reports.unshift({ role: 'user', content: report });
     }
-    const estimate = rawTokens(system) + rawMessage(content) + rawTokens(description);
     const left = room - estimate * UNCALIBRATED;
     if (left < 0) throw new Error('Task too long');
     pageRoom = Math.max(400, Math.floor(left / 2 / UNCALIBRATED) * 4);
@@ -196,7 +198,7 @@ export class RoutineWork {
       {
         system,
         systemWithoutTools,
-        messages: [{ role: 'user', content, keep: true }],
+        messages: [...reports, { role: 'user', content: input.content, keep: true }],
         tools,
         callIds: [],
         durable: durableReply,
@@ -216,11 +218,17 @@ export class RoutineWork {
     let text = '';
     let turn = '';
     let called = false;
+    let finished = false;
+    const pending = new Set<string>();
     for await (const part of stream) {
       signal.throwIfAborted();
       if (part.type === 'text') turn += part.text;
-      else if (part.type === 'tool-call' && !part.own) called = true;
+      else if (part.type === 'tool-call') {
+        pending.add(part.id);
+        if (!part.own) called = true;
+      } else if (part.type === 'tool-result') pending.delete(part.id);
       else if (part.type === 'usage') {
+        finished = !part.incomplete;
         text = called ? '' : turn;
         turn = '';
         called = false;
@@ -230,7 +238,7 @@ export class RoutineWork {
     }
     if (!text.trim()) throw new Error('No routine result');
     const quiet = task.onlyWhenNeeded && text.trim() === QUIET;
-    if (quiet && failedCheck) throw new Error('Could not verify the task');
+    if (quiet && (failedCheck || !finished || pending.size > 0)) throw new Error('Could not verify the task');
     return { text, sources, quiet };
   }
 }

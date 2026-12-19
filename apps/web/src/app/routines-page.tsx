@@ -36,6 +36,24 @@ export function RoutinesPage() {
 
 const titleOf = (r: Routine) => r.name || r.message;
 
+// The timer moves a repeating task's next slot while the editor is open. Accept that new
+// occurrence only when the saved instruction, settings and original local schedule still match.
+function editingVersion(opened: Routine, latest: Routine | undefined) {
+  if (opened.kind !== 'work' || latest?.kind !== 'work' || !opened.schedule?.repeat || !latest.schedule) return opened;
+  const original = opened.schedule;
+  const current = latest.schedule;
+  return opened.name === latest.name &&
+    opened.message === latest.message &&
+    opened.onlyWhenNeeded === latest.onlyWhenNeeded &&
+    original.enabled === current.enabled &&
+    original.done === current.done &&
+    original.start?.date === current.start?.date &&
+    original.start?.time === current.start?.time &&
+    JSON.stringify(original.repeat) === JSON.stringify(current.repeat)
+    ? latest
+    : opened;
+}
+
 // Use UTC only as a formatting frame: 09:00 in the space must still read 09:00 on a device abroad.
 function When({
   reminder,
@@ -232,7 +250,7 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
     } catch (e) {
       setError(errorText(e));
       if (method === 'PATCH') setFailedId(id);
-      if (e instanceof ApiError && e.status === 404) void list.refetch();
+      if (e instanceof ApiError && (e.status === 404 || e.status === 409)) void list.refetch();
       if (e instanceof ApiError && e.status === 409)
         void client.invalidateQueries({ queryKey: ['routine-preview', userId, path] });
     } finally {
@@ -439,7 +457,14 @@ function Routines({ userId, assistantId }: { userId: string; assistantId: string
       >
         {editing && (
           <Editor
-            reminder={editing}
+            reminder={
+              editing === 'new'
+                ? editing
+                : editingVersion(
+                    editing,
+                    routines.find((row) => row.id === editing.id),
+                  )
+            }
             assistantName={assistant.data.name}
             path={path}
             userId={userId}
@@ -533,7 +558,7 @@ function Editor({
     JSON.stringify(draft) === JSON.stringify(original) &&
     (!task || (manual === !task.schedule && onlyWhenNeeded === task.onlyWhenNeeded));
   const { date, time, repeat } = draft;
-  const schedule = { date, time, repeat, version: draft.version };
+  const schedule = { date, time, repeat, version: when?.occurrenceId };
   const windowed = repeat?.kind === 'interval' && repeat.days;
   const repeatProps = {
     repeat: repeat ?? null,

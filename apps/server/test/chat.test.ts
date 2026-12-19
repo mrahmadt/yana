@@ -40,6 +40,7 @@ function startFakeAi() {
     hold: false,
     // The answer ends after its first piece, as when a connection is cut.
     cut: false,
+    finishReason: 'stop',
     // Tool calls that the next answers make, one answer each, before the answers with text.
     calls: [] as { name: string; args: (Record<string, unknown> | ((history: string) => Record<string, unknown>))[] }[],
     reuseCallId: false,
@@ -258,7 +259,7 @@ function startFakeAi() {
         return;
       }
       for (const piece of rest) send(response, { content: piece });
-      send(response, {}, 'stop');
+      send(response, {}, state.finishReason);
       sendUsage(response);
       response.end('data: [DONE]\n\n');
     });
@@ -1602,6 +1603,69 @@ describe('manual routine work', () => {
       expect((await row()).lastStatus).toBe('failed');
       expect((await messagesOf(admin, id)).every((m) => m.text !== 'NO_REPORT')).toBe(true);
     } finally {
+      ai.reply = normal;
+      ai.calls = [];
+    }
+  });
+
+  it('does not accept a truncated silence marker for scheduled work', async () => {
+    const { runs, history } = await scheduled(true);
+    const normal = ai.reply;
+    try {
+      ai.reply = ['NO_REPORT'];
+      ai.finishReason = 'length';
+      await admin.post(runs);
+      await vi.waitFor(async () => expect((await history())[0]?.status).not.toBe('running'), { timeout: 8000 });
+      expect((await history())[0]?.status).toBe('failed');
+    } finally {
+      ai.reply = normal;
+      ai.finishReason = 'stop';
+    }
+  });
+
+  it('does not silence an unfinished provider search for scheduled work', async () => {
+    const { runs, wait } = await scheduled(true);
+    const stream = vi.spyOn(yana.app.get(AiService), 'streamReply').mockImplementationOnce(async function* () {
+      yield { type: 'tool-call', own: true, name: 'web_search', id: 'pending' };
+      yield { type: 'text', text: 'NO_REPORT' };
+      yield {
+        type: 'usage',
+        step: 0,
+        usage: { input: 20, output: 2, reasoning: null, cacheRead: null, cacheWrite: null },
+      };
+    });
+    try {
+      await admin.post(runs);
+      await wait('failed');
+    } finally {
+      stream.mockRestore();
+    }
+  });
+
+  it('drops an earlier report before losing the current lookup on a small model for scheduled work', async () => {
+    const { runs, wait, history } = await scheduled(true);
+    const normal = ai.reply;
+    const limits = vi.spyOn(yana.app.get(AiService), 'windowOf');
+    try {
+      ai.reply = [`Old report: ${'q'.repeat(1950)}`];
+      const first = await admin.post(runs);
+      await wait('complete');
+      const { rows } = await yana.db.pool.query('select estimate from ai_usage where routine_run_id=$1', [
+        first.json.id,
+      ]);
+      // Room for either the earlier report or the current tool exchange, not both.
+      limits.mockResolvedValue({ window: 2 * rows[0].estimate + 1800, maxOutput: 512 });
+      const before = ai.requests.length;
+      ai.reply = ['Could not verify the new timetable.'];
+      ai.calls.push({ name: 'web_fetch', args: [{ url: `https://unmentioned.invalid/${'a'.repeat(1100)}` }] });
+      await admin.post(runs);
+      await vi.waitFor(async () => expect((await history())[0]?.status).not.toBe('running'), { timeout: 8000 });
+      expect(JSON.stringify(ai.requests[before]?.messages)).toContain('Old report:');
+      expect((await history())[0].status).toBe('complete');
+      expect(JSON.stringify(ai.requests[before + 1]?.messages)).toContain('Find a train.');
+      expect(JSON.stringify(ai.requests[before + 1]?.messages)).not.toContain('Old report:');
+    } finally {
+      limits.mockRestore();
       ai.reply = normal;
       ai.calls = [];
     }
