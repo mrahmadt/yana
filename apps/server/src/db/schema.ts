@@ -401,6 +401,8 @@ export const messages = pgTable(
     // rule of attached files counts from the end of the previous reply.
     model: text('model'),
     endedAt: timestamp('ended_at', { withTimezone: true }),
+    // A reminder snoozed until then; the timer sends its words again.
+    snoozeAt: timestamp('snooze_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -409,6 +411,7 @@ export const messages = pgTable(
     uniqueIndex('messages_one_streaming_idx').on(table.chatId).where(sql`${table.status} = 'streaming'`),
     // The few replies that keep what Keep going or a later reply of their task goes on from, for the hourly expiry.
     index('messages_continuation_idx').on(table.id).where(sql`${table.continuation} is not null`),
+    index('messages_snooze_idx').on(table.snoozeAt).where(sql`${table.snoozeAt} is not null`),
   ],
 );
 

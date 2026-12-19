@@ -1,0 +1,2 @@
+ALTER TABLE "messages" ADD COLUMN "snooze_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "messages_snooze_idx" ON "messages" USING btree ("snooze_at") WHERE "messages"."snooze_at" is not null;

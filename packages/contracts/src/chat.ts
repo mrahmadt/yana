@@ -104,8 +104,22 @@ export type ToolCall = {
   proposal?: RoutineProposal;
 };
 
+export const SNOOZE_CHOICES = ['10m', '1h', '3h', 'tomorrow'] as const;
+export const SnoozeSchema = z.strictObject({ choice: z.enum(SNOOZE_CHOICES) });
+
 export type RoutineMessage =
-  | { kind: 'reminder'; dueAt: string; timeZone: string }
+  | {
+      kind: 'reminder';
+      dueAt: string;
+      timeZone: string;
+      // Sent again by Snooze.
+      snoozed?: boolean;
+      // Snoozed until this instant, shown in `snoozeZone` (the space's zone when it was snoozed).
+      snoozedUntil?: string | null;
+      snoozeZone?: string;
+      // Raised by every snooze change, so that an open page takes the newer copy of the message.
+      revision?: number;
+    }
   | {
       kind: 'failure';
       assistantId: string;
@@ -239,6 +253,9 @@ function newer(current: ChatMessage, next: ChatMessage): ChatMessage {
   // A message that waited only stops waiting (it joined, or a reply answered it, or Stop ended it).
   if (current.role === 'user') return current.delivery === 'waiting' && next.delivery !== 'waiting' ? next : current;
   if (next.attempt !== current.attempt) return next.attempt > current.attempt ? next : current;
+  // A reminder changes only by Snooze, which raises its revision.
+  if (current.routine?.kind === 'reminder' && next.routine?.kind === 'reminder')
+    return (next.routine.revision ?? 0) > (current.routine.revision ?? 0) ? next : current;
   // An ended reply only gains calls afterwards, as when memory learns from it: the copy with more is the later one.
   // Keep going is only ever taken away within a try: the copy without it is the later one.
   if (current.status !== 'streaming' && next.status !== 'streaming') {
