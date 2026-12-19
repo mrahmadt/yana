@@ -526,6 +526,8 @@ export default interface Resources {
       "model": {
         "assistant": "Assistant’s model ({{name}})",
         "assistantEffort": "Follows the assistant’s model.",
+        "assistantPlain": "Assistant’s model",
+        "failed": "Couldn’t load the models.",
         "gone": "{{name}} (not available)",
         "hint": "Used for the whole run, including searches and the report. Replies in the chat use the assistant’s model.",
         "label": "Model",
@@ -1037,7 +1039,8 @@ export default interface Resources {
             "xhigh": "Extra high"
           },
           "noSetting": "This model has no effort setting.",
-          "providerDefault": "Provider default"
+          "providerDefault": "Provider default",
+          "unavailable": "{{name}} (not available)"
         },
         "intro": "Connect an AI you already use, then choose your models. Every assistant on this server uses these connections.",
         "loading": "Loading AI connections…",

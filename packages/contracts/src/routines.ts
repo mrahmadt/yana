@@ -161,8 +161,8 @@ export type RoutineProposal = {
   timeZone: string;
   before?: WorkPlan & { id: string; version: string };
   after: WorkPlan;
-  // The task's own model, by name, when an edit keeps one. Shown only; saving never takes a model from the card.
-  modelName?: string;
+  // The task's own model when an edit keeps one. Shown only; saving never takes a model from the card.
+  model?: ModelRef;
   decision?: 'saved' | 'dismissed';
   routineId?: string;
 };

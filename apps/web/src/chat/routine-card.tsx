@@ -5,6 +5,7 @@ import { useContext, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { api, errorText } from '../api';
+import { modelName, useModelChoices } from '../app/model-names';
 import { NextTimes, RepeatDescription } from '../app/repeat-fields';
 import { Button } from '../components/ui';
 import { Approvals } from './approval-card';
@@ -67,6 +68,7 @@ export function RoutineCard({
   const [busy, setBusy] = useState<'save' | 'dismiss' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { id, assistantId, decision, routineId, before, after, timeZone } = proposal;
+  const models = useModelChoices(!!proposal.model);
   if (decision || !active || !chat)
     return (
       <li className="tool-line">
@@ -115,8 +117,10 @@ export function RoutineCard({
         <div className="tight">
           {before && <span className="label">{t('routines.proposal.after')}</span>}
           <Plan plan={after} timeZone={timeZone} />
-          {proposal.modelName && (
-            <span className="supporting">{t('routines.model.row', { name: proposal.modelName })}</span>
+          {proposal.model && (
+            <span className="supporting">
+              {t('routines.model.row', { name: modelName(models.data, proposal.model) })}
+            </span>
           )}
         </div>
         <div className="tight supporting">
