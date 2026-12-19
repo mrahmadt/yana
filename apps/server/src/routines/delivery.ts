@@ -2,7 +2,7 @@ import type { ChatEvent, ChatMessage, RoutineMessage } from '@app/contracts';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { messageView } from '../chat/message-view';
 import type { Db } from '../db';
-import { chats, messages, routineRuns } from '../db/schema';
+import { chats, messages, routineEvents, routineRuns } from '../db/schema';
 
 type Tx = Pick<Db, 'insert' | 'select' | 'update' | 'delete'>;
 
@@ -15,6 +15,11 @@ export async function trimHistory(tx: Tx, routineId: string) {
     .orderBy(desc(sql`${routineRuns.status} = 'running'`), desc(routineRuns.firedAt))
     .offset(20);
   await tx.delete(routineRuns).where(inArray(routineRuns.id, older));
+}
+
+// Requests waiting at an address do not survive a pause, a new instruction or another trigger.
+export async function dropWaiting(tx: Pick<Db, 'delete'>, routineId: string) {
+  await tx.delete(routineEvents).where(and(eq(routineEvents.routineId, routineId), eq(routineEvents.claimed, false)));
 }
 
 // Called in the same transaction that records the run. Share the chat lock with Send and reset;

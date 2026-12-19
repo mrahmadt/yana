@@ -2,17 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { DBOS } from '@dbos-inc/dbos-sdk';
 import { ConflictException, Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/node-postgres';
-import type pg from 'pg';
 import { enqueueWork, WORK_FLOW, workflowState, workWorkflowId } from '../chat/durable';
 import { ChatEvents } from '../chat/events';
-import { type Db, schema } from '../db';
+import type { Db } from '../db';
 import { aiUsage, assistants, routineRuns, routines } from '../db/schema';
 import { looksLikeSecret } from '../memory/secret-like';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
-import { deliver, trimHistory } from './delivery';
+import { deliver, dropWaiting, trimHistory } from './delivery';
+import { RoutineHooks } from './hooks';
 import { mine, missing, type RoutineOwner, RoutinesService } from './routines.service';
+import { runTransaction } from './run-transaction';
 import { RoutineWork, WorkFailure } from './work';
 
 // Bind before DBOS launches. Work queued before retries were added has only a run ID.
@@ -21,17 +21,6 @@ DBOS.registerWorkflow(async (runId: string, retried?: boolean) => runner.execute
 const active = (id: string) => and(eq(routineRuns.id, id), eq(routineRuns.status, 'running'));
 const attempt = (id: string, retried: boolean) =>
   and(active(id), eq(routineRuns.retried, retried), isNull(routineRuns.retryAt));
-
-// Run now and timer starts need the same connection for the run row and its queue entry.
-export async function runTransaction<T>(db: Db, work: (tx: Db, client: pg.PoolClient) => Promise<T>) {
-  const pool = (db as unknown as { $client: pg.Pool }).$client;
-  const client = await pool.connect();
-  try {
-    return await drizzle(client, { schema }).transaction((tx) => work(tx, client));
-  } finally {
-    client.release();
-  }
-}
 
 @Injectable()
 export class ManualRuns implements OnModuleDestroy {
@@ -44,6 +33,7 @@ export class ManualRuns implements OnModuleDestroy {
     @Inject(RoutinesService) private readonly definitions: RoutinesService,
     @Inject(RoutineWork) private readonly work: RoutineWork,
     @Inject(ChatEvents) private readonly events: ChatEvents,
+    @Inject(RoutineHooks) private readonly hooks: RoutineHooks,
   ) {
     runner = this;
   }
@@ -62,6 +52,7 @@ export class ManualRuns implements OnModuleDestroy {
         .where(and(mine(owner), eq(routines.id, routineId)))
         .for('update');
       if (!row) throw missing();
+      await this.hooks.checkManual(tx, row);
       const { now, timeZone } = await this.definitions.clock(tx, owner);
       const [run] = await tx
         .insert(routineRuns)
@@ -108,6 +99,16 @@ export class ManualRuns implements OnModuleDestroy {
     await DBOS.cancelWorkflow(workflowId).catch((error) =>
       this.logger.warn(`Could not cancel routine: ${kindOf(error)}`),
     );
+    await this.startNext(routineId);
+  }
+
+  // Requests that came during a run go to the next one. Inside a run's workflow the queue entry must be written by a
+  // step. The timer tries again if this fails.
+  private async startNext(routineId: string) {
+    await DBOS.runStep(
+      () => this.hooks.next(routineId).catch((error) => this.logger.warn(`Could not start routine: ${kindOf(error)}`)),
+      { name: 'next' },
+    );
   }
 
   // Deleting an assistant, space or person cascades to its run rows. Stop outstanding calls too,
@@ -141,7 +142,7 @@ export class ManualRuns implements OnModuleDestroy {
       if (!current || controller.signal.aborted) return;
       const { task } = current;
       const startedAt = run.startedAt;
-      const dueAt = run.manual ? undefined : run.dueAt;
+      const dueAt = run.manual || task.webhook ? undefined : run.dueAt;
       const result = await this.work.perform(
         task,
         runId,
@@ -188,6 +189,7 @@ export class ManualRuns implements OnModuleDestroy {
         );
       });
       if (event) this.events.publish(task.userId, event);
+      if (task.webhook) await this.startNext(task.id);
     } catch (error) {
       if (this.closing) return new Promise<never>(() => {});
       if (controller.signal.aborted) return;
@@ -229,7 +231,8 @@ export class ManualRuns implements OnModuleDestroy {
         .returning({ timeZone: routineRuns.timeZone });
       if (!won) return;
       const failures = task.failures + 1;
-      const paused = failures >= 3 && task.enabled && !task.done && !!task.date;
+      const paused = failures >= 3 && task.enabled && !task.done && (!!task.date || task.webhook);
+      if (paused) await dropWaiting(tx, task.id);
       await tx
         .update(routines)
         .set({
@@ -238,7 +241,7 @@ export class ManualRuns implements OnModuleDestroy {
           ...(paused && { enabled: false, autoPaused: true, occurrenceId: randomUUID() }),
         })
         .where(eq(routines.id, task.id));
-      if (!paused && task.causes.includes(reason)) return;
+      if (!paused && task.causes.includes(reason)) return { routineId: task.id };
       const event = await deliver(tx, task, '', {
         kind: 'failure',
         assistantId: task.assistantId,
@@ -248,9 +251,10 @@ export class ManualRuns implements OnModuleDestroy {
         reason,
         paused,
       });
-      return { userId: task.userId, event };
+      return { routineId: task.id, userId: task.userId, event };
     });
-    if (delivery) this.events.publish(delivery.userId, delivery.event);
+    if (delivery?.event && delivery.userId) this.events.publish(delivery.userId, delivery.event);
+    if (delivery) await this.startNext(delivery.routineId);
   }
 
   // The timer claims a due retry and enqueues the alternate workflow in one transaction.

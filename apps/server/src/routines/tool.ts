@@ -11,6 +11,7 @@ const input = z.object({
   name: z.string().optional(),
   onlyWhenNeeded: z.boolean().optional().describe('Propose: stay silent without a match or news.'),
   endAfterReport: z.boolean().optional().describe('Propose: end a repeat after the first match.'),
+  webhook: z.boolean().optional().describe('Propose: run when another service calls its address, not on a schedule.'),
   minutes: z.number().int().positive().max(5256000).optional().describe('For a delay, whole minutes from the request.'),
   date: z.iso.date().optional().describe('Local YYYY-MM-DD, with time instead of minutes.'),
   time: z.iso.time({ precision: -1 }).optional().describe('Local HH:mm, 24-hour.'),
@@ -36,6 +37,7 @@ export const ROUTINE_GUIDE = [
   '- If future work needs AI, a check, research, or new information, use propose, never save. A card ends this reply. Only the person can save it. For changes use list_work then propose by id; omit unchanged fields.',
   '- Make the task self-contained: resolve references, include subject, source and condition. Say what to report. Set onlyWhenNeeded for conditional updates and specify silence otherwise. For “let me know when” once, repeat and set endAfterReport. Choose daily 09:00 if left open.',
   '- Use minutes for a delay or a local date and time. For repeats use repeat; intervals need every and unit (at least 5 minutes). Omit date and time to start after one interval. Ask if the target or one-time date is unclear. No passwords, PINs or codes.',
+  '- For work that another service starts (a shop, an alarm, a script), propose with webhook and no schedule. Say what to do with each request. The person creates its key on the Routines page; never ask for, invent or repeat a key.',
 ].join('\n');
 
 export const outsideCall = (name: string) =>

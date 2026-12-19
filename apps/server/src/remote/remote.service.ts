@@ -69,6 +69,14 @@ export class RemoteAccessService implements OnApplicationShutdown {
     return ((await this.settings.get()).remote as StoredRemote | null) ?? { mode: 'local' };
   }
 
+  // The address other services use now, by the chosen way only. No call to Yana Cloud.
+  async publicAddress(): Promise<{ url: string; reach: 'cloud' | 'custom' | 'local' }> {
+    const stored = await this.stored();
+    if (stored.mode === 'cloud' && stored.cloud) return { url: stored.cloud.publicUrl, reach: 'cloud' };
+    if (stored.mode === 'custom' && stored.customUrl) return { url: stored.customUrl, reach: 'custom' };
+    return { url: this.config.PUBLIC_URL, reach: 'local' };
+  }
+
   // Called at start: opens the tunnel again when this server uses Yana Cloud.
   async start(): Promise<void> {
     const stored = await this.stored();

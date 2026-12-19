@@ -50,6 +50,8 @@ const TOKEN_SHAPES = [
   /\bAIza[0-9A-Za-z_-]{30,}/,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  // A routine's webhook key.
+  /\byrk_[A-Za-z0-9_-]{20,}/,
 ];
 
 export function looksLikeSecret(text: string): boolean {

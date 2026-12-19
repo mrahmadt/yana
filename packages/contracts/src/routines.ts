@@ -59,19 +59,23 @@ export const ReminderInputSchema = z
     expectedNext: z.iso.datetime().optional(),
   })
   .refine(validWindow, windowError);
-export const WorkInputSchema = z.strictObject({
-  kind: z.literal('work'),
-  name,
-  message: z.string().trim().min(1, 'Write instructions for the assistant.').max(MESSAGE_MAX),
-  // A missing schedule preserves the current one on edit. Explicit null switches to manual only.
-  schedule: z
-    .strictObject({ ...schedule, expectedNext: z.iso.datetime().optional() })
-    .refine(validWindow, windowError)
-    .nullish(),
-  onlyWhenNeeded: z.boolean().optional(),
-  endAfterReport: z.boolean().optional(),
-  version: z.uuid().optional(),
-});
+export const WorkInputSchema = z
+  .strictObject({
+    kind: z.literal('work'),
+    name,
+    message: z.string().trim().min(1, 'Write instructions for the assistant.').max(MESSAGE_MAX),
+    // A missing schedule preserves the current one on edit. Explicit null switches to manual only.
+    schedule: z
+      .strictObject({ ...schedule, expectedNext: z.iso.datetime().optional() })
+      .refine(validWindow, windowError)
+      .nullish(),
+    onlyWhenNeeded: z.boolean().optional(),
+    endAfterReport: z.boolean().optional(),
+    // Started by requests to its own address instead of a schedule.
+    webhook: z.boolean().optional(),
+    version: z.uuid().optional(),
+  })
+  .refine((work) => !work.webhook || !work.schedule, 'Choose a schedule or an address, not both.');
 export const RoutineInputSchema = z.discriminatedUnion('kind', [ReminderInputSchema, WorkInputSchema]);
 export const RoutineSwitchSchema = z.object({ enabled: z.boolean() });
 export const RoutineDecisionSchema = z.strictObject({ decision: z.enum(['save', 'dismiss']) });
@@ -100,9 +104,20 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   failure: RoutineFailure | null;
   autoPaused: boolean;
   lastStatus: RoutineRun['status'] | null;
+  // Started by requests to its address; `enabled` says whether it accepts them.
+  webhook: boolean;
+  enabled: boolean;
+  hasKey: boolean;
+  // Requests refused by the hourly limit since one was last accepted.
+  refused: number;
+  refusedAt: string | null;
 };
+// Where other services send requests, as this server is reached now.
+export type RoutineHook = { url: string; reach: 'cloud' | 'custom' | 'local' };
+export const HOOK_MAX_BYTES = 64 * 1024;
+export const HOOK_RUNS_PER_HOUR = 12;
 // The owner reviews these exact values. Only the decision is sent back by the browser.
-export type WorkPlan = Pick<AssistantWork, 'name' | 'message' | 'onlyWhenNeeded' | 'endAfterReport'> & {
+export type WorkPlan = Pick<AssistantWork, 'name' | 'message' | 'onlyWhenNeeded' | 'endAfterReport' | 'webhook'> & {
   schedule: (LocalMinute & { repeat: Repeat | null; next: string[] }) | null;
   paused: boolean;
   done: boolean;
@@ -150,6 +165,8 @@ export type RoutineRun = {
   timeZone: string;
   missed: number;
   manual: boolean;
+  // Requests to the routine's address that this run handled.
+  events: number;
   status: 'running' | 'complete' | 'stopped' | 'failed' | 'quiet' | 'skipped';
   usage?: UsageTotals;
 };

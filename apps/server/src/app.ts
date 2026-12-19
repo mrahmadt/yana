@@ -16,6 +16,7 @@ import type { Db } from './db';
 import { UPLOAD_PATH } from './files/files.controller';
 import { QuietExceptionFilter } from './quiet-errors';
 import { RemoteAccessService } from './remote/remote.service';
+import { acceptHooks, RoutineHooks } from './routines/hooks';
 import { RoutineScheduler } from './routines/scheduler';
 import { SettingsStore } from './settings/settings-store';
 import { AUTH } from './tokens';
@@ -101,6 +102,7 @@ export async function createApp(config: Config, db: Db): Promise<NestFastifyAppl
     done();
   });
   acceptUploads(fastify);
+  await acceptHooks(fastify, () => app.get(RoutineHooks));
   await mountAuth(fastify, app.get<Auth>(AUTH), config.PUBLIC_URL);
   const webDir = config.WEB_DIR ?? join(import.meta.dirname, '../../web/dist');
   if (existsSync(join(webDir, 'index.html'))) await serveWeb(fastify, webDir);

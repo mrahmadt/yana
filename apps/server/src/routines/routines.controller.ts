@@ -10,6 +10,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Inject,
   Param,
@@ -27,6 +28,7 @@ import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { UsageService } from '../settings/usage.service';
 import { DB } from '../tokens';
+import { RoutineHooks } from './hooks';
 import { mine, missing, RoutinesService } from './routines.service';
 import { ManualRuns } from './run';
 
@@ -40,7 +42,28 @@ export class RoutinesController {
     @Inject(RoutinesService) private readonly service: RoutinesService,
     @Inject(ManualRuns) private readonly runs: ManualRuns,
     @Inject(UsageService) private readonly usage: UsageService,
+    @Inject(RoutineHooks) private readonly hooks: RoutineHooks,
   ) {}
+
+  @Get(':routineId/hook')
+  hook(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('routineId', ParseUUIDPipe) routineId: string,
+  ) {
+    return this.hooks.address(scope(request, id), routineId);
+  }
+
+  // The key is in this answer only.
+  @Post(':routineId/hook/key')
+  @Header('cache-control', 'no-store')
+  rotate(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('routineId', ParseUUIDPipe) routineId: string,
+  ) {
+    return this.hooks.rotate(scope(request, id), routineId);
+  }
 
   @Get()
   list(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
@@ -78,6 +101,7 @@ export class RoutinesController {
       timeZone: run.timeZone,
       missed: run.missed,
       manual: run.manual,
+      events: run.events,
       status: run.status,
       usage: usage.get(run.id),
     }));

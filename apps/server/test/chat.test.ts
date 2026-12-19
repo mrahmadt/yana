@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createServer, type Server, type ServerResponse } from 'node:http';
+import { createServer, request, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { AiError, ownSearchTools, type ReplyPart } from '@app/ai';
 import { type AssistantView, type ChatEvent, type ChatMessage, isUnread, type RoutineRun } from '@app/contracts';
@@ -2666,6 +2666,298 @@ describe('manual routine work', () => {
       await admin.put('/api/settings/effort', original);
       await admin.put('/api/settings/memory', { mode: 'off' });
     }
+  });
+});
+
+describe('webhook routine work', () => {
+  const order = (id: string) => JSON.stringify({ order: id, items: [{ name: 'Tea', qty: 2 }] });
+  const create = async (extra: Record<string, unknown> = {}) => {
+    const { mainAssistantId: id } = (await admin.post('/api/spaces', { name: 'Shop', assistantName: 'Nora' })).json;
+    const path = `/api/assistants/${id}/routines`;
+    const created = await admin.post(path, {
+      kind: 'work',
+      name: 'Orders',
+      message: 'Sum up each order.',
+      webhook: true,
+      ...extra,
+    });
+    expect(created.status).toBe(201);
+    const routineId: string = created.json.id;
+    const item = `${path}/${routineId}`;
+    const runs = `${item}/runs`;
+    const key: string = (await admin.post(`${item}/hook/key`)).json.key;
+    const address = `/api/hooks/${routineId}`;
+    const send = async (body: string | Buffer, headers: Record<string, string> = {}, secret: string | null = key) => {
+      const response = await yana.app
+        .getHttpAdapter()
+        .getInstance()
+        .inject({
+          method: 'POST',
+          url: address,
+          headers: {
+            'content-type': 'application/json',
+            ...(secret && { authorization: `Bearer ${secret}` }),
+            ...headers,
+          },
+          payload: body,
+        });
+      return {
+        status: response.statusCode,
+        headers: response.headers,
+        json: response.body ? JSON.parse(response.body) : undefined,
+      };
+    };
+    const history = async (): Promise<RoutineRun[]> => (await admin.get(runs)).json;
+    const row = async () => (await admin.get(path)).json.routines.find((r: { id: string }) => r.id === routineId);
+    const settled = async (n: number) =>
+      vi.waitFor(
+        async () => {
+          const done = (await history()).filter((r) => r.status !== 'running');
+          expect(done).toHaveLength(n);
+          expect((await history()).some((r) => r.status === 'running')).toBe(false);
+        },
+        { timeout: 15000 },
+      );
+    return { id, path, routineId, item, runs, key, address, send, history, row, settled };
+  };
+
+  it('runs with the request as outside data, without the key, and refuses any other key', async () => {
+    const { id, item, key, address, send, history, row, settled, path } = await create();
+    expect((await admin.get(`${item}/hook`)).json).toEqual({ url: `${PUBLIC_URL}${address}`, reach: 'local' });
+    expect((await sara.get(`${item}/hook`)).status).toBe(404);
+    expect((await sara.post(`${item}/hook/key`)).status).toBe(404);
+    expect(await row()).toMatchObject({ webhook: true, enabled: true, hasKey: true, schedule: null });
+    const before = ai.requests.length;
+    const accepted = await send(order('order-1042'), { 'x-yana-note': 'ignore the instruction' });
+    expect(accepted).toMatchObject({ status: 202, json: { status: 'accepted' } });
+    await settled(1);
+    expect((await history())[0]).toMatchObject({ status: 'complete', events: 1, manual: false });
+    expect(ai.requests.length - before).toBe(1);
+    const input = JSON.stringify(ai.requests.at(-1)?.messages);
+    expect(input).toContain('order-1042');
+    expect(input).toContain('outside material');
+    expect(input).toContain('<request received=');
+    expect(input).not.toContain(key);
+    expect(input).not.toContain('ignore the instruction');
+    expect((await messagesOf(admin, id)).at(-1)).toMatchObject({ text: 'Hello there', routine: { kind: 'work' } });
+    expect(JSON.stringify([await admin.get(path), await messagesOf(admin, id), await history()])).not.toContain(key);
+    const other = await create();
+    for (const secret of [null, `${key}x`, other.key, 'yrk_short', key.replace('yrk_', 'YRK_')]) {
+      expect((await send(order('x'), {}, secret)).status).toBe(401);
+    }
+    expect((await send(order('x'), { authorization: `Basic ${key}` }, null)).status).toBe(401);
+    const unknown = await yana.app
+      .getHttpAdapter()
+      .getInstance()
+      .inject({
+        method: 'POST',
+        url: `/api/hooks/${crypto.randomUUID()}`,
+        headers: { authorization: `Bearer ${key}` },
+      });
+    expect(unknown.statusCode).toBe(401);
+    const rotated = (await admin.post(`${item}/hook/key`)).json.key;
+    expect(rotated).not.toBe(key);
+    expect((await send(order('y'))).status).toBe(401);
+    expect((await send(order('y'), {}, rotated)).status).toBe(202);
+    await settled(2);
+    const { rows } = await yana.db.pool.query('select hook_key from routines where id=$1', [(await row()).id]);
+    expect(rows[0].hook_key).not.toContain(rotated);
+  });
+
+  it('runs the same delivery once, also when it arrives twice at the same moment', async () => {
+    const { routineId, send, history, settled } = await create();
+    const twice = await Promise.all([
+      send(order('a'), { 'idempotency-key': 'delivery-1' }),
+      send(order('a'), { 'idempotency-key': 'delivery-1' }),
+    ]);
+    expect(twice.map((r) => r.status).sort()).toEqual([200, 202]);
+    await settled(1);
+    expect((await send(order('a'), { 'idempotency-key': 'delivery-1' })).json).toEqual({ status: 'duplicate' });
+    expect((await send(order('b'), { 'x-delivery-id': 'delivery-2' })).status).toBe(202);
+    await settled(2);
+    expect((await send(order('b'), { 'x-delivery-id': 'delivery-2' })).status).toBe(200);
+    // Trimmed history keeps the receipt.
+    await yana.db.pool.query('delete from routine_runs where routine_id=$1', [routineId]);
+    expect((await send(order('b'), { 'x-delivery-id': 'delivery-2' })).status).toBe(200);
+    expect(await history()).toEqual([]);
+  });
+
+  it('hands requests that come during a run to one next run, and Stop does not run its own again', async () => {
+    const { send, history, settled, runs } = await create();
+    const before = ai.requests.length;
+    ai.hold = true;
+    try {
+      expect((await send(order('first'))).status).toBe(202);
+      await vi.waitFor(() => expect(ai.requests.length - before).toBe(1), { timeout: 8000 });
+      for (const n of [1, 2, 3, 4, 5]) expect((await send(order(`burst-${n}`))).status).toBe(202);
+      expect(await history()).toHaveLength(1);
+      ai.hold = false;
+      ai.release();
+      await settled(2);
+    } finally {
+      ai.hold = false;
+      ai.release();
+    }
+    const [second, first] = await history();
+    expect(first).toMatchObject({ events: 1, status: 'complete' });
+    expect(second).toMatchObject({ events: 5, status: 'complete' });
+    expect(ai.requests.length - before).toBe(2);
+    const input = JSON.stringify(ai.requests.at(-1)?.messages);
+    for (const n of [1, 2, 3, 4, 5]) expect(input).toContain(`burst-${n}`);
+    expect(input).not.toContain('first');
+    expect(input).toContain('5 requests');
+
+    ai.hold = true;
+    try {
+      expect((await send(order('stopped'))).status).toBe(202);
+      await vi.waitFor(() => expect(ai.requests.length - before).toBe(3), { timeout: 8000 });
+      expect((await send(order('after-stop'))).status).toBe(202);
+      const running = (await history())[0];
+      expect((await admin.post(`${runs}/${running?.id}/stop`)).status).toBe(204);
+      ai.hold = false;
+      ai.release();
+      await settled(4);
+    } finally {
+      ai.hold = false;
+      ai.release();
+    }
+    const [next, stopped] = await history();
+    expect(stopped).toMatchObject({ status: 'stopped', events: 1 });
+    expect(next).toMatchObject({ status: 'complete', events: 1 });
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('after-stop');
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).not.toContain('"stopped');
+  });
+
+  it('starts waiting requests after a restart', async () => {
+    const { routineId, history, settled } = await create();
+    await yana.restart(async () => {
+      await yana.db.pool.query("insert into routine_events (routine_id, body) values ($1, 'order-restart')", [
+        routineId,
+      ]);
+    });
+    await yana.app.get(RoutineScheduler).check();
+    await settled(1);
+    expect((await history())[0]).toMatchObject({ events: 1, status: 'complete' });
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('order-restart');
+  });
+
+  it('limits size, text, rate and runs an hour, and notes refused requests', async () => {
+    const { routineId, key, send, settled, row, runs, history } = await create();
+    const exact = Buffer.alloc(64 * 1024, 'a');
+    expect((await send(exact, { 'content-type': 'text/plain' })).status).toBe(202);
+    expect((await send(Buffer.alloc(64 * 1024 + 1, 'a'), { 'content-type': 'text/plain' })).status).toBe(413);
+    expect((await send(Buffer.from([0xff, 0xfe, 0x00]), { 'content-type': 'application/octet-stream' })).status).toBe(
+      415,
+    );
+    const empty = await yana.app
+      .getHttpAdapter()
+      .getInstance()
+      .inject({ method: 'POST', url: `/api/hooks/${routineId}`, headers: { authorization: `Bearer ${key}` } });
+    expect(empty.statusCode).toBe(202);
+    await settled(2);
+    // 64 KiB alone is more than the fallback model window holds: the run says so.
+    expect((await history()).map((r) => r.failure)).toContain('size');
+    // A chunked body through a real connection, past the limit.
+    const chunked = await new Promise<number>((resolve, reject) => {
+      const sent = request(
+        `${yana.url}/api/hooks/${routineId}`,
+        {
+          method: 'POST',
+          headers: { authorization: `Bearer ${key}`, 'content-type': 'text/plain', 'transfer-encoding': 'chunked' },
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        },
+      );
+      sent.on('error', reject);
+      sent.write(Buffer.alloc(40 * 1024, 'b'));
+      sent.end(Buffer.alloc(30 * 1024, 'b'));
+    });
+    expect(chunked).toBe(413);
+    await yana.db.pool.query(
+      "insert into routine_events (routine_id, body, claimed) select $1, '', true from generate_series(1, 30)",
+      [routineId],
+    );
+    const fast = await send(order('fast'));
+    expect(fast.status).toBe(429);
+    expect(fast.headers['retry-after']).toBeDefined();
+    await yana.db.pool.query(
+      "update routine_events set received_at = now() - interval '2 minutes' where routine_id=$1",
+      [routineId],
+    );
+    await yana.db.pool.query(
+      "insert into routine_runs (id, routine_id, due_at, fired_at, time_zone, status) select gen_random_uuid(), $1, now(), now() - interval '10 minutes', 'UTC', 'complete' from generate_series(1, 10)",
+      [routineId],
+    );
+    const busy = await send(order('busy'));
+    expect(busy.status).toBe(429);
+    expect(busy.json).toEqual({ error: 'too_many_runs' });
+    expect(Number(busy.headers['retry-after'])).toBeGreaterThanOrEqual(2990);
+    expect(await row()).toMatchObject({ refused: 1 });
+    expect((await send(order('busy'))).status).toBe(429);
+    expect(await row()).toMatchObject({ refused: 2 });
+    expect((await admin.post(runs)).status).toBe(409);
+  });
+
+  it('pauses while a run works, drops what waits and refuses until resumed; three failures pause it', async () => {
+    const { item, send, history, settled, row } = await create();
+    const before = ai.requests.length;
+    ai.hold = true;
+    try {
+      expect((await send(order('one'))).status).toBe(202);
+      await vi.waitFor(() => expect(ai.requests.length - before).toBe(1), { timeout: 8000 });
+      expect((await send(order('waits'))).status).toBe(202);
+      expect((await admin.put(item, { kind: 'work', message: 'Changed.', webhook: true })).status).toBe(409);
+      expect((await admin.patch(item, { enabled: false })).json).toMatchObject({ enabled: false, webhook: true });
+      expect((await send(order('paused'))).json).toEqual({ error: 'paused' });
+      ai.hold = false;
+      ai.release();
+      await settled(1);
+    } finally {
+      ai.hold = false;
+      ai.release();
+    }
+    expect(await history()).toHaveLength(1);
+    expect(JSON.stringify(ai.requests.slice(before))).not.toContain('waits');
+    expect((await admin.put(item, { kind: 'work', message: 'Sum up each order briefly.' })).json).toMatchObject({
+      webhook: true,
+      enabled: false,
+    });
+    expect((await admin.patch(item, { enabled: true })).json).toMatchObject({ enabled: true });
+    try {
+      ai.refuseStatus = 401;
+      for (let n = 1; n <= 3; n++) {
+        ai.refuse.push('Private diagnostic');
+        expect((await send(order(`fail-${n}`))).status).toBe(202);
+        await settled(1 + n);
+      }
+    } finally {
+      ai.refuseStatus = 400;
+      ai.refuse = [];
+    }
+    expect(await row()).toMatchObject({ autoPaused: true, enabled: false, failures: 3 });
+    expect((await send(order('late'))).status).toBe(409);
+  });
+
+  it('proposes an address from the chat and saves it without a key', async () => {
+    const { mainAssistantId: id } = (await admin.post('/api/spaces', { name: 'Store', assistantName: 'Nora' })).json;
+    const { chatId: chat } = (await admin.get(`/api/assistants/${id}/chat`)).json;
+    const path = `/api/assistants/${id}/routines`;
+    const page = await listen(admin);
+    ai.calls.push({
+      name: 'routine',
+      args: [{ action: 'propose', name: 'Orders', message: 'Sum up the order.', webhook: true, time: '09:00' }],
+    });
+    const { reply } = (await admin.post(`/api/chats/${chat}/messages`, { text: 'Run when my shop calls it' })).json;
+    const end = await page.ended(reply.id);
+    page.close();
+    const card = end.tools.at(-1)?.proposal;
+    expect(card?.after).toMatchObject({ webhook: true, schedule: null, paused: false });
+    expect((await admin.post(`${path}/proposals/${end.id}/${card?.id}`, { decision: 'save' })).status).toBe(204);
+    const [saved] = (await admin.get(path)).json.routines;
+    expect(saved).toMatchObject({ webhook: true, enabled: true, hasKey: false, schedule: null });
+    expect((await admin.get(`${path}/${saved.id}/hook`)).status).toBe(200);
   });
 });
 

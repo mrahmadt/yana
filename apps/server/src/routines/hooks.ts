@@ -1,0 +1,259 @@
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { HOOK_MAX_BYTES, HOOK_RUNS_PER_HOUR, type RoutineHook } from '@app/contracts';
+import { ConflictException, Inject, Injectable, Logger } from '@nestjs/common';
+import { and, asc, count, eq, gt, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { enqueueWork } from '../chat/durable';
+import type { Db } from '../db';
+import { routineEvents, routineRuns, routines } from '../db/schema';
+import { kindOf } from '../quiet-errors';
+import { RemoteAccessService } from '../remote/remote.service';
+import { DB } from '../tokens';
+import { trimHistory } from './delivery';
+import { mine, missing, type RoutineOwner, RoutinesService } from './routines.service';
+import { runTransaction } from './run-transaction';
+
+type Tx = Pick<Db, 'select' | 'insert' | 'update' | 'delete'>;
+type Row = typeof routines.$inferSelect;
+export const HOOK_PATH = '/api/hooks/:routineId';
+const BATCH_MAX = 25;
+const BATCH_BYTES = 32 * 1024;
+const PER_MINUTE = 30;
+const KEEP_HOURS = 24;
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const digest = (key: string) => createHash('sha256').update(key).digest();
+type Answer = { status: number; body: Record<string, string>; retryAfter?: number };
+const answer = (status: number, error: string, retryAfter?: number): Answer => ({
+  status,
+  body: { error },
+  ...(retryAfter && { retryAfter }),
+});
+const refused = answer(401, 'unauthorized');
+
+// Splits waiting deliveries, oldest first, into the batches that runs take: 25 at most, and 32 KiB unless one alone is
+// larger.
+export function batches(sizes: number[]) {
+  let total = 0;
+  let open = { items: 0, bytes: 0 };
+  for (const size of sizes) {
+    if (open.items && (open.items >= BATCH_MAX || open.bytes + size > BATCH_BYTES)) open = { items: 0, bytes: 0 };
+    if (!open.items) total++;
+    open.items++;
+    open.bytes += size;
+  }
+  return total;
+}
+
+function keyMatches(stored: string | null, header: string | undefined) {
+  const key = /^Bearer\s+(yrk_[A-Za-z0-9_-]{1,200})$/i.exec(header?.trim() ?? '')?.[1];
+  if (!stored || !key) return false;
+  const expected = Buffer.from(stored, 'hex');
+  const given = digest(key);
+  return expected.length === given.length && timingSafeEqual(expected, given);
+}
+
+// Requests to a routine's own address: the only address of Yana that needs no sign-in. The key is the sign-in.
+@Injectable()
+export class RoutineHooks {
+  private readonly logger = new Logger('Routine webhooks');
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(RoutinesService) private readonly definitions: RoutinesService,
+    @Inject(RemoteAccessService) private readonly remote: RemoteAccessService,
+  ) {}
+
+  async address(owner: RoutineOwner, routineId: string): Promise<RoutineHook> {
+    await this.owned(this.db, owner, routineId);
+    const { url, reach } = await this.remote.publicAddress();
+    return { url: new URL(`/api/hooks/${routineId}`, url).href, reach };
+  }
+
+  // A new key replaces the old one at once. Only its digest is kept.
+  async rotate(owner: RoutineOwner, routineId: string) {
+    const key = `yrk_${randomBytes(32).toString('base64url')}`;
+    await this.db.transaction(async (tx) => {
+      await this.owned(tx, owner, routineId, true);
+      await tx
+        .update(routines)
+        .set({ hookKey: digest(key).toString('hex') })
+        .where(eq(routines.id, routineId));
+    });
+    return { key };
+  }
+
+  private async owned(db: Pick<Db, 'select'>, owner: RoutineOwner, routineId: string, lock = false) {
+    const query = db
+      .select({ id: routines.id })
+      .from(routines)
+      .where(and(mine(owner), eq(routines.id, routineId), eq(routines.kind, 'work'), eq(routines.webhook, true)));
+    const [row] = await (lock ? query.for('update') : query);
+    if (!row) throw missing();
+  }
+
+  async receive(routineId: string, authorization: string | undefined, delivery: string | undefined, raw: Buffer) {
+    if (!uuid.test(routineId)) return refused;
+    let body: string | null;
+    try {
+      body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
+    } catch {
+      body = null;
+    }
+    const deliveryId = delivery?.trim().slice(0, 200) || null;
+    return runTransaction(this.db, async (tx, client): Promise<Answer> => {
+      const [row] = await tx
+        .select()
+        .from(routines)
+        .where(and(eq(routines.id, routineId), eq(routines.kind, 'work')))
+        .for('update');
+      if (!row?.webhook || !keyMatches(row.hookKey, authorization)) return refused;
+      if (body === null) return answer(415, 'not_text');
+      if (!row.enabled) return answer(409, 'paused');
+      if (deliveryId) {
+        const [seen] = await tx
+          .select({ id: routineEvents.id })
+          .from(routineEvents)
+          .where(and(eq(routineEvents.routineId, row.id), eq(routineEvents.deliveryId, deliveryId)));
+        if (seen) return { status: 200, body: { status: 'duplicate' } };
+      }
+      const [recent] = await tx
+        .select({ n: count() })
+        .from(routineEvents)
+        .where(
+          and(eq(routineEvents.routineId, row.id), gt(routineEvents.receivedAt, sql`now() - interval '1 minute'`)),
+        );
+      if ((recent?.n ?? 0) >= PER_MINUTE) return answer(429, 'too_many_requests', 60);
+      const waiting = await tx
+        .select({ size: sql<number>`octet_length(${routineEvents.body})` })
+        .from(routineEvents)
+        .where(and(eq(routineEvents.routineId, row.id), eq(routineEvents.claimed, false)))
+        .orderBy(asc(routineEvents.receivedAt));
+      const hour = await this.startsThisHour(tx, row.id);
+      if (hour.count + batches([...waiting.map((w) => Number(w.size ?? 0)), raw.length]) > HOOK_RUNS_PER_HOUR) {
+        await tx
+          .update(routines)
+          .set({ hookRefused: sql`${routines.hookRefused} + 1`, hookRefusedAt: sql`now()` })
+          .where(eq(routines.id, row.id));
+        return answer(429, 'too_many_runs', hour.retryAfter);
+      }
+      await tx.insert(routineEvents).values({ routineId: row.id, deliveryId, body });
+      if (row.hookRefused) await tx.update(routines).set({ hookRefused: 0 }).where(eq(routines.id, row.id));
+      await this.startNext(tx, client, row);
+      return { status: 202, body: { status: 'accepted' } };
+    });
+  }
+
+  // Every start counts: by request, by hand or a retry's first attempt.
+  async startsThisHour(tx: Pick<Db, 'select'>, routineId: string) {
+    const rows = await tx
+      .select({ firedAt: routineRuns.firedAt })
+      .from(routineRuns)
+      .where(and(eq(routineRuns.routineId, routineId), gt(routineRuns.firedAt, sql`now() - interval '1 hour'`)))
+      .orderBy(asc(routineRuns.firedAt));
+    const oldest = rows[0]?.firedAt.getTime() ?? Date.now();
+    return { count: rows.length, retryAfter: Math.max(1, Math.ceil((oldest + 3_600_000 - Date.now()) / 1000)) };
+  }
+
+  // With the routine's row locked: when nothing runs, start a run with the oldest waiting deliveries. The batch is
+  // the run's from here on, so Stop before it starts, a retry and a restart all see the same deliveries.
+  async startNext(tx: Tx, client: Parameters<typeof enqueueWork>[0], row: Row) {
+    if (!row.webhook || !row.enabled || row.done) return;
+    const waiting = await tx
+      .select({ id: routineEvents.id, size: sql<number>`octet_length(${routineEvents.body})` })
+      .from(routineEvents)
+      .where(and(eq(routineEvents.routineId, row.id), eq(routineEvents.claimed, false)))
+      .orderBy(asc(routineEvents.receivedAt), asc(routineEvents.id))
+      .limit(BATCH_MAX);
+    if (!waiting.length) return;
+    const batch: string[] = [];
+    let bytes = 0;
+    for (const { id, size } of waiting) {
+      if (batch.length && bytes + Number(size ?? 0) > BATCH_BYTES) break;
+      batch.push(id);
+      bytes += Number(size ?? 0);
+    }
+    const { timeZone } = await this.definitions.clock(tx, row);
+    const [run] = await tx
+      .insert(routineRuns)
+      .values({
+        id: randomUUID(),
+        routineId: row.id,
+        dueAt: sql`clock_timestamp()`,
+        firedAt: sql`clock_timestamp()`,
+        timeZone,
+        status: 'running',
+        events: batch.length,
+      })
+      .onConflictDoNothing()
+      .returning({ id: routineRuns.id });
+    if (!run) return;
+    await tx.update(routineEvents).set({ claimed: true, runId: run.id }).where(inArray(routineEvents.id, batch));
+    await enqueueWork(client, run.id);
+    await trimHistory(tx, row.id);
+  }
+
+  // After a run ends, and from the timer: start the next batch when one waits.
+  async next(routineId: string) {
+    await runTransaction(this.db, async (tx, client) => {
+      const [row] = await tx.select().from(routines).where(eq(routines.id, routineId)).for('update');
+      if (row) await this.startNext(tx, client, row);
+    });
+  }
+
+  // Bodies stay only while their run may read them; handled deliveries are forgotten after a day.
+  async sweep() {
+    const running = this.db.select({ id: routineRuns.id }).from(routineRuns).where(eq(routineRuns.status, 'running'));
+    const ended = and(
+      eq(routineEvents.claimed, true),
+      or(isNull(routineEvents.runId), notInArray(routineEvents.runId, running)),
+    );
+    await this.db
+      .update(routineEvents)
+      .set({ body: null })
+      .where(and(ended, sql`${routineEvents.body} is not null`));
+    await this.db
+      .delete(routineEvents)
+      .where(and(ended, lt(routineEvents.receivedAt, sql`now() - make_interval(hours => ${KEEP_HOURS})`)));
+    const waiting = await this.db
+      .selectDistinct({ id: routineEvents.routineId })
+      .from(routineEvents)
+      .where(eq(routineEvents.claimed, false));
+    for (const { id } of waiting) {
+      await this.next(id).catch((error) => this.logger.warn(`Could not start routine: ${kindOf(error)}`));
+    }
+  }
+
+  // Run now counts toward the same hourly limit.
+  async checkManual(tx: Pick<Db, 'select'>, row: Row) {
+    if (!row.webhook) return;
+    if ((await this.startsThisHour(tx, row.id)).count >= HOOK_RUNS_PER_HOUR)
+      throw new ConflictException('This routine has run 12 times in the last hour. Try again later.');
+  }
+}
+
+// The address takes any text up to 64 KiB, read as raw bytes in a scope of its own: the app's JSON and upload
+// parsers do not apply here.
+export async function acceptHooks(fastify: FastifyInstance, hooks: () => RoutineHooks) {
+  await fastify.register(async (scope) => {
+    scope.removeAllContentTypeParsers();
+    scope.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: HOOK_MAX_BYTES }, (_request, body, done) =>
+      done(null, body),
+    );
+    scope.post<{ Params: { routineId: string } }>(HOOK_PATH, { bodyLimit: HOOK_MAX_BYTES }, async (request, reply) => {
+      const header = (name: string) => {
+        const value = request.headers[name];
+        return Array.isArray(value) ? value[0] : value;
+      };
+      const raw = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+      const result = await hooks().receive(
+        request.params.routineId,
+        header('authorization'),
+        header('idempotency-key') ?? header('x-delivery-id'),
+        raw,
+      );
+      reply.status(result.status).header('cache-control', 'no-store');
+      if (result.retryAfter) reply.header('retry-after', String(result.retryAfter));
+      return reply.send(result.body);
+    });
+  });
+}

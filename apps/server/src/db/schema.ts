@@ -250,6 +250,12 @@ export const routines = pgTable(
     // Distinct causes already reported during this streak, newest first.
     causes: jsonb('causes').$type<RoutineFailure[]>().notNull().default(sql`'[]'::jsonb`),
     autoPaused: boolean('auto_paused').notNull().default(false),
+    // Work started by requests to its own address. `enabled` says whether it accepts them; the key is kept as a digest.
+    webhook: boolean('webhook').notNull().default(false),
+    hookKey: text('hook_key').unique(),
+    // Requests refused by the hourly limit since one was last accepted.
+    hookRefused: integer('hook_refused').notNull().default(0),
+    hookRefusedAt: timestamp('hook_refused_at', { withTimezone: true }),
     // Manual work has no schedule.
     date: text('date'),
     time: text('time'),
@@ -283,6 +289,8 @@ export const routineRuns = pgTable(
     timeZone: text('time_zone').notNull(),
     missed: integer('missed').notNull().default(0),
     manual: boolean('manual').notNull().default(false),
+    // How many requests to the routine's address this run handles.
+    events: integer('events').notNull().default(0),
     status: text('status', { enum: ['running', 'complete', 'stopped', 'failed', 'quiet', 'skipped'] })
       .notNull()
       .default('complete'),
@@ -290,6 +298,30 @@ export const routineRuns = pgTable(
   (table) => [
     index('routine_runs_history_idx').on(table.routineId, table.firedAt),
     uniqueIndex('routine_runs_active_idx').on(table.routineId).where(sql`${table.status} = 'running'`),
+  ],
+);
+
+// A request to a routine's address. It keeps its body only while its run may still read it, and the whole row for a
+// day, so that a delivery sent again in that time runs once.
+export const routineEvents = pgTable(
+  'routine_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    routineId: uuid('routine_id')
+      .notNull()
+      .references(() => routines.id, { onDelete: 'cascade' }),
+    deliveryId: text('delivery_id'),
+    body: text('body'),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+    // Assigned with the run that handles it; null while it waits, and after the run leaves the history.
+    runId: uuid('run_id').references(() => routineRuns.id, { onDelete: 'set null' }),
+    claimed: boolean('claimed').notNull().default(false),
+  },
+  (table) => [
+    uniqueIndex('routine_events_delivery_idx').on(table.routineId, table.deliveryId),
+    index('routine_events_waiting_idx').on(table.routineId, table.receivedAt).where(sql`${table.claimed} = false`),
+    index('routine_events_run_idx').on(table.runId),
+    index('routine_events_received_idx').on(table.receivedAt),
   ],
 );
 
