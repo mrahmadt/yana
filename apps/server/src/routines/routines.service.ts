@@ -10,7 +10,9 @@ import {
   ROUTINE_LIMIT,
   type RoutinePreview,
   RoutinePreviewSchema,
+  type RoutineSchedule,
   type RoutinesView,
+  routineOrder,
   type ToolCall,
   type WorkDraft,
 } from '@app/contracts';
@@ -53,7 +55,7 @@ const fields = {
   id: routines.id,
   name: routines.name,
   message: routines.message,
-  // Selected only for reminders, which always have a date and time.
+  // Only scheduled rows have a date and time.
   date: sql<string>`${routines.date}`,
   time: sql<string>`${routines.time}`,
   start: routines.start,
@@ -66,7 +68,7 @@ export const mine = ({ userId, assistantId }: RoutineOwner) =>
   and(eq(routines.userId, userId), eq(routines.assistantId, assistantId));
 const remindersOf = (owner: RoutineOwner) => and(mine(owner), eq(routines.kind, 'reminder'));
 export const missing = () => new NotFoundException('This routine no longer exists.');
-const stale = () => new ConflictException('This reminder has already run or changed. Check Routines.');
+const stale = () => new ConflictException('This routine has already run or changed. Check Routines.');
 const match = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
 const sensitive = (row: Pick<Reminder, 'name' | 'message'>) => looksLikeSecret(`${row.name ?? ''} ${row.message}`);
 
@@ -81,7 +83,7 @@ function fromPending(row: LocalMinute, clock: Clock): Clock {
   return { ...clock, now: new Date(Math.max(earliest, clock.now.getTime())) };
 }
 
-function view(row: Reminder, clock: Clock): Reminder {
+function view<T extends RoutineSchedule>(row: T, clock: Clock): T & { next?: string[] } {
   return row.start && row.repeat ? { ...row, next: upcoming(row.start, row.repeat, fromPending(row, clock)) } : row;
 }
 
@@ -98,12 +100,12 @@ function nextTime(start: LocalMinute, repeat: Repeat | null | undefined, { timeZ
 
 // JSONB can reorder keys. Weekdays are sorted before storing, so their selection order doesn't count as an edit.
 const ruleKey = (r?: Repeat | null) => (r ? JSON.stringify(r, Object.keys(r).sort()) : null);
-function sameSchedule(row: Reminder, start: LocalMinute, repeat?: Repeat | null) {
+function sameSchedule(row: RoutineSchedule, start: LocalMinute, repeat?: Repeat | null) {
   const previous = row.start ?? row;
   return previous.date === start.date && previous.time === start.time && ruleKey(row.repeat) === ruleKey(repeat);
 }
 
-function definition(row: Reminder | null, draft: ReminderDraft, clock: Clock) {
+function definition(row: RoutineSchedule | null, draft: ReminderDraft, clock: Clock) {
   const repeat = draft.repeat === undefined ? (row?.repeat ?? null) : draft.repeat;
   if (repeat && 'days' in repeat) repeat.days?.sort((a, b) => a - b);
   const start = { date: draft.date, time: draft.time };
@@ -125,6 +127,19 @@ function definition(row: Reminder | null, draft: ReminderDraft, clock: Clock) {
     message: draft.message,
     name: draft.name,
     ...(!same && row?.done && { done: false, enabled: true }),
+  };
+}
+
+function timing(row: typeof routines.$inferSelect): RoutineSchedule | null {
+  const { date, time, start, repeat, enabled, done, occurrenceId } = row;
+  return date && time ? { date, time, start, repeat, enabled, done, occurrenceId } : null;
+}
+
+function switched(row: RoutineSchedule, enabled: boolean, clock: Clock) {
+  if (row.done && enabled) throw new BadRequestException('Edit the date or time to set this routine again.');
+  return {
+    enabled,
+    ...(enabled && nextTime(row.start ?? row, row.repeat, row.repeat ? fromPending(row, clock) : clock)),
   };
 }
 
@@ -178,8 +193,8 @@ export class RoutinesService {
       const [row] = await this.db
         .select(fields)
         .from(routines)
-        .where(and(remindersOf(owner), eq(routines.occurrenceId, input.version)));
-      if (row && sameSchedule(row, input, input.repeat))
+        .where(and(mine(owner), eq(routines.occurrenceId, input.version)));
+      if (row?.date && row.time && sameSchedule(row, input, input.repeat))
         return { timeZone: clock.timeZone, next: upcoming(input, input.repeat, fromPending(row, clock)) };
     }
     const next = input.repeat
@@ -189,13 +204,24 @@ export class RoutinesService {
   }
 
   async list(owner: RoutineOwner): Promise<RoutinesView> {
-    const { timeZone, routines: reminders } = await this.reminders(owner);
-    const tasks = await this.db
+    const clock = await this.clock(this.db, owner);
+    const reminders = await this.reminders(owner, clock);
+    const tasks = await this.tasks(this.db, owner, clock);
+    return { timeZone: clock.timeZone, routines: [...reminders.routines, ...tasks].sort(routineOrder) };
+  }
+
+  private async tasks(
+    db: Pick<Db, 'select'>,
+    owner: RoutineOwner,
+    clock: Clock,
+    id?: string,
+  ): Promise<AssistantWork[]> {
+    const tasks = await db
       .select({
-        id: routines.id,
-        name: routines.name,
-        message: routines.message,
-        runId: routineRuns.id,
+        task: routines,
+        running: sql<
+          string | null
+        >`(select id from ${routineRuns} active where active.routine_id=${routines.id} and active.status='running')`,
         lastStatus: routineRuns.status,
       })
       .from(routines)
@@ -206,23 +232,25 @@ export class RoutinesService {
           sql`(select id from ${routineRuns} latest where latest.routine_id=${routines.id} order by latest.fired_at desc limit 1)`,
         ),
       )
-      .where(and(mine(owner), eq(routines.kind, 'work')))
-      .orderBy(routines.name, routines.id);
-    return {
-      timeZone,
-      routines: [
-        ...reminders,
-        ...tasks.map(({ runId, ...row }) => ({
-          ...row,
-          kind: 'work' as const,
-          running: row.lastStatus === 'running' ? runId : null,
-        })),
-      ],
-    };
+      .where(and(mine(owner), eq(routines.kind, 'work'), id ? eq(routines.id, id) : undefined));
+    return tasks.map(({ task, running, lastStatus }) => {
+      const { id, name, message, onlyWhenNeeded, occurrenceId } = task;
+      const when = timing(task);
+      return {
+        id,
+        name,
+        message,
+        onlyWhenNeeded,
+        occurrenceId,
+        kind: 'work',
+        running,
+        lastStatus,
+        schedule: when ? view(when, clock) : null,
+      };
+    });
   }
 
-  private async reminders(owner: RoutineOwner) {
-    const clock = await this.clock(this.db, owner);
+  private async reminders(owner: RoutineOwner, clock: Clock) {
     const rows = await this.db
       .select(fields)
       .from(routines)
@@ -260,7 +288,7 @@ export class RoutinesService {
   // while it is being used, including during recovery after a restart.
   private async idle(tx: Tx, owner: RoutineOwner, id: string) {
     const [item] = await tx
-      .select({ kind: routines.kind })
+      .select()
       .from(routines)
       .where(and(mine(owner), eq(routines.id, id)))
       .for('update');
@@ -270,30 +298,62 @@ export class RoutinesService {
       .from(routineRuns)
       .where(and(eq(routineRuns.routineId, id), eq(routineRuns.status, 'running')));
     if (active) throw new ConflictException('Stop this run before changing the routine.');
-    return item.kind;
+    return item;
   }
 
-  private async work(tx: Tx, owner: RoutineOwner, id: string | null, draft: WorkDraft): Promise<AssistantWork> {
-    if (id) {
-      if ((await this.idle(tx, owner, id)) !== 'work') throw missing();
-    } else await this.room(tx, owner);
-    const [saved] = await (id
-      ? tx
+  private async work(
+    tx: Tx,
+    owner: RoutineOwner,
+    row: typeof routines.$inferSelect | null,
+    draft: WorkDraft | { enabled: boolean },
+    clock: Clock,
+  ): Promise<AssistantWork> {
+    if (row && row.kind !== 'work') throw missing();
+    const prior = row && timing(row);
+    let values: Partial<typeof routines.$inferInsert>;
+    if ('enabled' in draft) {
+      if (!prior) throw missing();
+      values = prior.enabled === draft.enabled ? {} : switched(prior, draft.enabled, clock);
+    } else {
+      if (draft.version && draft.version !== row?.occurrenceId) throw stale();
+      const { name, message, schedule, onlyWhenNeeded } = draft;
+      values = { name, message, onlyWhenNeeded };
+      if (schedule) {
+        const next = definition(prior, { ...schedule, name, message }, clock);
+        values = { ...values, ...next, ...(!prior && { enabled: true, done: false }) };
+      } else if (schedule === null || !row) {
+        values = { ...values, date: null, time: null, repeat: null, start: null, enabled: false, done: false };
+      }
+    }
+    let id = row?.id;
+    if (row) {
+      if (Object.keys(values).length)
+        await tx
           .update(routines)
-          .set(draft)
-          .where(and(mine(owner), eq(routines.id, id)))
-      : tx.insert(routines).values({ ...owner, ...draft, enabled: false })
-    ).returning();
-    if (!saved) throw missing();
-    return { ...draft, id: saved.id, running: null, lastStatus: null };
+          .set({ ...values, occurrenceId: randomUUID() })
+          .where(and(mine(owner), eq(routines.id, row.id)));
+    } else {
+      if ('enabled' in draft) throw missing();
+      await this.room(tx, owner);
+      id = randomUUID();
+      await tx.insert(routines).values({ ...owner, id, kind: 'work', message: draft.message, ...values });
+    }
+    const [task] = await this.tasks(tx, owner, clock, id);
+    if (!task) throw missing();
+    return task;
   }
 
   async write(owner: RoutineOwner, id: string | null, change: Changes | WorkDraft): Promise<Reminder | AssistantWork> {
     return this.db.transaction(async (tx) => {
       await this.lock(tx, owner);
-      if ('kind' in change && change.kind === 'work') return this.work(tx, owner, id, change);
-      const before = id ? await this.find(tx, owner, id) : null;
       const clock = await this.clock(tx, owner);
+      if ('kind' in change && change.kind === 'work')
+        return this.work(tx, owner, id ? await this.idle(tx, owner, id) : null, change, clock);
+      if (id && 'enabled' in change) {
+        const item = await this.idle(tx, owner, id);
+        if (item.kind === 'work') return this.work(tx, owner, item, change, clock);
+      }
+      const before = id ? await this.find(tx, owner, id) : null;
       return view(await this.apply(tx, owner, before, change, clock, randomUUID()), clock);
     });
   }
@@ -319,13 +379,8 @@ export class RoutinesService {
     }
     let values: Partial<typeof routines.$inferInsert>;
     if ('enabled' in change) {
-      if (row.done && change.enabled)
-        throw new BadRequestException('Edit the date or time to set this reminder again.');
       if (row.enabled === change.enabled) return row;
-      values = {
-        ...change,
-        ...(change.enabled && nextTime(row.start ?? row, row.repeat, row.repeat ? fromPending(row, clock) : clock)),
-      };
+      values = switched(row, change.enabled, clock);
     } else {
       const draft = definition(row, change, clock);
       if (
@@ -368,7 +423,7 @@ export class RoutinesService {
 
   async fromChat(call: ChatWrite, input: RoutineCommand): Promise<ToolOutcome> {
     if (input.action === 'list') {
-      const { timeZone, routines: rows } = await this.reminders(call);
+      const { timeZone, routines: rows } = await this.reminders(call, await this.clock(this.db, call));
       const offset = input.offset ?? 0;
       const visible = rows.filter((row) => !sensitive(row)).slice(offset);
       const reminders = [];

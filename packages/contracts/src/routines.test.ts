@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ReminderInputSchema } from './index';
+import { ReminderInputSchema, RoutineInputSchema } from './index';
 
 const draft = { message: '  Call\nNora  ', date: '2032-02-29', time: '09:00' };
 
@@ -19,6 +19,14 @@ describe('one-time reminder', () => {
 
 describe('repeat rules', () => {
   const interval = { kind: 'interval', every: 30, unit: 'minutes' };
+  it('uses the same minimum repeat and complete local times for scheduled work', () => {
+    const work = { kind: 'work', message: 'Check prices', onlyWhenNeeded: true };
+    const schedule = { date: '2032-02-29', time: '09:00', repeat: { ...interval, every: 5 } };
+    expect(RoutineInputSchema.parse({ ...work, schedule })).toMatchObject({ ...work, schedule });
+    for (const change of [{ time: undefined }, { repeat: { ...interval, every: 2 } }, { time: '25:30' }])
+      expect(RoutineInputSchema.safeParse({ ...work, schedule: { ...schedule, ...change } }).success).toBe(false);
+  });
+
   it.each([
     { ...interval, every: 2 },
     { ...interval, every: 5.5 },

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { DBOS } from '@dbos-inc/dbos-sdk';
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, gt, lte, or, sql } from 'drizzle-orm';
+import { enqueueWork } from '../chat/durable';
 import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
 import { assistants, routineRuns, routines, serverSettings, spaces, user } from '../db/schema';
@@ -9,7 +10,7 @@ import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { dueInstant } from './clock';
 import { deliver, trimHistory } from './delivery';
-import { ManualRuns } from './run';
+import { ManualRuns, runTransaction } from './run';
 import { schedule } from './schedule';
 
 // Like the reply runner, bind before DBOS recovers work at server startup. The workflow stores only an ID.
@@ -32,7 +33,6 @@ async function dueRows(db: Pick<Db, 'select'>, occurrence?: string) {
     .innerJoin(serverSettings, eq(serverSettings.id, 1))
     .where(
       and(
-        eq(routines.kind, 'reminder'),
         eq(routines.enabled, true),
         eq(routines.done, false),
         sql`${routines.date} <= to_char(statement_timestamp() at time zone 'UTC' + interval '1 day', 'YYYY-MM-DD')`,
@@ -100,7 +100,7 @@ export class RoutineScheduler implements OnModuleDestroy {
         const handle = await DBOS.startWorkflow(scheduled)(occurrence);
         await handle.getResult();
       } catch (error) {
-        this.logger.warn(`Could not run reminder: ${kindOf(error)}`);
+        this.logger.warn(`Could not run routine: ${kindOf(error)}`);
       }
     }
     const ended = await DBOS.listWorkflows({
@@ -120,15 +120,15 @@ export class RoutineScheduler implements OnModuleDestroy {
       const kind = kindOf(error);
       if (kind === '55P03') return; // Busy row: another scan will pick it up.
       // The original error may include SQL parameters. Keep it out of the saved step and logs.
-      throw new Error(`Could not fire reminder: ${kind}`);
+      throw new Error(`Could not fire routine: ${kind}`);
     }
   }
 
   private async record(occurrence: string) {
-    return this.db.transaction(async (tx) => {
+    return runTransaction(this.db, async (tx, client) => {
       await tx.execute(sql`set local lock_timeout = '1s'`);
       const [row] = await tx.select().from(routines).where(eq(routines.occurrenceId, occurrence)).for('update');
-      if (!row?.enabled || row.kind !== 'reminder' || !row.date || !row.time) return;
+      if (!row?.enabled || !row.date || !row.time) return;
       const [current] = await dueRows(tx, occurrence);
       if (!current) return;
       const repeat =
@@ -144,12 +144,31 @@ export class RoutineScheduler implements OnModuleDestroy {
           .where(eq(routines.id, row.id));
         return;
       }
+      const dueAt = repeat?.dueAt ?? current.dueAt;
+      // A previous run may already have finished between this due minute and the scan.
+      const [overlap] =
+        row.kind === 'work'
+          ? await tx
+              .select({ id: routineRuns.id })
+              .from(routineRuns)
+              .where(
+                and(
+                  eq(routineRuns.routineId, row.id),
+                  or(
+                    eq(routineRuns.status, 'running'),
+                    and(lte(routineRuns.firedAt, dueAt), gt(routineRuns.finishedAt, dueAt)),
+                  ),
+                ),
+              )
+              .limit(1)
+          : [];
       const [run] = await tx
         .insert(routineRuns)
         .values({
           id: occurrence,
           routineId: row.id,
-          dueAt: repeat?.dueAt ?? current.dueAt,
+          dueAt,
+          status: row.kind === 'reminder' ? 'complete' : overlap ? 'skipped' : 'running',
           missed: repeat?.missed ?? 0,
           firedAt: sql`clock_timestamp()`,
           timeZone: current.timeZone,
@@ -162,6 +181,10 @@ export class RoutineScheduler implements OnModuleDestroy {
         .set(next ? { date: next.date, time: next.time, occurrenceId: randomUUID() } : { enabled: false, done: true })
         .where(eq(routines.id, row.id));
       await trimHistory(tx, row.id);
+      if (row.kind === 'work') {
+        if (run.status === 'running') await enqueueWork(client, run.id);
+        return;
+      }
       const event = await deliver(tx, row, row.message, {
         kind: 'reminder',
         dueAt: run.dueAt.toISOString(),

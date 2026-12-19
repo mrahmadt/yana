@@ -59,12 +59,13 @@ export class RoutinesController {
       .limit(20);
     const usage = await this.usage.byRun(
       id,
-      rows.filter(({ run }) => run.manual).map(({ run }) => run.id),
+      rows.map(({ run }) => run.id),
     );
     return rows.map(({ run }) => ({
       id: run.id,
       dueAt: run.dueAt.toISOString(),
       firedAt: run.firedAt.toISOString(),
+      startedAt: run.startedAt?.toISOString(),
       timeZone: run.timeZone,
       missed: run.missed,
       manual: run.manual,
