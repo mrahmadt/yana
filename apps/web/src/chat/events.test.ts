@@ -78,6 +78,86 @@ describe('remote chat events', () => {
     }
   });
 
+  it('marks a stream as renewed only after one of the same subscription was open, and still refreshes', async () => {
+    const hints: string[] = [];
+    const revisions: string[] = [];
+    let opens = 0;
+    let authRequired = 0;
+    const answers = [
+      () => new Response(null, { status: 503 }),
+      () => new Response('data: {"type":"ping"}\n\n'),
+      () => new Response(null, { status: 401 }),
+      () => new Response('data: {"type":"ping"}\n\n'),
+    ];
+    vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+      const headers = new Headers(options.headers);
+      hints.push(headers.get('chat-reconnect') ?? '');
+      revisions.push(headers.get('chat-revision') ?? '');
+      return answers[hints.length - 1]?.() ?? new Response('data: {"type":"ping"}\n\n');
+    });
+    const listener = {
+      onOpen: () => {
+        opens++;
+      },
+      onEvent: () => {},
+      onAuthRequired: () => {
+        authRequired++;
+      },
+    };
+    const stop = listenToChats(listener);
+    try {
+      // An outage before the first stream opened does not count.
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(hints).toEqual(['', '']);
+      expect(opens).toBe(1);
+      // The renewal is still checked: a lost sign-in ends this subscription.
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(hints).toEqual(['', '', '1']);
+      expect(authRequired).toBe(1);
+    } finally {
+      stop();
+    }
+    const again = listenToChats(listener);
+    try {
+      await vi.advanceTimersByTimeAsync(250);
+      expect(hints).toEqual(['', '', '1', '', '1']);
+      expect(revisions).toEqual(['1', '1', '1', '1', '1']);
+      expect(opens).toBe(3);
+    } finally {
+      again();
+    }
+  });
+
+  it('keeps a pause on a renewed stream and renews again when it lifts', async () => {
+    const hints: string[] = [];
+    let pause: AccessPause | null = null;
+    let opens = 0;
+    vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+      hints.push(new Headers(options.headers).get('chat-reconnect') ?? '');
+      return hints.length === 2 ? paused(10) : new Response('data: {"type":"ping"}\n\n');
+    });
+    const stop = listenToChats({
+      onOpen: () => {
+        opens++;
+      },
+      onEvent: () => {},
+      onPause: (state) => {
+        pause = state;
+      },
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(250);
+      expect(hints).toEqual(['', '1']);
+      expect(pause).not.toBeNull();
+      expect(opens).toBe(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(hints).toEqual(['', '1', '1']);
+      expect(opens).toBe(2);
+    } finally {
+      stop();
+    }
+  });
+
   it('refreshes before applying live data that overtook the opening ping', async () => {
     const log: string[] = [];
     vi.stubGlobal(
