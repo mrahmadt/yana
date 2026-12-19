@@ -84,8 +84,10 @@
   "openWork": {
     "loading": "Loading open work…",
     "intro": "What <name>{{name}}</name> has promised to do for you and has not finished. <name>{{name}}</name> reads the open items with every message you send. Tick an item when it is done.",
-    "open": "Open · {{count}}",
-    "done": "Done · {{count}}",
+    "open_one": "Open · {{count}}",
+    "open_other": "Open · {{count}}",
+    "done_one": "Done · {{count}}",
+    "done_other": "Done · {{count}}",
     "doneOn": "Done {{date}}",
     "empty": "Nothing open",
     "emptyText": "When <name>{{name}}</name> promises to do something later, it appears here.",
@@ -93,6 +95,13 @@
     "clearDone": "Clear done",
     "doneLeave": "Done items leave this list after 30 days.",
     "changeFailed": "Open work could not be changed. Try again.",
+    "readFailed": "Open work could not be read.",
+    "announce": {
+      "done": "Marked done: {{title}}",
+      "opened": "Opened again: {{title}}",
+      "deleted": "Deleted: {{title}}",
+      "cleared": "Done items cleared"
+    },
     "link": "Open work"
   },
   "memory": {
