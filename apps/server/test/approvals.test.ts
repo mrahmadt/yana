@@ -544,7 +544,10 @@ describe('approvals', () => {
     expect((await answer(first.approval.id, 'allow')).status).toBe(204);
     const second = await vi.waitFor(
       async () => {
-        const call = (await chat.reply(id))?.tools.find((each) => each.status === 'waiting');
+        // The second card, not the first one before its answer shows.
+        const call = (await chat.reply(id))?.tools.find(
+          (each) => each.status === 'waiting' && each.approval?.id !== first.approval.id,
+        );
         if (!call?.approval) throw new Error('No second card yet');
         return call;
       },
@@ -606,6 +609,9 @@ describe('approvals', () => {
       const first = await chat.card(id);
       expect((await answer(first.approval.id, 'allow')).status).toBe(204);
       expect(await chat.ended(id)).toMatchObject({ status: 'complete', continuable: true });
+      // The reply's run is done with its cleanup before Keep going.
+      const service = yana.app.get(ChatService);
+      await vi.waitFor(() => expect(service.writing(chat.chatId)).toBe(false), { timeout: 10_000 });
       ai.script.push({ calls: [PRACTICE], ids: ['call_0'] }, { text: 'Both done.' });
       const going = await admin.post(`/api/chats/${chat.chatId}/messages/${id}/continue`, { attempt: 1 });
       expect(going.status).toBe(201);

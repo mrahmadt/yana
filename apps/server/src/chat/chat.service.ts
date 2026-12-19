@@ -1049,7 +1049,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // Ended replies' workflows, with what they saved, are deleted a little after they end.
     clearInterval(this.sweeper);
     clearInterval(this.expirer);
-    this.sweeper = setInterval(() => void sweepEnded().catch(() => {}), SWEEP_MS);
+    this.sweeper = setInterval(() => void sweepEnded((ids) => this.stillWriting(ids)).catch(() => {}), SWEEP_MS);
     // Keep going is offered for a week; then what it would go on from is deleted.
     this.expirer = setInterval(() => void this.expireContinuations().catch(() => {}), EXPIRE_MS);
     this.sweeper.unref();
@@ -1167,6 +1167,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     } finally {
       client.release();
     }
+  }
+
+  // Of these workflows, those whose reply is still being written, as one that runs again from its saved steps: their
+  // steps stay.
+  private async stillWriting(workflowIds: string[]): Promise<Set<string>> {
+    if (workflowIds.length === 0) return new Set();
+    const rows = await this.db
+      .select({ workflowId: messages.workflowId })
+      .from(messages)
+      .where(and(eq(messages.status, 'streaming'), inArray(messages.workflowId, workflowIds)));
+    return new Set(rows.map((row) => row.workflowId ?? ''));
   }
 
   // The connections under the database, for a transaction that DBOS writes in too.

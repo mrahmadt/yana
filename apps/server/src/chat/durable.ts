@@ -145,15 +145,17 @@ export async function workflowState(workflowId: string): Promise<string | null> 
 }
 
 // Deletes the workflows of replies that have ended, with their saved model answers and tool results. Run outside any
-// workflow, from a timer. `keep`: workflows whose reply can still go on (Keep going) stay.
-export async function sweepEnded(keep: (workflowId: string) => Promise<boolean> = async () => false): Promise<number> {
+// workflow, from a timer. `keep`: of these workflows, those that stay.
+export async function sweepEnded(
+  keep: (workflowIds: string[]) => Promise<Set<string>> = async () => new Set(),
+): Promise<number> {
   const ended = await DBOS.listWorkflows({
     workflowName: 'reply',
     status: ['SUCCESS', 'ERROR', 'CANCELLED', 'MAX_RECOVERY_ATTEMPTS_EXCEEDED'],
     limit: 200,
   });
-  const ids: string[] = [];
-  for (const workflow of ended) if (!(await keep(workflow.workflowID))) ids.push(workflow.workflowID);
+  const kept = await keep(ended.map((workflow) => workflow.workflowID));
+  const ids = ended.map((workflow) => workflow.workflowID).filter((id) => !kept.has(id));
   if (ids.length > 0) await DBOS.deleteWorkflows(ids);
   return ids.length;
 }
