@@ -163,7 +163,7 @@ function openDataChannel(url: string, ticket: string, target: ConnectorOptions['
     if (stopped) return;
     const stream = createTunnelByteStream(socket);
     bytes = stream;
-    const upstream = connect({ ...target, allowHalfOpen: true });
+    const upstream = connect({ ...target, allowHalfOpen: true, noDelay: true });
     local = upstream;
     const deadline = setTimeout(stop, LOCAL_CONNECT_MS).unref();
     upstream.once('connect', () => clearTimeout(deadline));
