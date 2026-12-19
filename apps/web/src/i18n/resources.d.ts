@@ -591,6 +591,16 @@ export default interface Resources {
       "scheduledFor": "Scheduled for {{at}}",
       "sent": "Reminder sent to chat.",
       "skipMonth": "Months without this day are skipped.",
+      "snooze": {
+        "10m": "For 10 minutes",
+        "1h": "For 1 hour",
+        "3h": "For 3 hours",
+        "cancel": "Cancel snooze",
+        "copy": "Snoozed reminder",
+        "label": "Snooze",
+        "tomorrow": "Tomorrow at 9:00",
+        "until": "Snoozed until {{date}}"
+      },
       "start": "Start date",
       "status": {
         "complete": "Sent to chat",

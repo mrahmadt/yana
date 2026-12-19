@@ -7,6 +7,8 @@ import {
   type MessageFile,
   type ReadMark,
   type SavedReplyMark,
+  SNOOZE_CHOICES,
+  type SnoozeChoice,
   speakable,
   type ToolCall,
 } from '@app/contracts';
@@ -19,6 +21,7 @@ import {
   BookmarkCheck,
   Check,
   CircleAlert,
+  Clock,
   Copy,
   FileText,
   FolderSearch,
@@ -56,7 +59,7 @@ import { removeSavedReply, type SavedScope, saveReply } from '../app/saved-repli
 import type { ShellContext } from '../app/shell';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
-import { TextToggle } from '../components/overlay';
+import { MenuButton, TextToggle } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import {
   AttachChip,
@@ -493,6 +496,7 @@ export function ChatView({
                                     : undefined
                                 }
                                 busy={chat.busy}
+                                onSnooze={(choice) => void chat.snooze(message, choice)}
                               />
                               <ReplyActions
                                 message={message}
@@ -688,6 +692,7 @@ export function Reply({
   onRetry,
   onKeepGoing,
   busy = false,
+  onSnooze,
 }: {
   message: ChatMessage;
   name: string;
@@ -696,6 +701,8 @@ export function Reply({
   onKeepGoing?: () => void;
   // A request of the chat is on its way: Keep going shows that it is.
   busy?: boolean;
+  // `null` cancels the snooze of a reminder.
+  onSnooze?: (choice: SnoozeChoice | null) => void;
 }) {
   const { t } = useTranslation();
   const pieces = replyPieces(message.text, message.tools);
@@ -721,8 +728,8 @@ export function Reply({
     );
   }
   if (message.routine?.kind === 'reminder') {
-    const { dueAt, timeZone } = message.routine;
-    const late = Date.parse(message.createdAt) >= Date.parse(dueAt) + 60_000;
+    const { dueAt, timeZone, snoozed, snoozedUntil, snoozeZone } = message.routine;
+    const late = !snoozed && Date.parse(message.createdAt) >= Date.parse(dueAt) + 60_000;
     return (
       <>
         <p className="message-note">
@@ -732,11 +739,60 @@ export function Reply({
                 date: formatDate(dueAt, { timeZone, dateStyle: 'medium', timeStyle: 'short' }),
                 zone: timeZone,
               })
-            : t('routines.reminder')}
+            : snoozed
+              ? t('routines.snooze.copy')
+              : t('routines.reminder')}
         </p>
         <p className="reminder-text" dir="auto">
           {message.text}
         </p>
+        {onSnooze && (
+          <div className="snooze">
+            {snoozedUntil && (
+              <p className="message-note">
+                <Clock size={16} aria-hidden="true" />
+                {t('routines.snooze.until', {
+                  date: formatDate(snoozedUntil, { timeZone: snoozeZone, dateStyle: 'medium', timeStyle: 'short' }),
+                })}
+              </p>
+            )}
+            {snoozedUntil ? (
+              <Button variant="quiet" disabled={busy} onClick={() => onSnooze(null)}>
+                {t('routines.snooze.cancel')}
+              </Button>
+            ) : (
+              <MenuButton
+                label={t('routines.snooze.label')}
+                className="button quiet snooze-start"
+                placement="auto"
+                trigger={
+                  <>
+                    <Clock size={16} aria-hidden="true" />
+                    {t('routines.snooze.label')}
+                  </>
+                }
+              >
+                {(close) =>
+                  SNOOZE_CHOICES.map((choice) => (
+                    <button
+                      key={choice}
+                      type="button"
+                      role="menuitem"
+                      className="menu-item"
+                      disabled={busy}
+                      onClick={() => {
+                        close();
+                        onSnooze(choice);
+                      }}
+                    >
+                      {t(`routines.snooze.${choice}`)}
+                    </button>
+                  ))
+                }
+              </MenuButton>
+            )}
+          </div>
+        )}
       </>
     );
   }

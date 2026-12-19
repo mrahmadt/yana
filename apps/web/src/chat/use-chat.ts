@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatReset, ChatView, ResetPreview } from '@app/contracts';
+import type { ChatMessage, ChatReset, ChatView, ResetPreview, SnoozeChoice } from '@app/contracts';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { api, chatSnapshot, errorText } from '../api';
 import { chatFeed } from './chat-feed';
@@ -96,6 +96,20 @@ export function useChat(assistantId: string, spaceId: string) {
       }),
     [act, chatId],
   );
+  // `choice` null cancels the snooze.
+  const snooze = useCallback(
+    (message: ChatMessage, choice: SnoozeChoice | null) =>
+      act(async () => {
+        const path = `/api/chats/${chatId}/messages/${message.id}/snooze`;
+        const answer = await api<{ message: ChatMessage }>(
+          choice ? 'POST' : 'DELETE',
+          path,
+          choice ? { choice } : undefined,
+        );
+        return [answer.message];
+      }),
+    [act, chatId],
+  );
   const retry = useCallback(
     (message: ChatMessage) =>
       act(async () => {
@@ -127,5 +141,18 @@ export function useChat(assistantId: string, spaceId: string) {
   // Reads the chat again, as after a file of its messages was deleted elsewhere.
   const reloadChat = useCallback(() => reload.current(), []);
 
-  return { ...state, busy, problem, send, stop, retry, keepGoing, reset, earlier, loadingEarlier, reload: reloadChat };
+  return {
+    ...state,
+    busy,
+    problem,
+    send,
+    stop,
+    retry,
+    keepGoing,
+    snooze,
+    reset,
+    earlier,
+    loadingEarlier,
+    reload: reloadChat,
+  };
 }

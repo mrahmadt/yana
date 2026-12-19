@@ -205,7 +205,13 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       // A chat that is on screen stays there when loading it again fails.
       return state.phase === 'ready' ? state : { ...state, phase: 'failed', error: action.error };
     case 'merge': {
-      const incoming = action.messages.filter((message) => message.seq > state.deletedThrough);
+      // A snooze change of a reminder that this page has not loaded stays out: adding it would move the history cursor.
+      const loaded = new Set(state.messages.map((message) => message.id));
+      const incoming = action.messages.filter(
+        (message) =>
+          message.seq > state.deletedThrough &&
+          !(message.routine?.kind === 'reminder' && (message.routine.revision ?? 0) > 0 && !loaded.has(message.id)),
+      );
       return afterFailure(state, { ...state, messages: mergeWithFiles(state.messages, incoming, state.outsidePage) });
     }
     case 'reloading':

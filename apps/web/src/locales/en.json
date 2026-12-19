@@ -137,6 +137,16 @@
     "undone": "Undone",
     "loading": "Loading routines…",
     "reminder": "Reminder",
+    "snooze": {
+      "label": "Snooze",
+      "10m": "For 10 minutes",
+      "1h": "For 1 hour",
+      "3h": "For 3 hours",
+      "tomorrow": "Tomorrow at 9:00",
+      "until": "Snoozed until {{date}}",
+      "cancel": "Cancel snooze",
+      "copy": "Snoozed reminder"
+    },
     "type": "Type",
     "work": "The assistant does the work",
     "instructions": "Instructions",

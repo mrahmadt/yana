@@ -106,6 +106,7 @@ export type ToolCall = {
 
 export const SNOOZE_CHOICES = ['10m', '1h', '3h', 'tomorrow'] as const;
 export const SnoozeSchema = z.strictObject({ choice: z.enum(SNOOZE_CHOICES) });
+export type SnoozeChoice = (typeof SNOOZE_CHOICES)[number];
 
 export type RoutineMessage =
   | {
