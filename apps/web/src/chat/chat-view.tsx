@@ -53,7 +53,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useOutletContext } from 'react-router';
-import { ApiError, api, errorText } from '../api';
+import { ApiError, api, errorText, warmUp } from '../api';
 import { sawReply } from '../app/activity';
 import { removeSavedReply, type SavedScope, saveReply } from '../app/saved-replies';
 import type { ShellContext } from '../app/shell';
@@ -631,7 +631,12 @@ export function ChatView({
           value={draft}
           disabled={chat.phase !== 'ready'}
           {...pickerMenu.input}
+          onFocus={() => {
+            pickerMenu.input.onFocus();
+            warmUp();
+          }}
           onChange={(event) => {
+            warmUp();
             results.clearNotice();
             pickerMenu.change(event.target.value);
           }}
