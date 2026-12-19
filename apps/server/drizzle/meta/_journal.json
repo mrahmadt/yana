@@ -201,8 +201,15 @@
     {
       "idx": 28,
       "version": "7",
-      "when": 1797629972667,
-      "tag": "0028_approvals",
+      "when": 1797625938594,
+      "tag": "0028_assistant_chat_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797660204133,
+      "tag": "0029_approvals",
       "breakpoints": true
     }
   ]

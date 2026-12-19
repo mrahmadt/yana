@@ -219,6 +219,7 @@ export function webReferences(saved: Pick<ChatMessage, 'role' | 'seq' | 'status'
 }
 
 type Saved = {
+  seq?: number;
   role: 'user' | 'assistant';
   text: string;
   status: string;
@@ -254,14 +255,14 @@ const LEFT_OUT = '(left out to fit the window)';
 // lose what their tools gave), and before them the conversation stops there. It starts with a message of the person, and
 // the person's required messages are marked `keep` for the reply's later calls. A message of the person is given under its time, and
 // neighbours of the same side become one message, as after a reply that failed.
-export function conversationOf(
+export function fitConversation(
   saved: Saved[],
   zone: string,
   room: number,
   tools: ReadonlySet<string> = new Set(),
   cost: (text: string) => number = (text) => text.length,
   overhead = 0,
-): ChatTurn[] {
+) {
   const callsOf = (message: Saved) =>
     (message.tools ?? [])
       .filter((call) => call.status !== 'running' && tools.has(call.name))
@@ -390,8 +391,13 @@ export function conversationOf(
       turns.push({ role: 'assistant', content: message.text, ...(calls.length > 0 && { tools: calls }) });
     }
   }
-  return turns;
+  // The last message before the retained conversation. Count before neighbouring user messages are joined.
+  const first = kept[0]?.seq ?? 0;
+  const omitted = usable.findLast((message) => (message.seq ?? 0) < first && message.text.trim() !== '');
+  return { turns, throughSeq: omitted?.seq ?? 0 };
 }
+
+export const conversationOf = (...args: Parameters<typeof fitConversation>) => fitConversation(...args).turns;
 
 // The facts that fit the person's newest words, as they go with their newest message. Empty when none fit.
 export function recallBlock(person: string, facts: string[]): string {

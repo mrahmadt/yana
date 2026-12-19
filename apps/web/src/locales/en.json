@@ -1089,6 +1089,23 @@
       "effortTitle": "Effort",
       "effortLevel": "Effort level",
       "aboveHighest": "{{level}} (above this server’s highest level)"
+    },
+    "chatSearch": {
+      "title": "Chat search",
+      "off": {
+        "title": "Off",
+        "text": "The assistant can’t search earlier messages in this chat."
+      },
+      "keyword": {
+        "title": "Keyword search (default)",
+        "text": "Finds words and phrases in messages the assistant can no longer see."
+      },
+      "semantic": {
+        "title": "Semantic search",
+        "text": "Finds related ideas as well as keywords. Sends older messages and search terms to the embedding model, which may cost extra."
+      },
+      "unavailable": "Semantic search needs an embedding model. The admin can set one up in This server › Memory.",
+      "fallback": "Using keyword search until the admin sets up an embedding model in This server › Memory."
     }
   },
   "newSpace": {
@@ -1285,7 +1302,7 @@
       "learn": "Learning from chats",
       "memory-save": "Saving notes",
       "summary": "Chat summaries",
-      "embed": "Indexing and finding memories",
+      "embed": "Indexing and searching memories and chats",
       "draft": "Assistant drafts",
       "about-you": "Help writing About you",
       "describe": "File descriptions"

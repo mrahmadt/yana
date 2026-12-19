@@ -2,6 +2,7 @@ import {
   type AssistantDetail,
   type AssistantDraft,
   type AssistantUpdate,
+  CHAT_SEARCH_MODES,
   EFFORT_LEVELS,
   type EffortLevel,
   type ModelChoices,
@@ -444,6 +445,7 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
     model: assistant.model,
     backgroundModel: assistant.backgroundModel,
     effortLevel: assistant.effortLevel,
+    chatSearch: assistant.chatSearch,
   };
   const [draft, setDraft] = useState(before);
   const { save, busy, error, notice } = useSave(assistant);
@@ -533,6 +535,40 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
               </select>
             )}
           </Field>
+        </section>
+        <section className="stack">
+          <h2 id="chat-search-title">{t('assistantSettings.chatSearch.title')}</h2>
+          <fieldset
+            className="plain-fieldset stack-8"
+            aria-labelledby="chat-search-title"
+            aria-describedby={choices.data.semanticChatSearch ? undefined : 'chat-search-unavailable'}
+          >
+            {CHAT_SEARCH_MODES.map((mode) => {
+              const disabled = mode === 'semantic' && !choices.data.semanticChatSearch;
+              return (
+                <label key={mode} className={disabled ? 'choice disabled' : 'choice'}>
+                  <input
+                    type="radio"
+                    name="chat-search"
+                    checked={draft.chatSearch === mode}
+                    disabled={disabled}
+                    onChange={() => setDraft({ ...draft, chatSearch: mode })}
+                  />
+                  <span className="stack-8">
+                    <span className="label">{t(`assistantSettings.chatSearch.${mode}.title`)}</span>
+                    {!disabled && <span className="supporting">{t(`assistantSettings.chatSearch.${mode}.text`)}</span>}
+                  </span>
+                </label>
+              );
+            })}
+            {!choices.data.semanticChatSearch && (
+              <p className="supporting" id="chat-search-unavailable">
+                {draft.chatSearch === 'semantic'
+                  ? t('assistantSettings.chatSearch.fallback')
+                  : t('assistantSettings.chatSearch.unavailable')}
+              </p>
+            )}
+          </fieldset>
         </section>
         {error && <Notice tone="error">{error}</Notice>}
         {notice}
