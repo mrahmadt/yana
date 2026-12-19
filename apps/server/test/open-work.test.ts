@@ -340,6 +340,69 @@ describe('the service', () => {
     ]);
   });
 
+  // Known over-refusals, kept as they are: a one-word note or a year straight after a title that ends in a secret's
+  // label ("Change the door code" / "Friday", "Door code" / "2026 budget review").
+  const SPLIT_REFUSED: [string, string][] = [
+    ['Gate PIN', '4821'],
+    ['Router password', 'lavender'],
+    ['كلمة السر', 'ياسمين'],
+    ['Gate PIN', '4821 for the side gate'],
+    ['Gate PIN', '4821, the side gate'],
+    ['PIN for the gate', '4821'],
+    ['Wi-Fi password for the guest room', 'lavender'],
+    ['رمز البوابة', '٤٨٢١ للبوابة الجانبية'],
+    ['Log in to the bank', 'Password: hunter2-Blue!9'],
+  ];
+  const SPLIT_KEPT: [string, string][] = [
+    ['Collect the keys', '4 pm from Sara'],
+    ['Collect the keys', '10am from Sara'],
+    ['Reset the router password', 'Waiting for Omar to send the model number'],
+    ['Change my Netflix password', 'Omar will tell me the new one tomorrow'],
+    ['Renew the passport', 'Passport number will come from Omar'],
+    ['Call the bank about the card', 'Ask for the new PIN to be posted'],
+    ['Book the dentist', 'Tuesday at 4, code of the building door from Sara later'],
+    ['Plan the Istanbul weekend', '2027 dates to come'],
+    ['Renew the car registration', '4821'],
+    ['تغيير كلمة السر', 'سيرسل عمر الجديدة غداً'],
+    ['Gate PIN', ''],
+  ];
+
+  it.each(SPLIT_REFUSED)(
+    'refuses %j with the notes %j, on add and through an update of either field',
+    async (title, notes) => {
+      const { assistantId } = await newChat();
+      const userId = await userIdOf();
+      expect(await work.add(assistantId, userId, { title, notes })).toEqual({ error: 'secret' });
+      // Through an update: the notes given to an item with that title, and the title given to one with those notes.
+      const titled = await work.add(assistantId, userId, { title });
+      if ('item' in titled)
+        expect(await work.update(assistantId, short(titled.item.id), { notes })).toEqual({ error: 'secret' });
+      const noted = await work.add(assistantId, userId, { title: 'Something to do', notes });
+      if ('item' in noted)
+        expect(await work.update(assistantId, short(noted.item.id), { title })).toEqual({ error: 'secret' });
+      expect((await work.list(assistantId)).some((row) => row.title === title && row.notes === notes)).toBe(false);
+    },
+  );
+
+  it.each(SPLIT_KEPT)(
+    'keeps %j with the notes %j, on add and through an update of either field',
+    async (title, notes) => {
+      const { assistantId } = await newChat();
+      const userId = await userIdOf();
+      expect(await work.add(assistantId, userId, { title, notes })).toMatchObject({ change: 'added' });
+      const titled = await work.add(assistantId, userId, { title: 'First, without notes' });
+      if (!('item' in titled)) throw new Error('not added');
+      expect(await work.update(assistantId, short(titled.item.id), { title })).toMatchObject({ change: 'changed' });
+      if (notes)
+        expect(await work.update(assistantId, short(titled.item.id), { notes })).toMatchObject({ change: 'changed' });
+      const noted = await work.add(assistantId, userId, { title: 'Second, with notes', notes });
+      if (!('item' in noted)) throw new Error('not added');
+      expect(await work.update(assistantId, short(noted.item.id), { title: `${title} ` })).toMatchObject({
+        change: expect.stringMatching(/changed|unchanged/),
+      });
+    },
+  );
+
   it('checks a secret before the limit', async () => {
     const { assistantId } = await newChat();
     const userId = await userIdOf();
@@ -728,6 +791,37 @@ describe('the window', () => {
   });
 });
 
+describe('sends at once', () => {
+  it('fits the files of more sends at once than the database has connections', async () => {
+    // Each send fits its files in its own transaction; the open items are read through it, never a second connection.
+    const chats = await Promise.all(Array.from({ length: 12 }, (_, at) => newChat(`Many ${at}`)));
+    const userId = await userIdOf();
+    const files = await Promise.all(
+      chats.map(async (chat) => {
+        await work.add(chat.assistantId, userId, { title: 'Something open' });
+        const file = await admin.upload(
+          `/api/assistants/${chat.assistantId}/files`,
+          'note.txt',
+          Buffer.from('A note.'),
+        );
+        expect(file.status).toBe(201);
+        return file.json.id as string;
+      }),
+    );
+    const sent = await Promise.race([
+      Promise.all(
+        chats.map((chat, at) =>
+          admin.post(`/api/chats/${chat.chatId}/messages`, { text: 'Read it', files: [files[at]] }),
+        ),
+      ),
+      new Promise<'stuck'>((resolve) => setTimeout(() => resolve('stuck'), 20_000)),
+    ]);
+    expect(sent).not.toBe('stuck');
+    if (sent !== 'stuck') expect(sent.map((each) => each.status)).toEqual(chats.map(() => 201));
+    await Promise.all(chats.map((chat, at) => sent !== 'stuck' && chat.ended(sent[at]?.json.reply.id)));
+  }, 60_000);
+});
+
 describe('the API', () => {
   it('lets only the owner read, tick, untick, delete and clear done; 404 and 409 as the design says', async () => {
     const chat = await newChat();
@@ -786,10 +880,13 @@ describe('open work across a restart', () => {
     const chat = await newChat();
     const userId = await userIdOf();
     await work.add(chat.assistantId, userId, { title: 'Before the restart' });
+    // The reply's reads of the list, in every instance of the service (the restart makes a new one).
+    const reads = vi.spyOn(OpenWorkService.prototype, 'open');
     ai.script.push({ calls: [{ name: 'practice_action', args: {} }] }, { text: 'Ran it.' });
     const sent = await admin.post(`/api/chats/${chat.chatId}/messages`, { text: 'Try an approval' });
     const id: string = sent.json.reply.id;
     const card = await chat.card(id);
+    expect(reads).toHaveBeenCalledTimes(1);
     const first = systemOf();
     expect(listOf()).toContain('Before the restart');
     await work.add(chat.assistantId, userId, { title: 'Added meanwhile' });
@@ -798,6 +895,9 @@ describe('open work across a restart', () => {
     expect((await admin.post(`/api/approvals/${again.approval.id}`, { decision: 'allow' })).status).toBe(204);
     expect(card.approval.id).toBe(again.approval.id);
     await chat.ended(id);
+    // None on recovery: the reply sends the list it saved.
+    expect(reads).toHaveBeenCalledTimes(1);
+    reads.mockRestore();
     expect(systemOf()).toBe(first);
     expect(systemOf()).not.toContain('Added meanwhile');
   });

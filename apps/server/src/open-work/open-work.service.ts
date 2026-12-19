@@ -23,9 +23,13 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 export const shortId = (id: string) => id.slice(0, 8);
 // A title as the duplicate check compares it: whitespace collapsed, case folded.
 const sameTitle = (title: string) => title.replace(/\s+/g, ' ').trim().toLocaleLowerCase();
-// An item that holds a secret: in its title, in its notes, or split between them ("Gate PIN" and "4821").
-const holdsSecret = (title: string, notes: string) =>
-  Boolean(describeSecret(title) || describeSecret(notes) || describeSecret(`${title} ${notes}`));
+// An item that holds a secret: in its title, in its notes, or split between them, the title naming it ("Gate PIN",
+// "Router password") and the notes beginning with its value: a lone word, or four or more digits.
+const holdsSecret = (title: string, notes: string) => {
+  if (describeSecret(title) || describeSecret(notes)) return true;
+  const value = /^(?:\S+$|[\d\u0660-\u0669\u06f0-\u06f9]{4,})/u.exec(notes)?.[0];
+  return value !== undefined && Boolean(describeSecret(`${title}: ${value}`));
+};
 // The id as the model gives it: exactly eight hexadecimal characters, or the same inside square brackets.
 const idOf = (id: string) =>
   /^(?:\[([0-9a-f]{8})\]|([0-9a-f]{8}))$/i.exec(id.trim())?.slice(1).find(Boolean)?.toLowerCase();
@@ -177,7 +181,13 @@ export class OpenWorkService {
     return { item, change: closing ? 'done' : opening ? 'opened' : 'changed' };
   }
 
-  private openIn(db: Db | Tx, assistantId: string): Promise<Row[]> {
+  // The open items, oldest first, read through the caller's connection or transaction, with nothing removed: as a sent
+  // message's files are fitted, under the send's own transaction.
+  openThrough(db: Pick<Db, 'select'>, assistantId: string): Promise<Row[]> {
+    return this.openIn(db, assistantId);
+  }
+
+  private openIn(db: Pick<Db, 'select'>, assistantId: string): Promise<Row[]> {
     return db
       .select()
       .from(openWork)
