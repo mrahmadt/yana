@@ -258,6 +258,8 @@ export const routines = pgTable(
     hookStandard: text('hook_standard'),
     // A task's own model for the whole run (connection, model, reasoning effort); null is the assistant's model.
     model: jsonb('model'),
+    // Each run gets a read-only copy of the assistant's open work.
+    openWork: boolean('open_work').notNull().default(false),
     // Requests refused by the hourly limit since one was last accepted.
     hookRefused: integer('hook_refused').notNull().default(0),
     hookRefusedAt: timestamp('hook_refused_at', { withTimezone: true }),

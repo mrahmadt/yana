@@ -100,6 +100,10 @@ export const openWorkGuide = (routines: boolean) =>
 export const OPEN_WORK_READ_ONLY =
   'Your open work is at the end of these instructions inside <open_work>. You cannot change it in this reply; when asked to, say that you could not this time.';
 
+// An assistant task's run that reads open work: never changes it.
+export const OPEN_WORK_RUN =
+  'Your open work is at the end of these instructions inside <open_work>; with no such block, the list is empty. You cannot change it on this run.';
+
 const INSTRUCTIONS_LEAD = 'What you help with, as whoever set you up wrote it:';
 
 const formats = new Map<string, Intl.DateTimeFormat>();
@@ -211,7 +215,13 @@ export function instructionsFor(input: {
         ? `- Send the finished result to the person as your answer. Do not wait for a reply. You cannot save notes, set reminders, open files, use apps or send anything elsewhere. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web on this run.'}`
         : limits(Boolean(memory), Boolean(input.web), Boolean(input.files), input.routines)),
     guide,
-    input.openWork ? (input.openWork.canChange ? openWorkGuide(Boolean(input.routines)) : OPEN_WORK_READ_ONLY) : '',
+    input.openWork
+      ? input.openWork.canChange
+        ? openWorkGuide(Boolean(input.routines))
+        : input.work
+          ? OPEN_WORK_RUN
+          : OPEN_WORK_READ_ONLY
+      : '',
     input.web ? webGuide(input.addressRule !== false) : '',
     input.files ? FILES_GUIDE : '',
     input.routines ? ROUTINE_GUIDE : '',

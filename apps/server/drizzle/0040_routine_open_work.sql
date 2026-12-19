@@ -1,0 +1,1 @@
+ALTER TABLE "routines" ADD COLUMN "open_work" boolean DEFAULT false NOT NULL;

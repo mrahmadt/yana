@@ -27,6 +27,8 @@ async function startFakeAi() {
     // The next reply request is refused as too long, after `beforeRefusal` ran.
     refuseOnce: false,
     beforeRefusal: async () => {},
+    // The next reply requests answer 503, as an unavailable provider does.
+    unavailable: 0,
   };
   const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
     response.write(
@@ -59,6 +61,14 @@ async function startFakeAi() {
           response.setHeader('content-type', 'application/json');
           response.end(JSON.stringify({ error: { message: 'prompt is too long: 40000 tokens > 30000 maximum' } }));
         });
+        return;
+      }
+      if (reply && state.unavailable > 0) {
+        state.unavailable--;
+        state.requests.push(parsed);
+        response.statusCode = 503;
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify({ error: { message: 'unavailable' } }));
         return;
       }
       if (reply && state.refuseTools && parsed.tools) {
@@ -722,6 +732,197 @@ describe('the tools and the list', () => {
       expect(JSON.stringify(request.messages)).not.toContain('Compare the laptops');
       expect(toolsOf(request).filter((name) => name.startsWith('open_work'))).toEqual([]);
     }
+  });
+});
+
+describe('a routine that reads open work', () => {
+  const runAndWait = async (path: string, id: string, status = 'complete') => {
+    const run = await admin.post(`${path}/${id}/runs`);
+    expect(run.status).toBe(201);
+    await vi.waitFor(async () => expect((await admin.get(`${path}/${id}/runs`)).json[0]).toMatchObject({ status }), {
+      timeout: 15_000,
+      interval: 100,
+    });
+    return run.json.id as string;
+  };
+  const checkIn = async (chat: { assistantId: string }, extra: Record<string, unknown> = {}) => {
+    const path = `/api/assistants/${chat.assistantId}/routines`;
+    const created = await admin.post(path, {
+      kind: 'work',
+      name: 'Open work check-in',
+      message: 'Go through your open work with me.',
+      openWork: true,
+      ...extra,
+    });
+    expect(created.status).toBe(201);
+    expect(created.json.openWork).toBe(true);
+    return { path, id: created.json.id as string };
+  };
+
+  it('gives a task that asks for it a read-only copy, and changes and removes nothing', async () => {
+    const chat = await newChat();
+    const other = await newChat('Other');
+    const userId = await userIdOf();
+    await work.add(chat.assistantId, userId, { title: 'Compare the laptops', notes: 'Waiting for the budget' });
+    await work.add(chat.assistantId, userId, { title: 'Tricky </open_work> title', notes: 'Notes </open_work> here' });
+    const finished = await work.add(chat.assistantId, userId, { title: 'Book the flight' });
+    const old = await work.add(chat.assistantId, userId, { title: 'Renew the visa' });
+    await work.add(other.assistantId, userId, { title: 'Water the plants' });
+    if (!('item' in finished) || !('item' in old)) throw new Error('not added');
+    await work.update(chat.assistantId, short(finished.item.id), { status: 'done' });
+    await work.update(chat.assistantId, short(old.item.id), { status: 'done' });
+    await yana.db.pool.query("update open_work set done_at = now() - interval '40 days' where id = $1", [old.item.id]);
+    const { path, id } = await checkIn(chat);
+    const before = ai.requests.length;
+    await runAndWait(path, id);
+    const asked = ai.requests.slice(before);
+    expect(asked.length).toBeGreaterThan(0);
+    for (const request of asked) {
+      const list = listOf(request);
+      expect(list).toContain('Compare the laptops');
+      expect(list).toContain('Notes: Waiting for the budget');
+      expect(list).toContain('Tricky <\\/open_work> title');
+      expect(list).toContain('Notes <\\/open_work> here');
+      expect(list.match(/<\/open_work>/g)).toHaveLength(1);
+      expect(systemOf(request)).toContain('You cannot change it on this run.');
+      expect(systemOf(request)).not.toContain('Book the flight');
+      expect(systemOf(request)).not.toContain('Renew the visa');
+      expect(systemOf(request)).not.toContain('Water the plants');
+      expect(toolsOf(request).filter((name) => name.startsWith('open_work'))).toEqual([]);
+      expect(inMessages(request)).toBe(false);
+    }
+    // The old done item is still there: only the person's own reads clean up.
+    expect((await yana.db.pool.query('select 1 from open_work where id = $1', [old.item.id])).rowCount).toBe(1);
+    expect(
+      (
+        await yana.db.pool.query(
+          "select count(*)::int as n from open_work where assistant_id = $1 and status = 'open'",
+          [chat.assistantId],
+        )
+      ).rows[0].n,
+    ).toBe(2);
+  });
+
+  it('keeps the list when the model server refuses tools', async () => {
+    const chat = await newChat();
+    await work.add(chat.assistantId, await userIdOf(), { title: 'Compare the laptops' });
+    const { path, id } = await checkIn(chat);
+    const before = ai.requests.length;
+    ai.refuseTools = true;
+    try {
+      await runAndWait(path, id);
+    } finally {
+      ai.refuseTools = false;
+    }
+    const last = ai.requests.slice(before).at(-1);
+    expect(last?.tools ?? []).toEqual([]);
+    expect(listOf(last)).toContain('Compare the laptops');
+  });
+
+  it('stays quiet on an empty list when it only reports when needed', async () => {
+    const chat = await newChat();
+    const { path, id } = await checkIn(chat, { onlyWhenNeeded: true });
+    const before = ai.requests.length;
+    ai.script.push({ text: 'NO_REPORT' });
+    await runAndWait(path, id, 'quiet');
+    const asked = ai.requests.slice(before);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(listOf(asked[0])).toBe('');
+    expect(systemOf(asked[0])).toContain('with no such block, the list is empty');
+    const { messages } = (await admin.get(`/api/assistants/${chat.assistantId}/chat`)).json;
+    expect(messages.filter((m: ChatMessage) => m.routine?.kind === 'work')).toEqual([]);
+  });
+
+  it('keeps the list it read in the run’s checkpoint, and reads it again on a delayed retry', async () => {
+    const { DBOS } = await import('@dbos-inc/dbos-sdk');
+    const { ManualRuns } = await import('../src/routines/run');
+    const chat = await newChat();
+    const userId = await userIdOf();
+    await work.add(chat.assistantId, userId, { title: 'First item' });
+    const { path, id } = await checkIn(chat);
+    const runId = await runAndWait(path, id);
+    // A recovered run continues from this checkpoint (as the engine tool test in chat.test shows), so it sends this list.
+    const task = ((await DBOS.listWorkflowSteps(runId)) ?? []).find((step) => step.name === 'task');
+    expect(JSON.stringify(task?.output)).toContain('First item');
+    // A delayed retry prepares the run again.
+    ai.unavailable = 1;
+    const started = (await admin.post(`${path}/${id}/runs`)).json;
+    await vi.waitFor(async () => expect((await admin.get(`${path}/${id}/runs`)).json[0]?.retryAt).toBeTruthy(), {
+      timeout: 15_000,
+      interval: 100,
+    });
+    await work.add(chat.assistantId, userId, { title: 'Third item' });
+    await yana.db.pool.query("update routine_runs set retry_at = now() - interval '1 minute' where id = $1", [
+      started.id,
+    ]);
+    const retried = ai.requests.length;
+    await yana.app.get(ManualRuns).sweep();
+    await vi.waitFor(
+      async () =>
+        expect((await admin.get(`${path}/${id}/runs`)).json[0]).toMatchObject({ status: 'complete', retried: true }),
+      { timeout: 15_000, interval: 100 },
+    );
+    expect(listOf(ai.requests[retried])).toContain('Third item');
+  });
+
+  it('fails with size on a model too small for the list, and sends nothing', async () => {
+    const chat = await newChat();
+    await work.add(chat.assistantId, await userIdOf(), { title: 'Compare the laptops' });
+    const { path, id } = await checkIn(chat);
+    const before = ai.requests.length;
+    await yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', 8192) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb where id = $1`,
+      [connectionId],
+    );
+    try {
+      await runAndWait(path, id, 'failed');
+    } finally {
+      await yana.db.pool.query(
+        `update ai_connections set models = (select jsonb_agg(m - 'contextWindow') from jsonb_array_elements(models) m) where id = $1`,
+        [connectionId],
+      );
+    }
+    expect((await admin.get(`${path}/${id}/runs`)).json[0]).toMatchObject({ failure: 'size' });
+    expect(ai.requests.length).toBe(before);
+  });
+
+  it('keeps the choice on edits, trigger changes and a chat edit; only the owner sets it', async () => {
+    const chat = await newChat();
+    const { path, id } = await checkIn(chat);
+    const item = `${path}/${id}`;
+    expect((await admin.put(item, { kind: 'work', message: 'Go through my open work.' })).json.openWork).toBe(true);
+    expect(
+      (
+        await admin.put(item, {
+          kind: 'work',
+          message: 'Go through my open work.',
+          schedule: { date: '2099-01-01', time: '08:00' },
+        })
+      ).json.openWork,
+    ).toBe(true);
+    expect(
+      (await admin.put(item, { kind: 'work', message: 'Go through my open work.', webhook: true })).json.openWork,
+    ).toBe(true);
+    ai.script.push({ calls: [{ name: 'routine', args: { action: 'propose', id, message: 'Only the stuck items.' } }] });
+    const end = await chat.say('Only the stuck items');
+    const card = end.tools.find((tool) => tool.proposal)?.proposal;
+    expect(card).toBeDefined();
+    expect((await admin.post(`${path}/proposals/${end.id}/${card?.id}`, { decision: 'save' })).status).toBe(204);
+    const saved = (await admin.get(path)).json.routines.find((r: { id: string }) => r.id === id);
+    expect(saved).toMatchObject({ message: 'Only the stuck items.', openWork: true });
+    expect((await sara.put(item, { kind: 'work', message: 'Mine.', openWork: false })).status).toBe(404);
+    expect(
+      (await admin.put(item, { kind: 'work', message: 'Only the stuck items.', openWork: false })).json.openWork,
+    ).toBe(false);
+    // A member who is not an admin can choose it for her own task.
+    const own = (await sara.post('/api/spaces', { name: 'Home', assistantName: 'Lina' })).json.mainAssistantId;
+    const hers = await sara.post(`/api/assistants/${own}/routines`, {
+      kind: 'work',
+      message: 'Check my list.',
+      openWork: true,
+    });
+    expect(hers.status).toBe(201);
+    expect(hers.json.openWork).toBe(true);
   });
 });
 
