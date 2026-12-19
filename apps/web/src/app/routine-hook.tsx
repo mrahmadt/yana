@@ -1,5 +1,5 @@
 import { HookStandardSchema, type RoutineHook } from '@app/contracts';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyRound, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,7 +9,9 @@ import { Loading } from '../components/loading';
 import { Button, Field, Notice } from '../components/ui';
 import { CopyField } from '../setup/step-remote';
 
-type Run = (action: () => Promise<void>) => Promise<boolean>;
+type Flags = Partial<Pick<RoutineHook, 'hasKey' | 'hasGithub' | 'hasStandard'>>;
+// An action gives the flags its confirmed write changed, so the dialog is right even if the refresh after it fails.
+type Run = (action: () => Promise<Flags | undefined>) => Promise<boolean>;
 
 // The address of a task that other services start, and its key. The key is shown here once, right after it is made.
 export function HookDetails({
@@ -27,8 +29,10 @@ export function HookDetails({
   onBusy: (busy: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const client = useQueryClient();
+  const queryKey = ['routine-hook', userId, path];
   const hook = useQuery({
-    queryKey: ['routine-hook', userId, path],
+    queryKey,
     queryFn: () => api<RoutineHook>('GET', `${path}/hook`),
     networkMode: 'always',
   });
@@ -42,7 +46,8 @@ export function HookDetails({
     setBusy(true);
     onBusy(true);
     try {
-      await action();
+      const flags = await action();
+      if (flags) client.setQueryData<RoutineHook>(queryKey, (old) => old && { ...old, ...flags });
       return true;
     } finally {
       setBusy(false);
@@ -58,6 +63,7 @@ export function HookDetails({
       setMaking(true);
       try {
         setKey((await api<{ key: string }>('POST', `${path}/hook/key`, { replace })).key);
+        return { hasKey: true };
       } catch (cause) {
         setError(errorText(cause));
       } finally {
@@ -145,6 +151,7 @@ function GithubSecret({ path, has, busy, run }: { path: string; has: boolean; bu
       setActing(which);
       try {
         await request();
+        return { hasGithub: which === 'make' };
       } catch (cause) {
         setError(errorText(cause));
       } finally {
@@ -205,6 +212,7 @@ function StandardSecret({ path, has, busy, run }: { path: string; has: boolean; 
       try {
         await request();
         setValue('');
+        return { hasStandard: which === 'save' };
       } catch (cause) {
         setError(errorText(cause));
       } finally {
