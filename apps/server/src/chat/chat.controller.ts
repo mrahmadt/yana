@@ -31,16 +31,19 @@ import {
   Post,
   Query,
   Req,
+  Res,
   Sse,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import { Observable } from 'rxjs';
 import { AiService } from '../ai/ai.service';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { ChatService } from './chat.service';
 import { ChatCommands } from './commands';
-import { ChatEvents } from './events';
+import { ChatEvents, ChatSnapshot } from './events';
 
 // A line that carries nothing keeps the stream open through proxies that close a quiet connection.
 const PING_MS = 20_000;
@@ -62,6 +65,7 @@ export class ChatController {
 
   // `before`: the messages before this seq, for Show earlier messages.
   @Get('assistants/:id/chat')
+  @UseInterceptors(ChatSnapshot)
   open(
     @Req() request: AuthedRequest,
     @Param('id', ParseUUIDPipe) id: string,
@@ -199,13 +203,22 @@ export class ChatController {
 
   // Everything that happens in the person's chats, for as long as a page listens.
   @Sse('events')
-  events(@Req() request: AuthedRequest): Observable<{ data: ChatEvent }> {
+  events(
+    @Req() request: AuthedRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Observable<{ data: ChatEvent }> {
     const id = userId(request);
+    const check = request.headers['chat-revision'] === '1';
+    if (check) reply.header('chat-revision', 'ping');
     return new Observable((subscriber) => {
       const stop = this.chatEvents.subscribe(id, {
         next: (event) => subscriber.next({ data: event }),
         end: () => subscriber.complete(),
       });
+      // The subscription must already be live when the revision is read, or an event could fall in the gap.
+      if (check) {
+        void this.chatEvents.revision(id).then((revision) => subscriber.next({ data: { type: 'ping', revision } }));
+      }
       const ping = setInterval(() => subscriber.next({ data: { type: 'ping' } }), PING_MS);
       const end = setTimeout(() => subscriber.complete(), STREAM_MS);
       return () => {

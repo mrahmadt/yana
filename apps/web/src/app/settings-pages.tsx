@@ -510,8 +510,11 @@ type HelpAnswer = { question: string; answer: string } | { question: string; ski
 
 export function AboutYouPage() {
   const { t } = useTranslation();
+  const { me } = useOutletContext<ShellContext>();
   return (
     <AboutYouEditor
+      key={me.user.id}
+      userId={me.user.id}
       path="/api/me/about-you"
       group="account"
       groupName={t('settings.groups.account')}
@@ -523,11 +526,12 @@ export function AboutYouPage() {
 
 export function SpaceAboutYouPage() {
   const { t } = useTranslation();
-  const { space } = useSpace();
+  const { me, space } = useSpace();
   if (!space) return <Navigate to="/" replace />;
   return (
     <AboutYouEditor
-      key={space.id}
+      key={`${me.user.id}:${space.id}`}
+      userId={me.user.id}
       path={`/api/spaces/${space.id}/about-you`}
       spaceId={space.id}
       group="space"
@@ -539,6 +543,7 @@ export function SpaceAboutYouPage() {
 }
 
 function AboutYouEditor({
+  userId,
   path,
   spaceId,
   group,
@@ -546,6 +551,7 @@ function AboutYouEditor({
   intro,
   placeholder,
 }: {
+  userId: string;
   path: string;
   spaceId?: string;
   group: SettingsGroup;
@@ -554,7 +560,9 @@ function AboutYouEditor({
   placeholder: string;
 }) {
   const { t } = useTranslation();
-  const about = useQuery({ queryKey: ['about-you', path], queryFn: () => api<{ aboutYou: string }>('GET', path) });
+  const queryClient = useQueryClient();
+  const queryKey = ['about-you', userId, path];
+  const about = useQuery({ queryKey, queryFn: () => api<{ aboutYou: string }>('GET', path) });
   const defaults = useQuery({
     queryKey: ['ai', 'defaults'],
     queryFn: () => api<AiDefaultsView>('GET', '/api/ai/defaults'),
@@ -575,7 +583,8 @@ function AboutYouEditor({
     setError(null);
     try {
       await api('PUT', path, { aboutYou: value });
-      await about.refetch();
+      // If the owner has signed out while saving, don't read /me again as the next person.
+      await queryClient.invalidateQueries({ queryKey, exact: true });
       setText(null);
       setUndo(null);
       saved.show();
