@@ -45,6 +45,7 @@ function editingVersion(opened: Routine, latest: Routine | undefined) {
   return opened.name === latest.name &&
     opened.message === latest.message &&
     opened.onlyWhenNeeded === latest.onlyWhenNeeded &&
+    opened.endAfterReport === latest.endAfterReport &&
     original.enabled === current.enabled &&
     original.done === current.done &&
     original.start?.date === current.start?.date &&
@@ -66,6 +67,7 @@ function When({
 }) {
   const { t } = useTranslation();
   if (!reminder) return t('routines.onDemand');
+  if (reminder.done && reminder.repeat) return t('routines.ended');
   if (reminder.repeat && reminder.start)
     return (
       <span className="tight">
@@ -538,6 +540,7 @@ function Editor({
   const [work, setWork] = useState(!!task);
   const [manual, setManual] = useState(!!task && !task.schedule);
   const [onlyWhenNeeded, setOnlyWhenNeeded] = useState(!!task?.onlyWhenNeeded);
+  const [endAfterReport, setEndAfterReport] = useState(!!task?.endAfterReport);
   const scheduled = !work || !manual;
   const when = reminder === 'new' ? null : scheduleOf(reminder);
   const [original] = useState<ReminderInput>(() =>
@@ -556,7 +559,8 @@ function Editor({
   const saved =
     runSaved &&
     JSON.stringify(draft) === JSON.stringify(original) &&
-    (!task || (manual === !task.schedule && onlyWhenNeeded === task.onlyWhenNeeded));
+    (!task ||
+      (manual === !task.schedule && onlyWhenNeeded === task.onlyWhenNeeded && endAfterReport === task.endAfterReport));
   const { date, time, repeat } = draft;
   const schedule = { date, time, repeat, version: when?.occurrenceId };
   const windowed = repeat?.kind === 'interval' && repeat.days;
@@ -596,6 +600,7 @@ function Editor({
         message: draft.message,
         version: task?.occurrenceId,
         onlyWhenNeeded,
+        endAfterReport: scheduled && !!repeat && onlyWhenNeeded && endAfterReport,
         schedule: scheduled ? { ...schedule, expectedNext } : null,
       });
     } else void save({ ...draft, expectedNext });
@@ -742,6 +747,17 @@ function Editor({
             onChange={(e) => setOnlyWhenNeeded(e.target.checked)}
           />
           {t('routines.onlyWhenNeeded')}
+        </label>
+      )}
+      {work && scheduled && repeat && onlyWhenNeeded && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={endAfterReport}
+            disabled={busy}
+            onChange={(e) => setEndAfterReport(e.target.checked)}
+          />
+          {t('routines.endAfterReport')}
         </label>
       )}
       {error && <Notice tone="error">{error}</Notice>}
