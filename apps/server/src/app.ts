@@ -16,6 +16,7 @@ import type { Db } from './db';
 import { UPLOAD_PATH } from './files/files.controller';
 import { QuietExceptionFilter } from './quiet-errors';
 import { RemoteAccessService } from './remote/remote.service';
+import { RoutineScheduler } from './routines/scheduler';
 import { SettingsStore } from './settings/settings-store';
 import { AUTH } from './tokens';
 
@@ -108,5 +109,7 @@ export async function createApp(config: Config, db: Db): Promise<NestFastifyAppl
   if (config.MODEL_CATALOG !== 'off') await app.get(ModelCatalogService).start(config.MODEL_CATALOG_SOURCE);
   app.enableShutdownHooks();
   await app.init();
+  // The reply service has launched the shared durable runtime.
+  void app.get(RoutineScheduler).start();
   return app;
 }

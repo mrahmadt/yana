@@ -31,6 +31,7 @@ import type { Db } from '../db';
 import { user } from '../db/schema';
 import { AdminGuard, type AuthedRequest } from '../guards';
 import { parseBody } from '../http';
+import { ManualRuns } from '../routines/run';
 import { SettingsStore } from '../settings/settings-store';
 import { AUTH, DB } from '../tokens';
 
@@ -55,6 +56,7 @@ export class PeopleController {
     @Inject(AUTH) private readonly auth: Auth,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(ChatService) private readonly chat: ChatService,
+    @Inject(ManualRuns) private readonly manual: ManualRuns,
   ) {}
 
   @Get('people')
@@ -122,6 +124,7 @@ export class PeopleController {
     await this.auth.api
       .removeUser({ body: { userId: id }, headers: fromNodeHeaders(request.headers) })
       .catch(authProblem);
+    await this.manual.abortDeleted();
   }
 
   @Get('settings/server')

@@ -651,6 +651,32 @@ describe('approvals', () => {
 
 // Last: they restart the server.
 describe('approvals across a restart', () => {
+  it('keeps a committed reminder and the pending approval separate when the reply replays', async () => {
+    const chat = await newChat();
+    const path = `/api/assistants/${chat.assistantId}/routines`;
+    ai.script.push(
+      { calls: [{ name: 'routine', args: { action: 'save', message: 'Walk the dog', minutes: 60 } }], ids: ['call_0'] },
+      { calls: [PRACTICE], ids: ['call_0'] },
+      { text: 'Finished.' },
+    );
+    const id = await chat.say('Remind me to walk the dog in an hour and try an approval.');
+    const first = await chat.card(id);
+    const receipt = (await chat.reply(id))?.tools[0]?.reminder?.receiptId;
+    expect(receipt).toBeTruthy();
+    await yana.restart();
+    const again = await chat.card(id);
+    expect(again.approval.id).toBe(first.approval.id);
+    expect((await answer(again.approval.id, 'allow')).status).toBe(204);
+    const ended = await chat.ended(id, 2);
+    expect(ended.tools).toMatchObject([
+      { name: 'routine', status: 'done', reminder: { receiptId: receipt } },
+      { name: 'practice_action', status: 'done', approval: { decision: 'allowed' } },
+    ]);
+    expect((await admin.get(path)).json.routines).toHaveLength(1);
+    expect((await admin.post(`${path}/undo/${receipt}`)).status).toBe(204);
+    expect((await admin.get(path)).json.routines).toHaveLength(0);
+  });
+
   it('waits again after a restart, with its card, and goes on when allowed', async () => {
     const chat = await newChat();
     ai.script.push({ calls: [PRACTICE] }, { text: 'Ran it after the restart.' });

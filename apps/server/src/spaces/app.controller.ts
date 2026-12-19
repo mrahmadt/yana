@@ -42,7 +42,7 @@ import {
   ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import { ChatService } from '../chat/chat.service';
 import { ChatSearch } from '../chat/chat-search';
@@ -51,6 +51,7 @@ import { assistants, chats, messages, spaces, user } from '../db/schema';
 import { DescribeService } from '../files/describe';
 import { type AuthedRequest, SessionGuard, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { ManualRuns } from '../routines/run';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { UsageService } from '../settings/usage.service';
@@ -74,7 +75,7 @@ const spaceView = (row: SpaceRow): SpaceView => ({
 });
 
 // What each assistant's chat holds for the sidebar: the chat, its newest reply and what the person has seen.
-type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'deletedThrough'>;
+type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'routineSeq' | 'deletedThrough'>;
 const NO_CHAT: Activity = { chatId: null, newest: null, read: { seq: 0, attempt: 0 } };
 
 const assistantView = (row: AssistantRow, mainId: string | null, activity: Activity = NO_CHAT): AssistantView => ({
@@ -117,6 +118,7 @@ export class AppController {
     @Inject(ChatSearch) private readonly search: ChatSearch,
     @Inject(UsageService) private readonly usage: UsageService,
     @Inject(ChatService) private readonly chat: ChatService,
+    @Inject(ManualRuns) private readonly manual: ManualRuns,
   ) {}
 
   // The models a person can choose for an assistant, and the server's defaults. Only each connection's name and chat
@@ -341,6 +343,7 @@ export class AppController {
       .where(and(eq(spaces.id, id), eq(spaces.userId, owner)))
       .returning({ id: spaces.id });
     if (deleted.length === 0) throw new NotFoundException('This space no longer exists');
+    await this.manual.abortDeleted();
   }
 
   @Get('spaces/:id/assistants')
@@ -433,6 +436,7 @@ export class AppController {
     // Its replies that wait for an approval are woken and end first.
     await this.chat.closeApprovalsOf({ assistantIds: [row.id] });
     await this.db.delete(assistants).where(eq(assistants.id, row.id));
+    await this.manual.abortDeleted();
   }
 
   // The chat of each assistant, its newest reply and what the person has seen there.
@@ -445,6 +449,8 @@ export class AppController {
         chatId: chats.id,
         readSeq: chats.readSeq,
         readAttempt: chats.readAttempt,
+        routineSeq: chats.routineSeq,
+        readRoutineSeq: chats.readRoutineSeq,
         deletedThrough: chats.deletedThrough,
       })
       .from(chats)
@@ -468,6 +474,7 @@ export class AppController {
             rows.map((row) => row.chatId),
           ),
           eq(messages.role, 'assistant'),
+          isNull(messages.routine),
         ),
       )
       .orderBy(messages.chatId, desc(messages.seq));
@@ -482,7 +489,12 @@ export class AppController {
         chatId: row.chatId,
         ...(row.deletedThrough > 0 && { deletedThrough: row.deletedThrough }),
         newest: byChat.get(row.chatId) ?? null,
-        read: { seq: row.readSeq, attempt: row.readAttempt },
+        ...(row.routineSeq > row.deletedThrough && { routineSeq: row.routineSeq }),
+        read: {
+          seq: row.readSeq,
+          attempt: row.readAttempt,
+          ...(row.readRoutineSeq && { routineSeq: row.readRoutineSeq }),
+        },
       });
     return found;
   }

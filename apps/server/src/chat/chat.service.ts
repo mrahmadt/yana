@@ -21,7 +21,7 @@ import type {
   SummaryMark,
   ToolCall,
 } from '@app/contracts';
-import { EFFORT_LEVELS, MESSAGE_IMAGES_MAX } from '@app/contracts';
+import { MESSAGE_IMAGES_MAX } from '@app/contracts';
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
@@ -37,7 +37,6 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, ne, or, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
-import { z } from 'zod';
 import { AiService } from '../ai/ai.service';
 import type { Config } from '../config';
 import { type Db, schema } from '../db';
@@ -63,6 +62,8 @@ import { FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
 import { kindOf } from '../quiet-errors';
+import { RoutinesService } from '../routines/routines.service';
+import { outsideCall, routineTool } from '../routines/tool';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
@@ -132,7 +133,7 @@ import {
   windowFor,
 } from './size';
 import { type SummaryJob, SummaryService } from './summary';
-import type { RunTool, ToolOutcome } from './tools';
+import { addSource, modelTools, type RunTool, type ToolOutcome, toolFailed, toolsTextOf } from './tools';
 import { AllowedAddresses, addressesIn } from './web-addresses';
 import { searchLine, webTools } from './web-tools';
 
@@ -163,6 +164,7 @@ type Run = {
   learn?: LearnJob;
   // Whether a tool has begun to run: after that, a refused request is not sent again.
   toolStarted: boolean;
+  outsideRead?: boolean;
   // The DBOS workflow that writes this try.
   workflowId: string;
   // The pages the AI's own search cited; whether the effort limits ended it, and the steps to go on from.
@@ -175,14 +177,15 @@ type Run = {
   // What the reply chose once, as its workflow saved it.
   choices?: {
     effort: NonNullable<Run['effort']>;
+    reminderAt?: string;
+    // Only the IDs inherited from an earlier attempt are taken when this attempt replays.
+    initialCallIds?: string[];
     ownSearch: boolean;
     fileTools?: boolean;
     images?: { sees: boolean; tools: boolean };
     pdf?: { message: boolean; tool: boolean };
     practice?: boolean;
   };
-  // Tool calls that ran in each model call, for the limit of calls in one.
-  callsInStep: Map<number, number>;
   // Requests for approval made so far, in order (the same order when a recovered reply makes them again); the tools
   // the person did not allow, refused by code for the rest of the reply; and whether the reply ends after this step,
   // with no other model call (Stop, or a request that no one answered).
@@ -288,7 +291,6 @@ const KEEP_GOING = 'Go on with the task from where you stopped.';
 const WEB_ACTIONS = { search: 'Searched the web', openPage: 'Opened a page', findInPage: 'Searched within a page' };
 const LAST_LINE =
   'This is your last step for now: answer with what you have found, say what is left to do, and that the person can press Keep going.';
-const MAX_SOURCES = 20;
 // The patch of the reply workflow that adds the step boundaries where the person's messages join.
 const JOIN_PATCH = 'join-boundary';
 // The patch that adds the step that decides which attached files are in view.
@@ -383,6 +385,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.queries && { queries: outcome.queries }),
   ...(outcome.file && { file: outcome.file }),
   ...(call.approval && { approval: call.approval }),
+  ...(outcome.reminder && { reminder: outcome.reminder }),
 });
 
 // What a request for approval waits, unless the server says less (the tests); and what the model and the card say of a
@@ -451,6 +454,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(CONFIG) private readonly config: Config,
     @Inject(FilesService) private readonly files: FilesService,
     @Inject(DescribeService) private readonly describer: DescribeService,
+    @Inject(RoutinesService) private readonly routines: RoutinesService,
   ) {
     setReplyRunner(
       (messageId, workflowId) => this.runWorkflow(messageId, workflowId),
@@ -513,9 +517,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       (row.tools as ToolCall[]).flatMap((call) => (call.file?.id ? [call.file.id] : [])),
     );
     const existing = await this.files.existing(named);
+    const undone = await this.routines.undone(
+      userId,
+      assistantId,
+      rows.flatMap((row) => row.tools as ToolCall[]),
+    );
     const marked = (tools: ToolCall[]) =>
       tools.map((call) =>
-        call.file?.id && !existing.has(call.file.id) ? { ...call, file: { ...call.file, id: null } } : call,
+        call.reminder?.receiptId && undone.has(call.reminder.receiptId)
+          ? { ...call, reminder: { ...call.reminder, undone: true } }
+          : call.file?.id && !existing.has(call.file.id)
+            ? { ...call, file: { ...call.file, id: null } }
+            : call,
       );
     // Whether the chat's model sees pictures, for the notice above the message box (the first page only).
     const sight =
@@ -538,7 +551,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         // The row of a reply in progress is behind what its run has.
         const run = this.runs.get(row.id);
         return run && row.status === 'streaming' && run.attempt === row.attempt
-          ? { ...view(row), text: run.text, tools: run.tools }
+          ? { ...view(row), text: run.text, tools: marked(run.tools) }
           : {
               ...view(row, row.role === 'user' ? (cards.get(row.id) ?? []) : undefined),
               tools: marked(row.tools as ToolCall[]),
@@ -695,7 +708,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const replies = await db
       .select({ id: messages.id, seq: messages.seq, status: messages.status, continues: messages.continues })
       .from(messages)
-      .where(and(eq(messages.chatId, chat.id), eq(messages.role, 'assistant')))
+      .where(and(eq(messages.chatId, chat.id), eq(messages.role, 'assistant'), isNull(messages.routine)))
       .orderBy(desc(messages.seq))
       .limit(HISTORY_PAGE);
     const task = new Set<string>();
@@ -898,7 +911,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const newest = this.db
       .select({ seq: max(messages.seq) })
       .from(messages)
-      .where(eq(messages.chatId, chat.id));
+      .where(and(eq(messages.chatId, chat.id), isNull(messages.routine)));
     let reply: MessageRow | undefined;
     try {
       [reply] = await this.db.transaction(async (tx) => {
@@ -953,7 +966,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const newest = this.db
       .select({ seq: max(messages.seq) })
       .from(messages)
-      .where(eq(messages.chatId, chat.id));
+      .where(and(eq(messages.chatId, chat.id), isNull(messages.routine)));
     let reply: MessageRow | undefined;
     try {
       [reply] = await this.db.transaction(async (tx) => {
@@ -964,7 +977,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             status: 'streaming',
             text: '',
             error: null,
-            tools: [],
+            // A committed reminder belongs to the person even if the reply failed afterwards.
+            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder'), '[]'::jsonb)`,
             sources: [],
             continuable: false,
             continuation: null,
@@ -997,6 +1011,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
     if (!reply) throw new ConflictException(NOT_RETRYABLE);
     run.continues = reply.continues;
+    run.tools = reply.tools as ToolCall[];
     this.start(run, chat, reply);
     return view(reply);
   }
@@ -1016,7 +1031,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   async read(userId: string, chatId: string, messageId: string, attempt: number): Promise<ReadMark> {
     const chat = await this.own(userId, chatId);
     const [reply] = await this.db
-      .select({ seq: messages.seq, attempt: messages.attempt })
+      .select({ seq: messages.seq, attempt: messages.attempt, routine: messages.routine })
       .from(messages)
       .where(
         and(
@@ -1028,24 +1043,26 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ),
       );
     if (!reply) throw new NotFoundException('This reply is not there any more');
+    const marks = { seq: chats.readSeq, attempt: chats.readAttempt, routineSeq: chats.readRoutineSeq };
     const [updated] = await this.db
       .update(chats)
-      .set({ readSeq: reply.seq, readAttempt: reply.attempt })
+      .set(reply.routine ? { readRoutineSeq: reply.seq } : { readSeq: reply.seq, readAttempt: reply.attempt })
       .where(
         and(
           eq(chats.id, chat.id),
-          sql`(${chats.readSeq}, ${chats.readAttempt}) < (${reply.seq}::bigint, ${reply.attempt}::integer)`,
+          reply.routine
+            ? lt(chats.readRoutineSeq, reply.seq)
+            : sql`(${chats.readSeq}, ${chats.readAttempt}) < (${reply.seq}::bigint, ${reply.attempt}::integer)`,
         ),
       )
-      .returning({ seq: chats.readSeq, attempt: chats.readAttempt });
+      .returning(marks);
     // Another request may have moved it further meanwhile: the answer is what was seen as it is now.
-    const [current] = updated
-      ? [updated]
-      : await this.db
-          .select({ seq: chats.readSeq, attempt: chats.readAttempt })
-          .from(chats)
-          .where(eq(chats.id, chat.id));
-    const read = current ?? { seq: chat.readSeq, attempt: chat.readAttempt };
+    const [current] = updated ? [updated] : await this.db.select(marks).from(chats).where(eq(chats.id, chat.id));
+    const read = {
+      seq: current?.seq ?? chat.readSeq,
+      attempt: current?.attempt ?? chat.readAttempt,
+      ...(current?.routineSeq && { routineSeq: current.routineSeq }),
+    };
     if (updated)
       this.events.publish(chat.userId, { type: 'read', chatId: chat.id, assistantId: chat.assistantId, read });
     return read;
@@ -1344,7 +1361,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const from = found.row.continuation as Continuation | null;
     run.from = from;
     run.text = from?.text ? `${from.text}\n\n` : '';
-    run.tools = [...(from?.tools ?? [])];
+    run.tools = from ? [...from.tools] : (found.row.tools as ToolCall[]).filter((call) => call.reminder);
     run.sources = [...(from?.sources ?? [])];
     const [row] = await this.db
       .update(messages)
@@ -1445,7 +1462,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       sources: [],
       paused: null,
       from: null,
-      callsInStep: new Map(),
       approvalSeq: 0,
       deniedTools: new Set(),
       stopNow: false,
@@ -1607,12 +1623,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       if (run.ended) break;
       if (part.type === 'usage') continue;
       if (part.type === 'source') {
-        if (
-          /^https?:\/\//i.test(part.url) &&
-          !run.sources.some((source) => source.url === part.url) &&
-          run.sources.length < MAX_SOURCES
-        )
-          run.sources.push({ title: part.title || part.url, url: part.url });
+        addSource(run.sources, part);
         continue;
       }
       if (part.type === 'own-search-refused') {
@@ -1638,6 +1649,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         });
         run.text += part.text;
       } else if (part.type === 'search-queries') {
+        run.outsideRead = true;
         this.setCall(run, {
           id: `google-search:${run.attempt}:${part.step}`,
           name: 'google_search',
@@ -1646,6 +1658,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           ...searchLine(WEB_ACTIONS.search, part.queries),
         });
       } else if (part.type === 'tool-call') {
+        if (part.own || outsideCall(part.name)) run.outsideRead = true;
         const tool = part.own ? undefined : request.runTools[part.name];
         // A call that asks for approval may have shown its card before its part arrived here: the card stays.
         if (run.tools.some((call) => call.id === part.id && call.approval)) continue;
@@ -1661,9 +1674,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       } else {
         // A tool's whole outcome comes with its result, also when DBOS replays a saved step without running it. The
         // provider may only say what it did with its result.
-        if (part.type === 'tool-result' && !run.outcomes.has(part.id)) {
+        const id = part.id;
+        if (part.type === 'tool-result' && !run.outcomes.has(id)) {
           const outcome = part.output as (ToolOutcome & { name?: string }) | undefined;
-          const call = run.tools.find((call) => call.id === part.id);
+          const call = run.tools.find((call) => call.id === id);
           const name = call?.name ?? '';
           if (part.own) {
             const queries = [...(part.queries ?? [])];
@@ -1673,16 +1687,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               : queries.length
                 ? WEB_ACTIONS.search
                 : 'Used the web';
-            run.outcomes.set(part.id, {
+            run.outcomes.set(id, {
               output: null,
               status: 'done',
               ...searchLine(action, queries),
               name,
             });
           } else if (outcome && typeof outcome === 'object' && 'status' in outcome && 'summary' in outcome)
-            run.outcomes.set(part.id, { ...outcome, name });
+            run.outcomes.set(id, { ...outcome, name });
         }
-        this.settleCall(run, part.id);
+        this.settleCall(run, id);
       }
       if (Date.now() - saved >= CHECKPOINT_MS) {
         saved = Date.now();
@@ -1720,89 +1734,51 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // The tools of a reply as the model calls them. A tool runs only while its reply is being written, and what it did
   // is kept for the page.
   private chatTools(run: Run, tools: Record<string, RunTool>): Record<string, ChatTool> {
-    return Object.fromEntries(
-      Object.entries(tools).map(([name, tool]) => [
-        name,
-        {
-          description: tool.description,
-          input: tool.input,
-          forModel: (result: unknown) =>
-            result && typeof result === 'object' && 'output' in result ? (result as ToolOutcome).output : result,
-          // A picture or a PDF that file_read gave goes as itself, and pictures of a PDF's pages beside their text, also
-          // when a saved step gives the result back.
-          forModelContent: async (result: unknown) => {
-            const outcome = result && typeof result === 'object' ? (result as ToolOutcome) : undefined;
-            // A part of a file (pages of a PDF among them): its text read again now, under the file's owner, so that what a
-            // reply saves holds where the part is, never its text; a file deleted since is its line.
-            const read = outcome?.output as
-              | { partRead?: boolean; id: string; name: string; start: number; end: number; note?: string }
-              | undefined;
-            if (read?.partRead) {
-              const row = await this.files.row(run.userId, read.id, run.assistantId).catch(() => null);
-              const text = row && (await this.files.textOf(row).catch(() => null));
-              if (!row || typeof text !== 'string') return { text: `${read.name} has since been deleted.`, images: [] };
-              const end = Math.min(read.end, text.length);
-              const { partRead: _, ...shown } = read as typeof read & Record<string, unknown>;
-              const block = fileBlock(
-                read.name,
-                text.slice(read.start, end),
-                end < text.length ? await this.files.goesOn(row, end, text.length) : undefined,
-              );
-              this.want(run, outcome?.images ?? []);
-              return { text: JSON.stringify({ ...shown, text: block }), images: outcome?.images ?? [] };
-            }
-            if (outcome?.document)
-              return { text: pdfResult(outcome.document.name), images: [], documents: [outcome.document] };
-            if (outcome?.images?.length) return { text: JSON.stringify(outcome.output), images: outcome.images };
-            const image = outcome?.image;
-            return image ? { text: photoResult(image.name), images: [image] } : null;
-          },
-          // Before each call, outside its saved step: whether it may run, and the person's answer when it asks first.
-          approve: (input: unknown, call: { id: string; step: number }) =>
-            this.beforeCall(run, name, tool, input, call),
-          run: async (input: unknown, { id, step }: { id: string; step: number }) => {
-            // A reply that began on a build without the check before each call counts its calls here, as it did.
-            if (!run.checked) {
-              const calls = (run.callsInStep.get(step) ?? 0) + 1;
-              run.callsInStep.set(step, calls);
-              if (run.effort && calls > run.effort.callsPerTurn) {
-                const outcome: ToolOutcome = {
-                  output: {
-                    error: `Only ${run.effort.callsPerTurn} tool calls run in one step; this one did not run.`,
-                  },
-                  status: 'failed',
-                  summary: 'Not run: too many calls at once',
-                };
-                run.outcomes.set(id, { ...outcome, name });
-                return outcome;
-              }
-            }
-            if (run.ended)
-              return {
-                output: { error: 'The reply was stopped, so this did not run.' },
-                status: 'failed',
-                summary: '',
-              };
-            run.toolStarted = true;
-            const running = tool.run(input, { signal: run.controller.signal, callId: id });
-            run.running.add(running);
-            try {
-              const outcome = await running;
-              run.outcomes.set(id, { ...outcome, name });
-              // All of it, so that a saved step brings back its line and links; the model gets only its output.
-              return outcome;
-            } finally {
-              run.running.delete(running);
-            }
-          },
-        },
-      ]),
-    );
+    return modelTools(tools, {
+      signal: run.controller.signal,
+      callsPerTurn: run.effort?.callsPerTurn ?? Infinity,
+      legacy: !run.checked,
+      approve: (name, tool, input, call) => this.beforeCall(run, name, tool, input, call),
+      running: run.running,
+      outcomes: run.outcomes,
+      started: (name) => {
+        run.toolStarted = true;
+        if (outsideCall(name)) run.outsideRead = true;
+      },
+      // A picture or a PDF that file_read gave goes as itself, and pictures of a PDF's pages beside their text, also
+      // when a saved step gives the result back.
+      forModelContent: async (result: unknown) => {
+        const outcome = result && typeof result === 'object' ? (result as ToolOutcome) : undefined;
+        // A part of a file (pages of a PDF among them): its text read again now, under the file's owner, so that what a
+        // reply saves holds where the part is, never its text; a file deleted since is its line.
+        const read = outcome?.output as
+          | { partRead?: boolean; id: string; name: string; start: number; end: number; note?: string }
+          | undefined;
+        if (read?.partRead) {
+          const row = await this.files.row(run.userId, read.id, run.assistantId).catch(() => null);
+          const text = row && (await this.files.textOf(row).catch(() => null));
+          if (!row || typeof text !== 'string') return { text: `${read.name} has since been deleted.`, images: [] };
+          const end = Math.min(read.end, text.length);
+          const { partRead: _, ...shown } = read as typeof read & Record<string, unknown>;
+          const block = fileBlock(
+            read.name,
+            text.slice(read.start, end),
+            end < text.length ? await this.files.goesOn(row, end, text.length) : undefined,
+          );
+          this.want(run, outcome?.images ?? []);
+          return { text: JSON.stringify({ ...shown, text: block }), images: outcome?.images ?? [] };
+        }
+        if (outcome?.document)
+          return { text: pdfResult(outcome.document.name), images: [], documents: [outcome.document] };
+        if (outcome?.images?.length) return { text: JSON.stringify(outcome.output), images: outcome.images };
+        const image = outcome?.image;
+        return image ? { text: photoResult(image.name), images: [image] } : null;
+      },
+    });
   }
 
   // Before a call runs, outside its saved step, so that a recovered reply does the same again: a reply that is ending
-  // (Stop, a request that no one answered) runs and asks nothing more; calls past the limit of one model call do not
-  // run (counted here, so that a recovered reply counts the calls that it replays); and a call that needs approval asks
+  // (Stop, a request that no one answered) runs and asks nothing more; a call that needs approval asks
   // the person, on a card in the reply, and waits for the answer: the person's, or Stop's, a new message's (a Deny),
   // the assistant's deletion, or none by the deadline. The request is made once, in the reply's workflow, and its card
   // is drawn again from its row, also once answered (a recovered reply waits again, and gets an answer that came while
@@ -1814,7 +1790,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     input: unknown,
     call: { id: string; step: number },
   ): Promise<{ allowed: true } | { allowed: false; result: ToolOutcome }> {
-    if (!run.checked) return { allowed: true };
     const refuse = (outcome: ToolOutcome) => {
       run.outcomes.set(call.id, { ...outcome, name });
       return { allowed: false as const, result: outcome };
@@ -1824,14 +1799,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         output: { error: 'The reply was stopped, so this did not run.' },
         status: 'failed',
         summary: CUT_SHORT,
-      });
-    const calls = (run.callsInStep.get(call.step) ?? 0) + 1;
-    run.callsInStep.set(call.step, calls);
-    if (run.effort && calls > run.effort.callsPerTurn)
-      return refuse({
-        output: { error: `Only ${run.effort.callsPerTurn} tool calls run in one step; this one did not run.` },
-        status: 'failed',
-        summary: 'Not run: too many calls at once',
       });
     const ask = tool.approval?.(input) ?? null;
     if (!ask) return { allowed: true };
@@ -2141,12 +2108,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return { ...found, zone, firstName };
   }
 
-  async effort(choice: EffortLevel | null) {
-    const settings = await this.serverSettings.effort();
-    const chosen = choice ?? settings.defaultLevel;
-    const level =
-      EFFORT_LEVELS.indexOf(chosen) > EFFORT_LEVELS.indexOf(settings.highestLevel) ? settings.highestLevel : chosen;
-    return { level, limits: settings.levels[level] };
+  effort(choice: EffortLevel | null) {
+    return this.serverSettings.effectiveEffort(choice);
   }
 
   private async request(run: Run, window: number) {
@@ -2163,11 +2126,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .orderBy(desc(chatSummaries.throughSeq))
       .limit(1);
     const before = await this.readBack(run, summary?.throughSeq ?? 0, room, cost);
+    const undone = await this.routines.undone(run.userId, run.assistantId, [
+      ...run.tools,
+      ...before.flatMap((row) => row.tools),
+    ]);
+    const outcome = (call: ToolCall) =>
+      call.reminder?.receiptId && undone.has(call.reminder.receiptId) ? 'Reminder change undone.' : call.summary;
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
-    const lastReply = before.findLastIndex((row) => row.role === 'assistant');
+    const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
     const newest = before
       .slice(lastReply + 1)
+      .filter((row) => row.role === 'user')
       .map((row) => row.text)
       .join('\n')
       .slice(-4000);
@@ -2182,6 +2152,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // same search, also when the settings changed or the route's refusal was forgotten.
     // The file tools, while the assistant has a file: decided with the other choices, so a recovered reply has the same.
     const hasFiles = await this.files.any(person.id, assistant.id);
+    const asked = before.findLast((row) => row.role === 'user');
+    const task = new Set<string>();
+    for (let at = run.continues; at && !task.has(at); ) {
+      task.add(at);
+      at = before.find((row) => row.id === at)?.continues ?? null;
+    }
+    const answered = before.findLast((row) => row.role === 'assistant' && !row.routine && !task.has(row.id))?.seq ?? 0;
+    const outside = (call: { name: string }) => outsideCall(call.name);
+    const earlierRead = before.some((row) => task.has(row.id) && (row.tools.some(outside) || row.sources.length > 0));
+    let taskHasAttachment = false;
     run.assistantName = assistant.name;
     // Whether the model sees pictures, chosen with the rest: a recovered reply sends the same request.
     const sight = {
@@ -2191,6 +2171,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const pdfRoute = await this.ai.takesPdf(run.model.ref);
     run.choices ??= await savedOnce('choices', async () => ({
       fileTools: hasFiles,
+      reminderAt: asked?.createdAt.toISOString(),
+      initialCallIds: run.tools.map((call) => call.id),
       images: sight,
       pdf: pdfRoute,
       effort: {
@@ -2203,6 +2185,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // The practice action, while the server offers it: a recovered reply offers what the first try did.
       practice: this.config.APPROVAL_PRACTICE === 'on',
     }));
+    // A recovered reply may already show a reminder from its own saved steps. It gets the same ID
+    // on replay. Only Try again inherits changes that the model must not make a second time.
+    const initialCallIds = run.choices.initialCallIds ?? run.tools.map((call) => call.id);
+    const committed = run.from ? [] : run.tools.filter((call) => call.reminder && initialCallIds.includes(call.id));
+    const retry = committed.length
+      ? `Reminder actions from the earlier attempt (do not repeat): ${committed.map(outcome).join('; ')}. List to check the current state.`
+      : null;
     run.effort = run.choices.effort;
     run.images = run.choices.images ?? sight;
     run.pdf = run.choices.pdf ?? pdfRoute;
@@ -2216,6 +2205,24 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const runTools: Record<string, RunTool> = {
       ...(run.choices.practice && practiceTools()),
       ...memory?.tools,
+      ...(run.choices.reminderAt && {
+        routine: routineTool(
+          this.routines,
+          {
+            userId: person.id,
+            assistantId: assistant.id,
+            replyId: run.id,
+            workflowId: run.workflowId,
+            sentAt: new Date(run.choices.reminderAt),
+            listBudget: () => pageRoom,
+          },
+          () =>
+            retry ??
+            (taskHasAttachment || earlierRead || run.outsideRead || run.sources.length || run.tools.some(outside)
+              ? 'Ask the person to request this change separately, without reading outside material.'
+              : null),
+        ),
+      }),
       ...webTools({
         settings: searchSettings,
         references: recent?.addresses,
@@ -2253,8 +2260,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                 pageRoom - Math.ceil(pdfCost((await this.files.pdfText(row)).pages, cost) / multiplier) * 4,
               );
             await this.db.transaction(async (tx) => {
-              // A model that names two calls of one try alike (some local models count from zero each step): the newest read
-              // counts, as the page shows the newest call of that name.
               await tx
                 .insert(fileReads)
                 .values({
@@ -2310,6 +2315,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         // The request without tools has no web either.
         web: withTools,
         files: withTools && Boolean(run.choices?.fileTools),
+        routines: withTools && Boolean(run.choices?.reminderAt),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         ...(summary &&
           summaryText && {
@@ -2327,31 +2333,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               : { kind: 'advanced' as const, canSave: withTools },
         }),
       });
-    const toolText = (name: string, tool: RunTool) =>
-      JSON.stringify({ name, description: tool.description, schema: z.toJSONSchema(tool.input) });
-    let toolsText = Object.entries(runTools)
-      .map(([name, tool]) => toolText(name, tool))
-      .join('\n');
+    let toolsText = toolsTextOf(runTools);
     // The facts that fit go with the person's newest message, in this request only: in the instructions they would
     // change the start of every request, and the provider's cache of the conversation would be lost.
-    const block = memory?.kind === 'advanced' ? recallBlock(firstName, memory.recalled.map(factLine)) : '';
-    // The replies of this task that handed it on (each reply names the one it continues): their steps go in their place.
-    const task = new Set<string>();
-    for (let at = run.continues; at && !task.has(at); ) {
-      task.add(at);
-      at = before.find((row) => row.id === at)?.continues ?? null;
-    }
-    // The person's messages since the last reply of another task: what this reply answers, never left out to fit.
-    const answered = before.findLast((row) => row.role === 'assistant' && !task.has(row.id))?.seq ?? 0;
+    const block = [memory?.kind === 'advanced' ? recallBlock(firstName, memory.recalled.map(factLine)) : '', retry]
+      .filter(Boolean)
+      .join('\n\n');
     // The person's attached files: their content in their messages while in view, a reference line afterwards.
     const attached = await this.attachedFiles(
       run,
-      before,
+      before.filter((row) => !row.routine),
       answered,
       task,
       Math.max(0, room - cost(instructions(true, '')) - cost(toolsText) - TOOL_ROOM),
       cost,
     );
+    taskHasAttachment = before.some((row) => row.seq > answered && row.role === 'user' && attached.texts.has(row.id));
     // While a file is in view, OpenAI's own search reads only pages it already holds (the owner's decision). It follows
     // the saved choice, so a recovered reply searches as the first try did, also after a file was deleted.
     if ((attached.inView || run.choices.fileTools) && ownSearch)
@@ -2361,7 +2358,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     for (const row of before)
       if (task.has(row.id)) {
         const steps = (row.continuation as Continuation | null)?.steps;
-        if (steps) taskSteps.set(row.id, await this.readSteps(run, steps, cost));
+        if (steps) taskSteps.set(row.id, await this.readSteps(run, steps, cost, undone));
       }
     const saved = before.map((row) => {
       const steps = taskSteps.get(row.id);
@@ -2373,6 +2370,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const readDocuments = attached.readDocuments.get(row.id);
       return {
         ...row,
+        tools: row.tools.map((call) => ({ ...call, summary: outcome(call) })),
         ...(file !== undefined && { text: withFile(file, row.text) }),
         ...(reads && { results: reads }),
         ...(images && { images }),
@@ -2412,7 +2410,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // left: what the oldest calls gave is left out first, then the oldest steps.
     const going: ChatTurn[] = [];
     if (run.from) {
-      for (const step of await this.readSteps(run, run.from.steps, cost))
+      for (const step of await this.readSteps(run, run.from.steps, cost, undone))
         going.push({
           role: 'assistant',
           content: step.text,
@@ -2473,7 +2471,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         zone,
         memoryOff: mode === 'off',
       };
-      const withSearch = `${toolsText}\n${toolText('chat_search', this.search.tool(scope))}`;
+      const withSearch = `${toolsText}\n${toolsTextOf({ chat_search: this.search.tool(scope) })}`;
       // Do not fail an otherwise valid reply just to include an optional tool.
       if (base + cost(withSearch) + mandatory <= room) {
         toolsText = withSearch;
@@ -2551,7 +2549,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       },
       // A request that ended the reply (Stop, no answer): no other model call.
       stopNow: () => run.stopNow,
-      ...(run.checked && { callIds: run.tools.map((call) => call.id) }),
+      ...(run.checked && { callIds: initialCallIds }),
       // After each step that called tools: whether the person's messages wait to join, saved once as a step.
       ...(run.boundaries && {
         boundary: (steps: number) => savedOnce(`boundary:${steps}`, () => this.waiting(run)),
@@ -2561,8 +2559,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       effort: {
         ...run.effort,
         lastLine: LAST_LINE,
-        failed: (output: unknown) =>
-          Boolean(output && typeof output === 'object' && (output as { status?: unknown }).status === 'failed'),
+        failed: toolFailed,
       },
       maxOutputTokens: outputShare(effective, run.model.maxOutput),
       // Each later call of the reply is fitted again with what the tools gave back.
@@ -3116,12 +3113,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // Saved steps as they are sent again: a part of a file that a step read is read again from where it was, or said to
   // be deleted; a picture, a PDF as itself and pictures of a PDF's pages go so again, by reference, where the model and
   // its route take them (`cost` counts a PDF's text).
-  private async readSteps(run: Run, steps: SavedStep[], cost: (text: string) => number): Promise<SavedStep[]> {
+  private async readSteps(
+    run: Run,
+    steps: SavedStep[],
+    cost: (text: string) => number,
+    undone: Set<string>,
+  ): Promise<SavedStep[]> {
     const out: SavedStep[] = [];
     const sight = run.images ?? { sees: false, tools: false };
     for (const step of steps) {
       const calls: SavedStep['calls'] = [];
       for (const call of step.calls) {
+        const receipt = (call.output as ToolOutcome | null)?.reminder?.receiptId;
+        if (receipt && undone.has(receipt)) {
+          calls.push({ ...call, output: { result: 'Reminder change undone.' } });
+          continue;
+        }
         const kept = (
           call.output as {
             fileRead?: {

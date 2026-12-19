@@ -14,6 +14,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDown,
   Ban,
+  Bell,
   Bookmark,
   BookmarkCheck,
   Check,
@@ -45,7 +46,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLocation, useNavigate, useOutletContext } from 'react-router';
+import { Link, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { sawReply } from '../app/activity';
 import { removeSavedReply, type SavedScope, saveReply } from '../app/saved-replies';
@@ -67,6 +68,7 @@ import {
   uploadFile,
 } from '../files/files';
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
+import { formatDate } from '../i18n/format';
 import { ApprovalCard, Approvals } from './approval-card';
 import { copyText } from './clipboard';
 import { useCommandMenu } from './command-menu';
@@ -170,7 +172,7 @@ export function ChatView({
   // Which button's request is on its way, so that only it shows so.
   const [acting, setActing] = useState<'send' | 'stop' | null>(null);
 
-  const newest = chat.messages.at(-1);
+  const newest = chat.messages.findLast((message) => !message.routine);
   // The reply being written, which may be above the person's newest messages: those wait for it.
   const writing = chat.messages.findLast((message) => message.role === 'assistant' && message.status === 'streaming');
   // The pictures found on the pages that the chat's loaded replies read: the only pictures a reply may show. The same
@@ -249,22 +251,26 @@ export function ChatView({
   // The newest reply, once it has ended, has been seen while this chat is on screen: the sidebar and the person's
   // other pages stop showing it as new. A read that did not reach the server is sent again when the page shows again
   // or the stream starts again.
-  const reply = chat.messages.findLast((message) => message.role === 'assistant');
-  const sentRead = useRef<string | null>(null);
+  const reply = chat.messages.findLast((message) => message.role === 'assistant' && !message.routine);
+  const routine = chat.messages.findLast((message) => message.routine);
+  const sentRead = useRef({ reply: '', routine: '' });
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the newest reply or what was seen changes.
   useEffect(() => {
-    if (!chat.chatId || !reply || reply.status === 'streaming') return;
-    const mark = { id: reply.id, seq: reply.seq, attempt: reply.attempt, status: reply.status };
-    const key = `${reply.id}:${reply.attempt}`;
-    const read = () => {
-      if (document.visibilityState !== 'visible' || sentRead.current === key) return;
-      if (!isUnread(mark, assistant.read)) return;
-      sentRead.current = key;
-      api<ReadMark>('POST', `/api/chats/${chat.chatId}/read`, { messageId: reply.id, attempt: reply.attempt })
+    if (!chat.chatId) return;
+    const mark = (message: ChatMessage, kind: 'reply' | 'routine') => {
+      const key = `${message.id}:${message.attempt}`;
+      if (sentRead.current[kind] === key) return;
+      sentRead.current[kind] = key;
+      api<ReadMark>('POST', `/api/chats/${chat.chatId}/read`, { messageId: message.id, attempt: message.attempt })
         .then((seen) => sawReply(queryClient, assistant.id, seen))
         .catch(() => {
-          if (sentRead.current === key) sentRead.current = null;
+          if (sentRead.current[kind] === key) sentRead.current[kind] = '';
         });
+    };
+    const read = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (reply && isUnread(reply, assistant.read)) mark(reply, 'reply');
+      if (routine && routine.seq > (assistant.read.routineSeq ?? 0)) mark(routine, 'routine');
     };
     read();
     document.addEventListener('visibilitychange', read);
@@ -273,7 +279,7 @@ export function ChatView({
       document.removeEventListener('visibilitychange', read);
       stop();
     };
-  }, [chat.chatId, reply?.id, reply?.attempt, reply?.status, assistant.read]);
+  }, [chat.chatId, reply?.id, reply?.attempt, reply?.status, routine?.id, assistant.read]);
 
   // Earlier messages come in above what the person reads: the message that was at the top stays where it was, also
   // while a reply below it grows.
@@ -688,6 +694,26 @@ export function Reply({
   // The files the assistant handed back, as cards under what it wrote.
   const shared = sharedFiles(message);
   const openFile = useContext(OpenFile);
+  if (message.routine?.kind === 'reminder') {
+    const { dueAt, timeZone } = message.routine;
+    const late = Date.parse(message.createdAt) >= Date.parse(dueAt) + 60_000;
+    return (
+      <>
+        <p className="message-note">
+          <Bell size={16} aria-hidden="true" />
+          {late
+            ? t('routines.lateReminder', {
+                date: formatDate(dueAt, { timeZone, dateStyle: 'medium', timeStyle: 'short' }),
+                zone: timeZone,
+              })
+            : t('routines.reminder')}
+        </p>
+        <p className="reminder-text" dir="auto">
+          {message.text}
+        </p>
+      </>
+    );
+  }
   // Still writing, with nothing that shows it: no text since the last call, and no call running or waiting for the
   // person.
   const waiting =
@@ -696,6 +722,14 @@ export function Reply({
     !message.tools.some((call) => call.status === 'running' || call.status === 'waiting');
   return (
     <>
+      {message.routine?.kind === 'work' && (
+        <p className="message-note">
+          <Play size={16} aria-hidden="true" />
+          <span className="reminder-text">
+            {message.routine.name ? t('routines.namedResult', { name: message.routine.name }) : t('routines.result')}
+          </span>
+        </p>
+      )}
       {pieces.map((piece, index) =>
         piece.kind === 'text' ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of a reply only grow at the end.
@@ -840,7 +874,8 @@ function ReplyActions({
     return () => clearTimeout(timer);
   }, [copied]);
   if (message.status === 'streaming') return null;
-  const when = replyTime(message.createdAt, new Date(), timeZone);
+  const zone = message.routine?.timeZone;
+  const when = replyTime(message.createdAt, new Date(), zone ?? timeZone);
   const time = (
     <time className="reply-time" dateTime={message.createdAt} title={when.full}>
       {when.short}
@@ -929,6 +964,9 @@ function ReplyActions({
         ))}
       {readAloud?.failed === message.id && <span className="reply-actions-error">{t('chat.couldNotRead')}</span>}
       {time}
+      {zone && zone !== (timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone) && (
+        <bdi className="reply-time">{zone}</bdi>
+      )}
       {saveError && (
         <span className="field-error" role="alert">
           {saveError}
@@ -1064,6 +1102,48 @@ export function ToolLine(props: Parameters<typeof CallLine>[0]) {
   return <CallLine {...props} />;
 }
 
+function ReminderAction({ action }: { action: NonNullable<ToolCall['reminder']> }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [undone, setUndone] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function undo() {
+    if (busy || !action.receiptId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api('POST', `/api/assistants/${action.assistantId}/routines/undo/${action.receiptId}`);
+      setUndone(true);
+      void client.invalidateQueries({ queryKey: ['routines'] });
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <span className="row">
+      <Link to={`/settings/assistant/${action.assistantId}/routines#${action.id}`}>
+        {t('settings.pages.assistant.routines')}
+      </Link>
+      {action.receiptId &&
+        (undone || action.undone ? (
+          <span role="status">{t('routines.undone')}</span>
+        ) : (
+          <Button variant="tonal" busy={busy} onClick={undo}>
+            {t('routines.undo')}
+          </Button>
+        ))}
+      {error && (
+        <span role="alert" className="field-error">
+          {error}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function CallLine({
   call,
   pictures: picturesShown = 'open',
@@ -1118,6 +1198,7 @@ function CallLine({
           ) : (
             <span dir={dirOf(call.query ?? queries[0] ?? call.summary)}>{call.summary}</span>
           )}
+          {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}
           {more && (
             <>
               {' · '}

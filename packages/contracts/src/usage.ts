@@ -9,6 +9,7 @@ export const UsagePeriodSchema = z.enum(USAGE_PERIODS).default('30d');
 // The kinds of model call that Yana records.
 export const USAGE_KINDS = [
   'reply',
+  'routine',
   'learn',
   'memory-save',
   'summary',

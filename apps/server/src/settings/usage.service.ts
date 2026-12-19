@@ -69,6 +69,18 @@ export class UsageService {
     @Inject(SettingsStore) private readonly settings: SettingsStore,
   ) {}
 
+  // The run IDs are from the owner's visible history. Use the same pricing and missing-count rules as Usage.
+  async byRun(assistantId: string, ids: string[]) {
+    const rows = ids.length
+      ? await this.db
+          .select({ runId: aiUsage.routineRunId, ...totals })
+          .from(aiUsage)
+          .where(and(eq(aiUsage.assistantId, assistantId), inArray(aiUsage.routineRunId, ids)))
+          .groupBy(aiUsage.routineRunId)
+      : [];
+    return new Map(rows.map((row) => [row.runId, pick(row)]));
+  }
+
   async server(period: UsagePeriod): Promise<ServerUsage> {
     const timeZone = (await this.settings.get()).timeZone;
     return this.snapshot(async (tx) => {

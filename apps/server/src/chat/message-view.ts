@@ -7,6 +7,7 @@ export const messageView = (row: typeof messages.$inferSelect, files?: MessageFi
   seq: row.seq,
   role: row.role,
   text: row.text,
+  ...(row.routine && { routine: row.routine }),
   status: row.status,
   attempt: row.attempt,
   error: row.error,

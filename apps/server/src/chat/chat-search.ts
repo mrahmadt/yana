@@ -36,16 +36,16 @@ const SearchInput = z.object({
 // As in a summary, skip the rest of a secret exchange too: a reply can repeat the digits without a label. An exchange is
 // every message after the previous finished task up to the reply that ends this one, as Advanced memory groups it:
 // queued messages share one reply, and a reply that handed its task on shares it with the reply that went on.
-// Look around the original message, not next to it in the filtered search results or batch.
+// Look around the original message. A routine is a standalone delivery and never ends or joins an exchange.
 const endsTask = (reply: string) =>
   `coalesce((select n.continues from messages n where n.chat_id = ${reply}.chat_id and n.role = 'assistant'
-    and n.seq > ${reply}.seq order by n.seq limit 1) <> ${reply}.id, true)`;
+    and n.routine is null and n.seq > ${reply}.seq order by n.seq limit 1) <> ${reply}.id, true)`;
 const otherHalf = sql<string[] | null>`(select array_agg(o.text order by o.seq) from messages o
-  where o.chat_id = messages.chat_id
+  where o.chat_id = messages.chat_id and messages.routine is null and o.routine is null
     and o.seq > coalesce((select p.seq from messages p where p.chat_id = messages.chat_id and p.role = 'assistant'
-      and p.seq < messages.seq and ${sql.raw(endsTask('p'))} order by p.seq desc limit 1), 0)
+      and p.routine is null and p.seq < messages.seq and ${sql.raw(endsTask('p'))} order by p.seq desc limit 1), 0)
     and o.seq <= coalesce((select q.seq from messages q where q.chat_id = messages.chat_id and q.role = 'assistant'
-      and q.seq >= messages.seq and ${sql.raw(endsTask('q'))} order by q.seq limit 1), 9223372036854775807))`;
+      and q.routine is null and q.seq >= messages.seq and ${sql.raw(endsTask('q'))} order by q.seq limit 1), 9223372036854775807))`;
 // The whole exchange, this message included. Each message on its own, as one label can swallow the next when joined;
 // and joined, as a label and its value can come in two messages.
 const safe = (row: { text: string; other: string[] | null }) => {

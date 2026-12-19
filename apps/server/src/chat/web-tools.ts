@@ -78,6 +78,10 @@ export function webTools(options: {
         : 'Read a web page as text: an address the person gave, or one from a search result. Long pages come in parts: read more with offset.',
       input: FetchInput,
       pending: 'Reading a page…',
+      completed: ({ output }) => {
+        const text = (output as { text?: string })?.text;
+        if (text) options.used?.(text);
+      },
       run: async (raw, { signal }): Promise<ToolOutcome> => {
         const input = FetchInput.parse(raw);
         const url = options.references?.get(input.url) ?? input.url;
@@ -116,7 +120,6 @@ export function webTools(options: {
           const part = page.text.slice(start, stop);
           const next = start + part.length;
           const more = next < page.text.length;
-          options.used?.(part);
           const end = more ? `\n[The page goes on: read more with offset ${next}]` : '';
           return {
             output: {
