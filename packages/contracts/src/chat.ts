@@ -142,7 +142,16 @@ export type RoutineMessage =
       reason: RoutineFailure;
       paused: boolean;
     }
-  | { kind: 'work'; name: string | null; timeZone: string; routineId?: string; dueAt?: string; startedAt?: string };
+  | {
+      kind: 'work';
+      name: string | null;
+      timeZone: string;
+      routineId?: string;
+      dueAt?: string;
+      startedAt?: string;
+      // Written from the assistant's open work: a run without that access is not given this report.
+      openWork?: boolean;
+    };
 
 export type ChatMessage = {
   id: string;

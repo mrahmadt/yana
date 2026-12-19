@@ -29,6 +29,9 @@ async function startFakeAi() {
     beforeRefusal: async () => {},
     // The next reply requests answer 503, as an unavailable provider does.
     unavailable: 0,
+    // The next reply request waits until `release` is called.
+    holdNext: false,
+    release: () => {},
   };
   const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
     response.write(
@@ -50,9 +53,17 @@ async function startFakeAi() {
     request.on('data', (part) => {
       body += part;
     });
-    request.on('end', () => {
+    request.on('end', async () => {
       const parsed = JSON.parse(body);
       const reply = String(parsed.messages?.[0]?.content ?? '').includes(INSTRUCTIONS);
+      if (reply && state.holdNext) {
+        state.holdNext = false;
+        state.requests.push(parsed);
+        await new Promise<void>((resolve) => {
+          state.release = resolve;
+        });
+        state.requests.pop();
+      }
       if (reply && state.refuseOnce) {
         state.refuseOnce = false;
         state.requests.push(parsed);
@@ -833,17 +844,36 @@ describe('a routine that reads open work', () => {
     expect(messages.filter((m: ChatMessage) => m.routine?.kind === 'work')).toEqual([]);
   });
 
-  it('keeps the list it read in the run’s checkpoint, and reads it again on a delayed retry', async () => {
+  it('sends the list it read when it is recovered, and reads it again on a delayed retry', async () => {
     const { DBOS } = await import('@dbos-inc/dbos-sdk');
     const { ManualRuns } = await import('../src/routines/run');
     const chat = await newChat();
     const userId = await userIdOf();
     await work.add(chat.assistantId, userId, { title: 'First item' });
     const { path, id } = await checkIn(chat);
-    const runId = await runAndWait(path, id);
-    // A recovered run continues from this checkpoint (as the engine tool test in chat.test shows), so it sends this list.
-    const task = ((await DBOS.listWorkflowSteps(runId)) ?? []).find((step) => step.name === 'task');
-    expect(JSON.stringify(task?.output)).toContain('First item');
+    const before = ai.requests.length;
+    ai.holdNext = true;
+    try {
+      const runId = (await admin.post(`${path}/${id}/runs`)).json.id as string;
+      await vi.waitFor(() => expect(ai.requests).toHaveLength(before + 1), { timeout: 15_000, interval: 50 });
+      await work.add(chat.assistantId, userId, { title: 'Second item' });
+      const task = ((await DBOS.listWorkflowSteps(runId)) ?? []).find((step) => step.name === 'task');
+      expect(task).toBeDefined();
+      const recovered = await DBOS.forkWorkflow(runId, (task?.functionID ?? 0) + 1, {
+        newWorkflowID: `${runId}:recovered`,
+      });
+      await recovered.getResult();
+      const sent = ai.requests.slice(before + 1);
+      expect(sent.length).toBeGreaterThan(0);
+      expect(listOf(sent[0])).toContain('First item');
+      expect(listOf(sent[0])).not.toContain('Second item');
+    } finally {
+      ai.release();
+    }
+    await vi.waitFor(async () => expect((await admin.get(`${path}/${id}/runs`)).json[0]?.status).not.toBe('running'), {
+      timeout: 15_000,
+      interval: 100,
+    });
     // A delayed retry prepares the run again.
     ai.unavailable = 1;
     const started = (await admin.post(`${path}/${id}/runs`)).json;
@@ -863,6 +893,31 @@ describe('a routine that reads open work', () => {
       { timeout: 15_000, interval: 100 },
     );
     expect(listOf(ai.requests[retried])).toContain('Third item');
+  });
+
+  it('keeps reports written from open work from a run without access', async () => {
+    const chat = await newChat();
+    await work.add(chat.assistantId, await userIdOf(), { title: 'Compare the laptops' });
+    const { path, id } = await checkIn(chat);
+    ai.script.push({ text: 'Still open: Compare the laptops.' });
+    await runAndWait(path, id);
+    const reports = (await admin.get(`/api/assistants/${chat.assistantId}/chat`)).json.messages.filter(
+      (m: ChatMessage) => m.routine?.kind === 'work',
+    );
+    expect(reports.at(-1)?.routine).toMatchObject({ openWork: true });
+    // With access, the next run has its earlier report.
+    let before = ai.requests.length;
+    await runAndWait(path, id);
+    expect(JSON.stringify(ai.requests.slice(before)[0]?.messages)).toContain('Still open: Compare the laptops.');
+    // Without it, neither the list nor the reports written from it.
+    expect(
+      (await admin.put(`${path}/${id}`, { kind: 'work', message: 'Sum up the news.', openWork: false })).status,
+    ).toBe(200);
+    before = ai.requests.length;
+    await runAndWait(path, id);
+    const asked = ai.requests.slice(before);
+    expect(asked.length).toBeGreaterThan(0);
+    for (const request of asked) expect(JSON.stringify(request.messages)).not.toContain('Compare the laptops');
   });
 
   it('fails with size on a model too small for the list, and sends nothing', async () => {
