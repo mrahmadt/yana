@@ -1,7 +1,7 @@
 import type { AssistantView, OpenWorkItem, OpenWorkView } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { ListTodo, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 import { ApiError, api } from '../api';
@@ -17,25 +17,59 @@ export type OpenWorkChange =
   | { kind: 'delete'; item: OpenWorkItem }
   | { kind: 'clear' };
 
-// Sends one change of the page to the server. Returns the line to show when it failed, or null; the page reads the
-// list again in every case, so an item that is gone (404) leaves the list with no line.
+// Sends one change of the page to the server. `ok` when it went through; otherwise the line to show, or none for an
+// item that is gone (404): the list read again shows that.
 export async function changeOpenWork(
   assistantId: string,
   change: OpenWorkChange,
   request: typeof api = api,
-): Promise<string | null> {
+): Promise<{ ok: boolean; line: string | null }> {
   const path = `/api/assistants/${assistantId}/open-work`;
   try {
     if (change.kind === 'status') await request('PATCH', `${path}/${change.item.id}`, { status: change.status });
     else if (change.kind === 'delete') await request('DELETE', `${path}/${change.item.id}`);
     else await request('DELETE', `${path}?status=done`);
-    return null;
+    return { ok: true, line: null };
   } catch (cause) {
-    if (cause instanceof ApiError && cause.status === 404) return null;
+    if (cause instanceof ApiError && cause.status === 404) return { ok: false, line: null };
     // Opening again past the limit: the server's line ("Open work is full.").
-    if (cause instanceof ApiError && cause.status === 409) return cause.message;
-    return i18n.t('openWork.changeFailed');
+    if (cause instanceof ApiError && cause.status === 409) return { ok: false, line: cause.message };
+    return { ok: false, line: i18n.t('openWork.changeFailed') };
   }
+}
+
+// The page's changes, one at a time: each is sent, then the list is read again, whatever the answer. A change asked for
+// while another runs does nothing (null). `reread` says whether the list could be read.
+export function openWorkChanger(assistantId: string, request: typeof api, reread: () => Promise<boolean>) {
+  let running = false;
+  return async (change: OpenWorkChange) => {
+    if (running) return null;
+    running = true;
+    try {
+      const sent = await changeOpenWork(assistantId, change, request);
+      return { ...sent, readOk: await reread() };
+    } finally {
+      running = false;
+    }
+  };
+}
+
+const keyOf = (change: OpenWorkChange) => (change.kind === 'clear' ? 'clear' : change.item.id);
+
+// Where focus goes once the list is read again: the changed row (or Clear done) when the change failed; else the next
+// row of its group, the previous one, the group's heading or Done row, the page's heading. Exported for tests.
+export function focusAfter(items: OpenWorkItem[], change: OpenWorkChange, ok: boolean): string[] {
+  const status = change.kind === 'clear' ? 'done' : change.item.status;
+  const group = items.filter((item) => item.status === status);
+  const at = group.findIndex((item) => change.kind !== 'clear' && item.id === change.item.id);
+  const near = ok ? [group[at + 1], group[at - 1]] : [];
+  const own = ok ? [] : [change.kind === 'clear' ? '#open-work-clear' : `#open-work-check-${change.item.id}`];
+  return [
+    ...own,
+    ...near.flatMap((item) => (at >= 0 && item ? [`#open-work-check-${item.id}`] : [])),
+    status === 'open' ? '#open-work-open' : '#open-work-done button',
+    '.page h1',
+  ];
 }
 
 // What an assistant owes the person: a promise for later, or work that goes on after a reply. In every memory mode.
@@ -53,50 +87,118 @@ export function OpenWorkPage() {
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
   });
+  const reread = useRef(list.refetch);
+  reread.current = list.refetch;
+  const changer = useMemo(
+    () => openWorkChanger(assistantId, api, async () => (await reread.current()).isSuccess),
+    [assistantId],
+  );
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ key: string; line: string } | null>(null);
+  const [said, setSaid] = useState('');
+  const [focus, setFocus] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!focus) return;
+    const target = focus.map((selector) => document.querySelector<HTMLElement>(selector)).find(Boolean);
+    if (target && !target.matches('input, button')) target.tabIndex = -1;
+    target?.focus();
+    setFocus(null);
+  }, [focus]);
 
   if (assistant.isPending || list.isPending) return <Loading shape="rows" label={t('openWork.loading')} page />;
-  if (!assistant.data || !list.data)
-    return <Notice tone="error">{(assistant.error ?? list.error)?.message ?? t('common.notFound')}</Notice>;
+  if (!assistant.data) return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
 
   const change = async (next: OpenWorkChange) => {
-    if (busy) return;
+    const before = list.data?.items ?? [];
     setBusy(true);
-    setError(null);
-    setError(await changeOpenWork(assistantId, next));
-    await list.refetch();
+    setFailed(null);
+    setSaid('');
+    const result = await changer(next);
+    if (!result) return;
+    const after = outcomeOf(before, next, result);
+    setFailed(after.failed);
+    setSaid(after.said);
+    setFocus(after.focus);
     setBusy(false);
   };
 
   return (
-    <OpenWorkList name={assistant.data.name} items={list.data.items} busy={busy} error={error} onChange={change} />
+    <>
+      <OpenWorkList
+        name={assistant.data.name}
+        items={list.data?.items ?? []}
+        busy={busy}
+        failed={failed}
+        readFailed={list.isError}
+        onRetry={() => void list.refetch()}
+        onChange={(next) => void change(next)}
+      />
+      <p role="status" className="visually-hidden">
+        {said}
+      </p>
+    </>
   );
 }
 
+const announceKey = (change: OpenWorkChange) =>
+  change.kind === 'status'
+    ? change.status === 'done'
+      ? 'done'
+      : 'opened'
+    : change.kind === 'delete'
+      ? 'deleted'
+      : 'cleared';
+
+// What the page shows once a change is answered and the list read again: the failed line by its row, the words for a
+// screen reader, and where focus goes. Exported for tests.
+export function outcomeOf(
+  before: OpenWorkItem[],
+  change: OpenWorkChange,
+  result: { ok: boolean; line: string | null },
+) {
+  return {
+    failed: result.line ? { key: keyOf(change), line: result.line } : null,
+    said: result.ok
+      ? i18n.t(`openWork.announce.${announceKey(change)}`, { title: change.kind === 'clear' ? '' : change.item.title })
+      : '',
+    focus: focusAfter(before, change, result.ok),
+  };
+}
 // The page as drawn from its list: open items, then the done ones folded away. Exported for tests.
 export function OpenWorkList({
   name,
   items,
   busy = false,
-  error = null,
+  failed = null,
+  readFailed = false,
+  onRetry,
   onChange,
 }: {
   name: string;
   items: OpenWorkItem[];
   busy?: boolean;
-  error?: string | null;
+  // The line of the change that failed, drawn by its row (or by Clear done).
+  failed?: { key: string; line: string } | null;
+  readFailed?: boolean;
+  onRetry?: () => void;
   onChange: (change: OpenWorkChange) => void;
 }) {
   const { t } = useTranslation();
   // The server sends open items oldest first, then done items newest first.
   const open = items.filter((item) => item.status === 'open');
   const done = items.filter((item) => item.status === 'done');
+  const failedLine = (key: string, className = 'field-error') =>
+    failed?.key === key && (
+      <p className={className} role="alert">
+        {failed.line}
+      </p>
+    );
   const row = (item: OpenWorkItem) => (
     <li key={item.id} className={item.status === 'done' ? 'done' : undefined}>
       <div className="grow open-work-item">
         <label className="check">
           <input
+            id={`open-work-check-${item.id}`}
             type="checkbox"
             checked={item.status === 'done'}
             disabled={busy}
@@ -118,6 +220,7 @@ export function OpenWorkList({
             })}
           </p>
         )}
+        {failedLine(item.id, 'field-error open-work-notes')}
       </div>
       <RowMenu
         disabled={busy}
@@ -139,15 +242,23 @@ export function OpenWorkList({
       <p className="supporting">
         <Trans i18nKey="openWork.intro" values={{ name }} components={{ name: <bdi /> }} />
       </p>
-      {error && <Notice tone="error">{error}</Notice>}
+      {readFailed && (
+        <Notice tone="error">
+          {t('openWork.readFailed')}
+          <Button onClick={onRetry}>{t('chat.tryAgain')}</Button>
+        </Notice>
+      )}
       {open.length === 0 ? (
-        <section className="stack-8 centered routines-empty">
-          <ListTodo className="routines-empty-icon" size={32} aria-hidden="true" />
-          <h2>{t('openWork.empty')}</h2>
-          <p className="supporting">
-            <Trans i18nKey="openWork.emptyText" values={{ name }} components={{ name: <bdi /> }} />
-          </p>
-        </section>
+        // With the list unread, nothing is known to be open or not.
+        !readFailed && (
+          <section className="stack-8 centered routines-empty">
+            <ListTodo className="routines-empty-icon" size={32} aria-hidden="true" />
+            <h2 id="open-work-open">{t('openWork.empty')}</h2>
+            <p className="supporting">
+              <Trans i18nKey="openWork.emptyText" values={{ name }} components={{ name: <bdi /> }} />
+            </p>
+          </section>
+        )
       ) : (
         <section className="stack-8" aria-labelledby="open-work-open">
           <h2 id="open-work-open">{t('openWork.open', { count: open.length })}</h2>
@@ -155,16 +266,24 @@ export function OpenWorkList({
         </section>
       )}
       {done.length > 0 && (
-        <Disclosure label={t('openWork.done', { count: done.length })}>
-          <ul className="list open-work-list">{done.map(row)}</ul>
-          <div className="row">
-            <Button variant="danger-outline" disabled={busy} onClick={() => onChange({ kind: 'clear' })}>
-              <Trash2 size={16} aria-hidden="true" />
-              {t('openWork.clearDone')}
-            </Button>
-          </div>
-          <p className="supporting">{t('openWork.doneLeave')}</p>
-        </Disclosure>
+        <div id="open-work-done">
+          <Disclosure label={t('openWork.done', { count: done.length })}>
+            <ul className="list open-work-list">{done.map(row)}</ul>
+            <div className="row">
+              <Button
+                id="open-work-clear"
+                variant="danger-outline"
+                disabled={busy}
+                onClick={() => onChange({ kind: 'clear' })}
+              >
+                <Trash2 size={16} aria-hidden="true" />
+                {t('openWork.clearDone')}
+              </Button>
+            </div>
+            {failedLine('clear')}
+            <p className="supporting">{t('openWork.doneLeave')}</p>
+          </Disclosure>
+        </div>
       )}
     </SettingsPage>
   );

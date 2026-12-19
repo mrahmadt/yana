@@ -6,7 +6,9 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
 import { ChatAssistant, ToolLine } from '../chat/chat-view';
 import { startI18n } from '../i18n';
-import { changeOpenWork, type OpenWorkChange, OpenWorkList } from './open-work-page';
+import en from '../locales/en.json';
+import { changeOpenWork, type OpenWorkChange, OpenWorkList, openWorkChanger, outcomeOf } from './open-work-page';
+import { ASSISTANT_PAGES } from './settings-nav';
 
 beforeAll(() => startI18n(['en']));
 
@@ -76,13 +78,49 @@ describe('the Open work page', () => {
 
   it('shows the empty state, with an Arabic name in its own direction', () => {
     const html = draw({ name: 'نورة', items: [] });
-    expect(html).toContain('<h2>Nothing open</h2>');
+    expect(html).toContain('<h2 id="open-work-open">Nothing open</h2>');
     expect(html).toContain('When <bdi>نورة</bdi> promises to do something later, it appears here.');
     expect(html).not.toContain('Done ·');
   });
 
-  it('shows the line of a change that failed', () => {
-    expect(draw({ error: 'Open work is full.' })).toContain('Open work is full.');
+  it('draws a failed change’s line in its own row, or by Clear done, and none at the top', () => {
+    const reopen: OpenWorkChange = { kind: 'status', item: items[2] as OpenWorkItem, status: 'open' };
+    const { failed } = outcomeOf(items, reopen, { ok: false, line: 'Open work is full.' });
+    const html = draw({ failed });
+    const start = html.indexOf('<li class="done">');
+    const row = html.slice(start, html.indexOf('</li>', start));
+    expect(row).toContain('<p class="field-error open-work-notes" role="alert">Open work is full.</p>');
+    expect(html.split('Open work is full.')).toHaveLength(2);
+    const cleared = draw({ failed: outcomeOf(items, { kind: 'clear' }, { ok: false, line: 'Try again.' }).failed });
+    expect(cleared).toMatch(
+      /id="open-work-clear"[\s\S]*Clear done<\/button><\/div><p class="field-error" role="alert">Try again.<\/p>/,
+    );
+  });
+
+  it('says when the list could not be read, with Try again, above the list it still shows', () => {
+    const html = draw({ readFailed: true });
+    expect(html).toMatch(/Open work could not be read\.<button[^>]*>Try again<\/button>/);
+    expect(html.indexOf('Open work could not be read.')).toBeLessThan(html.indexOf('Compare the three laptops'));
+    expect(draw({ items: [], readFailed: true })).not.toContain('Nothing open');
+    expect(draw()).not.toContain('could not be read');
+  });
+
+  it('puts each checkbox in a label with its title, and lets titles and notes take their own direction', () => {
+    const html = draw();
+    expect(html).toContain(
+      '<label class="check"><input id="open-work-check-i1" type="checkbox"/><span class="open-work-title" dir="auto">Compare the three laptops</span></label>',
+    );
+    expect(html).toContain('<p class="supporting open-work-notes" dir="auto">Waiting for Omar’s budget.</p>');
+  });
+
+  it('sits after Memory and before Routines, with counted texts in both forms', () => {
+    const paths = ASSISTANT_PAGES.map((page) => page.path);
+    const at = paths.indexOf('memory');
+    expect(paths.slice(at, at + 3)).toEqual(['memory', 'open-work', 'routines']);
+    expect(Object.keys(en.openWork)).toEqual(
+      expect.arrayContaining(['open_one', 'open_other', 'done_one', 'done_other']),
+    );
+    expect(draw({ items: [items[0] as OpenWorkItem, items[2] as OpenWorkItem] })).toContain('Open · 1');
   });
 
   it('ticks an item done, opens a done one again, deletes from the ⋯ menu and clears done', () => {
@@ -113,14 +151,18 @@ describe('the Open work page', () => {
 
 describe('changing open work', () => {
   const path = '/api/assistants/a1/open-work';
+  const failing = (error: Error) =>
+    vi.fn(async () => {
+      throw error;
+    });
 
   it('sends each change to the server', async () => {
     const request = vi.fn(async () => undefined);
     const send = (change: OpenWorkChange) => changeOpenWork('a1', change, request as never);
-    expect(await send({ kind: 'status', item: item({}), status: 'done' })).toBeNull();
-    expect(await send({ kind: 'status', item: item({}), status: 'open' })).toBeNull();
-    expect(await send({ kind: 'delete', item: item({}) })).toBeNull();
-    expect(await send({ kind: 'clear' })).toBeNull();
+    expect(await send({ kind: 'status', item: item({}), status: 'done' })).toEqual({ ok: true, line: null });
+    await send({ kind: 'status', item: item({}), status: 'open' });
+    await send({ kind: 'delete', item: item({}) });
+    await send({ kind: 'clear' });
     expect(request.mock.calls).toEqual([
       ['PATCH', `${path}/i1`, { status: 'done' }],
       ['PATCH', `${path}/i1`, { status: 'open' }],
@@ -129,21 +171,76 @@ describe('changing open work', () => {
     ]);
   });
 
-  it('gives the server’s line when the list is full (409), nothing for a gone item (404), a plain line otherwise', async () => {
-    const failing = (error: Error) =>
-      vi.fn(async () => {
-        throw error;
-      }) as never;
+  it('gives the server’s line when the list is full (409), none for a gone item (404), a plain line otherwise', async () => {
     const reopen: OpenWorkChange = { kind: 'status', item: item({ status: 'done' }), status: 'open' };
-    expect(await changeOpenWork('a1', reopen, failing(new ApiError('Open work is full.', 409)))).toBe(
-      'Open work is full.',
+    const send = (error: Error) => changeOpenWork('a1', reopen, failing(error) as never);
+    expect(await send(new ApiError('Open work is full.', 409))).toEqual({ ok: false, line: 'Open work is full.' });
+    expect(await send(new ApiError('This item is no longer in open work', 404))).toEqual({ ok: false, line: null });
+    expect(await send(new ApiError('Server error', 500))).toEqual({
+      ok: false,
+      line: 'Open work could not be changed. Try again.',
+    });
+  });
+
+  it('reads the list again after every change: done, failed, full or gone', async () => {
+    for (const request of [
+      vi.fn(async () => undefined),
+      failing(new ApiError('Server error', 500)),
+      failing(new ApiError('Gone', 404)),
+      failing(new ApiError('Open work is full.', 409)),
+    ]) {
+      const reread = vi.fn(async () => true);
+      const result = await openWorkChanger('a1', request as never, reread)({ kind: 'delete', item: item({}) });
+      expect(reread).toHaveBeenCalledOnce();
+      expect(result?.readOk).toBe(true);
+    }
+  });
+
+  it('does nothing with a second change while one runs', async () => {
+    let answer = () => {};
+    const request = vi.fn(
+      () =>
+        new Promise<undefined>((resolve) => {
+          answer = () => resolve(undefined);
+        }),
     );
-    expect(await changeOpenWork('a1', reopen, failing(new ApiError('This item is no longer in open work', 404)))).toBe(
-      null,
-    );
-    expect(await changeOpenWork('a1', reopen, failing(new ApiError('Server error', 500)))).toBe(
-      'Open work could not be changed. Try again.',
-    );
+    const reread = vi.fn(async () => true);
+    const change = openWorkChanger('a1', request as never, reread);
+    const first = change({ kind: 'delete', item: item({}) });
+    expect(await change({ kind: 'clear' })).toBeNull();
+    answer();
+    expect(await first).toMatchObject({ ok: true, readOk: true });
+    expect(request).toHaveBeenCalledOnce();
+    expect(reread).toHaveBeenCalledOnce();
+  });
+
+  it('says when the list could not be read again', async () => {
+    const change = openWorkChanger('a1', vi.fn(async () => undefined) as never, async () => false);
+    expect(await change({ kind: 'clear' })).toMatchObject({ ok: true, readOk: false });
+  });
+
+  it('announces a confirmed change and moves focus to the next row of its group, else the previous, else a heading', () => {
+    const [first, second, doneOne] = items as [OpenWorkItem, OpenWorkItem, OpenWorkItem];
+    const ok = { ok: true, line: null };
+    expect(outcomeOf(items, { kind: 'status', item: first, status: 'done' }, ok)).toEqual({
+      failed: null,
+      said: 'Marked done: Compare the three laptops',
+      focus: ['#open-work-check-i2', '#open-work-open', '.page h1'],
+    });
+    expect(outcomeOf(items, { kind: 'delete', item: second }, ok)).toMatchObject({
+      said: 'Deleted: Plan the Istanbul weekend',
+      focus: ['#open-work-check-i1', '#open-work-open', '.page h1'],
+    });
+    expect(outcomeOf(items, { kind: 'status', item: doneOne, status: 'open' }, ok)).toMatchObject({
+      said: 'Opened again: Find a gift for Layla',
+      focus: ['#open-work-done button', '.page h1'],
+    });
+    expect(outcomeOf(items, { kind: 'clear' }, ok).said).toBe('Done items cleared');
+    // A failed change keeps focus on its own row and says nothing.
+    expect(outcomeOf(items, { kind: 'delete', item: second }, { ok: false, line: 'x' })).toMatchObject({
+      said: '',
+      focus: ['#open-work-check-i2', '#open-work-open', '.page h1'],
+    });
   });
 });
 
@@ -175,6 +272,14 @@ describe('the chat lines of open work', () => {
     expect(done).toContain('lucide-list-checks');
     expect(done).toContain('Done: Compare the three laptops');
     expect(done).toContain('<a href="/settings/assistant/a1/open-work"');
+  });
+
+  it('lets the first letter set the direction of an open-work line, so an Arabic title follows the app’s words', () => {
+    const arabic = line(call({ summary: 'Added to open work: مقارنة الحواسيب الثلاثة لعمر' }));
+    expect(arabic).toContain('<span dir="auto">Added to open work: مقارنة الحواسيب الثلاثة لعمر</span>');
+    // Other tools keep their direction from the share of Arabic words.
+    const search = line(call({ name: 'web_search', summary: 'Searched: مقارنة الحواسيب الثلاثة لعمر' }));
+    expect(search).toContain('<span dir="rtl">');
   });
 
   it('keeps the failed look, with no link, for a refused call', () => {

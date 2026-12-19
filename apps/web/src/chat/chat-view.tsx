@@ -1254,7 +1254,10 @@ function CallLine({
               <FileSummary call={call} />
             </span>
           ) : (
-            <span dir={dirOf(call.query ?? queries[0] ?? call.summary)}>{call.summary}</span>
+            // Open work's lines start with the app's words and end with a title: the first letter sets the direction.
+            <span dir={call.name.startsWith('open_work_') ? 'auto' : dirOf(call.query ?? queries[0] ?? call.summary)}>
+              {call.summary}
+            </span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}
           {openWork && (

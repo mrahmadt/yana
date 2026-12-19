@@ -431,18 +431,27 @@ export default interface Resources {
       "title": "New space"
     },
     "openWork": {
+      "announce": {
+        "cleared": "Done items cleared",
+        "deleted": "Deleted: {{title}}",
+        "done": "Marked done: {{title}}",
+        "opened": "Opened again: {{title}}"
+      },
       "changeFailed": "Open work could not be changed. Try again.",
       "clearDone": "Clear done",
-      "done": "Done · {{count}}",
       "doneLeave": "Done items leave this list after 30 days.",
       "doneOn": "Done {{date}}",
+      "done_one": "Done · {{count}}",
+      "done_other": "Done · {{count}}",
       "empty": "Nothing open",
       "emptyText": "When <name>{{name}}</name> promises to do something later, it appears here.",
       "intro": "What <name>{{name}}</name> has promised to do for you and has not finished. <name>{{name}}</name> reads the open items with every message you send. Tick an item when it is done.",
       "link": "Open work",
       "loading": "Loading open work…",
       "moreActions": "More actions for {{title}}",
-      "open": "Open · {{count}}"
+      "open_one": "Open · {{count}}",
+      "open_other": "Open · {{count}}",
+      "readFailed": "Open work could not be read."
     },
     "pages": {
       "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
