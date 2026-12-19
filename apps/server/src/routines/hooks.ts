@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { HOOK_MAX_BYTES, HOOK_RUNS_PER_HOUR, type RoutineHook } from '@app/contracts';
+import { HOOK_GITHUB_MAX_BYTES, HOOK_MAX_BYTES, HOOK_RUNS_PER_HOUR, type RoutineHook } from '@app/contracts';
 import { ConflictException, Inject, Injectable, Logger } from '@nestjs/common';
 import { and, asc, count, eq, gt, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -8,10 +8,12 @@ import type { Db } from '../db';
 import { routineEvents, routineRuns, routines } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import { RemoteAccessService } from '../remote/remote.service';
-import { DB } from '../tokens';
+import type { SecretBox } from '../secret-box';
+import { DB, SECRET_BOX } from '../tokens';
 import { trimHistory } from './delivery';
 import { mine, missing, type RoutineOwner, RoutinesService } from './routines.service';
 import { runTransaction } from './run-transaction';
+import { bodyDigest, githubEvent, githubPing, githubSigned, standardSigned } from './signatures';
 
 type Tx = Pick<Db, 'select' | 'insert' | 'update' | 'delete'>;
 type Row = typeof routines.$inferSelect;
@@ -22,6 +24,7 @@ const PER_MINUTE = 30;
 const KEEP_HOURS = 24;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const digest = (key: string) => createHash('sha256').update(key).digest();
+type Header = (name: string) => string | undefined;
 type Answer = { status: number; body: Record<string, string>; retryAfter?: number };
 const answer = (status: number, error: string, retryAfter?: number): Answer => ({
   status,
@@ -61,12 +64,45 @@ export class RoutineHooks {
     @Inject(DB) private readonly db: Db,
     @Inject(RoutinesService) private readonly definitions: RoutinesService,
     @Inject(RemoteAccessService) private readonly remote: RemoteAccessService,
+    @Inject(SECRET_BOX) private readonly box: SecretBox,
   ) {}
 
   async address(owner: RoutineOwner, routineId: string): Promise<RoutineHook> {
-    const { hasKey } = await this.owned(this.db, owner, routineId);
+    const { hasKey, hasGithub, hasStandard } = await this.owned(this.db, owner, routineId);
     const { url, reach } = await this.remote.publicAddress();
-    return { url: new URL(`/api/hooks/${routineId}`, url).href, reach, hasKey };
+    return { url: new URL(`/api/hooks/${routineId}`, url).href, reach, hasKey, hasGithub, hasStandard };
+  }
+
+  // The secret for GitHub's Secret field, made by Yana and shown once. Kept sealed: checking a signature needs it.
+  async github(owner: RoutineOwner, routineId: string, replace: boolean) {
+    const secret = `ygh_${randomBytes(32).toString('base64url')}`;
+    await this.db.transaction(async (tx) => {
+      const { hasGithub } = await this.owned(tx, owner, routineId, true);
+      if (hasGithub && !replace)
+        throw new ConflictException('This task already has a GitHub secret. Replace it to get a new one.');
+      await tx
+        .update(routines)
+        .set({ hookGithub: this.box.seal(secret) })
+        .where(eq(routines.id, routineId));
+    });
+    return { secret };
+  }
+
+  // A Standard Webhooks sender's own secret, pasted by the owner; never shown again. `null` removes it, as does
+  // `github: null` for Yana's GitHub secret.
+  async signing(owner: RoutineOwner, routineId: string, change: { standard?: string | null; github?: null }) {
+    await this.db.transaction(async (tx) => {
+      await this.owned(tx, owner, routineId, true);
+      await tx
+        .update(routines)
+        .set({
+          ...(change.standard !== undefined && {
+            hookStandard: change.standard === null ? null : this.box.seal(change.standard),
+          }),
+          ...(change.github === null && { hookGithub: null }),
+        })
+        .where(eq(routines.id, routineId));
+    });
   }
 
   // A new key replaces the old one at once, and only when asked to. Only its digest is kept.
@@ -85,7 +121,11 @@ export class RoutineHooks {
 
   private async owned(db: Pick<Db, 'select'>, owner: RoutineOwner, routineId: string, lock = false) {
     const query = db
-      .select({ hasKey: sql<boolean>`${routines.hookKey} is not null` })
+      .select({
+        hasKey: sql<boolean>`${routines.hookKey} is not null`,
+        hasGithub: sql<boolean>`${routines.hookGithub} is not null`,
+        hasStandard: sql<boolean>`${routines.hookStandard} is not null`,
+      })
       .from(routines)
       .where(and(mine(owner), eq(routines.id, routineId), eq(routines.kind, 'work'), eq(routines.webhook, true)));
     const [row] = await (lock ? query.for('update') : query);
@@ -93,7 +133,26 @@ export class RoutineHooks {
     return row;
   }
 
-  async receive(routineId: string, authorization: string | undefined, delivery: string | undefined, raw: Buffer) {
+  // Which proof the request carries, and the delivery ID that the proof covers. A bearer key keeps the caller's ID.
+  private proof(row: Row, header: Header, raw: Buffer) {
+    if (keyMatches(row.hookKey, header('authorization'))) {
+      const delivery = (header('idempotency-key') ?? header('x-delivery-id'))?.trim().slice(0, 200) || null;
+      return { by: 'key' as const, deliveryId: delivery };
+    }
+    const github = header('x-hub-signature-256');
+    if (github !== undefined) {
+      if (!row.hookGithub || !githubSigned(this.box.open(row.hookGithub), github, raw)) return null;
+      // GitHub signs only the body: its delivery header could be changed on a copy.
+      return { by: 'github' as const, deliveryId: `github:${bodyDigest(raw)}` };
+    }
+    if (row.hookStandard && (header('webhook-signature') !== undefined || header('svix-signature') !== undefined)) {
+      const id = standardSigned(this.box.open(row.hookStandard), header, raw);
+      return id ? { by: 'standard' as const, deliveryId: `standard:${id}` } : null;
+    }
+    return null;
+  }
+
+  async receive(routineId: string, header: Header, raw: Buffer) {
     if (!uuid.test(routineId)) return refused;
     let body: string | null;
     try {
@@ -101,15 +160,19 @@ export class RoutineHooks {
     } catch {
       body = null;
     }
-    const deliveryId = delivery?.trim().slice(0, 200) || null;
     return runTransaction(this.db, async (tx, client): Promise<Answer> => {
       const [row] = await tx
         .select()
         .from(routines)
         .where(and(eq(routines.id, routineId), eq(routines.kind, 'work')))
         .for('update');
-      if (!row?.webhook || !keyMatches(row.hookKey, authorization)) return refused;
+      const proof = row?.webhook ? this.proof(row, header, raw) : null;
+      if (!row || !proof) return refused;
+      if (proof.by !== 'github' && raw.length > HOOK_MAX_BYTES) return answer(413, 'too_large');
       if (body === null) return answer(415, 'not_text');
+      const event = proof.by === 'github' ? githubEvent(header('x-github-event')) : null;
+      if (proof.by === 'github' && githubPing(event, body)) return { status: 200, body: { status: 'ping' } };
+      const { deliveryId } = proof;
       if (!row.enabled) return answer(409, 'paused');
       if (deliveryId) {
         const [seen] = await tx
@@ -137,9 +200,14 @@ export class RoutineHooks {
         return answer(429, 'too_many_runs', hour.retryAfter);
       }
       // Stamped after the lock, so the waiting line keeps the order in which its requests were counted.
-      await tx
-        .insert(routineEvents)
-        .values({ routineId: row.id, deliveryId, body, receivedAt: sql`clock_timestamp()` });
+      await tx.insert(routineEvents).values({
+        routineId: row.id,
+        deliveryId,
+        source: proof.by === 'github' ? 'github' : null,
+        event,
+        body,
+        receivedAt: sql`clock_timestamp()`,
+      });
       if (row.hookRefused || row.hookRefusedAt)
         await tx.update(routines).set({ hookRefused: 0, hookRefusedAt: null }).where(eq(routines.id, row.id));
       await this.startNext(tx, client, row);
@@ -250,7 +318,7 @@ export class RoutineHooks {
   }
 }
 
-// The address takes any text up to 64 KiB, read as raw bytes in a scope of its own: the app's JSON and upload
+// The address takes any text up to 64 KiB (1 MiB when GitHub signed it), read as raw bytes in a scope of its own: the app's JSON and upload
 // parsers do not apply here.
 export async function acceptHooks(fastify: FastifyInstance, hooks: () => RoutineHooks) {
   const logger = new Logger('Routine webhooks');
@@ -265,21 +333,17 @@ export async function acceptHooks(fastify: FastifyInstance, hooks: () => Routine
       return reply.status(503).header('retry-after', '60').send({ error: 'unavailable' });
     });
     scope.removeAllContentTypeParsers();
-    scope.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: HOOK_MAX_BYTES }, (_request, body, done) =>
+    scope.addContentTypeParser('*', { parseAs: 'buffer', bodyLimit: HOOK_GITHUB_MAX_BYTES }, (_request, body, done) =>
       done(null, body),
     );
-    scope.post<{ Params: { routineId: string } }>(HOOK_PATH, { bodyLimit: HOOK_MAX_BYTES }, async (request, reply) => {
+    const options = { bodyLimit: HOOK_GITHUB_MAX_BYTES };
+    scope.post<{ Params: { routineId: string } }>(HOOK_PATH, options, async (request, reply) => {
       const header = (name: string) => {
         const value = request.headers[name];
         return Array.isArray(value) ? value[0] : value;
       };
       const raw = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
-      const result = await hooks().receive(
-        request.params.routineId,
-        header('authorization'),
-        header('idempotency-key') ?? header('x-delivery-id'),
-        raw,
-      );
+      const result = await hooks().receive(request.params.routineId, header, raw);
       reply.status(result.status).header('cache-control', 'no-store');
       if (result.retryAfter) reply.header('retry-after', String(result.retryAfter));
       return reply.send(result.body);

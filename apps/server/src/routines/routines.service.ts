@@ -179,11 +179,17 @@ function workValues(row: typeof routines.$inferSelect | null, draft: WorkDraft, 
     enabled: when ? (when.enabled ?? prior?.enabled ?? true) : webhook ? (row?.webhook ? row.enabled : true) : false,
     done: when ? (when.done ?? prior?.done ?? false) : false,
     webhook,
+    // Leaving the address forgets its key and secrets: coming back starts with none.
     hookKey: webhook ? row?.hookKey : null,
+    hookGithub: webhook ? row?.hookGithub : null,
+    hookStandard: webhook ? row?.hookStandard : null,
   };
 }
 
-function planOf(row: Omit<ReturnType<typeof workValues>, 'hookKey'>, clock: Clock): WorkPlan {
+function planOf(
+  row: Omit<ReturnType<typeof workValues>, 'hookKey' | 'hookGithub' | 'hookStandard'>,
+  clock: Clock,
+): WorkPlan {
   const { date, time, repeat, name, message, onlyWhenNeeded, endAfterReport, done, webhook } = row;
   const start = row.start ?? (date && time ? { date, time } : null);
   const next =
@@ -348,6 +354,8 @@ export class RoutinesService {
         webhook: task.webhook,
         enabled: task.enabled,
         hasKey: !!task.hookKey,
+        hasGithub: !!task.hookGithub,
+        hasStandard: !!task.hookStandard,
         refused: task.hookRefused,
         refusedAt: task.hookRefusedAt?.toISOString() ?? null,
         schedule: when ? view(when, clock) : null,

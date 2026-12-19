@@ -108,13 +108,36 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   webhook: boolean;
   enabled: boolean;
   hasKey: boolean;
+  // Signing secrets: one Yana made for GitHub, one pasted from a Standard Webhooks sender.
+  hasGithub: boolean;
+  hasStandard: boolean;
   // Requests refused by the hourly limit since one was last accepted.
   refused: number;
   refusedAt: string | null;
 };
 // Where other services send requests, as this server is reached now.
-export type RoutineHook = { url: string; reach: 'cloud' | 'custom' | 'local'; hasKey: boolean };
+export type RoutineHook = {
+  url: string;
+  reach: 'cloud' | 'custom' | 'local';
+  hasKey: boolean;
+  hasGithub: boolean;
+  hasStandard: boolean;
+};
 export const HOOK_MAX_BYTES = 64 * 1024;
+// Requests signed by GitHub may be larger; the run sees a shorter copy.
+export const HOOK_GITHUB_MAX_BYTES = 1024 * 1024;
+const PASTE_WHSEC = 'Paste the signing secret that starts with whsec_.';
+// A Standard Webhooks secret as senders give it: `whsec_` and base64 of 24 to 64 bytes.
+export const HookStandardSchema = z.strictObject({
+  secret: z
+    .string()
+    .trim()
+    .regex(/^whsec_(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/, PASTE_WHSEC)
+    .refine((value) => {
+      const bytes = Math.floor(((value.length - 6) * 3) / 4) - (value.match(/=/g)?.length ?? 0);
+      return bytes >= 24 && bytes <= 64;
+    }, PASTE_WHSEC),
+});
 // Replacing a key is an explicit choice: a second Create never swaps a key in use.
 export const HookKeySchema = z.strictObject({ replace: z.boolean().default(false) });
 export const HOOK_RUNS_PER_HOUR = 12;

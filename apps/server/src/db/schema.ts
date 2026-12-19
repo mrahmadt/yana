@@ -253,6 +253,9 @@ export const routines = pgTable(
     // Work started by requests to its own address. `enabled` says whether it accepts them; the key is kept as a digest.
     webhook: boolean('webhook').notNull().default(false),
     hookKey: text('hook_key').unique(),
+    // Sealed signing secrets: the one Yana made for GitHub, and one pasted from a Standard Webhooks sender.
+    hookGithub: text('hook_github'),
+    hookStandard: text('hook_standard'),
     // Requests refused by the hourly limit since one was last accepted.
     hookRefused: integer('hook_refused').notNull().default(0),
     hookRefusedAt: timestamp('hook_refused_at', { withTimezone: true }),
@@ -311,6 +314,9 @@ export const routineEvents = pgTable(
       .notNull()
       .references(() => routines.id, { onDelete: 'cascade' }),
     deliveryId: text('delivery_id'),
+    // `github` for a request signed by GitHub; `event` is its event when it is a known one.
+    source: text('source'),
+    event: text('event'),
     body: text('body'),
     receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
     // Assigned with the run that handles it; null while it waits, and after the run leaves the history.
