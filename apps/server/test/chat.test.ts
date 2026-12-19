@@ -12,6 +12,7 @@ import { ChatEvents } from '../src/chat/events';
 import { SummaryService } from '../src/chat/summary';
 import { DescribeService } from '../src/files/describe';
 import { FactsService } from '../src/memory/facts';
+import { OpenWorkService } from '../src/open-work/open-work.service';
 import { RoutineScheduler } from '../src/routines/scheduler';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -1165,11 +1166,68 @@ describe('Advanced memory', () => {
       summary: 'Searched memory',
     });
     expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('Works as a nurse');
-    // Without the embedding model, facts are found by their words.
+    // Without the embedding model, facts are found by their words. The fact is in an earlier block that is sent, so it
+    // is not repeated with the newest message: the request has it once, and learning gets the whole recall.
     ai.failEmbed = true;
     const words = await say('Tell me about tea');
     words.page.close();
-    expect(lastUser()).toContain('Likes green tea');
+    expect(lastUser()).not.toContain('Likes green tea');
+    expect(JSON.stringify(ai.requests.at(-1)?.messages).split('Likes green tea')).toHaveLength(2);
+    await learning();
+    expect(JSON.stringify(ai.learnRequests.at(-1)?.messages)).toContain('Likes green tea');
+  });
+
+  it('keeps each block with its message and sends it again unchanged, with only facts not already shown', async () => {
+    await useAdvanced('Drinks jasmine tea daily\nWorks night shifts at the hospital');
+    const [jasmine] = (await factsOf()).filter((fact) => fact.content.startsWith('Drinks jasmine'));
+    const first = await say('Which jasmine tea should I buy?');
+    first.page.close();
+    const asked = lastUser();
+    expect(asked).toContain('<memory>');
+    expect(asked).toContain('Drinks jasmine tea daily');
+    const contents = () => (ai.requests.at(-1)?.messages ?? []).map((message) => message.content);
+    // The next request sends that message as it was, block and all, and does not repeat what it showed.
+    const second = await say('And something for the night shifts?');
+    second.page.close();
+    expect(contents()).toContain(asked);
+    expect(JSON.stringify(contents()).split('Drinks jasmine tea daily')).toHaveLength(2);
+    // A fact changed since its block (the same id) is shown again; the earlier block stays as it was.
+    await yana.db.pool.query("update memory_facts set content = 'Drinks green tea now' where id = $1", [jasmine?.id]);
+    // It fails, so that it can be tried again below.
+    ai.fail = 500;
+    const third = await say('Which tea again?');
+    third.page.close();
+    ai.fail = 0;
+    expect(third.ended.status).toBe('failed');
+    expect(contents()).toContain(asked);
+    expect(lastUser()).toContain('Drinks green tea now');
+    // Try again sends the same block, also after its fact was deleted.
+    const stored = (
+      await yana.db.pool.query("select memory from messages where chat_id = $1 and role = 'user' order by seq desc", [
+        chatId,
+      ])
+    ).rows[0].memory;
+    expect(stored.block).toContain('Drinks green tea now');
+    expect((await admin.request('DELETE', `${path()}/facts/${jasmine?.id}`)).status).toBe(204);
+    const page = await listen(admin);
+    expect((await admin.post(`/api/chats/${chatId}/messages/${third.id}/retry`, { attempt: 1 })).status).toBe(201);
+    await page.ended(third.id, 2);
+    page.close();
+    expect(lastUser()).toContain(stored.block);
+    // Nothing of a block in what the person sees, nor in the messages' text that search and saved replies read.
+    expect(JSON.stringify(await messagesOf())).not.toContain('<memory>');
+    const leaked = await yana.db.pool.query("select count(*)::int as n from messages where text like '%<memory>%'");
+    expect(leaked.rows[0].n).toBe(0);
+    // A message from before the change has no block, and is sent without one.
+    await yana.db.pool.query("update messages set memory = null where chat_id = $1 and role = 'user'", [chatId]);
+    const older = await say('One more about tea');
+    older.page.close();
+    expect(contents().slice(1, -1).join('\n')).not.toContain('<memory>');
+    // In Basic memory the stored blocks are not sent.
+    expect((await admin.put('/api/settings/memory', { mode: 'basic' })).status).toBe(204);
+    const basic = await say('And in Basic?');
+    basic.page.close();
+    expect(JSON.stringify(contents())).not.toContain('<memory>');
   });
 
   it('saves, keeps a twin, changes by id and forgets with remember; never a secret', async () => {
@@ -1328,6 +1386,79 @@ describe('Advanced memory', () => {
     expect((await admin.request('DELETE', `${path()}/facts/${cat?.id}`)).status).toBe(204);
     expect((await admin.request('DELETE', `${path()}/facts/${cat?.id}`)).status).toBe(404);
     expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
+  });
+});
+
+// The guard of the provider's cache, for every provider: from one ordinary reply to the next, with fixed settings, the
+// first model call of each starts with the previous one's: the same instructions, the same tools, and every message
+// of it sent again unchanged. Any text added for one request only breaks it.
+describe('the start of each request from one reply to the next', () => {
+  it.each(['basic', 'advanced'] as const)('stays the same in %s memory, with open work', async (mode) => {
+    const memory =
+      mode === 'basic'
+        ? { mode }
+        : {
+            mode,
+            memoryModel: { connectionId, model: 'test-model' },
+            embeddingModel: { connectionId, model: 'text-embedding-test' },
+          };
+    expect((await admin.put('/api/settings/memory', memory)).status).toBe(204);
+    ai.learn = '{"doNotSave":false,"facts":[]}';
+    ai.failEmbed = false;
+    try {
+      const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
+      const assistant = (
+        await admin.post(`/api/spaces/${spaceId}/assistants`, {
+          name: `Steady ${mode}`,
+          personality: null,
+          kite: null,
+          instructions: '',
+          about: '',
+        })
+      ).json.id as string;
+      const chat = (await admin.get(`/api/assistants/${assistant}/chat`)).json.chatId as string;
+      const userId = (await yana.db.pool.query('select user_id from assistants where id = $1', [assistant])).rows[0]
+        .user_id as string;
+      const work = yana.app.get(OpenWorkService);
+      await work.add(assistant, userId, { title: 'Compare three laptops', notes: 'Waiting for the budget.' });
+      await work.add(assistant, userId, { title: 'Find a gift for Lina' });
+      if (mode === 'basic')
+        await yana.db.pool.query('insert into memory_notes (assistant_id, user_id, content) values ($1, $2, $3)', [
+          assistant,
+          userId,
+          'Sister Lina likes gardening\nPrefers short answers',
+        ]);
+      else
+        for (const [content, kind] of [
+          ['Sister Lina likes gardening', 'fact'],
+          ['Likes Lebanese food', 'fact'],
+          ['Runs 5 km every Friday', 'fact'],
+          ['Prefers short answers', 'preference'],
+        ])
+          expect((await admin.post(`/api/assistants/${assistant}/memory/facts`, { content, kind })).status).toBe(204);
+      const firstCalls = [];
+      for (const text of ['Plan dinner for Friday', 'What could I get my sister?', 'And a running plan?']) {
+        const start = ai.requests.length;
+        const page = await listen(admin);
+        const sent = await admin.post(`/api/chats/${chat}/messages`, { text });
+        await page.ended(sent.json.reply.id);
+        page.close();
+        await yana.app.get(FactsService).settled(assistant);
+        firstCalls.push(ai.requests[start]);
+      }
+      const shape = (message: { role: string; content: unknown }) => ({ role: message.role, content: message.content });
+      for (const [earlier, later] of [
+        [firstCalls[0], firstCalls[1]],
+        [firstCalls[1], firstCalls[2]],
+      ]) {
+        const [system, ...past] = earlier?.messages ?? [];
+        expect(later?.messages[0]?.content.startsWith(system?.content ?? '-')).toBe(true);
+        expect(JSON.stringify(later?.tools)).toBe(JSON.stringify(earlier?.tools));
+        expect(later?.messages.slice(1, 1 + past.length).map(shape)).toEqual(past.map(shape));
+      }
+    } finally {
+      expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
+    }
   });
 });
 
@@ -3456,6 +3587,37 @@ describe('summaries', () => {
     await windowIs(null);
   });
 
+  it('counts the memory blocks of the person’s messages in Advanced memory, and never gives them to the writer', async () => {
+    const memory = {
+      mode: 'advanced',
+      memoryModel: { connectionId, model: 'test-model' },
+      embeddingModel: { connectionId, model: 'text-embedding-test' },
+    };
+    expect((await admin.put('/api/settings/memory', memory)).status).toBe(204);
+    ai.learn = '{"doNotSave":false,"facts":[]}';
+    ai.failEmbed = false;
+    try {
+      await fresh();
+      await fill(5, 300);
+      ai.summary = '2026-12-16: Ahmad asked five questions.';
+      const before = ai.summaryRequests.length;
+      (await say('Nothing yet?')).page.close();
+      expect(await summaries()).toEqual([]);
+      // The same messages with their blocks go past the threshold.
+      const block = `<memory>\nSaved facts about Ahmad that may fit this message:\n${'- A long saved fact about him. '.repeat(100)}\n</memory>`;
+      await yana.db.pool.query(
+        "update messages set memory = $2 where chat_id = $1 and role = 'user' and text like 'Question%'",
+        [chat, { block, facts: [] }],
+      );
+      (await say('And now?')).page.close();
+      expect(ai.summaryRequests.length).toBeGreaterThan(before);
+      expect(await summaries()).toHaveLength(1);
+      expect(JSON.stringify(ai.summaryRequests.slice(before))).not.toContain('<memory>');
+    } finally {
+      expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
+    }
+  });
+
   it('writes a summary after a reply, without a wait, and gives it with the messages after its boundary', async () => {
     await fresh();
     await fill(30, 300);
@@ -4256,6 +4418,7 @@ describe('the web', () => {
 
 describe('effort and Keep going', () => {
   let chat: string;
+  let keeper: string;
   const effortOf = async (turns: number, callsPerTurn = 5) => {
     const current = (await admin.get('/api/settings/effort')).json;
     const levels = { ...current.levels, balanced: { ...current.levels.balanced, turns, callsPerTurn } };
@@ -4277,6 +4440,7 @@ describe('effort and Keep going', () => {
       instructions: '',
       about: '',
     });
+    keeper = created.json.id;
     chat = (await admin.get(`/api/assistants/${created.json.id}/chat`)).json.chatId;
   });
   afterAll(async () => {
@@ -4343,6 +4507,39 @@ describe('effort and Keep going', () => {
     page.close();
     return ended;
   };
+
+  it('sends the task’s message with its memory block on Keep going, and no block with its own line', async () => {
+    const memory = {
+      mode: 'advanced',
+      memoryModel: { connectionId, model: 'test-model' },
+      embeddingModel: { connectionId, model: 'text-embedding-test' },
+    };
+    expect((await admin.put('/api/settings/memory', memory)).status).toBe(204);
+    ai.learn = '{"doNotSave":false,"facts":[]}';
+    ai.failEmbed = false;
+    try {
+      const added = await admin.post(`/api/assistants/${keeper}/memory/facts`, {
+        content: 'Lina likes gardening',
+        kind: 'fact',
+      });
+      expect(added.status).toBe(204);
+      await effortOf(2);
+      ai.calls.push({ name: 'web_fetch', args: [{ url: 'http://127.0.0.1:1/nothing' }] });
+      const start = ai.requests.length;
+      const ended = await say('Find a gift for Lina');
+      expect(ended.continuable).toBe(true);
+      const asked = ai.requests[start]?.messages.at(-1)?.content ?? '';
+      expect(asked).toContain('Lina likes gardening');
+      await goOn(ended);
+      const sent = ai.requests.at(-1)?.messages ?? [];
+      expect(sent.map((message) => message.content)).toContain(asked);
+      expect(sent.at(-1)?.content).toContain('Go on with the task from where you stopped.');
+      expect(sent.at(-1)?.content).not.toContain('<memory>');
+    } finally {
+      await effortOf(16, 5);
+      expect((await admin.put('/api/settings/memory', { mode: 'off' })).status).toBe(204);
+    }
+  });
 
   it('keeps a saved copy separate when Try again replaces the answer after a failed continuation', async () => {
     const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
@@ -4459,6 +4656,7 @@ describe('effort and Keep going', () => {
 describe('sending while the assistant works', () => {
   let chat: string;
   let slow: Server;
+  let juggler: string;
   let slowUrl = '';
   let hits = 0;
   let free: () => void = () => {};
@@ -4479,6 +4677,7 @@ describe('sending while the assistant works', () => {
       instructions: '',
       about: '',
     });
+    juggler = created.json.id;
     chat = (await admin.get(`/api/assistants/${created.json.id}/chat`)).json.chatId;
     // A page that answers only when the test lets it.
     slow = createServer((_request, response) => {
@@ -4563,10 +4762,17 @@ describe('sending while the assistant works', () => {
     expect((await admin.put('/api/settings/memory', memory)).status).toBe(204);
     ai.learn = '{"doNotSave":false,"facts":[]}';
     try {
+      ai.failEmbed = false;
+      const added = await admin.post(`/api/assistants/${juggler}/memory/facts`, {
+        content: 'Eats no meat',
+        kind: 'fact',
+      });
+      expect(added.status).toBe(204);
       const page = await listen(admin);
       ai.calls.push({ name: 'web_fetch', args: [{ url: slowUrl }] });
       const before = hits;
       const learnedBefore = ai.learnRequests.length;
+      const start = ai.requests.length;
       const first = await admin.post(`/api/chats/${chat}/messages`, { text: 'I am vegetarian; find a restaurant' });
       await vi.waitFor(() => expect(hits).toBeGreaterThan(before));
       await admin.post(`/api/chats/${chat}/messages`, { text: 'Near the river, please' });
@@ -4580,6 +4786,13 @@ describe('sending while the assistant works', () => {
           event.message.status === 'complete',
       );
       page.close();
+      // The joined message gets its own recall; the task's first message keeps its block as it was sent.
+      const firstAsked = ai.requests[start]?.messages.at(-1)?.content ?? '';
+      expect(firstAsked).toContain('Eats no meat');
+      const sent = ai.requests.at(-1)?.messages.map((message) => message.content) ?? [];
+      expect(sent).toContain(firstAsked);
+      expect(sent.at(-1)).toContain('Near the river');
+      expect(JSON.stringify(sent).split('Eats no meat')).toHaveLength(2);
       await vi.waitFor(() => expect(ai.learnRequests.length).toBe(learnedBefore + 1));
       const asked = ai.learnRequests.at(-1)?.messages.at(-1)?.content ?? '';
       expect(asked).toContain('I am vegetarian');

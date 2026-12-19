@@ -180,9 +180,12 @@ export class SummaryService {
       (row) =>
         row.role === 'user' || ((row.status === 'complete' || row.status === 'stopped') && row.text.trim() !== ''),
     );
-    // Counted as a reply's request counts it: the text times the multiplier, and the message around it.
+    // Counted as a reply's request counts it: the text times the multiplier, and the message around it, with its memory
+    // block in Advanced memory. The writer gets the messages' own text, never the blocks.
     const costOf = (row: MessageRow) =>
-      cost(row.role === 'user' ? `${stampOf(row.createdAt, job.zone)}\n${row.text}` : row.text) + PER_MESSAGE;
+      cost(row.role === 'user' ? `${stampOf(row.createdAt, job.zone)}\n${row.text}` : row.text) +
+      (job.memory === 'advanced' && row.role === 'user' && row.memory?.block ? cost(`\n\n${row.memory.block}`) : 0) +
+      PER_MESSAGE;
     const costs = usable.map(costOf);
     const total = costs.reduce((sum, each) => sum + each, 0);
     const threshold = thresholdOf(job.room, job.fixed);

@@ -14,6 +14,7 @@ import type {
   ChatMessage,
   ChatView,
   EffortLevel,
+  MemorySettings,
   MessageFile,
   ModelRef,
   Personality,
@@ -50,7 +51,9 @@ import {
   files,
   messageFiles,
   messages,
+  type StoredRecall,
   savedReplies,
+  serverSettings,
   spaces,
   user,
 } from '../db/schema';
@@ -58,7 +61,7 @@ import { DescribeService } from '../files/describe';
 import { FilesService, type Reader, shownName } from '../files/files.service';
 import { heavy } from '../files/images';
 import { drawPages } from '../files/pdf';
-import { FactsService, factLine, type LearnJob } from '../memory/facts';
+import { type Fact, FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
 import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/open-work.service';
@@ -194,6 +197,9 @@ type Run = {
     // Missing on a reply whose model's window is below OPEN_WORK_MIN_WINDOW, or that began on a build without open work:
     // it has neither the list nor the tools.
     openWork?: { id: string; title: string; notes: string; added: string }[];
+    // With Advanced memory: the facts recalled for the person's newest words when the reply started; learning after the
+    // reply gets them all. Missing in Basic or Off, or on a reply begun on a build that sent them in one request only.
+    recalled?: Fact[];
   };
   // Requests for approval made so far, in order (the same order when a recovered reply makes them again); the tools
   // the person did not allow, refused by code for the rest of the reply; and whether the reply ends after this step,
@@ -735,9 +741,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
     const settled = replies.find((row) => !task.has(row.id));
     const words = await db
-      .select({ text: messages.text })
+      .select({ text: messages.text, memory: messages.memory })
       .from(messages)
       .where(and(eq(messages.chatId, chat.id), eq(messages.role, 'user'), gt(messages.seq, settled?.seq ?? 0)));
+    // Their memory blocks too, as they are sent: with Advanced memory only.
+    const [settings] = await db.select({ memory: serverSettings.memory }).from(serverSettings);
+    const advanced = (settings?.memory as MemorySettings | null)?.mode === 'advanced';
     const waiting = await db
       .select({
         file: messageFiles.fileId,
@@ -757,7 +766,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ),
       );
     const tokensOf = (part: string) => Math.ceil(rawTokens(part) * multiplier);
-    let others = text + words.map((row) => row.text).join('\n');
+    let others =
+      text +
+      words.map((row) => (advanced && row.memory?.block ? `${row.text}\n\n${row.memory.block}` : row.text)).join('\n');
     let otherImages = 0;
     for (const each of waiting) {
       const other =
@@ -2232,7 +2243,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       practice: this.config.APPROVAL_PRACTICE === 'on',
       // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
       openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
+      recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
     }));
+    // Advanced memory: the facts recalled when the reply started. A reply begun on an older build recalls them for each
+    // request and sends them in that request only, as it did.
+    const advanced = memory?.kind === 'advanced';
+    const legacyRecall = advanced && run.choices.recalled === undefined;
+    const recalled = memory?.kind !== 'advanced' ? [] : (run.choices.recalled ?? (await memory.recall()));
     // A recovered reply may already show a reminder from its own saved steps. It gets the same ID
     // on replay. Only Try again inherits changes that the model must not make a second time.
     const initialCallIds = run.choices.initialCallIds ?? run.tools.map((call) => call.id);
@@ -2345,7 +2362,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         userId: person.id,
         replyId: run.id,
         attempt: run.attempt,
-        recalled: memory.recalled,
+        recalled,
         stamp: (at) => stampOf(at, zone),
       };
     const instructions = (withTools: boolean, summaryText: string) =>
@@ -2384,11 +2401,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         }),
       });
     let toolsText = toolsTextOf(runTools);
-    // The facts that fit go with the person's newest message, in this request only: in the instructions they would
-    // change the start of every request, and the provider's cache of the conversation would be lost.
-    const block = [memory?.kind === 'advanced' ? recallBlock(firstName, memory.recalled.map(factLine)) : '', retry]
-      .filter(Boolean)
-      .join('\n\n');
+    // The facts that fit go with the person's newest message inside <memory>, and stay with it: the block is stored on the
+    // message once, and every later request sends that message again unchanged, so that the provider's cache of the
+    // conversation holds. Only the facts not already in a block that is sent; no block in Basic or Off.
+    const decide = advanced && !legacyRecall && asked !== undefined && asked.memory === null;
+    let candidates = decide ? recalled : [];
+    const newBlock = (facts: Fact[]) => recallBlock(firstName, facts.map(factLine));
+    const withMemory = (row: (typeof before)[number], text: string) => {
+      const stored = advanced && row.role === 'user' ? row.memory?.block : '';
+      return stored ? `${text}\n\n${stored}` : text;
+    };
+    // In this request only: the facts of a reply begun on an older build, and Try again's notice.
+    const block = [legacyRecall ? newBlock(recalled) : '', retry].filter(Boolean).join('\n\n');
     // The person's attached files: their content in their messages while in view, a reference line afterwards.
     const attached = await this.attachedFiles(
       run,
@@ -2421,7 +2445,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       return {
         ...row,
         tools: row.tools.map((call) => ({ ...call, summary: outcome(call) })),
-        ...(file !== undefined && { text: withFile(file, row.text) }),
+        text: withMemory(row, file !== undefined ? withFile(file, row.text) : row.text),
         ...(reads && { results: reads }),
         ...(images && { images }),
         ...(readImages && { resultImages: readImages }),
@@ -2451,11 +2475,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           (withPictures ? pictures(call.images) + documentsCost(call.documents) : 0),
         0,
       );
-    // The person's newest message is always sent, with its memory block.
-    const mandatory = conversationOf(saved, zone, 0, offered, cost, PER_MESSAGE).reduce(
-      (sum, turn) => sum + turnCost(turn, cost),
-      cost(block),
-    );
+    // The person's newest message is always sent, with its memory block; `reserve` holds room for a new block until it
+    // is decided.
+    let reserve = 0;
+    const mandatoryOf = () =>
+      conversationOf(saved, zone, 0, offered, cost, PER_MESSAGE).reduce(
+        (sum, turn) => sum + turnCost(turn, cost),
+        cost(block) + reserve,
+      );
+    let mandatory = mandatoryOf();
     // Keep going: the reply's own steps so far, then the line that asks it to go on. They take at most half of what is
     // left: what the oldest calls gave is left out first, then the oldest steps.
     const going: ChatTurn[] = [];
@@ -2486,6 +2514,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
     // First fit without chat_search: the tool should not itself push the first message out of view.
     const base = cost(instructions(true, ''));
+    // A new recall takes at most the room left once what must be sent is in: the last facts give way first.
+    while (candidates.length > 0 && base + cost(toolsText) + mandatory + cost(newBlock(candidates)) > room)
+      candidates = candidates.slice(0, -1);
+    reserve = candidates.length > 0 ? cost(`\n\n${newBlock(candidates)}`) : 0;
+    mandatory = mandatoryOf();
     const fit = () => {
       const fixed = base + cost(toolsText);
       if (fixed + mandatory > room) throw new AiError('context', messageTooLong(run.model.ref.model));
@@ -2494,7 +2527,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ? newestLines(summary.text, Math.min(summaryBudget(room), room - fixed - mandatory - TOOL_ROOM), cost)
         : '';
       const system = instructions(true, summaryText);
-      const left = room - cost(system) - cost(toolsText) - cost(block) - TOOL_ROOM;
+      const left = room - cost(system) - cost(toolsText) - cost(block) - reserve - TOOL_ROOM;
       const goingCost = () => going.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
       for (const turn of going) {
         if (goingCost() <= left / 2) break;
@@ -2529,6 +2562,32 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         fitted = fit();
         search = { ...scope, throughSeq: fitted.throughSeq || summary?.throughSeq || 0 };
       }
+    }
+    if (decide && asked) {
+      // Compared with the blocks of the messages that are really sent: a fact whose newest copy there has the same
+      // content and kind is left out; a changed fact is shown again.
+      const shown = new Map<string, string>();
+      for (const row of before)
+        if (row.role === 'user' && row.memory && fitted.sent.has(row.seq))
+          for (const fact of row.memory.facts) shown.set(fact.id, `${fact.kind}:${fact.content}`);
+      const fresh = candidates.filter((fact) => shown.get(fact.id) !== `${fact.kind}:${fact.content}`);
+      const decided: StoredRecall = {
+        block: newBlock(fresh),
+        facts: fresh.map(({ id, content, kind }) => ({ id, content, kind })),
+      };
+      // Written once, before the request is sent: a recovered reply, Keep going and Try again find it on the message.
+      await this.db
+        .update(messages)
+        .set({ memory: decided })
+        .where(and(eq(messages.id, asked.id), isNull(messages.memory)));
+      const [row] = await this.db.select({ memory: messages.memory }).from(messages).where(eq(messages.id, asked.id));
+      const kept = row?.memory ?? decided;
+      const entry = saved.find((each) => each.id === asked.id);
+      if (entry && kept.block) entry.text = `${entry.text}\n\n${kept.block}`;
+      reserve = 0;
+      mandatory = mandatoryOf();
+      fitted = fit();
+      if (search) search = { ...search, throughSeq: fitted.throughSeq || summary?.throughSeq || 0 };
     }
     const { turns: conversation, system, summaryText, left } = fitted;
     if (fitted.throughSeq !== searchThrough)
@@ -3282,7 +3341,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .orderBy(desc(messages.seq))
         .limit(HISTORY_PAGE);
       rows.push(...page);
-      used += page.reduce((sum, row) => sum + cost(row.text), 0);
+      used += page.reduce((sum, row) => sum + cost(row.text) + (row.memory?.block ? cost(row.memory.block) : 0), 0);
       const oldest = page.at(-1);
       if (!oldest || page.length < HISTORY_PAGE) break;
       below = oldest.seq;
