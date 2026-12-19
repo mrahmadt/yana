@@ -143,6 +143,9 @@ export class RoutinesController {
   ) {
     const model = 'kind' in change && change.kind === 'work' ? change.model : undefined;
     if (model) await this.service.ensureOwned(owner, routineId);
+    // A reminder, or a new task without a model of its own, has no model to check or mark.
+    const plain = 'message' in change && (change.kind !== 'work' || (!routineId && !model));
+    if (plain) return this.service.write(owner, routineId, change);
     const connections = await this.ai.list();
     if (model) await this.ai.requireModel(model, 'models', connections);
     return this.marked(await this.service.write(owner, routineId, change), connections);
