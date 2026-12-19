@@ -703,7 +703,7 @@ export function Reply({
     return (
       <Notice tone="warning">
         <div className="stack-8">
-          <strong dir="auto">
+          <strong className="reminder-text" dir="auto">
             {taskName ? t('routines.failureName', { name: taskName }) : t('routines.failureTitle')}
           </strong>
           <p>{t(`routines.failure.${reason}`)}</p>

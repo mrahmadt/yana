@@ -145,7 +145,8 @@ export class ManualRuns implements OnModuleDestroy {
       const result = await this.work.perform(
         task,
         runId,
-        startedAt,
+        // The retry checkpoints its own clock. Keep the first start for History and the late label.
+        retried ? new Date() : startedAt,
         run.timeZone,
         controller.signal,
         dueAt,

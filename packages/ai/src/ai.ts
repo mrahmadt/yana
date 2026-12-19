@@ -214,12 +214,13 @@ export function takesToolImages(provider: string, modelId: string): boolean {
 }
 
 // A server that does not offer its own search, as GitHub Copilot's Claude route and the ChatGPT plan answered.
-// The ChatGPT plan says only "Bad Request", so that counts there alone.
+// Interactive ChatGPT replies also fall back on its generic "Bad Request". Unattended work
+// requires a specific refusal before sending another request or disabling provider search.
 const OWN_SEARCH_REFUSAL = /web.?search.{0,40}(not supported|unsupported|not (be )?enabled|not available)/i;
-function refusesOwnSearch(error: unknown, provider: string): boolean {
+function refusesOwnSearch(error: unknown, allowGeneric: boolean): boolean {
   if (!isRecord(error) || typeof error.statusCode !== 'number' || error.statusCode !== 400) return false;
   const text = [error.message, error.responseBody].filter((part) => typeof part === 'string').join('\n');
-  return OWN_SEARCH_REFUSAL.test(text) || (provider === 'chatgpt' && /Bad Request/i.test(text));
+  return OWN_SEARCH_REFUSAL.test(text) || (allowGeneric && /Bad Request/i.test(text));
 }
 
 function refusesTools(error: unknown): boolean {
@@ -329,7 +330,7 @@ export async function embedTexts(
   credential: Credential,
   modelId: string,
   texts: string[],
-  options: AiOptions & { timeoutMs?: number } = {},
+  options: AiOptions & { timeoutMs?: number; maxRetries?: number } = {},
 ): Promise<{ embeddings: number[][]; tokens: number | null }> {
   if (texts.length === 0) return { embeddings: [], tokens: null };
   const timeout = AbortSignal.timeout(options.timeoutMs ?? 10_000);
@@ -337,7 +338,12 @@ export async function embedTexts(
   const label = labelOf(credential);
   try {
     const model = await embeddingModel(credential, modelId, options);
-    const { embeddings, usage } = await embedMany({ model, values: texts, abortSignal: signal, maxRetries: 1 });
+    const { embeddings, usage } = await embedMany({
+      model,
+      values: texts,
+      abortSignal: signal,
+      maxRetries: options.maxRetries ?? 1,
+    });
     return { embeddings, tokens: counted(usage?.tokens) };
   } catch (error) {
     if (options.signal?.aborted) throw options.signal.reason;
@@ -941,7 +947,7 @@ export async function* streamReply(
     boundary?: (steps: number) => Promise<boolean>;
     // The provider's own search tool, offered in place of the tools named in `replaces`; when the provider refuses it,
     // the same reply goes on with those tools instead.
-    ownSearch?: { tools: Record<string, unknown>; replaces: string[] };
+    ownSearch?: { tools: Record<string, unknown>; replaces: string[]; requireExplicitRefusal?: boolean };
     // Reads the pictures that the messages and the tools' results name; without it, none are sent.
     images?: ImageLoader;
     // The most pictures in each model call, the newest, with what an older one is replaced by. A later call also turns
@@ -953,6 +959,8 @@ export async function* streamReply(
     stopNow?: () => boolean;
     // How often the AI SDK tries a failed call again by itself (1 unless said): 0 where the caller retries.
     maxRetries?: number;
+    // A caller that retries connection failures must distinguish them from interrupted output.
+    protectProgress?: boolean;
     // PDFs too: at most `pdfs`, and `pdfBytes` of originals together.
     imageLimit?: {
       max: number;
@@ -972,6 +980,7 @@ export async function* streamReply(
       // A failure is cleaned before the durable wrapper saves it: never the request, which holds the pictures.
       const plain = withCleanErrors(
         (await languageModel(credential, modelId, options)) as Parameters<typeof withCleanErrors>[0],
+        request.protectProgress,
       );
       const durable = request.durable ? request.durable.model(plain) : plain;
       // Each call with an id of its own in the reply, also after Keep going (`callIds`: the ids that it has already).
@@ -1142,7 +1151,11 @@ export async function* streamReply(
       // The durable wrappers' own failures, as a saved step that no longer matches the code, are not the provider's.
       if (error instanceof Error && (error.name.startsWith('DBOS') || /workflow is deterministic/.test(error.message)))
         throw error;
-      if (ownSearch && !gave && refusesOwnSearch(error, credential.provider)) {
+      if (
+        ownSearch &&
+        !gave &&
+        refusesOwnSearch(error, credential.provider === 'chatgpt' && !ownSearch.requireExplicitRefusal)
+      ) {
         ownSearch = undefined;
         yield { type: 'own-search-refused' };
         continue;

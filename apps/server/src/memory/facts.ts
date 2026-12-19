@@ -184,6 +184,7 @@ export class FactsService {
       limit?: number;
       preferences?: boolean;
       usage?: Pick<UsageMeta, 'routineId' | 'routineRunId' | 'workflowId'>;
+      signal?: AbortSignal;
     } = {},
   ) {
     const limit = options.limit ?? RECALL;
@@ -197,8 +198,10 @@ export class FactsService {
           [query.slice(-4000)],
           { kind: 'embed', assistantId, ...options.usage },
           5000,
+          options.signal,
         );
       } catch (error) {
+        options.signal?.throwIfAborted();
         this.logger.warn(`Memory searched by words only: ${kindOf(error)}`);
       }
     }
