@@ -56,6 +56,7 @@ export function ModelSelect({
   onChange,
   list = 'models',
   empty,
+  missing,
   ...props
 }: {
   connections: ModelSource[];
@@ -63,8 +64,11 @@ export function ModelSelect({
   onChange: (value: ModelRef | null) => void;
   list?: List;
   empty: string;
+  // The label of a saved model that no connection offers any more, so it shows until another is chosen.
+  missing?: string;
   id?: string;
 }) {
+  const gone = missing && value && !findModel(connections, value, list);
   return (
     <select
       {...props}
@@ -76,6 +80,7 @@ export function ModelSelect({
       }}
     >
       <option value="">{empty}</option>
+      {gone && <option value={key(value)}>{missing}</option>}
       {connections
         .filter((connection) => (connection[list]?.length ?? 0) > 0)
         .map((connection) => (
@@ -100,6 +105,7 @@ export function ModelFields({
   value,
   onChange,
   emptyEffort,
+  missing,
 }: {
   label: string;
   hint?: string;
@@ -109,6 +115,7 @@ export function ModelFields({
   onChange: (value: ModelRef | null) => void;
   // What the effort follows while no model is chosen.
   emptyEffort?: string;
+  missing?: string;
 }) {
   const { t } = useTranslation();
   const efforts = findModel(connections, value)?.efforts ?? [];
@@ -116,7 +123,14 @@ export function ModelFields({
     <div className="stack">
       <Field label={label} hint={hint}>
         {(props) => (
-          <ModelSelect {...props} connections={connections} value={value} empty={empty} onChange={onChange} />
+          <ModelSelect
+            {...props}
+            connections={connections}
+            value={value}
+            empty={empty}
+            missing={missing}
+            onChange={onChange}
+          />
         )}
       </Field>
       <Field

@@ -1,5 +1,7 @@
 import {
   MESSAGE_MAX,
+  type ModelChoices,
+  type ModelRef,
   needsAttention,
   type ReminderInput,
   ROUTINE_LIMIT,
@@ -24,6 +26,7 @@ import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { formatDate, formatNumber, formatUsd } from '../i18n/format';
+import { ModelFields } from '../setup/step-ai';
 import { NextTimes, RepeatDescription, RepeatFields, RepeatPicker } from './repeat-fields';
 import { HookDetails } from './routine-hook';
 import { useAssistantDetail } from './settings-nav';
@@ -44,6 +47,14 @@ export function RoutinesPage() {
 }
 
 const titleOf = (r: Routine) => r.name || r.message;
+const sameModel = (a: ModelRef | null, b: ModelRef | null) =>
+  a?.connectionId === b?.connectionId && a?.model === b?.model && (a?.effort ?? null) === (b?.effort ?? null);
+const useModelChoices = (enabled = true) =>
+  useQuery({ queryKey: ['models'], queryFn: () => api<ModelChoices>('GET', '/api/models'), enabled });
+// A model's name as its connection lists it, else its ID.
+const modelName = (choices: ModelChoices | undefined, ref: ModelRef) =>
+  choices?.connections.find((item) => item.id === ref.connectionId)?.models.find((m) => m.id === ref.model)?.name ??
+  ref.model;
 
 // The timer moves a repeating task's next slot while the editor is open. Accept that new
 // occurrence only when the saved instruction, settings and original local schedule still match.
@@ -56,6 +67,7 @@ function editingVersion(opened: Routine, latest: Routine | undefined) {
     opened.onlyWhenNeeded === latest.onlyWhenNeeded &&
     opened.endAfterReport === latest.endAfterReport &&
     opened.webhook === latest.webhook &&
+    sameModel(opened.model, latest.model) &&
     original.enabled === current.enabled &&
     original.done === current.done &&
     original.start?.date === current.start?.date &&
@@ -213,6 +225,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
   });
   const [historyId, setHistory] = useState<string | null>(null);
   const [hookId, setHook] = useState<string | null>(null);
+  const models = useModelChoices();
   const [keyBusy, setKeyBusy] = useState(false);
   const [editing, setEditing] = useState<Routine | 'new' | null>(null);
   const [deleting, setDeleting] = useState<Routine | null>(null);
@@ -429,6 +442,13 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                               {r.failure && <p>{t(`routines.failure.${r.failure}`)}</p>}
                               {r.autoPaused && <p className="supporting">{t('routines.autoPaused')}</p>}
                             </div>
+                          )}
+                          {r.kind === 'work' && r.model && (
+                            <p className="supporting" role={r.modelMissing ? 'status' : undefined}>
+                              {r.modelMissing
+                                ? t('routines.model.missing')
+                                : t('routines.model.row', { name: modelName(models.data, r.model) })}
+                            </p>
                           )}
                           {r.kind === 'work' && r.webhook && !r.hasKey && !r.hasGithub && !r.hasStandard && (
                             <div className="row spread">
@@ -660,6 +680,8 @@ function Editor({
   const manual = trigger !== 'schedule';
   const [onlyWhenNeeded, setOnlyWhenNeeded] = useState(!!task?.onlyWhenNeeded);
   const [endAfterReport, setEndAfterReport] = useState(!!task?.endAfterReport);
+  const [model, setModel] = useState<ModelRef | null>(task?.model ?? null);
+  const choices = useModelChoices(work);
   const scheduled = !work || !manual;
   const when = reminder === 'new' ? null : scheduleOf(reminder);
   const [original] = useState<ReminderInput>(() =>
@@ -681,7 +703,8 @@ function Editor({
     (!task ||
       (trigger === (task.webhook ? 'webhook' : task.schedule ? 'schedule' : 'manual') &&
         onlyWhenNeeded === task.onlyWhenNeeded &&
-        endAfterReport === task.endAfterReport));
+        endAfterReport === task.endAfterReport &&
+        sameModel(model, task.model)));
   const { date, time, repeat } = draft;
   const staysEnded =
     task?.schedule?.done &&
@@ -729,6 +752,8 @@ function Editor({
         endAfterReport: scheduled && !!repeat && onlyWhenNeeded && endAfterReport,
         webhook: trigger === 'webhook',
         schedule: scheduled ? { ...schedule, expectedNext } : null,
+        // Sent only when changed: an edit never re-sends a model that may have gone meanwhile.
+        ...(!sameModel(model, task?.model ?? null) && { model }),
       });
     } else void save({ ...draft, expectedNext });
   };
@@ -887,6 +912,18 @@ function Editor({
           />
           {t('routines.onlyWhenNeeded')}
         </label>
+      )}
+      {work && (
+        <ModelFields
+          label={t('routines.model.label')}
+          hint={t('routines.model.hint')}
+          empty={t('routines.model.assistant', { name: assistantName })}
+          emptyEffort={t('routines.model.assistantEffort')}
+          missing={model ? t('routines.model.gone', { name: model.model }) : undefined}
+          connections={choices.data?.connections ?? []}
+          value={model}
+          onChange={setModel}
+        />
       )}
       {work && scheduled && repeat && onlyWhenNeeded && (
         <label className="check">

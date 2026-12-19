@@ -115,6 +115,9 @@ export function RoutineCard({
         <div className="tight">
           {before && <span className="label">{t('routines.proposal.after')}</span>}
           <Plan plan={after} timeZone={timeZone} />
+          {proposal.modelName && (
+            <span className="supporting">{t('routines.model.row', { name: proposal.modelName })}</span>
+          )}
         </div>
         <div className="tight supporting">
           <p>{t('routines.proposal.hint', { name: chat.name })}</p>
