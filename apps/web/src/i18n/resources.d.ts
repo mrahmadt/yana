@@ -14,6 +14,23 @@ export default interface Resources {
       "starting": "Loading"
     },
     "assistantSettings": {
+      "chatSearch": {
+        "fallback": "Using keyword search until the admin sets up an embedding model in This server › Memory.",
+        "keyword": {
+          "text": "Finds words and phrases in messages the assistant can no longer see.",
+          "title": "Keyword search (default)"
+        },
+        "off": {
+          "text": "The assistant can’t search earlier messages in this chat.",
+          "title": "Off"
+        },
+        "semantic": {
+          "text": "Finds related ideas as well as keywords. Sends older messages and search terms to the embedding model, which may cost extra.",
+          "title": "Semantic search"
+        },
+        "title": "Chat search",
+        "unavailable": "Semantic search needs an embedding model. The admin can set one up in This server › Memory."
+      },
       "instructions": {
         "aboutFailed": "Couldn’t write the About just now. Try again.",
         "aboutHint": "Your other assistants read this to choose who helps.",
@@ -1253,7 +1270,7 @@ export default interface Resources {
         "about-you": "Help writing About you",
         "describe": "File descriptions",
         "draft": "Assistant drafts",
-        "embed": "Indexing and finding memories",
+        "embed": "Indexing and searching memories and chats",
         "learn": "Learning from chats",
         "memory-save": "Saving notes",
         "reply": "Replies",
