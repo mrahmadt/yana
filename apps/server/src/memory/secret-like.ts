@@ -52,6 +52,9 @@ const TOKEN_SHAPES = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   // A routine's webhook key.
   /\byrk_[A-Za-z0-9_-]{20,}/,
+  // Webhook signing secrets: Yana's for GitHub, and a Standard Webhooks sender's.
+  /\bygh_[A-Za-z0-9_-]{20,}/,
+  /\bwhsec_[A-Za-z0-9+/=]{20,}/,
 ];
 
 export function looksLikeSecret(text: string): boolean {

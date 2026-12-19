@@ -159,9 +159,14 @@ export class ChatCommands {
       .where(eq(chatSummaries.chatId, chatId))
       .orderBy(desc(chatSummaries.throughSeq))
       .limit(1);
+    const memory = await this.memory.mode();
     const [recent] = await this.db
       .select({
-        bytes: sql`sum(octet_length(${messages.text}))`.mapWith(Number),
+        // With Advanced memory, the memory blocks that the person's messages carry are sent with them.
+        bytes: (memory === 'advanced'
+          ? sql`sum(octet_length(${messages.text}) + coalesce(octet_length(${messages.memory}->>'block'), 0))`
+          : sql`sum(octet_length(${messages.text}))`
+        ).mapWith(Number),
         count: sql`count(*)`.mapWith(Number),
       })
       .from(messages)
@@ -179,7 +184,7 @@ export class ChatCommands {
       contextWindow: reply ? (await this.ai.windowOf(reply)).window : null,
       chatTokens: Math.ceil(raw * multiplier) + (recent?.count ?? 0) * PER_MESSAGE,
       effort: (await this.chat.effort(assistant.effortLevel)).level,
-      memory: await this.memory.mode(),
+      memory,
     };
   }
 

@@ -1,5 +1,6 @@
 import {
   HookKeySchema,
+  HookStandardSchema,
   RoutineDecisionSchema,
   RoutineInputSchema,
   RoutinePreviewSchema,
@@ -65,6 +66,50 @@ export class RoutinesController {
     @Body() body: unknown,
   ) {
     return this.hooks.rotate(scope(request, id), routineId, parseBody(HookKeySchema, body ?? {}).replace);
+  }
+
+  // The GitHub secret is in this answer only.
+  @Post(':routineId/hook/github')
+  @Header('cache-control', 'no-store')
+  github(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('routineId', ParseUUIDPipe) routineId: string,
+    @Body() body: unknown,
+  ) {
+    return this.hooks.github(scope(request, id), routineId, parseBody(HookKeySchema, body ?? {}).replace);
+  }
+
+  @Delete(':routineId/hook/github')
+  @HttpCode(204)
+  async forgetGithub(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('routineId', ParseUUIDPipe) routineId: string,
+  ) {
+    await this.hooks.signing(scope(request, id), routineId, { github: null });
+  }
+
+  @Put(':routineId/hook/standard')
+  @HttpCode(204)
+  async standard(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('routineId', ParseUUIDPipe) routineId: string,
+    @Body() body: unknown,
+  ) {
+    const { secret } = parseBody(HookStandardSchema, body);
+    await this.hooks.signing(scope(request, id), routineId, { standard: secret });
+  }
+
+  @Delete(':routineId/hook/standard')
+  @HttpCode(204)
+  async forgetStandard(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('routineId', ParseUUIDPipe) routineId: string,
+  ) {
+    await this.hooks.signing(scope(request, id), routineId, { standard: null });
   }
 
   @Get()
