@@ -1,7 +1,8 @@
 import type { AssistantView } from '@app/contracts';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
-import { refreshActivity, sawReply, withEvents } from './activity';
+import { chatSnapshot } from '../api';
+import { readAssistants, refreshActivity, sawReply, withEvents } from './activity';
 import { sidebarQuery } from './data';
 
 const assistant = (over: Partial<AssistantView> = {}): AssistantView => ({
@@ -47,7 +48,7 @@ describe('assistant activity', () => {
       });
       const list = new QueryObserver(client, {
         queryKey: ['assistants', 'space'],
-        ...sidebarQuery<AssistantView[]>('/api/spaces/space/assistants', withEvents),
+        ...sidebarQuery(() => readAssistants('space')),
       });
       const unsubscribe = list.subscribe(() => {});
       try {
@@ -74,7 +75,10 @@ describe('assistant activity', () => {
     vi.stubGlobal('sessionStorage', { getItem: () => null });
     vi.stubGlobal('fetch', async () => Response.json([], { headers: { 'chat-revision': 'one' } }));
     try {
-      await client.fetchQuery({ queryKey: marks, ...sidebarQuery('/api/spaces/work/saved-replies/marks') });
+      await client.fetchQuery({
+        queryKey: marks,
+        ...sidebarQuery(() => chatSnapshot('/api/spaces/work/saved-replies/marks')),
+      });
       client.setQueryData(copies, []);
       await refreshActivity(client, 'one');
       expect(client.getQueryState(marks)?.isInvalidated).toBe(false);

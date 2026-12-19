@@ -1,6 +1,6 @@
 import { type ChatMessage, type SavedReply, type SavedReplyMark, speakable, withoutEmphasis } from '@app/contracts';
 import { type QueryClient, useQuery } from '@tanstack/react-query';
-import { ApiError, api } from '../api';
+import { ApiError, api, chatSnapshot } from '../api';
 import { sidebarQuery } from './data';
 
 export type SavedScope = { userId: string; spaceId: string };
@@ -12,7 +12,7 @@ const copiesKey = (scope: SavedScope) => ['saved-replies', scope, 'copies'];
 export function useSavedMarks(scope: SavedScope) {
   return useQuery({
     queryKey: marksKey(scope),
-    ...sidebarQuery<SavedReplyMark[]>(`${path(scope)}/marks`),
+    ...sidebarQuery(() => chatSnapshot<SavedReplyMark[]>(`${path(scope)}/marks`)),
     enabled: Boolean(scope.spaceId),
     refetchOnWindowFocus: true,
   });

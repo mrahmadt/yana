@@ -1,9 +1,9 @@
-import type { AssistantView, Me } from '@app/contracts';
+import type { Me } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { api, chatSnapshot } from '../api';
+import { api } from '../api';
 import { i18n } from '../i18n';
-import { withEvents } from './activity';
+import { readAssistants } from './activity';
 
 // The server checks the session on /me too. Keep the first read local to this mount until
 // the session identifies its owner. A sign-in may have changed while either request was in flight.
@@ -37,7 +37,7 @@ export function useMe(userId: string | undefined, pending: boolean) {
   });
 }
 
-export function sidebarQuery<T extends object>(path: string, prepare?: (data: T) => T) {
+export function sidebarQuery<T>(read: () => Promise<T>) {
   return {
     // Keep the returned array and its revision together even if a previous read had identical rows.
     structuralSharing: false,
@@ -45,7 +45,7 @@ export function sidebarQuery<T extends object>(path: string, prepare?: (data: T)
       // The sidebar mounts first. Give the visible chat first use of warm connections
       // without waiting for any of the page's responses.
       await Promise.resolve();
-      return chatSnapshot(path, prepare);
+      return read();
     },
   };
 }
@@ -53,7 +53,7 @@ export function sidebarQuery<T extends object>(path: string, prepare?: (data: T)
 export function useAssistants(spaceId: string | undefined) {
   return useQuery({
     queryKey: ['assistants', spaceId],
-    ...sidebarQuery<AssistantView[]>(`/api/spaces/${spaceId}/assistants`, withEvents),
+    ...sidebarQuery(() => readAssistants(spaceId)),
     enabled: Boolean(spaceId),
   });
 }
