@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { MessageFile } from './files';
 import type { EffortLevel, MemorySettings } from './index';
-import type { RoutineFailure, RoutineProposal } from './routines';
+import type { RoutineFailure, RoutineProposal, RoutineSchedule } from './routines';
 
 // The assistant chat: its messages, what a page is told while it is open, and how a page puts the two together.
 
@@ -132,6 +132,8 @@ export type RoutineMessage =
       snoozeZone?: string;
       // Raised by every snooze change, so that an open page takes the newer copy of the message.
       revision?: number;
+      // The item of open work that the reminder is for: a snooze is not sent once the item is done or deleted.
+      openWorkId?: string;
     }
   | {
       kind: 'failure';
@@ -413,7 +415,10 @@ export type OpenWorkItem = {
   status: 'open' | 'done';
   createdAt: string;
   doneAt: string | null;
+  // Its reminder in Routines, while one is waiting or paused (an open item only).
+  reminder?: RoutineSchedule;
 };
-export type OpenWorkView = { items: OpenWorkItem[]; max: number };
+// `timeZone`: the space's, in which the reminders' dates and times are read.
+export type OpenWorkView = { items: OpenWorkItem[]; max: number; timeZone: string };
 // The page's change of an item: tick it done, or open it again.
 export const OpenWorkStatusSchema = z.object({ status: z.enum(['open', 'done']) });

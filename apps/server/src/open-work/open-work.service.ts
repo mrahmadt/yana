@@ -1,8 +1,8 @@
 import type { OpenWorkItem } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { assistants, openWork } from '../db/schema';
+import { assistants, openWork, routineChanges, routines } from '../db/schema';
 import { describeSecret } from '../files/secrets';
 import { DB } from '../tokens';
 
@@ -31,7 +31,7 @@ const holdsSecret = (title: string, notes: string) => {
   return value !== undefined && Boolean(describeSecret(`${title}: ${value}`));
 };
 // The id as the model gives it: exactly eight hexadecimal characters, or the same inside square brackets.
-const idOf = (id: string) =>
+export const itemIdOf = (id: string) =>
   /^(?:\[([0-9a-f]{8})\]|([0-9a-f]{8}))$/i.exec(id.trim())?.slice(1).find(Boolean)?.toLowerCase();
 
 export type AddResult = { error: 'secret' | 'full' } | { item: Row; change: 'added' | 'existing'; notesKept?: boolean };
@@ -104,7 +104,7 @@ export class OpenWorkService {
     const notes = input.notes?.trim();
     // A secret in what is given is refused before the item is looked for.
     if (holdsSecret(title ?? '', notes ?? '')) return { error: 'secret' };
-    const prefix = idOf(id);
+    const prefix = itemIdOf(id);
     return this.db.transaction(async (tx) => {
       await this.lock(tx, assistantId);
       const found = prefix
@@ -139,11 +139,15 @@ export class OpenWorkService {
   }
 
   async remove(assistantId: string, itemId: string): Promise<boolean> {
-    const deleted = await this.db
-      .delete(openWork)
-      .where(and(eq(openWork.assistantId, assistantId), eq(openWork.id, itemId)))
-      .returning({ id: openWork.id });
-    return deleted.length > 0;
+    return this.db.transaction(async (tx) => {
+      await this.lock(tx, assistantId);
+      await dropReminders(tx, itemId);
+      const deleted = await tx
+        .delete(openWork)
+        .where(and(eq(openWork.assistantId, assistantId), eq(openWork.id, itemId)))
+        .returning({ id: openWork.id });
+      return deleted.length > 0;
+    });
   }
 
   async clearDone(assistantId: string): Promise<number> {
@@ -178,6 +182,8 @@ export class OpenWorkService {
       .returning();
     // Deleted meanwhile: as an item that is not there.
     if (!item) return { error: 'unknown', open: await this.openIn(tx, row.assistantId) };
+    // A done item's reminder goes with it, and does not come back when the item is opened again.
+    if (closing) await dropReminders(tx, item.id);
     return { item, change: closing ? 'done' : opening ? 'opened' : 'changed' };
   }
 
@@ -185,6 +191,30 @@ export class OpenWorkService {
   // message's files are fitted, under the send's own transaction.
   openThrough(db: Pick<Db, 'select'>, assistantId: string): Promise<Row[]> {
     return this.openIn(db, assistantId);
+  }
+
+  // The reminders of the open items, by item: what each reply's list shows. Finished ones are left out.
+  remindersThrough(db: Pick<Db, 'select'>, assistantId: string) {
+    return db
+      .select({
+        item: openWork.id,
+        date: routines.date,
+        time: routines.time,
+        start: routines.start,
+        repeat: routines.repeat,
+        enabled: routines.enabled,
+      })
+      .from(routines)
+      .innerJoin(openWork, eq(openWork.id, routines.openWorkId))
+      .where(
+        and(
+          eq(openWork.assistantId, assistantId),
+          eq(openWork.status, 'open'),
+          eq(routines.kind, 'reminder'),
+          eq(routines.done, false),
+          isNotNull(routines.date),
+        ),
+      );
   }
 
   private openIn(db: Pick<Db, 'select'>, assistantId: string): Promise<Row[]> {
@@ -210,4 +240,20 @@ export class OpenWorkService {
         ),
       );
   }
+}
+
+// Delete an item's reminders, and the copies of them that their chat receipts keep for Undo, as deleting a reminder
+// does. Called under the assistant's lock, which saving a reminder takes too.
+async function dropReminders(tx: Tx, itemId: string): Promise<void> {
+  const dropped = await tx.delete(routines).where(eq(routines.openWorkId, itemId)).returning({ id: routines.id });
+  if (dropped.length)
+    await tx
+      .update(routineChanges)
+      .set({ before: null })
+      .where(
+        inArray(
+          routineChanges.routineId,
+          dropped.map((row) => row.id),
+        ),
+      );
 }

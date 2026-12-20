@@ -70,6 +70,7 @@ import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/ope
 import { openWorkTools } from '../open-work/tools';
 import { kindOf } from '../quiet-errors';
 import { RoutinesService } from '../routines/routines.service';
+import { pattern } from '../routines/schedule';
 import { outsideCall, routineTool } from '../routines/tool';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
@@ -885,11 +886,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // `db`: read through that reader only, with nothing removed (as a message's files are fitted).
   private async openWorkLines(assistantId: string, zone: string, db?: Reader): Promise<OpenWorkLine[]> {
     const rows = db ? await this.openWork.openThrough(db, assistantId) : await this.openWork.open(assistantId);
+    // A repeat as its pattern, not its next time: the list stays the same after each time it is sent.
+    const reminders = new Map(
+      (await this.openWork.remindersThrough(db ?? this.db, assistantId)).map((r) => [
+        r.item,
+        `${r.repeat && r.start ? pattern(r.repeat, r.start.time) : `${r.date} ${r.time}`}${r.enabled ? '' : ', paused'}`,
+      ]),
+    );
     return rows.map((item) => ({
       id: shortId(item.id),
       title: item.title,
       notes: item.notes,
       added: dayOf(item.createdAt, zone),
+      ...(reminders.has(item.id) && { reminder: reminders.get(item.id) }),
     }));
   }
 
