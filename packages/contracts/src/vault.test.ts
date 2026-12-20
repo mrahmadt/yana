@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ApiKeyInputSchema, apiKeyProblems, isInsideAddress, keyAddress } from './vault';
+import {
+  ApiKeyInputSchema,
+  apiKeyProblems,
+  isInsideAddress,
+  keyAddress,
+  LoginInputSchema,
+  loginProblems,
+  siteAddress,
+} from './vault';
 
 const base = { title: 'Notion', address: 'https://api.notion.com', key: 'k', sentAs: 'bearer' as const };
 const problems = (change: Record<string, unknown>, editing = false) =>
@@ -40,5 +48,24 @@ describe('vault checks', () => {
       headers: 'headersNotValid',
     });
     expect(problems({ sentAs: 'header', headerName: 'Host' })).toEqual({ headerName: 'headerNameNotAllowed' });
+  });
+});
+
+describe('login checks', () => {
+  const login = { title: 'Bank', address: 'https://bank.example.com/login?x=1', password: 'p' };
+  const check = (change: Record<string, unknown>, saved: string[] | null = null) =>
+    loginProblems(LoginInputSchema.parse({ ...login, ...change }), saved);
+  const pin = '7d3f1c0e-1a2b-4c3d-8e9f-001122334455';
+  it('accepts a site with a path and query, and keeps only its origin', () => {
+    expect(check({})).toEqual({});
+    expect(siteAddress('https://Bank.example.com/login?x=1')).toBe('https://bank.example.com');
+  });
+  it('asks for a password when adding, and keeps a hidden field only when it is saved', () => {
+    expect(check({ password: undefined })).toEqual({ password: 'passwordMissing' });
+    expect(check({ password: undefined }, [])).toEqual({});
+    const field = { id: pin, label: 'PIN', value: '', secret: true };
+    expect(check({ fields: [field] }, [pin])).toEqual({});
+    expect(check({ fields: [field] }, [])).toEqual({ fields: 'fieldsNotValid' });
+    expect(check({ more: ['https://10.0.0.1'] })).toEqual({ more: 'moreNotValid' });
   });
 });

@@ -1,6 +1,7 @@
 import {
   type ApiKeyInput,
   ApiKeyInputSchema,
+  type ApiKeyItem,
   type AssistantView,
   apiKeyProblems,
   VAULT_HEADERS,
@@ -10,20 +11,16 @@ import {
   type VaultList,
   type VaultProblems,
   type VaultSentAs,
-  type VaultUnlock,
-  type VaultValue,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ChevronDown,
-  Copy,
   Eye,
   EyeOff,
   Hand,
   KeyRound,
-  Lock,
-  LockOpen,
+  LogIn,
   Pencil,
   Plus,
   Search,
@@ -33,28 +30,20 @@ import {
   Vault,
   X,
 } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
-import { copyText } from '../chat/clipboard';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
-import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
+import { ConfirmDialog, Dialog, MenuButton, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { useAssistants } from './data';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
-
-// Every vault field: the browser's and the password managers' filling stays out.
-const NO_FILL = {
-  autoComplete: 'off',
-  'data-1p-ignore': true,
-  'data-lpignore': 'true',
-  'data-bwignore': true,
-  'data-form-type': 'other',
-} as const;
+import { LoginDetails, LoginForm } from './vault-login';
+import { Detail, NO_FILL, SecretDetail, Unlocked } from './vault-parts';
 
 type Flash = { notice: 'saved' | 'removed'; title: string };
 
@@ -73,7 +62,7 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
   const vault = useQuery({ queryKey: ['vault', spaceId], queryFn: () => api<VaultList>('GET', path) });
   const team = useAssistants(spaceId);
   const assistants = team.data ?? [];
-  const [editing, setEditing] = useState<VaultItem | 'new' | null>(null);
+  const [editing, setEditing] = useState<VaultItem | AddableKind | null>(null);
   const location = useLocation();
   const flash = (location.state as { flash?: Flash } | null)?.flash;
 
@@ -104,9 +93,13 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
 
   const { items, limit } = vault.data;
   const full = items.length >= limit;
-  const form = editing && (
-    <KeyForm path={path} spaceId={spaceId} item={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
-  );
+  const close = () => setEditing(null);
+  const form =
+    editing === 'login' || (typeof editing === 'object' && editing?.kind === 'login') ? (
+      <LoginForm path={path} spaceId={spaceId} item={typeof editing === 'object' ? editing : null} onClose={close} />
+    ) : editing === 'apiKey' || (typeof editing === 'object' && editing?.kind === 'apiKey') ? (
+      <KeyForm path={path} spaceId={spaceId} item={typeof editing === 'object' ? editing : null} onClose={close} />
+    ) : null;
 
   if (itemId) {
     const item = items.find((one) => one.id === itemId);
@@ -146,17 +139,46 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
             </Notice>
           )}
           {items.length === 0 ? (
-            <Empty onAdd={() => setEditing('new')} />
+            <Empty onAdd={setEditing} />
           ) : (
             <List items={items} assistants={assistants} base={base} path={path} spaceId={spaceId} onEdit={setEditing} />
           )}
           <Protects />
         </>,
-        items.length > 0 && (
-          <Button variant="primary" disabled={full} onClick={() => setEditing('new')}>
-            <Plus size={16} aria-hidden="true" />
-            {t('vault.add')}
-          </Button>
+        items.length > 0 && !full && (
+          <MenuButton
+            label={t('vault.add')}
+            className="button primary"
+            placement="down"
+            trigger={
+              <>
+                <Plus size={16} aria-hidden="true" />
+                {t('vault.add')}
+                <ChevronDown size={16} aria-hidden="true" />
+              </>
+            }
+          >
+            {(closeMenu) =>
+              KINDS.map((kind) => {
+                const Icon = KIND_ICON[kind];
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    role="menuitem"
+                    className="menu-item"
+                    onClick={() => {
+                      closeMenu();
+                      setEditing(kind);
+                    }}
+                  >
+                    <Icon size={16} aria-hidden="true" />
+                    {t(`vault.kinds.${kind}.one`)}
+                  </button>
+                );
+              })
+            }
+          </MenuButton>
         ),
       )}
       {form}
@@ -164,7 +186,7 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
   );
 }
 
-function Empty({ onAdd }: { onAdd: () => void }) {
+function Empty({ onAdd }: { onAdd: (kind: AddableKind) => void }) {
   const { t } = useTranslation();
   return (
     <>
@@ -174,15 +196,20 @@ function Empty({ onAdd }: { onAdd: () => void }) {
         <p className="supporting">{t('vault.emptyText')}</p>
       </div>
       <ul className="vault-kinds">
-        <li>
-          <button type="button" className="pick-option vault-kind" onClick={onAdd}>
-            <KeyRound size={20} aria-hidden="true" />
-            <span className="tight">
-              <span className="label">{t('vault.kinds.apiKey.one')}</span>
-              <span className="supporting">{t('vault.kinds.apiKey.hint')}</span>
-            </span>
-          </button>
-        </li>
+        {KINDS.map((kind) => {
+          const Icon = KIND_ICON[kind];
+          return (
+            <li key={kind}>
+              <button type="button" className="pick-option vault-kind" onClick={() => onAdd(kind)}>
+                <Icon size={20} aria-hidden="true" />
+                <span className="tight">
+                  <span className="label">{t(`vault.kinds.${kind}.one`)}</span>
+                  <span className="supporting">{t(`vault.kinds.${kind}.hint`)}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </>
   );
@@ -208,7 +235,15 @@ function Protects() {
 }
 
 const matches = (item: VaultItem, query: string) =>
-  [item.title, item.note, item.address].join('\n').toLowerCase().includes(query.trim().toLowerCase());
+  [item.title, item.note, item.address, item.kind === 'login' ? [item.username, ...item.more].join('\n') : '']
+    .join('\n')
+    .toLowerCase()
+    .includes(query.trim().toLowerCase());
+
+// The kinds that can be added so far, in the order of the list and the Add menu.
+const KINDS = ['login', 'apiKey'] as const;
+type AddableKind = (typeof KINDS)[number];
+const KIND_ICON = { login: LogIn, apiKey: KeyRound } as const;
 
 function List({
   items,
@@ -269,47 +304,60 @@ function List({
           <p className="supporting">{t('vault.noMatchesHint')}</p>
         </div>
       ) : (
-        <section className="stack-8">
-          <h2 className="vault-group">
-            {t('vault.kinds.apiKey.many')} <span className="supporting">{shown.length}</span>
-          </h2>
-          <ul className="list vault-list">
-            {shown.map((item) => (
-              <li key={item.id}>
-                <Link className="vault-row" to={`${base}/${item.id}`}>
-                  <span className="vault-icon">
-                    <KeyRound size={18} aria-hidden="true" />
-                  </span>
-                  <span className="vault-row-text">
-                    <span className="label">
-                      <bdi>{item.title}</bdi>
-                    </span>
-                    <span className="supporting">
-                      {t('vault.keyDetail', { address: hostOf(item.address), hint: item.hint })}
-                    </span>
-                    <Marks item={item} assistants={assistants} />
-                  </span>
-                </Link>
-                <RowMenu
-                  label={t('vault.more', { title: item.title })}
-                  items={[
-                    {
-                      label: t('vault.edit'),
-                      icon: <Pencil size={16} aria-hidden="true" />,
-                      onSelect: () => onEdit(item),
-                    },
-                    {
-                      label: t('vault.remove'),
-                      icon: <Trash2 size={16} aria-hidden="true" />,
-                      danger: true,
-                      onSelect: () => setRemoving(item),
-                    },
-                  ]}
-                />
-              </li>
-            ))}
-          </ul>
-        </section>
+        KINDS.map((kind) => {
+          const group = shown.filter((item) => item.kind === kind);
+          if (!group.length) return null;
+          const Icon = KIND_ICON[kind];
+          return (
+            <section key={kind} className="stack-8">
+              <h2 className="vault-group">
+                {t(`vault.kinds.${kind}.many`)} <span className="supporting">{group.length}</span>
+              </h2>
+              <ul className="list vault-list">
+                {group.map((item) => (
+                  <li key={item.id}>
+                    <Link className="vault-row" to={`${base}/${item.id}`}>
+                      <span className="vault-icon">
+                        <Icon size={18} aria-hidden="true" />
+                      </span>
+                      <span className="vault-row-text">
+                        <span className="label">
+                          <bdi>{item.title}</bdi>
+                        </span>
+                        <span className="supporting">
+                          <bdi>
+                            {item.kind === 'apiKey'
+                              ? t('vault.keyDetail', { address: hostOf(item.address), hint: item.hint })
+                              : item.username
+                                ? t('vault.loginDetail', { user: item.username, address: hostOf(item.address) })
+                                : hostOf(item.address)}
+                          </bdi>
+                        </span>
+                        <Marks item={item} assistants={assistants} />
+                      </span>
+                    </Link>
+                    <RowMenu
+                      label={t('vault.more', { title: item.title })}
+                      items={[
+                        {
+                          label: t('vault.edit'),
+                          icon: <Pencil size={16} aria-hidden="true" />,
+                          onSelect: () => onEdit(item),
+                        },
+                        {
+                          label: t('vault.remove'),
+                          icon: <Trash2 size={16} aria-hidden="true" />,
+                          danger: true,
+                          onSelect: () => setRemoving(item),
+                        },
+                      ]}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })
       )}
       <Remove item={removing} path={path} spaceId={spaceId} onClose={() => setRemoving(null)} />
     </>
@@ -317,6 +365,36 @@ function List({
 }
 
 const hostOf = (address: string) => URL.parse(address)?.host ?? address;
+
+function KeyDetails({ item, path }: { item: ApiKeyItem; path: string }) {
+  const { t } = useTranslation();
+  const sent =
+    item.sentAs === 'bearer'
+      ? t('vault.sent.bearer')
+      : item.sentAs === 'header'
+        ? t('vault.sent.header', { name: item.headerName ?? '' })
+        : t('vault.sent.basic', { name: item.basicUser ?? '' });
+  return (
+    <>
+      <Detail label={t('vault.fields.address')} mono copy={item.address}>
+        {item.address}
+      </Detail>
+      <SecretDetail
+        label={t('vault.fields.key')}
+        what={t('vault.fields.theKey')}
+        mask={t('vault.masked', { hint: item.hint })}
+        item={item}
+        path={path}
+      />
+      <Detail label={t('vault.fields.sent')}>{sent}</Detail>
+      {item.headers.map(([name, value]) => (
+        <Detail key={name} label={t('vault.fields.header', { name })} mono>
+          {value}
+        </Detail>
+      ))}
+    </>
+  );
+}
 
 function ItemPage({
   item,
@@ -356,19 +434,14 @@ function ItemPage({
         <p>{t('vault.missing')}</p>
       </div>
     );
-  const sent =
-    item.sentAs === 'bearer'
-      ? t('vault.sent.bearer')
-      : item.sentAs === 'header'
-        ? t('vault.sent.header', { name: item.headerName ?? '' })
-        : t('vault.sent.basic', { name: item.basicUser ?? '' });
+  const KindIcon = KIND_ICON[item.kind];
   return (
     <div className="page stack-24 vault-page">
       {back}
       <div className="stack-8">
         <span className="scope">
-          <KeyRound size={14} aria-hidden="true" />
-          {t('vault.kinds.apiKey.one')} · {spaceName}
+          <KindIcon size={14} aria-hidden="true" />
+          {t(`vault.kinds.${item.kind}.one`)} · {spaceName}
         </span>
         <div className="row spread">
           <h1 dir="auto">{item.title}</h1>
@@ -389,16 +462,7 @@ function ItemPage({
         <h2>{t('vault.details')}</h2>
         <Unlocked />
         <dl className="vault-fields">
-          <Detail label={t('vault.fields.address')} mono>
-            {item.address}
-          </Detail>
-          <SecretDetail label={t('vault.fields.key')} what={t('vault.fields.theKey')} item={item} path={path} />
-          <Detail label={t('vault.fields.sent')}>{sent}</Detail>
-          {item.headers.map(([name, value]) => (
-            <Detail key={name} label={t('vault.fields.header', { name })} mono>
-              {value}
-            </Detail>
-          ))}
+          {item.kind === 'apiKey' ? <KeyDetails item={item} path={path} /> : <LoginDetails item={item} path={path} />}
         </dl>
       </section>
       <section className="stack-8">
@@ -434,29 +498,6 @@ function ItemPage({
         onClose={() => setRemoving(false)}
         onRemoved={() => navigate(base, { replace: true, state: { flash: { notice: 'removed', title: item.title } } })}
       />
-    </div>
-  );
-}
-
-function Detail({
-  label,
-  mono,
-  masked,
-  children,
-}: {
-  label: string;
-  mono?: boolean;
-  masked?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div className="vault-field">
-      <dt className="label">{label}</dt>
-      <dd>
-        <span className={`vault-value${mono ? ' vault-mono' : ''}${masked ? ' masked' : ''}`} dir="auto">
-          {children}
-        </span>
-      </dd>
     </div>
   );
 }
@@ -533,7 +574,7 @@ function KeyForm({
 }: {
   path: string;
   spaceId: string;
-  item: VaultItem | null;
+  item: ApiKeyItem | null;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -581,7 +622,7 @@ function KeyForm({
     try {
       const saved = item
         ? await api<VaultItem>('PATCH', `${path}/${item.id}`, body)
-        : await api<VaultItem>('POST', path, body);
+        : await api<VaultItem>('POST', path, { kind: 'apiKey', ...body });
       await queryClient.invalidateQueries({ queryKey: ['vault', spaceId] });
       void queryClient.invalidateQueries({ queryKey: ['vault-history', saved.id] });
       onClose();
@@ -1025,225 +1066,6 @@ function AccessDialog({
   );
 }
 
-// Confirm it's you: the session's window in which values can be shown and copied, counted down each second.
-function useVaultLock() {
-  const queryClient = useQueryClient();
-  const state = useQuery({
-    queryKey: ['vault-unlock'],
-    queryFn: () => api<VaultUnlock>('GET', '/api/vault/unlock'),
-    staleTime: 30_000,
-  });
-  const until = state.data?.until ? Date.parse(state.data.until) : 0;
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!until) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [until]);
-  const set = (unlock: VaultUnlock) => queryClient.setQueryData(['vault-unlock'], unlock);
-  return {
-    open: until > now,
-    left: Math.max(0, until - now),
-    set,
-    lock: async () => {
-      set({ until: null });
-      await api('DELETE', '/api/vault/unlock').catch(() => undefined);
-    },
-  };
-}
-
-const minutesLeft = (ms: number) => {
-  const seconds = Math.ceil(ms / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-};
-
-function Unlocked() {
-  const { t } = useTranslation();
-  const lock = useVaultLock();
-  if (!lock.open) return null;
-  return (
-    <div className="notice success vault-unlocked" role="status">
-      <LockOpen size={18} aria-hidden="true" />
-      <div className="row spread">
-        <p>
-          {t('vault.unlock.left')}{' '}
-          <span className="vault-mono" aria-hidden="true">
-            {minutesLeft(lock.left)}
-          </span>
-        </p>
-        <Button onClick={() => void lock.lock()}>
-          <Lock size={16} aria-hidden="true" />
-          {t('vault.unlock.lockNow')}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-// A saved value: masked until shown; Show and Copy ask Confirm it's you first, unless its window is open.
-function SecretDetail({ label, what, item, path }: { label: string; what: string; item: VaultItem; path: string }) {
-  const { t } = useTranslation();
-  const queryClient = useQueryClient();
-  const lock = useVaultLock();
-  const [shown, setShown] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<'show' | 'copy' | null>(null);
-  const [said, setSaid] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const open = lock.open;
-  // When the window ends, or the key changes, a shown value hides.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: hide again when the saved key is replaced.
-  useEffect(() => {
-    if (!open) setShown(null);
-  }, [open, item.hint, item.updatedAt]);
-
-  const run = async (purpose: 'show' | 'copy') => {
-    setBusy(true);
-    setSaid(null);
-    try {
-      const { value } = await api<VaultValue>('POST', `${path}/${item.id}/value`, { for: purpose });
-      void queryClient.invalidateQueries({ queryKey: ['vault-history', item.id] });
-      if (purpose === 'show') setShown(value);
-      else
-        setSaid(
-          (await copyText(value))
-            ? { tone: 'success', text: t('vault.copied', { label }) }
-            : { tone: 'error', text: t('vault.copyFailed') },
-        );
-    } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 403) {
-        lock.set({ until: null });
-        setConfirming(purpose);
-      } else setSaid({ tone: 'error', text: errorText(cause) });
-    } finally {
-      setBusy(false);
-    }
-  };
-  const ask = (purpose: 'show' | 'copy') => (open ? void run(purpose) : setConfirming(purpose));
-  const hideLabel = t('vault.hideValue', { what });
-  const showLabel = t('vault.showValue', { what });
-
-  return (
-    <div className="vault-field">
-      <dt className="label">{label}</dt>
-      <dd>
-        <span className={`vault-value vault-mono${shown === null ? ' masked' : ''}`} dir="ltr">
-          {shown ?? t('vault.masked', { hint: item.hint })}
-        </span>
-        <span className="vault-actions">
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={shown === null ? showLabel : hideLabel}
-            title={shown === null ? showLabel : hideLabel}
-            disabled={busy}
-            onClick={() => (shown === null ? ask('show') : setShown(null))}
-          >
-            {shown === null ? <Eye size={18} aria-hidden="true" /> : <EyeOff size={18} aria-hidden="true" />}
-          </button>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t('vault.copyValue', { what })}
-            title={t('vault.copyValue', { what })}
-            disabled={busy}
-            onClick={() => ask('copy')}
-          >
-            <Copy size={18} aria-hidden="true" />
-          </button>
-        </span>
-      </dd>
-      {said && (
-        <dd className="vault-said">
-          <Notice tone={said.tone}>
-            <p>{said.text}</p>
-          </Notice>
-        </dd>
-      )}
-      {confirming && (
-        <ConfirmItsYou
-          onClose={() => setConfirming(null)}
-          onConfirmed={() => {
-            const purpose = confirming;
-            setConfirming(null);
-            void run(purpose);
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-function ConfirmItsYou({ onClose, onConfirmed }: { onClose: () => void; onConfirmed: () => void }) {
-  const { t } = useTranslation();
-  const lock = useVaultLock();
-  const ids = useId();
-  const [password, setPassword] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const confirm = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!password) {
-      setProblem(t('vault.unlock.missing'));
-      return;
-    }
-    setBusy(true);
-    setProblem(null);
-    try {
-      lock.set(await api<VaultUnlock>('POST', '/api/vault/unlock', { password }));
-      onConfirmed();
-    } catch (cause) {
-      setPassword('');
-      setProblem(
-        cause instanceof ApiError && cause.status === 400
-          ? t('vault.unlock.wrong')
-          : cause instanceof ApiError && cause.status === 429
-            ? t('vault.unlock.wait')
-            : errorText(cause),
-      );
-      document.getElementById(`${ids}-password`)?.focus();
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog open busy={busy} title={t('vault.unlock.title')} onClose={onClose}>
-      <form className="stack" onSubmit={confirm} noValidate>
-        <p>{t('vault.unlock.text')}</p>
-        <div className="field">
-          <label className="label" htmlFor={`${ids}-password`}>
-            {t('vault.unlock.password')}
-          </label>
-          <input
-            id={`${ids}-password`}
-            className="input"
-            type="password"
-            autoComplete="current-password"
-            autoFocus
-            value={password}
-            aria-invalid={problem ? true : undefined}
-            aria-describedby={problem ? `${ids}-error` : undefined}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-          {problem && (
-            <p id={`${ids}-error`} className="field-error">
-              {problem}
-            </p>
-          )}
-        </div>
-        <div className="row spread vault-foot">
-          <button type="button" className="button quiet" onClick={onClose} disabled={busy}>
-            {t('common.cancel')}
-          </button>
-          <Button type="submit" variant="primary" busy={busy}>
-            {t('vault.unlock.confirm')}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
 function History({ item, path }: { item: VaultItem; path: string }) {
   const { t } = useTranslation();
   const { me } = useOutletContext<ShellContext>();
@@ -1267,7 +1089,15 @@ function History({ item, path }: { item: VaultItem; path: string }) {
         <ul className="list vault-history">
           {history.data.map((event) => (
             <li key={event.id}>
-              <span>{t(`vault.history.${event.what}`)}</span>
+              <span>
+                {event.what === 'shown' || event.what === 'copied'
+                  ? t(`vault.history.field.${event.what}`, {
+                      field: event.field ?? (item.kind === 'login' ? t('vault.login.password') : t('vault.fields.key')),
+                    })
+                  : item.kind === 'login' && event.what === 'keyReplaced'
+                    ? t('vault.history.passwordReplaced')
+                    : t(`vault.history.${event.what}`)}
+              </span>
               <span className="supporting">
                 {formatDate(event.at, { timeZone, dateStyle: 'medium', timeStyle: 'short' })}
               </span>

@@ -1749,7 +1749,7 @@ export default interface Resources {
         "title": "Who may use it",
         "when": "When they use it"
       },
-      "add": "Add an API key",
+      "add": "Add",
       "back": "Back to the vault",
       "clearSearch": "Clear the search",
       "copied": "{{label}} copied.",
@@ -1808,12 +1808,15 @@ export default interface Resources {
         "access": "Who may use it changed by you",
         "added": "Added by you",
         "changed": "Changed by you",
-        "copied": "Copied by you",
         "failed": "Couldn’t load the history.",
+        "field": {
+          "copied": "{{field}} copied by you",
+          "shown": "{{field}} shown to you"
+        },
         "keyReplaced": "Key replaced by you",
         "none": "Nothing yet.",
         "note": "The 20 latest events. Uses by assistants are listed here too, once they can use the vault.",
-        "shown": "Shown to you",
+        "passwordReplaced": "Password replaced by you",
         "title": "History"
       },
       "intro": "Keys, logins, cards and details that {{name}}’s assistants can use for you without seeing them. Only you can see this vault.",
@@ -1823,10 +1826,42 @@ export default interface Resources {
           "hint": "A key that lets an assistant use a service, such as Notion or GitHub",
           "many": "API keys",
           "one": "API key"
+        },
+        "login": {
+          "hint": "A user name and password for a website",
+          "many": "Logins",
+          "one": "Login"
         }
       },
       "loadFailed": "Couldn’t load the vault. Check your connection and try again.",
       "loading": "Loading the vault…",
+      "login": {
+        "addAddress": "Add another address",
+        "addField": "Add a field",
+        "addTitle": "Add a login",
+        "alsoOn": "Also works on",
+        "fieldLabelN": "Field {{n}} label",
+        "fieldValueN": "Field {{n}} value",
+        "fields": "More fields",
+        "fieldsHint": "Anything else the site asks for, such as a membership number or a PIN.",
+        "hideValue": "Hide this value",
+        "keepValue": "Saved: leave empty to keep it",
+        "label": "Label",
+        "masked": "••••••••••",
+        "otherAddressN": "Other address {{n}}",
+        "password": "Password",
+        "passwordKeep": "New password (optional)",
+        "passwordKeepHint": "Leave it empty to keep the saved password.",
+        "removeAddress": "Remove address {{n}}",
+        "removeField": "Remove field {{n}}",
+        "thePassword": "the password",
+        "titleHint": "Such as “Amazon” or “Bank”.",
+        "username": "User name or email",
+        "website": "Website",
+        "websiteHint": "The login is used only on this site, over https.",
+        "websitePlaceholder": "https://www.example.com"
+      },
+      "loginDetail": "{{user}} · {{address}}",
       "marks": {
         "ask": "Asks each time",
         "none": "No assistant",
@@ -1846,12 +1881,15 @@ export default interface Resources {
         "addressNotUrl": "This isn’t a web address.",
         "addressPrivate": "This address is inside a network. Use the address of a service on the internet.",
         "basicUserMissing": "Enter the user name.",
+        "fieldsNotValid": "Check the more fields: each needs a label, used once, and a value.",
         "headerNameMissing": "Enter the name of the header.",
         "headerNameNotAllowed": "This header can’t carry a key.",
         "headerNameNotValid": "This isn’t a header name. Use letters, digits and -.",
         "headersNotValid": "Check the fixed headers: each needs a name and a value, once, and none can be Authorization or the key’s own header.",
         "keyLines": "A key has no line breaks. Check what you pasted.",
         "keyMissing": "Paste the key.",
+        "moreNotValid": "Check the other addresses: each must start with https:// and be a site on the internet.",
+        "passwordMissing": "Enter the password.",
         "titleMissing": "Give it a title."
       },
       "protects": {
@@ -1868,7 +1906,7 @@ export default interface Resources {
       "removed": "{{title}} removed.",
       "saved": "{{title}} saved.",
       "search": "Search",
-      "searchHint": "Title, address or note",
+      "searchHint": "Title, address, user name or note",
       "sent": {
         "basic": "As Basic sign-in, user name {{name}}",
         "bearer": "As a bearer token (Authorization: Bearer …)",
