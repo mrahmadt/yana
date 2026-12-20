@@ -147,6 +147,16 @@ export type RoutineMessage =
       paused: boolean;
     }
   | {
+      // A vault item that expires within 7 days, told once for each expiry date in the space's main assistant's chat.
+      // Like a failure, it is the person's notice only: the model is not given it.
+      kind: 'vault';
+      spaceId: string;
+      itemId: string;
+      title: string;
+      // The day it expires, YYYY-MM-DD.
+      expires: string;
+    }
+  | {
       kind: 'work';
       name: string | null;
       timeZone: string;

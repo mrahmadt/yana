@@ -549,6 +549,7 @@ export * from './chat';
 export * from './files';
 export * from './models';
 export * from './routines';
+export * from './secret-like';
 export * from './speech';
 export * from './usage';
 export * from './vault';

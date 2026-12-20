@@ -9,6 +9,7 @@ import {
   type SavedReplyMark,
   SNOOZE_CHOICES,
   type SnoozeChoice,
+  secretIn,
   speakable,
   type ToolCall,
 } from '@app/contracts';
@@ -52,7 +53,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { ApiError, api, errorText, warmUp } from '../api';
 import { sawReply } from '../app/activity';
@@ -102,6 +103,7 @@ import { readPaste } from './paste';
 import { replyPieces } from './reply-pieces';
 import { replyTime } from './reply-time';
 import { RoutineCard } from './routine-card';
+import { SaveSecretDialog, SecretCaught } from './secret-catch';
 import type { useChat } from './use-chat';
 import { type ReadAloud, useReadAloud } from './use-read-aloud';
 
@@ -352,6 +354,15 @@ export function ChatView({
     element.style.blockSize = `${element.scrollHeight}px`;
   }, [draft]);
 
+  // A secret found in the message as it was about to be sent; it waits for the person's choice. Editing the message
+  // puts it away.
+  const [caught, setCaught] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the text changes.
+  useEffect(() => {
+    if (!saving) setCaught(null);
+  }, [draft]);
+
   const results = useCommandResults(chat.chatId, assistant, chat.deletedThrough, chat.reset, me);
   const pickerMenu = useCommandMenu(
     box,
@@ -371,11 +382,20 @@ export function ChatView({
     },
   );
 
-  async function submit(event?: FormEvent) {
+  // `anyway`: the person chose to send a message that looks like it holds a secret.
+  async function submit(event?: FormEvent, anyway = false) {
     event?.preventDefault();
     if (pickerMenu.isCommand) return pickerMenu.submit();
     if (!canSend) return;
     const text = draft.trim();
+    if (!anyway) {
+      const found = secretIn(text);
+      if (found) {
+        setCaught(found);
+        return;
+      }
+    }
+    setCaught(null);
     const files = ready;
     const kept = attached.filter((item) => item.file !== null);
     atEnd.current = true;
@@ -574,6 +594,26 @@ export function ChatView({
           {pickerMenu.hint}
         </p>
       )}
+      {caught && (
+        <SecretCaught
+          name={assistant.name}
+          onSave={() => setSaving(true)}
+          onSend={() => void submit(undefined, true)}
+        />
+      )}
+      {saving && caught && (
+        <SaveSecretDialog
+          spaceId={assistant.spaceId}
+          value={caught}
+          onClose={() => setSaving(false)}
+          onSaved={(title) => {
+            setSaving(false);
+            setCaught(null);
+            setDraft((old) => old.split(caught).join(t('chat.secret.placeholder', { title })));
+            box.current?.focus();
+          }}
+        />
+      )}
       {problem && (
         <p className="field-error composer-problem" role="alert">
           {problem}
@@ -731,6 +771,24 @@ export function Reply({
   // The files the assistant handed back, as cards under what it wrote.
   const shared = sharedFiles(message);
   const openFile = useContext(OpenFile);
+  if (message.routine?.kind === 'vault') {
+    const { spaceId, itemId, title, expires } = message.routine;
+    return (
+      <Notice tone="warning">
+        <div className="stack-8">
+          <strong className="reminder-text">
+            <Trans i18nKey="vault.reminder.title" values={{ title }} components={{ title: <bdi /> }} />
+          </strong>
+          <p>
+            {t('vault.reminder.body', {
+              date: formatDate(`${expires}T00:00:00Z`, { timeZone: 'UTC', dateStyle: 'long' }),
+            })}
+          </p>
+          <Link to={`/settings/space/${spaceId}/vault/${itemId}`}>{t('vault.reminder.open')}</Link>
+        </div>
+      </Notice>
+    );
+  }
   if (message.routine?.kind === 'failure') {
     const { name: taskName, reason, paused, assistantId, routineId } = message.routine;
     return (
@@ -1007,7 +1065,7 @@ function ReplyActions({
     return () => clearTimeout(timer);
   }, [copied]);
   if (message.status === 'streaming') return null;
-  const zone = message.routine?.timeZone;
+  const zone = message.routine && 'timeZone' in message.routine ? message.routine.timeZone : undefined;
   const when = replyTime(message.createdAt, new Date(), zone ?? timeZone);
   const time = (
     <time className="reply-time" dateTime={message.createdAt} title={when.full}>

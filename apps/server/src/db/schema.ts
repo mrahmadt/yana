@@ -913,6 +913,8 @@ export const vaultItems = pgTable(
     ask: boolean('ask').notNull().default(false),
     // The day it stops working (a card's from its expiry month), or null.
     expiresOn: date('expires_on', { mode: 'string' }),
+    // The expiry day that the chat was last reminded of: a new date is reminded of again.
+    remindedFor: date('reminded_for', { mode: 'string' }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
