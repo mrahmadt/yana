@@ -1335,10 +1335,9 @@ function CallLine({
               <FileSummary call={call} />
             </span>
           ) : (
-            // Open work's lines start with the app's words and end with a title: the first letter sets the direction.
-            <span dir={call.name.startsWith('open_work_') ? 'auto' : dirOf(call.query ?? queries[0] ?? call.summary)}>
-              {call.summary}
-            </span>
+            // A tool's line starts with the app's words and may end with the person's (a title, a query, a reminder):
+            // the first letter sets the direction, so Arabic words follow the app's instead of turning the line around.
+            <span dir="auto">{call.summary}</span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}
           {openWork && (

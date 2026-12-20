@@ -27,11 +27,11 @@ describe('ToolLine', () => {
     expect(html).toMatch(/dir="rtl">React أفضل طريقة لكتابة المكونات<\/p>.*dir="ltr">Version history<\/p>/);
   });
 
-  it('uses the direction of the whole query even if its preview starts in English', () => {
+  it('starts the line with the app’s words, and gives the whole query its own direction', () => {
     const query =
       'React Server Components كيف تعمل مكونات الخادم في التطبيقات الحديثة وما الفرق بينها وبين مكونات العميل؟';
     const html = render({ ...base, summary: 'Searched the web: React Server…', query });
-    expect(html).toContain('dir="rtl">Searched the web: React Server…');
+    expect(html).toContain('dir="auto">Searched the web: React Server…');
     expect(html).toContain(`dir="rtl">${query}</p>`);
   });
 
@@ -50,7 +50,7 @@ describe('ToolLine', () => {
     expect(render({ ...base, summary: 'Searched the web: weather' })).not.toContain('button');
     const query = 'React Native شرح بالعربي';
     const html = render({ ...base, summary: `Searched the web: ${query}`, query });
-    expect(html).toContain(`dir="rtl">Searched the web: ${query}`);
+    expect(html).toContain(`dir="auto">Searched the web: ${query}`);
     expect(html).not.toContain('button');
   });
 });
