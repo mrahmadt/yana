@@ -1188,6 +1188,17 @@
       "added": "Added to About you: <text>{{content}}</text>",
       "changed": "Changed in About you: <text>{{content}}</text>",
       "dismissed": "Not added to About you."
+    },
+    "keyAsk": {
+      "title": "<name>{{name}}</name> asks for a key for <service>{{service}}</service>",
+      "goesTo": "Sent only to <host>{{host}}</host> · {{sent}}",
+      "which": "Which key?",
+      "useSaved": "Use {{title}}, saved in your vault",
+      "addNew": "Add a new key",
+      "keyHint": "It goes straight into your vault. {{name}} never sees it, and it is not kept in the chat.",
+      "save": "Save to the vault",
+      "use": "Use this key",
+      "notNow": "Not now"
     }
   },
   "savedReplies": {

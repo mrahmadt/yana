@@ -223,6 +223,17 @@ export default interface Resources {
       "joined": "Added to the current task",
       "jumpToLatest": "Jump to latest",
       "keepGoing": "Keep going",
+      "keyAsk": {
+        "addNew": "Add a new key",
+        "goesTo": "Sent only to <host>{{host}}</host> · {{sent}}",
+        "keyHint": "It goes straight into your vault. {{name}} never sees it, and it is not kept in the chat.",
+        "notNow": "Not now",
+        "save": "Save to the vault",
+        "title": "<name>{{name}}</name> asks for a key for <service>{{service}}</service>",
+        "use": "Use this key",
+        "useSaved": "Use {{title}}, saved in your vault",
+        "which": "Which key?"
+      },
       "message": "Message {{name}}",
       "messagePlaceholder": "Message {{name}}…",
       "opening": "Opening {{name}}…",

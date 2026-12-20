@@ -9,6 +9,7 @@ import {
   type VaultImportResult,
   VaultImportSchema,
   type VaultItem,
+  VaultKeyAnswerSchema,
   type VaultList,
   type VaultValue,
   VaultValueSchema,
@@ -34,8 +35,19 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import { ChatService } from '../chat/chat.service';
 import type { Db } from '../db';
-import { assistants, spaces, vaultEvents, vaultItemExclusions, vaultItems } from '../db/schema';
+import {
+  approvals,
+  assistants,
+  chats,
+  messages,
+  spaces,
+  vaultAsks,
+  vaultEvents,
+  vaultItemExclusions,
+  vaultItems,
+} from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import type { SecretBox } from '../secret-box';
@@ -68,6 +80,7 @@ export class VaultController {
     @Inject(DB) private readonly db: Db,
     @Inject(SECRET_BOX) private readonly box: SecretBox,
     @Inject(VaultUnlocks) private readonly unlocks: VaultUnlocks,
+    @Inject(ChatService) private readonly chat: ChatService,
   ) {}
 
   // The person's own space, or 404: nobody else, the admin included, learns that a vault exists.
@@ -322,6 +335,51 @@ export class VaultController {
       return changed;
     });
     return this.viewed(row);
+  }
+
+  // The answer on a card where an assistant of this space asked for an API key: a new key, saved here as any key is, or
+  // a saved one. Then the card is allowed and the reply goes on with the key's id. Nothing of it enters the chat.
+  @Post('asks/:approvalId')
+  @HttpCode(200)
+  async answerAsk(
+    @Req() request: AuthedRequest,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Param('approvalId', ParseUUIDPipe) approvalId: string,
+    @Body() body: unknown,
+  ): Promise<{ itemId: string }> {
+    const userId = await this.owner(request, spaceId);
+    const answer = parseBody(VaultKeyAnswerSchema, body);
+    const [ask] = await this.db
+      .select({ id: approvals.id })
+      .from(approvals)
+      .innerJoin(messages, eq(messages.id, approvals.messageId))
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .innerJoin(assistants, eq(assistants.id, chats.assistantId))
+      .where(
+        and(
+          eq(approvals.id, approvalId),
+          eq(approvals.tool, 'vault_ask_key'),
+          eq(approvals.state, 'waiting'),
+          eq(chats.userId, userId),
+          eq(assistants.spaceId, spaceId),
+        ),
+      );
+    if (!ask) throw new ConflictException('This request no longer waits for a key.');
+    let itemId: string;
+    if ('use' in answer) {
+      const [found] = await this.db
+        .select({ id: vaultItems.id })
+        .from(vaultItems)
+        .where(and(this.mine(userId, spaceId, answer.use), eq(vaultItems.kind, 'apiKey')));
+      if (!found) throw new NotFoundException('This item is no longer in the vault');
+      itemId = found.id;
+    } else itemId = (await this.add(request, spaceId, { ...answer.key, kind: 'apiKey' })).id;
+    await this.db
+      .insert(vaultAsks)
+      .values({ approvalId, itemId })
+      .onConflictDoUpdate({ target: vaultAsks.approvalId, set: { itemId } });
+    await this.chat.answerApproval(userId, approvalId, 'allow', true);
+    return { itemId };
   }
 
   // A copy in another of the person's spaces: the same kind, words and value, sealed again for the copy. There every

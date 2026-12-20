@@ -942,6 +942,16 @@ export const vaultUnlocks = pgTable('vault_unlocks', {
   until: timestamp('until', { withTimezone: true }).notNull(),
 });
 
+// What the person gave on a card that asked for an API key: the key saved, or chosen from the vault. The reply's call
+// reads it once the card is answered.
+export const vaultAsks = pgTable('vault_asks', {
+  approvalId: uuid('approval_id')
+    .primaryKey()
+    .references(() => approvals.id, { onDelete: 'cascade' }),
+  itemId: uuid('item_id').references(() => vaultItems.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 // The latest events of a vault item, newest kept: only its 20 newest stay.
 export const vaultEvents = pgTable(
   'vault_events',

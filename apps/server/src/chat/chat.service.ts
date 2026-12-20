@@ -1996,7 +1996,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       run.stopNow = true;
       return denied('stop');
     }
-    const approval = { id: opened.id, action: ask.action, ...(ask.detail && { detail: ask.detail }) };
+    const approval = {
+      id: opened.id,
+      action: ask.action,
+      ...(ask.detail && { detail: ask.detail }),
+      ...(ask.keyAsk && { keyAsk: ask.keyAsk }),
+    };
     // The card: waiting, or answered with how it was decided (also when a recovered reply draws it again).
     const show = (row: { state: string; how: string | null } | undefined) => {
       const waiting = row?.state === 'waiting';
@@ -2143,14 +2148,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // The person's answer to a request of their own chat's reply that still waits for it, within its deadline.
-  async answerApproval(userId: string, approvalId: string, decision: 'allow' | 'deny'): Promise<void> {
+  // `withKey`: a card that asks for a key is allowed only once the vault holds what the person gave.
+  async answerApproval(userId: string, approvalId: string, decision: 'allow' | 'deny', withKey = false): Promise<void> {
     const [found] = await this.db
-      .select({ id: approvals.id })
+      .select({ id: approvals.id, tool: approvals.tool })
       .from(approvals)
       .innerJoin(messages, eq(messages.id, approvals.messageId))
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(approvals.id, approvalId), eq(chats.userId, userId)));
     if (!found) throw new NotFoundException('This request no longer exists');
+    if (decision === 'allow' && found.tool === 'vault_ask_key' && !withKey)
+      throw new BadRequestException('Give the key on the card, or choose a saved one.');
     const answered = await this.closeApprovals(
       sql`${approvals.id} = ${approvalId} and ${approvals.expiresAt} > now() and exists (
         select 1 from ${messages} m join ${chats} c on c.id = m.chat_id
@@ -2476,6 +2484,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
           },
           allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
+          replyId: run.id,
         }))),
       ...(run.choices.fileTools &&
         fileTools({

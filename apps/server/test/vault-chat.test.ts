@@ -426,4 +426,57 @@ describe('vault: the assistant reads with a key', () => {
     expect((await chat.ended(reply)).text).toBe('Your balance.');
     expect(api.requests.at(-1)).toMatchObject({ method: 'GET', url: '/api/balance' });
   });
+
+  it('asks the person for a key on a card: saved into the vault, never into the chat, or a saved one chosen', async () => {
+    const chat = await newChat('Asker');
+    const TRELLO = 'trello_secret_77Ka0Q2mXk19';
+    const ask = {
+      name: 'vault_ask_key',
+      args: { title: 'Trello', address: 'https://api.trello.com/1', reason: 'To read your boards.', note: 'My boards' },
+    };
+    ai.script.push({ calls: [ask] }, { text: 'Thanks, I have it.' });
+    const first = await chat.send('Connect my Trello');
+    const card = await chat.card(first);
+    expect(card).toMatchObject({
+      action: 'save a key for api.trello.com in your vault',
+      detail: 'To read your boards.',
+      keyAsk: { spaceId, title: 'Trello', address: 'https://api.trello.com/1', sentAs: 'bearer', fits: [] },
+    });
+    // Plain Allow is refused: the card takes a key.
+    expect((await owner.post(`/api/approvals/${card.id}`, { decision: 'allow' })).status).toBe(400);
+    const given = await owner.post(`${vault}/asks/${card.id}`, {
+      key: { title: 'Trello', address: 'https://api.trello.com/1', key: TRELLO, sentAs: 'bearer', note: 'My boards' },
+    });
+    expect(given.status).toBe(200);
+    expect((await chat.ended(first)).text).toBe('Thanks, I have it.');
+    const saved = (await owner.get(`${vault}/${given.json.itemId}`)).json;
+    expect(saved).toMatchObject({
+      kind: 'apiKey',
+      title: 'Trello',
+      address: 'https://api.trello.com/1',
+      note: 'My boards',
+    });
+    expect(toolText()).toContain(given.json.itemId);
+    expect(JSON.stringify(ai.requests)).not.toContain(TRELLO);
+    const messages = (await owner.get(`/api/assistants/${chat.assistantId}/chat`)).json;
+    expect(JSON.stringify(messages)).not.toContain(TRELLO);
+    // The card cannot be answered twice.
+    expect((await owner.post(`${vault}/asks/${card.id}`, { use: given.json.itemId })).status).toBe(409);
+
+    // The next card offers the saved key of the same site, and the person chooses it.
+    ai.script.push({ calls: [ask] }, { text: 'Using your saved key.' });
+    const second = await chat.send('Connect Trello again');
+    const offer = await chat.card(second);
+    expect(offer.keyAsk?.fits).toEqual([{ id: given.json.itemId, title: 'Trello' }]);
+    expect((await owner.post(`${vault}/asks/${offer.id}`, { use: given.json.itemId })).status).toBe(200);
+    expect((await chat.ended(second)).text).toBe('Using your saved key.');
+    expect(toolText()).toContain(given.json.itemId);
+
+    // Not now: the assistant is told no key was given.
+    ai.script.push({ calls: [ask] }, { text: 'All right.' });
+    const third = await chat.send('Connect it once more');
+    const declined = await chat.card(third);
+    await owner.post(`/api/approvals/${declined.id}`, { decision: 'deny' });
+    expect((await chat.ended(third)).text).toBe('All right.');
+  });
 });

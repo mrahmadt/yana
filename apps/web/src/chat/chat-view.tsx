@@ -96,6 +96,7 @@ import {
   uploadQueue,
 } from './drafts';
 import { listenToChats } from './events';
+import { KeyAskCard } from './key-ask-card';
 import { Markdown, PictureAddresses } from './markdown';
 import { readPaste } from './paste';
 import { replyPieces } from './reply-pieces';
@@ -1142,6 +1143,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   file_share: FileText,
   open_work_add: ListPlus,
   open_work_update: ListChecks,
+  vault_ask_key: KeyRound,
   vault_keys: KeyRound,
   vault_request: KeyRound,
 };
@@ -1236,8 +1238,18 @@ export function ToolLine(props: Parameters<typeof CallLine>[0]) {
   const approvals = useContext(Approvals);
   // A call that waits for the person's approval is a card where its line would be.
   const { call } = props;
-  if (call.status === 'waiting' && call.approval && approvals)
+  if (call.status === 'waiting' && call.approval && approvals) {
+    const { keyAsk } = call.approval;
+    if (keyAsk)
+      return (
+        <KeyAskCard
+          call={{ ...call, approval: { ...call.approval, keyAsk } }}
+          name={approvals.name}
+          reload={approvals.reload}
+        />
+      );
     return <ApprovalCard call={{ ...call, approval: call.approval }} {...approvals} />;
+  }
   return <CallLine {...props} />;
 }
 
