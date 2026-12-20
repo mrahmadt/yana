@@ -1,7 +1,7 @@
 import { HookStandardSchema, type RoutineHook } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { Check, ChevronLeft, KeyRound, Trash2 } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { api, errorText } from '../api';
@@ -9,6 +9,7 @@ import { Loading } from '../components/loading';
 import { Button, Field, Notice } from '../components/ui';
 import { CopyField } from '../setup/step-remote';
 
+type Caller = 'github' | 'standard' | 'key';
 type Flags = Partial<Pick<RoutineHook, 'hasKey' | 'hasGithub' | 'hasStandard'>>;
 // An action gives the flags its confirmed write changed, so the dialog is right even if the refresh after it fails.
 type Run = (action: () => Promise<Flags | undefined>) => Promise<boolean>;
@@ -36,7 +37,28 @@ export function HookDetails({
     queryFn: () => api<RoutineHook>('GET', `${path}/hook`),
     networkMode: 'always',
   });
+  // New secrets stay here until the dialog closes, also while another caller's setup is open.
   const [key, setKey] = useState<string | null>(null);
+  const [githubSecret, setGithubSecret] = useState<string | null>(null);
+  // The caller whose setup is open, or null for the list of callers.
+  const [caller, setCaller] = useState<Caller | null>(null);
+  const [returnTo, setReturnTo] = useState<Caller | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const buttons = useRef(new Map<Caller, HTMLButtonElement>());
+  const ids = useId();
+  const open = (next: Caller | null) => {
+    setReturnTo(next ? null : caller);
+    setCaller(next);
+  };
+  const ready = !hook.isPending && !!hook.data;
+  useEffect(() => {
+    if (!ready) return;
+    const frame = requestAnimationFrame(() => {
+      const button = !caller && returnTo ? buttons.current.get(returnTo) : undefined;
+      (button ?? heading.current)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [caller, returnTo, ready]);
   const [error, setError] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
   // One change at a time across the key and both secrets, and the dialog stays open until it ends.
@@ -81,68 +103,148 @@ export function HookDetails({
     );
   const { url, reach, hasKey, hasGithub, hasStandard } = hook.data;
   const example = `curl -X POST '${url}' -H 'Authorization: Bearer ${key ?? '<key>'}' -H 'Idempotency-Key: order-1042' -H 'Content-Type: application/json' -d '{"order":"1042"}'`;
+  const callers: { id: Caller; done: boolean; status: string }[] = [
+    { id: 'github', done: hasGithub, status: t(hasGithub ? 'routines.connect.saved' : 'routines.connect.notSet') },
+    {
+      id: 'standard',
+      done: hasStandard,
+      status: t(hasStandard ? 'routines.connect.saved' : 'routines.connect.notSet'),
+    },
+    { id: 'key', done: hasKey, status: t(hasKey ? 'routines.connect.keyMade' : 'routines.connect.noKey') },
+  ];
   return (
     <div className="stack">
       {hook.isError && <Notice tone="warning">{t('routines.webhook.refreshFailed')}</Notice>}
-      <p className="supporting">{t('routines.webhook.proofs')}</p>
-      <div className="stack-8">
-        <span className="label">{t('routines.webhook.addressLabel')}</span>
-        <CopyField value={url} label={t('routines.webhook.addressLabel')} />
-        {reach === 'local' && (
-          <Notice>
-            {t(admin ? 'routines.webhook.local' : 'routines.webhook.localMember')}{' '}
-            {admin && <Link to="/settings/server/remote">{t('routines.webhook.openRemote')}</Link>}
-          </Notice>
-        )}
-      </div>
-      <div className="stack-8">
-        <span className="label">{t('routines.webhook.keyLabel')}</span>
-        {key ? (
-          <>
-            <CopyField value={key} label={t('routines.webhook.keyLabel')} />
-            <Notice>{t('routines.webhook.keyOnce')}</Notice>
-          </>
-        ) : (
-          <p className="supporting">
-            {t(
-              hasKey
-                ? 'routines.webhook.rotateHint'
-                : hasGithub || hasStandard
-                  ? 'routines.webhook.keyOptional'
-                  : 'routines.webhook.noKey',
-            )}
-          </p>
-        )}
-        {error && <Notice tone="error">{error}</Notice>}
-        {!key && (
+      {!caller ? (
+        <>
+          <h3 className="routine-view-title" ref={heading} tabIndex={-1} id={`${ids}-question`}>
+            {t('routines.connect.question')}
+          </h3>
+          <p className="supporting">{t('routines.connect.hint')}</p>
+          <ul className="routine-ideas-list" aria-labelledby={`${ids}-question`}>
+            {callers.map((item) => (
+              <li key={item.id}>
+                <Button
+                  ref={(button) => {
+                    if (button) buttons.current.set(item.id, button);
+                    else buttons.current.delete(item.id);
+                  }}
+                  className="routine-idea"
+                  disabled={busy}
+                  aria-labelledby={`${ids}-${item.id}`}
+                  aria-describedby={`${ids}-${item.id}-hint ${ids}-${item.id}-status`}
+                  onClick={() => open(item.id)}
+                >
+                  <span className="routine-caller-head">
+                    <span className="routine-idea-title" id={`${ids}-${item.id}`}>
+                      {t(`routines.connect.${item.id}`)}
+                    </span>
+                    <span className={item.done ? 'pill done' : 'pill'} id={`${ids}-${item.id}-status`}>
+                      {item.done && <Check size={12} aria-hidden="true" />}
+                      {item.status}
+                    </span>
+                  </span>
+                  <span className="supporting" id={`${ids}-${item.id}-hint`}>
+                    {t(`routines.connect.${item.id}Hint`)}
+                  </span>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <>
           <div className="row">
-            <Button
-              variant={hasKey || hasGithub || hasStandard ? 'secondary' : 'primary'}
-              busy={making}
-              disabled={busy}
-              onClick={() => void make(hasKey)}
-            >
-              <KeyRound size={16} aria-hidden="true" />
-              {t(hasKey ? 'routines.webhook.rotate' : 'routines.webhook.create')}
+            <Button disabled={busy} onClick={() => open(null)}>
+              <ChevronLeft size={16} aria-hidden="true" />
+              {t('routines.connect.back')}
             </Button>
           </div>
-        )}
-      </div>
-      <div className="stack-8">
-        <span className="label">{t('routines.webhook.example')}</span>
-        <p className="supporting">{t('routines.webhook.exampleHint')}</p>
-        <CopyField value={example} label={t('routines.webhook.example')} />
-      </div>
-      <GithubSecret path={path} has={hasGithub} busy={busy} run={run} />
-      <StandardSecret path={path} has={hasStandard} busy={busy} run={run} />
+          <h3 className="routine-view-title" ref={heading} tabIndex={-1}>
+            {t(`routines.connect.${caller}`)}
+          </h3>
+          <div className="stack-8">
+            <span className="label">{t('routines.webhook.addressLabel')}</span>
+            <CopyField value={url} label={t('routines.webhook.addressLabel')} />
+            {reach === 'local' && (
+              <Notice>
+                {t(admin ? 'routines.webhook.local' : 'routines.webhook.localMember')}{' '}
+                {admin && !busy && <Link to="/settings/server/remote">{t('routines.webhook.openRemote')}</Link>}
+              </Notice>
+            )}
+          </div>
+          {caller === 'key' && (
+            <>
+              <div className="stack-8">
+                <span className="label">{t('routines.webhook.keyLabel')}</span>
+                {key ? (
+                  <>
+                    <CopyField value={key} label={t('routines.webhook.keyLabel')} />
+                    <Notice>{t('routines.webhook.keyOnce')}</Notice>
+                  </>
+                ) : (
+                  <p className="supporting">
+                    {t(
+                      hasKey
+                        ? 'routines.webhook.rotateHint'
+                        : hasGithub || hasStandard
+                          ? 'routines.webhook.keyOptional'
+                          : 'routines.webhook.noKey',
+                    )}
+                  </p>
+                )}
+                {error && <Notice tone="error">{error}</Notice>}
+                {!key && (
+                  <div className="row">
+                    <Button variant="primary" busy={making} disabled={busy} onClick={() => void make(hasKey)}>
+                      <KeyRound size={16} aria-hidden="true" />
+                      {t(hasKey ? 'routines.webhook.rotate' : 'routines.webhook.create')}
+                    </Button>
+                  </div>
+                )}
+              </div>
+              <div className="stack-8">
+                <span className="label">{t('routines.webhook.example')}</span>
+                <p className="supporting">{t('routines.webhook.exampleHint')}</p>
+                <CopyField value={example} label={t('routines.webhook.example')} />
+              </div>
+            </>
+          )}
+          {caller === 'github' && (
+            <GithubSecret
+              path={path}
+              has={hasGithub}
+              busy={busy}
+              run={run}
+              secret={githubSecret}
+              setSecret={setGithubSecret}
+            />
+          )}
+          {caller === 'standard' && <StandardSecret path={path} has={hasStandard} busy={busy} run={run} />}
+        </>
+      )}
     </div>
   );
 }
 
 // A secret that Yana makes for GitHub's Secret field, shown once like the key.
-function GithubSecret({ path, has, busy, run }: { path: string; has: boolean; busy: boolean; run: Run }) {
+function GithubSecret({
+  path,
+  has,
+  busy,
+  run,
+  secret,
+  setSecret,
+}: {
+  path: string;
+  has: boolean;
+  busy: boolean;
+  run: Run;
+  // Kept by the dialog, so that it stays on screen after Back.
+  secret: string | null;
+  setSecret: (secret: string | null) => void;
+}) {
   const { t } = useTranslation();
-  const [secret, setSecret] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [acting, setActing] = useState<'make' | 'remove' | null>(null);
   const act = (which: 'make' | 'remove', request: () => Promise<void>) =>
@@ -169,7 +271,6 @@ function GithubSecret({ path, has, busy, run }: { path: string; has: boolean; bu
     });
   return (
     <div className="stack-8">
-      <span className="label">{t('routines.webhook.github.title')}</span>
       <p className="supporting">{t('routines.webhook.github.hint')}</p>
       {secret ? (
         <>
@@ -233,7 +334,6 @@ function StandardSecret({ path, has, busy, run }: { path: string; has: boolean; 
         save();
       }}
     >
-      <span className="label">{t('routines.webhook.standard.title')}</span>
       <p className="supporting">{t('routines.webhook.standard.hint')}</p>
       {has && <Notice tone="success">{t('routines.webhook.standard.saved')}</Notice>}
       <Field
