@@ -1,5 +1,11 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { HOOK_GITHUB_MAX_BYTES, HOOK_MAX_BYTES, HOOK_RUNS_PER_HOUR, type RoutineHook } from '@app/contracts';
+import {
+  HOOK_GITHUB_MAX_BYTES,
+  HOOK_MAX_BYTES,
+  HOOK_RUNS_PER_HOUR,
+  type HookFilter,
+  type RoutineHook,
+} from '@app/contracts';
 import { ConflictException, Inject, Injectable, Logger } from '@nestjs/common';
 import { and, asc, count, eq, gt, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
@@ -11,6 +17,7 @@ import { RemoteAccessService } from '../remote/remote.service';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { trimHistory } from './delivery';
+import { filterOrNull, matchesFilter } from './filter';
 import { mine, missing, type RoutineOwner, RoutinesService } from './routines.service';
 import { runTransaction } from './run-transaction';
 import { bodyDigest, githubEvent, githubPing, githubSigned, standardSigned } from './signatures';
@@ -68,9 +75,22 @@ export class RoutineHooks {
   ) {}
 
   async address(owner: RoutineOwner, routineId: string): Promise<RoutineHook> {
-    const { hasKey, hasGithub, hasStandard } = await this.owned(this.db, owner, routineId);
+    const { hasKey, hasGithub, hasStandard, filter } = await this.owned(this.db, owner, routineId);
     const { url, reach } = await this.remote.publicAddress();
-    return { url: new URL(`/api/hooks/${routineId}`, url).href, reach, hasKey, hasGithub, hasStandard };
+    return { url: new URL(`/api/hooks/${routineId}`, url).href, reach, hasKey, hasGithub, hasStandard, filter };
+  }
+
+  // Saving the filter starts its count of ignored requests again. Nothing set removes it.
+  async setFilter(owner: RoutineOwner, routineId: string, filter: HookFilter | null) {
+    const saved = filterOrNull(filter);
+    await this.db.transaction(async (tx) => {
+      await this.owned(tx, owner, routineId, true);
+      await tx
+        .update(routines)
+        .set({ hookFilter: saved, hookIgnored: 0, hookIgnoredAt: null })
+        .where(eq(routines.id, routineId));
+    });
+    return { filter: saved };
   }
 
   // The secret for GitHub's Secret field, made by Yana and shown once. Kept sealed: checking a signature needs it.
@@ -125,6 +145,7 @@ export class RoutineHooks {
         hasKey: sql<boolean>`${routines.hookKey} is not null`,
         hasGithub: sql<boolean>`${routines.hookGithub} is not null`,
         hasStandard: sql<boolean>`${routines.hookStandard} is not null`,
+        filter: routines.hookFilter,
       })
       .from(routines)
       .where(and(mine(owner), eq(routines.id, routineId), eq(routines.kind, 'work'), eq(routines.webhook, true)));
@@ -180,6 +201,14 @@ export class RoutineHooks {
           .from(routineEvents)
           .where(and(eq(routineEvents.routineId, row.id), eq(routineEvents.deliveryId, deliveryId)));
         if (seen) return { status: 200, body: { status: 'duplicate' } };
+      }
+      // Answered and dropped before any limit: an ignored request stores nothing and starts nothing.
+      if (!matchesFilter(row.hookFilter, body, proof.by === 'github', event)) {
+        await tx
+          .update(routines)
+          .set({ hookIgnored: sql`${routines.hookIgnored} + 1`, hookIgnoredAt: sql`clock_timestamp()` })
+          .where(eq(routines.id, row.id));
+        return { status: 200, body: { status: 'ignored' } };
       }
       const [recent] = await tx
         .select({ n: count() })

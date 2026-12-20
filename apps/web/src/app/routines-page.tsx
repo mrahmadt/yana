@@ -781,6 +781,14 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                               })}
                             </p>
                           )}
+                          {r.kind === 'work' && r.webhook && r.filtered && r.ignored > 0 && r.ignoredAt && (
+                            <p className="supporting">
+                              {t('routines.webhook.ignored', {
+                                count: r.ignored,
+                                at: dayTime(t, r.ignoredAt, timeZone),
+                              })}
+                            </p>
+                          )}
                           {failedId === r.id && problem}
                           {sent === r.id && sentNotice}
                         </div>

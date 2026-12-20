@@ -327,7 +327,9 @@
         "invalid": "Paste the signing secret that starts with whsec_."
       },
       "keyOptional": "Optional. A key lets any service or script call this address.",
-      "refreshFailed": "Couldn’t refresh these details. What’s shown may be out of date."
+      "refreshFailed": "Couldn’t refresh these details. What’s shown may be out of date.",
+      "ignored_one": "{{count}} request didn’t match the filter and was ignored. Last {{at}}.",
+      "ignored_other": "{{count}} requests didn’t match the filter and were ignored. Last {{at}}."
     },
     "model": {
       "label": "Model",
@@ -497,6 +499,52 @@
       "startedAt": "Started {{at}}.",
       "startedByYouAt": "Started by you {{at}}.",
       "nextTry": "Next try at {{at}}."
+    },
+    "filter": {
+      "title": "Only start when",
+      "listHint": "Start only for some requests: by words, fields or GitHub events.",
+      "off": "Every request",
+      "on": "Filter on",
+      "hint": "A request that doesn’t match is answered and dropped: it starts nothing and uses no AI. Every part you fill in must match.",
+      "words": "Contains one of these words",
+      "wordsHint": "Separate words or phrases with commas. Capitals don’t matter. Leave empty to skip.",
+      "fields": "Fields",
+      "fieldsHint": "For requests in JSON. Each field must have one of its values, as a whole value. Write a field as a path, such as data.object.status or labels.0.name.",
+      "path": "Field {{n}}",
+      "values": "Values for field {{n}}",
+      "valuesHint": "Separate values with commas.",
+      "addField": "Add field",
+      "removeField": "Remove field {{n}}",
+      "events": "GitHub events",
+      "eventsHint": "Applies to requests signed by GitHub. Leave all unchecked to accept every event.",
+      "save": "Save filter",
+      "remove": "Remove filter",
+      "saved": "Filter saved.",
+      "removed": "Filter removed. Every request starts this task.",
+      "missingValues": "Add at least one value for field {{n}}, or remove it.",
+      "missingPath": "Write the path for field {{n}}, or remove it.",
+      "event": {
+        "push": "Push",
+        "pull_request": "Pull request",
+        "pull_request_review": "Pull request review",
+        "pull_request_review_comment": "Pull request review comment",
+        "issues": "Issue",
+        "issue_comment": "Issue comment",
+        "release": "Release",
+        "workflow_run": "Workflow run",
+        "check_run": "Check run",
+        "check_suite": "Check suite",
+        "deployment": "Deployment",
+        "deployment_status": "Deployment status",
+        "create": "Branch or tag created",
+        "delete": "Branch or tag deleted",
+        "star": "Star",
+        "fork": "Fork",
+        "discussion": "Discussion",
+        "discussion_comment": "Discussion comment"
+      },
+      "pathExample": "data.object.status",
+      "valuesExample": "past_due, unpaid"
     }
   },
   "later": {

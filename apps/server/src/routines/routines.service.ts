@@ -431,6 +431,9 @@ export class RoutinesService {
         hasStandard: !!task.hookStandard,
         refused: task.hookRefused,
         refusedAt: task.hookRefusedAt?.toISOString() ?? null,
+        ignored: task.hookIgnored,
+        ignoredAt: task.hookIgnoredAt?.toISOString() ?? null,
+        filtered: !!task.hookFilter,
         schedule: when ? view(when, clock) : null,
       };
     });
