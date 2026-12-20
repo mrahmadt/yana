@@ -177,7 +177,6 @@
     "scheduledFor": "Scheduled for {{at}}",
     "queuedAt": "Requested by you on {{at}}",
     "attention": "Needs attention",
-    "others": "Other routines",
     "resume": "Resume",
     "retryAt": "Waiting for the AI service. Trying again at {{at}}.",
     "retried": "Tried again after a problem with the AI service.",
@@ -429,9 +428,75 @@
       "back": "All callers"
     },
     "pauseAll": {
-      "label": "Pause all routines",
-      "hint": "Stops every routine of {{name}} until you turn this off. Runs in progress finish.",
+      "label": "Pause all",
       "on": "Nothing starts on its schedule or from a service. Run now still works. When you turn this off, repeating times that passed are skipped; a one-time routine that came due runs once, late."
+    },
+    "tasks": "Tasks",
+    "reminders": "Reminders",
+    "row": {
+      "task": "Task · {{when}}",
+      "manualOnly": "Only when you start it",
+      "webhook": "When a service calls it",
+      "reported": "Reported {{at}}",
+      "quiet": "Nothing to report {{at}}",
+      "failed": "Failed {{at}}",
+      "stopped": "Stopped {{at}}",
+      "skipped": "Skipped {{at}}",
+      "notRun": "Not run yet",
+      "running": "Running now",
+      "waiting": "Waiting for the AI service · next try {{at}}",
+      "autoPaused": "Paused after 3 failed runs",
+      "next": "Next {{at}}",
+      "withNext": "{{status}} · next {{at}}",
+      "paused": "Paused",
+      "ended": "Ended",
+      "sent": "Sent {{at}}",
+      "withState": "{{status}} · {{state}}"
+    },
+    "day": {
+      "today": "today {{time}}",
+      "yesterday": "yesterday {{time}}",
+      "tomorrow": "tomorrow {{time}}",
+      "other": "{{date}}, {{time}}"
+    },
+    "dayTitle": {
+      "today": "Today {{time}}",
+      "yesterday": "Yesterday {{time}}",
+      "tomorrow": "Tomorrow {{time}}",
+      "other": "{{date}} · {{time}}"
+    },
+    "runs": {
+      "subtitle": "History · times in {{zone}}",
+      "reported": "Reported",
+      "sent": "Sent",
+      "quiet": "Nothing to report",
+      "failed": "Failed",
+      "skipped": "Skipped",
+      "stopped": "Stopped",
+      "count": {
+        "reported_one": "{{count}} reported",
+        "reported_other": "{{count}} reported",
+        "sent_one": "{{count}} sent",
+        "sent_other": "{{count}} sent",
+        "quiet_one": "{{count}} with nothing to report",
+        "quiet_other": "{{count}} with nothing to report",
+        "failed_one": "{{count}} failed",
+        "failed_other": "{{count}} failed",
+        "skipped_one": "{{count}} skipped",
+        "skipped_other": "{{count}} skipped",
+        "stopped_one": "{{count}} stopped",
+        "stopped_other": "{{count}} stopped"
+      },
+      "byYou": "Started by you",
+      "late": "Due {{at}}; started late",
+      "skippedWhy": "The previous run was still working.",
+      "seconds": "{{amount}} s",
+      "minutes": "{{amount}} min",
+      "nowWaiting": "Waiting for the AI service",
+      "nowRunning": "Running",
+      "startedAt": "Started {{at}}.",
+      "startedByYouAt": "Started by you {{at}}.",
+      "nextTry": "Next try at {{at}}."
     }
   },
   "later": {
