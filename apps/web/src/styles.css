@@ -4939,6 +4939,29 @@ a.file-row-name:hover {
   white-space: normal;
 }
 
+/* An expiry mark: ending soon, or ended. */
+.pill.vault-mark.warning {
+  border-color: var(--color-warning);
+  background: var(--color-warning-soft);
+  color: var(--color-ink);
+}
+
+.pill.vault-mark.danger {
+  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
+  color: var(--color-ink);
+}
+
+/* A date box as wide as its date. */
+.vault-date {
+  align-self: flex-start;
+  inline-size: auto;
+}
+
+.vault-space-choice {
+  align-items: center;
+}
+
 .vault-who {
   display: flex;
   flex-wrap: wrap;

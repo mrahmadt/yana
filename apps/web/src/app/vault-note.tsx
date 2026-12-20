@@ -16,6 +16,7 @@ import { errorText } from '../api';
 import { Dialog } from '../components/overlay';
 import { Field, Notice } from '../components/ui';
 import { Foot, Note, Peek, TextField, useForm, useSave } from './vault-card';
+import { ExpiresField } from './vault-copy';
 import { Detail, NO_FILL, SecretDetail } from './vault-parts';
 
 // Command variables (a value for commands on the assistant's computer, by its name) and secure notes (text only the
@@ -77,6 +78,7 @@ export function VariableForm({
 }) {
   const { t } = useTranslation();
   const form = useForm({ name: item?.name ?? '', value: '', note: item?.note ?? '' });
+  const [expires, setExpires] = useState(item?.expires ?? '');
   const [peek, setPeek] = useState(false);
   const save = useSave(path, spaceId, item);
   const { draft, set, problems, id } = form;
@@ -96,7 +98,7 @@ export function VariableForm({
     if (Object.keys(found).length) return document.getElementById(id(Object.keys(found)[0] ?? ''))?.focus();
     form.setBusy(true);
     try {
-      await save(body, 'variable');
+      await save({ ...body, expires: expires || null }, 'variable');
       onClose();
     } catch (cause) {
       form.setFailed(errorText(cause));
@@ -140,6 +142,7 @@ export function VariableForm({
           after={<Peek peek={peek} onToggle={() => setPeek(!peek)} />}
         />
         <Note value={draft.note} onChange={(note) => set({ note })} />
+        <ExpiresField value={expires} onChange={setExpires} />
         <p className="supporting">{t('vault.variable.namesOnly')}</p>
         <Foot busy={form.busy} onClose={onClose} />
       </form>
@@ -160,6 +163,7 @@ export function NoteForm({
 }) {
   const { t } = useTranslation();
   const form = useForm({ title: item?.title ?? '', text: '' });
+  const [expires, setExpires] = useState(item?.expires ?? '');
   const textRef = useRef<HTMLTextAreaElement>(null);
   const save = useSave(path, spaceId, item);
   const { draft, set, problems, id } = form;
@@ -175,7 +179,7 @@ export function NoteForm({
     if (found.text) return textRef.current?.focus();
     form.setBusy(true);
     try {
-      await save(body, 'note');
+      await save({ ...body, expires: expires || null }, 'note');
       onClose();
     } catch (cause) {
       form.setFailed(errorText(cause));
@@ -220,6 +224,7 @@ export function NoteForm({
             />
           )}
         </Field>
+        <ExpiresField value={expires} onChange={setExpires} />
         <Notice tone="information">
           <p>{t('vault.note.forYou')}</p>
         </Notice>

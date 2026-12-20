@@ -4,6 +4,7 @@ import {
   type ApiKeyItem,
   type AssistantView,
   apiKeyProblems,
+  type SpaceView,
   VAULT_HEADERS,
   type VaultAccess,
   type VaultEvent,
@@ -17,6 +18,7 @@ import {
   ArrowLeft,
   ChevronDown,
   Contact,
+  CopyPlus,
   CreditCard,
   Eye,
   EyeOff,
@@ -48,12 +50,40 @@ import { useAssistants } from './data';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
 import { CardDetails, CardForm, ContactDetails, ContactForm, countryName } from './vault-card';
+import { CopyDialog, ExpiresField, type Mark, useExpiryMark } from './vault-copy';
 import { ImportDialog } from './vault-import';
 import { LoginDetails, LoginForm } from './vault-login';
 import { NoteDetails, NoteForm, VariableDetails, VariableForm, variableTaken } from './vault-note';
 import { Detail, NO_FILL, SecretDetail, Unlocked } from './vault-parts';
 
-type Flash = { notice: 'saved' | 'removed'; title: string };
+type Flash =
+  | { notice: 'saved' | 'removed'; title: string }
+  | { notice: 'copied'; title: string; space: string; to: string };
+
+// What was just done, said once at the top.
+function FlashNotice({ flash }: { flash: Flash }) {
+  const { t } = useTranslation();
+  return (
+    <Notice tone="success">
+      {flash.notice === 'copied' ? (
+        <p>
+          {t('vault.copy.done', { title: flash.title, space: flash.space })}{' '}
+          <Link to={flash.to}>{t('vault.copy.open')}</Link>
+        </p>
+      ) : (
+        <p>{t(flash.notice === 'saved' ? 'vault.saved' : 'vault.removed', { title: flash.title })}</p>
+      )}
+    </Notice>
+  );
+}
+
+// Where a copy lands, and the notice that says so.
+const copiedFlash = (copy: VaultItem, space: SpaceView): Flash => ({
+  notice: 'copied',
+  title: copy.title,
+  space: space.name,
+  to: `/settings/space/${space.id}/vault/${copy.id}`,
+});
 
 export function VaultRoute() {
   const { me } = useOutletContext<ShellContext>();
@@ -169,11 +199,7 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
               <p>{t('vault.notYet')}</p>
             </Notice>
           )}
-          {flash && (
-            <Notice tone="success">
-              <p>{t(flash.notice === 'saved' ? 'vault.saved' : 'vault.removed', { title: flash.title })}</p>
-            </Notice>
-          )}
+          {flash && <FlashNotice flash={flash} />}
           {items.length === 0 ? (
             <Empty onAdd={setEditing} onImport={() => setImporting(true)} />
           ) : (
@@ -356,6 +382,8 @@ function List({
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [removing, setRemoving] = useState<VaultItem | null>(null);
+  const [copying, setCopying] = useState<VaultItem | null>(null);
+  const navigate = useNavigate();
   const input = useRef<HTMLInputElement>(null);
   const shown = items.filter((item) => matches(item, search)).sort((a, b) => a.title.localeCompare(b.title));
   return (
@@ -434,6 +462,11 @@ function List({
                           onSelect: () => onEdit(item),
                         },
                         {
+                          label: t('vault.copy.action'),
+                          icon: <CopyPlus size={16} aria-hidden="true" />,
+                          onSelect: () => setCopying(item),
+                        },
+                        {
                           label: t('vault.remove'),
                           icon: <Trash2 size={16} aria-hidden="true" />,
                           danger: true,
@@ -449,6 +482,18 @@ function List({
         })
       )}
       <Remove item={removing} path={path} spaceId={spaceId} onClose={() => setRemoving(null)} />
+      {copying && (
+        <CopyDialog
+          item={copying}
+          path={path}
+          spaceId={spaceId}
+          onClose={() => setCopying(null)}
+          onCopied={(copy, space) => {
+            setCopying(null);
+            navigate(base, { replace: true, state: { flash: copiedFlash(copy, space) } });
+          }}
+        />
+      )}
     </>
   );
 }
@@ -513,6 +558,7 @@ function ItemPage({
   const navigate = useNavigate();
   const [removing, setRemoving] = useState(false);
   const [access, setAccess] = useState(false);
+  const [copying, setCopying] = useState(false);
   const back = (
     <div className="row">
       <Link className="icon-button" to={base} aria-label={t('vault.back')} title={t('vault.back')}>
@@ -545,13 +591,9 @@ function ItemPage({
           </Button>
         </div>
         {item.note && <p dir="auto">{item.note}</p>}
-        <Marks item={item} assistants={assistants} />
+        <Marks item={item} assistants={assistants} all />
       </div>
-      {flash?.notice === 'saved' && (
-        <Notice tone="success">
-          <p>{t('vault.saved', { title: flash.title })}</p>
-        </Notice>
-      )}
+      {flash && flash.notice !== 'removed' && <FlashNotice flash={flash} />}
       <section className="stack-8">
         <h2>{t('vault.details')}</h2>
         {item.kind !== 'contact' && <Unlocked />}
@@ -597,7 +639,10 @@ function ItemPage({
         />
       )}
       <footer className="delete-row">
-        <span />
+        <Button variant="tonal" onClick={() => setCopying(true)}>
+          <CopyPlus size={16} aria-hidden="true" />
+          {t('vault.copy.action')}
+        </Button>
         <Button variant="danger-outline" onClick={() => setRemoving(true)}>
           <Trash2 size={16} aria-hidden="true" />
           {t('vault.remove')}
@@ -610,6 +655,18 @@ function ItemPage({
         onClose={() => setRemoving(false)}
         onRemoved={() => navigate(base, { replace: true, state: { flash: { notice: 'removed', title: item.title } } })}
       />
+      {copying && (
+        <CopyDialog
+          item={item}
+          path={path}
+          spaceId={spaceId}
+          onClose={() => setCopying(false)}
+          onCopied={(copy, space) => {
+            setCopying(false);
+            navigate(`${base}/${item.id}`, { replace: true, state: { flash: copiedFlash(copy, space) } });
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -698,6 +755,7 @@ function KeyForm({
   const navigate = useNavigate();
   const location = useLocation();
   const ids = useId();
+  const [expires, setExpires] = useState(item?.expires ?? '');
   const [draft, setDraft] = useState<Draft>({
     title: item?.title ?? '',
     note: item?.note ?? '',
@@ -742,8 +800,8 @@ function KeyForm({
     setBusy(true);
     try {
       const saved = item
-        ? await api<VaultItem>('PATCH', `${path}/${item.id}`, body)
-        : await api<VaultItem>('POST', path, { kind: 'apiKey', ...body });
+        ? await api<VaultItem>('PATCH', `${path}/${item.id}`, { ...body, expires: expires || null })
+        : await api<VaultItem>('POST', path, { kind: 'apiKey', ...body, expires: expires || null });
       await queryClient.invalidateQueries({ queryKey: ['vault', spaceId] });
       void queryClient.invalidateQueries({ queryKey: ['vault-history', saved.id] });
       onClose();
@@ -975,6 +1033,7 @@ function KeyForm({
             />
           )}
         </Field>
+        <ExpiresField value={expires} onChange={setExpires} />
         <fieldset className="plain-fieldset stack-8">
           <legend className="label">{t('vault.variable.onComputer')}</legend>
           <label className="check">
@@ -1039,11 +1098,12 @@ function split(item: VaultItem, assistants: AssistantView[]) {
 }
 
 // Who may use the item and whether they ask, in words, when it is not the default.
-function Marks({ item, assistants }: { item: VaultItem; assistants: AssistantView[] }) {
+function Marks({ item, assistants, all = false }: { item: VaultItem; assistants: AssistantView[]; all?: boolean }) {
   const { t } = useTranslation();
   const names = useNames();
   const { kept, allowed } = split(item, assistants);
-  const marks: { key: string; icon: ReactNode; words: string }[] = [];
+  const expiry = useExpiryMark(item, all);
+  const marks: Mark[] = expiry ? [expiry] : [];
   if (kept.length && !allowed.length)
     marks.push({ key: 'none', icon: <UserX size={14} aria-hidden="true" />, words: t('vault.marks.none') });
   else if (kept.length)
@@ -1060,7 +1120,7 @@ function Marks({ item, assistants }: { item: VaultItem; assistants: AssistantVie
   return (
     <span className="vault-marks">
       {marks.map((mark) => (
-        <span key={mark.key} className="pill vault-mark">
+        <span key={mark.key} className={`pill vault-mark${mark.tone ? ` ${mark.tone}` : ''}`}>
           {mark.icon}
           <bdi>{mark.words}</bdi>
         </span>
@@ -1279,7 +1339,9 @@ function History({ item, path }: { item: VaultItem; path: string }) {
                     })
                   : event.what === 'keyReplaced'
                     ? t(REPLACED[item.kind])
-                    : t(`vault.history.${event.what}`)}
+                    : event.what === 'copiedFrom' || event.what === 'copiedTo'
+                      ? t(`vault.history.${event.what}`, { space: event.field ?? '' })
+                      : t(`vault.history.${event.what}`)}
               </span>
               <span className="supporting">
                 {formatDate(event.at, { timeZone, dateStyle: 'medium', timeStyle: 'short' })}

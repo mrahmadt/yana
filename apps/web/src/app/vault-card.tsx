@@ -18,6 +18,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { api, errorText } from '../api';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
+import { ExpiresField } from './vault-copy';
 import { Detail, NO_FILL, SecretDetail } from './vault-parts';
 
 // Cards and contacts. A card's number and security code are sealed; a contact is not secret, as a shop's form asks for
@@ -445,6 +446,7 @@ export function ContactForm({
 }) {
   const { t } = useTranslation();
   const countries = useCountries();
+  const [expires, setExpires] = useState(item?.expires ?? '');
   const form = useForm({
     title: item?.title ?? '',
     note: item?.note ?? '',
@@ -471,7 +473,7 @@ export function ContactForm({
     if (Object.keys(found).length) return document.getElementById(id(Object.keys(found)[0] ?? ''))?.focus();
     form.setBusy(true);
     try {
-      await save(body, 'contact');
+      await save({ ...body, expires: expires || null }, 'contact');
       onClose();
     } catch (cause) {
       form.setFailed(errorText(cause));
@@ -547,6 +549,7 @@ export function ContactForm({
         </div>
         {text('region', optional(t('vault.contact.region')))}
         <Note value={draft.note} onChange={(note) => set({ note })} />
+        <ExpiresField value={expires} onChange={setExpires} />
         <Foot busy={form.busy} onClose={onClose} />
       </form>
     </Dialog>

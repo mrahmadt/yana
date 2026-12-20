@@ -5,6 +5,8 @@ import {
   cardBrand,
   cardDigits,
   cardExpiry,
+  cardExpiryDay,
+  daysUntil,
   isInsideAddress,
   keyAddress,
   LoginInputSchema,
@@ -108,5 +110,19 @@ describe('command variable names', () => {
     expect(variableNameProblem('1TOKEN')).toBe('variableNotValid');
     expect(variableNameProblem('PATH')).toBe('variableReserved');
     expect(variableNameProblem('LD_PRELOAD')).toBe('variableReserved');
+  });
+});
+
+describe('expiry', () => {
+  it('ends a card on the last day of its month', () => {
+    expect(cardExpiryDay('02/28')).toBe('2028-02-29');
+    expect(cardExpiryDay('12/30')).toBe('2030-12-31');
+    expect(cardExpiryDay('soon')).toBeNull();
+  });
+
+  it('counts whole days', () => {
+    expect(daysUntil('2026-12-20', '2026-12-20')).toBe(0);
+    expect(daysUntil('2027-01-03', '2026-12-20')).toBe(14);
+    expect(daysUntil('2026-12-19', '2026-12-20')).toBe(-1);
   });
 });

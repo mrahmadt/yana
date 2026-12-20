@@ -2023,7 +2023,9 @@
       "imported": "Imported from a file",
       "numberReplaced": "Card number replaced by you",
       "valueReplaced": "Value replaced by you",
-      "textReplaced": "Text replaced by you"
+      "textReplaced": "Text replaced by you",
+      "copiedFrom": "Copied here from {{space}}",
+      "copiedTo": "Copied to {{space}}"
     },
     "loginDetail": "{{user}} · {{address}}",
     "login": {
@@ -2193,6 +2195,27 @@
       "detail": "Only you can see it",
       "forYou": "Only you can see a secure note. No assistant sees it or uses it."
     },
-    "removeNoteBody": "The note is erased now. This can’t be undone."
+    "removeNoteBody": "The note is erased now. This can’t be undone.",
+    "expiry": {
+      "label": "Expires on",
+      "hint": "The list marks it 14 days before.",
+      "ended": "Ended on {{date}}",
+      "today": "Ends today",
+      "inDays_one": "Ends tomorrow",
+      "inDays_other": "Ends in {{count}} days",
+      "on": "Ends on {{date}}"
+    },
+    "copy": {
+      "action": "Copy to another space",
+      "title": "Copy {{title}}",
+      "which": "To which space?",
+      "about": "In {{space}}, every assistant may use the copy until you change that. Changes to one copy don’t change the other.",
+      "aboutNote": "Changes to one copy don’t change the other.",
+      "contactStays": "The billing contact stays here; choose one there if you need it.",
+      "to": "Copy to {{space}}",
+      "noOther": "You have no other space. Make one first, then copy the item to it.",
+      "done": "A copy of {{title}} is in {{space}}.",
+      "open": "Open the copy"
+    }
   }
 }

@@ -330,6 +330,13 @@
       "when": 1797776117341,
       "tag": "0046_vault",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797781321637,
+      "tag": "0047_vault_expiry",
+      "breakpoints": true
     }
   ]
 }

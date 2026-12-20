@@ -633,6 +633,77 @@ describe('vault: API keys', () => {
     await owner.request('DELETE', '/api/vault/unlock');
   });
 
+  it('keeps an expiry date, a card’s from its month, and copies an item to another space with its value', async () => {
+    const home = await space('Expiry');
+    const work = await space('Work');
+    const key = await owner.post(home.path, { ...notion, commandVar: 'NOTION_TOKEN', expires: '2027-01-15' });
+    expect(key.json.expires).toBe('2027-01-15');
+    expect((await owner.post(home.path, { ...notion, expires: '15/01/2027' })).status).toBe(400);
+    const id = key.json.id as string;
+    // An edit without `expires` keeps it; null clears it.
+    expect(
+      (await owner.patch(`${home.path}/${id}`, { ...notion, key: undefined, commandVar: 'NOTION_TOKEN' })).json.expires,
+    ).toBe('2027-01-15');
+    expect(
+      (
+        await owner.patch(`${home.path}/${id}`, {
+          ...notion,
+          key: undefined,
+          commandVar: 'NOTION_TOKEN',
+          expires: null,
+        })
+      ).json.expires,
+    ).toBeNull();
+    await owner.patch(`${home.path}/${id}`, {
+      ...notion,
+      key: undefined,
+      commandVar: 'NOTION_TOKEN',
+      expires: '2027-02-01',
+    });
+    const card = await owner.post(home.path, {
+      kind: 'card',
+      title: 'Visa',
+      number: '4242424242424242',
+      expiry: '02/28',
+      expires: '2030-01-01',
+    });
+    expect(card.json.expires).toBe('2028-02-29');
+
+    // A copy: same words and value, default access, a fresh history; the variable name must be free there.
+    await owner.put(`${home.path}/${id}/access`, { except: [], ask: true });
+    const copy = await owner.post(`${home.path}/${id}/copy`, { spaceId: work.id });
+    expect(copy.status).toBe(201);
+    expect(copy.json).toMatchObject({
+      kind: 'apiKey',
+      title: 'Notion, work',
+      hint: KEY.slice(-4),
+      commandVar: 'NOTION_TOKEN',
+      expires: '2027-02-01',
+      ask: false,
+      except: [],
+    });
+    expect(copy.json.id).not.toBe(id);
+    await owner.post('/api/vault/unlock', { password: 'correct horse 1' });
+    expect((await owner.post(`${work.path}/${copy.json.id}/value`, { for: 'show' })).json.value).toBe(KEY);
+    await owner.request('DELETE', '/api/vault/unlock');
+    const events = async (path: string) =>
+      ((await owner.get(`${path}/history`)).json as { what: string; field: string | null }[]).slice(0, 2);
+    expect(await events(`${work.path}/${copy.json.id}`)).toEqual([
+      expect.objectContaining({ what: 'shown' }),
+      expect.objectContaining({ what: 'copiedFrom', field: 'Expiry' }),
+    ]);
+    expect((await events(`${home.path}/${id}`))[0]).toMatchObject({ what: 'copiedTo', field: 'Work' });
+    expect((await owner.post(`${home.path}/${id}/copy`, { spaceId: work.id })).status).toBe(409);
+    expect((await owner.post(`${home.path}/${id}/copy`, { spaceId: home.id })).status).toBe(400);
+
+    // A card's billing contact stays behind; another person's space is refused.
+    const contact = await owner.post(home.path, { kind: 'contact', title: 'Home', name: 'Omar' });
+    await owner.patch(`${home.path}/${card.json.id}`, { title: 'Visa', expiry: '02/28', contactId: contact.json.id });
+    expect((await owner.post(`${home.path}/${card.json.id}/copy`, { spaceId: work.id })).json.contactId).toBeNull();
+    const theirs = await other.post('/api/spaces', { name: 'Theirs', assistantName: 'Nora' });
+    expect((await owner.post(`${home.path}/${id}/copy`, { spaceId: theirs.json.id })).status).toBe(400);
+  });
+
   it('keeps each vault to its person and its space, and goes with the space', async () => {
     const home = await space('Private');
     const elsewhere = await space('Elsewhere');

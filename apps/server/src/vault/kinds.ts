@@ -11,6 +11,7 @@ import {
   cardBrand,
   cardDigits,
   cardExpiry,
+  cardExpiryDay,
   cardProblems,
   contactProblems,
   keyAddress,
@@ -101,6 +102,7 @@ export function view(row: Row, except: string[] = []): VaultItem {
     address: row.address ?? '',
     except,
     ask: row.ask,
+    expires: row.expiresOn ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -158,6 +160,8 @@ export type Prepared = {
   details: KeyDetails | LoginDetails | CardDetails | ContactDetails | VariableDetails | NoteDetails;
   // The name under which commands get the value, which must be the only one of its vault; null when none.
   variable: string | null;
+  // Set by the kind itself (a card's, from its expiry); otherwise the body's `expires` is used.
+  expires?: string | null;
   hint: string;
   replaced: boolean;
   value: (old: string | null) => string | null;
@@ -225,6 +229,7 @@ function prepareCard(body: unknown, old: CardDetails | undefined): Prepared {
       contactId: input.contactId,
     },
     variable: null,
+    expires: cardExpiryDay(cardExpiry(input.expiry) ?? input.expiry),
     hint: digits ? digits.slice(-4) : '',
     replaced: digits !== null,
     value: (opened) => {

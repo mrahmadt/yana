@@ -22,6 +22,8 @@ type VaultBase = {
   except: string[];
   // Ask me each time: an assistant asks before each use.
   ask: boolean;
+  // The day it stops working, YYYY-MM-DD, or null. A card's comes from its expiry month.
+  expires: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -250,6 +252,29 @@ export function noteProblems(input: z.output<typeof NoteInputSchema>, editing: b
   if (!input.text?.trim() && !editing) problems.text = 'textMissing';
   return problems;
 }
+
+// Sent with an add or an edit of any kind; a card's is taken from its expiry instead. Missing keeps the saved one.
+export const VaultExpirySchema = z.object({ expires: z.iso.date().nullable().optional() });
+
+// The last day of a card's MM/YY expiry month.
+export function cardExpiryDay(expiry: string): string | null {
+  const match = /^(\d{2})\/(\d{2})$/.exec(expiry);
+  if (!match) return null;
+  const year = 2000 + Number(match[2]);
+  const month = Number(match[1]);
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${year}-${match[1]}-${String(last).padStart(2, '0')}`;
+}
+
+// Whole days from `today` to `day`, both YYYY-MM-DD: 0 on the day, negative after it.
+export function daysUntil(day: string, today: string): number {
+  return Math.round((Date.parse(day) - Date.parse(today)) / 86_400_000);
+}
+
+export const VAULT_SOON_DAYS = 14;
+
+// Copy an item to another space of the same person.
+export const VaultCopySchema = z.object({ spaceId: z.uuid() });
 
 export const VAULT_BACKUP_CODES = 50;
 export type Totp = { secret: string; algorithm: 'SHA1' | 'SHA256' | 'SHA512'; digits: 6 | 8; period: number };
@@ -492,6 +517,16 @@ export const VaultValueSchema = z.object({
 export type VaultValue = { value: string; left?: number };
 
 export const VAULT_HISTORY = 20;
-export const VAULT_EVENTS = ['added', 'imported', 'changed', 'keyReplaced', 'access', 'shown', 'copied'] as const;
-// `field`: the label of the hidden field shown or copied, else null.
+export const VAULT_EVENTS = [
+  'added',
+  'imported',
+  'changed',
+  'keyReplaced',
+  'access',
+  'shown',
+  'copied',
+  'copiedFrom',
+  'copiedTo',
+] as const;
+// `field`: the label of the hidden field shown or copied; for `copiedFrom` and `copiedTo`, the other space's name.
 export type VaultEvent = { id: string; what: (typeof VAULT_EVENTS)[number]; field: string | null; at: string };

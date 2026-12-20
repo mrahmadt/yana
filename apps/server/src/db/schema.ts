@@ -4,6 +4,7 @@ import {
   bigint,
   boolean,
   customType,
+  date,
   index,
   integer,
   jsonb,
@@ -910,6 +911,8 @@ export const vaultItems = pgTable(
     hint: text('hint').notNull().default(''),
     // Ask me each time: an assistant asks the person before each use.
     ask: boolean('ask').notNull().default(false),
+    // The day it stops working (a card's from its expiry month), or null.
+    expiresOn: date('expires_on', { mode: 'string' }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -948,9 +951,9 @@ export const vaultEvents = pgTable(
       .notNull()
       .references(() => vaultItems.id, { onDelete: 'cascade' }),
     what: text('what', {
-      enum: ['added', 'imported', 'changed', 'keyReplaced', 'access', 'shown', 'copied'],
+      enum: ['added', 'imported', 'changed', 'keyReplaced', 'access', 'shown', 'copied', 'copiedFrom', 'copiedTo'],
     }).notNull(),
-    // The label of a login's hidden field that was shown or copied.
+    // The label of a login's hidden field that was shown or copied; for a copy, the other space's name.
     field: text('field'),
     at: timestamp('at', { withTimezone: true }).defaultNow().notNull(),
   },
