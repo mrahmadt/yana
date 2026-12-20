@@ -13,9 +13,24 @@ export class ComputerServiceError extends Error {
 export type ComputerStatus = { docker: boolean; image: boolean; machine: { cpus: number; memoryGb: number } | null };
 export type ComputerListed = { assistantId: string; spaceId: string; running: boolean; memoryGb: number };
 export type ComputerSpec = { spaceId: string; cpus: number; memoryGb: number; timeZone: string };
+export type RunSpec = { runId: string; command: string; cwd: string; timeoutSeconds: number; timeZone: string };
+export type RunResult = {
+  code: number;
+  output: string;
+  outputBytes: number;
+  cwd: string | null;
+  timedOut: boolean;
+  stopped: boolean;
+};
 
 export function computerClient(url: string, secret: string) {
-  async function call<T>(method: string, path: string, body?: unknown, timeoutMs = 10_000): Promise<T> {
+  async function call<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    timeoutMs = 10_000,
+    signal?: AbortSignal,
+  ): Promise<T> {
     let response: Response;
     try {
       response = await fetch(`${url}${path}`, {
@@ -25,12 +40,16 @@ export function computerClient(url: string, secret: string) {
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       });
     } catch {
+      if (signal?.aborted) throw new ComputerServiceError('stopped', 'Stopped');
       throw new ComputerServiceError('unreachable', 'The computer service does not answer');
     }
-    const text = await response.text();
+    const text = await response.text().catch(() => {
+      if (signal?.aborted) throw new ComputerServiceError('stopped', 'Stopped');
+      throw new ComputerServiceError('unreachable', 'The computer service does not answer');
+    });
     if (!response.ok) {
       let answer: { error?: string; message?: string } = {};
       try {
@@ -56,6 +75,9 @@ export function computerClient(url: string, secret: string) {
         spec,
         90_000,
       ),
+    // Waits for the command; dropping the request (`signal`, Stop in the chat) ends it on the computer.
+    run: (assistantId: string, spec: RunSpec, signal?: AbortSignal) =>
+      call<RunResult>('POST', `/computers/${assistantId}/run`, spec, (spec.timeoutSeconds + 90) * 1000, signal),
     stop: (assistantId: string) => call<null>('POST', `/computers/${assistantId}/stop`, {}, 30_000),
     remove: (assistantId: string, keepHome = false) =>
       call<null>('DELETE', `/computers/${assistantId}`, { keepHome }, 30_000),

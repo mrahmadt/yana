@@ -51,7 +51,8 @@ export const outsideCall = (name: string) =>
   name === 'google_search' ||
   name === 'file_read' ||
   name === 'files_find' ||
-  name === 'vault_request';
+  name === 'vault_request' ||
+  name === 'computer_run';
 
 const refused = (error: string): ToolOutcome => ({
   status: 'failed',

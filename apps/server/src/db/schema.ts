@@ -259,6 +259,18 @@ export const computerRemovals = pgTable('computer_removals', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+// A command of a reply, recorded before it is sent to the computer. When a reply runs again after a restart, a call
+// recorded here without a saved result is not sent a second time. Kept a day.
+export const computerCalls = pgTable(
+  'computer_calls',
+  {
+    workflowId: text('workflow_id').notNull(),
+    callId: text('call_id').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.workflowId, table.callId] })],
+);
+
 // A reminder follows the space's clock: 09:00 stays 09:00 if the space changes time zone.
 export const routines = pgTable(
   'routines',
