@@ -1842,6 +1842,16 @@
         "one": "Contact",
         "many": "Contacts",
         "hint": "A name and address, for forms and deliveries"
+      },
+      "variable": {
+        "one": "Command variable",
+        "many": "Command variables",
+        "hint": "A value for commands on the assistant’s computer"
+      },
+      "note": {
+        "one": "Secure note",
+        "many": "Secure notes",
+        "hint": "Text only you can see, such as a Wi-Fi password"
       }
     },
     "search": "Search",
@@ -1872,7 +1882,7 @@
     "saved": "{{title}} saved.",
     "removed": "{{title}} removed.",
     "removeTitle": "Remove {{title}}?",
-    "removeBody": "Your assistants can no longer use it, and its key is erased now. This can’t be undone.",
+    "removeBody": "Your assistants can no longer use it, and its value is erased now. This can’t be undone.",
     "protects": {
       "title": "What the vault protects",
       "sealed": "Values are sealed on your Yana server. Each one opens only in its own item.",
@@ -1943,7 +1953,13 @@
       "contactNotFound": "Choose a contact from this vault.",
       "nameMissing": "Enter the name.",
       "emailNotValid": "This isn’t an email address.",
-      "phoneNotValid": "This isn’t a phone number."
+      "phoneNotValid": "This isn’t a phone number.",
+      "variableMissing": "Enter the variable name.",
+      "variableNotValid": "Use capital letters, digits and _, starting with a letter.",
+      "variableReserved": "The computer needs this name for itself. Choose another.",
+      "variableTaken": "This vault already gives commands a variable with this name.",
+      "valueMissing": "Enter the value.",
+      "textMissing": "Write the text."
     },
     "marks": {
       "none": "No assistant",
@@ -2005,7 +2021,9 @@
         "copied": "{{field}} copied by you"
       },
       "imported": "Imported from a file",
-      "numberReplaced": "Card number replaced by you"
+      "numberReplaced": "Card number replaced by you",
+      "valueReplaced": "Value replaced by you",
+      "textReplaced": "Text replaced by you"
     },
     "loginDetail": "{{user}} · {{address}}",
     "login": {
@@ -2142,6 +2160,39 @@
       "city": "City",
       "region": "State or province",
       "postal": "Postal code"
-    }
+    },
+    "variable": {
+      "addTitle": "Add a command variable",
+      "name": "Variable name",
+      "nameHint": "Capital letters, digits and _, starting with a letter. Commands read it as $NAME.",
+      "namePlaceholder": "GITHUB_TOKEN",
+      "value": "Value",
+      "theValue": "the value",
+      "valueHint": "It is sealed as soon as you save.",
+      "valueKeep": "New value (optional)",
+      "valueKeepHint": "Leave it empty to keep the saved value, which ends in {{hint}}.",
+      "namesOnly": "Your assistants learn the name, never the value. Their commands can read the value.",
+      "detail": "For commands on the assistant’s computer",
+      "onComputer": "On the assistant’s computer",
+      "keyToCommands": "Also give it to commands as a variable",
+      "keyPlaceholder": "NOTION_TOKEN",
+      "keyOnHint": "Commands can read the key itself. Turn this on only for keys that commands need.",
+      "keyOff": "Off: the key never enters the computer.",
+      "forCommands": "For commands",
+      "notForCommands": "No: the key never enters the computer"
+    },
+    "note": {
+      "addTitle": "Add a secure note",
+      "titleHint": "A name you’ll know it by, such as “Home Wi-Fi”.",
+      "text": "Text",
+      "theText": "the text",
+      "textHint": "Hidden in the vault until you show it.",
+      "textKeep": "New text (optional)",
+      "textKeepHint": "Leave it empty to keep the saved text. Show it on the note’s page to see it.",
+      "masked": "Hidden until you show it",
+      "detail": "Only you can see it",
+      "forYou": "Only you can see a secure note. No assistant sees it or uses it."
+    },
+    "removeNoteBody": "The note is erased now. This can’t be undone."
   }
 }

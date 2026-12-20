@@ -33,6 +33,9 @@ export type ApiKeyItem = VaultBase & {
   headers: [string, string][];
   // The last four characters of the key.
   hint: string;
+  // The name under which commands on the assistant's computer also get the key, or null (the default): the key never
+  // enters the computer.
+  commandVar: string | null;
 };
 // A field of a login beyond the user name and password. A hidden one's value is sealed and never sent back: null.
 export type LoginField = { id: string; label: string; secret: boolean; value: string | null };
@@ -74,7 +77,16 @@ export type ContactItem = VaultBase & {
   // An ISO 3166 two-letter code, or ''.
   country: string;
 };
-export type VaultItem = ApiKeyItem | LoginItem | CardItem | ContactItem;
+// A value for commands on the assistant's computer, by its name. The title is the name; the value is sealed.
+export type VariableItem = VaultBase & {
+  kind: 'variable';
+  name: string;
+  // The last four characters of the value.
+  hint: string;
+};
+// Free text only the person sees: no assistant sees or uses it, so it has no access settings. The text is sealed.
+export type NoteItem = VaultBase & { kind: 'note' };
+export type VaultItem = ApiKeyItem | LoginItem | CardItem | ContactItem | VariableItem | NoteItem;
 export type VaultList = { items: VaultItem[]; limit: number };
 
 const text = (max: number) => z.string().trim().max(max);
@@ -91,6 +103,7 @@ export const ApiKeyInputSchema = z.object({
     .array(z.tuple([text(100), z.string().max(1000)]))
     .max(VAULT_HEADERS)
     .default([]),
+  commandVar: z.string().max(100).nullable().default(null),
 });
 export type ApiKeyInput = z.input<typeof ApiKeyInputSchema>;
 
@@ -197,6 +210,47 @@ export function contactProblems(input: z.output<typeof ContactInputSchema>): Vau
   return problems;
 }
 
+export const VariableInputSchema = z.object({
+  name: z.string().max(100),
+  note: text(1000).default(''),
+  // Missing when an edit keeps the saved value.
+  value: z.string().max(16_384).optional(),
+});
+export type VariableInput = z.input<typeof VariableInputSchema>;
+
+export const NoteInputSchema = z.object({
+  title: text(100),
+  // Missing when an edit keeps the saved text.
+  text: z.string().max(20_000).optional(),
+});
+export type NoteInput = z.input<typeof NoteInputSchema>;
+
+// Names the computer itself needs; a variable must not replace them.
+const SYSTEM_VARIABLES = new Set(['PATH', 'HOME', 'USER', 'SHELL', 'PWD', 'LANG', 'TERM', 'TMPDIR', 'HOSTNAME']);
+
+// The problem with a command variable's name, or null.
+export function variableNameProblem(name: string): VaultProblem | null {
+  if (!name) return 'variableMissing';
+  if (!/^[A-Z][A-Z0-9_]*$/.test(name)) return 'variableNotValid';
+  if (SYSTEM_VARIABLES.has(name) || name.startsWith('LD_')) return 'variableReserved';
+  return null;
+}
+
+export function variableProblems(input: z.output<typeof VariableInputSchema>, editing: boolean): VaultProblems {
+  const problems: VaultProblems = {};
+  const name = variableNameProblem(input.name);
+  if (name) problems.name = name;
+  if (!input.value && !editing) problems.value = 'valueMissing';
+  return problems;
+}
+
+export function noteProblems(input: z.output<typeof NoteInputSchema>, editing: boolean): VaultProblems {
+  const problems: VaultProblems = {};
+  if (!input.title) problems.title = 'titleMissing';
+  if (!input.text?.trim() && !editing) problems.text = 'textMissing';
+  return problems;
+}
+
 export const VAULT_BACKUP_CODES = 50;
 export type Totp = { secret: string; algorithm: 'SHA1' | 'SHA256' | 'SHA512'; digits: 6 | 8; period: number };
 
@@ -267,7 +321,13 @@ export type VaultProblem =
   | 'contactNotFound'
   | 'nameMissing'
   | 'emailNotValid'
-  | 'phoneNotValid';
+  | 'phoneNotValid'
+  | 'variableMissing'
+  | 'variableNotValid'
+  | 'variableReserved'
+  | 'variableTaken'
+  | 'valueMissing'
+  | 'textMissing';
 export type VaultProblems = Partial<
   Record<
     | 'title'
@@ -287,7 +347,10 @@ export type VaultProblems = Partial<
     | 'contactId'
     | 'name'
     | 'email'
-    | 'phone',
+    | 'phone'
+    | 'commandVar'
+    | 'value'
+    | 'text',
     VaultProblem
   >
 >;
@@ -404,6 +467,10 @@ export function apiKeyProblems(input: z.output<typeof ApiKeyInputSchema>, editin
     )
       problems.headers = 'headersNotValid';
     seen.add(lower);
+  }
+  if (input.commandVar !== null) {
+    const name = variableNameProblem(input.commandVar);
+    if (name) problems.commandVar = name;
   }
   return problems;
 }

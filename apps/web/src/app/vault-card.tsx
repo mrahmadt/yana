@@ -140,7 +140,7 @@ export function ContactDetails({ item }: { item: ContactItem }) {
 }
 
 // What both forms share: saving, the problems by field, and the fields' look.
-function useForm<T extends Record<string, string>>(start: T) {
+export function useForm<T extends Record<string, string>>(start: T) {
   const ids = useId();
   const [draft, setDraft] = useState<T>(start);
   const [problems, setProblems] = useState<VaultProblems>({});
@@ -151,7 +151,7 @@ function useForm<T extends Record<string, string>>(start: T) {
   return { draft, set, problems, setProblems, failed, setFailed, busy, setBusy, id };
 }
 
-function useSave(path: string, spaceId: string, item: VaultItem | null) {
+export function useSave(path: string, spaceId: string, item: VaultItem | null) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
@@ -165,7 +165,7 @@ function useSave(path: string, spaceId: string, item: VaultItem | null) {
   };
 }
 
-function TextField({
+export function TextField({
   id,
   label,
   hint,
@@ -225,7 +225,7 @@ function TextField({
   );
 }
 
-function Foot({ busy, onClose }: { busy: boolean; onClose: () => void }) {
+export function Foot({ busy, onClose }: { busy: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   return (
     <div className="row spread vault-foot">
@@ -239,7 +239,7 @@ function Foot({ busy, onClose }: { busy: boolean; onClose: () => void }) {
   );
 }
 
-function Note({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function Note({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const { t } = useTranslation();
   return (
     <Field label={t('vault.form.note')} hint={t('vault.form.noteHint')}>
@@ -259,7 +259,7 @@ function Note({ value, onChange }: { value: string; onChange: (value: string) =>
   );
 }
 
-function Peek({ peek, onToggle }: { peek: boolean; onToggle: () => void }) {
+export function Peek({ peek, onToggle }: { peek: boolean; onToggle: () => void }) {
   const { t } = useTranslation();
   const label = peek ? t('vault.form.hide') : t('vault.form.peek');
   return (
