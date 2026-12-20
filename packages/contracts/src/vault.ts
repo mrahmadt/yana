@@ -527,6 +527,8 @@ export const VAULT_EVENTS = [
   'copied',
   'copiedFrom',
   'copiedTo',
+  'used',
 ] as const;
-// `field`: the label of the hidden field shown or copied; for `copiedFrom` and `copiedTo`, the other space's name.
+// `field`: the label of the hidden field shown or copied; for `copiedFrom` and `copiedTo`, the other space's name; for
+// `used`, the assistant, the method and the address, as "Nora: GET api.notion.com/v1/search".
 export type VaultEvent = { id: string; what: (typeof VAULT_EVENTS)[number]; field: string | null; at: string };

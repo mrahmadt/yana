@@ -7,6 +7,8 @@ export {
   type PagePicture,
   readableText,
   readPage,
+  type Sent,
+  sendOnce,
 } from './page';
 export { search, testSearch } from './search';
 export {

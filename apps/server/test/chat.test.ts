@@ -955,6 +955,8 @@ describe('Basic memory', () => {
       'open_work_add',
       'open_work_update',
       'routine',
+      'vault_keys',
+      'vault_request',
       'web_fetch',
     ]);
     expect(lastSystem()).toContain('or save notes outside this chat');
@@ -987,6 +989,8 @@ describe('Basic memory', () => {
       'open_work_update',
       'remember',
       'routine',
+      'vault_keys',
+      'vault_request',
       'web_fetch',
     ]);
     expect(lastSystem()).toContain('Keep stable facts about the person');
@@ -1168,6 +1172,8 @@ describe('Advanced memory', () => {
       'open_work_update',
       'remember',
       'routine',
+      'vault_keys',
+      'vault_request',
       'web_fetch',
     ]);
     // memory_search finds facts that were not recalled.

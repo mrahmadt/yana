@@ -27,6 +27,7 @@ import {
   FolderSearch,
   Globe,
   Hand,
+  KeyRound,
   ListChecks,
   ListPlus,
   Loader2,
@@ -1141,6 +1142,8 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   file_share: FileText,
   open_work_add: ListPlus,
   open_work_update: ListChecks,
+  vault_keys: KeyRound,
+  vault_request: KeyRound,
 };
 
 // The assistant whose chat this is, for the links of its calls (Open work).

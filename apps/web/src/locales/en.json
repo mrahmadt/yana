@@ -1814,7 +1814,7 @@
   "vault": {
     "title": "Vault",
     "intro": "Keys, logins, cards and details that {{name}}’s assistants can use for you without seeing them. Only you can see this vault.",
-    "notYet": "Your assistants can’t use the vault yet. What you save here is kept sealed, and they can use it from a later version of Yana.",
+    "notYet": "Your assistants can now read from services with your API keys, in chat. Changes, logins, cards and the rest come in later versions of Yana; until then they stay sealed here.",
     "add": "Add",
     "loading": "Loading the vault…",
     "loadFailed": "Couldn’t load the vault. Check your connection and try again.",
@@ -1970,7 +1970,7 @@
     "access": {
       "title": "Who may use it",
       "change": "Change",
-      "later": "This takes effect when assistants can use the vault.",
+      "later": "This takes effect when assistants can use this kind of item.",
       "may": "May use it",
       "mayNot": "May not use it",
       "all": "All assistants in {{space}}, also ones you add later.",
@@ -2010,7 +2010,7 @@
       "title": "History",
       "none": "Nothing yet.",
       "failed": "Couldn’t load the history.",
-      "note": "The 20 latest events. Uses by assistants are listed here too, once they can use the vault.",
+      "note": "The 20 latest events, uses by your assistants included.",
       "added": "Added by you",
       "changed": "Changed by you",
       "keyReplaced": "Key replaced by you",
@@ -2025,7 +2025,8 @@
       "valueReplaced": "Value replaced by you",
       "textReplaced": "Text replaced by you",
       "copiedFrom": "Copied here from {{space}}",
-      "copiedTo": "Copied to {{space}}"
+      "copiedTo": "Copied to {{space}}",
+      "used": "Used by {{detail}}"
     },
     "loginDetail": "{{user}} · {{address}}",
     "login": {
