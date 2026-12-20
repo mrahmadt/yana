@@ -56,6 +56,15 @@ export const toolFailed = (output: unknown) =>
 
 // The same model/tool loop runs in chat and beside it. Keep the whole outcome for replay. The
 // model only reads `output`, also when a recovered workflow has already executed the tool.
+// Every text in a value, with `hide` applied.
+function hiddenIn(value: unknown, hide: (text: string) => string): unknown {
+  if (typeof value === 'string') return hide(value);
+  if (Array.isArray(value)) return value.map((one) => hiddenIn(one, hide));
+  if (value && typeof value === 'object')
+    return Object.fromEntries(Object.entries(value).map(([name, one]) => [name, hiddenIn(one, hide)]));
+  return value;
+}
+
 export function modelTools(
   tools: Record<string, RunTool>,
   options: {
@@ -74,8 +83,11 @@ export function modelTools(
     outcomes?: Map<string, ToolOutcome & { name: string }>;
     forModelContent?: ChatTool['forModelContent'];
     read?: (outcome: ToolOutcome) => void;
+    // Takes the space's vault values out of a text, in what every tool gives the model.
+    hide?: (text: string) => string;
   },
 ): Record<string, ChatTool> {
+  const { hide, forModelContent } = options;
   const offered: Record<string, ChatTool> = {};
   const callsInStep = new Map<number, number>();
   const overLimit = (name: string, { id, step }: { id: string; step: number }) => {
@@ -94,8 +106,17 @@ export function modelTools(
     offered[name] = {
       description: tool.description,
       input: tool.input,
-      forModelContent: options.forModelContent,
-      forModel: (result) => (result && typeof result === 'object' && 'output' in result ? result.output : result),
+      forModelContent:
+        forModelContent && hide
+          ? async (result) => {
+              const content = await forModelContent(result);
+              return content && { ...content, text: hide(content.text) };
+            }
+          : forModelContent,
+      forModel: (result) => {
+        const output = result && typeof result === 'object' && 'output' in result ? result.output : result;
+        return hide ? hiddenIn(output, hide) : output;
+      },
       completed(result) {
         if (!result || typeof result !== 'object' || !('output' in result)) return;
         tool.completed?.(result as ToolOutcome);

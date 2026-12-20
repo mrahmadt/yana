@@ -2,7 +2,7 @@ import { type ChatTurn, type ImageRef, imageTokens, type PdfRef } from '@app/ai'
 import type { ChatMessage, Personality, RoutineMessage } from '@app/contracts';
 import { PERSONALITY_STYLES } from '../assistants/drafts';
 import { ROUTINE_GUIDE } from '../routines/tool';
-import { VAULT_GUIDE } from '../vault/tools';
+import { VAULT_GUIDE, VAULT_WORK_GUIDE } from '../vault/tools';
 import { pdfResult, photoResult } from './attachments';
 import { FILES_GUIDE } from './file-tools';
 import { webGuide } from './web-tools';
@@ -247,7 +247,7 @@ export function instructionsFor(input: {
           : OPEN_WORK_READ_ONLY
       : '',
     input.web ? webGuide(input.addressRule !== false) : '',
-    input.vault ? VAULT_GUIDE : '',
+    input.vault ? (input.work ? VAULT_WORK_GUIDE : VAULT_GUIDE) : '',
     input.files ? FILES_GUIDE : '',
     input.routines ? ROUTINE_GUIDE : '',
     input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,

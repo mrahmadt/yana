@@ -1906,9 +1906,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // The tools of a reply as the model calls them. A tool runs only while its reply is being written, and what it did
   // is kept for the page.
-  private chatTools(run: Run, tools: Record<string, RunTool>): Record<string, ChatTool> {
+  private chatTools(
+    run: Run,
+    tools: Record<string, RunTool>,
+    hide?: (text: string) => string,
+  ): Record<string, ChatTool> {
     return modelTools(tools, {
       signal: run.controller.signal,
+      hide,
       // The proposal is the reply. This hook also runs for a completed tool replayed after restart.
       read: (outcome) => {
         if (outcome.proposal) run.stopNow = true;
@@ -2216,7 +2221,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (saved.search) request.runTools.chat_search = this.search.tool(saved.search);
     return {
       ...request,
-      tools: this.chatTools(run, request.runTools),
+      tools: this.chatTools(run, request.runTools, request.hide),
       system: saved.system,
       systemWithoutTools: saved.systemWithoutTools,
       // A request saved by a build before this one holds its messages whole.
@@ -2431,6 +2436,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // What all of the reply's page reads may fill together, in characters; each read takes at most a quarter of what is
     // still free, so that many reads still leave room for the answer.
     let pageRoom = 32_000;
+    // The space's vault values, taken out of whatever a tool gives the model.
+    const hide = await this.vault.hider(space.id);
     const runTools: Record<string, RunTool> = {
       ...(run.choices.practice && practiceTools()),
       ...(run.choices.aboutYou && {
@@ -2861,6 +2868,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       systemWithoutTools: instructions(false, summaryText),
       search,
       runTools,
+      hide,
       maxSteps: MAX_STEPS,
       // With a file that goes only in part, a server that refuses tools is not asked again without them.
       ...(attached.partial && { withoutTools: false as const, toolsRefused: TOOLS_NEEDED }),

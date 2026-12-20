@@ -9,6 +9,8 @@ import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 const INSTRUCTIONS = 'Help me read with keys.';
 const KEY = 'secret_8f2KQm41xP0aZr7Tq3f9a';
+const PASSWORD = 'Blue-Window-83!';
+const VARIABLE = 'dpl_77Ka0Q2mXk19';
 
 // A model server that speaks the OpenAI chat API. A reply's requests (those with the assistant's instructions) take the
 // next answer of `script`: tool calls, or text; when it is empty, "Done.". Every other request gets "ok".
@@ -100,6 +102,14 @@ async function startApi() {
     if (request.url?.startsWith('/api/moved')) {
       response.writeHead(302, { location: `https://elsewhere.example/?k=${KEY}` });
       response.end();
+      return;
+    }
+    // A page that prints values of the vault, as a leaked page would.
+    if (request.url?.startsWith('/page')) {
+      response.setHeader('content-type', 'text/plain');
+      response.end(
+        `Password: ${PASSWORD}. Card 4242 4242 4242 4242, also 4242424242424242. Token ${btoa(VARIABLE)}. Key ${KEY}. The end.`,
+      );
       return;
     }
     if (request.url?.startsWith('/api/picture')) {
@@ -478,5 +488,67 @@ describe('vault: the assistant reads with a key', () => {
     const declined = await chat.card(third);
     await owner.post(`/api/approvals/${declined.id}`, { decision: 'deny' });
     expect((await chat.ended(third)).text).toBe('All right.');
+  });
+
+  it('takes every value of the space’s vault out of what any tool gives the model', async () => {
+    await key({ title: 'Hidden key' });
+    for (const body of [
+      { kind: 'login', title: 'Airline', address: 'https://www.saudia.com', username: 'omar', password: PASSWORD },
+      { kind: 'card', title: 'Visa', number: '4242 4242 4242 4242', expiry: '8/2028', name: 'OMAR HADDAD' },
+      { kind: 'variable', name: 'DEPLOY_TOKEN', value: VARIABLE },
+    ])
+      expect((await owner.post(vault, body)).status).toBe(201);
+    const chat = await newChat('Reader');
+    ai.script.push({ calls: [{ name: 'web_fetch', args: { url: `${api.url}/page` } }] }, { text: 'Read.' });
+    expect((await chat.ask(`Read ${api.url}/page`)).text).toBe('Read.');
+    const seen = toolText();
+    expect(seen).toContain('The end.');
+    for (const value of [PASSWORD, '4242 4242 4242 4242', '4242424242424242', btoa(VARIABLE), KEY])
+      expect(seen).not.toContain(value);
+    expect(seen.match(/\[hidden\]/g)?.length).toBe(5);
+  });
+
+  it('reads with a key in a routine’s run, and refuses a change and a key that asks each time', async () => {
+    const id = await key({ title: 'Reports API' });
+    const asks = await key({ title: 'Bank' });
+    await owner.put(`${vault}/${asks}/access`, { except: [], ask: true });
+    const chat = await newChat('Worker');
+    const path = `/api/assistants/${chat.assistantId}/routines`;
+    const created = await owner.post(path, { kind: 'work', name: 'Pages', message: 'List my pages.' });
+    expect(created.status).toBe(201);
+    ai.script.push(
+      {
+        calls: [
+          { name: 'vault_request', args: { key: id, url: `${api.url}/api/pages` } },
+          { name: 'vault_request', args: { key: id, url: `${api.url}/api/pages`, method: 'POST', body: { a: 1 } } },
+          { name: 'vault_request', args: { key: asks, url: `${api.url}/api/balance` } },
+        ],
+      },
+      { text: 'Two pages: Shopping and Trips.' },
+    );
+    const before = api.requests.length;
+    const requestsBefore = ai.requests.length;
+    expect((await owner.post(`${path}/${created.json.id}/runs`)).status).toBe(201);
+    await vi.waitFor(
+      async () =>
+        expect((await owner.get(`${path}/${created.json.id}/runs`)).json).toMatchObject([{ status: 'complete' }]),
+      { timeout: 15_000, interval: 100 },
+    );
+    // Only the read went out.
+    expect(api.requests.slice(before).map((one) => `${one.method} ${one.url}`)).toEqual(['GET /api/pages']);
+    const asked = ai.requests.slice(requestsBefore);
+    const offered = asked[0]?.tools?.map((one) => one.function.name) ?? [];
+    expect(offered).toContain('vault_request');
+    expect(offered).not.toContain('vault_ask_key');
+    expect(String(asked[0]?.messages[0]?.content)).toContain('In this run you can only read');
+    const results = toolText();
+    expect(results).toContain('Shopping');
+    expect(results).toContain('A routine only reads');
+    expect(results).toContain('no one is here to answer');
+    expect(JSON.stringify(ai.requests)).not.toContain(KEY);
+    expect((await owner.get(`${vault}/${id}/history`)).json[0]).toMatchObject({
+      what: 'used',
+      field: `Worker (routine): GET 127.0.0.1:${new URL(api.url).port}/api/pages`,
+    });
   });
 });
