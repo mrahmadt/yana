@@ -22,6 +22,10 @@ export type VaultItem = {
   headers: [string, string][];
   // The last four characters of the key.
   hint: string;
+  // The assistants kept from it; every other assistant of the space may use it, also ones added later.
+  except: string[];
+  // Ask me each time: an assistant asks before each use.
+  ask: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -43,6 +47,9 @@ export const ApiKeyInputSchema = z.object({
     .default([]),
 });
 export type ApiKeyInput = z.input<typeof ApiKeyInputSchema>;
+
+export const VaultAccessSchema = z.object({ except: z.array(z.uuid()).max(200), ask: z.boolean() });
+export type VaultAccess = z.infer<typeof VaultAccessSchema>;
 
 // What can be wrong with a form, by field. The web says it in its own words; the server in English.
 export type VaultProblem =

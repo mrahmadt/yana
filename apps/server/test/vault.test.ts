@@ -153,6 +153,48 @@ describe('vault: API keys', () => {
     expect((await owner.post(home.path, { ...notion, address: 'https://8.8.8.8/v1' })).status).toBe(201);
   });
 
+  it('sets who may use an item: all but the assistants kept from it, and whether they ask first', async () => {
+    const home = await space('Access');
+    const elsewhere = await space('Access elsewhere');
+    const assistant = async (spaceId: string, name: string) =>
+      (
+        await owner.post(`/api/spaces/${spaceId}/assistants`, {
+          name,
+          personality: 'calm',
+          kite: null,
+          instructions: '',
+          about: '',
+        })
+      ).json.id as string;
+    const sami = await assistant(home.id, 'Sami');
+    const lina = await assistant(home.id, 'Lina');
+    const stranger = await assistant(elsewhere.id, 'Omar');
+    const item = (await owner.post(home.path, notion)).json;
+    expect(item).toMatchObject({ except: [], ask: false });
+
+    const set = await owner.put(`${home.path}/${item.id}/access`, { except: [sami, sami], ask: true });
+    expect(set.status).toBe(200);
+    expect(set.json).toMatchObject({ except: [sami], ask: true });
+    expect((await owner.get(home.path)).json.items[0]).toMatchObject({ except: [sami], ask: true });
+    // An edit keeps who may use it.
+    expect((await owner.patch(`${home.path}/${item.id}`, { ...notion, key: undefined })).json).toMatchObject({
+      except: [sami],
+      ask: true,
+    });
+
+    expect((await owner.put(`${home.path}/${item.id}/access`, { except: [stranger], ask: false })).status).toBe(400);
+    expect((await owner.put(`${home.path}/${item.id}/access`, { except: ['nope'], ask: false })).status).toBe(400);
+    expect((await other.put(`${home.path}/${item.id}/access`, { except: [], ask: false })).status).toBe(404);
+    expect((await owner.get(`${home.path}/${item.id}`)).json).toMatchObject({ except: [sami], ask: true });
+
+    const both = await owner.put(`${home.path}/${item.id}/access`, { except: [lina, sami], ask: false });
+    expect(both.json.except.sort()).toEqual([lina, sami].sort());
+    // Deleting an assistant drops it from the item.
+    expect((await owner.request('DELETE', `/api/assistants/${sami}`)).status).toBe(204);
+    expect((await owner.get(`${home.path}/${item.id}`)).json.except).toEqual([lina]);
+    expect((await owner.put(`${home.path}/${item.id}/access`, { except: [], ask: false })).json.except).toEqual([]);
+  });
+
   it('keeps each vault to its person and its space, and goes with the space', async () => {
     const home = await space('Private');
     const elsewhere = await space('Elsewhere');

@@ -1835,6 +1835,35 @@
       "headerNameNotAllowed": "This header can’t carry a key.",
       "basicUserMissing": "Enter the user name.",
       "headersNotValid": "Check the fixed headers: each needs a name and a value, once, and none can be Authorization or the key’s own header."
+    },
+    "marks": {
+      "none": "No assistant",
+      "only": "Only {{name}}",
+      "notFor": "Not for {{names}}",
+      "ask": "Asks each time"
+    },
+    "access": {
+      "title": "Who may use it",
+      "change": "Change",
+      "later": "This takes effect when assistants can use the vault.",
+      "may": "May use it",
+      "mayNot": "May not use it",
+      "all": "All assistants in {{space}}, also ones you add later.",
+      "allExcept": "All except {{names}}. Assistants you add later may use it too.",
+      "none": "No assistant. It stays in the vault for you.",
+      "freeText": "They use it without asking you.",
+      "askText": "They ask you on a card in the chat before each use.",
+      "assistantsIn": "Assistants in {{space}}",
+      "allOption": "All assistants",
+      "allHint": "Also ones you add later.",
+      "exceptOption": "All except the ones I choose",
+      "exceptHint": "Assistants you add later may use it.",
+      "keepFrom": "Keep it from",
+      "when": "When they use it",
+      "free": "Use it freely",
+      "freeHint": "They don’t ask you first.",
+      "ask": "Ask me each time",
+      "askHint": "A card in the chat asks you before each use."
     }
   }
 }

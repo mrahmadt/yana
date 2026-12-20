@@ -904,8 +904,24 @@ export const vaultItems = pgTable(
     details: jsonb('details').notNull().default({}),
     sealed: text('sealed').notNull(),
     hint: text('hint').notNull().default(''),
+    // Ask me each time: an assistant asks the person before each use.
+    ask: boolean('ask').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('vault_items_space_idx').on(table.spaceId, table.kind, table.title)],
+);
+
+// The assistants kept from a vault item. Every other assistant of the space may use it, also ones added later.
+export const vaultItemExclusions = pgTable(
+  'vault_item_exclusions',
+  {
+    itemId: uuid('item_id')
+      .notNull()
+      .references(() => vaultItems.id, { onDelete: 'cascade' }),
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+  },
+  (table) => [primaryKey({ columns: [table.itemId, table.assistantId] })],
 );

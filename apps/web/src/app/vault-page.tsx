@@ -1,22 +1,41 @@
 import {
   type ApiKeyInput,
   ApiKeyInputSchema,
+  type AssistantView,
   apiKeyProblems,
   VAULT_HEADERS,
+  type VaultAccess,
   type VaultItem,
   type VaultList,
   type VaultProblems,
   type VaultSentAs,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ChevronDown, Eye, EyeOff, KeyRound, Pencil, Plus, Search, Trash2, Vault, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  Eye,
+  EyeOff,
+  Hand,
+  KeyRound,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Users,
+  UserX,
+  Vault,
+  X,
+} from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
+import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
+import { useAssistants } from './data';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
 
@@ -44,6 +63,8 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
   const path = `/api/spaces/${spaceId}/vault`;
   const base = `/settings/space/${spaceId}/vault`;
   const vault = useQuery({ queryKey: ['vault', spaceId], queryFn: () => api<VaultList>('GET', path) });
+  const team = useAssistants(spaceId);
+  const assistants = team.data ?? [];
   const [editing, setEditing] = useState<VaultItem | 'new' | null>(null);
   const location = useLocation();
   const flash = (location.state as { flash?: Flash } | null)?.flash;
@@ -60,7 +81,7 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
     </SettingsPage>
   );
 
-  if (vault.isPending) return page(<Loading shape="rows" label={t('vault.loading')} page />);
+  if (vault.isPending || team.isPending) return page(<Loading shape="rows" label={t('vault.loading')} page />);
   if (!vault.data)
     return page(
       <Notice tone="error">
@@ -90,6 +111,7 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
           spaceId={spaceId}
           spaceName={spaceName}
           flash={flash}
+          assistants={assistants}
           onEdit={() => item && setEditing(item)}
         />
         {form}
@@ -118,7 +140,7 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
           {items.length === 0 ? (
             <Empty onAdd={() => setEditing('new')} />
           ) : (
-            <List items={items} base={base} path={path} spaceId={spaceId} onEdit={setEditing} />
+            <List items={items} assistants={assistants} base={base} path={path} spaceId={spaceId} onEdit={setEditing} />
           )}
           <Protects />
         </>,
@@ -182,12 +204,14 @@ const matches = (item: VaultItem, query: string) =>
 
 function List({
   items,
+  assistants,
   base,
   path,
   spaceId,
   onEdit,
 }: {
   items: VaultItem[];
+  assistants: AssistantView[];
   base: string;
   path: string;
   spaceId: string;
@@ -255,6 +279,7 @@ function List({
                     <span className="supporting">
                       {t('vault.keyDetail', { address: hostOf(item.address), hint: item.hint })}
                     </span>
+                    <Marks item={item} assistants={assistants} />
                   </span>
                 </Link>
                 <RowMenu
@@ -292,6 +317,7 @@ function ItemPage({
   spaceId,
   spaceName,
   flash,
+  assistants,
   onEdit,
 }: {
   item: VaultItem | undefined;
@@ -300,11 +326,13 @@ function ItemPage({
   spaceId: string;
   spaceName: string;
   flash?: Flash;
+  assistants: AssistantView[];
   onEdit: () => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [removing, setRemoving] = useState(false);
+  const [access, setAccess] = useState(false);
   const back = (
     <div className="row">
       <Link className="icon-button" to={base} aria-label={t('vault.back')} title={t('vault.back')}>
@@ -342,6 +370,7 @@ function ItemPage({
           </Button>
         </div>
         {item.note && <p dir="auto">{item.note}</p>}
+        <Marks item={item} assistants={assistants} />
       </div>
       {flash?.notice === 'saved' && (
         <Notice tone="success">
@@ -366,6 +395,24 @@ function ItemPage({
         </dl>
         <p className="supporting">{t('vault.showLater')}</p>
       </section>
+      <section className="stack-8">
+        <div className="row spread">
+          <h2>{t('vault.access.title')}</h2>
+          <Button onClick={() => setAccess(true)}>{t('vault.access.change')}</Button>
+        </div>
+        <Who item={item} assistants={assistants} spaceName={spaceName} />
+        <p className="supporting">{t('vault.access.later')}</p>
+      </section>
+      {access && (
+        <AccessDialog
+          item={item}
+          assistants={assistants}
+          spaceName={spaceName}
+          path={path}
+          spaceId={spaceId}
+          onClose={() => setAccess(false)}
+        />
+      )}
       <footer className="delete-row">
         <span />
         <Button variant="danger-outline" onClick={() => setRemoving(true)}>
@@ -758,6 +805,204 @@ function KeyForm({
             />
           )}
         </Field>
+        <div className="row spread vault-foot">
+          <button type="button" className="button quiet" onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </button>
+          <Button type="submit" variant="primary" busy={busy}>
+            {t('common.save')}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+// The names of a list of assistants, joined in the interface's language.
+function useNames() {
+  const { i18n } = useTranslation();
+  const list = new Intl.ListFormat(i18n.language, { type: 'conjunction' });
+  return (people: AssistantView[]) => list.format(people.map((one) => one.name));
+}
+
+function split(item: VaultItem, assistants: AssistantView[]) {
+  const kept = assistants.filter((one) => item.except.includes(one.id));
+  const allowed = assistants.filter((one) => !item.except.includes(one.id));
+  return { kept, allowed };
+}
+
+// Who may use the item and whether they ask, in words, when it is not the default.
+function Marks({ item, assistants }: { item: VaultItem; assistants: AssistantView[] }) {
+  const { t } = useTranslation();
+  const names = useNames();
+  const { kept, allowed } = split(item, assistants);
+  const marks: { key: string; icon: ReactNode; words: string }[] = [];
+  if (kept.length && !allowed.length)
+    marks.push({ key: 'none', icon: <UserX size={14} aria-hidden="true" />, words: t('vault.marks.none') });
+  else if (kept.length)
+    marks.push({
+      key: 'who',
+      icon: <Users size={14} aria-hidden="true" />,
+      words:
+        allowed.length === 1
+          ? t('vault.marks.only', { name: allowed[0]?.name ?? '' })
+          : t('vault.marks.notFor', { names: names(kept) }),
+    });
+  if (item.ask) marks.push({ key: 'ask', icon: <Hand size={14} aria-hidden="true" />, words: t('vault.marks.ask') });
+  if (!marks.length) return null;
+  return (
+    <span className="vault-marks">
+      {marks.map((mark) => (
+        <span key={mark.key} className="pill vault-mark">
+          {mark.icon}
+          <bdi>{mark.words}</bdi>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function Who({ item, assistants, spaceName }: { item: VaultItem; assistants: AssistantView[]; spaceName: string }) {
+  const { t } = useTranslation();
+  const names = useNames();
+  const { kept, allowed } = split(item, assistants);
+  return (
+    <>
+      <ul className="vault-who">
+        {assistants.map((assistant) => {
+          const off = item.except.includes(assistant.id);
+          return (
+            <li key={assistant.id} className={`vault-who-item${off ? ' off' : ''}`}>
+              <AssistantMark assistant={assistant} size="small" />
+              <span className="label">
+                <bdi>{assistant.name}</bdi>
+              </span>
+              <span className="supporting">{off ? t('vault.access.mayNot') : t('vault.access.may')}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <p>
+        {!kept.length
+          ? t('vault.access.all', { space: spaceName })
+          : allowed.length
+            ? t('vault.access.allExcept', { names: names(kept) })
+            : t('vault.access.none')}
+      </p>
+      <p>{item.ask ? t('vault.access.askText') : t('vault.access.freeText')}</p>
+    </>
+  );
+}
+
+function AccessDialog({
+  item,
+  assistants,
+  spaceName,
+  path,
+  spaceId,
+  onClose,
+}: {
+  item: VaultItem;
+  assistants: AssistantView[];
+  spaceName: string;
+  path: string;
+  spaceId: string;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const ids = useId();
+  const [except, setExcept] = useState<string[]>(item.except);
+  const [mode, setMode] = useState<'all' | 'except'>(item.except.length ? 'except' : 'all');
+  const [ask, setAsk] = useState(item.ask);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setFailed(null);
+    try {
+      const body: VaultAccess = { except: mode === 'all' ? [] : except, ask };
+      await api<VaultItem>('PUT', `${path}/${item.id}/access`, body);
+      await queryClient.invalidateQueries({ queryKey: ['vault', spaceId] });
+      onClose();
+    } catch (cause) {
+      setFailed(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open busy={busy} title={t('vault.access.title')} onClose={onClose}>
+      <form className="stack vault-form" onSubmit={save} noValidate>
+        {failed && <Notice tone="error">{failed}</Notice>}
+        <fieldset className="plain-fieldset stack-8">
+          <legend className="label">{t('vault.access.assistantsIn', { space: spaceName })}</legend>
+          <label className="choice">
+            <input type="radio" name={`${ids}-mode`} checked={mode === 'all'} onChange={() => setMode('all')} />
+            <span className="tight">
+              <span className="label">{t('vault.access.allOption')}</span>
+              <span className="supporting">{t('vault.access.allHint')}</span>
+            </span>
+          </label>
+          <label className="choice">
+            <input type="radio" name={`${ids}-mode`} checked={mode === 'except'} onChange={() => setMode('except')} />
+            <span className="tight">
+              <span className="label">{t('vault.access.exceptOption')}</span>
+              <span className="supporting">{t('vault.access.exceptHint')}</span>
+            </span>
+          </label>
+          {mode === 'except' && (
+            <fieldset className="plain-fieldset stack-8 vault-except">
+              <legend className="label">{t('vault.access.keepFrom')}</legend>
+              <ul className="list-plain stack-8">
+                {assistants.map((assistant) => (
+                  <li key={assistant.id}>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={except.includes(assistant.id)}
+                        onChange={(event) =>
+                          setExcept((old) =>
+                            event.target.checked ? [...old, assistant.id] : old.filter((one) => one !== assistant.id),
+                          )
+                        }
+                      />
+                      <AssistantMark assistant={assistant} size="small" />
+                      <span className="tight">
+                        <span className="label">
+                          <bdi>{assistant.name}</bdi>
+                        </span>
+                        {assistant.about && (
+                          <span className="supporting" dir="auto">
+                            {assistant.about}
+                          </span>
+                        )}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </fieldset>
+          )}
+        </fieldset>
+        <fieldset className="plain-fieldset stack-8">
+          <legend className="label">{t('vault.access.when')}</legend>
+          <label className="choice">
+            <input type="radio" name={`${ids}-ask`} checked={!ask} onChange={() => setAsk(false)} />
+            <span className="tight">
+              <span className="label">{t('vault.access.free')}</span>
+              <span className="supporting">{t('vault.access.freeHint')}</span>
+            </span>
+          </label>
+          <label className="choice">
+            <input type="radio" name={`${ids}-ask`} checked={ask} onChange={() => setAsk(true)} />
+            <span className="tight">
+              <span className="label">{t('vault.access.ask')}</span>
+              <span className="supporting">{t('vault.access.askHint')}</span>
+            </span>
+          </label>
+        </fieldset>
         <div className="row spread vault-foot">
           <button type="button" className="button quiet" onClick={onClose} disabled={busy}>
             {t('common.cancel')}

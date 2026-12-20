@@ -1726,6 +1726,29 @@ export default interface Resources {
       }
     },
     "vault": {
+      "access": {
+        "all": "All assistants in {{space}}, also ones you add later.",
+        "allExcept": "All except {{names}}. Assistants you add later may use it too.",
+        "allHint": "Also ones you add later.",
+        "allOption": "All assistants",
+        "ask": "Ask me each time",
+        "askHint": "A card in the chat asks you before each use.",
+        "askText": "They ask you on a card in the chat before each use.",
+        "assistantsIn": "Assistants in {{space}}",
+        "change": "Change",
+        "exceptHint": "Assistants you add later may use it.",
+        "exceptOption": "All except the ones I choose",
+        "free": "Use it freely",
+        "freeHint": "They don’t ask you first.",
+        "freeText": "They use it without asking you.",
+        "keepFrom": "Keep it from",
+        "later": "This takes effect when assistants can use the vault.",
+        "may": "May use it",
+        "mayNot": "May not use it",
+        "none": "No assistant. It stays in the vault for you.",
+        "title": "Who may use it",
+        "when": "When they use it"
+      },
       "add": "Add an API key",
       "back": "Back to the vault",
       "clearSearch": "Clear the search",
@@ -1787,6 +1810,12 @@ export default interface Resources {
       },
       "loadFailed": "Couldn’t load the vault. Check your connection and try again.",
       "loading": "Loading the vault…",
+      "marks": {
+        "ask": "Asks each time",
+        "none": "No assistant",
+        "notFor": "Not for {{names}}",
+        "only": "Only {{name}}"
+      },
       "masked": "••••••••{{hint}}",
       "missing": "This item is no longer in the vault.",
       "more": "More actions for {{title}}",
