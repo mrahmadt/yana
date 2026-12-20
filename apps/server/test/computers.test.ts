@@ -238,6 +238,10 @@ describe('computers', () => {
     await owner.post(`/api/assistants/${main}/computer/start`);
     await yana.db.pool.query(`insert into computer_removals (kind, target_id) values ('assistant', $1)`, [main]);
     await tick();
+    // Within its first minute it waits: the deletion may still be under way.
+    expect((await yana.db.pool.query('select 1 from computer_removals')).rowCount).toBe(1);
+    await yana.db.pool.query(`update computer_removals set created_at = now() - interval '2 minutes'`);
+    await tick();
     expect(fake.computers.has(main)).toBe(true);
     expect((await yana.db.pool.query('select 1 from computer_removals')).rowCount).toBe(0);
   });

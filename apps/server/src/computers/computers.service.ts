@@ -231,11 +231,13 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       .limit(50);
     for (const row of waiting) {
       try {
-        // Recorded before a deletion that then failed: what it names is still there, and stays.
+        // Recorded before a deletion: while what it names is still there, it waits; after a minute, the deletion
+        // failed and the row goes.
         const table = row.kind === 'assistant' ? assistants : spaces;
         const [still] = await this.db.select({ id: table.id }).from(table).where(eq(table.id, row.targetId));
         if (still) {
-          await this.db.delete(computerRemovals).where(eq(computerRemovals.id, row.id));
+          if (row.createdAt.getTime() < Date.now() - MINUTE_MS)
+            await this.db.delete(computerRemovals).where(eq(computerRemovals.id, row.id));
           continue;
         }
         if (row.kind === 'assistant') await client.remove(row.targetId);
