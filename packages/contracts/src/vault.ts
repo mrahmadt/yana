@@ -145,3 +145,15 @@ export function apiKeyProblems(input: z.output<typeof ApiKeyInputSchema>, editin
   }
   return problems;
 }
+
+// Confirm it's you: for this long after the password, values can be shown and copied.
+export const VAULT_UNLOCK_MINUTES = 5;
+export const VaultUnlockSchema = z.object({ password: z.string().min(1).max(1000) });
+// `until`: an ISO time, or null when locked.
+export type VaultUnlock = { until: string | null };
+export const VaultValueSchema = z.object({ for: z.enum(['show', 'copy']) });
+export type VaultValue = { value: string };
+
+export const VAULT_HISTORY = 20;
+export const VAULT_EVENTS = ['added', 'changed', 'keyReplaced', 'access', 'shown', 'copied'] as const;
+export type VaultEvent = { id: string; what: (typeof VAULT_EVENTS)[number]; at: string };

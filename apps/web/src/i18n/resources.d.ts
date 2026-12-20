@@ -1752,6 +1752,9 @@ export default interface Resources {
       "add": "Add an API key",
       "back": "Back to the vault",
       "clearSearch": "Clear the search",
+      "copied": "{{label}} copied.",
+      "copyFailed": "Couldn’t copy. Use Show, then select and copy it yourself.",
+      "copyValue": "Copy {{what}}",
       "details": "Details",
       "edit": "Edit",
       "emptyText": "Save what your assistants will need to work for you.",
@@ -1760,7 +1763,8 @@ export default interface Resources {
         "address": "Address",
         "header": "Header {{name}}",
         "key": "Key",
-        "sent": "Sent"
+        "sent": "Sent",
+        "theKey": "the key"
       },
       "form": {
         "addHeader": "Add a header",
@@ -1799,6 +1803,19 @@ export default interface Resources {
         "value": "Value"
       },
       "full": "This vault is full: {{count}} items. Remove an item before you add another.",
+      "hideValue": "Hide {{what}}",
+      "history": {
+        "access": "Who may use it changed by you",
+        "added": "Added by you",
+        "changed": "Changed by you",
+        "copied": "Copied by you",
+        "failed": "Couldn’t load the history.",
+        "keyReplaced": "Key replaced by you",
+        "none": "Nothing yet.",
+        "note": "The 20 latest events. Uses by assistants are listed here too, once they can use the vault.",
+        "shown": "Shown to you",
+        "title": "History"
+      },
       "intro": "Keys, logins, cards and details that {{name}}’s assistants can use for you without seeing them. Only you can see this vault.",
       "keyDetail": "{{address}} · ••••{{hint}}",
       "kinds": {
@@ -1857,9 +1874,20 @@ export default interface Resources {
         "bearer": "As a bearer token (Authorization: Bearer …)",
         "header": "In its own header: {{name}}"
       },
-      "showLater": "You can’t show or copy a saved key yet.",
+      "showValue": "Show {{what}}",
       "title": "Vault",
-      "tryAgain": "Try again"
+      "tryAgain": "Try again",
+      "unlock": {
+        "confirm": "Confirm",
+        "left": "Values can be shown and copied for",
+        "lockNow": "Lock now",
+        "missing": "Enter your password.",
+        "password": "Password",
+        "text": "To show or copy saved values, enter the password you sign in with. Values can then be shown for 5 minutes.",
+        "title": "Confirm it’s you",
+        "wait": "Too many wrong passwords. Wait 15 minutes, then try again.",
+        "wrong": "That password isn’t right. Try again."
+      }
     },
     "voice": {
       "couldNotPlay": "Couldn’t play a sample.",

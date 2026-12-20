@@ -195,6 +195,77 @@ describe('vault: API keys', () => {
     expect((await owner.put(`${home.path}/${item.id}/access`, { except: [], ask: false })).json.except).toEqual([]);
   });
 
+  it('shows and copies a value only after Confirm it’s you, for 5 minutes, and lists the events', async () => {
+    const home = await space('Show');
+    const item = (await owner.post(home.path, notion)).json;
+    const value = (purpose: string, who = owner) => who.post(`${home.path}/${item.id}/value`, { for: purpose });
+    expect((await value('show')).status).toBe(403);
+    expect((await owner.get('/api/vault/unlock')).json).toEqual({ until: null });
+
+    const wrong = await owner.post('/api/vault/unlock', { password: 'not it' });
+    expect(wrong.status).toBe(400);
+    expect(wrong.json.message).toMatch(/isn’t right/);
+    const right = await owner.post('/api/vault/unlock', { password: 'correct horse 1' });
+    expect(right.status).toBe(200);
+    const left = new Date(right.json.until).getTime() - Date.now();
+    expect(left).toBeGreaterThan(4.9 * 60_000);
+    expect(left).toBeLessThanOrEqual(5 * 60_000);
+    expect((await owner.get('/api/vault/unlock')).json.until).toBe(right.json.until);
+
+    const shown = await value('show');
+    expect(shown.status).toBe(200);
+    expect(shown.json).toEqual({ value: KEY });
+    expect((await value('copy')).json).toEqual({ value: KEY });
+    // Another person, unlocked or not, never reaches it.
+    await other.post('/api/vault/unlock', { password: 'correct horse 2' });
+    expect((await value('show', other)).status).toBe(404);
+
+    await owner.patch(`${home.path}/${item.id}`, { ...notion, key: undefined, title: 'Notion again' });
+    await owner.patch(`${home.path}/${item.id}`, { ...notion, key: 'new-key-1234' });
+    await owner.put(`${home.path}/${item.id}/access`, { except: [], ask: true });
+    const history = (await owner.get(`${home.path}/${item.id}/history`)).json as { what: string }[];
+    expect(history.map((event) => event.what)).toEqual([
+      'access',
+      'keyReplaced',
+      'changed',
+      'copied',
+      'shown',
+      'added',
+    ]);
+    expect((await other.get(`${home.path}/${item.id}/history`)).status).toBe(404);
+
+    expect((await owner.request('DELETE', '/api/vault/unlock')).status).toBe(204);
+    expect((await value('show')).status).toBe(403);
+
+    // Only the 20 newest events stay.
+    await owner.post('/api/vault/unlock', { password: 'correct horse 1' });
+    for (let n = 0; n < 20; n++) await value('copy');
+    const kept = (await owner.get(`${home.path}/${item.id}/history`)).json as { what: string }[];
+    expect(kept).toHaveLength(20);
+    expect(kept.every((event) => event.what === 'copied')).toBe(true);
+    expect(
+      (await yana.db.pool.query('select count(*)::int as n from vault_events where item_id = $1', [item.id])).rows[0].n,
+    ).toBe(20);
+    await owner.request('DELETE', '/api/vault/unlock');
+  });
+
+  it('waits after five wrong passwords, and the window ends with the session', async () => {
+    const third = yana.browser();
+    const person = { name: 'Lina', email: 'lina@example.com', password: 'correct horse 3' };
+    await owner.post('/api/people', person);
+    await third.post('/api/auth/sign-in/email', { email: person.email, password: person.password });
+    for (let n = 0; n < 5; n++) expect((await third.post('/api/vault/unlock', { password: 'nope' })).status).toBe(400);
+    const waiting = await third.post('/api/vault/unlock', { password: person.password });
+    expect(waiting.status).toBe(429);
+
+    const fourth = yana.browser();
+    await fourth.post('/api/auth/sign-in/email', { email: 'sam@example.com', password: 'correct horse 1' });
+    expect((await fourth.post('/api/vault/unlock', { password: 'correct horse 1' })).status).toBe(200);
+    const before = (await yana.db.pool.query('select count(*)::int as n from vault_unlocks')).rows[0].n;
+    await fourth.post('/api/auth/sign-out', {});
+    expect((await yana.db.pool.query('select count(*)::int as n from vault_unlocks')).rows[0].n).toBe(before - 1);
+  });
+
   it('keeps each vault to its person and its space, and goes with the space', async () => {
     const home = await space('Private');
     const elsewhere = await space('Elsewhere');

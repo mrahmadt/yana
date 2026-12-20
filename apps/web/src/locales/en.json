@@ -1764,7 +1764,8 @@
       "address": "Address",
       "key": "Key",
       "sent": "Sent",
-      "header": "Header {{name}}"
+      "header": "Header {{name}}",
+      "theKey": "the key"
     },
     "masked": "••••••••{{hint}}",
     "sent": {
@@ -1772,7 +1773,6 @@
       "header": "In its own header: {{name}}",
       "basic": "As Basic sign-in, user name {{name}}"
     },
-    "showLater": "You can’t show or copy a saved key yet.",
     "saved": "{{title}} saved.",
     "removed": "{{title}} removed.",
     "removeTitle": "Remove {{title}}?",
@@ -1864,6 +1864,34 @@
       "freeHint": "They don’t ask you first.",
       "ask": "Ask me each time",
       "askHint": "A card in the chat asks you before each use."
+    },
+    "showValue": "Show {{what}}",
+    "hideValue": "Hide {{what}}",
+    "copyValue": "Copy {{what}}",
+    "copied": "{{label}} copied.",
+    "copyFailed": "Couldn’t copy. Use Show, then select and copy it yourself.",
+    "unlock": {
+      "title": "Confirm it’s you",
+      "text": "To show or copy saved values, enter the password you sign in with. Values can then be shown for 5 minutes.",
+      "password": "Password",
+      "confirm": "Confirm",
+      "missing": "Enter your password.",
+      "wrong": "That password isn’t right. Try again.",
+      "wait": "Too many wrong passwords. Wait 15 minutes, then try again.",
+      "left": "Values can be shown and copied for",
+      "lockNow": "Lock now"
+    },
+    "history": {
+      "title": "History",
+      "none": "Nothing yet.",
+      "failed": "Couldn’t load the history.",
+      "note": "The 20 latest events. Uses by assistants are listed here too, once they can use the vault.",
+      "added": "Added by you",
+      "changed": "Changed by you",
+      "keyReplaced": "Key replaced by you",
+      "access": "Who may use it changed by you",
+      "shown": "Shown to you",
+      "copied": "Copied by you"
     }
   }
 }

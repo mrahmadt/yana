@@ -3,11 +3,15 @@ import {
   ApiKeyInputSchema,
   apiKeyProblems,
   keyAddress,
+  VAULT_HISTORY,
   VAULT_LIMIT,
   VaultAccessSchema,
+  type VaultEvent,
   type VaultItem,
   type VaultList,
   type VaultProblem,
+  type VaultValue,
+  VaultValueSchema,
 } from '@app/contracts';
 import { isPublicAddress } from '@app/search';
 import {
@@ -16,7 +20,9 @@ import {
   ConflictException,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
+  Header,
   HttpCode,
   Inject,
   NotFoundException,
@@ -28,14 +34,16 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, count, eq, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db';
-import { assistants, spaces, vaultItemExclusions, vaultItems } from '../db/schema';
+import { assistants, spaces, vaultEvents, vaultItemExclusions, vaultItems } from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
-import { sealValue } from './seal';
+import { recordEvent } from './events';
+import { openValue, sealValue } from './seal';
+import { VaultUnlocks } from './unlock.controller';
 
 // The server's words for a problem; the web shows its own.
 const SAID: Record<VaultProblem, string> = {
@@ -116,6 +124,7 @@ export class VaultController {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(SECRET_BOX) private readonly box: SecretBox,
+    @Inject(VaultUnlocks) private readonly unlocks: VaultUnlocks,
   ) {}
 
   // The person's own space, or 404: nobody else, the admin included, learns that a vault exists.
@@ -209,6 +218,7 @@ export class VaultController {
         })
         .returning(columns);
       if (!added) throw new Error('The item was not saved');
+      await recordEvent(tx, id, 'added');
       return added;
     });
     return view(row);
@@ -224,19 +234,23 @@ export class VaultController {
     const userId = await this.owner(request, spaceId);
     const { input, details, address } = checked(body, true);
     const key = input.key || null;
-    const [row] = await this.db
-      .update(vaultItems)
-      .set({
-        title: input.title,
-        note: input.note,
-        address,
-        details,
-        ...(key && { sealed: sealValue(this.box, id, key), hint: hintOf(key) }),
-        updatedAt: new Date(),
-      })
-      .where(this.mine(userId, spaceId, id))
-      .returning(columns);
-    if (!row) throw new NotFoundException('This item is no longer in the vault');
+    const row = await this.db.transaction(async (tx) => {
+      const [changed] = await tx
+        .update(vaultItems)
+        .set({
+          title: input.title,
+          note: input.note,
+          address,
+          details,
+          ...(key && { sealed: sealValue(this.box, id, key), hint: hintOf(key) }),
+          updatedAt: new Date(),
+        })
+        .where(this.mine(userId, spaceId, id))
+        .returning(columns);
+      if (!changed) throw new NotFoundException('This item is no longer in the vault');
+      await recordEvent(tx, id, key ? 'keyReplaced' : 'changed');
+      return changed;
+    });
     return this.viewed(row);
   }
 
@@ -268,6 +282,7 @@ export class VaultController {
       await tx.delete(vaultItemExclusions).where(eq(vaultItemExclusions.itemId, id));
       if (except.length)
         await tx.insert(vaultItemExclusions).values(except.map((assistantId) => ({ itemId: id, assistantId })));
+      await recordEvent(tx, id, 'access');
       return item;
     });
     return this.viewed(row);
@@ -287,5 +302,50 @@ export class VaultController {
       .where(this.mine(userId, spaceId, id))
       .returning({ id: vaultItems.id });
     if (!gone.length) throw new NotFoundException('This item is no longer in the vault');
+  }
+
+  // The saved value, to show or copy, after Confirm it's you. A POST, so that no cache or address log keeps it.
+  @Post(':id/value')
+  @HttpCode(200)
+  @Header('cache-control', 'no-store')
+  async value(
+    @Req() request: AuthedRequest,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<VaultValue> {
+    const userId = await this.owner(request, spaceId);
+    const { for: purpose } = parseBody(VaultValueSchema, body);
+    const [row] = await this.db
+      .select({ sealed: vaultItems.sealed })
+      .from(vaultItems)
+      .where(this.mine(userId, spaceId, id));
+    if (!row) throw new NotFoundException('This item is no longer in the vault');
+    if (!(await this.unlocks.until(request))) throw new ForbiddenException('locked: Confirm it’s you first.');
+    const value = openValue(this.box, id, row.sealed);
+    await recordEvent(this.db, id, purpose === 'show' ? 'shown' : 'copied');
+    return { value };
+  }
+
+  @Get(':id/history')
+  @Header('cache-control', 'no-store')
+  async history(
+    @Req() request: AuthedRequest,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<VaultEvent[]> {
+    const userId = await this.owner(request, spaceId);
+    const [item] = await this.db
+      .select({ id: vaultItems.id })
+      .from(vaultItems)
+      .where(this.mine(userId, spaceId, id));
+    if (!item) throw new NotFoundException('This item is no longer in the vault');
+    const rows = await this.db
+      .select({ id: vaultEvents.id, what: vaultEvents.what, at: vaultEvents.at })
+      .from(vaultEvents)
+      .where(eq(vaultEvents.itemId, id))
+      .orderBy(desc(vaultEvents.at), desc(vaultEvents.id))
+      .limit(VAULT_HISTORY);
+    return rows.map((row) => ({ ...row, at: row.at.toISOString() }));
   }
 }

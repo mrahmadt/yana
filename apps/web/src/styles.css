@@ -4885,3 +4885,21 @@ a.file-row-name:hover {
 .vault-except .check {
   gap: var(--space-12);
 }
+
+.vault-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-4);
+}
+
+.vault-unlocked > .row {
+  flex: 1;
+}
+
+.list.vault-history > li {
+  align-items: baseline;
+}
+
+.vault-field > .vault-said {
+  grid-column: 1 / -1;
+}
