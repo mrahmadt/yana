@@ -4,6 +4,7 @@ import {
   apiKeyProblems,
   keyAddress,
   VAULT_LIMIT,
+  VaultAccessSchema,
   type VaultItem,
   type VaultList,
   type VaultProblem,
@@ -23,12 +24,13 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, count, eq } from 'drizzle-orm';
+import { and, asc, count, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db';
-import { spaces, vaultItems } from '../db/schema';
+import { assistants, spaces, vaultItemExclusions, vaultItems } from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import type { SecretBox } from '../secret-box';
@@ -61,12 +63,13 @@ const columns = {
   address: vaultItems.address,
   details: vaultItems.details,
   hint: vaultItems.hint,
+  ask: vaultItems.ask,
   createdAt: vaultItems.createdAt,
   updatedAt: vaultItems.updatedAt,
 };
 type Row = Omit<typeof vaultItems.$inferSelect, 'userId' | 'spaceId' | 'sealed'>;
 
-function view(row: Row): VaultItem {
+function view(row: Row, except: string[] = []): VaultItem {
   const details = row.details as Details;
   return {
     id: row.id,
@@ -79,6 +82,8 @@ function view(row: Row): VaultItem {
     basicUser: details.basicUser ?? null,
     headers: details.headers ?? [],
     hint: row.hint,
+    except,
+    ask: row.ask,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -124,6 +129,23 @@ export class VaultController {
     return userId;
   }
 
+  // The assistants kept from each of the items, by item.
+  private async exclusions(itemIds: string[]) {
+    const kept = new Map<string, string[]>();
+    if (!itemIds.length) return kept;
+    const rows = await this.db
+      .select()
+      .from(vaultItemExclusions)
+      .where(inArray(vaultItemExclusions.itemId, itemIds))
+      .orderBy(asc(vaultItemExclusions.assistantId));
+    for (const row of rows) kept.set(row.itemId, [...(kept.get(row.itemId) ?? []), row.assistantId]);
+    return kept;
+  }
+
+  private async viewed(row: Row) {
+    return view(row, (await this.exclusions([row.id])).get(row.id));
+  }
+
   private mine(userId: string, spaceId: string, id: string) {
     return and(eq(vaultItems.id, id), eq(vaultItems.spaceId, spaceId), eq(vaultItems.userId, userId));
   }
@@ -136,7 +158,8 @@ export class VaultController {
       .from(vaultItems)
       .where(and(eq(vaultItems.spaceId, spaceId), eq(vaultItems.userId, userId)))
       .orderBy(asc(vaultItems.kind), asc(vaultItems.title));
-    return { items: rows.map(view), limit: VAULT_LIMIT };
+    const kept = await this.exclusions(rows.map((row) => row.id));
+    return { items: rows.map((row) => view(row, kept.get(row.id))), limit: VAULT_LIMIT };
   }
 
   @Get(':id')
@@ -151,7 +174,7 @@ export class VaultController {
       .from(vaultItems)
       .where(this.mine(userId, spaceId, id));
     if (!row) throw new NotFoundException('This item is no longer in the vault');
-    return view(row);
+    return this.viewed(row);
   }
 
   @Post()
@@ -214,7 +237,40 @@ export class VaultController {
       .where(this.mine(userId, spaceId, id))
       .returning(columns);
     if (!row) throw new NotFoundException('This item is no longer in the vault');
-    return view(row);
+    return this.viewed(row);
+  }
+
+  // Who may use the item: every assistant of the space but the ones kept from it, and whether they ask first.
+  @Put(':id/access')
+  async access(
+    @Req() request: AuthedRequest,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<VaultItem> {
+    const userId = await this.owner(request, spaceId);
+    const input = parseBody(VaultAccessSchema, body);
+    const except = [...new Set(input.except)];
+    const row = await this.db.transaction(async (tx) => {
+      const [item] = await tx
+        .update(vaultItems)
+        .set({ ask: input.ask, updatedAt: new Date() })
+        .where(this.mine(userId, spaceId, id))
+        .returning(columns);
+      if (!item) throw new NotFoundException('This item is no longer in the vault');
+      const found = except.length
+        ? await tx
+            .select({ id: assistants.id })
+            .from(assistants)
+            .where(and(inArray(assistants.id, except), eq(assistants.spaceId, spaceId)))
+        : [];
+      if (found.length !== except.length) throw new BadRequestException('except: Choose assistants of this space.');
+      await tx.delete(vaultItemExclusions).where(eq(vaultItemExclusions.itemId, id));
+      if (except.length)
+        await tx.insert(vaultItemExclusions).values(except.map((assistantId) => ({ itemId: id, assistantId })));
+      return item;
+    });
+    return this.viewed(row);
   }
 
   // The value is erased with its row at once; nothing keeps a copy.
