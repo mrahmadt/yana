@@ -17,7 +17,31 @@ import {
   usageTokens,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, ChevronLeft, Globe2, History, KeyRound, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
+import type { TFunction } from 'i18next';
+import {
+  Bell,
+  Bot,
+  CalendarPlus,
+  ChevronLeft,
+  CircleCheck,
+  CircleMinus,
+  CircleStop,
+  CircleX,
+  Clock,
+  Globe2,
+  History,
+  Hourglass,
+  KeyRound,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  SkipForward,
+  Square,
+  Trash2,
+  TriangleAlert,
+  Webhook,
+} from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useLocation, useOutletContext, useParams } from 'react-router';
@@ -125,12 +149,56 @@ export function When({
   );
 }
 
+type Translate = TFunction;
+
+// "today 8:00 AM", "yesterday 8:00 AM", "Dec 18, 8:00 AM", in the routine's time zone. `title` starts with a capital.
+function dayTime(t: Translate, at: string, timeZone: string, title = false): string {
+  const day = (when: number) =>
+    formatDate(new Date(when), { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const now = Date.now();
+  const which =
+    day(Date.parse(at)) === day(now)
+      ? 'today'
+      : day(Date.parse(at)) === day(now - 86_400_000)
+        ? 'yesterday'
+        : day(Date.parse(at)) === day(now + 86_400_000)
+          ? 'tomorrow'
+          : 'other';
+  const time = formatDate(at, { timeZone, timeStyle: 'short' });
+  const sameYear =
+    formatDate(at, { timeZone, year: 'numeric' }) === formatDate(new Date(now), { timeZone, year: 'numeric' });
+  const date = formatDate(at, { timeZone, month: 'short', day: 'numeric', ...(!sameYear && { year: 'numeric' }) });
+  const values = { time, date };
+  if (title)
+    return which === 'today'
+      ? t('routines.dayTitle.today', values)
+      : which === 'yesterday'
+        ? t('routines.dayTitle.yesterday', values)
+        : which === 'tomorrow'
+          ? t('routines.dayTitle.tomorrow', values)
+          : t('routines.dayTitle.other', values);
+  return which === 'today'
+    ? t('routines.day.today', values)
+    : which === 'yesterday'
+      ? t('routines.day.yesterday', values)
+      : which === 'tomorrow'
+        ? t('routines.day.tomorrow', values)
+        : t('routines.day.other', values);
+}
+
+function duration(t: Translate, from?: string, to?: string): string | null {
+  if (!from || !to) return null;
+  const seconds = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000));
+  return seconds < 120
+    ? t('routines.runs.seconds', { amount: formatNumber(seconds) })
+    : t('routines.runs.minutes', { amount: formatNumber(Math.round(seconds / 60)) });
+}
+
 function RunUsage({ usage }: { usage: NonNullable<RoutineRun['usage']> }) {
   const { t } = useTranslation();
   const tokens = usageTokens(usage);
   return (
-    <div className="row supporting">
-      <span>{t('routines.calls', { count: usage.calls, amount: formatNumber(usage.calls) })}</span>
+    <>
       {(usage.input !== null || usage.output !== null) && (
         <span>{t('routines.tokens', { count: tokens, amount: formatNumber(tokens) })}</span>
       )}
@@ -139,11 +207,45 @@ function RunUsage({ usage }: { usage: NonNullable<RoutineRun['usage']> }) {
           ? t('usage.noPrice')
           : t(usage.unpriced ? 'routines.partialEstimate' : 'routines.estimate', { amount: formatUsd(usage.usd) })}
       </span>
-    </div>
+    </>
   );
 }
 
-function RunHistory({ path, userId }: { path: string; userId: string }) {
+type Outcome = 'reported' | 'sent' | 'quiet' | 'failed' | 'skipped' | 'stopped';
+const outcomeOf = (run: RoutineRun, reminder: boolean): Outcome | null =>
+  run.status === 'running' ? null : run.status === 'complete' ? (reminder ? 'sent' : 'reported') : run.status;
+const OUTCOME_ICON = {
+  reported: CircleCheck,
+  sent: CircleCheck,
+  quiet: CircleMinus,
+  failed: CircleX,
+  skipped: SkipForward,
+  stopped: CircleStop,
+} as const;
+const OUTCOME_TONE: Record<Outcome, string> = {
+  reported: 'ok',
+  sent: 'ok',
+  quiet: '',
+  failed: 'error',
+  skipped: '',
+  stopped: '',
+};
+
+// The routine's last runs: what is happening now, a count of the results, then a timeline.
+function RunHistory({
+  path,
+  userId,
+  reminder,
+  chat,
+  stop,
+}: {
+  path: string;
+  userId: string;
+  reminder: boolean;
+  chat: string;
+  // Stop for the run that is working or waiting, or Run now when none is.
+  stop: ReactNode;
+}) {
   const { t } = useTranslation();
   const history = useQuery({
     queryKey: ['routine-history', userId, path],
@@ -159,59 +261,95 @@ function RunHistory({ path, userId }: { path: string; userId: string }) {
         <Button onClick={() => void history.refetch()}>{t('chat.tryAgain')}</Button>
       </Notice>
     );
-  if (!history.data.length) return <p className="supporting">{t('routines.noRuns')}</p>;
+  const current = history.data.find((run) => run.status === 'running');
+  const past = history.data.filter((run) => run.status !== 'running');
+  const counts = new Map<Outcome, number>();
+  for (const run of past) {
+    const outcome = outcomeOf(run, reminder);
+    if (outcome) counts.set(outcome, (counts.get(outcome) ?? 0) + 1);
+  }
+  const at = (run: RoutineRun, when: string) => formatDate(when, { timeZone: run.timeZone, timeStyle: 'short' });
   return (
-    <ul className="list">
-      {history.data.map((run) => {
-        const stamp = (at: string) =>
-          formatDate(at, { timeZone: run.timeZone, dateStyle: 'medium', timeStyle: 'short' });
-        const started = run.startedAt ?? run.firedAt;
-        const neverStarted = !run.startedAt && run.status !== 'complete' && run.status !== 'quiet';
-        const late = !run.manual && !neverStarted && Date.parse(started) >= Date.parse(run.dueAt) + 60_000;
-        return (
-          <li key={run.id}>
-            <div className="stack-8">
-              {(run.manual || run.startedAt || run.status !== 'complete') && (
-                <span className="label">
-                  {t(
-                    run.status === 'running' && run.retryAt
-                      ? 'routines.status.waiting'
-                      : `routines.status.${run.status}`,
-                  )}
+    <div className="stack">
+      {current ? (
+        <div className={current.retryAt ? 'routine-now waiting' : 'routine-now'} role="status">
+          <div className="routine-now-head">
+            <span className="routine-now-title">
+              {current.retryAt ? <Hourglass size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
+              {t(current.retryAt ? 'routines.runs.nowWaiting' : 'routines.runs.nowRunning')}
+            </span>
+            {stop}
+          </div>
+          <span>
+            {t(current.manual ? 'routines.runs.startedByYouAt' : 'routines.runs.startedAt', {
+              at: dayTime(t, current.startedAt ?? current.firedAt, current.timeZone),
+            })}{' '}
+            {current.retryAt && t('routines.runs.nextTry', { at: at(current, current.retryAt) })}
+          </span>
+          {current.failure && current.failure !== 'offline' && (
+            <span className="supporting">{t(`routines.failure.${current.failure}`)}</span>
+          )}
+        </div>
+      ) : (
+        <div className="row">{stop}</div>
+      )}
+      {counts.size > 0 && (
+        <ul className="routine-counts" aria-label={t('routines.history')}>
+          {[...counts].map(([outcome, count]) => {
+            const Icon = OUTCOME_ICON[outcome];
+            return (
+              <li key={outcome} className={`routine-count ${OUTCOME_TONE[outcome]}`}>
+                <Icon size={14} aria-hidden="true" />
+                {t(`routines.runs.count.${outcome}`, { count })}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {!history.data.length && <p className="supporting">{t('routines.noRuns')}</p>}
+      {past.length > 0 && (
+        <ol className="routine-timeline">
+          {past.map((run) => {
+            const outcome = outcomeOf(run, reminder) as Outcome;
+            const Icon = OUTCOME_ICON[outcome];
+            const started = run.startedAt ?? run.firedAt;
+            const late = !run.manual && run.startedAt && Date.parse(run.startedAt) >= Date.parse(run.dueAt) + 60_000;
+            const took = duration(t, run.startedAt, run.finishedAt);
+            // A run that never started shows when it was due.
+            const shown = outcome === 'skipped' || !run.startedAt ? run.dueAt : started;
+            return (
+              <li key={run.id} className="routine-run">
+                <span className={`routine-timeline-sign ${OUTCOME_TONE[outcome]}`}>
+                  <Icon size={16} aria-hidden="true" />
                 </span>
-              )}
-              <span>
-                {t(
-                  neverStarted
-                    ? run.manual
-                      ? 'routines.queuedAt'
-                      : 'routines.scheduledFor'
-                    : run.manual
-                      ? 'routines.manual'
-                      : 'routines.fired',
-                  {
-                    at: stamp(neverStarted && !run.manual ? run.dueAt : started),
-                  },
-                )}
-              </span>
-              {run.events > 0 && (
-                <span className="supporting">{t('routines.webhook.events', { count: run.events })}</span>
-              )}
-              {run.retryAt && <span>{t('routines.retryAt', { at: stamp(run.retryAt) })}</span>}
-              {run.retried && <span className="supporting">{t('routines.retried')}</span>}
-              {/* A run that waits says why only when someone must act; an outage ends by itself. */}
-              {run.failure && !(run.retryAt && run.failure === 'offline') && (
-                <span>{t(`routines.failure.${run.failure}`)}</span>
-              )}
-              {late && <span className="supporting">{t('routines.due', { at: stamp(run.dueAt) })}</span>}
-              {run.missed > 0 && <span>{t('routines.missed', { count: run.missed })}</span>}
-              <span className="supporting">{run.timeZone}</span>
-              {run.usage && <RunUsage usage={run.usage} />}
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+                <div className="routine-timeline-body">
+                  <div className="routine-timeline-head">
+                    <span className="label">{t(`routines.runs.${outcome}`)}</span>
+                    <span className="supporting">{dayTime(t, shown, run.timeZone, true)}</span>
+                  </div>
+                  {run.manual && <span className="supporting">{t('routines.runs.byYou')}</span>}
+                  {run.events > 0 && (
+                    <span className="supporting">{t('routines.webhook.events', { count: run.events })}</span>
+                  )}
+                  {outcome === 'skipped' && <span className="supporting">{t('routines.runs.skippedWhy')}</span>}
+                  {run.failure && <span className="supporting">{t(`routines.failure.${run.failure}`)}</span>}
+                  {run.retried && <span className="supporting">{t('routines.retried')}</span>}
+                  {late && <span className="supporting">{t('routines.runs.late', { at: at(run, run.dueAt) })}</span>}
+                  {run.missed > 0 && <span className="supporting">{t('routines.missed', { count: run.missed })}</span>}
+                  {(took || run.usage || (outcome === 'reported' && !reminder)) && (
+                    <span className="routine-timeline-meta">
+                      {took && <span>{took}</span>}
+                      {run.usage && <RunUsage usage={run.usage} />}
+                      {outcome === 'reported' && <Link to={chat}>{t('routines.openChat')}</Link>}
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
   );
 }
 
@@ -285,13 +423,61 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
     return <Loading shape="rows" label={t('routines.loading')} page />;
   }
   const { timeZone, routines } = list.data;
-  const attention = routines.filter(needsAttention);
-  const groups = attention.length
-    ? [
-        { label: t('routines.attention'), rows: attention },
-        { label: t('routines.others'), rows: routines.filter((r) => !needsAttention(r)) },
-      ]
-    : [{ label: null, rows: routines }];
+  // A task waiting for the AI service needs attention too: it may need the admin.
+  const urgent = (r: Routine) => needsAttention(r) || (r.kind === 'work' && !!r.running && !!r.retryAt);
+  const groups = [
+    { id: 'attention', label: t('routines.attention'), rows: routines.filter(urgent) },
+    { id: 'tasks', label: t('routines.tasks'), rows: routines.filter((r) => r.kind === 'work' && !urgent(r)) },
+    { id: 'reminders', label: t('routines.reminders'), rows: routines.filter((r) => r.kind !== 'work') },
+  ];
+  // The schedule line: the pattern or the date, or how a task without one starts.
+  const scheduleText = (r: Routine): ReactNode => {
+    const when = scheduleOf(r);
+    if (!when) return r.kind === 'work' ? t(r.webhook ? 'routines.row.webhook' : 'routines.row.manualOnly') : null;
+    if (when.repeat && when.start) return <RepeatDescription repeat={when.repeat} time={when.start.time} />;
+    return <When reminder={{ ...when, enabled: true, done: false }} timeZone={timeZone} />;
+  };
+  // One status line, with a sign as well as words: the last result, what happens now, and what comes next.
+  type Status = { tone: string; Icon: typeof CircleCheck; text: string };
+  const statusOf = (r: Routine): Status | null => {
+    const when = scheduleOf(r);
+    const next = when?.enabled && !when.done && when.next?.[0];
+    const state: string | null = when?.done
+      ? t('routines.row.ended')
+      : (when && !when.enabled) || (r.kind === 'work' && r.webhook && !r.enabled)
+        ? t('routines.row.paused')
+        : null;
+    if (r.kind !== 'work') {
+      if (when?.done)
+        return { tone: '', Icon: CircleCheck, text: t(when.repeat ? 'routines.row.ended' : 'routines.runs.sent') };
+      if (!when?.enabled) return { tone: '', Icon: Pause, text: t('routines.row.paused') };
+      return next ? { tone: '', Icon: Clock, text: t('routines.row.next', { at: dayTime(t, next, timeZone) }) } : null;
+    }
+    if (r.running && r.retryAt)
+      return {
+        tone: 'warning',
+        Icon: Hourglass,
+        text: t('routines.row.waiting', { at: dayTime(t, r.retryAt, timeZone) }),
+      };
+    if (r.autoPaused) return { tone: 'error', Icon: TriangleAlert, text: t('routines.row.autoPaused') };
+    const at = r.lastRunAt ? dayTime(t, r.lastRunAt, timeZone) : '';
+    const last: Status =
+      r.failure || r.lastStatus === 'failed'
+        ? { tone: 'error', Icon: CircleX, text: t('routines.row.failed', { at }) }
+        : r.lastStatus === 'complete'
+          ? { tone: 'ok', Icon: CircleCheck, text: t('routines.row.reported', { at }) }
+          : r.lastStatus === 'quiet' || r.lastStatus === 'stopped' || r.lastStatus === 'skipped'
+            ? {
+                tone: '',
+                Icon: r.lastStatus === 'quiet' ? CircleMinus : r.lastStatus === 'stopped' ? CircleStop : SkipForward,
+                text: t(`routines.row.${r.lastStatus}`, { at }),
+              }
+            : { tone: '', Icon: Clock, text: t('routines.row.notRun') };
+    if (state) return { ...last, text: t('routines.row.withState', { status: last.text, state }) };
+    return next
+      ? { ...last, text: t('routines.row.withNext', { status: last.text, at: dayTime(t, next, timeZone) }) }
+      : last;
+  };
   const history = routines.find((row) => row.id === historyId);
   const hook = routines.find((row) => row.id === hookId);
   const chat = `/s/${assistant.data.spaceId}/a/${assistantId}`;
@@ -429,19 +615,19 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
         </Button>
       }
     >
-      <div className="stack-8">
-        <Zone timeZone={timeZone} />
-        {(routines.length > 0 || list.data?.paused) && (
-          <Switch
-            label={t('routines.pauseAll.label')}
-            description={
-              list.data?.paused ? t('routines.pauseAll.on') : t('routines.pauseAll.hint', { name: assistant.data.name })
-            }
-            checked={!!list.data?.paused}
-            busy={busy}
-            onChange={(paused) => void pauseAll(paused)}
-          />
-        )}
+      <div className="stack">
+        <div className="routines-bar">
+          <Zone timeZone={timeZone} />
+          {(routines.length > 0 || list.data.paused) && (
+            <Switch
+              label={t('routines.pauseAll.label')}
+              checked={list.data.paused}
+              busy={busy}
+              onChange={(paused) => void pauseAll(paused)}
+            />
+          )}
+        </div>
+        {list.data.paused && <Notice>{t('routines.pauseAll.on')}</Notice>}
         {full && <Notice>{t('routines.limit', { max: formatNumber(ROUTINE_LIMIT) })}</Notice>}
         {failure && (
           <Notice tone="error">
@@ -495,47 +681,68 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
           groups
             .filter((group) => group.rows.length > 0)
             .map((group) => (
-              <section key={group.label} className="stack-8">
-                {group.label && <h2>{group.label}</h2>}
-                <ul className="list routines-list">
+              <section key={group.id} className="stack-8" aria-labelledby={`routines-${group.id}`}>
+                <h2 className="routines-group" id={`routines-${group.id}`}>
+                  {group.label}
+                </h2>
+                <ul className="routines-list">
                   {group.rows.map((r) => {
                     const when = scheduleOf(r);
                     const webhook = r.kind === 'work' && r.webhook;
+                    const running = r.kind === 'work' && !!r.running;
+                    const autoPaused = r.kind === 'work' && r.autoPaused;
+                    const switchable = !running && !autoPaused && (webhook || (!!when && !when.done));
+                    const status = statusOf(r);
+                    const TypeIcon = r.kind !== 'work' ? Bell : webhook ? Webhook : Bot;
+                    const schedule = scheduleText(r);
+                    const lines = (
+                      <span className="routine-lines">
+                        {schedule && (
+                          <span>
+                            {urgent(r) && r.kind === 'work' ? t('routines.row.task', { when: '' }) : null}
+                            {schedule}
+                          </span>
+                        )}
+                        {running && !r.retryAt ? (
+                          <Waiting label={t('routines.row.running')} kite={assistant.data.kite} />
+                        ) : (
+                          status && (
+                            <span className={`routine-status ${status.tone}`} role="status">
+                              <status.Icon className="routine-status-sign" size={15} aria-hidden="true" />
+                              <span>{status.text}</span>
+                            </span>
+                          )
+                        )}
+                        {r.kind === 'work' && (r.autoPaused || r.failure || r.retryAt) && (
+                          <span>
+                            {r.running && r.retryAt
+                              ? (r.waitingFor === 'auth' || r.waitingFor === 'limit') &&
+                                t(`routines.failure.${r.waitingFor}`)
+                              : r.failure && t(`routines.failure.${r.failure}`)}
+                          </span>
+                        )}
+                      </span>
+                    );
                     return (
-                      <li key={r.id} id={r.id}>
+                      <li key={r.id} id={r.id} className={urgent(r) ? 'routine-row attention' : 'routine-row'}>
+                        <span className="routine-type" aria-hidden="true">
+                          <TypeIcon size={18} />
+                        </span>
                         <div className="grow stack-8">
-                          {webhook && !r.autoPaused ? (
+                          {switchable ? (
                             <Switch
                               label={titleOf(r)}
-                              checked={r.enabled}
+                              checked={webhook ? r.enabled : !!when?.enabled}
                               busy={busy}
-                              description={t(r.enabled ? 'routines.webhook.when' : 'routines.webhook.paused')}
+                              description={lines}
                               onChange={(enabled) => void change('PATCH', r.id, { enabled })}
                             />
-                          ) : !when || when.done || (r.kind === 'work' && (r.running || r.autoPaused)) ? (
+                          ) : (
                             <div className="switch-text">
                               <span className="label" dir="auto">
                                 {titleOf(r)}
                               </span>
-                              {when && (
-                                <span className="supporting">
-                                  <When reminder={when} timeZone={timeZone} paused={!when.enabled} />
-                                </span>
-                              )}
-                            </div>
-                          ) : (
-                            <Switch
-                              label={titleOf(r)}
-                              checked={when.enabled}
-                              busy={busy}
-                              description={<When reminder={when} timeZone={timeZone} paused={!when.enabled} />}
-                              onChange={(enabled) => void change('PATCH', r.id, { enabled })}
-                            />
-                          )}
-                          {r.kind === 'work' && needsAttention(r) && (
-                            <div className="tight">
-                              {r.failure && <p>{t(`routines.failure.${r.failure}`)}</p>}
-                              {r.autoPaused && <p className="supporting">{t('routines.autoPaused')}</p>}
+                              <span className="supporting">{lines}</span>
                             </div>
                           )}
                           {r.kind === 'work' && r.openWork && (
@@ -574,46 +781,29 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                               })}
                             </p>
                           )}
-                          {r.kind === 'work' && (
-                            <div className="row spread">
-                              {r.running && r.retryAt ? (
-                                <span role="status" className="tight">
-                                  <span className="supporting">
-                                    {t('routines.retryAt', {
-                                      at: formatDate(r.retryAt, { timeZone, dateStyle: 'medium', timeStyle: 'short' }),
-                                    })}
-                                  </span>
-                                  {(r.waitingFor === 'auth' || r.waitingFor === 'limit') && (
-                                    <span className="supporting">{t(`routines.failure.${r.waitingFor}`)}</span>
-                                  )}
-                                </span>
-                              ) : r.running ? (
-                                <Waiting label={t('routines.status.running')} kite={assistant.data.kite} />
-                              ) : r.autoPaused ? (
-                                <Button
-                                  variant="primary"
-                                  disabled={busy}
-                                  onClick={() => void change('PATCH', r.id, { enabled: true })}
-                                >
-                                  {t('routines.resume')}
-                                </Button>
-                              ) : (
-                                <span className="row supporting" role="status">
-                                  {r.lastStatus ? t(`routines.status.${r.lastStatus}`) : t('routines.onDemand')}
-                                  {r.lastStatus === 'complete' && <Link to={chat}>{t('routines.openChat')}</Link>}
-                                </span>
-                              )}
-                              {runButton(r)}
-                            </div>
-                          )}
                           {failedId === r.id && problem}
                           {sent === r.id && sentNotice}
                         </div>
+                        {(autoPaused || running) && (
+                          <span className="routine-row-action">
+                            {autoPaused ? (
+                              <Button
+                                variant="tonal"
+                                disabled={busy}
+                                onClick={() => void change('PATCH', r.id, { enabled: true })}
+                              >
+                                {t('routines.resume')}
+                              </Button>
+                            ) : (
+                              runButton(r)
+                            )}
+                          </span>
+                        )}
                         <RowMenu
                           disabled={busy}
                           label={t('routines.moreActions', { name: titleOf(r) })}
                           items={[
-                            ...(r.kind === 'work'
+                            ...(r.kind === 'work' && r.running
                               ? []
                               : [
                                   {
@@ -667,16 +857,23 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
             ))
         )}
       </div>
-      <Dialog open={!!history} title={t('routines.history')} onClose={() => setHistory(null)}>
+      <Dialog
+        open={!!history}
+        title={history ? titleOf(history) : t('routines.history')}
+        onClose={() => setHistory(null)}
+      >
         {history && (
           <>
-            <div className="row spread">
-              <strong dir="auto">{titleOf(history)}</strong>
-              {runButton(history)}
-            </div>
+            <p className="supporting">{t('routines.runs.subtitle', { zone: timeZone })}</p>
             {failedId === history.id && problem}
             {sent === history.id && sentNotice}
-            <RunHistory path={`${path}/${history.id}/runs`} userId={userId} />
+            <RunHistory
+              path={`${path}/${history.id}/runs`}
+              userId={userId}
+              reminder={history.kind !== 'work'}
+              chat={chat}
+              stop={runButton(history)}
+            />
           </>
         )}
       </Dialog>

@@ -111,6 +111,8 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   failure: RoutineFailure | null;
   autoPaused: boolean;
   lastStatus: RoutineRun['status'] | null;
+  // When the latest run ended, or started if it has not ended.
+  lastRunAt: string | null;
   // Its own model, or null for the assistant's; `modelMissing` when no connection offers it any more.
   model: ModelRef | null;
   modelMissing: boolean;
@@ -206,6 +208,7 @@ export type RoutineRun = {
   dueAt: string;
   firedAt: string;
   startedAt?: string;
+  finishedAt?: string;
   retryAt: string | null;
   retried: boolean;
   failure: RoutineFailure | null;

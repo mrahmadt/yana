@@ -177,6 +177,7 @@ export class RoutinesController {
       dueAt: run.dueAt.toISOString(),
       firedAt: run.firedAt.toISOString(),
       startedAt: run.startedAt?.toISOString(),
+      finishedAt: run.finishedAt?.toISOString(),
       retryAt: run.retryAt?.toISOString() ?? null,
       retried: run.retried,
       failure: run.failure,
