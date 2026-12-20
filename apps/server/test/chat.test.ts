@@ -726,6 +726,11 @@ describe('chat', () => {
     const stranger = yana.browser();
     try {
       const groq = (await admin.post('/api/ai/connections', { provider: 'groq', apiKey: 'test-key' })).json.id;
+      // A reply of its own to read, so that the test also runs alone.
+      const page = await listen(admin);
+      const asked = (await admin.post(`/api/chats/${chatId}/messages`, { text: 'Say something to read aloud.' })).json;
+      await page.ended(asked.reply.id);
+      page.close();
       const reply = (await messagesOf()).findLast((message) => message.role === 'assistant' && message.text.trim());
       const path = `/api/chats/${chatId}/messages/${reply?.id}/speech`;
 
@@ -4286,6 +4291,8 @@ describe('long chats', () => {
 
   it('sends a refused request once more, smaller, and keeps the limit the provider named', async () => {
     await windowIs(50_000);
+    // Earlier messages to leave out of the retry, also when this test runs alone.
+    await fill(10, 400);
     ai.refuse = [
       "This model's maximum context length is 12000 tokens. However, your messages resulted in 30000 tokens.",
     ];
@@ -6212,11 +6219,10 @@ describe('files', () => {
     const { FilesService } = await import('../src/files/files.service');
     const service = yana.app.get(FilesService);
     const notices = async () => (await admin.get(`/api/assistants/${assistant}/notices`)).json;
-    // The total crosses 100 MB: one notice, also when the next upload crosses it again.
-    await yana.db.pool.query('update files set size = 104857600 where assistant_id = $1 and name = $2', [
-      assistant,
-      'one.txt',
-    ]);
+    // The total crosses 100 MB: one notice, also when the next upload crosses it again. The test's own file, so that it
+    // also runs alone.
+    const large = (await upload('large.txt', 'large\n')).json;
+    await yana.db.pool.query('update files set size = 104857600 where id = $1', [large.id]);
     const page = await listen(admin);
     await upload('after.txt', 'after\n');
     await page.until((event) => event.type === 'notices' && event.assistantId === assistant);
