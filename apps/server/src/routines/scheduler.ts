@@ -196,6 +196,7 @@ export class RoutineScheduler implements OnModuleDestroy {
         kind: 'reminder',
         dueAt: run.dueAt.toISOString(),
         timeZone: run.timeZone,
+        ...(row.openWorkId && { openWorkId: row.openWorkId }),
       });
       return { userId: row.userId, event };
     });

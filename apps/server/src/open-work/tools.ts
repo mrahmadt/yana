@@ -96,10 +96,15 @@ export function openWorkTools(work: OpenWorkService, assistantId: string, userId
           changed: 'Changed in open work',
           unchanged: 'Already in open work',
         }[result.change];
+        // The item's reminder goes with it: say so, so that the model does not look for it in vain.
         return {
-          output: { id: shortId(result.item.id), change: result.change },
+          output: {
+            id: shortId(result.item.id),
+            change: result.change,
+            ...(result.reminderDeleted && { reminder: 'Its reminder was deleted.' }),
+          },
           status: 'done',
-          summary: `${lead}: ${result.item.title}`,
+          summary: `${lead}: ${result.item.title}${result.reminderDeleted ? ' · reminder deleted' : ''}`,
         };
       },
     },

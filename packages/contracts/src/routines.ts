@@ -180,8 +180,12 @@ export type Reminder = Omit<ReminderDraft, 'version' | 'expectedNext'> & {
   occurrenceId: string;
   start: LocalMinute | null;
   next?: string[];
+  // The item of open work that the reminder is for. Missing on receipts saved before open work had reminders.
+  openWorkId?: string | null;
+  // Its title, in the Routines list only.
+  openWorkTitle?: string;
 };
-export type RoutineSchedule = Omit<Reminder, 'id' | 'name' | 'kind' | 'message'>;
+export type RoutineSchedule = Omit<Reminder, 'id' | 'name' | 'kind' | 'message' | 'openWorkId' | 'openWorkTitle'>;
 export type Routine = Reminder | AssistantWork;
 export const scheduleOf = (row: Routine) => (row.kind === 'work' ? row.schedule : row);
 export const needsAttention = (row: Routine) => row.kind === 'work' && (row.autoPaused || !!row.failure);

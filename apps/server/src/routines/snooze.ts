@@ -19,7 +19,7 @@ import type { z } from 'zod';
 import { ChatEvents } from '../chat/events';
 import { messageView } from '../chat/message-view';
 import type { Db } from '../db';
-import { chats, messages } from '../db/schema';
+import { chats, messages, openWork } from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { kindOf } from '../quiet-errors';
@@ -143,12 +143,21 @@ export class ReminderSnooze {
         .where(eq(messages.id, id))
         .returning();
       if (!original || message.seq <= chat.deletedThrough) return;
+      // A reminder for an item of open work is not sent again once the item is done or deleted.
+      if (routine.openWorkId) {
+        const [item] = await tx
+          .select({ id: openWork.id })
+          .from(openWork)
+          .where(and(eq(openWork.id, routine.openWorkId), eq(openWork.status, 'open')));
+        if (!item) return { chat, original };
+      }
       const copy = await deliver(tx, chat, message.text, {
         kind: 'reminder',
         dueAt: message.snoozeAt.toISOString(),
         // The zone of the space when it was snoozed, so the copy's due time reads as chosen.
         timeZone: routine.snoozeZone ?? routine.timeZone,
         snoozed: true,
+        ...(routine.openWorkId && { openWorkId: routine.openWorkId }),
       });
       return { chat, original, copy };
     });
@@ -160,7 +169,7 @@ export class ReminderSnooze {
       assistantId: chat.assistantId,
       message: messageView(original),
     });
-    this.events.publish(chat.userId, copy);
+    if (copy) this.events.publish(chat.userId, copy);
   }
 }
 

@@ -57,6 +57,22 @@ function elements(onChange: (change: OpenWorkChange) => void): ReactElement<Prop
 }
 
 describe('the Open work page', () => {
+  it('shows an item’s reminder in the space’s time, and paused when it is paused', () => {
+    const schedule = { date: '2027-01-03', time: '09:00', start: null, repeat: null, enabled: true, done: false };
+    const withReminder = [
+      item({ reminder: { ...schedule, occurrenceId: 'o1' } }),
+      item({
+        id: 'i2',
+        title: 'Plan the Istanbul weekend',
+        reminder: { ...schedule, enabled: false, occurrenceId: 'o2' },
+      }),
+    ];
+    const html = draw({ items: withReminder, timeZone: 'Asia/Riyadh' });
+    expect(html).toContain('Reminder: <time dateTime="2027-01-03T09:00">Sun, Jan 3, 2027 · 9:00 AM</time>');
+    expect(html).toContain('Reminder: <time dateTime="2027-01-03T09:00">Sun, Jan 3, 2027 · 9:00 AM · Paused</time>');
+    expect(draw()).not.toContain('Reminder:');
+  });
+
   it('shows the open items, then the done ones folded away in a closed row', () => {
     const html = draw();
     expect(html).toContain('<h1>Open work</h1>');

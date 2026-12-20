@@ -273,8 +273,13 @@ export const routines = pgTable(
     done: boolean('done').notNull().default(false),
     // Only a check of the current occurrence may fire. Edits and switches replace it.
     occurrenceId: uuid('occurrence_id').notNull().defaultRandom().unique(),
+    // A reminder for an item of open work: deleted when the item is done or deleted.
+    openWorkId: uuid('open_work_id').references(() => openWork.id, { onDelete: 'cascade' }),
   },
-  (table) => [index('routines_assistant_idx').on(table.assistantId)],
+  (table) => [
+    index('routines_assistant_idx').on(table.assistantId),
+    index('routines_open_work_idx').on(table.openWorkId).where(sql`${table.openWorkId} is not null`),
+  ],
 );
 
 export const routineRuns = pgTable(

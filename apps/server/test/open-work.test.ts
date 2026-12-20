@@ -5,6 +5,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { multiplierOf, roomOf } from '../src/chat/size';
 import { FactsService } from '../src/memory/facts';
 import { OpenWorkService } from '../src/open-work/open-work.service';
+import { RoutineScheduler } from '../src/routines/scheduler';
+import { ReminderSnooze } from '../src/routines/snooze';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -224,10 +226,11 @@ const listOf = (request = ai.requests.at(-1)) => {
 const inMessages = (request = ai.requests.at(-1)) =>
   (request?.messages.slice(1) ?? []).some((message) => String(message.content ?? '').includes('<open_work>'));
 const toolsOf = (request = ai.requests.at(-1)) => (request?.tools ?? []).map((tool) => tool.function.name);
+// A routine's result is its summary as text, not JSON.
 const toolResults = () =>
   (ai.requests.at(-1)?.messages ?? [])
     .filter((message) => message.role === 'tool')
-    .map((message) => JSON.parse(message.content));
+    .map((message) => (message.content.startsWith('{') ? JSON.parse(message.content) : message.content));
 const short = (id: string) => id.slice(0, 8);
 
 describe('the service', () => {
@@ -629,8 +632,8 @@ describe('the tools and the list', () => {
     await empty.say('x');
     const plain = await estimate(empty.assistantId);
     const words = await newChat();
-    await words.say(`x ${'عربي '.repeat(4000)}`);
-    const perWord = ((await estimate(words.assistantId)) - plain) / 4000;
+    await words.say(`x ${'عربي '.repeat(3000)}`);
+    const perWord = ((await estimate(words.assistantId)) - plain) / 3000;
     const chat = await newChat();
     for (let at = 0; at < 20; at++)
       await work.add(chat.assistantId, userId, { title: `مهمة ${at} ${'ع'.repeat(100)}`, notes: 'ن'.repeat(400) });
@@ -1077,6 +1080,257 @@ describe('sends at once', () => {
   }, 60_000);
 });
 
+describe('a reminder for an open item', () => {
+  // A date in the future in Asia/Riyadh.
+  const later = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const reminderRows = async (assistantId: string) =>
+    (
+      await yana.db.pool.query(
+        'select id, message, date, time, open_work_id, done from routines where assistant_id = $1 order by date',
+        [assistantId],
+      )
+    ).rows;
+  const itemOf = async (assistantId: string, title: string) => {
+    const added = await work.add(assistantId, await userIdOf(), { title });
+    if (!('item' in added)) throw new Error('not added');
+    return added.item;
+  };
+
+  it('saves one reminder per item, shows it on both pages and in the list, and moves it on a second save', async () => {
+    const chat = await newChat();
+    const item = await itemOf(chat.assistantId, 'Compare three laptops');
+    const other = await itemOf(chat.assistantId, 'Write the toast');
+    // A plain reminder with the same words is not taken for the item's.
+    await admin.post(`/api/assistants/${chat.assistantId}/routines`, {
+      message: 'Compare three laptops',
+      date: later(5),
+      time: '08:00',
+    });
+    ai.script.push(
+      {
+        calls: [
+          { name: 'routine', args: { action: 'save', item: `[${short(item.id)}]`, date: later(3), time: '09:00' } },
+        ],
+      },
+      { text: 'I will remind you.' },
+    );
+    const first = await chat.say('Remind me about the laptops in three days at 9');
+    expect(first.tools[0]).toMatchObject({ status: 'done' });
+    expect(first.tools[0]?.summary).toContain('· for open work: "Compare three laptops"');
+    let rows = await reminderRows(chat.assistantId);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      message: 'Compare three laptops',
+      date: later(3),
+      time: '09:00',
+      open_work_id: item.id,
+    });
+    expect(rows[1]).toMatchObject({ open_work_id: null });
+
+    const page = (await admin.get(chat.path)).json;
+    expect(page.timeZone).toBe('Asia/Riyadh');
+    expect(page.items[0]).toMatchObject({ id: item.id, reminder: { date: later(3), time: '09:00', enabled: true } });
+    expect(page.items[1].reminder).toBeUndefined();
+    const routines = (await admin.get(`/api/assistants/${chat.assistantId}/routines`)).json.routines;
+    expect(routines.find((r: { openWorkId?: string }) => r.openWorkId === item.id)).toMatchObject({
+      openWorkTitle: 'Compare three laptops',
+    });
+
+    ai.script.push(
+      { calls: [{ name: 'routine', args: { action: 'save', item: short(item.id), date: later(4), time: '10:00' } }] },
+      { calls: [{ name: 'routine', args: { action: 'list' } }] },
+      { text: 'Moved.' },
+    );
+    const second = await chat.say('Make it a day later at 10');
+    expect(second.tools[0]?.summary).toMatch(/^Reminder for this item changed: /);
+    rows = await reminderRows(chat.assistantId);
+    expect(rows.filter((row) => row.open_work_id === item.id)).toMatchObject([{ date: later(4), time: '10:00' }]);
+    expect(rows).toHaveLength(2);
+    const listed = toolResults().at(-1).reminders;
+    expect(listed.find((r: { item?: string }) => r.item === short(item.id))).toBeTruthy();
+    expect(listed.filter((r: { item?: string }) => r.item)).toHaveLength(1);
+    // The list the next reply reads names the reminder; the other item has none.
+    await chat.say('Thanks');
+    expect(listOf()).toContain(`- [${short(item.id)}] Compare three laptops (added `);
+    expect(listOf()).toContain(`; reminder: ${later(4)} 10:00).`);
+    expect(listOf()).toContain(`- [${short(other.id)}] Write the toast (added `);
+    expect(listOf()).not.toMatch(/Write the toast \(added [^)]*reminder/);
+    expect(systemOf()).toContain('save the reminder with routine and item set to its id');
+  });
+
+  it('undoes a first save and a change, pauses, resumes and deletes by item, and treats a blank item as none', async () => {
+    const chat = await newChat();
+    const item = await itemOf(chat.assistantId, 'Renew the passport');
+    const undo = (call?: ToolCall) =>
+      admin.post(`/api/assistants/${chat.assistantId}/routines/undo/${call?.reminder?.receiptId}`);
+    const save = (args: Record<string, unknown>) => ({
+      calls: [{ name: 'routine', args: { action: 'save', ...args } }],
+    });
+    ai.script.push(save({ item: short(item.id), date: later(2), time: '09:00' }), { text: 'Set.' });
+    const first = await chat.say('Remind me about the passport');
+    expect((await undo(first.tools[0])).status).toBe(204);
+    expect(await reminderRows(chat.assistantId)).toEqual([]);
+
+    ai.script.push(save({ item: short(item.id), date: later(2), time: '09:00' }), { text: 'Set.' });
+    await chat.say('Remind me again');
+    ai.script.push(save({ item: short(item.id), date: later(3), time: '11:00' }), { text: 'Changed.' });
+    const changed = await chat.say('Make it later');
+    expect((await undo(changed.tools[0])).status).toBe(204);
+    expect(await reminderRows(chat.assistantId)).toMatchObject([
+      { date: later(2), time: '09:00', open_work_id: item.id },
+    ]);
+
+    const act = (action: string, extra: Record<string, unknown> = {}) => ({
+      calls: [{ name: 'routine', args: { action, item: short(item.id), ...extra } }],
+    });
+    ai.script.push(act('pause'), act('resume'), act('delete'), act('delete'), { text: 'Done.' });
+    const ended = await chat.say('Pause it, resume it, then delete it');
+    expect(ended.tools.map((t) => t.summary)).toEqual([
+      'Paused reminder',
+      expect.stringMatching(/^Resumed reminder · /),
+      'Deleted reminder',
+      'Couldn’t change routines.',
+    ]);
+    expect(toolResults().at(-1)).toEqual({ error: 'This item has no reminder.' });
+    expect(await reminderRows(chat.assistantId)).toEqual([]);
+
+    // A blank item, as some models send for an optional field: a plain reminder.
+    ai.script.push(save({ item: ' ', message: 'Drink water', date: later(2), time: '08:00' }), { text: 'Set.' });
+    expect((await chat.say('Remind me to drink water')).tools[0]?.status).toBe('done');
+    expect(await reminderRows(chat.assistantId)).toMatchObject([{ message: 'Drink water', open_work_id: null }]);
+  });
+
+  it('never touches another assistant’s reminders when an item id is not its own', async () => {
+    const chat = await newChat();
+    const other = await newChat('Other');
+    const item = await itemOf(chat.assistantId, 'Fix the bike');
+    ai.script.push(
+      { calls: [{ name: 'routine', args: { action: 'save', item: short(item.id), date: later(2), time: '09:00' } }] },
+      { text: 'Set.' },
+    );
+    await chat.say('Remind me about the bike');
+    expect((await admin.request('DELETE', `${other.path}/${item.id}`)).status).toBe(404);
+    expect((await admin.patch(`${other.path}/${item.id}`, { status: 'done' })).status).toBe(404);
+    expect(await reminderRows(chat.assistantId)).toHaveLength(1);
+  });
+
+  it('shows a repeat as its pattern and a paused reminder as paused', async () => {
+    const chat = await newChat();
+    const item = await itemOf(chat.assistantId, 'Check the plants');
+    ai.script.push(
+      {
+        calls: [
+          { name: 'routine', args: { action: 'save', item: short(item.id), time: '09:00', repeat: { kind: 'daily' } } },
+        ],
+      },
+      { calls: [{ name: 'routine', args: { action: 'pause', item: short(item.id) } }] },
+      { text: 'Paused.' },
+    );
+    const ended = await chat.say('Remind me daily at 9, then pause it');
+    expect(ended.tools.map((t) => t.status)).toEqual(['done', 'done']);
+    await chat.say('Thanks');
+    expect(listOf()).toContain('(added ');
+    expect(listOf()).toContain('; reminder: Every day at 09:00, paused).');
+    expect((await admin.get(chat.path)).json.items[0].reminder).toMatchObject({ enabled: false });
+  });
+
+  it('refuses an unknown or done item, naming the open ones', async () => {
+    const chat = await newChat();
+    const open = await itemOf(chat.assistantId, 'Plan the trip');
+    const done = await itemOf(chat.assistantId, 'Book the hotel');
+    await work.update(chat.assistantId, short(done.id), { status: 'done' });
+    ai.script.push(
+      {
+        calls: [
+          { name: 'routine', args: { action: 'save', item: short(done.id), date: later(2), time: '09:00' } },
+          { name: 'routine', args: { action: 'save', item: 'not-an-id', date: later(2), time: '09:00' } },
+        ],
+      },
+      { text: 'Sorry.' },
+    );
+    await chat.say('Remind me about the hotel');
+    expect(toolResults()).toEqual([
+      { error: `No open item has that id. Use one of: [${short(open.id)}] Plan the trip.` },
+      { error: `No open item has that id. Use one of: [${short(open.id)}] Plan the trip.` },
+    ]);
+    expect(await reminderRows(chat.assistantId)).toEqual([]);
+  });
+
+  it('deletes the reminder when the item is done by the model or the page, or deleted; opening again does not restore it', async () => {
+    const chat = await newChat();
+    const a = await itemOf(chat.assistantId, 'First');
+    const b = await itemOf(chat.assistantId, 'Second');
+    const c = await itemOf(chat.assistantId, 'Third');
+    ai.script.push(
+      {
+        calls: [a, b, c].map((item) => ({
+          name: 'routine',
+          args: { action: 'save', item: short(item.id), date: later(2), time: '09:00' },
+        })),
+      },
+      { text: 'Set.' },
+    );
+    const set = await chat.say('Remind me about all three');
+    expect(await reminderRows(chat.assistantId)).toHaveLength(3);
+    const receipts = await yana.db.pool.query('select count(*)::int as n from routine_changes where reply_id = $1', [
+      set.id,
+    ]);
+    expect(receipts.rows[0].n).toBe(3);
+
+    ai.script.push(
+      { calls: [{ name: 'open_work_update', args: { id: short(a.id), status: 'done' } }] },
+      { text: 'Done.' },
+    );
+    const finished = await chat.say('The first is finished');
+    expect(finished.tools[0]?.summary).toBe('Done: First · reminder deleted');
+    expect(toolResults().at(-1)).toEqual({ id: short(a.id), change: 'done', reminder: 'Its reminder was deleted.' });
+    expect((await admin.patch(`${chat.path}/${b.id}`, { status: 'done' })).status).toBe(200);
+    expect((await admin.request('DELETE', `${chat.path}/${c.id}`)).status).toBe(204);
+    expect(await reminderRows(chat.assistantId)).toEqual([]);
+    const kept = await yana.db.pool.query(
+      'select count(*)::int as n from routine_changes where reply_id = $1 and before is not null',
+      [set.id],
+    );
+    expect(kept.rows[0].n).toBe(0);
+    expect((await admin.patch(`${chat.path}/${b.id}`, { status: 'open' })).json.status).toBe('open');
+    expect(await reminderRows(chat.assistantId)).toEqual([]);
+    expect((await admin.get(chat.path)).json.items.find((i: { id: string }) => i.id === b.id).reminder).toBeUndefined();
+  });
+
+  it('delivers on its date with its item, and a snooze is not sent once the item is done', async () => {
+    const chat = await newChat();
+    const item = await itemOf(chat.assistantId, 'Call the bank');
+    ai.script.push(
+      { calls: [{ name: 'routine', args: { action: 'save', item: short(item.id), date: later(2), time: '09:00' } }] },
+      { text: 'Set.' },
+    );
+    await chat.say('Remind me to call the bank');
+    const {
+      rows: [due],
+    } = await yana.db.pool.query(
+      "update routines set date = '2020-01-01', time = '02:00' where open_work_id = $1 returning occurrence_id",
+      [item.id],
+    );
+    await yana.app.get(RoutineScheduler).fire(due.occurrence_id);
+    const messages = (await admin.get(`/api/assistants/${chat.assistantId}/chat`)).json.messages as ChatMessage[];
+    const delivered = messages.find((m) => m.routine?.kind === 'reminder');
+    expect(delivered).toMatchObject({ text: 'Call the bank', routine: { openWorkId: item.id } });
+    if (!delivered) throw new Error('not delivered');
+    const url = `/api/chats/${chat.chatId}/messages/${delivered.id}/snooze`;
+    expect((await admin.post(url, { choice: '10m' })).status).toBe(200);
+    // A fired one-time reminder is finished: the item shows none, and the list names none.
+    expect((await admin.get(chat.path)).json.items[0].reminder).toBeUndefined();
+    await work.update(chat.assistantId, short(item.id), { status: 'done' });
+    await yana.db.pool.query("update messages set snooze_at = now() - interval '1 second' where id = $1", [
+      delivered.id,
+    ]);
+    await yana.app.get(ReminderSnooze).sweep();
+    const after = (await admin.get(`/api/assistants/${chat.assistantId}/chat`)).json.messages as ChatMessage[];
+    expect(after.filter((m) => m.routine?.kind === 'reminder')).toHaveLength(1);
+    expect(after.find((m) => m.id === delivered.id)?.routine).toMatchObject({ snoozedUntil: null });
+  });
+});
+
 describe('the API', () => {
   it('lets only the owner read, tick, untick, delete and clear done; 404 and 409 as the design says', async () => {
     const chat = await newChat();
@@ -1092,6 +1346,7 @@ describe('the API', () => {
     const read = await admin.get(chat.path);
     expect(read.json).toEqual({
       max: 20,
+      timeZone: 'Asia/Riyadh',
       items: [
         expect.objectContaining({ id: a.item.id, title: 'A', notes: 'first', status: 'open', doneAt: null }),
         expect.objectContaining({ id: b.item.id, title: 'B', notes: '', status: 'open' }),
