@@ -357,7 +357,7 @@ describe('vault: API keys', () => {
         ],
       }),
     ).toMatch(/^fields:/);
-    expect(await refused({ kind: 'variable' })).toMatch(/^kind:/);
+    expect(await refused({ kind: 'wallet' })).toMatch(/^kind:/);
     // A hidden field of another item cannot be kept by its id.
     expect(await refused({ fields: [{ id: pin, label: 'PIN', value: '', secret: true }] })).toMatch(/^fields:/);
   });
@@ -567,6 +567,70 @@ describe('vault: API keys', () => {
     expect(await refused({ kind: 'contact', title: 'Work', name: '' })).toMatch(/^name:/);
     expect(await refused({ kind: 'contact', title: 'Work', name: 'Omar', email: 'not-an-email' })).toMatch(/^email:/);
     expect(await refused({ kind: 'contact', title: 'Work', name: 'Omar', country: 'Saudi' })).toMatch(/country/);
+  });
+
+  it('saves command variables with one name per vault, API keys given to commands, and notes for the owner only', async () => {
+    const home = await space('Variables');
+    const variable = await owner.post(home.path, { kind: 'variable', name: 'DEPLOY_TOKEN', value: 'dpl_77Ka0Q2mXk19' });
+    expect(variable.status).toBe(201);
+    expect(variable.json).toMatchObject({
+      kind: 'variable',
+      title: 'DEPLOY_TOKEN',
+      name: 'DEPLOY_TOKEN',
+      hint: 'Xk19',
+    });
+    expect(JSON.stringify(variable.json)).not.toContain('dpl_77Ka0Q2mXk19');
+
+    // An API key given to commands takes a name of the same vault's names; another space may reuse it.
+    const key = await owner.post(home.path, { ...notion, commandVar: 'NOTION_TOKEN' });
+    expect(key.json.commandVar).toBe('NOTION_TOKEN');
+    const plain = await owner.post(home.path, notion);
+    expect(plain.json.commandVar).toBeNull();
+    const refused = async (body: Record<string, unknown>, path = home.path, patch = false) => {
+      const response = patch ? await owner.patch(path, body) : await owner.post(path, body);
+      expect(response.status).toBe(400);
+      return String(response.json.message);
+    };
+    expect(await refused({ kind: 'variable', name: 'NOTION_TOKEN', value: 'x' })).toMatch(/^name: This vault already/);
+    expect(await refused({ ...notion, commandVar: 'DEPLOY_TOKEN' })).toMatch(/^commandVar: This vault already/);
+    expect(await refused({ kind: 'variable', name: 'github-token', value: 'x' })).toMatch(/^name:/);
+    expect(await refused({ kind: 'variable', name: 'PATH', value: 'x' })).toMatch(/^name: The computer/);
+    expect(await refused({ kind: 'variable', name: 'EMPTY' })).toMatch(/^value:/);
+    expect(await refused({ ...notion, commandVar: 'lower' })).toMatch(/^commandVar:/);
+    const other = await space('Other');
+    expect((await owner.post(other.path, { kind: 'variable', name: 'DEPLOY_TOKEN', value: 'y' })).status).toBe(201);
+
+    // An edit keeps the value, may rename to a free name, and keeps its own name.
+    const id = variable.json.id as string;
+    expect((await owner.patch(`${home.path}/${id}`, { name: 'DEPLOY_TOKEN', note: 'Deploys' })).json).toMatchObject({
+      hint: 'Xk19',
+      note: 'Deploys',
+    });
+    expect(await refused({ name: 'NOTION_TOKEN' }, `${home.path}/${id}`, true)).toMatch(/^name:/);
+    expect(
+      (await owner.patch(`${home.path}/${key.json.id}`, { ...notion, key: undefined, commandVar: null })).json
+        .commandVar,
+    ).toBeNull();
+    expect((await owner.post(home.path, { kind: 'variable', name: 'NOTION_TOKEN', value: 'z' })).status).toBe(201);
+
+    // A note: its text is sealed, shown after Confirm it's you, and no assistant may be given it.
+    const text = 'Network: Haddad-5G\nPassword: Sunny-Garden-2049';
+    const note = await owner.post(home.path, { kind: 'note', title: 'Home Wi-Fi', text });
+    expect(note.status).toBe(201);
+    expect(JSON.stringify(note.json)).not.toContain('Sunny');
+    expect(note.json).toMatchObject({ kind: 'note', title: 'Home Wi-Fi', except: [], ask: false });
+    expect(await refused({ kind: 'note', title: 'Empty', text: '  ' })).toMatch(/^text:/);
+    expect((await owner.put(`${home.path}/${note.json.id}/access`, { except: [], ask: true })).status).toBe(400);
+    await owner.post('/api/vault/unlock', { password: 'correct horse 1' });
+    const shown = async (itemId: string) =>
+      (await owner.post(`${home.path}/${itemId}/value`, { for: 'show' })).json.value;
+    expect(await shown(note.json.id)).toBe(text);
+    expect(await shown(id)).toBe('dpl_77Ka0Q2mXk19');
+    await owner.patch(`${home.path}/${note.json.id}`, { title: 'Wi-Fi' });
+    expect(await shown(note.json.id)).toBe(text);
+    await owner.patch(`${home.path}/${note.json.id}`, { title: 'Wi-Fi', text: 'New' });
+    expect(await shown(note.json.id)).toBe('New');
+    await owner.request('DELETE', '/api/vault/unlock');
   });
 
   it('keeps each vault to its person and its space, and goes with the space', async () => {

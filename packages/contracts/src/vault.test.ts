@@ -10,6 +10,7 @@ import {
   LoginInputSchema,
   loginProblems,
   siteAddress,
+  variableNameProblem,
 } from './vault';
 
 const base = { title: 'Notion', address: 'https://api.notion.com', key: 'k', sentAs: 'bearer' as const };
@@ -95,5 +96,17 @@ describe('card checks', () => {
     expect(cardExpiry('12 / 30')).toBe('12/30');
     expect(cardExpiry('13/28')).toBeNull();
     expect(cardExpiry('soon')).toBeNull();
+  });
+});
+
+describe('command variable names', () => {
+  it('takes capital letters, digits and _, and keeps the computer’s own names', () => {
+    expect(variableNameProblem('GITHUB_TOKEN')).toBeNull();
+    expect(variableNameProblem('A1')).toBeNull();
+    expect(variableNameProblem('')).toBe('variableMissing');
+    expect(variableNameProblem('github-token')).toBe('variableNotValid');
+    expect(variableNameProblem('1TOKEN')).toBe('variableNotValid');
+    expect(variableNameProblem('PATH')).toBe('variableReserved');
+    expect(variableNameProblem('LD_PRELOAD')).toBe('variableReserved');
   });
 });

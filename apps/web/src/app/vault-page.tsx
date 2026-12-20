@@ -27,6 +27,8 @@ import {
   Pencil,
   Plus,
   Search,
+  SquareTerminal,
+  StickyNote,
   Trash2,
   Users,
   UserX,
@@ -48,6 +50,7 @@ import type { ShellContext } from './shell';
 import { CardDetails, CardForm, ContactDetails, ContactForm, countryName } from './vault-card';
 import { ImportDialog } from './vault-import';
 import { LoginDetails, LoginForm } from './vault-login';
+import { NoteDetails, NoteForm, VariableDetails, VariableForm, variableTaken } from './vault-note';
 import { Detail, NO_FILL, SecretDetail, Unlocked } from './vault-parts';
 
 type Flash = { notice: 'saved' | 'removed'; title: string };
@@ -104,7 +107,13 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
     editing === 'login' || (typeof editing === 'object' && editing?.kind === 'login') ? (
       <LoginForm path={path} spaceId={spaceId} item={typeof editing === 'object' ? editing : null} onClose={close} />
     ) : editing === 'apiKey' || (typeof editing === 'object' && editing?.kind === 'apiKey') ? (
-      <KeyForm path={path} spaceId={spaceId} item={typeof editing === 'object' ? editing : null} onClose={close} />
+      <KeyForm
+        path={path}
+        spaceId={spaceId}
+        item={typeof editing === 'object' ? editing : null}
+        items={items}
+        onClose={close}
+      />
     ) : editing === 'card' || (typeof editing === 'object' && editing?.kind === 'card') ? (
       <CardForm
         path={path}
@@ -115,6 +124,16 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
       />
     ) : editing === 'contact' || (typeof editing === 'object' && editing?.kind === 'contact') ? (
       <ContactForm path={path} spaceId={spaceId} item={typeof editing === 'object' ? editing : null} onClose={close} />
+    ) : editing === 'variable' || (typeof editing === 'object' && editing?.kind === 'variable') ? (
+      <VariableForm
+        path={path}
+        spaceId={spaceId}
+        item={typeof editing === 'object' ? editing : null}
+        items={items}
+        onClose={close}
+      />
+    ) : editing === 'note' || (typeof editing === 'object' && editing?.kind === 'note') ? (
+      <NoteForm path={path} spaceId={spaceId} item={typeof editing === 'object' ? editing : null} onClose={close} />
     ) : null;
 
   if (itemId) {
@@ -287,15 +306,23 @@ const searched = (item: VaultItem) => {
   if (item.kind === 'login') return [item.address, item.username, ...item.more];
   if (item.kind === 'card') return [item.name, item.hint];
   if (item.kind === 'contact') return [item.name, item.email, item.phone, item.city, item.street];
-  return [item.address];
+  if (item.kind === 'variable' || item.kind === 'note') return [];
+  return [item.address, item.commandVar ?? ''];
 };
 const matches = (item: VaultItem, query: string) =>
   [item.title, item.note, ...searched(item)].join('\n').toLowerCase().includes(query.trim().toLowerCase());
 
 // The kinds that can be added so far, in the order of the list and the Add menu.
-const KINDS = ['login', 'apiKey', 'card', 'contact'] as const;
+const KINDS = ['login', 'apiKey', 'card', 'contact', 'variable', 'note'] as const;
 type AddableKind = (typeof KINDS)[number];
-const KIND_ICON = { login: LogIn, apiKey: KeyRound, card: CreditCard, contact: Contact } as const;
+const KIND_ICON = {
+  login: LogIn,
+  apiKey: KeyRound,
+  card: CreditCard,
+  contact: Contact,
+  variable: SquareTerminal,
+  note: StickyNote,
+} as const;
 
 // The second line of a row in the list.
 function RowDetail({ item }: { item: VaultItem }) {
@@ -304,6 +331,8 @@ function RowDetail({ item }: { item: VaultItem }) {
   if (item.kind === 'card') return t('vault.card.detail', { hint: item.hint, expiry: item.expiry });
   if (item.kind === 'contact')
     return [item.name, item.city || countryName(item.country, i18n.language)].filter(Boolean).join(' · ');
+  if (item.kind === 'variable') return t('vault.variable.detail');
+  if (item.kind === 'note') return t('vault.note.detail');
   return item.username
     ? t('vault.loginDetail', { user: item.username, address: hostOf(item.address) })
     : hostOf(item.address);
@@ -447,6 +476,9 @@ function KeyDetails({ item, path }: { item: ApiKeyItem; path: string }) {
         path={path}
       />
       <Detail label={t('vault.fields.sent')}>{sent}</Detail>
+      <Detail label={t('vault.variable.forCommands')} mono={Boolean(item.commandVar)}>
+        {item.commandVar ?? t('vault.variable.notForCommands')}
+      </Detail>
       {item.headers.map(([name, value]) => (
         <Detail key={name} label={t('vault.fields.header', { name })} mono>
           {value}
@@ -530,6 +562,10 @@ function ItemPage({
             <CardDetails item={item} path={path} base={base} items={items} />
           ) : item.kind === 'contact' ? (
             <ContactDetails item={item} />
+          ) : item.kind === 'variable' ? (
+            <VariableDetails item={item} path={path} />
+          ) : item.kind === 'note' ? (
+            <NoteDetails item={item} path={path} />
           ) : (
             <LoginDetails item={item} path={path} />
           )}
@@ -538,10 +574,16 @@ function ItemPage({
       <section className="stack-8">
         <div className="row spread">
           <h2>{t('vault.access.title')}</h2>
-          <Button onClick={() => setAccess(true)}>{t('vault.access.change')}</Button>
+          {item.kind !== 'note' && <Button onClick={() => setAccess(true)}>{t('vault.access.change')}</Button>}
         </div>
-        <Who item={item} assistants={assistants} spaceName={spaceName} />
-        <p className="supporting">{t('vault.access.later')}</p>
+        {item.kind === 'note' ? (
+          <p>{t('vault.note.forYou')}</p>
+        ) : (
+          <>
+            <Who item={item} assistants={assistants} spaceName={spaceName} />
+            <p className="supporting">{t('vault.access.later')}</p>
+          </>
+        )}
       </section>
       <History item={item} path={path} />
       {access && (
@@ -613,7 +655,7 @@ function Remove({
       title={t('vault.removeTitle', { title: item?.title ?? '' })}
       body={
         <>
-          <p>{t('vault.removeBody')}</p>
+          <p>{item?.kind === 'note' ? t('vault.removeNoteBody') : t('vault.removeBody')}</p>
           {error && <Notice tone="error">{error}</Notice>}
         </>
       }
@@ -634,17 +676,21 @@ type Draft = {
   headerName: string;
   basicUser: string;
   headers: [string, string][];
+  toCommands: boolean;
+  commandVar: string;
 };
 
 function KeyForm({
   path,
   spaceId,
   item,
+  items,
   onClose,
 }: {
   path: string;
   spaceId: string;
   item: ApiKeyItem | null;
+  items: VaultItem[];
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -661,6 +707,8 @@ function KeyForm({
     headerName: item?.headerName ?? '',
     basicUser: item?.basicUser ?? '',
     headers: item?.headers.map(([name, value]) => [name, value] as [string, string]) ?? [],
+    toCommands: Boolean(item?.commandVar),
+    commandVar: item?.commandVar ?? '',
   });
   const [problems, setProblems] = useState<VaultProblems>({});
   const [failed, setFailed] = useState<string | null>(null);
@@ -680,8 +728,11 @@ function KeyForm({
       headerName: draft.sentAs === 'header' ? draft.headerName : null,
       basicUser: draft.sentAs === 'basic' ? draft.basicUser : null,
       headers: draft.headers.filter(([name, value]) => name.trim() || value.trim()),
+      commandVar: draft.toCommands ? draft.commandVar.trim() : null,
     };
     const found = apiKeyProblems(ApiKeyInputSchema.parse(body), item !== null);
+    if (!found.commandVar && body.commandVar && variableTaken(items, body.commandVar, item?.id))
+      found.commandVar = 'variableTaken';
     setProblems(found);
     setFailed(null);
     if (Object.keys(found).length) {
@@ -924,6 +975,43 @@ function KeyForm({
             />
           )}
         </Field>
+        <fieldset className="plain-fieldset stack-8">
+          <legend className="label">{t('vault.variable.onComputer')}</legend>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={draft.toCommands}
+              onChange={(event) => set({ toCommands: event.target.checked })}
+            />
+            {t('vault.variable.keyToCommands')}
+          </label>
+          {draft.toCommands ? (
+            <div className="field">
+              <label className="label" htmlFor={id('commandVar')}>
+                {t('vault.variable.name')}
+              </label>
+              <input
+                id={id('commandVar')}
+                className="input vault-mono"
+                dir="ltr"
+                autoCapitalize="characters"
+                spellCheck={false}
+                {...NO_FILL}
+                placeholder={t('vault.variable.keyPlaceholder')}
+                value={draft.commandVar}
+                aria-invalid={problems.commandVar ? true : undefined}
+                aria-describedby={described('commandVar')}
+                onChange={(event) => set({ commandVar: event.target.value })}
+              />
+              <p id={`${id('commandVar')}-hint`} className="supporting">
+                {t('vault.variable.keyOnHint')}
+              </p>
+              {fieldError('commandVar')}
+            </div>
+          ) : (
+            <p className="supporting">{t('vault.variable.keyOff')}</p>
+          )}
+        </fieldset>
         <div className="row spread vault-foot">
           <button type="button" className="button quiet" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
@@ -1136,6 +1224,24 @@ function AccessDialog({
   );
 }
 
+// The name of an item's own value in its history, and the words for replacing it.
+const MAIN_VALUE = {
+  login: 'vault.login.password',
+  apiKey: 'vault.fields.key',
+  card: 'vault.card.number',
+  contact: 'vault.fields.key',
+  variable: 'vault.variable.value',
+  note: 'vault.note.text',
+} as const;
+const REPLACED = {
+  login: 'vault.history.passwordReplaced',
+  apiKey: 'vault.history.keyReplaced',
+  card: 'vault.history.numberReplaced',
+  contact: 'vault.history.changed',
+  variable: 'vault.history.valueReplaced',
+  note: 'vault.history.textReplaced',
+} as const;
+
 function History({ item, path }: { item: VaultItem; path: string }) {
   const { t } = useTranslation();
   const { me } = useOutletContext<ShellContext>();
@@ -1169,18 +1275,11 @@ function History({ item, path }: { item: VaultItem; path: string }) {
                             ? t('vault.card.cvc')
                             : event.field === '@backup'
                               ? t('vault.login.backup')
-                              : (event.field ??
-                                (item.kind === 'login'
-                                  ? t('vault.login.password')
-                                  : item.kind === 'card'
-                                    ? t('vault.card.number')
-                                    : t('vault.fields.key'))),
+                              : (event.field ?? t(MAIN_VALUE[item.kind])),
                     })
-                  : item.kind === 'login' && event.what === 'keyReplaced'
-                    ? t('vault.history.passwordReplaced')
-                    : item.kind === 'card' && event.what === 'keyReplaced'
-                      ? t('vault.history.numberReplaced')
-                      : t(`vault.history.${event.what}`)}
+                  : event.what === 'keyReplaced'
+                    ? t(REPLACED[item.kind])
+                    : t(`vault.history.${event.what}`)}
               </span>
               <span className="supporting">
                 {formatDate(event.at, { timeZone, dateStyle: 'medium', timeStyle: 'short' })}

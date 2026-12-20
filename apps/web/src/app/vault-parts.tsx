@@ -135,6 +135,7 @@ export function SecretDetail({
   item,
   path,
   field,
+  text = false,
 }: {
   label: string;
   // The value's name inside a sentence: "the key", "the password".
@@ -145,6 +146,8 @@ export function SecretDetail({
   path: string;
   // A login's hidden field; without it, the item's own value.
   field?: string;
+  // Words, such as a note's, rather than a code: shown in the text font.
+  text?: boolean;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -196,7 +199,7 @@ export function SecretDetail({
     <div className="vault-field">
       <dt className="label">{label}</dt>
       <dd>
-        <span className={`vault-value vault-mono${shown === null ? ' masked' : ''}`} dir="auto">
+        <span className={`vault-value${text ? '' : ' vault-mono'}${shown === null ? ' masked' : ''}`} dir="auto">
           {shown ?? mask}
         </span>
         <span className="vault-actions">

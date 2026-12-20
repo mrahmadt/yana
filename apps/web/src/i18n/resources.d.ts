@@ -1944,7 +1944,9 @@ export default interface Resources {
         "note": "The 20 latest events. Uses by assistants are listed here too, once they can use the vault.",
         "numberReplaced": "Card number replaced by you",
         "passwordReplaced": "Password replaced by you",
-        "title": "History"
+        "textReplaced": "Text replaced by you",
+        "title": "History",
+        "valueReplaced": "Value replaced by you"
       },
       "import": {
         "added_one": "{{count}} login added to {{space}}’s vault.",
@@ -2012,6 +2014,16 @@ export default interface Resources {
           "hint": "A user name and password for a website",
           "many": "Logins",
           "one": "Login"
+        },
+        "note": {
+          "hint": "Text only you can see, such as a Wi-Fi password",
+          "many": "Secure notes",
+          "one": "Secure note"
+        },
+        "variable": {
+          "hint": "A value for commands on the assistant’s computer",
+          "many": "Command variables",
+          "one": "Command variable"
         }
       },
       "loadFailed": "Couldn’t load the vault. Check your connection and try again.",
@@ -2076,6 +2088,18 @@ export default interface Resources {
       "noMatches": "No items match",
       "noMatchesHint": "Try another word.",
       "notYet": "Your assistants can’t use the vault yet. What you save here is kept sealed, and they can use it from a later version of Yana.",
+      "note": {
+        "addTitle": "Add a secure note",
+        "detail": "Only you can see it",
+        "forYou": "Only you can see a secure note. No assistant sees it or uses it.",
+        "masked": "Hidden until you show it",
+        "text": "Text",
+        "textHint": "Hidden in the vault until you show it.",
+        "textKeep": "New text (optional)",
+        "textKeepHint": "Leave it empty to keep the saved text. Show it on the note’s page to see it.",
+        "theText": "the text",
+        "titleHint": "A name you’ll know it by, such as “Home Wi-Fi”."
+      },
       "problems": {
         "addressHasExtras": "Use the address without a user name, a password, ? or #.",
         "addressMissing": "Enter the address of the service.",
@@ -2101,8 +2125,14 @@ export default interface Resources {
         "numberNotValid": "This card number isn’t right. Check the digits.",
         "passwordMissing": "Enter the password.",
         "phoneNotValid": "This isn’t a phone number.",
+        "textMissing": "Write the text.",
         "titleMissing": "Give it a title.",
-        "totpNotValid": "This isn’t an authenticator key. It has the letters A–Z and the digits 2–7, usually 16 or 32 of them."
+        "totpNotValid": "This isn’t an authenticator key. It has the letters A–Z and the digits 2–7, usually 16 or 32 of them.",
+        "valueMissing": "Enter the value.",
+        "variableMissing": "Enter the variable name.",
+        "variableNotValid": "Use capital letters, digits and _, starting with a letter.",
+        "variableReserved": "The computer needs this name for itself. Choose another.",
+        "variableTaken": "This vault already gives commands a variable with this name."
       },
       "protects": {
         "erased": "Removing an item erases its value at once.",
@@ -2113,7 +2143,8 @@ export default interface Resources {
         "title": "What the vault protects"
       },
       "remove": "Remove",
-      "removeBody": "Your assistants can no longer use it, and its key is erased now. This can’t be undone.",
+      "removeBody": "Your assistants can no longer use it, and its value is erased now. This can’t be undone.",
+      "removeNoteBody": "The note is erased now. This can’t be undone.",
       "removeTitle": "Remove {{title}}?",
       "removed": "{{title}} removed.",
       "saved": "{{title}} saved.",
@@ -2137,6 +2168,26 @@ export default interface Resources {
         "title": "Confirm it’s you",
         "wait": "Too many wrong passwords. Wait 15 minutes, then try again.",
         "wrong": "That password isn’t right. Try again."
+      },
+      "variable": {
+        "addTitle": "Add a command variable",
+        "detail": "For commands on the assistant’s computer",
+        "forCommands": "For commands",
+        "keyOff": "Off: the key never enters the computer.",
+        "keyOnHint": "Commands can read the key itself. Turn this on only for keys that commands need.",
+        "keyPlaceholder": "NOTION_TOKEN",
+        "keyToCommands": "Also give it to commands as a variable",
+        "name": "Variable name",
+        "nameHint": "Capital letters, digits and _, starting with a letter. Commands read it as $NAME.",
+        "namePlaceholder": "GITHUB_TOKEN",
+        "namesOnly": "Your assistants learn the name, never the value. Their commands can read the value.",
+        "notForCommands": "No: the key never enters the computer",
+        "onComputer": "On the assistant’s computer",
+        "theValue": "the value",
+        "value": "Value",
+        "valueHint": "It is sealed as soon as you save.",
+        "valueKeep": "New value (optional)",
+        "valueKeepHint": "Leave it empty to keep the saved value, which ends in {{hint}}."
       }
     },
     "voice": {

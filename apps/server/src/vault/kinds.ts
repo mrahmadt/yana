@@ -17,12 +17,16 @@ import {
   type LoginField,
   LoginInputSchema,
   loginProblems,
+  NoteInputSchema,
+  noteProblems,
   parseTotp,
   siteAddress,
   type Totp,
+  VariableInputSchema,
   type VaultItem,
   type VaultProblem,
   type VaultProblems,
+  variableProblems,
 } from '@app/contracts';
 import { isPublicAddress } from '@app/search';
 import { BadRequestException } from '@nestjs/common';
@@ -59,14 +63,25 @@ const SAID: Record<VaultProblem, string> = {
   nameMissing: 'Enter the name.',
   emailNotValid: 'This is not an email address.',
   phoneNotValid: 'This is not a phone number.',
+  variableMissing: 'Enter the variable name.',
+  variableNotValid: 'Use capital letters, digits and _, starting with a letter.',
+  variableReserved: 'The computer needs this name for itself. Choose another.',
+  variableTaken: 'This vault already gives commands a variable with this name.',
+  valueMissing: 'Enter the value.',
+  textMissing: 'Write the text.',
   fieldsNotValid: 'Check the more fields: each needs a label, once, and a value.',
 };
 
 export type Row = Omit<typeof vaultItems.$inferSelect, 'userId' | 'spaceId' | 'sealed'>;
-type KeyDetails = Pick<ApiKeyItem, 'sentAs' | 'headerName' | 'basicUser' | 'headers'>;
+type KeyDetails = Pick<ApiKeyItem, 'sentAs' | 'headerName' | 'basicUser' | 'headers'> & { commandVar?: string | null };
+type VariableDetails = { name: string };
+type NoteDetails = Record<string, never>;
 type CardDetails = Pick<CardItem, 'brand' | 'expiry' | 'name' | 'cvc' | 'contactId'>;
 type ContactDetails = Omit<ContactItem, keyof VaultItemBase | 'kind'>;
-type VaultItemBase = Omit<ApiKeyItem, 'kind' | 'sentAs' | 'headerName' | 'basicUser' | 'headers' | 'hint'>;
+type VaultItemBase = Omit<
+  ApiKeyItem,
+  'kind' | 'sentAs' | 'headerName' | 'basicUser' | 'headers' | 'hint' | 'commandVar'
+>;
 // A hidden field's value is in the sealed part only.
 type LoginDetails = {
   more: string[];
@@ -94,6 +109,10 @@ export function view(row: Row, except: string[] = []): VaultItem {
     return { ...base, kind: 'card', ...details, contactId: details.contactId ?? null, hint: row.hint };
   }
   if (row.kind === 'contact') return { ...base, kind: 'contact', ...(row.details as ContactDetails) };
+  if (row.kind === 'variable')
+    return { ...base, kind: 'variable', name: (row.details as VariableDetails).name, hint: row.hint };
+  // No assistant sees or uses a note, whatever its rows say.
+  if (row.kind === 'note') return { ...base, kind: 'note', except: [], ask: false };
   if (row.kind === 'login') {
     const details = row.details as LoginDetails;
     return {
@@ -115,6 +134,7 @@ export function view(row: Row, except: string[] = []): VaultItem {
     basicUser: details.basicUser ?? null,
     headers: details.headers ?? [],
     hint: row.hint,
+    commandVar: details.commandVar ?? null,
   };
 }
 
@@ -135,7 +155,9 @@ export type Prepared = {
   title: string;
   note: string;
   address: string;
-  details: KeyDetails | LoginDetails | CardDetails | ContactDetails;
+  details: KeyDetails | LoginDetails | CardDetails | ContactDetails | VariableDetails | NoteDetails;
+  // The name under which commands get the value, which must be the only one of its vault; null when none.
+  variable: string | null;
   hint: string;
   replaced: boolean;
   value: (old: string | null) => string | null;
@@ -145,7 +167,41 @@ export function prepare(kind: VaultItem['kind'], body: unknown, old: { details: 
   if (kind === 'login') return prepareLogin(body, old?.details as LoginDetails | undefined);
   if (kind === 'card') return prepareCard(body, old?.details as CardDetails | undefined);
   if (kind === 'contact') return prepareContact(body);
+  if (kind === 'variable') return prepareVariable(body, old !== null);
+  if (kind === 'note') return prepareNote(body, old !== null);
   return prepareKey(body, old !== null);
+}
+
+function prepareVariable(body: unknown, editing: boolean): Prepared {
+  const input = parseBody(VariableInputSchema, body);
+  refuse(variableProblems(input, editing));
+  const value = input.value || null;
+  return {
+    title: input.name,
+    note: input.note,
+    address: '',
+    details: { name: input.name },
+    variable: input.name,
+    hint: value ? [...value].slice(-4).join('') : '',
+    replaced: value !== null,
+    value: () => value,
+  };
+}
+
+function prepareNote(body: unknown, editing: boolean): Prepared {
+  const input = parseBody(NoteInputSchema, body);
+  refuse(noteProblems(input, editing));
+  const text = input.text?.trim() ? input.text : null;
+  return {
+    title: input.title,
+    note: '',
+    address: '',
+    details: {},
+    variable: null,
+    hint: '',
+    replaced: text !== null,
+    value: () => text,
+  };
 }
 
 // A card's sealed part.
@@ -168,6 +224,7 @@ function prepareCard(body: unknown, old: CardDetails | undefined): Prepared {
       cvc: cvc !== null || (!clearCvc && (old?.cvc ?? false)),
       contactId: input.contactId,
     },
+    variable: null,
     hint: digits ? digits.slice(-4) : '',
     replaced: digits !== null,
     value: (opened) => {
@@ -184,7 +241,7 @@ function prepareContact(body: unknown): Prepared {
   const input = parseBody(ContactInputSchema, body);
   refuse(contactProblems(input));
   const { title, note, ...details } = input;
-  return { title, note, address: '', details, hint: '', replaced: false, value: () => '' };
+  return { title, note, address: '', details, variable: null, hint: '', replaced: false, value: () => '' };
 }
 
 function prepareKey(body: unknown, editing: boolean): Prepared {
@@ -203,7 +260,9 @@ function prepareKey(body: unknown, editing: boolean): Prepared {
       headerName: input.sentAs === 'header' ? (input.headerName ?? null) : null,
       basicUser: input.sentAs === 'basic' ? (input.basicUser ?? null) : null,
       headers: input.headers.map(([name, value]) => [name, value.trim()]),
+      commandVar: input.commandVar,
     },
+    variable: input.commandVar,
     hint: key ? [...key].slice(-4).join('') : '',
     replaced: key !== null,
     value: () => key,
@@ -253,6 +312,7 @@ function prepareLogin(body: unknown, old: LoginDetails | undefined): Prepared {
       totp: totpShape,
       backup: backupCount,
     },
+    variable: null,
     hint: '',
     replaced: Boolean(input.password),
     // Always sealed again: hidden fields come, change and go.

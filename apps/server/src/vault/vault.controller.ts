@@ -31,7 +31,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { assistants, spaces, vaultEvents, vaultItemExclusions, vaultItems } from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
@@ -56,7 +56,7 @@ const columns = {
   updatedAt: vaultItems.updatedAt,
 };
 
-const KINDS = ['apiKey', 'login', 'card', 'contact'] as const;
+const KINDS = ['apiKey', 'login', 'card', 'contact', 'variable', 'note'] as const;
 
 @Controller('api/spaces/:spaceId/vault')
 @UseGuards(SignedInGuard)
@@ -106,6 +106,31 @@ export class VaultController {
     if (!found) throw new BadRequestException('contactId: Choose a contact of this vault.');
   }
 
+  // A name commands get must be the only one of its vault: a command variable's, or an API key's given to commands.
+  // Checked under the space's lock.
+  private async variableFree(tx: Pick<Db, 'select'>, spaceId: string, prepared: Prepared, id: string) {
+    if (!prepared.variable) return;
+    await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for('update');
+    const [taken] = await tx
+      .select({ id: vaultItems.id })
+      .from(vaultItems)
+      .where(
+        and(
+          eq(vaultItems.spaceId, spaceId),
+          ne(vaultItems.id, id),
+          or(
+            and(eq(vaultItems.kind, 'variable'), sql`${vaultItems.details}->>'name' = ${prepared.variable}`),
+            and(eq(vaultItems.kind, 'apiKey'), sql`${vaultItems.details}->>'commandVar' = ${prepared.variable}`),
+          ),
+        ),
+      )
+      .limit(1);
+    if (taken) {
+      const field = prepared.details && 'sentAs' in prepared.details ? 'commandVar' : 'name';
+      throw new BadRequestException(`${field}: This vault already gives commands a variable with this name.`);
+    }
+  }
+
   private mine(userId: string, spaceId: string, id: string) {
     return and(eq(vaultItems.id, id), eq(vaultItems.spaceId, spaceId), eq(vaultItems.userId, userId));
   }
@@ -151,6 +176,7 @@ export class VaultController {
     const id = randomUUID();
     const row = await this.db.transaction(async (tx) => {
       await this.contactOf(tx, spaceId, prepared);
+      await this.variableFree(tx, spaceId, prepared, id);
       // Counted under the space's lock, so two adds at once cannot pass the limit.
       await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for('update');
       const [counted] = await tx.select({ n: count() }).from(vaultItems).where(eq(vaultItems.spaceId, spaceId));
@@ -261,6 +287,7 @@ export class VaultController {
       if (!old || !kind) throw new NotFoundException('This item is no longer in the vault');
       const prepared = prepare(kind, body, old);
       await this.contactOf(tx, spaceId, prepared);
+      await this.variableFree(tx, spaceId, prepared, id);
       // Logins and cards seal several values together, so the saved ones are opened to keep what is not replaced.
       const value = prepared.value(kind === 'login' || kind === 'card' ? openValue(this.box, id, old.sealed) : null);
       const [changed] = await tx
@@ -298,9 +325,16 @@ export class VaultController {
       const [item] = await tx
         .update(vaultItems)
         .set({ ask: input.ask, updatedAt: new Date() })
-        .where(this.mine(userId, spaceId, id))
+        .where(and(this.mine(userId, spaceId, id), ne(vaultItems.kind, 'note')))
         .returning(columns);
-      if (!item) throw new NotFoundException('This item is no longer in the vault');
+      if (!item) {
+        const [note] = await tx
+          .select({ id: vaultItems.id })
+          .from(vaultItems)
+          .where(this.mine(userId, spaceId, id));
+        if (note) throw new BadRequestException('except: No assistant sees or uses a secure note.');
+        throw new NotFoundException('This item is no longer in the vault');
+      }
       const found = except.length
         ? await tx
             .select({ id: assistants.id })
