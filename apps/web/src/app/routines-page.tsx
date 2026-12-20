@@ -14,10 +14,8 @@ import {
   type RoutinesView,
   routineOrder,
   scheduleOf,
-  usageTokens,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { TFunction } from 'i18next';
 import {
   Bell,
   Bot,
@@ -44,17 +42,18 @@ import {
 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Link, useLocation, useOutletContext, useParams } from 'react-router';
+import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice, Switch } from '../components/ui';
-import { formatDate, formatNumber, formatUsd } from '../i18n/format';
+import { formatDate, formatNumber } from '../i18n/format';
 import { ModelFields } from '../setup/step-ai';
 import { modelName, useModelChoices } from './model-names';
 import { NextTimes, RepeatDescription, RepeatFields, RepeatPicker } from './repeat-fields';
 import { HookDetails } from './routine-hook';
 import { IDEAS, ideaStart, type RoutineStart } from './routine-ideas';
+import { dayTime, duration, OUTCOME_ICON, OUTCOME_TONE, type Outcome, outcomeOf, RunUsage } from './routine-runs';
 import { useAssistantDetail } from './settings-nav';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
@@ -148,88 +147,6 @@ export function When({
     </time>
   );
 }
-
-type Translate = TFunction;
-
-// "today 8:00 AM", "yesterday 8:00 AM", "Dec 18, 8:00 AM", in the routine's time zone. `title` starts with a capital.
-function dayTime(t: Translate, at: string, timeZone: string, title = false): string {
-  const day = (when: number) =>
-    formatDate(new Date(when), { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
-  const now = Date.now();
-  const which =
-    day(Date.parse(at)) === day(now)
-      ? 'today'
-      : day(Date.parse(at)) === day(now - 86_400_000)
-        ? 'yesterday'
-        : day(Date.parse(at)) === day(now + 86_400_000)
-          ? 'tomorrow'
-          : 'other';
-  const time = formatDate(at, { timeZone, timeStyle: 'short' });
-  const sameYear =
-    formatDate(at, { timeZone, year: 'numeric' }) === formatDate(new Date(now), { timeZone, year: 'numeric' });
-  const date = formatDate(at, { timeZone, month: 'short', day: 'numeric', ...(!sameYear && { year: 'numeric' }) });
-  const values = { time, date };
-  if (title)
-    return which === 'today'
-      ? t('routines.dayTitle.today', values)
-      : which === 'yesterday'
-        ? t('routines.dayTitle.yesterday', values)
-        : which === 'tomorrow'
-          ? t('routines.dayTitle.tomorrow', values)
-          : t('routines.dayTitle.other', values);
-  return which === 'today'
-    ? t('routines.day.today', values)
-    : which === 'yesterday'
-      ? t('routines.day.yesterday', values)
-      : which === 'tomorrow'
-        ? t('routines.day.tomorrow', values)
-        : t('routines.day.other', values);
-}
-
-function duration(t: Translate, from?: string, to?: string): string | null {
-  if (!from || !to) return null;
-  const seconds = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000));
-  return seconds < 120
-    ? t('routines.runs.seconds', { amount: formatNumber(seconds) })
-    : t('routines.runs.minutes', { amount: formatNumber(Math.round(seconds / 60)) });
-}
-
-function RunUsage({ usage }: { usage: NonNullable<RoutineRun['usage']> }) {
-  const { t } = useTranslation();
-  const tokens = usageTokens(usage);
-  return (
-    <>
-      {(usage.input !== null || usage.output !== null) && (
-        <span>{t('routines.tokens', { count: tokens, amount: formatNumber(tokens) })}</span>
-      )}
-      <span>
-        {usage.usd === null
-          ? t('usage.noPrice')
-          : t(usage.unpriced ? 'routines.partialEstimate' : 'routines.estimate', { amount: formatUsd(usage.usd) })}
-      </span>
-    </>
-  );
-}
-
-type Outcome = 'reported' | 'sent' | 'quiet' | 'failed' | 'skipped' | 'stopped';
-const outcomeOf = (run: RoutineRun, reminder: boolean): Outcome | null =>
-  run.status === 'running' ? null : run.status === 'complete' ? (reminder ? 'sent' : 'reported') : run.status;
-const OUTCOME_ICON = {
-  reported: CircleCheck,
-  sent: CircleCheck,
-  quiet: CircleMinus,
-  failed: CircleX,
-  skipped: SkipForward,
-  stopped: CircleStop,
-} as const;
-const OUTCOME_TONE: Record<Outcome, string> = {
-  reported: 'ok',
-  sent: 'ok',
-  quiet: '',
-  failed: 'error',
-  skipped: '',
-  stopped: '',
-};
 
 // The routine's last runs: what is happening now, a count of the results, then a timeline.
 function RunHistory({
@@ -405,6 +322,21 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
   useEffect(() => {
     if (hasSelection) document.getElementById(selected)?.scrollIntoView({ block: 'center' });
   }, [selected, hasSelection]);
+  // Activity opens a routine's History with `?history=<id>`; the address loses it once it is open.
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get('history');
+  const found = !!wanted && !!list.data?.routines.some((r) => r.id === wanted);
+  useEffect(() => {
+    if (!wanted || !list.data) return;
+    if (found) setHistory(wanted);
+    setParams(
+      (old) => {
+        old.delete('history');
+        return old;
+      },
+      { replace: true },
+    );
+  }, [wanted, found, list.data, setParams]);
   const failure = assistant.error ?? list.error;
   const retry = () => {
     void assistant.refetch();

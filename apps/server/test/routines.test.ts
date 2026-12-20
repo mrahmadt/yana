@@ -521,6 +521,66 @@ describe('assistant routines', () => {
     expect((await owner.request('DELETE', item)).status).toBe(204);
   });
 
+  it('lists the person’s runs in a space, newest first, with filters, search and pages', async () => {
+    const { id: spaceId, assistant, path } = await space('Activity');
+    const other = await space('Elsewhere');
+    const news = (await owner.post(path, { kind: 'work', name: 'News 50%', message: 'Sum up the news.' })).json;
+    const lunch = (await owner.post(path, { ...draft, name: 'Lunch' })).json;
+    const away = (await owner.post(other.path, { kind: 'work', name: 'Away', message: 'Elsewhere.' })).json;
+    const add = (routine: string, status: string, minutes: number) =>
+      yana.db.pool.query(
+        `insert into routine_runs (id, routine_id, due_at, fired_at, time_zone, status)
+         values (gen_random_uuid(), $1, now() - make_interval(mins => $2), now() - make_interval(mins => $2), 'Asia/Riyadh', $3)`,
+        [routine, minutes, status],
+      );
+    await add(news.id, 'complete', 10);
+    await add(news.id, 'failed', 60 * 30);
+    await add(news.id, 'quiet', 60 * 24 * 3);
+    await add(lunch.id, 'complete', 5);
+    await add(news.id, 'skipped', 60 * 24 * 40);
+    await add(away.id, 'complete', 1);
+    const runs = `/api/spaces/${spaceId}/routine-runs`;
+    const list = async (query = '') => (await owner.get(`${runs}${query}`)).json;
+    const seven = await list();
+    expect(seven.more).toBe(false);
+    expect(seven.runs.map((run: { status: string }) => run.status)).toEqual([
+      'complete',
+      'complete',
+      'failed',
+      'quiet',
+    ]);
+    expect(seven.runs[0]).toMatchObject({
+      routineId: lunch.id,
+      kind: 'reminder',
+      name: 'Lunch',
+      assistantId: assistant,
+      assistantName: 'Nora',
+    });
+    expect((await list('?days=1')).runs).toHaveLength(2);
+    expect((await list('?days=30&status=failed')).runs.map((run: { routineId: string }) => run.routineId)).toEqual([
+      news.id,
+    ]);
+    expect((await list('?status=other')).runs).toEqual([]);
+    expect((await list('?days=30&status=quiet')).runs).toHaveLength(1);
+    // Search by name, message or assistant; % is searched as itself.
+    expect((await list('?q=50%25')).runs).toHaveLength(3);
+    expect((await list('?q=5%25')).runs).toHaveLength(0);
+    expect((await list('?q=nora')).runs).toHaveLength(4);
+    expect((await list('?q=lunch')).runs).toHaveLength(1);
+    // Pages of 50.
+    for (let n = 0; n < 50; n++) await add(news.id, 'complete', 20 + n);
+    const first = await list();
+    expect(first.runs).toHaveLength(50);
+    expect(first.more).toBe(true);
+    const second = await list('?offset=50');
+    expect(second.runs).toHaveLength(4);
+    expect(second.more).toBe(false);
+    // Only the owner of the space, and only valid filters.
+    expect((await admin.get(runs)).status).toBe(404);
+    expect((await owner.get(`${runs}?days=2`)).status).toBe(400);
+    expect((await owner.get(`${runs}?status=done`)).status).toBe(400);
+  });
+
   it('removes the right reminders with an assistant, space or account', async () => {
     const home = await space('Cleanup');
     const second = (

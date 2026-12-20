@@ -898,6 +898,39 @@ export default interface Resources {
       "workHint": "{{name}} will use AI for each run and send the result to your chat. Usage charges may apply.",
       "zone": "Times in {{zone}}"
     },
+    "runActivity": {
+      "clearSearch": "Clear search",
+      "days": {
+        "1": "Last 24 hours",
+        "30": "Last 30 days",
+        "7": "Last 7 days"
+      },
+      "empty": "No runs in this period",
+      "emptyHint": "When your routines run, each run shows here with its result.",
+      "limit": "Runs of your routines in this space. Each routine keeps its last 20 runs.",
+      "line": "{{result}} · {{when}} · {{assistant}}",
+      "loadFailed": "Couldn’t load activity.",
+      "loading": "Loading activity…",
+      "more": "Show more",
+      "nextTry": "Next try {{at}}",
+      "noMatches": "No runs match",
+      "noMatchesHint": "Try another result, period or search.",
+      "open": "Open History of {{name}}",
+      "period": "Period",
+      "result": "Result",
+      "running": "Running",
+      "search": "Search",
+      "status": {
+        "active": "Running or waiting",
+        "all": "All results",
+        "failed": "Failed",
+        "other": "Skipped or stopped",
+        "quiet": "Nothing to report",
+        "reported": "Reported or sent"
+      },
+      "title": "Activity",
+      "waiting": "Waiting for the AI service"
+    },
     "savedReplies": {
       "back": "Back to saved replies",
       "changed": "This reply changed. Reopen the chat and try again.",
