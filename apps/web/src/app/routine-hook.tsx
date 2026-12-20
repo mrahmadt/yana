@@ -1,6 +1,13 @@
-import { HookStandardSchema, type RoutineHook } from '@app/contracts';
+import {
+  GITHUB_FILTER_EVENTS,
+  HOOK_FILTER_FIELDS,
+  type HookFilter,
+  HookFilterSchema,
+  HookStandardSchema,
+  type RoutineHook,
+} from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronLeft, KeyRound, Trash2 } from 'lucide-react';
+import { Check, ChevronLeft, Filter, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -10,7 +17,9 @@ import { Button, Field, Notice } from '../components/ui';
 import { CopyField } from '../setup/step-remote';
 
 type Caller = 'github' | 'standard' | 'key';
-type Flags = Partial<Pick<RoutineHook, 'hasKey' | 'hasGithub' | 'hasStandard'>>;
+// A caller's setup, or the filter.
+type View = Caller | 'filter';
+type Flags = Partial<Pick<RoutineHook, 'hasKey' | 'hasGithub' | 'hasStandard' | 'filter'>>;
 // An action gives the flags its confirmed write changed, so the dialog is right even if the refresh after it fails.
 type Run = (action: () => Promise<Flags | undefined>) => Promise<boolean>;
 
@@ -41,12 +50,12 @@ export function HookDetails({
   const [key, setKey] = useState<string | null>(null);
   const [githubSecret, setGithubSecret] = useState<string | null>(null);
   // The caller whose setup is open, or null for the list of callers.
-  const [caller, setCaller] = useState<Caller | null>(null);
-  const [returnTo, setReturnTo] = useState<Caller | null>(null);
+  const [caller, setCaller] = useState<View | null>(null);
+  const [returnTo, setReturnTo] = useState<View | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const buttons = useRef(new Map<Caller, HTMLButtonElement>());
+  const buttons = useRef(new Map<View, HTMLButtonElement>());
   const ids = useId();
-  const open = (next: Caller | null) => {
+  const open = (next: View | null) => {
     setReturnTo(next ? null : caller);
     setCaller(next);
   };
@@ -101,7 +110,7 @@ export function HookDetails({
         <Button onClick={() => void hook.refetch()}>{t('chat.tryAgain')}</Button>
       </Notice>
     );
-  const { url, reach, hasKey, hasGithub, hasStandard } = hook.data;
+  const { url, reach, hasKey, hasGithub, hasStandard, filter } = hook.data;
   const example = `curl -X POST '${url}' -H 'Authorization: Bearer ${key ?? '<key>'}' -H 'Idempotency-Key: order-1042' -H 'Content-Type: application/json' -d '{"order":"1042"}'`;
   const callers: { id: Caller; done: boolean; status: string }[] = [
     { id: 'github', done: hasGithub, status: t(hasGithub ? 'routines.connect.saved' : 'routines.connect.notSet') },
@@ -151,6 +160,34 @@ export function HookDetails({
               </li>
             ))}
           </ul>
+          <ul className="routine-ideas-list">
+            <li>
+              <Button
+                ref={(button) => {
+                  if (button) buttons.current.set('filter', button);
+                  else buttons.current.delete('filter');
+                }}
+                className="routine-idea"
+                disabled={busy}
+                aria-labelledby={`${ids}-filter`}
+                aria-describedby={`${ids}-filter-hint ${ids}-filter-status`}
+                onClick={() => open('filter')}
+              >
+                <span className="routine-caller-head">
+                  <span className="routine-idea-title" id={`${ids}-filter`}>
+                    <Filter size={16} aria-hidden="true" /> {t('routines.filter.title')}
+                  </span>
+                  <span className={filter ? 'pill done' : 'pill'} id={`${ids}-filter-status`}>
+                    {filter && <Check size={12} aria-hidden="true" />}
+                    {t(filter ? 'routines.filter.on' : 'routines.filter.off')}
+                  </span>
+                </span>
+                <span className="supporting" id={`${ids}-filter-hint`}>
+                  {t('routines.filter.listHint')}
+                </span>
+              </Button>
+            </li>
+          </ul>
         </>
       ) : (
         <>
@@ -161,66 +198,72 @@ export function HookDetails({
             </Button>
           </div>
           <h3 className="routine-view-title" ref={heading} tabIndex={-1}>
-            {t(`routines.connect.${caller}`)}
+            {t(caller === 'filter' ? 'routines.filter.title' : `routines.connect.${caller}`)}
           </h3>
-          <div className="stack-8">
-            <span className="label">{t('routines.webhook.addressLabel')}</span>
-            <CopyField value={url} label={t('routines.webhook.addressLabel')} />
-            {reach === 'local' && (
-              <Notice>
-                {t(admin ? 'routines.webhook.local' : 'routines.webhook.localMember')}{' '}
-                {admin && !busy && <Link to="/settings/server/remote">{t('routines.webhook.openRemote')}</Link>}
-              </Notice>
-            )}
-          </div>
-          {caller === 'key' && (
+          {caller === 'filter' ? (
+            <HookFilterForm path={path} saved={filter} github={hasGithub} busy={busy} run={run} />
+          ) : (
             <>
               <div className="stack-8">
-                <span className="label">{t('routines.webhook.keyLabel')}</span>
-                {key ? (
-                  <>
-                    <CopyField value={key} label={t('routines.webhook.keyLabel')} />
-                    <Notice>{t('routines.webhook.keyOnce')}</Notice>
-                  </>
-                ) : (
-                  <p className="supporting">
-                    {t(
-                      hasKey
-                        ? 'routines.webhook.rotateHint'
-                        : hasGithub || hasStandard
-                          ? 'routines.webhook.keyOptional'
-                          : 'routines.webhook.noKey',
+                <span className="label">{t('routines.webhook.addressLabel')}</span>
+                <CopyField value={url} label={t('routines.webhook.addressLabel')} />
+                {reach === 'local' && (
+                  <Notice>
+                    {t(admin ? 'routines.webhook.local' : 'routines.webhook.localMember')}{' '}
+                    {admin && !busy && <Link to="/settings/server/remote">{t('routines.webhook.openRemote')}</Link>}
+                  </Notice>
+                )}
+              </div>
+              {caller === 'key' && (
+                <>
+                  <div className="stack-8">
+                    <span className="label">{t('routines.webhook.keyLabel')}</span>
+                    {key ? (
+                      <>
+                        <CopyField value={key} label={t('routines.webhook.keyLabel')} />
+                        <Notice>{t('routines.webhook.keyOnce')}</Notice>
+                      </>
+                    ) : (
+                      <p className="supporting">
+                        {t(
+                          hasKey
+                            ? 'routines.webhook.rotateHint'
+                            : hasGithub || hasStandard
+                              ? 'routines.webhook.keyOptional'
+                              : 'routines.webhook.noKey',
+                        )}
+                      </p>
                     )}
-                  </p>
-                )}
-                {error && <Notice tone="error">{error}</Notice>}
-                {!key && (
-                  <div className="row">
-                    <Button variant="primary" busy={making} disabled={busy} onClick={() => void make(hasKey)}>
-                      <KeyRound size={16} aria-hidden="true" />
-                      {t(hasKey ? 'routines.webhook.rotate' : 'routines.webhook.create')}
-                    </Button>
+                    {error && <Notice tone="error">{error}</Notice>}
+                    {!key && (
+                      <div className="row">
+                        <Button variant="primary" busy={making} disabled={busy} onClick={() => void make(hasKey)}>
+                          <KeyRound size={16} aria-hidden="true" />
+                          {t(hasKey ? 'routines.webhook.rotate' : 'routines.webhook.create')}
+                        </Button>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-              <div className="stack-8">
-                <span className="label">{t('routines.webhook.example')}</span>
-                <p className="supporting">{t('routines.webhook.exampleHint')}</p>
-                <CopyField value={example} label={t('routines.webhook.example')} />
-              </div>
+                  <div className="stack-8">
+                    <span className="label">{t('routines.webhook.example')}</span>
+                    <p className="supporting">{t('routines.webhook.exampleHint')}</p>
+                    <CopyField value={example} label={t('routines.webhook.example')} />
+                  </div>
+                </>
+              )}
+              {caller === 'github' && (
+                <GithubSecret
+                  path={path}
+                  has={hasGithub}
+                  busy={busy}
+                  run={run}
+                  secret={githubSecret}
+                  setSecret={setGithubSecret}
+                />
+              )}
+              {caller === 'standard' && <StandardSecret path={path} has={hasStandard} busy={busy} run={run} />}
             </>
           )}
-          {caller === 'github' && (
-            <GithubSecret
-              path={path}
-              has={hasGithub}
-              busy={busy}
-              run={run}
-              secret={githubSecret}
-              setSecret={setGithubSecret}
-            />
-          )}
-          {caller === 'standard' && <StandardSecret path={path} has={hasStandard} busy={busy} run={run} />}
         </>
       )}
     </div>
@@ -368,6 +411,217 @@ function StandardSecret({ path, has, busy, run }: { path: string; has: boolean; 
           >
             <Trash2 size={16} aria-hidden="true" />
             {t('routines.webhook.standard.remove')}
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+const list = (text: string) =>
+  text
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+// Only start when: words, fields and GitHub events. A request must match every part that is filled in.
+function HookFilterForm({
+  path,
+  saved,
+  github,
+  busy,
+  run,
+}: {
+  path: string;
+  saved: HookFilter | null;
+  github: boolean;
+  busy: boolean;
+  run: Run;
+}) {
+  const { t } = useTranslation();
+  const ids = useId();
+  const [words, setWords] = useState(saved?.words.join(', ') ?? '');
+  const [fields, setFields] = useState(
+    saved?.fields.map((field) => ({ path: field.path, values: field.values.join(', ') })) ?? [],
+  );
+  const [events, setEvents] = useState<string[]>(saved?.events ?? []);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<'saved' | 'removed' | null>(null);
+  const [acting, setActing] = useState<'save' | 'remove' | null>(null);
+  const send = (which: 'save' | 'remove', filter: HookFilter | null) =>
+    run(async () => {
+      setError(null);
+      setDone(null);
+      setActing(which);
+      try {
+        const result = await api<{ filter: HookFilter | null }>('PUT', `${path}/hook/filter`, { filter });
+        setDone(result.filter ? 'saved' : 'removed');
+        if (!result.filter) {
+          setWords('');
+          setFields([]);
+          setEvents([]);
+        }
+        return { filter: result.filter };
+      } catch (cause) {
+        setError(errorText(cause));
+      } finally {
+        setActing(null);
+      }
+    });
+  const save = () => {
+    for (const [index, field] of fields.entries()) {
+      if (!field.path.trim() && !list(field.values).length) continue;
+      if (!field.path.trim()) return setError(t('routines.filter.missingPath', { n: index + 1 }));
+      if (!list(field.values).length) return setError(t('routines.filter.missingValues', { n: index + 1 }));
+    }
+    const parsed = HookFilterSchema.safeParse({
+      words: list(words),
+      fields: fields
+        .filter((field) => field.path.trim())
+        .map((field) => ({ path: field.path.trim(), values: list(field.values) })),
+      events: github ? events : (saved?.events ?? []),
+    });
+    if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? null);
+    void send('save', parsed.data);
+  };
+  const change = (index: number, part: 'path' | 'values', value: string) => {
+    setDone(null);
+    setFields((old) => old.map((field, n) => (n === index ? { ...field, [part]: value } : field)));
+  };
+  return (
+    <form
+      className="stack"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+    >
+      <p className="supporting">{t('routines.filter.hint')}</p>
+      <Field label={t('routines.filter.words')} hint={t('routines.filter.wordsHint')}>
+        {(props) => (
+          <input
+            {...props}
+            className="input"
+            value={words}
+            maxLength={4000}
+            disabled={busy}
+            onChange={(event) => {
+              setDone(null);
+              setWords(event.target.value);
+            }}
+          />
+        )}
+      </Field>
+      <fieldset className="stack-8 routine-filter-fields" aria-describedby={`${ids}-fields-hint`}>
+        <legend className="label">{t('routines.filter.fields')}</legend>
+        <p className="supporting" id={`${ids}-fields-hint`}>
+          {t('routines.filter.fieldsHint')}
+        </p>
+        {fields.map((field, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity of their own and keep their order.
+          <div key={index} className="routine-filter-field">
+            <input
+              className="input"
+              aria-label={t('routines.filter.path', { n: index + 1 })}
+              placeholder={t('routines.filter.pathExample')}
+              value={field.path}
+              maxLength={200}
+              disabled={busy}
+              dir="ltr"
+              onChange={(event) => change(index, 'path', event.target.value)}
+            />
+            <input
+              className="input"
+              aria-label={t('routines.filter.values', { n: index + 1 })}
+              aria-describedby={`${ids}-values-hint`}
+              placeholder={t('routines.filter.valuesExample')}
+              value={field.values}
+              maxLength={4000}
+              disabled={busy}
+              onChange={(event) => change(index, 'values', event.target.value)}
+            />
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t('routines.filter.removeField', { n: index + 1 })}
+              title={t('routines.filter.removeField', { n: index + 1 })}
+              disabled={busy}
+              onClick={() => {
+                setDone(null);
+                setFields((old) => old.filter((_, n) => n !== index));
+              }}
+            >
+              <Trash2 size={18} aria-hidden="true" />
+            </button>
+          </div>
+        ))}
+        {fields.length > 0 && (
+          <p className="supporting" id={`${ids}-values-hint`}>
+            {t('routines.filter.valuesHint')}
+          </p>
+        )}
+        {fields.length < HOOK_FILTER_FIELDS && (
+          <div className="row">
+            <Button
+              disabled={busy}
+              onClick={() => {
+                setDone(null);
+                setFields((old) => [...old, { path: '', values: '' }]);
+              }}
+            >
+              <Plus size={16} aria-hidden="true" />
+              {t('routines.filter.addField')}
+            </Button>
+          </div>
+        )}
+      </fieldset>
+      {github && (
+        <fieldset className="stack-8 routine-filter-fields" aria-describedby={`${ids}-events-hint`}>
+          <legend className="label">{t('routines.filter.events')}</legend>
+          <p className="supporting" id={`${ids}-events-hint`}>
+            {t('routines.filter.eventsHint')}
+          </p>
+          <div className="routine-filter-events">
+            {GITHUB_FILTER_EVENTS.map((event) => (
+              <label key={event} className="check">
+                <input
+                  type="checkbox"
+                  checked={events.includes(event)}
+                  disabled={busy}
+                  onChange={(change) => {
+                    setDone(null);
+                    setEvents((old) =>
+                      change.target.checked
+                        ? GITHUB_FILTER_EVENTS.filter((name) => name === event || old.includes(name))
+                        : old.filter((name) => name !== event),
+                    );
+                  }}
+                />
+                {t(`routines.filter.event.${event}`)}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {error && <Notice tone="error">{error}</Notice>}
+      {done && (
+        <p className="supporting" role="status">
+          {t(done === 'saved' ? 'routines.filter.saved' : 'routines.filter.removed')}
+        </p>
+      )}
+      <div className="row">
+        <Button type="submit" variant="primary" busy={acting === 'save'} disabled={busy}>
+          {t('routines.filter.save')}
+        </Button>
+        {saved && (
+          <Button
+            variant="danger-outline"
+            busy={acting === 'remove'}
+            disabled={busy}
+            onClick={() => void send('remove', null)}
+          >
+            <Trash2 size={16} aria-hidden="true" />
+            {t('routines.filter.remove')}
           </Button>
         )}
       </div>

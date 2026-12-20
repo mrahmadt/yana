@@ -1,4 +1,4 @@
-import type { LocalMinute, Reminder, Repeat, RoutineFailure, RoutineMessage } from '@app/contracts';
+import type { HookFilter, LocalMinute, Reminder, Repeat, RoutineFailure, RoutineMessage } from '@app/contracts';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -265,6 +265,10 @@ export const routines = pgTable(
     // Requests refused by the hourly limit since one was last accepted.
     hookRefused: integer('hook_refused').notNull().default(0),
     hookRefusedAt: timestamp('hook_refused_at', { withTimezone: true }),
+    // Only start when: requests that do not match are answered and dropped, and counted since the filter was saved.
+    hookFilter: jsonb('hook_filter').$type<HookFilter>(),
+    hookIgnored: integer('hook_ignored').notNull().default(0),
+    hookIgnoredAt: timestamp('hook_ignored_at', { withTimezone: true }),
     // Manual work has no schedule.
     date: text('date'),
     time: text('time'),
