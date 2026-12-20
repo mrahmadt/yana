@@ -301,12 +301,18 @@ describe('the chat lines of open work', () => {
     expect(done).toContain('<a href="/settings/assistant/a1/open-work"');
   });
 
-  it('lets the first letter set the direction of an open-work line, so an Arabic title follows the app’s words', () => {
+  it('lets the first letter set the direction of every tool’s line, so Arabic words follow the app’s', () => {
     const arabic = line(call({ summary: 'Added to open work: مقارنة الحواسيب الثلاثة لعمر' }));
     expect(arabic).toContain('<span dir="auto">Added to open work: مقارنة الحواسيب الثلاثة لعمر</span>');
-    // Other tools keep their direction from the share of Arabic words.
-    const search = line(call({ name: 'web_search', summary: 'Searched: مقارنة الحواسيب الثلاثة لعمر' }));
-    expect(search).toContain('<span dir="rtl">');
+    for (const [name, summary, query] of [
+      ['web_search', 'Searched the web: مقارنة الحواسيب الثلاثة', 'مقارنة الحواسيب الثلاثة'],
+      ['remember', 'Saved to memory: أحب القهوة العربية', undefined],
+      ['routine', 'Reminder set for 2026-12-27 09:00 (Asia/Riyadh) · خذ الدواء', undefined],
+    ] as const) {
+      const drawn = line(call({ name, summary, ...(query && { query }) }));
+      expect(drawn).toContain(`<span dir="auto">${summary}</span>`);
+      expect(drawn).not.toContain('dir="rtl"');
+    }
   });
 
   it('keeps the failed look, with no link, for a refused call', () => {
