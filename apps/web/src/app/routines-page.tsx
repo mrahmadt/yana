@@ -19,7 +19,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, ChevronLeft, Globe2, History, KeyRound, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Link, useLocation, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { Loading, Waiting } from '../components/loading';
@@ -88,7 +88,7 @@ function editingVersion(opened: Routine, latest: Routine | undefined) {
 }
 
 // Use UTC only as a formatting frame: 09:00 in the space must still read 09:00 on a device abroad.
-function When({
+export function When({
   reminder,
   timeZone,
   paused,
@@ -503,6 +503,15 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                           )}
                           {r.kind === 'work' && r.openWork && (
                             <p className="supporting">{t('routines.openWork.row')}</p>
+                          )}
+                          {r.kind !== 'work' && r.openWorkTitle && (
+                            <p className="supporting">
+                              <Trans
+                                i18nKey="routines.openWork.reminder"
+                                values={{ title: r.openWorkTitle }}
+                                components={{ title: <bdi /> }}
+                              />
+                            </p>
                           )}
                           {r.kind === 'work' && r.model && (
                             <p className="supporting" role={r.modelMissing ? 'status' : undefined}>

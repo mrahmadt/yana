@@ -20,6 +20,7 @@ import type { Db } from '../db';
 import { assistants } from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { RoutinesService } from '../routines/routines.service';
 import { DB } from '../tokens';
 import { itemView, OPEN_WORK_MAX, OpenWorkService } from './open-work.service';
 
@@ -33,12 +34,25 @@ export class OpenWorkController {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(OpenWorkService) private readonly work: OpenWorkService,
+    @Inject(RoutinesService) private readonly routines: RoutinesService,
   ) {}
 
   @Get()
   async read(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<OpenWorkView> {
     await this.own(request, id);
-    return { items: (await this.work.list(id)).map(itemView), max: OPEN_WORK_MAX };
+    const items = await this.work.list(id);
+    const { timeZone, reminders } = await this.routines.itemReminders({
+      userId: request.user?.id ?? '',
+      assistantId: id,
+    });
+    return {
+      items: items.map((row) => {
+        const reminder = row.status === 'open' && reminders.get(row.id);
+        return { ...itemView(row), ...(reminder && { reminder }) };
+      }),
+      max: OPEN_WORK_MAX,
+      timeZone,
+    };
   }
 
   // Tick done, or open again.

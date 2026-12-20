@@ -10,6 +10,7 @@ import { Disclosure, RowMenu } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import { i18n } from '../i18n';
 import { formatDate } from '../i18n/format';
+import { When } from './routines-page';
 import { SettingsPage } from './settings-pages';
 
 export type OpenWorkChange =
@@ -131,6 +132,7 @@ export function OpenWorkPage() {
       <OpenWorkList
         name={assistant.data.name}
         items={list.data?.items ?? []}
+        timeZone={list.data?.timeZone}
         busy={busy}
         failed={failed}
         readFailed={list.isError}
@@ -177,6 +179,7 @@ export function outcomeOf(
 export function OpenWorkList({
   name,
   items,
+  timeZone = 'UTC',
   busy = false,
   failed = null,
   readFailed = false,
@@ -185,6 +188,8 @@ export function OpenWorkList({
 }: {
   name: string;
   items: OpenWorkItem[];
+  // The space's, in which reminders are read.
+  timeZone?: string;
   busy?: boolean;
   // The line of the change that failed, drawn by its row (or by Clear done).
   failed?: { key: string; line: string } | null;
@@ -220,6 +225,16 @@ export function OpenWorkList({
         {item.notes && (
           <p className="supporting open-work-notes" dir="auto">
             {item.notes}
+          </p>
+        )}
+        {item.reminder && (
+          <p className="supporting open-work-notes">
+            <Trans
+              i18nKey="openWork.reminder"
+              components={{
+                when: <When reminder={item.reminder} timeZone={timeZone} paused={!item.reminder.enabled} />,
+              }}
+            />
           </p>
         )}
         {item.doneAt && (

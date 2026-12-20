@@ -1,0 +1,3 @@
+ALTER TABLE "routines" ADD COLUMN "open_work_id" uuid;--> statement-breakpoint
+ALTER TABLE "routines" ADD CONSTRAINT "routines_open_work_id_open_work_id_fk" FOREIGN KEY ("open_work_id") REFERENCES "public"."open_work"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "routines_open_work_idx" ON "routines" USING btree ("open_work_id") WHERE "routines"."open_work_id" is not null;
