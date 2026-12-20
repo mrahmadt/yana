@@ -9,6 +9,12 @@ const input = z.object({
   id: z.uuid().optional().describe('From list for reminders, list_work for AI tasks. Required on edits.'),
   message: z.string().optional().describe('Exact reminder or standalone task. Omit to keep. Never copy a preview.'),
   name: z.string().optional(),
+  item: z
+    .string()
+    .optional()
+    .describe(
+      'Reminder for an open work item: its 8-character id from <open_work>, not a reminder id. Message optional.',
+    ),
   onlyWhenNeeded: z.boolean().optional().describe('Propose: stay silent without a match or news.'),
   endAfterReport: z.boolean().optional().describe('Propose: end a repeat after the first match.'),
   webhook: z.boolean().optional().describe('Propose: run when another service calls its address, not on a schedule.'),

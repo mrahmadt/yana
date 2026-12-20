@@ -30,6 +30,7 @@ import {
   assistants,
   chats,
   messages,
+  openWork,
   routineChanges,
   routineEvents,
   routineRuns,
@@ -40,6 +41,7 @@ import {
 } from '../db/schema';
 import { parseBody } from '../http';
 import { looksLikeSecret } from '../memory/secret-like';
+import { itemIdOf, shortId } from '../open-work/open-work.service';
 import { DB } from '../tokens';
 import { dueInstant, localMinute } from './clock';
 import { dropWaiting } from './delivery';
@@ -71,6 +73,7 @@ const fields = {
   occurrenceId: routines.occurrenceId,
   enabled: routines.enabled,
   done: routines.done,
+  openWorkId: routines.openWorkId,
 };
 export const mine = ({ userId, assistantId }: RoutineOwner) =>
   and(eq(routines.userId, userId), eq(routines.assistantId, assistantId));
@@ -385,11 +388,31 @@ export class RoutinesService {
 
   private async reminders(owner: RoutineOwner, clock: Clock) {
     const rows = await this.db
-      .select(fields)
+      .select({ ...fields, openWorkTitle: openWork.title })
       .from(routines)
+      .leftJoin(openWork, eq(openWork.id, routines.openWorkId))
       .where(remindersOf(owner))
       .orderBy(routines.date, routines.time, routines.id);
-    return { timeZone: clock.timeZone, routines: rows.map((row) => view(row, clock)) };
+    return {
+      timeZone: clock.timeZone,
+      routines: rows.map(({ openWorkTitle, ...row }) => ({
+        ...view(row, clock),
+        ...(openWorkTitle !== null && { openWorkTitle }),
+      })),
+    };
+  }
+
+  // The reminders of an assistant's open items, for the Open work page: one per item, while it waits or is paused.
+  async itemReminders(owner: RoutineOwner) {
+    const clock = await this.clock(this.db, owner);
+    const rows = await this.db
+      .select(fields)
+      .from(routines)
+      .where(and(remindersOf(owner), eq(routines.done, false), sql`${routines.openWorkId} is not null`));
+    const reminders = new Map<string, RoutineSchedule>();
+    for (const { id: _, name: _name, message: _message, openWorkId, ...row } of rows.map((row) => view(row, clock)))
+      if (openWorkId) reminders.set(openWorkId, row);
+    return { timeZone: clock.timeZone, reminders };
   }
 
   // Serialize duplicate checks and the last slot with all other writes for this assistant.
@@ -410,6 +433,23 @@ export class RoutinesService {
       .for('update');
     if (!row) throw missing();
     return row;
+  }
+
+  // An open item of this assistant, by the id the model read in <open_work>.
+  private async openItem(tx: Tx, owner: RoutineOwner, id: string) {
+    const prefix = itemIdOf(id);
+    const open = await tx
+      .select({ id: openWork.id, title: openWork.title })
+      .from(openWork)
+      .where(and(eq(openWork.assistantId, owner.assistantId), eq(openWork.status, 'open')))
+      .orderBy(openWork.createdAt);
+    const found = prefix ? open.filter((row) => row.id.startsWith(prefix)) : [];
+    if (found.length === 1 && found[0]) return found[0];
+    throw new BadRequestException(
+      open.length
+        ? `No open item has that id. Use one of: ${open.map((row) => `[${shortId(row.id)}] ${row.title}`).join('; ')}.`
+        : 'No open item has that id: open work is empty.',
+    );
   }
 
   private async room(tx: Tx, owner: RoutineOwner) {
@@ -507,6 +547,8 @@ export class RoutinesService {
     change: Changes,
     clock: Clock,
     occurrenceId: string,
+    // The item of open work that a reminder from the chat is for. Left out keeps the reminder's.
+    item?: string,
   ): Promise<Reminder> {
     if (!row) {
       if ('enabled' in change) throw missing();
@@ -514,7 +556,13 @@ export class RoutinesService {
       await this.room(tx, owner);
       const [added] = await tx
         .insert(routines)
-        .values({ ...draft, userId: owner.userId, assistantId: owner.assistantId, occurrenceId })
+        .values({
+          ...draft,
+          userId: owner.userId,
+          assistantId: owner.assistantId,
+          occurrenceId,
+          ...(item && { openWorkId: item }),
+        })
         .returning(fields);
       if (!added) throw missing();
       return added;
@@ -532,10 +580,11 @@ export class RoutinesService {
         row.time === draft.time &&
         row.start?.date === draft.start?.date &&
         row.start?.time === draft.start?.time &&
-        ruleKey(row.repeat) === ruleKey(draft.repeat)
+        ruleKey(row.repeat) === ruleKey(draft.repeat) &&
+        (item === undefined || row.openWorkId === item)
       )
         return row;
-      values = draft;
+      values = { ...draft, ...(item && { openWorkId: item }) };
     }
     const [saved] = await tx
       .update(routines)
@@ -734,10 +783,11 @@ export class RoutinesService {
       const visible = rows.filter((row) => !sensitive(row)).slice(offset);
       const reminders = [];
       let budget = Math.min(3200, call.listBudget?.() ?? 3200);
-      for (const { occurrenceId: _, ...row } of visible) {
+      for (const { occurrenceId: _, openWorkId, openWorkTitle: _title, ...row } of visible) {
         const preview = (row.name?.length ?? 0) > 100 || row.message.length > 300;
         const item = {
           ...row,
+          ...(openWorkId && { item: shortId(openWorkId) }),
           name: row.name?.slice(0, 100),
           message: row.message.slice(0, 300),
           ...(row.repeat &&
@@ -783,8 +833,17 @@ export class RoutinesService {
       let summary: string;
       let saved: Reminder;
       call.signal.throwIfAborted();
+      // The open item that the reminder is for: under the assistant's lock, as open work changes its items.
+      const item = input.item === undefined ? undefined : await this.openItem(tx, call, input.item);
+      // An item has one reminder: save, pause, resume or delete it, done or not, never another by its words.
+      if (item && !input.id)
+        [before = null] = await tx
+          .select(fields)
+          .from(routines)
+          .where(and(remindersOf(call), eq(routines.openWorkId, item.id)))
+          .for('update');
       if (input.action === 'save') {
-        if (!input.id) {
+        if (!item && !input.id) {
           const rows = await tx.select(fields).from(routines).where(remindersOf(call)).for('update');
           const matches = rows.filter(
             (row) =>
@@ -799,18 +858,24 @@ export class RoutinesService {
         }
         const draft = parseBody(ReminderInputSchema, {
           name: input.name ?? before?.name,
-          message: input.message ?? before?.message,
+          message: input.message ?? before?.message ?? item?.title,
           ...chatTime(input, before, call.sentAt, timeZone),
         });
         if (sensitive(draft)) throw new BadRequestException('Keep passwords and codes out of reminders.');
-        saved = await this.apply(tx, call, before, draft, clock, occurrenceId);
+        saved = await this.apply(tx, call, before, draft, clock, occurrenceId, item?.id);
         const same = saved.occurrenceId !== occurrenceId;
-        summary = `Reminder ${same ? 'already ' : ''}${saved.enabled ? 'set' : 'paused'}${saved.repeat ? ' · ' : ' for '}${whenSaved(saved, clock)}`;
+        const moved = item && before?.openWorkId === item.id && !same;
+        summary = `${moved ? 'Reminder for this item moved to' : `Reminder ${same ? 'already ' : ''}${saved.enabled ? 'set' : 'paused'}`}${saved.repeat ? ' · ' : moved ? ' ' : ' for '}${whenSaved(saved, clock)}`;
+        if (item) summary += ` · for open work: ${JSON.stringify(item.title)}`;
+        if (moved && !saved.enabled) summary += ' · paused';
         if (same) {
           return { status: 'done' as const, summary, output: { id: saved.id, result: summary } };
         }
       } else {
-        if (!before) throw new BadRequestException('List reminders first and provide the reminder ID.');
+        if (!before)
+          throw new BadRequestException(
+            item ? 'This item has no reminder.' : 'List reminders first and provide the reminder ID.',
+          );
         if (input.action === 'delete') {
           await this.erase(tx, call, before.id);
           saved = before;
