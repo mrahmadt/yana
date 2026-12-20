@@ -1142,7 +1142,7 @@ describe('a reminder for an open item', () => {
       { text: 'Moved.' },
     );
     const second = await chat.say('Make it a day later at 10');
-    expect(second.tools[0]?.summary).toMatch(/^Reminder for this item moved to /);
+    expect(second.tools[0]?.summary).toMatch(/^Reminder for this item changed: /);
     rows = await reminderRows(chat.assistantId);
     expect(rows.filter((row) => row.open_work_id === item.id)).toMatchObject([{ date: later(4), time: '10:00' }]);
     expect(rows).toHaveLength(2);
@@ -1156,6 +1156,62 @@ describe('a reminder for an open item', () => {
     expect(listOf()).toContain(`- [${short(other.id)}] Write the toast (added `);
     expect(listOf()).not.toMatch(/Write the toast \(added [^)]*reminder/);
     expect(systemOf()).toContain('save the reminder with routine and item set to its id');
+  });
+
+  it('undoes a first save and a change, pauses, resumes and deletes by item, and treats a blank item as none', async () => {
+    const chat = await newChat();
+    const item = await itemOf(chat.assistantId, 'Renew the passport');
+    const undo = (call?: ToolCall) =>
+      admin.post(`/api/assistants/${chat.assistantId}/routines/undo/${call?.reminder?.receiptId}`);
+    const save = (args: Record<string, unknown>) => ({
+      calls: [{ name: 'routine', args: { action: 'save', ...args } }],
+    });
+    ai.script.push(save({ item: short(item.id), date: later(2), time: '09:00' }), { text: 'Set.' });
+    const first = await chat.say('Remind me about the passport');
+    expect((await undo(first.tools[0])).status).toBe(204);
+    expect(await reminderRows(chat.assistantId)).toEqual([]);
+
+    ai.script.push(save({ item: short(item.id), date: later(2), time: '09:00' }), { text: 'Set.' });
+    await chat.say('Remind me again');
+    ai.script.push(save({ item: short(item.id), date: later(3), time: '11:00' }), { text: 'Changed.' });
+    const changed = await chat.say('Make it later');
+    expect((await undo(changed.tools[0])).status).toBe(204);
+    expect(await reminderRows(chat.assistantId)).toMatchObject([
+      { date: later(2), time: '09:00', open_work_id: item.id },
+    ]);
+
+    const act = (action: string, extra: Record<string, unknown> = {}) => ({
+      calls: [{ name: 'routine', args: { action, item: short(item.id), ...extra } }],
+    });
+    ai.script.push(act('pause'), act('resume'), act('delete'), act('delete'), { text: 'Done.' });
+    const ended = await chat.say('Pause it, resume it, then delete it');
+    expect(ended.tools.map((t) => t.summary)).toEqual([
+      'Paused reminder',
+      expect.stringMatching(/^Resumed reminder · /),
+      'Deleted reminder',
+      'Couldn’t change routines.',
+    ]);
+    expect(toolResults().at(-1)).toEqual({ error: 'This item has no reminder.' });
+    expect(await reminderRows(chat.assistantId)).toEqual([]);
+
+    // A blank item, as some models send for an optional field: a plain reminder.
+    ai.script.push(save({ item: ' ', message: 'Drink water', date: later(2), time: '08:00' }), { text: 'Set.' });
+    expect((await chat.say('Remind me to drink water')).tools[0]?.status).toBe('done');
+    expect(await reminderRows(chat.assistantId)).toMatchObject([{ message: 'Drink water', open_work_id: null }]);
+  });
+
+  it('never touches another assistant’s reminders when an item id is not its own', async () => {
+    const chat = await newChat();
+    const other = await newChat('Other');
+    const item = await itemOf(chat.assistantId, 'Fix the bike');
+    ai.script.push(
+      { calls: [{ name: 'routine', args: { action: 'save', item: short(item.id), date: later(2), time: '09:00' } }] },
+      { text: 'Set.' },
+    );
+    await chat.say('Remind me about the bike');
+    expect((await admin.request('DELETE', `${other.path}/${item.id}`)).status).toBe(404);
+    expect((await admin.patch(`${other.path}/${item.id}`, { status: 'done' })).status).toBe(404);
+    expect(await reminderRows(chat.assistantId)).toHaveLength(1);
   });
 
   it('shows a repeat as its pattern and a paused reminder as paused', async () => {

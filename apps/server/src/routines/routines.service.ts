@@ -834,7 +834,7 @@ export class RoutinesService {
       let saved: Reminder;
       call.signal.throwIfAborted();
       // The open item that the reminder is for: under the assistant's lock, as open work changes its items.
-      const item = input.item === undefined ? undefined : await this.openItem(tx, call, input.item);
+      const item = input.item?.trim() ? await this.openItem(tx, call, input.item) : undefined;
       // An item has one reminder: save, pause, resume or delete it, done or not, never another by its words.
       if (item && !input.id)
         [before = null] = await tx
@@ -864,10 +864,12 @@ export class RoutinesService {
         if (sensitive(draft)) throw new BadRequestException('Keep passwords and codes out of reminders.');
         saved = await this.apply(tx, call, before, draft, clock, occurrenceId, item?.id);
         const same = saved.occurrenceId !== occurrenceId;
-        const moved = item && before?.openWorkId === item.id && !same;
-        summary = `${moved ? 'Reminder for this item moved to' : `Reminder ${same ? 'already ' : ''}${saved.enabled ? 'set' : 'paused'}`}${saved.repeat ? ' · ' : moved ? ' ' : ' for '}${whenSaved(saved, clock)}`;
+        // The item's own reminder, changed: say so, so that the model does not report a second one.
+        const changed = item && before?.openWorkId === item.id && !same;
+        summary = changed
+          ? `Reminder for this item changed${saved.enabled ? '' : ' (paused)'}: ${whenSaved(saved, clock)}`
+          : `Reminder ${same ? 'already ' : ''}${saved.enabled ? 'set' : 'paused'}${saved.repeat ? ' · ' : ' for '}${whenSaved(saved, clock)}`;
         if (item) summary += ` · for open work: ${JSON.stringify(item.title)}`;
-        if (moved && !saved.enabled) summary += ' · paused';
         if (same) {
           return { status: 'done' as const, summary, output: { id: saved.id, result: summary } };
         }
