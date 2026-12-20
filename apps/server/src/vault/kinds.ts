@@ -4,6 +4,15 @@ import {
   type ApiKeyItem,
   apiKeyProblems,
   backupCodes,
+  CardInputSchema,
+  type CardItem,
+  ContactInputSchema,
+  type ContactItem,
+  cardBrand,
+  cardDigits,
+  cardExpiry,
+  cardProblems,
+  contactProblems,
   keyAddress,
   type LoginField,
   LoginInputSchema,
@@ -42,11 +51,22 @@ const SAID: Record<VaultProblem, string> = {
   passwordMissing: 'Enter the password.',
   totpNotValid: 'This is not an authenticator key.',
   backupNotValid: 'Use at most 50 backup codes, one per line.',
+  numberMissing: 'Enter the card number.',
+  numberNotValid: 'This card number is not valid.',
+  expiryNotValid: 'Enter the expiry as MM/YY.',
+  cvcNotValid: 'The security code has 3 or 4 digits.',
+  contactNotFound: 'Choose a contact of this vault.',
+  nameMissing: 'Enter the name.',
+  emailNotValid: 'This is not an email address.',
+  phoneNotValid: 'This is not a phone number.',
   fieldsNotValid: 'Check the more fields: each needs a label, once, and a value.',
 };
 
 export type Row = Omit<typeof vaultItems.$inferSelect, 'userId' | 'spaceId' | 'sealed'>;
 type KeyDetails = Pick<ApiKeyItem, 'sentAs' | 'headerName' | 'basicUser' | 'headers'>;
+type CardDetails = Pick<CardItem, 'brand' | 'expiry' | 'name' | 'cvc' | 'contactId'>;
+type ContactDetails = Omit<ContactItem, keyof VaultItemBase | 'kind'>;
+type VaultItemBase = Omit<ApiKeyItem, 'kind' | 'sentAs' | 'headerName' | 'basicUser' | 'headers' | 'hint'>;
 // A hidden field's value is in the sealed part only.
 type LoginDetails = {
   more: string[];
@@ -69,6 +89,11 @@ export function view(row: Row, except: string[] = []): VaultItem {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+  if (row.kind === 'card') {
+    const details = row.details as CardDetails;
+    return { ...base, kind: 'card', ...details, contactId: details.contactId ?? null, hint: row.hint };
+  }
+  if (row.kind === 'contact') return { ...base, kind: 'contact', ...(row.details as ContactDetails) };
   if (row.kind === 'login') {
     const details = row.details as LoginDetails;
     return {
@@ -110,16 +135,56 @@ export type Prepared = {
   title: string;
   note: string;
   address: string;
-  details: KeyDetails | LoginDetails;
+  details: KeyDetails | LoginDetails | CardDetails | ContactDetails;
   hint: string;
   replaced: boolean;
   value: (old: string | null) => string | null;
 };
 
 export function prepare(kind: VaultItem['kind'], body: unknown, old: { details: unknown } | null): Prepared {
-  return kind === 'login'
-    ? prepareLogin(body, old?.details as LoginDetails | undefined)
-    : prepareKey(body, old !== null);
+  if (kind === 'login') return prepareLogin(body, old?.details as LoginDetails | undefined);
+  if (kind === 'card') return prepareCard(body, old?.details as CardDetails | undefined);
+  if (kind === 'contact') return prepareContact(body);
+  return prepareKey(body, old !== null);
+}
+
+// A card's sealed part.
+type CardSecrets = { number: string; cvc?: string };
+
+function prepareCard(body: unknown, old: CardDetails | undefined): Prepared {
+  const input = parseBody(CardInputSchema, body);
+  refuse(cardProblems(input, old !== undefined));
+  const digits = input.number?.trim() ? cardDigits(input.number) : null;
+  const cvc = input.cvc?.trim() || null;
+  const clearCvc = input.clear.includes('cvc');
+  return {
+    title: input.title,
+    note: input.note,
+    address: '',
+    details: {
+      brand: digits ? cardBrand(digits) : (old?.brand ?? 'other'),
+      expiry: cardExpiry(input.expiry) ?? input.expiry,
+      name: input.name,
+      cvc: cvc !== null || (!clearCvc && (old?.cvc ?? false)),
+      contactId: input.contactId,
+    },
+    hint: digits ? digits.slice(-4) : '',
+    replaced: digits !== null,
+    value: (opened) => {
+      const before: CardSecrets = opened ? JSON.parse(opened) : { number: '' };
+      const secrets: CardSecrets = { number: digits ?? before.number };
+      const keptCvc = cvc ?? (clearCvc ? undefined : before.cvc);
+      if (keptCvc) secrets.cvc = keptCvc;
+      return JSON.stringify(secrets);
+    },
+  };
+}
+
+function prepareContact(body: unknown): Prepared {
+  const input = parseBody(ContactInputSchema, body);
+  refuse(contactProblems(input));
+  const { title, note, ...details } = input;
+  return { title, note, address: '', details, hint: '', replaced: false, value: () => '' };
 }
 
 function prepareKey(body: unknown, editing: boolean): Prepared {
@@ -211,6 +276,13 @@ export function pick(
   opened: string,
   field: string | undefined,
 ): { value: string; label: string | null; left?: number } {
+  if (row.kind === 'contact') throw new BadRequestException('field: A contact has nothing hidden.');
+  if (row.kind === 'card') {
+    const card = JSON.parse(opened) as CardSecrets;
+    if (!field) return { value: card.number, label: null };
+    if (field === 'cvc' && card.cvc) return { value: card.cvc, label: '@cvc' };
+    throw new BadRequestException('field: This card has no such field.');
+  }
   if (row.kind !== 'login') {
     if (field) throw new BadRequestException('field: This item has no such field.');
     return { value: opened, label: null };

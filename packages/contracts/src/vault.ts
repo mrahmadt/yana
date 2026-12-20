@@ -47,7 +47,34 @@ export type LoginItem = VaultBase & {
   // How many backup codes are saved; they are sealed.
   backup: number;
 };
-export type VaultItem = ApiKeyItem | LoginItem;
+export type CardBrand = 'visa' | 'mastercard' | 'amex' | 'other';
+export type CardItem = VaultBase & {
+  kind: 'card';
+  brand: CardBrand;
+  // The last four digits of the number; the number is sealed.
+  hint: string;
+  // MM/YY.
+  expiry: string;
+  name: string;
+  // Whether the security code is saved; it is sealed.
+  cvc: boolean;
+  // The contact item for billing, in the same vault, or null.
+  contactId: string | null;
+};
+export type ContactItem = VaultBase & {
+  kind: 'contact';
+  name: string;
+  email: string;
+  phone: string;
+  street: string;
+  street2: string;
+  city: string;
+  region: string;
+  postal: string;
+  // An ISO 3166 two-letter code, or ''.
+  country: string;
+};
+export type VaultItem = ApiKeyItem | LoginItem | CardItem | ContactItem;
 export type VaultList = { items: VaultItem[]; limit: number };
 
 const text = (max: number) => z.string().trim().max(max);
@@ -88,6 +115,87 @@ export const LoginInputSchema = z.object({
   clear: z.array(z.enum(['totp', 'backup'])).default([]),
 });
 export type LoginInput = z.input<typeof LoginInputSchema>;
+
+export const CardInputSchema = z.object({
+  title: text(100),
+  note: text(1000).default(''),
+  // Missing when an edit keeps the saved number. Spaces and dashes are allowed.
+  number: z.string().max(40).optional(),
+  expiry: text(10),
+  name: text(100).default(''),
+  // Missing when an edit keeps the saved code.
+  cvc: z.string().max(10).optional(),
+  contactId: z.uuid().nullable().default(null),
+  clear: z.array(z.literal('cvc')).default([]),
+});
+export type CardInput = z.input<typeof CardInputSchema>;
+
+export const ContactInputSchema = z.object({
+  title: text(100),
+  note: text(1000).default(''),
+  name: text(200),
+  email: text(254).default(''),
+  phone: text(40).default(''),
+  street: text(200).default(''),
+  street2: text(200).default(''),
+  city: text(100).default(''),
+  region: text(100).default(''),
+  postal: text(20).default(''),
+  country: z
+    .string()
+    .regex(/^([A-Z]{2})?$/)
+    .default(''),
+});
+export type ContactInput = z.input<typeof ContactInputSchema>;
+
+// The digits of a card number, or null when the check digit (Luhn) is wrong.
+export function cardDigits(raw: string): string | null {
+  const digits = raw.replace(/[\s-]/g, '');
+  if (!/^\d{12,19}$/.test(digits)) return null;
+  let sum = 0;
+  for (let k = 0; k < digits.length; k++) {
+    let digit = Number(digits[digits.length - 1 - k]);
+    if (k % 2) digit = digit * 2 > 9 ? digit * 2 - 9 : digit * 2;
+    sum += digit;
+  }
+  return sum % 10 === 0 ? digits : null;
+}
+
+export function cardBrand(digits: string): CardBrand {
+  if (/^4/.test(digits)) return 'visa';
+  if (/^3[47]/.test(digits)) return 'amex';
+  const six = Number(digits.slice(0, 6));
+  if (/^5[1-5]/.test(digits) || (six >= 222100 && six <= 272099)) return 'mastercard';
+  return 'other';
+}
+
+// MM/YY from what was typed (MM/YY, MM/YYYY, MMYY), or null.
+export function cardExpiry(raw: string): string | null {
+  const match = /^(\d{1,2})\s*[/-]?\s*(\d{2}|\d{4})$/.exec(raw.trim());
+  if (!match) return null;
+  const month = Number(match[1]);
+  if (month < 1 || month > 12) return null;
+  return `${String(month).padStart(2, '0')}/${(match[2] ?? '').slice(-2)}`;
+}
+
+export function cardProblems(input: z.output<typeof CardInputSchema>, editing: boolean): VaultProblems {
+  const problems: VaultProblems = {};
+  if (!input.title) problems.title = 'titleMissing';
+  if (!input.number?.trim() && !editing) problems.number = 'numberMissing';
+  else if (input.number?.trim() && !cardDigits(input.number)) problems.number = 'numberNotValid';
+  if (!cardExpiry(input.expiry)) problems.expiry = 'expiryNotValid';
+  if (input.cvc?.trim() && !/^\d{3,4}$/.test(input.cvc.trim())) problems.cvc = 'cvcNotValid';
+  return problems;
+}
+
+export function contactProblems(input: z.output<typeof ContactInputSchema>): VaultProblems {
+  const problems: VaultProblems = {};
+  if (!input.title) problems.title = 'titleMissing';
+  if (!input.name) problems.name = 'nameMissing';
+  if (input.email && !z.email().safeParse(input.email).success) problems.email = 'emailNotValid';
+  if (input.phone && !/^\+?[\d\s().-]{5,}$/.test(input.phone)) problems.phone = 'phoneNotValid';
+  return problems;
+}
 
 export const VAULT_BACKUP_CODES = 50;
 export type Totp = { secret: string; algorithm: 'SHA1' | 'SHA256' | 'SHA512'; digits: 6 | 8; period: number };
@@ -151,7 +259,15 @@ export type VaultProblem =
   | 'passwordMissing'
   | 'fieldsNotValid'
   | 'totpNotValid'
-  | 'backupNotValid';
+  | 'backupNotValid'
+  | 'numberMissing'
+  | 'numberNotValid'
+  | 'expiryNotValid'
+  | 'cvcNotValid'
+  | 'contactNotFound'
+  | 'nameMissing'
+  | 'emailNotValid'
+  | 'phoneNotValid';
 export type VaultProblems = Partial<
   Record<
     | 'title'
@@ -164,7 +280,14 @@ export type VaultProblems = Partial<
     | 'password'
     | 'fields'
     | 'totp'
-    | 'backup',
+    | 'backup'
+    | 'number'
+    | 'expiry'
+    | 'cvc'
+    | 'contactId'
+    | 'name'
+    | 'email'
+    | 'phone',
     VaultProblem
   >
 >;
@@ -291,11 +414,11 @@ export const VaultUnlockSchema = z.object({ password: z.string().min(1).max(1000
 // `until`: an ISO time, or null when locked.
 export type VaultUnlock = { until: string | null };
 // `field`: a login's hidden field; without it, the item's own value (the key, the password).
-// `field` may also be `totp` (the current code) or `backup` (the backup codes). `again`: the code shown is renewed, which
+// `field` may also be `totp` (the current code), `backup` (the backup codes) or a card's `cvc`. `again`: the code shown is renewed, which
 // the history does not list again.
 export const VaultValueSchema = z.object({
   for: z.enum(['show', 'copy']),
-  field: z.union([z.uuid(), z.enum(['totp', 'backup'])]).optional(),
+  field: z.union([z.uuid(), z.enum(['totp', 'backup', 'cvc'])]).optional(),
   again: z.boolean().optional(),
 });
 // `left`: for a code, the seconds before it changes.

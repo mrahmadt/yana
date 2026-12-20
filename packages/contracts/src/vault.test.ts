@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   ApiKeyInputSchema,
   apiKeyProblems,
+  cardBrand,
+  cardDigits,
+  cardExpiry,
   isInsideAddress,
   keyAddress,
   LoginInputSchema,
@@ -67,5 +70,30 @@ describe('login checks', () => {
     expect(check({ fields: [field] }, [pin])).toEqual({});
     expect(check({ fields: [field] }, [])).toEqual({ fields: 'fieldsNotValid' });
     expect(check({ more: ['https://10.0.0.1'] })).toEqual({ more: 'moreNotValid' });
+  });
+});
+
+describe('card checks', () => {
+  it('reads a card number with spaces or dashes and checks its last digit', () => {
+    expect(cardDigits('4242 4242 4242 4242')).toBe('4242424242424242');
+    expect(cardDigits('5555-5555-5555-4444')).toBe('5555555555554444');
+    expect(cardDigits('4242 4242 4242 4241')).toBeNull();
+    expect(cardDigits('1234')).toBeNull();
+  });
+
+  it('knows the card type from its first digits', () => {
+    expect(cardBrand('4242424242424242')).toBe('visa');
+    expect(cardBrand('5555555555554444')).toBe('mastercard');
+    expect(cardBrand('2223003122003222')).toBe('mastercard');
+    expect(cardBrand('378282246310005')).toBe('amex');
+    expect(cardBrand('6011111111111117')).toBe('other');
+  });
+
+  it('writes the expiry as MM/YY', () => {
+    expect(cardExpiry('8/2028')).toBe('08/28');
+    expect(cardExpiry('0828')).toBe('08/28');
+    expect(cardExpiry('12 / 30')).toBe('12/30');
+    expect(cardExpiry('13/28')).toBeNull();
+    expect(cardExpiry('soon')).toBeNull();
   });
 });

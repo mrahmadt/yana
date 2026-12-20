@@ -357,7 +357,7 @@ describe('vault: API keys', () => {
         ],
       }),
     ).toMatch(/^fields:/);
-    expect(await refused({ kind: 'card' })).toMatch(/^kind:/);
+    expect(await refused({ kind: 'variable' })).toMatch(/^kind:/);
     // A hidden field of another item cannot be kept by its id.
     expect(await refused({ fields: [{ id: pin, label: 'PIN', value: '', secret: true }] })).toMatch(/^fields:/);
   });
@@ -483,6 +483,90 @@ describe('vault: API keys', () => {
     expect(full.status).toBe(409);
     expect(full.json.message).toMatch(/room for 1 more/);
     expect((await owner.get(home.path)).json.items).toHaveLength(999);
+  });
+
+  it('saves cards with a sealed number and code, and contacts in the open, a card naming its billing contact', async () => {
+    const home = await space('Cards');
+    const contact = await owner.post(home.path, {
+      kind: 'contact',
+      title: 'Home',
+      name: 'Omar Haddad',
+      email: 'omar@example.com',
+      phone: '+966 50 123 4567',
+      street: 'King Fahd Road 12',
+      city: 'Riyadh',
+      postal: '12345',
+      country: 'SA',
+    });
+    expect(contact.status).toBe(201);
+    expect(contact.json).toMatchObject({ kind: 'contact', name: 'Omar Haddad', city: 'Riyadh', country: 'SA' });
+    const card = await owner.post(home.path, {
+      kind: 'card',
+      title: 'Visa, personal',
+      number: '4242 4242 4242 4242',
+      expiry: '8/2028',
+      name: 'OMAR HADDAD',
+      cvc: '123',
+      contactId: contact.json.id,
+    });
+    expect(card.status).toBe(201);
+    expect(card.json).toMatchObject({
+      kind: 'card',
+      brand: 'visa',
+      hint: '4242',
+      expiry: '08/28',
+      cvc: true,
+      contactId: contact.json.id,
+    });
+    expect(JSON.stringify(card.json)).not.toContain('4242424242424242');
+    const id = card.json.id as string;
+    const { rows } = await yana.db.pool.query('select sealed, details from vault_items where id = $1', [id]);
+    expect(rows[0].sealed).not.toContain('4242424242424242');
+    expect(JSON.stringify(rows[0].details)).not.toContain('123');
+
+    await owner.post('/api/vault/unlock', { password: 'correct horse 1' });
+    const value = async (field?: string) =>
+      (await owner.post(`${home.path}/${id}/value`, { for: 'show', ...(field && { field }) })).json;
+    expect((await value()).value).toBe('4242424242424242');
+    expect((await value('cvc')).value).toBe('123');
+    expect((await owner.post(`${home.path}/${contact.json.id}/value`, { for: 'show' })).status).toBe(400);
+
+    // An edit keeps the number and code unless new ones come; the code can be removed.
+    const edit = (change: Record<string, unknown>) =>
+      owner.patch(`${home.path}/${id}`, {
+        title: 'Visa',
+        expiry: '09/29',
+        name: 'OMAR HADDAD',
+        contactId: null,
+        ...change,
+      });
+    expect((await edit({})).json).toMatchObject({ hint: '4242', cvc: true, expiry: '09/29', contactId: null });
+    expect((await value()).value).toBe('4242424242424242');
+    expect((await edit({ number: '5555 5555 5555 4444', clear: ['cvc'] })).json).toMatchObject({
+      brand: 'mastercard',
+      hint: '4444',
+      cvc: false,
+    });
+    expect((await value()).value).toBe('5555555555554444');
+    expect((await owner.post(`${home.path}/${id}/value`, { for: 'show', field: 'cvc' })).status).toBe(400);
+    const history = (await owner.get(`${home.path}/${id}/history`)).json as { what: string; field: string | null }[];
+    expect(history.map((event) => event.what).slice(0, 3)).toEqual(['shown', 'keyReplaced', 'shown']);
+    await owner.request('DELETE', '/api/vault/unlock');
+
+    const refused = async (body: Record<string, unknown>) => {
+      const response = await owner.post(home.path, body);
+      expect(response.status).toBe(400);
+      return String(response.json.message);
+    };
+    const visa = { kind: 'card', title: 'Card', number: '4242424242424242', expiry: '08/28' };
+    expect(await refused({ ...visa, number: '4242424242424241' })).toMatch(/^number:/);
+    expect(await refused({ ...visa, number: '' })).toMatch(/^number:/);
+    expect(await refused({ ...visa, expiry: '13/28' })).toMatch(/^expiry:/);
+    expect(await refused({ ...visa, cvc: '12' })).toMatch(/^cvc:/);
+    expect(await refused({ ...visa, contactId: id })).toMatch(/^contactId:/);
+    expect(await refused({ kind: 'contact', title: 'Work', name: '' })).toMatch(/^name:/);
+    expect(await refused({ kind: 'contact', title: 'Work', name: 'Omar', email: 'not-an-email' })).toMatch(/^email:/);
+    expect(await refused({ kind: 'contact', title: 'Work', name: 'Omar', country: 'Saudi' })).toMatch(/country/);
   });
 
   it('keeps each vault to its person and its space, and goes with the space', async () => {
