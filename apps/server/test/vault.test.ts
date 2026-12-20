@@ -266,6 +266,101 @@ describe('vault: API keys', () => {
     expect((await yana.db.pool.query('select count(*)::int as n from vault_unlocks')).rows[0].n).toBe(before - 1);
   });
 
+  it('saves logins with other addresses and more fields, hidden ones sealed and kept on edit', async () => {
+    const home = await space('Logins');
+    const login = {
+      kind: 'login',
+      title: 'Airline',
+      note: 'Flights for the family.',
+      address: 'https://www.saudia.com/en/login?next=1',
+      more: ['https://saudia.com/', '', 'https://www.saudia.com'],
+      username: 'omar.haddad',
+      password: 'Blue-Window-83!',
+      fields: [
+        { label: 'Membership number', value: ' 7720 4410 93 ', secret: false },
+        { label: 'Passport PIN', value: '4417', secret: true },
+      ],
+    };
+    const added = await owner.post(home.path, login);
+    expect(added.status).toBe(201);
+    expect(added.json).toMatchObject({
+      kind: 'login',
+      address: 'https://www.saudia.com',
+      more: ['https://saudia.com'],
+      username: 'omar.haddad',
+      fields: [
+        { label: 'Membership number', secret: false, value: '7720 4410 93' },
+        { label: 'Passport PIN', secret: true, value: null },
+      ],
+    });
+    const id = added.json.id as string;
+    const pin = added.json.fields[1].id as string;
+    for (const response of [added, await owner.get(home.path), await owner.get(`${home.path}/${id}`)]) {
+      expect(JSON.stringify(response.json)).not.toContain('Blue-Window');
+      expect(JSON.stringify(response.json)).not.toContain('4417');
+    }
+    const { rows } = await yana.db.pool.query('select sealed, details from vault_items where id = $1', [id]);
+    expect(rows[0].sealed).not.toContain('Blue-Window');
+    expect(JSON.stringify(rows[0].details)).not.toContain('4417');
+
+    await owner.post('/api/vault/unlock', { password: 'correct horse 1' });
+    const value = async (field?: string) =>
+      (await owner.post(`${home.path}/${id}/value`, { for: 'show', ...(field && { field }) })).json.value;
+    expect(await value()).toBe('Blue-Window-83!');
+    expect(await value(pin)).toBe('4417');
+    expect((await owner.post(`${home.path}/${id}/value`, { for: 'show', field: added.json.fields[0].id })).status).toBe(
+      400,
+    );
+
+    // An edit without the password and with the hidden field empty keeps both; a new password replaces it.
+    const fields = [
+      { id: pin, label: 'Passport PIN', value: '', secret: true },
+      { label: 'Seat', value: 'Window', secret: false },
+    ];
+    const kept = await owner.patch(`${home.path}/${id}`, { ...login, password: undefined, fields });
+    expect(kept.status).toBe(200);
+    expect(kept.json.fields.map((field: { label: string }) => field.label)).toEqual(['Passport PIN', 'Seat']);
+    expect(await value()).toBe('Blue-Window-83!');
+    expect(await value(pin)).toBe('4417');
+    await owner.patch(`${home.path}/${id}`, {
+      ...login,
+      password: 'New-Pass-1',
+      fields: [{ id: pin, label: 'PIN', value: '9999', secret: true }],
+    });
+    expect(await value()).toBe('New-Pass-1');
+    expect(await value(pin)).toBe('9999');
+    const history = (await owner.get(`${home.path}/${id}/history`)).json as { what: string; field: string | null }[];
+    expect(history.slice(0, 3)).toMatchObject([
+      { what: 'shown', field: 'PIN' },
+      { what: 'shown', field: null },
+      { what: 'keyReplaced' },
+    ]);
+    await owner.request('DELETE', '/api/vault/unlock');
+
+    const refused = async (change: Record<string, unknown>) => {
+      const response = await owner.post(home.path, { ...login, ...change });
+      expect(response.status).toBe(400);
+      return String(response.json.message);
+    };
+    expect(await refused({ password: '' })).toMatch(/^password:/);
+    expect(await refused({ address: 'http://www.saudia.com' })).toMatch(/^address:/);
+    expect(await refused({ more: ['https://192.168.1.1'] })).toMatch(/^more:/);
+    expect(await refused({ more: Array.from({ length: 11 }, (_, n) => `https://s${n}.example.com`) })).toMatch(/more/);
+    expect(await refused({ fields: [{ label: '', value: 'x', secret: false }] })).toMatch(/^fields:/);
+    expect(await refused({ fields: [{ label: 'PIN', value: '', secret: true }] })).toMatch(/^fields:/);
+    expect(
+      await refused({
+        fields: [
+          { label: 'A', value: '1', secret: false },
+          { label: 'a', value: '2', secret: false },
+        ],
+      }),
+    ).toMatch(/^fields:/);
+    expect(await refused({ kind: 'card' })).toMatch(/^kind:/);
+    // A hidden field of another item cannot be kept by its id.
+    expect(await refused({ fields: [{ id: pin, label: 'PIN', value: '', secret: true }] })).toMatch(/^fields:/);
+  });
+
   it('keeps each vault to its person and its space, and goes with the space', async () => {
     const home = await space('Private');
     const elsewhere = await space('Elsewhere');

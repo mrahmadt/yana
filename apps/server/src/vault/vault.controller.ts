@@ -1,19 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import {
-  ApiKeyInputSchema,
-  apiKeyProblems,
-  keyAddress,
   VAULT_HISTORY,
   VAULT_LIMIT,
   VaultAccessSchema,
   type VaultEvent,
   type VaultItem,
   type VaultList,
-  type VaultProblem,
   type VaultValue,
   VaultValueSchema,
 } from '@app/contracts';
-import { isPublicAddress } from '@app/search';
 import {
   BadRequestException,
   Body,
@@ -42,27 +37,10 @@ import { parseBody } from '../http';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { recordEvent } from './events';
+import { pick, prepare, type Row, view } from './kinds';
 import { openValue, sealValue } from './seal';
 import { VaultUnlocks } from './unlock.controller';
 
-// The server's words for a problem; the web shows its own.
-const SAID: Record<VaultProblem, string> = {
-  titleMissing: 'Give it a title.',
-  addressMissing: 'Enter the address of the service.',
-  addressNotUrl: 'This is not a web address.',
-  addressNotHttps: 'Use an address that starts with https://.',
-  addressHasExtras: 'Use the address without a user name, a password, ? or #.',
-  addressPrivate: 'This address is inside a network. Use the address of a service on the internet.',
-  keyMissing: 'Paste the key.',
-  keyLines: 'A key has no line breaks.',
-  headerNameMissing: 'Enter the name of the header.',
-  headerNameNotValid: 'This is not a header name.',
-  headerNameNotAllowed: 'This header cannot carry a key.',
-  basicUserMissing: 'Enter the user name.',
-  headersNotValid: 'Check the fixed headers: each needs a name and a value, once.',
-};
-
-type Details = Pick<VaultItem, 'sentAs' | 'headerName' | 'basicUser' | 'headers'>;
 const columns = {
   id: vaultItems.id,
   kind: vaultItems.kind,
@@ -75,48 +53,8 @@ const columns = {
   createdAt: vaultItems.createdAt,
   updatedAt: vaultItems.updatedAt,
 };
-type Row = Omit<typeof vaultItems.$inferSelect, 'userId' | 'spaceId' | 'sealed'>;
 
-function view(row: Row, except: string[] = []): VaultItem {
-  const details = row.details as Details;
-  return {
-    id: row.id,
-    kind: 'apiKey',
-    title: row.title,
-    note: row.note,
-    address: row.address ?? '',
-    sentAs: details.sentAs,
-    headerName: details.headerName ?? null,
-    basicUser: details.basicUser ?? null,
-    headers: details.headers ?? [],
-    hint: row.hint,
-    except,
-    ask: row.ask,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
-
-// The checked input, or a 400 that names the field and says what is wrong.
-function checked(body: unknown, editing: boolean) {
-  const input = parseBody(ApiKeyInputSchema, body);
-  input.headers = input.headers.filter(([name, value]) => name || value.trim());
-  const problems = apiKeyProblems(input, editing);
-  const host = URL.parse(input.address)?.hostname.replace(/^\[|\]$/g, '');
-  if (!problems.address && host && /^[\d.]+$|:/.test(host) && !isPublicAddress(host))
-    problems.address = 'addressPrivate';
-  const first = Object.entries(problems)[0];
-  if (first) throw new BadRequestException(`${first[0]}: ${SAID[first[1]]}`);
-  const details: Details = {
-    sentAs: input.sentAs,
-    headerName: input.sentAs === 'header' ? (input.headerName ?? null) : null,
-    basicUser: input.sentAs === 'basic' ? (input.basicUser ?? null) : null,
-    headers: input.headers.map(([name, value]) => [name, value.trim()]),
-  };
-  return { input, details, address: keyAddress(input.address) ?? input.address };
-}
-
-const hintOf = (key: string) => [...key].slice(-4).join('');
+const KINDS = ['apiKey', 'login'] as const;
 
 @Controller('api/spaces/:spaceId/vault')
 @UseGuards(SignedInGuard)
@@ -193,8 +131,10 @@ export class VaultController {
     @Body() body: unknown,
   ): Promise<VaultItem> {
     const userId = await this.owner(request, spaceId);
-    const { input, details, address } = checked(body, false);
-    const key = input.key as string;
+    const asked = (body as { kind?: unknown } | null)?.kind ?? 'apiKey';
+    const kind = KINDS.find((one) => one === asked);
+    if (!kind) throw new BadRequestException('kind: This kind of item cannot be added yet.');
+    const prepared = prepare(kind, body, null);
     const id = randomUUID();
     const row = await this.db.transaction(async (tx) => {
       // Counted under the space's lock, so two adds at once cannot pass the limit.
@@ -208,13 +148,13 @@ export class VaultController {
           id,
           userId,
           spaceId,
-          kind: 'apiKey',
-          title: input.title,
-          note: input.note,
-          address,
-          details,
-          sealed: sealValue(this.box, id, key),
-          hint: hintOf(key),
+          kind,
+          title: prepared.title,
+          note: prepared.note,
+          address: prepared.address,
+          details: prepared.details,
+          sealed: sealValue(this.box, id, prepared.value(null) ?? ''),
+          hint: prepared.hint,
         })
         .returning(columns);
       if (!added) throw new Error('The item was not saved');
@@ -232,23 +172,31 @@ export class VaultController {
     @Body() body: unknown,
   ): Promise<VaultItem> {
     const userId = await this.owner(request, spaceId);
-    const { input, details, address } = checked(body, true);
-    const key = input.key || null;
     const row = await this.db.transaction(async (tx) => {
+      const [old] = await tx
+        .select({ kind: vaultItems.kind, details: vaultItems.details, sealed: vaultItems.sealed })
+        .from(vaultItems)
+        .where(this.mine(userId, spaceId, id))
+        .for('update');
+      if (!old || (old.kind !== 'apiKey' && old.kind !== 'login'))
+        throw new NotFoundException('This item is no longer in the vault');
+      const prepared = prepare(old.kind, body, old);
+      const value = prepared.value(old.kind === 'login' ? openValue(this.box, id, old.sealed) : null);
       const [changed] = await tx
         .update(vaultItems)
         .set({
-          title: input.title,
-          note: input.note,
-          address,
-          details,
-          ...(key && { sealed: sealValue(this.box, id, key), hint: hintOf(key) }),
+          title: prepared.title,
+          note: prepared.note,
+          address: prepared.address,
+          details: prepared.details,
+          ...(value !== null && { sealed: sealValue(this.box, id, value) }),
+          ...(prepared.hint && { hint: prepared.hint }),
           updatedAt: new Date(),
         })
         .where(this.mine(userId, spaceId, id))
         .returning(columns);
       if (!changed) throw new NotFoundException('This item is no longer in the vault');
-      await recordEvent(tx, id, key ? 'keyReplaced' : 'changed');
+      await recordEvent(tx, id, prepared.replaced ? 'keyReplaced' : 'changed');
       return changed;
     });
     return this.viewed(row);
@@ -315,15 +263,15 @@ export class VaultController {
     @Body() body: unknown,
   ): Promise<VaultValue> {
     const userId = await this.owner(request, spaceId);
-    const { for: purpose } = parseBody(VaultValueSchema, body);
+    const { for: purpose, field } = parseBody(VaultValueSchema, body);
     const [row] = await this.db
-      .select({ sealed: vaultItems.sealed })
+      .select({ ...columns, sealed: vaultItems.sealed })
       .from(vaultItems)
       .where(this.mine(userId, spaceId, id));
     if (!row) throw new NotFoundException('This item is no longer in the vault');
     if (!(await this.unlocks.until(request))) throw new ForbiddenException('locked: Confirm it’s you first.');
-    const value = openValue(this.box, id, row.sealed);
-    await recordEvent(this.db, id, purpose === 'show' ? 'shown' : 'copied');
+    const { value, label } = pick(row, openValue(this.box, id, row.sealed), field);
+    await recordEvent(this.db, id, purpose === 'show' ? 'shown' : 'copied', label);
     return { value };
   }
 
@@ -341,7 +289,7 @@ export class VaultController {
       .where(this.mine(userId, spaceId, id));
     if (!item) throw new NotFoundException('This item is no longer in the vault');
     const rows = await this.db
-      .select({ id: vaultEvents.id, what: vaultEvents.what, at: vaultEvents.at })
+      .select({ id: vaultEvents.id, what: vaultEvents.what, field: vaultEvents.field, at: vaultEvents.at })
       .from(vaultEvents)
       .where(eq(vaultEvents.itemId, id))
       .orderBy(desc(vaultEvents.at), desc(vaultEvents.id))

@@ -10,18 +10,14 @@ export const VAULT_HEADERS = 10;
 export const VAULT_SENT_AS = ['bearer', 'header', 'basic'] as const;
 export type VaultSentAs = (typeof VAULT_SENT_AS)[number];
 
-export type VaultItem = {
+export const VAULT_MORE_ADDRESSES = 10;
+export const VAULT_FIELDS = 8;
+
+type VaultBase = {
   id: string;
-  kind: 'apiKey';
   title: string;
   note: string;
   address: string;
-  sentAs: VaultSentAs;
-  headerName: string | null;
-  basicUser: string | null;
-  headers: [string, string][];
-  // The last four characters of the key.
-  hint: string;
   // The assistants kept from it; every other assistant of the space may use it, also ones added later.
   except: string[];
   // Ask me each time: an assistant asks before each use.
@@ -29,6 +25,25 @@ export type VaultItem = {
   createdAt: string;
   updatedAt: string;
 };
+export type ApiKeyItem = VaultBase & {
+  kind: 'apiKey';
+  sentAs: VaultSentAs;
+  headerName: string | null;
+  basicUser: string | null;
+  headers: [string, string][];
+  // The last four characters of the key.
+  hint: string;
+};
+// A field of a login beyond the user name and password. A hidden one's value is sealed and never sent back: null.
+export type LoginField = { id: string; label: string; secret: boolean; value: string | null };
+export type LoginItem = VaultBase & {
+  kind: 'login';
+  // Other sites where the same login works.
+  more: string[];
+  username: string;
+  fields: LoginField[];
+};
+export type VaultItem = ApiKeyItem | LoginItem;
 export type VaultList = { items: VaultItem[]; limit: number };
 
 const text = (max: number) => z.string().trim().max(max);
@@ -48,6 +63,22 @@ export const ApiKeyInputSchema = z.object({
 });
 export type ApiKeyInput = z.input<typeof ApiKeyInputSchema>;
 
+export const LoginInputSchema = z.object({
+  title: text(100),
+  note: text(1000).default(''),
+  address: text(2048),
+  more: z.array(text(2048)).max(VAULT_MORE_ADDRESSES).default([]),
+  username: text(200).default(''),
+  // Missing when an edit keeps the saved password.
+  password: z.string().max(1000).optional(),
+  // `id`: a saved field's, so that a hidden one left empty keeps its value. A hidden field's value is sealed.
+  fields: z
+    .array(z.object({ id: z.uuid().optional(), label: text(100), secret: z.boolean(), value: z.string().max(1000) }))
+    .max(VAULT_FIELDS)
+    .default([]),
+});
+export type LoginInput = z.input<typeof LoginInputSchema>;
+
 export const VaultAccessSchema = z.object({ except: z.array(z.uuid()).max(200), ask: z.boolean() });
 export type VaultAccess = z.infer<typeof VaultAccessSchema>;
 
@@ -65,9 +96,15 @@ export type VaultProblem =
   | 'headerNameNotValid'
   | 'headerNameNotAllowed'
   | 'basicUserMissing'
-  | 'headersNotValid';
+  | 'headersNotValid'
+  | 'moreNotValid'
+  | 'passwordMissing'
+  | 'fieldsNotValid';
 export type VaultProblems = Partial<
-  Record<'title' | 'address' | 'key' | 'headerName' | 'basicUser' | 'headers', VaultProblem>
+  Record<
+    'title' | 'address' | 'key' | 'headerName' | 'basicUser' | 'headers' | 'more' | 'password' | 'fields',
+    VaultProblem
+  >
 >;
 
 // An HTTP header name: a token.
@@ -107,16 +144,50 @@ export function keyAddress(raw: string): string | null {
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }
 
+// A login's site, kept as its origin. Null when it is not an address.
+export function siteAddress(raw: string): string | null {
+  return URL.parse(raw.trim())?.origin ?? null;
+}
+
+// What is wrong with an https address on the internet, or null. `extras`: a key's address may not carry a query or a
+// fragment; a login's site keeps only its origin, so they are dropped.
+export function addressProblem(raw: string, extras = false): VaultProblem | null {
+  const url = raw ? URL.parse(raw) : null;
+  if (!raw) return 'addressMissing';
+  if (!url?.hostname) return 'addressNotUrl';
+  if (url.protocol !== 'https:') return 'addressNotHttps';
+  if (url.username || url.password || (!extras && (url.search || url.hash))) return 'addressHasExtras';
+  if (isInsideAddress(url.hostname) || !url.hostname.includes('.') || LOCAL_NAMES.test(url.hostname))
+    return 'addressPrivate';
+  return null;
+}
+
+export function loginProblems(
+  input: z.output<typeof LoginInputSchema>,
+  // The ids of the hidden fields that have a saved value; empty when adding.
+  saved: string[] | null,
+): VaultProblems {
+  const problems: VaultProblems = {};
+  if (!input.title) problems.title = 'titleMissing';
+  const address = addressProblem(input.address, true);
+  if (address) problems.address = address;
+  if (input.more.some((one) => addressProblem(one, true))) problems.more = 'moreNotValid';
+  if (!input.password && !saved) problems.password = 'passwordMissing';
+  const labels = new Set<string>();
+  for (const field of input.fields) {
+    const label = field.label.toLowerCase();
+    const kept = field.secret && !field.value && field.id && saved?.includes(field.id);
+    if (!field.label || labels.has(label) || (!field.value.trim() && !kept)) problems.fields = 'fieldsNotValid';
+    labels.add(label);
+  }
+  return problems;
+}
+
 export function apiKeyProblems(input: z.output<typeof ApiKeyInputSchema>, editing: boolean): VaultProblems {
   const problems: VaultProblems = {};
   if (!input.title) problems.title = 'titleMissing';
-  const url = input.address ? URL.parse(input.address) : null;
-  if (!input.address) problems.address = 'addressMissing';
-  else if (!url?.hostname) problems.address = 'addressNotUrl';
-  else if (url.protocol !== 'https:') problems.address = 'addressNotHttps';
-  else if (url.username || url.password || url.search || url.hash) problems.address = 'addressHasExtras';
-  else if (isInsideAddress(url.hostname) || !url.hostname.includes('.') || LOCAL_NAMES.test(url.hostname))
-    problems.address = 'addressPrivate';
+  const address = addressProblem(input.address);
+  if (address) problems.address = address;
   const key = input.key ?? '';
   if (!key && !editing) problems.key = 'keyMissing';
   else if (/[\r\n]/.test(key)) problems.key = 'keyLines';
@@ -151,9 +222,11 @@ export const VAULT_UNLOCK_MINUTES = 5;
 export const VaultUnlockSchema = z.object({ password: z.string().min(1).max(1000) });
 // `until`: an ISO time, or null when locked.
 export type VaultUnlock = { until: string | null };
-export const VaultValueSchema = z.object({ for: z.enum(['show', 'copy']) });
+// `field`: a login's hidden field; without it, the item's own value (the key, the password).
+export const VaultValueSchema = z.object({ for: z.enum(['show', 'copy']), field: z.uuid().optional() });
 export type VaultValue = { value: string };
 
 export const VAULT_HISTORY = 20;
 export const VAULT_EVENTS = ['added', 'changed', 'keyReplaced', 'access', 'shown', 'copied'] as const;
-export type VaultEvent = { id: string; what: (typeof VAULT_EVENTS)[number]; at: string };
+// `field`: the label of the hidden field shown or copied, else null.
+export type VaultEvent = { id: string; what: (typeof VAULT_EVENTS)[number]; field: string | null; at: string };

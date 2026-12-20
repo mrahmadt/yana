@@ -1,0 +1,1 @@
+ALTER TABLE "vault_events" ADD COLUMN "field" text;

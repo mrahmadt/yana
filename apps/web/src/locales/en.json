@@ -1734,7 +1734,7 @@
     "title": "Vault",
     "intro": "Keys, logins, cards and details that {{name}}’s assistants can use for you without seeing them. Only you can see this vault.",
     "notYet": "Your assistants can’t use the vault yet. What you save here is kept sealed, and they can use it from a later version of Yana.",
-    "add": "Add an API key",
+    "add": "Add",
     "loading": "Loading the vault…",
     "loadFailed": "Couldn’t load the vault. Check your connection and try again.",
     "tryAgain": "Try again",
@@ -1746,10 +1746,15 @@
         "one": "API key",
         "many": "API keys",
         "hint": "A key that lets an assistant use a service, such as Notion or GitHub"
+      },
+      "login": {
+        "one": "Login",
+        "many": "Logins",
+        "hint": "A user name and password for a website"
       }
     },
     "search": "Search",
-    "searchHint": "Title, address or note",
+    "searchHint": "Title, address, user name or note",
     "clearSearch": "Clear the search",
     "noMatches": "No items match",
     "noMatchesHint": "Try another word.",
@@ -1834,7 +1839,10 @@
       "headerNameNotValid": "This isn’t a header name. Use letters, digits and -.",
       "headerNameNotAllowed": "This header can’t carry a key.",
       "basicUserMissing": "Enter the user name.",
-      "headersNotValid": "Check the fixed headers: each needs a name and a value, once, and none can be Authorization or the key’s own header."
+      "headersNotValid": "Check the fixed headers: each needs a name and a value, once, and none can be Authorization or the key’s own header.",
+      "moreNotValid": "Check the other addresses: each must start with https:// and be a site on the internet.",
+      "passwordMissing": "Enter the password.",
+      "fieldsNotValid": "Check the more fields: each needs a label, used once, and a value."
     },
     "marks": {
       "none": "No assistant",
@@ -1890,8 +1898,38 @@
       "changed": "Changed by you",
       "keyReplaced": "Key replaced by you",
       "access": "Who may use it changed by you",
-      "shown": "Shown to you",
-      "copied": "Copied by you"
+      "passwordReplaced": "Password replaced by you",
+      "field": {
+        "shown": "{{field}} shown to you",
+        "copied": "{{field}} copied by you"
+      }
+    },
+    "loginDetail": "{{user}} · {{address}}",
+    "login": {
+      "addTitle": "Add a login",
+      "titleHint": "Such as “Amazon” or “Bank”.",
+      "website": "Website",
+      "websiteHint": "The login is used only on this site, over https.",
+      "websitePlaceholder": "https://www.example.com",
+      "alsoOn": "Also works on",
+      "otherAddressN": "Other address {{n}}",
+      "removeAddress": "Remove address {{n}}",
+      "addAddress": "Add another address",
+      "username": "User name or email",
+      "password": "Password",
+      "thePassword": "the password",
+      "passwordKeep": "New password (optional)",
+      "passwordKeepHint": "Leave it empty to keep the saved password.",
+      "masked": "••••••••••",
+      "fields": "More fields",
+      "fieldsHint": "Anything else the site asks for, such as a membership number or a PIN.",
+      "fieldLabelN": "Field {{n}} label",
+      "fieldValueN": "Field {{n}} value",
+      "removeField": "Remove field {{n}}",
+      "label": "Label",
+      "keepValue": "Saved: leave empty to keep it",
+      "hideValue": "Hide this value",
+      "addField": "Add a field"
     }
   }
 }
