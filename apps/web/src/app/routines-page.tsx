@@ -16,8 +16,8 @@ import {
   usageTokens,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarPlus, Globe2, History, KeyRound, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
+import { CalendarPlus, ChevronLeft, Globe2, History, KeyRound, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
@@ -48,6 +48,19 @@ export function RoutinesPage() {
 }
 
 const titleOf = (r: Routine) => r.name || r.message;
+
+// The editor's views, and the summary lines whose Change opens one of them.
+type View = 'type' | 'what' | 'when' | 'messages' | 'model' | 'summary';
+type Line = 'message' | 'name' | 'when' | 'messages' | 'model' | 'openWork';
+const STEPS: View[] = ['type', 'what', 'when'];
+const LINE_VIEW: Record<Line, View> = {
+  message: 'what',
+  name: 'what',
+  when: 'when',
+  messages: 'messages',
+  model: 'model',
+  openWork: 'model',
+};
 const sameModel = (a: ModelRef | null, b: ModelRef | null) =>
   a?.connectionId === b?.connectionId && a?.model === b?.model && (a?.effort ?? null) === (b?.effort ?? null);
 
@@ -502,7 +515,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                               <span className="supporting">{t('routines.webhook.noKey')}</span>
                               <Button disabled={busy} onClick={() => setHook(r.id)}>
                                 <KeyRound size={16} aria-hidden="true" />
-                                {t('routines.webhook.create')}
+                                {t('routines.webhook.address')}
                               </Button>
                             </div>
                           )}
@@ -619,7 +632,16 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
         open={!!hook}
         busy={keyBusy}
         title={t('routines.webhook.address')}
-        onClose={() => !keyBusy && setHook(null)}
+        onClose={() => {
+          if (keyBusy) return;
+          const row = hookId;
+          setHook(null);
+          // The row's Connect a service button is gone once a caller is set up: focus stays in that row.
+          requestAnimationFrame(() => {
+            if (row && (!document.activeElement || document.activeElement === document.body))
+              document.getElementById(row)?.querySelector<HTMLElement>('button, a')?.focus();
+          });
+        }}
       >
         {hook?.kind === 'work' && (
           <>
@@ -699,7 +721,7 @@ function Editor({
   timeZone,
   busy,
   error,
-  save,
+  save: onSave,
   onClose,
 }: {
   reminder: Routine | 'new';
@@ -791,243 +813,501 @@ function Editor({
   });
   const checked = valid && !staysEnded && !preview.isFetching && !preview.isError && preview.data;
   const ready = Boolean(draft.message.trim() && (!scheduled || (valid && (!repeat || staysEnded || checked))));
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!ready || busy) return;
+  // Which view the dialog shows. A new routine steps through type, what and when, then the summary; an edit opens on
+  // the summary, and Change opens one view that Done closes. Only Save on the summary writes.
+  const fresh = reminder === 'new';
+  const [view, setView] = useState<View>(fresh && !start ? 'type' : 'summary');
+  // The summary line whose Change opened the view, or null while stepping through Add.
+  const [from, setFrom] = useState<Line | null>(null);
+  // The line whose Change button gets focus back on the summary.
+  const [returnTo, setReturnTo] = useState<Line | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const changes = useRef(new Map<Line, HTMLButtonElement>());
+  useEffect(() => {
+    // After the dialog has opened (its own effect runs after this one), move focus into the view.
+    const frame = requestAnimationFrame(() => {
+      const button = view === 'summary' && returnTo ? changes.current.get(returnTo) : undefined;
+      (button ?? heading.current)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [view, returnTo]);
+  const ids = useId();
+  const stepping = fresh && from === null && STEPS.includes(view);
+  const whenReady = !scheduled || (valid && (!repeat || staysEnded || !!checked));
+  const stepReady = view === 'what' ? !!draft.message.trim() : view === 'when' ? whenReady : true;
+  const go = (next: View, back: Line | null = null) => {
+    setReturnTo(back);
+    setView(next);
+  };
+  const change = (line: Line) => {
+    setFrom(line);
+    go(LINE_VIEW[line]);
+  };
+  const done = () => {
+    const line = from;
+    setFrom(null);
+    go('summary', line);
+  };
+  const back = () => go(view === 'summary' ? 'when' : view === 'when' ? 'what' : 'type');
+  const save = () => {
+    if (!ready || busy || unchanged) return;
     const expectedNext = repeat && checked ? checked.next[0] : undefined;
     if (scheduled && repeat && !staysEnded && (!expectedNext || Date.parse(expectedNext) <= Date.now())) {
       void preview.refetch();
       return;
     }
     if (work) {
-      void save({
+      void onSave({
         kind: 'work',
         name: draft.name,
         message: draft.message,
         version: task?.occurrenceId,
         onlyWhenNeeded,
-        endAfterReport: scheduled && !!repeat && onlyWhenNeeded && endAfterReport,
+        endAfterReport: stopsAfterMatch,
         webhook: trigger === 'webhook',
         schedule: scheduled ? { ...schedule, expectedNext } : null,
         ...(openWork !== !!task?.openWork && { openWork }),
         // Sent only when changed: an edit never re-sends a model that may have gone meanwhile.
         ...(!sameModel(model, task?.model ?? null) && { model }),
       });
-    } else void save({ ...draft, expectedNext });
+    } else void onSave({ ...draft, expectedNext });
   };
-  return (
-    <form className="stack" onSubmit={submit}>
-      {reminder === 'new' && (
-        <Field label={t('routines.type')}>
-          {(props) => (
-            <select
-              {...props}
-              className="select"
-              disabled={busy}
-              value={work ? 'work' : 'reminder'}
-              onChange={(e) => setWork(e.target.value === 'work')}
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    if (view === 'summary') return save();
+    if (!stepReady) return;
+    if (from) return done();
+    go(view === 'type' ? 'what' : view === 'what' ? 'when' : 'summary');
+  };
+  const stopsAfterMatch = scheduled && !!repeat && onlyWhenNeeded && endAfterReport;
+  const paused = !!when && !when.enabled;
+  const scheduleFields = (
+    <>
+      <RepeatPicker {...repeatProps} />
+      <RepeatFields {...repeatProps} />
+      <div className="stack-8">
+        <div className={windowed ? 'routine-when routine-window' : 'routine-when'}>
+          <Field label={t(repeat ? 'routines.start' : 'routines.date')}>
+            {(props) => (
+              <input
+                {...props}
+                className="input"
+                type="date"
+                required
+                readOnly={busy}
+                value={draft.date}
+                onChange={(event) => setDraft({ ...draft, date: event.target.value })}
+              />
+            )}
+          </Field>
+          <Field label={t(windowed ? 'routines.from' : 'routines.time')}>
+            {(props) => (
+              <input
+                {...props}
+                className="input"
+                type="time"
+                required
+                readOnly={busy}
+                value={draft.time}
+                onChange={(event) => setDraft({ ...draft, time: event.target.value })}
+              />
+            )}
+          </Field>
+          {repeat?.kind === 'interval' && windowed && (
+            <Field
+              label={t('routines.until')}
+              error={
+                !repeat.until ? t('routines.missingEnd') : time && time >= repeat.until ? t('routines.laterEnd') : null
+              }
             >
-              <option value="reminder">{t('routines.reminder')}</option>
-              <option value="work">{t('routines.work')}</option>
-            </select>
-          )}
-        </Field>
-      )}
-      <Field
-        label={t(work ? 'routines.instructions' : 'routines.message')}
-        hint={t(work ? 'routines.workHint' : 'routines.reminderHint', { name: assistantName })}
-      >
-        {(props) => (
-          <textarea
-            {...props}
-            className="textarea"
-            rows={work ? 3 : 2}
-            dir="auto"
-            required
-            readOnly={busy}
-            maxLength={MESSAGE_MAX}
-            value={draft.message}
-            onChange={(event) => setDraft({ ...draft, message: event.target.value })}
-          />
-        )}
-      </Field>
-      {work && (
-        <Field label={t('routines.webhook.starts')}>
-          {(props) => (
-            <select
-              {...props}
-              className="select"
-              disabled={busy}
-              value={trigger}
-              onChange={(e) => setTrigger(e.target.value as typeof trigger)}
-            >
-              <option value="schedule">{t('routines.webhook.onSchedule')}</option>
-              <option value="manual">{t('routines.manualOnly')}</option>
-              <option value="webhook">{t('routines.webhook.option')}</option>
-            </select>
-          )}
-        </Field>
-      )}
-      <div className={scheduled ? 'routine-when' : undefined}>
-        <Field label={t('routines.name')}>
-          {(props) => (
-            <input
-              {...props}
-              className="input"
-              dir="auto"
-              readOnly={busy}
-              value={draft.name ?? ''}
-              onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-            />
-          )}
-        </Field>
-        {scheduled && <RepeatPicker {...repeatProps} />}
-      </div>
-      {scheduled && (
-        <>
-          <RepeatFields {...repeatProps} />
-          <div className="stack-8">
-            <div className={windowed ? 'routine-when routine-window' : 'routine-when'}>
-              <Field label={t(repeat ? 'routines.start' : 'routines.date')}>
-                {(props) => (
-                  <input
-                    {...props}
-                    className="input"
-                    type="date"
-                    required
-                    readOnly={busy}
-                    value={draft.date}
-                    onChange={(event) => setDraft({ ...draft, date: event.target.value })}
-                  />
-                )}
-              </Field>
-              <Field label={t(windowed ? 'routines.from' : 'routines.time')}>
-                {(props) => (
-                  <input
-                    {...props}
-                    className="input"
-                    type="time"
-                    required
-                    readOnly={busy}
-                    value={draft.time}
-                    onChange={(event) => setDraft({ ...draft, time: event.target.value })}
-                  />
-                )}
-              </Field>
-              {repeat?.kind === 'interval' && windowed && (
-                <Field
-                  label={t('routines.until')}
-                  error={
-                    !repeat.until
-                      ? t('routines.missingEnd')
-                      : time && time >= repeat.until
-                        ? t('routines.laterEnd')
-                        : null
-                  }
-                >
-                  {(props) => (
-                    <input
-                      {...props}
-                      className="input"
-                      type="time"
-                      required
-                      readOnly={busy}
-                      value={repeat.until ?? ''}
-                      onChange={(e) => setDraft({ ...draft, repeat: { ...repeat, until: e.target.value } })}
-                    />
-                  )}
-                </Field>
+              {(props) => (
+                <input
+                  {...props}
+                  className="input"
+                  type="time"
+                  required
+                  readOnly={busy}
+                  value={repeat.until ?? ''}
+                  onChange={(e) => setDraft({ ...draft, repeat: { ...repeat, until: e.target.value } })}
+                />
               )}
-            </div>
-            <Zone timeZone={checked ? checked.timeZone : timeZone} />
-          </div>
-          {staysEnded && <Notice>{t('routines.endedHint')}</Notice>}
-          {repeat && checked && (
-            <div className="stack-8" role="status">
-              <span className="label">
-                <RepeatDescription repeat={repeat} time={time} />
-              </span>
-              <span className="supporting">{t('routines.next')}</span>
-              <NextTimes times={checked.next} timeZone={checked.timeZone} />
-            </div>
+            </Field>
           )}
-          {repeat && valid && preview.isFetching && <Loading shape="rows" />}
-          {repeat && valid && preview.isError && (
-            <Notice tone="error">
-              {errorText(preview.error)}
-              <Button onClick={() => void preview.refetch()}>{t('chat.tryAgain')}</Button>
-            </Notice>
+        </div>
+        <Zone timeZone={checked ? checked.timeZone : timeZone} />
+      </div>
+      {staysEnded && <Notice>{t('routines.endedHint')}</Notice>}
+      {repeat && checked && (
+        <div className="stack-8" role="status">
+          <span className="label">
+            <RepeatDescription repeat={repeat} time={time} />
+          </span>
+          <span className="supporting">{t('routines.next')}</span>
+          <NextTimes times={checked.next} timeZone={checked.timeZone} />
+        </div>
+      )}
+      {previewState()}
+    </>
+  );
+  // The preview's loading and failure, on the When view and on the summary alike.
+  function previewState() {
+    if (!scheduled || !repeat || !valid || staysEnded) return null;
+    if (preview.isFetching && !checked) return <Loading shape="rows" />;
+    if (preview.isError)
+      return (
+        <Notice tone="error">
+          {errorText(preview.error)}
+          <Button onClick={() => void preview.refetch()}>{t('chat.tryAgain')}</Button>
+        </Notice>
+      );
+    return null;
+  }
+  const onlyWhenNeededBox = (
+    <label className="check">
+      <input
+        type="checkbox"
+        checked={onlyWhenNeeded}
+        disabled={busy}
+        onChange={(e) => setOnlyWhenNeeded(e.target.checked)}
+      />
+      {t('routines.onlyWhenNeeded')}
+    </label>
+  );
+  const offered =
+    !model ||
+    !choices.data ||
+    choices.data.connections.some(
+      (item) =>
+        item.id === model.connectionId &&
+        item.models.some((m) => m.id === model.model && (!model.effort || m.efforts.includes(model.effort))),
+    );
+  const modelText = !model
+    ? inherited
+    : !offered
+      ? t('routines.model.gone', { name: model.model })
+      : model.effort
+        ? t('routines.summary.modelEffort', {
+            name: modelName(choices.data, model),
+            effort: t(`setup.ai.effort.names.${model.effort}`),
+          })
+        : modelName(choices.data, model);
+  const callers = task
+    ? [
+        task.hasGithub && t('routines.connect.github'),
+        task.hasStandard && t('routines.connect.standard'),
+        task.hasKey && t('routines.connect.key'),
+      ].filter((item) => typeof item === 'string')
+    : [];
+  const whenText = !scheduled ? (
+    trigger === 'manual' ? (
+      t('routines.steps.manual')
+    ) : (
+      <span className="tight">
+        <span>{t('routines.steps.webhook')}</span>
+        <span className="supporting">
+          {!task?.webhook
+            ? t('routines.summary.webhookNew')
+            : callers.length
+              ? t('routines.summary.callers', { names: callers.join(', ') })
+              : t('routines.summary.noCallers')}
+        </span>
+      </span>
+    )
+  ) : staysEnded ? (
+    t('routines.ended')
+  ) : repeat ? (
+    <span className="tight">
+      <RepeatDescription repeat={repeat} time={time} paused={paused} />
+      {!paused && checked && <NextTimes times={checked.next} timeZone={checked.timeZone} />}
+    </span>
+  ) : (
+    <When
+      reminder={{ date, time, start: null, repeat: null, enabled: !paused, done: false } as RoutineSchedule}
+      timeZone={timeZone}
+      paused={paused}
+    />
+  );
+  const lines: { line: Line | null; label: string; value: ReactNode }[] = [
+    {
+      line: null,
+      label: t('routines.summary.type'),
+      value: t(work ? 'routines.steps.work' : 'routines.steps.reminder'),
+    },
+    {
+      line: 'message',
+      label: t(work ? 'routines.instructions' : 'routines.message'),
+      value: (
+        <span className="routine-summary-text" dir="auto">
+          {draft.message}
+        </span>
+      ),
+    },
+    {
+      line: 'name',
+      label: t('routines.summary.name'),
+      value: draft.name?.trim() ? <span dir="auto">{draft.name}</span> : t('routines.summary.noName'),
+    },
+    {
+      line: 'when',
+      label: t('routines.summary.when'),
+      value: (
+        <>
+          {whenText}
+          {previewState()}
+        </>
+      ),
+    },
+    ...(work
+      ? [
+          {
+            line: 'messages' as const,
+            label: t('routines.summary.messages'),
+            value: t(
+              !onlyWhenNeeded
+                ? 'routines.summary.everyRun'
+                : stopsAfterMatch
+                  ? 'routines.summary.untilMatch'
+                  : 'routines.summary.whenNeeded',
+            ),
+          },
+          { line: 'model' as const, label: t('routines.model.label'), value: modelText },
+          {
+            line: 'openWork' as const,
+            label: t('routines.summary.openWork'),
+            value: openWork ? (
+              <span className="tight">
+                <span>{t('routines.summary.openWorkOn')}</span>
+                <span className="supporting">{t('routines.openWork.hint', { name: assistantName })}</span>
+              </span>
+            ) : (
+              t('routines.summary.openWorkOff')
+            ),
+          },
+        ]
+      : []),
+  ];
+  const leavesAddress = !!task?.webhook && trigger !== 'webhook' && (task.hasKey || task.hasGithub || task.hasStandard);
+  const title = {
+    type: t('routines.steps.typeTitle', { name: assistantName }),
+    what: t(work ? 'routines.steps.whatWork' : 'routines.steps.whatReminder'),
+    when: t(work ? 'routines.steps.whenWork' : 'routines.steps.whenReminder'),
+    messages: t('routines.steps.messagesTitle'),
+    model: t('routines.steps.modelTitle'),
+    summary: t(fresh ? 'routines.summary.check' : 'routines.summary.details'),
+  }[view];
+  const step = STEPS.indexOf(view) + 1;
+  return (
+    <form className="stack" onSubmit={submit} noValidate>
+      {stepping && (
+        <div className="routine-steps">
+          <div className="routine-steps-bar" aria-hidden="true">
+            {STEPS.map((item, at) => (
+              <span key={item} className={at < step ? 'on' : undefined} />
+            ))}
+          </div>
+          <span className="supporting">{t('routines.steps.count', { step, total: STEPS.length })}</span>
+        </div>
+      )}
+      <h3 className="routine-view-title" ref={heading} tabIndex={-1} id={`${ids}-title`}>
+        {title}
+      </h3>
+      {view === 'type' && (
+        <fieldset className="choice-cards" aria-labelledby={`${ids}-title`} disabled={busy}>
+          {(['reminder', 'work'] as const).map((kind) => (
+            <label key={kind} className="choice-card">
+              <input
+                type="radio"
+                name={`${ids}-type`}
+                checked={work === (kind === 'work')}
+                onChange={() => setWork(kind === 'work')}
+              />
+              <span className="choice-card-text">
+                <span className="choice-card-title">{t(`routines.steps.${kind}Choice`)}</span>
+                <span className="supporting">{t(`routines.steps.${kind}ChoiceHint`)}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {view === 'what' && (
+        <>
+          <Field
+            label={t(work ? 'routines.instructions' : 'routines.message')}
+            hint={t(work ? 'routines.workHint' : 'routines.reminderHint', { name: assistantName })}
+          >
+            {(props) => (
+              <textarea
+                {...props}
+                className="textarea"
+                rows={work ? 4 : 3}
+                dir="auto"
+                required
+                readOnly={busy}
+                maxLength={MESSAGE_MAX}
+                value={draft.message}
+                onChange={(event) => setDraft({ ...draft, message: event.target.value })}
+              />
+            )}
+          </Field>
+          <Field label={t('routines.name')}>
+            {(props) => (
+              <input
+                {...props}
+                className="input"
+                dir="auto"
+                readOnly={busy}
+                value={draft.name ?? ''}
+                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+              />
+            )}
+          </Field>
+          {work && stepping && onlyWhenNeededBox}
+        </>
+      )}
+      {view === 'when' && (
+        <>
+          {work && (
+            <fieldset className="choice-cards" aria-labelledby={`${ids}-title`} disabled={busy}>
+              {(['schedule', 'manual', 'webhook'] as const).map((kind) => (
+                <label key={kind} className="choice-card">
+                  <input
+                    type="radio"
+                    name={`${ids}-trigger`}
+                    checked={trigger === kind}
+                    onChange={() => setTrigger(kind)}
+                  />
+                  <span className="choice-card-text">
+                    <span className="choice-card-title">{t(`routines.steps.${kind}`)}</span>
+                    <span className="supporting">{t(`routines.steps.${kind}Hint`)}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {scheduled && scheduleFields}
+          {leavesAddress && <Notice tone="warning">{t('routines.summary.leavesAddress')}</Notice>}
+        </>
+      )}
+      {view === 'messages' && (
+        <>
+          {onlyWhenNeededBox}
+          {scheduled && repeat && onlyWhenNeeded && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={endAfterReport}
+                disabled={busy}
+                onChange={(e) => setEndAfterReport(e.target.checked)}
+              />
+              {t('routines.endAfterReport')}
+            </label>
           )}
         </>
       )}
-      {work && (
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={onlyWhenNeeded}
-            disabled={busy}
-            onChange={(e) => setOnlyWhenNeeded(e.target.checked)}
-          />
-          {t('routines.onlyWhenNeeded')}
-        </label>
-      )}
-      {work && (
-        <div className="tight">
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={openWork}
+      {view === 'model' && (
+        <>
+          {choices.isPending ? (
+            <Loading shape="rows" />
+          ) : !choices.data ? (
+            <Notice tone="error">
+              {t('routines.model.failed')}
+              <Button onClick={() => void choices.refetch()}>{t('chat.tryAgain')}</Button>
+            </Notice>
+          ) : (
+            <ModelFields
+              label={t('routines.model.label')}
+              hint={t('routines.model.hint')}
+              empty={inherited}
+              emptyEffort={t('routines.model.assistantEffort')}
+              missing={model ? t('routines.model.gone', { name: model.model }) : undefined}
+              connections={choices.data.connections}
+              value={model}
               disabled={busy}
-              aria-describedby={openWorkHint}
-              onChange={(e) => setOpenWork(e.target.checked)}
+              onChange={setModel}
             />
-            {t('routines.openWork.label')}
-          </label>
-          <p className="supporting" id={openWorkHint}>
-            {t('routines.openWork.hint', { name: assistantName })}
-          </p>
-        </div>
+          )}
+          <div className="tight">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={openWork}
+                disabled={busy}
+                aria-describedby={openWorkHint}
+                onChange={(e) => setOpenWork(e.target.checked)}
+              />
+              {t('routines.openWork.label')}
+            </label>
+            <p className="supporting" id={openWorkHint}>
+              {t('routines.openWork.hint', { name: assistantName })}
+            </p>
+          </div>
+        </>
       )}
-      {work &&
-        (choices.isPending ? (
-          <Loading shape="rows" />
-        ) : !choices.data ? (
-          <Notice tone="error">
-            {t('routines.model.failed')}
-            <Button onClick={() => void choices.refetch()}>{t('chat.tryAgain')}</Button>
-          </Notice>
-        ) : (
-          <ModelFields
-            label={t('routines.model.label')}
-            hint={t('routines.model.hint')}
-            empty={inherited}
-            emptyEffort={t('routines.model.assistantEffort')}
-            missing={model ? t('routines.model.gone', { name: model.model }) : undefined}
-            connections={choices.data.connections}
-            value={model}
-            disabled={busy}
-            onChange={setModel}
-          />
-        ))}
-      {work && scheduled && repeat && onlyWhenNeeded && (
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={endAfterReport}
-            disabled={busy}
-            onChange={(e) => setEndAfterReport(e.target.checked)}
-          />
-          {t('routines.endAfterReport')}
-        </label>
+      {view === 'summary' && (
+        <>
+          <ul className="routine-summary">
+            {lines.map(({ line, label, value }) => (
+              <li key={label} className="routine-summary-line">
+                <div className="routine-summary-item">
+                  <span className="label" id={`${ids}-${label}`}>
+                    {label}
+                  </span>
+                  <div className="routine-summary-value">{value}</div>
+                </div>
+                {line && (
+                  <Button
+                    ref={(button) => {
+                      if (button) changes.current.set(line, button);
+                      else changes.current.delete(line);
+                    }}
+                    variant="tonal"
+                    disabled={busy}
+                    aria-label={t('routines.summary.change', { line: label })}
+                    onClick={() => change(line)}
+                  >
+                    {t('routines.summary.changeShort')}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {work && <p className="supporting">{t('routines.workHint', { name: assistantName })}</p>}
+          {leavesAddress && <Notice tone="warning">{t('routines.summary.leavesAddress')}</Notice>}
+          {error && <Notice tone="error">{error}</Notice>}
+        </>
       )}
-      {error && <Notice tone="error">{error}</Notice>}
       <div className="row spread">
-        <Button variant="quiet" disabled={busy} onClick={onClose}>
-          {t('common.cancel')}
-        </Button>
-        <Button type="submit" variant="primary" busy={busy} disabled={!ready || unchanged}>
-          {t(reminder === 'new' ? (work ? 'routines.saveWork' : 'routines.save') : 'common.save')}
-        </Button>
+        {from ? (
+          <span />
+        ) : stepping && view !== 'type' ? (
+          <Button disabled={busy} onClick={back}>
+            <ChevronLeft size={16} aria-hidden="true" />
+            {t('routines.steps.back')}
+          </Button>
+        ) : fresh && view === 'summary' ? (
+          <Button disabled={busy} onClick={back}>
+            <ChevronLeft size={16} aria-hidden="true" />
+            {t('routines.steps.back')}
+          </Button>
+        ) : (
+          <Button variant="quiet" disabled={busy} onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+        )}
+        {view === 'summary' ? (
+          <Button type="submit" variant="primary" busy={busy} disabled={!ready || unchanged}>
+            {t(fresh ? (work ? 'routines.steps.saveTask' : 'routines.save') : 'common.save')}
+          </Button>
+        ) : from ? (
+          <Button type="submit" disabled={busy || !stepReady}>
+            {t('routines.steps.done')}
+          </Button>
+        ) : (
+          <Button type="submit" variant="primary" disabled={busy || !stepReady}>
+            {t('routines.steps.continue')}
+          </Button>
+        )}
       </div>
     </form>
   );
