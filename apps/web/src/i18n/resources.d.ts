@@ -1878,12 +1878,33 @@ export default interface Resources {
         "titleHint": "A name you’ll know it by, such as “Home” or “Office”."
       },
       "copied": "{{label}} copied.",
+      "copy": {
+        "about": "In {{space}}, every assistant may use the copy until you change that. Changes to one copy don’t change the other.",
+        "aboutNote": "Changes to one copy don’t change the other.",
+        "action": "Copy to another space",
+        "contactStays": "The billing contact stays here; choose one there if you need it.",
+        "done": "A copy of {{title}} is in {{space}}.",
+        "noOther": "You have no other space. Make one first, then copy the item to it.",
+        "open": "Open the copy",
+        "title": "Copy {{title}}",
+        "to": "Copy to {{space}}",
+        "which": "To which space?"
+      },
       "copyFailed": "Couldn’t copy. Use Show, then select and copy it yourself.",
       "copyValue": "Copy {{what}}",
       "details": "Details",
       "edit": "Edit",
       "emptyText": "Save what your assistants will need to work for you.",
       "emptyTitle": "Nothing in the vault yet",
+      "expiry": {
+        "ended": "Ended on {{date}}",
+        "hint": "The list marks it 14 days before.",
+        "inDays_one": "Ends tomorrow",
+        "inDays_other": "Ends in {{count}} days",
+        "label": "Expires on",
+        "on": "Ends on {{date}}",
+        "today": "Ends today"
+      },
       "fields": {
         "address": "Address",
         "header": "Header {{name}}",
@@ -1933,6 +1954,8 @@ export default interface Resources {
         "access": "Who may use it changed by you",
         "added": "Added by you",
         "changed": "Changed by you",
+        "copiedFrom": "Copied here from {{space}}",
+        "copiedTo": "Copied to {{space}}",
         "failed": "Couldn’t load the history.",
         "field": {
           "copied": "{{field}} copied by you",

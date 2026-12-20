@@ -19,6 +19,7 @@ import { ApiError, api, errorText } from '../api';
 import { copyText } from '../chat/clipboard';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
+import { ExpiresField } from './vault-copy';
 import { ConfirmItsYou, Detail, NO_FILL, SecretDetail, useVaultLock } from './vault-parts';
 
 // A login: a website's user name and password, the other sites where it works, and more fields the site asks for.
@@ -113,6 +114,7 @@ export function LoginForm({
   const navigate = useNavigate();
   const location = useLocation();
   const ids = useId();
+  const [expires, setExpires] = useState(item?.expires ?? '');
   const [draft, setDraft] = useState<Draft>({
     title: item?.title ?? '',
     note: item?.note ?? '',
@@ -176,8 +178,8 @@ export function LoginForm({
     setBusy(true);
     try {
       const done = item
-        ? await api<VaultItem>('PATCH', `${path}/${item.id}`, body)
-        : await api<VaultItem>('POST', path, { kind: 'login', ...body });
+        ? await api<VaultItem>('PATCH', `${path}/${item.id}`, { ...body, expires: expires || null })
+        : await api<VaultItem>('POST', path, { kind: 'login', ...body, expires: expires || null });
       await queryClient.invalidateQueries({ queryKey: ['vault', spaceId] });
       void queryClient.invalidateQueries({ queryKey: ['vault-history', done.id] });
       onClose();
@@ -491,6 +493,7 @@ export function LoginForm({
             />
           )}
         </Field>
+        <ExpiresField value={expires} onChange={setExpires} />
         <div className="row spread vault-foot">
           <button type="button" className="button quiet" onClick={onClose} disabled={busy}>
             {t('common.cancel')}

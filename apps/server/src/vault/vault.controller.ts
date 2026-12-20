@@ -3,7 +3,9 @@ import {
   VAULT_HISTORY,
   VAULT_LIMIT,
   VaultAccessSchema,
+  VaultCopySchema,
   type VaultEvent,
+  VaultExpirySchema,
   type VaultImportResult,
   VaultImportSchema,
   type VaultItem,
@@ -52,6 +54,7 @@ const columns = {
   details: vaultItems.details,
   hint: vaultItems.hint,
   ask: vaultItems.ask,
+  expiresOn: vaultItems.expiresOn,
   createdAt: vaultItems.createdAt,
   updatedAt: vaultItems.updatedAt,
 };
@@ -110,6 +113,12 @@ export class VaultController {
   // Checked under the space's lock.
   private async variableFree(tx: Pick<Db, 'select'>, spaceId: string, prepared: Prepared, id: string) {
     if (!prepared.variable) return;
+    const field = prepared.details && 'sentAs' in prepared.details ? 'commandVar' : 'name';
+    if (await this.variableTaken(tx, spaceId, prepared.variable, id))
+      throw new BadRequestException(`${field}: This vault already gives commands a variable with this name.`);
+  }
+
+  private async variableTaken(tx: Pick<Db, 'select'>, spaceId: string, variable: string, id: string) {
     await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for('update');
     const [taken] = await tx
       .select({ id: vaultItems.id })
@@ -119,16 +128,18 @@ export class VaultController {
           eq(vaultItems.spaceId, spaceId),
           ne(vaultItems.id, id),
           or(
-            and(eq(vaultItems.kind, 'variable'), sql`${vaultItems.details}->>'name' = ${prepared.variable}`),
-            and(eq(vaultItems.kind, 'apiKey'), sql`${vaultItems.details}->>'commandVar' = ${prepared.variable}`),
+            and(eq(vaultItems.kind, 'variable'), sql`${vaultItems.details}->>'name' = ${variable}`),
+            and(eq(vaultItems.kind, 'apiKey'), sql`${vaultItems.details}->>'commandVar' = ${variable}`),
           ),
         ),
       )
       .limit(1);
-    if (taken) {
-      const field = prepared.details && 'sentAs' in prepared.details ? 'commandVar' : 'name';
-      throw new BadRequestException(`${field}: This vault already gives commands a variable with this name.`);
-    }
+    return Boolean(taken);
+  }
+
+  // The body's expiry, or the one the kind sets; undefined keeps the saved one.
+  private expiry(prepared: Prepared, body: unknown) {
+    return prepared.expires !== undefined ? prepared.expires : parseBody(VaultExpirySchema, body).expires;
   }
 
   private mine(userId: string, spaceId: string, id: string) {
@@ -195,6 +206,7 @@ export class VaultController {
           details: prepared.details,
           sealed: sealValue(this.box, id, prepared.value(null) ?? ''),
           hint: prepared.hint,
+          expiresOn: this.expiry(prepared, body) ?? null,
         })
         .returning(columns);
       if (!added) throw new Error('The item was not saved');
@@ -286,6 +298,7 @@ export class VaultController {
       const kind = KINDS.find((one) => one === old?.kind);
       if (!old || !kind) throw new NotFoundException('This item is no longer in the vault');
       const prepared = prepare(kind, body, old);
+      const expires = this.expiry(prepared, body);
       await this.contactOf(tx, spaceId, prepared);
       await this.variableFree(tx, spaceId, prepared, id);
       // Logins and cards seal several values together, so the saved ones are opened to keep what is not replaced.
@@ -299,6 +312,7 @@ export class VaultController {
           details: prepared.details,
           ...(value !== null && { sealed: sealValue(this.box, id, value) }),
           ...(prepared.hint && { hint: prepared.hint }),
+          ...(expires !== undefined && { expiresOn: expires }),
           updatedAt: new Date(),
         })
         .where(this.mine(userId, spaceId, id))
@@ -308,6 +322,66 @@ export class VaultController {
       return changed;
     });
     return this.viewed(row);
+  }
+
+  // A copy in another of the person's spaces: the same kind, words and value, sealed again for the copy. There every
+  // assistant may use it until the person changes that; a card's billing contact stays behind. Both histories say so.
+  @Post(':id/copy')
+  async copy(
+    @Req() request: AuthedRequest,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<VaultItem> {
+    const userId = await this.owner(request, spaceId);
+    const { spaceId: toId } = parseBody(VaultCopySchema, body);
+    if (toId === spaceId) throw new BadRequestException('spaceId: Choose another space.');
+    const row = await this.db.transaction(async (tx) => {
+      const [from] = await tx.select({ name: spaces.name }).from(spaces).where(eq(spaces.id, spaceId));
+      // The other space's lock also keeps two copies at once from passing its limit or sharing a variable name.
+      const [to] = await tx
+        .select({ name: spaces.name })
+        .from(spaces)
+        .where(and(eq(spaces.id, toId), eq(spaces.userId, userId)))
+        .for('update');
+      if (!to) throw new BadRequestException('spaceId: Choose one of your spaces.');
+      const [old] = await tx
+        .select({ ...columns, sealed: vaultItems.sealed })
+        .from(vaultItems)
+        .where(this.mine(userId, spaceId, id));
+      if (!old) throw new NotFoundException('This item is no longer in the vault');
+      const [counted] = await tx.select({ n: count() }).from(vaultItems).where(eq(vaultItems.spaceId, toId));
+      if ((counted?.n ?? 0) >= VAULT_LIMIT)
+        throw new ConflictException(
+          `The vault of ${to.name} is full: ${VAULT_LIMIT} items. Remove an item there first.`,
+        );
+      const details = old.details as { name?: string; commandVar?: string | null; contactId?: string | null };
+      const variable = old.kind === 'variable' ? details.name : old.kind === 'apiKey' ? details.commandVar : null;
+      const copyId = randomUUID();
+      if (variable && (await this.variableTaken(tx, toId, variable, copyId)))
+        throw new ConflictException(`The vault of ${to.name} already gives commands a variable named ${variable}.`);
+      const [added] = await tx
+        .insert(vaultItems)
+        .values({
+          id: copyId,
+          userId,
+          spaceId: toId,
+          kind: old.kind,
+          title: old.title,
+          note: old.note,
+          address: old.address,
+          details: old.kind === 'card' ? { ...details, contactId: null } : old.details,
+          sealed: sealValue(this.box, copyId, openValue(this.box, id, old.sealed)),
+          hint: old.hint,
+          expiresOn: old.expiresOn,
+        })
+        .returning(columns);
+      if (!added) throw new Error('The copy was not saved');
+      await recordEvent(tx, copyId, 'copiedFrom', from?.name ?? null);
+      await recordEvent(tx, id, 'copiedTo', to.name);
+      return added;
+    });
+    return view(row);
   }
 
   // Who may use the item: every assistant of the space but the ones kept from it, and whether they ask first.

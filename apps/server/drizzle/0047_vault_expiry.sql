@@ -1,0 +1,1 @@
+ALTER TABLE "vault_items" ADD COLUMN "expires_on" date;
