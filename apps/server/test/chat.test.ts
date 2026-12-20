@@ -2204,27 +2204,28 @@ describe('manual routine work', () => {
     const before = ai.requests.length;
     const original = (await row()).occurrenceId;
     try {
-      ai.refuseStatus = 401;
+      // A missing model is the routine's to fix; an AI outage waits instead (see below).
+      ai.refuseStatus = 404;
       for (let failure = 1; failure <= 3; failure++) {
         ai.refuse.push('Private diagnostic');
         if (failure === 3) await yana.app.get(RoutineScheduler).fire((await due()).occurrence);
         else await admin.post(runs);
         await wait('failed');
-        expect((await history())[0]).toMatchObject({ failure: 'auth', retried: false });
+        expect((await history())[0]).toMatchObject({ failure: 'model', retried: false });
         expect((await row()).failures).toBe(failure);
         expect((await messagesOf(admin, id)).length).toBe(failure === 3 ? 2 : 1);
       }
       expect(ai.requests.length - before).toBe(3);
       expect(await row()).toMatchObject({
         autoPaused: true,
-        failure: 'auth',
+        failure: 'model',
         schedule: { enabled: false, done: false },
       });
       expect((await row()).occurrenceId).not.toBe(original);
       const notices = await messagesOf(admin, id);
       expect(notices).toMatchObject([
-        { text: '', routine: { kind: 'failure', routineId, reason: 'auth', paused: false } },
-        { text: '', routine: { kind: 'failure', routineId, reason: 'auth', paused: true } },
+        { text: '', routine: { kind: 'failure', routineId, reason: 'model', paused: false } },
+        { text: '', routine: { kind: 'failure', routineId, reason: 'model', paused: true } },
       ]);
       expect(JSON.stringify([notices, await history(), await row()])).not.toContain('Private diagnostic');
       await admin.post(path, { message: 'Earlier reminder', date: '2098-01-01', time: '08:00' });
@@ -2255,17 +2256,17 @@ describe('manual routine work', () => {
     await admin.put(item, { ...work, name: null, onlyWhenNeeded: true });
     const row = async () => (await admin.get(path)).json.routines[0];
     try {
-      for (const status of [401, 404, 401]) {
+      for (const status of [404, 400, 404]) {
         ai.refuseStatus = status;
         ai.refuse.push('Private diagnostic');
         await admin.post(runs);
         await wait('failed');
       }
-      expect(await row()).toMatchObject({ failures: 3, failure: 'auth', autoPaused: false, schedule: null });
+      expect(await row()).toMatchObject({ failures: 3, failure: 'model', autoPaused: false, schedule: null });
       const notices = await messagesOf(admin, id);
       expect(notices).toMatchObject([
-        { text: '', routine: { name: null, reason: 'auth' } },
         { text: '', routine: { name: null, reason: 'model' } },
+        { text: '', routine: { name: null, reason: 'provider' } },
       ]);
       expect(JSON.stringify(notices)).not.toContain(work.message);
       ai.reply = ['NO_REPORT'];
@@ -2299,7 +2300,7 @@ describe('manual routine work', () => {
   };
 
   it.each([true, false])(
-    'records a single delayed routine retry, including after a duplicate scan, recovery: %s',
+    'records a delayed routine retry, including after a duplicate scan, and waits again after another outage, recovery: %s',
     async (recover) => {
       const { ManualRuns } = await import('../src/routines/run');
       const { id, runs, row, history, wait } = await scheduled(true);
@@ -2321,14 +2322,26 @@ describe('manual routine work', () => {
           started.id,
         ]);
         await Promise.all([runner.sweep(), runner.sweep()]);
-        await wait(recover ? 'complete' : 'failed');
+        if (recover) {
+          await wait('complete');
+          await runner.sweep();
+          expect(ai.requests.length - before).toBe(2);
+          expect(await history()).toMatchObject([
+            { id: started.id, retried: true, startedAt: waiting.startedAt, failure: null },
+          ]);
+          expect(await row()).toMatchObject({ failures: 0, running: null });
+          expect(await messagesOf(admin, id)).toMatchObject([{ routine: { kind: 'work' } }]);
+          return;
+        }
+        // Another outage: the run waits again, longer, with no notice and nothing counted.
+        await vi.waitFor(async () => expect((await history())[0].retryAt).toBeTruthy(), { timeout: 10000 });
         await runner.sweep();
         expect(ai.requests.length - before).toBe(2);
-        expect(await history()).toMatchObject([
-          { id: started.id, retried: true, startedAt: waiting.startedAt, failure: recover ? null : 'offline' },
-        ]);
-        expect(await row()).toMatchObject({ failures: recover ? 0 : 1, running: null });
-        expect(await messagesOf(admin, id)).toMatchObject([{ routine: { kind: recover ? 'work' : 'failure' } }]);
+        const again = (await history())[0];
+        expect(again).toMatchObject({ id: started.id, status: 'running', retried: true, failure: 'offline' });
+        expect(Date.parse(again.retryAt)).toBeGreaterThan(Date.now() + 10 * 60000);
+        expect(await row()).toMatchObject({ failures: 0, running: started.id, waitingFor: 'offline' });
+        expect(await messagesOf(admin, id)).toHaveLength(0);
       } finally {
         ai.fail = 0;
       }
@@ -2353,6 +2366,88 @@ describe('manual routine work', () => {
       expect(await messagesOf(admin, id)).toHaveLength(0);
     } finally {
       await admin.request('DELETE', `/api/ai/connections/${connection}`);
+    }
+  });
+
+  it('waits through a refused sign-in without counting it, and tries again when the admin saves the AI defaults', async () => {
+    const { id, runs, path, history, wait } = await create();
+    const before = ai.requests.length;
+    try {
+      ai.refuseStatus = 401;
+      ai.refuse.push('Bad key');
+      const started = (await admin.post(runs)).json;
+      const waiting = await waitingForRetry(history);
+      expect(waiting).toMatchObject({ id: started.id, failure: 'auth' });
+      expect((await admin.get(path)).json.routines[0]).toMatchObject({
+        failures: 0,
+        waitingFor: 'auth',
+        failure: null,
+      });
+      expect(await messagesOf(admin, id)).toHaveLength(0);
+      const { defaults } = (await admin.get('/api/ai/defaults')).json;
+      expect((await admin.put('/api/ai/defaults', defaults)).status).toBe(204);
+      await wait('complete');
+      expect(ai.requests.length - before).toBe(2);
+      expect((await history())[0]).toMatchObject({ retried: true, failure: null, retryAt: null });
+      expect((await admin.get(path)).json.routines[0]).toMatchObject({ failures: 0, waitingFor: null });
+      expect((await messagesOf(admin, id)).map((m) => m.routine?.kind)).toEqual(['work']);
+    } finally {
+      ai.refuseStatus = 400;
+      ai.refuse = [];
+    }
+  });
+
+  it('gives up waiting after a day with one notice that does not count toward the pause', async () => {
+    const { ManualRuns } = await import('../src/routines/run');
+    const { id, runs, path, history, wait, routineId } = await create();
+    const runner = yana.app.get(ManualRuns);
+    try {
+      ai.fail = 503;
+      const started = (await admin.post(runs)).json;
+      await waitingForRetry(history);
+      await yana.db.pool.query(
+        "update routine_runs set retry_at=now()-interval '1 minute',fired_at=now()-interval '23 hours 58 minutes' where id=$1",
+        [started.id],
+      );
+      await runner.sweep();
+      await wait('failed');
+      expect((await history())[0]).toMatchObject({ failure: 'offline', retryAt: null, retried: true });
+      expect((await admin.get(path)).json.routines[0]).toMatchObject({
+        failures: 0,
+        failure: 'offline',
+        running: null,
+      });
+      expect(await messagesOf(admin, id)).toMatchObject([
+        { routine: { kind: 'failure', routineId, reason: 'offline', paused: false } },
+      ]);
+    } finally {
+      ai.fail = 0;
+    }
+  });
+
+  it('ends a waiting run when the next scheduled time comes, and that run goes ahead', async () => {
+    const { id, row, history, due, routineId } = await scheduled(true);
+    try {
+      ai.fail = 503;
+      const first = await due();
+      await yana.app.get(RoutineScheduler).fire(first.occurrence);
+      const waiting = await waitingForRetry(history);
+      ai.fail = 0;
+      const next = await due();
+      await yana.app.get(RoutineScheduler).fire(next.occurrence);
+      await vi.waitFor(async () => expect(['complete', 'quiet']).toContain((await history())[0]?.status), {
+        timeout: 10000,
+      });
+      const [latest, ended] = await history();
+      expect(latest.id).toBe(next.occurrence);
+      expect(ended).toMatchObject({ id: waiting.id, status: 'failed', failure: 'offline', retryAt: null });
+      expect(await row()).toMatchObject({ failures: 0, running: null });
+      expect((await messagesOf(admin, id)).map((m) => m.routine)).toMatchObject([
+        { kind: 'failure', routineId, reason: 'offline', paused: false },
+        { kind: 'work', routineId },
+      ]);
+    } finally {
+      ai.fail = 0;
     }
   });
 
@@ -2940,7 +3035,7 @@ describe('manual routine work', () => {
     const before = ai.requests.length;
     try {
       const run = await admin.post(runs);
-      await vi.waitFor(() => expect(queued).toHaveBeenCalledWith(run.json.id, false), { timeout: 8000 });
+      await vi.waitFor(() => expect(queued).toHaveBeenCalledWith(run.json.id, 0), { timeout: 8000 });
       expect((await admin.post(`${runs}/${run.json.id}/stop`)).status).toBe(204);
       release();
       await vi.waitFor(() => expect(finished).toBe(true));
@@ -3581,7 +3676,8 @@ describe('webhook routine work', () => {
     });
     expect((await admin.patch(item, { enabled: true })).json).toMatchObject({ enabled: true });
     try {
-      ai.refuseStatus = 401;
+      // A missing model counts toward the pause; an AI outage would wait instead.
+      ai.refuseStatus = 404;
       for (let n = 1; n <= 3; n++) {
         ai.refuse.push('Private diagnostic');
         expect((await send(order(`fail-${n}`))).status).toBe(202);

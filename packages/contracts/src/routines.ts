@@ -105,6 +105,8 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   endAfterReport: boolean;
   running: string | null;
   retryAt: string | null;
+  // While a run waits for the AI service: what went wrong on its last try.
+  waitingFor: RoutineFailure | null;
   failures: number;
   failure: RoutineFailure | null;
   autoPaused: boolean;

@@ -342,6 +342,7 @@ export class RoutinesService {
         task: routines,
         runId: routineRuns.id,
         retryAt: routineRuns.retryAt,
+        runFailure: routineRuns.failure,
         lastStatus: routineRuns.status,
       })
       .from(routines)
@@ -353,7 +354,7 @@ export class RoutinesService {
         ),
       )
       .where(and(mine(owner), eq(routines.kind, 'work'), id ? eq(routines.id, id) : undefined));
-    return tasks.map(({ task, runId, retryAt, lastStatus }) => {
+    return tasks.map(({ task, runId, retryAt, runFailure, lastStatus }) => {
       const { id, name, message, onlyWhenNeeded, endAfterReport, occurrenceId } = task;
       const when = timing(task);
       return {
@@ -366,6 +367,7 @@ export class RoutinesService {
         kind: 'work',
         running: lastStatus === 'running' ? runId : null,
         retryAt: retryAt?.toISOString() ?? null,
+        waitingFor: lastStatus === 'running' && retryAt ? runFailure : null,
         failures: task.failures,
         failure: task.causes[0] ?? null,
         autoPaused: task.autoPaused,

@@ -13,6 +13,7 @@ import {
   Get,
   HttpCode,
   Inject,
+  Logger,
   Param,
   ParseUUIDPipe,
   Post,
@@ -22,6 +23,7 @@ import {
 import { z } from 'zod';
 import { AdminGuard } from '../guards';
 import { parseBody } from '../http';
+import { ManualRuns } from '../routines/run';
 import { AiService } from './ai.service';
 
 const AttemptSchema = z.object({ attemptId: z.string().min(1) });
@@ -29,7 +31,18 @@ const AttemptSchema = z.object({ attemptId: z.string().min(1) });
 @Controller('api/ai')
 @UseGuards(AdminGuard)
 export class AiController {
-  constructor(@Inject(AiService) private readonly ai: AiService) {}
+  private readonly logger = new Logger('AI settings');
+  constructor(
+    @Inject(AiService) private readonly ai: AiService,
+    @Inject(ManualRuns) private readonly runs: ManualRuns,
+  ) {}
+
+  // A saved connection or default may end an outage: routine work that waits for the AI service tries again now.
+  private async changed<T>(saved: Promise<T>): Promise<T> {
+    const result = await saved;
+    void this.runs.retryWaiting().catch(() => this.logger.warn('Could not retry waiting routine work'));
+    return result;
+  }
 
   @Get('providers')
   providers() {
@@ -43,12 +56,12 @@ export class AiController {
 
   @Post('connections')
   add(@Body() body: unknown) {
-    return this.ai.add(parseBody(AddConnectionSchema, body));
+    return this.changed(this.ai.add(parseBody(AddConnectionSchema, body)));
   }
 
   @Post('connections/:id/refresh')
   refresh(@Param('id', ParseUUIDPipe) id: string) {
-    return this.ai.refresh(id);
+    return this.changed(this.ai.refresh(id));
   }
 
   // The voices that a connection can read aloud with.
@@ -90,7 +103,7 @@ export class AiController {
   @Put('defaults')
   @HttpCode(204)
   async saveDefaults(@Body() body: unknown) {
-    await this.ai.saveDefaults(parseBody(AiDefaultsSchema, body));
+    await this.changed(this.ai.saveDefaults(parseBody(AiDefaultsSchema, body)));
   }
 
   @Post('chatgpt/start')
@@ -101,7 +114,7 @@ export class AiController {
   @Post('chatgpt/finish')
   finishChatGpt(@Body() body: unknown) {
     const { attemptId, pastedUrl } = parseBody(ChatGptFinishSchema, body);
-    return this.ai.finishChatGpt(attemptId, pastedUrl);
+    return this.changed(this.ai.finishChatGpt(attemptId, pastedUrl));
   }
 
   @Post('copilot/start')
@@ -110,7 +123,8 @@ export class AiController {
   }
 
   @Post('copilot/poll')
-  pollCopilot(@Body() body: unknown) {
-    return this.ai.pollCopilot(parseBody(AttemptSchema, body).attemptId);
+  async pollCopilot(@Body() body: unknown) {
+    const result = await this.ai.pollCopilot(parseBody(AttemptSchema, body).attemptId);
+    return result.status === 'approved' ? this.changed(Promise.resolve(result)) : result;
   }
 }

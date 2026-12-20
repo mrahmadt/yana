@@ -297,6 +297,8 @@ export const routineRuns = pgTable(
     // A delayed retry keeps the same history row and the same active slot.
     retryAt: timestamp('retry_at', { withTimezone: true }),
     retried: boolean('retried').notNull().default(false),
+    // Tries after the first. A run waits through an AI outage with several tries, each its own workflow.
+    attempts: integer('attempts').notNull().default(0),
     failure: text('failure').$type<RoutineFailure>(),
     timeZone: text('time_zone').notNull(),
     missed: integer('missed').notNull().default(0),
