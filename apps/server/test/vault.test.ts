@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SecretBox } from '../src/secret-box';
 import { createSetupLink } from '../src/setup/links';
 import { openValue } from '../src/vault/seal';
+import { totpCode } from '../src/vault/totp';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 let yana: Yana;
@@ -359,6 +360,79 @@ describe('vault: API keys', () => {
     expect(await refused({ kind: 'card' })).toMatch(/^kind:/);
     // A hidden field of another item cannot be kept by its id.
     expect(await refused({ fields: [{ id: pin, label: 'PIN', value: '', secret: true }] })).toMatch(/^fields:/);
+  });
+
+  it('makes a login’s authenticator codes on the server and keeps its backup codes sealed', async () => {
+    const home = await space('Two-step');
+    const secret = 'JBSWY3DPEHPK3PXP';
+    const login = {
+      kind: 'login',
+      title: 'Amazon',
+      address: 'https://www.amazon.sa',
+      username: 'omar@example.com',
+      password: 'Tr!ck-Pony-47',
+      totp: `otpauth://totp/Amazon:omar?secret=${secret.toLowerCase()}&issuer=Amazon`,
+      backup: '4821-0937\n\n7720-1184\n4821-0937\n',
+    };
+    const added = await owner.post(home.path, login);
+    expect(added.status).toBe(201);
+    expect(added.json).toMatchObject({ totp: { digits: 6, period: 30 }, backup: 2 });
+    expect(JSON.stringify(added.json)).not.toContain(secret);
+    const id = added.json.id as string;
+    const value = (field: string, extra: Record<string, unknown> = {}) =>
+      owner.post(`${home.path}/${id}/value`, { for: 'show', field, ...extra });
+    expect((await value('totp')).status).toBe(403);
+    await owner.post('/api/vault/unlock', { password: 'correct horse 1' });
+    const code = (await value('totp')).json;
+    const expected = totpCode({ secret, algorithm: 'SHA1', digits: 6, period: 30 });
+    expect(code.value).toMatch(/^\d{6}$/);
+    if (expected.left > 2) expect(code.value).toBe(expected.code);
+    expect(code.left).toBeGreaterThan(0);
+    expect(code.left).toBeLessThanOrEqual(30);
+    expect((await value('totp', { again: true })).status).toBe(200);
+    expect((await value('backup')).json.value).toBe('4821-0937\n7720-1184');
+    const history = (await owner.get(`${home.path}/${id}/history`)).json as { what: string; field: string | null }[];
+    expect(history.map((event) => event.field)).toEqual(['@backup', '@totp', null]);
+
+    // Kept when an edit leaves them out, replaced by new ones, removed when asked.
+    const edit = (change: Record<string, unknown>) =>
+      owner.patch(`${home.path}/${id}`, {
+        ...login,
+        password: undefined,
+        totp: undefined,
+        backup: undefined,
+        ...change,
+      });
+    expect((await edit({})).json).toMatchObject({ totp: { digits: 6 }, backup: 2 });
+    expect((await value('totp', { again: true })).json.value).toMatch(/^\d{6}$/);
+    expect(
+      (await edit({ totp: 'otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8&period=60' })).json.totp,
+    ).toEqual({
+      digits: 8,
+      period: 60,
+    });
+    expect((await value('totp', { again: true })).json.value).toMatch(/^\d{8}$/);
+    expect((await edit({ backup: 'AAAA\nBBBB\nCCCC' })).json.backup).toBe(3);
+    expect((await value('backup')).json.value).toBe('AAAA\nBBBB\nCCCC');
+    expect((await value('backup')).status).toBe(200);
+    const cleared = await edit({ clear: ['totp', 'backup'] });
+    expect(cleared.json).toMatchObject({ totp: null, backup: 0 });
+    expect((await value('totp')).status).toBe(400);
+    expect((await value('backup')).status).toBe(400);
+    expect(await value(undefined as unknown as string).then((r) => r.json.value)).toBe('Tr!ck-Pony-47');
+    await owner.request('DELETE', '/api/vault/unlock');
+
+    for (const totp of [
+      'not a key',
+      'ABC',
+      'otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP',
+      'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=7',
+    ])
+      expect((await owner.post(home.path, { ...login, totp })).json.message).toMatch(/^totp:/);
+    expect(
+      (await owner.post(home.path, { ...login, backup: Array.from({ length: 51 }, (_, n) => `c${n}`).join('\n') })).json
+        .message,
+    ).toMatch(/^backup:/);
   });
 
   it('keeps each vault to its person and its space, and goes with the space', async () => {

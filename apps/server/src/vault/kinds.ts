@@ -3,11 +3,14 @@ import {
   ApiKeyInputSchema,
   type ApiKeyItem,
   apiKeyProblems,
+  backupCodes,
   keyAddress,
   type LoginField,
   LoginInputSchema,
   loginProblems,
+  parseTotp,
   siteAddress,
+  type Totp,
   type VaultItem,
   type VaultProblem,
   type VaultProblems,
@@ -16,6 +19,7 @@ import { isPublicAddress } from '@app/search';
 import { BadRequestException } from '@nestjs/common';
 import type { vaultItems } from '../db/schema';
 import { parseBody } from '../http';
+import { totpCode } from './totp';
 
 // What each kind of item keeps in the open (`details`) and sealed, and how it is checked, saved and shown.
 
@@ -36,15 +40,23 @@ const SAID: Record<VaultProblem, string> = {
   headersNotValid: 'Check the fixed headers: each needs a name and a value, once.',
   moreNotValid: 'Check the other addresses: each must be an https address on the internet.',
   passwordMissing: 'Enter the password.',
+  totpNotValid: 'This is not an authenticator key.',
+  backupNotValid: 'Use at most 50 backup codes, one per line.',
   fieldsNotValid: 'Check the more fields: each needs a label, once, and a value.',
 };
 
 export type Row = Omit<typeof vaultItems.$inferSelect, 'userId' | 'spaceId' | 'sealed'>;
 type KeyDetails = Pick<ApiKeyItem, 'sentAs' | 'headerName' | 'basicUser' | 'headers'>;
 // A hidden field's value is in the sealed part only.
-type LoginDetails = { more: string[]; username: string; fields: LoginField[] };
+type LoginDetails = {
+  more: string[];
+  username: string;
+  fields: LoginField[];
+  totp?: { digits: number; period: number } | null;
+  backup?: number;
+};
 // A login's sealed part.
-type LoginSecrets = { password: string; fields: Record<string, string> };
+type LoginSecrets = { password: string; fields: Record<string, string>; totp?: Totp; backup?: string[] };
 
 export function view(row: Row, except: string[] = []): VaultItem {
   const base = {
@@ -59,7 +71,15 @@ export function view(row: Row, except: string[] = []): VaultItem {
   };
   if (row.kind === 'login') {
     const details = row.details as LoginDetails;
-    return { ...base, kind: 'login', more: details.more, username: details.username, fields: details.fields };
+    return {
+      ...base,
+      kind: 'login',
+      more: details.more,
+      username: details.username,
+      fields: details.fields,
+      totp: details.totp ?? null,
+      backup: details.backup ?? 0,
+    };
   }
   const details = row.details as KeyDetails;
   return {
@@ -142,6 +162,16 @@ function prepareLogin(body: unknown, old: LoginDetails | undefined): Prepared {
     value: field.value,
   }));
   const address = siteAddress(input.address) ?? input.address;
+  const totp = input.totp?.trim() ? parseTotp(input.totp) : null;
+  const backup = input.backup === undefined ? null : backupCodes(input.backup);
+  const clear = new Set(input.clear);
+  // A new value wins over keeping or removing the saved one.
+  const totpShape = totp
+    ? { digits: totp.digits, period: totp.period }
+    : clear.has('totp')
+      ? null
+      : (old?.totp ?? null);
+  const backupCount = backup?.length ? backup.length : clear.has('backup') ? 0 : (old?.backup ?? 0);
   return {
     title: input.title,
     note: input.note,
@@ -155,6 +185,8 @@ function prepareLogin(body: unknown, old: LoginDetails | undefined): Prepared {
         secret,
         value: secret ? null : value.trim(),
       })),
+      totp: totpShape,
+      backup: backupCount,
     },
     hint: '',
     replaced: Boolean(input.password),
@@ -164,19 +196,36 @@ function prepareLogin(body: unknown, old: LoginDetails | undefined): Prepared {
       const secrets: LoginSecrets = { password: input.password || before.password, fields: {} };
       for (const field of fields)
         if (field.secret) secrets.fields[field.id] = field.value || (before.fields[field.id] ?? '');
+      const keptTotp = totp ?? (totpShape ? before.totp : undefined);
+      if (keptTotp) secrets.totp = keptTotp;
+      const keptBackup = backup?.length ? backup : backupCount ? before.backup : undefined;
+      if (keptBackup?.length) secrets.backup = keptBackup;
       return JSON.stringify(secrets);
     },
   };
 }
 
-// The value to show or copy, and the label of a hidden field, from an item's opened sealed value.
-export function pick(row: Row, opened: string, field: string | undefined): { value: string; label: string | null } {
+// The value to show or copy, and what the history names: a hidden field's label, `@totp` or `@backup`.
+export function pick(
+  row: Row,
+  opened: string,
+  field: string | undefined,
+): { value: string; label: string | null; left?: number } {
   if (row.kind !== 'login') {
     if (field) throw new BadRequestException('field: This item has no such field.');
     return { value: opened, label: null };
   }
   const secrets = JSON.parse(opened) as LoginSecrets;
   if (!field) return { value: secrets.password, label: null };
+  if (field === 'totp') {
+    if (!secrets.totp) throw new BadRequestException('field: This login has no authenticator key.');
+    const { code, left } = totpCode(secrets.totp);
+    return { value: code, label: '@totp', left };
+  }
+  if (field === 'backup') {
+    if (!secrets.backup?.length) throw new BadRequestException('field: This login has no backup codes.');
+    return { value: secrets.backup.join('\n'), label: '@backup' };
+  }
   const label = (row.details as LoginDetails).fields.find((one) => one.id === field && one.secret)?.label;
   const value = secrets.fields[field];
   if (label === undefined || value === undefined) throw new BadRequestException('field: This item has no such field.');
