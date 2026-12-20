@@ -1889,6 +1889,24 @@ a {
   overflow-wrap: anywhere;
 }
 
+/* Another assistant's answer, under the main assistant's line that asked it: read as the chat reads a reply. */
+.ask-answer {
+  padding-inline-start: calc(var(--space-16) + var(--space-8));
+  color: var(--color-ink);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line-height);
+}
+
+/* What the main assistant asked, above the answer in the asked assistant's chat. */
+.ask-task {
+  margin: 0;
+  padding-inline-start: var(--space-12);
+  border-inline-start: 2px solid var(--color-separator);
+  color: var(--color-ink-muted);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 /* The pictures of a page read: whole, within the chat's width and the picture height, with words and site below. */
 .tool-line-pictures {
   display: flex;

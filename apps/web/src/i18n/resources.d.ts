@@ -142,12 +142,14 @@ export default interface Resources {
       },
       "announceJoined": "Your message was added to the current task",
       "announceWaiting": "Your message waits for the current reply",
+      "answer": "Answer",
       "approval": {
         "allow": "Allow once",
         "deny": "Deny",
         "messageCounts": "Sending a message counts as Deny.",
         "title": "<name>{{name}}</name> wants to {{action}}"
       },
+      "asked": "{{name}} asked",
       "chatWith": "Chat with {{name}}",
       "code": "Code",
       "commands": {
@@ -266,6 +268,7 @@ export default interface Resources {
       },
       "message": "Message {{name}}",
       "messagePlaceholder": "Message {{name}}…",
+      "openChatOf": "Open <name>{{name}}</name>’s chat",
       "opening": "Opening {{name}}…",
       "readAloud": "Read aloud",
       "replying": "{{name}} is replying",
@@ -1794,6 +1797,7 @@ export default interface Resources {
       "input": "Input",
       "kinds": {
         "about-you": "Help writing About you",
+        "ask": "Asks from the main assistant",
         "describe": "File descriptions",
         "draft": "Assistant drafts",
         "embed": "Indexing and searching memories and chats",

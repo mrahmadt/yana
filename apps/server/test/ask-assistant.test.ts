@@ -1,0 +1,343 @@
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { ChatMessage } from '@app/contracts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AskWork } from '../src/asks/ask';
+import { createSetupLink } from '../src/setup/links';
+import { PUBLIC_URL, startYana, type Yana } from './harness';
+
+// The main assistant of a space asks another assistant of the space, and waits for its answer in its reply.
+
+const NORA = 'Rules of Nora: help me with my week.';
+const TRAVEL = 'Rules of Travel: plan my trips.';
+const MONEY = 'Rules of Money: watch my budget.';
+
+type Step = { calls: { name: string; args: Record<string, unknown> }[] } | { text: string } | { hold: true };
+type Request = {
+  messages: { role: string; content: string }[];
+  tools?: { function: { name: string; parameters?: unknown } }[];
+};
+
+// A model server that speaks the OpenAI chat API. Each assistant, told apart by its instructions, takes the next step
+// of its own script: tool calls, text, or a hold that never answers until `drop`. With an empty script: "Done.".
+// `before` runs before the next request of an assistant is answered.
+async function startFakeAi() {
+  const state = {
+    scripts: new Map<string, Step[]>([
+      [NORA, []],
+      [TRAVEL, []],
+      [MONEY, []],
+    ]),
+    requests: [] as { who: string; body: Request }[],
+    before: null as null | (() => Promise<void>),
+    held: false,
+    drop: () => {},
+  };
+  const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
+    response.write(
+      `data: ${JSON.stringify({
+        id: 'chatcmpl-1',
+        object: 'chat.completion.chunk',
+        created: 0,
+        model: 'test-model',
+        choices: [{ index: 0, delta, finish_reason: finish }],
+      })}\n\n`,
+    );
+  const server: Server = createServer((request, response) => {
+    if (request.url === '/v1/models') {
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify({ data: [{ id: 'test-model' }] }));
+      return;
+    }
+    let body = '';
+    request.on('data', (part) => {
+      body += part;
+    });
+    request.on('end', async () => {
+      const parsed = JSON.parse(body);
+      const system = String(parsed.messages?.[0]?.content ?? '');
+      const who = [NORA, TRAVEL, MONEY].find((rules) => system.includes(rules)) ?? '';
+      if (who) state.requests.push({ who, body: parsed });
+      const hook = who ? state.before : null;
+      state.before = null;
+      await hook?.();
+      const next = who ? state.scripts.get(who)?.shift() : undefined;
+      response.setHeader('content-type', 'text/event-stream');
+      if (next && 'hold' in next) {
+        state.held = true;
+        state.drop = () => {
+          state.held = false;
+          response.destroy();
+        };
+        return;
+      }
+      if (next && 'calls' in next && parsed.tool_choice !== 'none') {
+        send(response, {
+          role: 'assistant',
+          tool_calls: next.calls.map((call, index) => ({
+            index,
+            id: `call_${state.requests.length}_${index}`,
+            type: 'function',
+            function: { name: call.name, arguments: JSON.stringify(call.args) },
+          })),
+        });
+        send(response, {}, 'tool_calls');
+      } else {
+        send(response, { role: 'assistant', content: next && 'text' in next ? next.text : who ? 'Done.' : 'ok' });
+        send(response, {}, 'stop');
+      }
+      response.end('data: [DONE]\n\n');
+    });
+  });
+  return new Promise<typeof state & { url: string; close(): void }>((resolve) =>
+    server.listen(0, '127.0.0.1', () =>
+      resolve(
+        Object.assign(state, {
+          url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
+          close: () => {
+            server.closeAllConnections();
+            server.close();
+          },
+        }),
+      ),
+    ),
+  );
+}
+
+let yana: Yana;
+let ai: Awaited<ReturnType<typeof startFakeAi>>;
+let owner: ReturnType<Yana['browser']>;
+let spaceId: string;
+let nora: string;
+let travel: string;
+
+const script = (who: string, ...steps: Step[]) => ai.scripts.get(who)?.push(...steps);
+const requestsOf = (who: string) => ai.requests.filter((request) => request.who === who).map((each) => each.body);
+const toolNames = (request: Request | undefined) => (request?.tools ?? []).map((tool) => tool.function.name);
+const ask = (assistant: string, task: string) => ({ name: 'ask_assistant', args: { assistant, task } });
+
+async function assistant(name: string, rules: string, about: string) {
+  const created = await owner.post(`/api/spaces/${spaceId}/assistants`, {
+    name,
+    personality: 'calm',
+    kite: null,
+    instructions: rules,
+    about,
+  });
+  expect(created.status).toBe(201);
+  return created.json.id as string;
+}
+
+async function messagesOf(assistantId: string): Promise<ChatMessage[]> {
+  return (await owner.get(`/api/assistants/${assistantId}/chat`)).json.messages;
+}
+
+async function send(assistantId: string, text: string) {
+  const chatId: string = (await owner.get(`/api/assistants/${assistantId}/chat`)).json.chatId;
+  const sent = await owner.post(`/api/chats/${chatId}/messages`, { text });
+  expect(sent.status).toBe(201);
+  return { chatId, replyId: sent.json.reply.id as string };
+}
+
+const ended = (assistantId: string, replyId: string) =>
+  vi.waitFor(
+    async () => {
+      const reply = (await messagesOf(assistantId)).find((message) => message.id === replyId);
+      if (!reply || reply.status === 'streaming') throw new Error('Still streaming');
+      return reply;
+    },
+    { timeout: 15_000, interval: 50 },
+  );
+
+const cards = async (assistantId: string) =>
+  (await messagesOf(assistantId)).filter((message) => message.routine?.kind === 'ask');
+
+beforeAll(async () => {
+  yana = await startYana({ ASK_WAIT_MS: 3000 });
+  ai = await startFakeAi();
+  const link = await createSetupLink(yana.db.db, PUBLIC_URL);
+  const token = new URL(link ?? '').searchParams.get('token') ?? '';
+  owner = yana.browser();
+  await owner.post(
+    '/api/auth/sign-up/email',
+    { name: 'Omar Haddad', email: 'omar@example.com', password: 'correct horse 1' },
+    { 'x-setup-token': token },
+  );
+  await owner.put('/api/setup/server', { name: 'Home', timeZone: 'Asia/Riyadh' });
+  const space = (await owner.post('/api/spaces', { name: 'Home', assistantName: 'Nora' })).json;
+  spaceId = space.id;
+  nora = space.mainAssistantId;
+  await owner.patch(`/api/assistants/${nora}`, { instructions: NORA });
+  const connection = await owner.post('/api/ai/connections', { provider: 'openai-compatible', baseUrl: ai.url });
+  await owner.put('/api/ai/defaults', {
+    assistantModel: { connectionId: connection.json.id, model: 'test-model' },
+    backgroundModel: null,
+    judgeModel: null,
+    dictation: { kind: 'device' },
+    readAloud: { kind: 'automatic' },
+  });
+  travel = await assistant('Travel', TRAVEL, 'Plans trips. Send it: flights, hotels.');
+  await assistant('Money', MONEY, '');
+}, 180_000);
+
+afterAll(async () => {
+  ai?.close();
+  await yana?.close();
+});
+
+describe('asking another assistant', () => {
+  it('gives only the main assistant of a space with others the list and the tool', async () => {
+    const { replyId } = await send(nora, 'Hello');
+    await ended(nora, replyId);
+    const request = requestsOf(NORA).at(-1);
+    expect(toolNames(request)).toContain('ask_assistant');
+    expect(request?.messages[0]?.content).toContain(
+      '- Travel: Plans trips. Send it: flights, hotels.\n- Money: (no About written)',
+    );
+    const travelReply = await send(travel, 'Hello');
+    await ended(travel, travelReply.replyId);
+    const own = requestsOf(TRAVEL).at(-1);
+    expect(toolNames(own)).not.toContain('ask_assistant');
+    expect(own?.messages[0]?.content).not.toContain('The other assistants of this space');
+    // A space of one: its main assistant has no one to ask.
+    const solo = (await owner.post('/api/spaces', { name: 'Solo', assistantName: 'Solo' })).json.mainAssistantId;
+    await owner.patch(`/api/assistants/${solo}`, { instructions: NORA });
+    const soloReply = await send(solo, 'Hello');
+    await ended(solo, soloReply.replyId);
+    expect(toolNames(requestsOf(NORA).at(-1))).not.toContain('ask_assistant');
+  });
+
+  it('asks, waits, answers with what the other assistant said, and leaves a card in its chat', async () => {
+    const travelRequests = requestsOf(TRAVEL).length;
+    script(NORA, { calls: [ask('Travel', 'Find a flight from Riyadh to Istanbul on 14 March landing before 09:00.')] });
+    script(TRAVEL, { text: 'SV263 lands 08:05, 1,830 SAR.' });
+    script(NORA, { text: 'Travel found SV263, landing 08:05.' });
+    const { replyId } = await send(nora, 'Please find me a secret-word-ZEBRA flight to Istanbul.');
+    const reply = await ended(nora, replyId);
+    expect(reply.status).toBe('complete');
+    expect(reply.text).toBe('Travel found SV263, landing 08:05.');
+    const call = reply.tools.find((each) => each.name === 'ask_assistant');
+    expect(call).toMatchObject({
+      status: 'done',
+      summary: 'Asked Travel: Find a flight from Riyadh to Istanbul on 14 March landing before 09:00.',
+      ask: { assistantId: travel, name: 'Travel', answer: 'SV263 lands 08:05, 1,830 SAR.' },
+    });
+    // Travel's turn: its own rules and the task; not Nora's chat, and nothing that changes anything.
+    const asked = requestsOf(TRAVEL).slice(travelRequests);
+    expect(asked).toHaveLength(1);
+    const text = JSON.stringify(asked[0]?.messages);
+    expect(asked[0]?.messages[0]?.content).toContain("Nora, the main assistant of Omar's space, asks you");
+    expect(text).toContain('Nora asks you:');
+    expect(text).toContain('Find a flight from Riyadh to Istanbul');
+    expect(text).not.toContain('secret-word-ZEBRA');
+    for (const name of ['ask_assistant', 'remember', 'routine', 'open_work_add', 'file_read'])
+      expect(toolNames(asked[0])).not.toContain(name);
+    // Nora's next request has the answer.
+    expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('SV263 lands 08:05, 1,830 SAR.');
+    // The card in Travel's chat, which does not mark it as new.
+    const [card] = await cards(travel);
+    expect(card).toMatchObject({
+      text: 'SV263 lands 08:05, 1,830 SAR.',
+      routine: { kind: 'ask', fromId: nora, fromName: 'Nora' },
+    });
+    const list = (await owner.get(`/api/spaces/${spaceId}/assistants`)).json as { id: string; routineSeq?: number }[];
+    expect(list.find((each) => each.id === travel)?.routineSeq).toBeUndefined();
+    // Counted as an ask, on Travel.
+    const { rows } = await yana.db.pool.query(
+      `select count(*)::int as n from ai_usage where kind = 'ask' and assistant_id = $1`,
+      [travel],
+    );
+    expect(rows[0].n).toBeGreaterThanOrEqual(1);
+    // Later, Travel's own chat reads the exchange as quoted data.
+    const later = await send(travel, 'What did you find?');
+    await ended(travel, later.replyId);
+    expect(JSON.stringify(requestsOf(TRAVEL).at(-1)?.messages)).toContain('Nora, the main assistant, asked you at');
+  });
+
+  it('fails plainly when the assistant was deleted after the reply began, and Nora still answers', async () => {
+    const gone = await assistant('Gone', MONEY, 'Leaves soon.');
+    script(NORA, { calls: [ask('Gone', 'Check the budget.')] }, { text: 'Gone could not answer.' });
+    // While Nora's first model call is answered: her reply has already read the list.
+    ai.before = async () => {
+      await owner.request('DELETE', `/api/assistants/${gone}`);
+    };
+    const { replyId } = await send(nora, 'Ask Gone.');
+    const reply = await ended(nora, replyId);
+    expect(reply.status).toBe('complete');
+    expect(reply.tools.find((each) => each.name === 'ask_assistant')).toMatchObject({
+      status: 'failed',
+      summary: 'Gone couldn’t answer: it is no longer in this space.',
+    });
+  });
+
+  it('ends an ask that takes too long, without a card, and Nora answers with what she has', async () => {
+    const before = (await cards(travel)).length;
+    script(NORA, { calls: [ask('Travel', 'Find hotels.')] }, { text: 'Travel did not finish.' });
+    script(TRAVEL, { hold: true });
+    const { replyId } = await send(nora, 'Hotels?');
+    const reply = await ended(nora, replyId);
+    ai.drop();
+    expect(reply.status).toBe('complete');
+    expect(reply.tools.find((each) => each.name === 'ask_assistant')).toMatchObject({
+      status: 'failed',
+      summary: 'Travel didn’t finish in time',
+    });
+    expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('Answer the person with what you have');
+    expect(await cards(travel)).toHaveLength(before);
+  });
+
+  it('stops the ask when the person stops the reply', async () => {
+    const before = (await cards(travel)).length;
+    script(NORA, { calls: [ask('Travel', 'Find trains.')] });
+    script(TRAVEL, { hold: true });
+    const { chatId, replyId } = await send(nora, 'Trains?');
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    const noraRequests = requestsOf(NORA).length;
+    const stopped = await owner.post(`/api/chats/${chatId}/messages/${replyId}/stop`, { attempt: 1 });
+    expect(stopped.status).toBe(200);
+    const reply = await ended(nora, replyId);
+    ai.drop();
+    expect(reply.status).toBe('stopped');
+    expect(requestsOf(NORA)).toHaveLength(noraRequests);
+    expect(await cards(travel)).toHaveLength(before);
+  });
+
+  it('runs at most three asks in one reply', async () => {
+    script(NORA, {
+      calls: [ask('Travel', 'One.'), ask('Travel', 'Two.'), ask('Money', 'Three.'), ask('Money', 'Four.')],
+    });
+    script(TRAVEL, { text: 'First.' }, { text: 'Second.' });
+    script(MONEY, { text: 'Third.' }, { text: 'Fourth.' });
+    const { replyId } = await send(nora, 'Ask everyone.');
+    const reply = await ended(nora, replyId);
+    const calls = reply.tools.filter((each) => each.name === 'ask_assistant');
+    expect(calls.map((each) => each.status)).toEqual(['done', 'done', 'done', 'failed']);
+    expect(calls[3]?.summary).toBe('Not asked: Money');
+    ai.scripts.get(MONEY)?.splice(0);
+  });
+
+  it('gives back an answer delivered before a restart, and runs nothing again', async () => {
+    const chatId: string = (await owner.get(`/api/assistants/${travel}/chat`)).json.chatId;
+    const before = (await cards(travel)).length;
+    await yana.db.pool.query(
+      `insert into messages (chat_id, role, text, routine) values ($1, 'assistant', 'Saved answer.', $2)`,
+      [chatId, JSON.stringify({ kind: 'ask', askId: 'reply:w:1:call-x', fromId: nora, fromName: 'Nora', task: 'X' })],
+    );
+    const requests = ai.requests.length;
+    const tool = yana.app.get(AskWork).tool({
+      userId: (await yana.db.pool.query('select user_id from assistants where id = $1', [nora])).rows[0].user_id,
+      spaceId,
+      mainId: nora,
+      mainName: 'Nora',
+      workflowId: 'reply:w:1',
+      team: [{ id: travel, name: 'Travel', about: '' }],
+    });
+    const outcome = await tool.run(
+      { assistant: 'Travel', task: 'X' },
+      { signal: new AbortController().signal, callId: 'call-x' },
+    );
+    expect(outcome).toMatchObject({ status: 'done', ask: { answer: 'Saved answer.' } });
+    expect(ai.requests.length).toBe(requests);
+    expect(await cards(travel)).toHaveLength(before + 1);
+  });
+});
