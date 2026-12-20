@@ -330,6 +330,13 @@
       "when": 1797755623804,
       "tag": "0046_vault_access",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797757496279,
+      "tag": "0047_vault_unlocks_events",
+      "breakpoints": true
     }
   ]
 }

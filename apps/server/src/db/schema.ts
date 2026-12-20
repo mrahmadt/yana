@@ -925,3 +925,26 @@ export const vaultItemExclusions = pgTable(
   },
   (table) => [primaryKey({ columns: [table.itemId, table.assistantId] })],
 );
+
+// A session in which the person confirmed it's them: until `until`, vault values can be shown and copied. Signing out
+// ends it with the session.
+export const vaultUnlocks = pgTable('vault_unlocks', {
+  sessionId: text('session_id')
+    .primaryKey()
+    .references(() => session.id, { onDelete: 'cascade' }),
+  until: timestamp('until', { withTimezone: true }).notNull(),
+});
+
+// The latest events of a vault item, newest kept: only its 20 newest stay.
+export const vaultEvents = pgTable(
+  'vault_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    itemId: uuid('item_id')
+      .notNull()
+      .references(() => vaultItems.id, { onDelete: 'cascade' }),
+    what: text('what', { enum: ['added', 'changed', 'keyReplaced', 'access', 'shown', 'copied'] }).notNull(),
+    at: timestamp('at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('vault_events_item_idx').on(table.itemId, table.at)],
+);
