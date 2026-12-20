@@ -75,6 +75,7 @@ import { outsideCall, routineTool } from '../routines/tool';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
+import { VaultTools } from '../vault/tools';
 import {
   cutAtLeast,
   documentsSent,
@@ -206,6 +207,8 @@ type Run = {
     practice?: boolean;
     // Whether the reply suggests lines for About you (missing on a reply begun on a build without it).
     aboutYou?: boolean;
+    // The vault's tools and rules: as About you, only with a window where they fit beside the rest.
+    vault?: boolean;
     // The open items as the reply read them when it started, saved so that a recovered reply sends the same instructions.
     // Missing on a reply whose model's window is below OPEN_WORK_MIN_WINDOW, or that began on a build without open work:
     // it has neither the list nor the tools.
@@ -487,6 +490,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(FilesService) private readonly files: FilesService,
     @Inject(DescribeService) private readonly describer: DescribeService,
     @Inject(RoutinesService) private readonly routines: RoutinesService,
+    @Inject(VaultTools) private readonly vault: VaultTools,
   ) {
     setReplyRunner(
       (messageId, workflowId) => this.runWorkflow(messageId, workflowId),
@@ -2385,6 +2389,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       practice: this.config.APPROVAL_PRACTICE === 'on',
       // As open work: only with a window of at least OPEN_WORK_MIN_WINDOW, where the guide and the tool fit.
       aboutYou: run.model.window >= OPEN_WORK_MIN_WINDOW,
+      vault: run.model.window >= OPEN_WORK_MIN_WINDOW,
       // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
       openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
       recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
@@ -2460,6 +2465,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ...(this.config.WEB_ADDRESS_RULE !== 'off' && { allowed: (url: string) => this.allowedAddress(run, url) }),
         allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
       }),
+      ...(run.choices.vault &&
+        this.vault.tools({
+          userId: person.id,
+          spaceId: space.id,
+          assistantId: assistant.id,
+          assistantName: assistant.name,
+          maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
+          used: (text) => {
+            pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
+          },
+          allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
+        })),
       ...(run.choices.fileTools &&
         fileTools({
           userId: person.id,
@@ -2540,6 +2557,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         zone,
         // The request without tools has no web either.
         web: withTools,
+        vault: withTools && Boolean(run.choices?.vault),
         files: withTools && Boolean(run.choices?.fileTools),
         routines: withTools && Boolean(run.choices?.reminderAt),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,

@@ -47,7 +47,11 @@ export const ROUTINE_GUIDE = [
 ].join('\n');
 
 export const outsideCall = (name: string) =>
-  name.startsWith('web_') || name === 'google_search' || name === 'file_read' || name === 'files_find';
+  name.startsWith('web_') ||
+  name === 'google_search' ||
+  name === 'file_read' ||
+  name === 'files_find' ||
+  name === 'vault_request';
 
 const refused = (error: string): ToolOutcome => ({
   status: 'failed',

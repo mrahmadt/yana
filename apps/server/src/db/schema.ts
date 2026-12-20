@@ -951,9 +951,21 @@ export const vaultEvents = pgTable(
       .notNull()
       .references(() => vaultItems.id, { onDelete: 'cascade' }),
     what: text('what', {
-      enum: ['added', 'imported', 'changed', 'keyReplaced', 'access', 'shown', 'copied', 'copiedFrom', 'copiedTo'],
+      enum: [
+        'added',
+        'imported',
+        'changed',
+        'keyReplaced',
+        'access',
+        'shown',
+        'copied',
+        'copiedFrom',
+        'copiedTo',
+        'used',
+      ],
     }).notNull(),
-    // The label of a login's hidden field that was shown or copied; for a copy, the other space's name.
+    // The label of a login's hidden field that was shown or copied; for a copy, the other space's name; for a use, the
+    // assistant, the method and the address without its query.
     field: text('field'),
     at: timestamp('at', { withTimezone: true }).defaultNow().notNull(),
   },

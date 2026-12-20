@@ -1823,7 +1823,7 @@ export default interface Resources {
         "freeHint": "They don’t ask you first.",
         "freeText": "They use it without asking you.",
         "keepFrom": "Keep it from",
-        "later": "This takes effect when assistants can use the vault.",
+        "later": "This takes effect when assistants can use this kind of item.",
         "may": "May use it",
         "mayNot": "May not use it",
         "none": "No assistant. It stays in the vault for you.",
@@ -1964,11 +1964,12 @@ export default interface Resources {
         "imported": "Imported from a file",
         "keyReplaced": "Key replaced by you",
         "none": "Nothing yet.",
-        "note": "The 20 latest events. Uses by assistants are listed here too, once they can use the vault.",
+        "note": "The 20 latest events, uses by your assistants included.",
         "numberReplaced": "Card number replaced by you",
         "passwordReplaced": "Password replaced by you",
         "textReplaced": "Text replaced by you",
         "title": "History",
+        "used": "Used by {{detail}}",
         "valueReplaced": "Value replaced by you"
       },
       "import": {
@@ -2110,7 +2111,7 @@ export default interface Resources {
       "more": "More actions for {{title}}",
       "noMatches": "No items match",
       "noMatchesHint": "Try another word.",
-      "notYet": "Your assistants can’t use the vault yet. What you save here is kept sealed, and they can use it from a later version of Yana.",
+      "notYet": "Your assistants can now read from services with your API keys, in chat. Changes, logins, cards and the rest come in later versions of Yana; until then they stay sealed here.",
       "note": {
         "addTitle": "Add a secure note",
         "detail": "Only you can see it",

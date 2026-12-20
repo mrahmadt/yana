@@ -156,7 +156,12 @@ function checkedUrl(raw: string): URL {
 
 type Answer = { status: number; headers: http.IncomingHttpHeaders; body: Readable };
 
-function get(url: URL, options: ReadOptions, signal: AbortSignal): Promise<Answer> {
+function get(
+  url: URL,
+  options: ReadOptions,
+  signal: AbortSignal,
+  headers: Record<string, string> = { 'user-agent': USER_AGENT, accept: ACCEPT },
+): Promise<Answer> {
   const host = url.hostname.replace(/^\[|\]$/g, '');
   // A literal address is checked here: no name is looked up for it.
   if (isIP(host) && !isPublicAddress(host) && !options.allowAddress?.(host))
@@ -170,7 +175,7 @@ function get(url: URL, options: ReadOptions, signal: AbortSignal): Promise<Answe
         // A fresh agent of its own: never a proxy from the environment, never a connection kept from another read.
         agent: url.protocol === 'https:' ? new https.Agent({ keepAlive: false }) : new http.Agent({ keepAlive: false }),
         lookup: guardedLookup(options.allowAddress),
-        headers: { 'user-agent': USER_AGENT, accept: ACCEPT, 'accept-encoding': 'gzip, deflate, br' },
+        headers: { ...headers, 'accept-encoding': 'gzip, deflate, br' },
         signal,
       },
       (response) => resolve({ status: response.statusCode ?? 0, headers: response.headers, body: response }),
@@ -431,4 +436,44 @@ export async function readPage(raw: string, options: ReadOptions = {}): Promise<
     // Text and JSON as they came: their spaces can mean something, as in code, Markdown or a JSON value.
     return { url: url.href, title: '', text: body.replace(/\r\n?/g, '\n').trim(), pictures: [] };
   }
+}
+
+// What a single request gave: its status, its type, where a redirect leads (not followed) and its text, or null when
+// it is not text.
+export type Sent = { status: number; type: string; location: string | null; text: string | null };
+
+// One GET with the caller's headers, such as a saved key's, to a public address checked as a page read's is. A redirect
+// is reported, never followed, so the headers go nowhere else. An error status still gives its text: an API explains
+// its errors there.
+export async function sendOnce(raw: string, options: ReadOptions & { headers: Record<string, string> }): Promise<Sent> {
+  const deadline = AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  const url = checkedUrl(raw);
+  let answer: Answer;
+  try {
+    answer = await get(url, options, signal, {
+      'user-agent': USER_AGENT,
+      accept: 'application/json, text/*;q=0.9, */*;q=0.1',
+      ...options.headers,
+    });
+  } catch (error) {
+    if (error instanceof PageError) throw error;
+    throw new PageError(signal.aborted ? 'timeout' : 'network', 'The service could not be reached.');
+  }
+  const contentType = String(answer.headers['content-type'] ?? '');
+  const type = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  const location = answer.status >= 300 && answer.status < 400 ? (answer.headers.location ?? null) : null;
+  const readable =
+    HTML_TYPES.has(type) ||
+    TEXT_TYPES.has(type) ||
+    type.startsWith('text/') ||
+    /^application\/[\w.-]+\+(json|xml)$/.test(type) ||
+    type === 'application/xml';
+  if (!readable || location !== null) {
+    answer.body.resume();
+    return { status: answer.status, type, location, text: null };
+  }
+  const charset = /charset="?([\w-]+)/i.exec(contentType)?.[1];
+  const text = textOf(await bodyOf(answer, signal), charset).replace(/\r\n?/g, '\n');
+  return { status: answer.status, type, location: null, text };
 }

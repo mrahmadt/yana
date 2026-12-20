@@ -44,6 +44,7 @@ import { AppController } from './spaces/app.controller';
 import { PeopleController } from './spaces/people.controller';
 import { SavedRepliesController } from './spaces/saved-replies.controller';
 import { AUTH, CONFIG, DB, SECRET_BOX } from './tokens';
+import { VaultTools } from './vault/tools';
 import { VaultUnlockController, VaultUnlocks } from './vault/unlock.controller';
 import { VaultController } from './vault/vault.controller';
 
@@ -78,6 +79,7 @@ export class AppModule {
         { provide: DB, useValue: db },
         { provide: SECRET_BOX, useValue: new SecretBox(config.SECRETS_KEY) },
         VaultUnlocks,
+        VaultTools,
         {
           provide: AUTH,
           inject: [RemoteAccessService],

@@ -623,7 +623,7 @@ function ItemPage({
         ) : (
           <>
             <Who item={item} assistants={assistants} spaceName={spaceName} />
-            <p className="supporting">{t('vault.access.later')}</p>
+            {item.kind !== 'apiKey' && <p className="supporting">{t('vault.access.later')}</p>}
           </>
         )}
       </section>
@@ -1339,9 +1339,11 @@ function History({ item, path }: { item: VaultItem; path: string }) {
                     })
                   : event.what === 'keyReplaced'
                     ? t(REPLACED[item.kind])
-                    : event.what === 'copiedFrom' || event.what === 'copiedTo'
-                      ? t(`vault.history.${event.what}`, { space: event.field ?? '' })
-                      : t(`vault.history.${event.what}`)}
+                    : event.what === 'used'
+                      ? t('vault.history.used', { detail: event.field ?? '' })
+                      : event.what === 'copiedFrom' || event.what === 'copiedTo'
+                        ? t(`vault.history.${event.what}`, { space: event.field ?? '' })
+                        : t(`vault.history.${event.what}`)}
               </span>
               <span className="supporting">
                 {formatDate(event.at, { timeZone, dateStyle: 'medium', timeStyle: 'short' })}
