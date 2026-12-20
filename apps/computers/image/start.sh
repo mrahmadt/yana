@@ -17,6 +17,7 @@ stop() {
     for _ in $(seq 1 40); do kill -0 "$main" 2>/dev/null || break; sleep 0.1; done
   fi
   pkill -TERM -x Xvnc
+  rm -f /tmp/.yana-ready
   exit 0
 }
 trap stop TERM INT

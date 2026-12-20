@@ -16,6 +16,8 @@ import { CONFIG, DB } from '../tokens';
 import { type ComputerClient, ComputerServiceError, computerClient } from './client';
 
 const MINUTE_MS = 60_000;
+// Failures that stay until someone acts; the others (no room, the service away) pass, and the next start tries again.
+const LASTING = new Set(['image', 'docker', 'not-ready', 'not-ours']);
 
 type RemovalTargets = { assistantIds?: string[]; spaceIds?: string[] };
 
@@ -27,6 +29,8 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   private readonly client: ComputerClient | null;
   private timer: NodeJS.Timeout | null = null;
   private ticking: Promise<void> | null = null;
+  // Whether the last check found the service away, so that it is logged once and again when it is back.
+  private away = false;
 
   constructor(
     @Inject(CONFIG) config: Config,
@@ -90,17 +94,28 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     await this.db
       .insert(computers)
       .values({ assistantId, state: 'starting' })
-      .onConflictDoUpdate({ target: computers.assistantId, set: { state: 'starting', problem: null } });
+      .onConflictDoUpdate({
+        target: computers.assistantId,
+        set: { state: 'starting', problem: null, problemCode: null },
+      });
     try {
       await client.ensure(assistantId, { spaceId: assistant.spaceId, ...size, timeZone });
     } catch (error) {
-      const problem = error instanceof Error ? error.message : String(error);
-      await this.db.update(computers).set({ state: 'problem', problem }).where(eq(computers.assistantId, assistantId));
+      const code = error instanceof ComputerServiceError ? error.code : 'docker';
+      const lasting = LASTING.has(code);
+      await this.db
+        .update(computers)
+        .set(
+          lasting
+            ? { state: 'problem', problem: error instanceof Error ? error.message : String(error), problemCode: code }
+            : { state: 'asleep' },
+        )
+        .where(eq(computers.assistantId, assistantId));
       throw error;
     }
     await this.db
       .update(computers)
-      .set({ state: 'ready', problem: null, lastUsedAt: new Date() })
+      .set({ state: 'ready', problem: null, problemCode: null, lastUsedAt: new Date() })
       .where(eq(computers.assistantId, assistantId));
   }
 
@@ -108,7 +123,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     await this.need().stop(assistantId);
     await this.db
       .update(computers)
-      .set({ state: 'asleep', problem: null })
+      .set({ state: 'asleep', problem: null, problemCode: null })
       .where(eq(computers.assistantId, assistantId));
   }
 
@@ -123,13 +138,18 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     if (rows.length > 0) await db.insert(computerRemovals).values(rows);
   }
 
-  // A person's assistants and spaces, read before the person is deleted and recorded after.
-  async targetsOf(userId: string): Promise<RemovalTargets> {
+  // A person's assistants and spaces, recorded before the person is deleted. If the deletion fails, the minute's
+  // check drops the rows of what still exists.
+  async recordPersonRemovals(userId: string): Promise<void> {
+    if (!this.client) return;
     const [owned, places] = await Promise.all([
       this.db.select({ id: assistants.id }).from(assistants).where(eq(assistants.userId, userId)),
       this.db.select({ id: spaces.id }).from(spaces).where(eq(spaces.userId, userId)),
     ]);
-    return { assistantIds: owned.map((row) => row.id), spaceIds: places.map((row) => row.id) };
+    await this.recordRemovals(this.db, {
+      assistantIds: owned.map((row) => row.id),
+      spaceIds: places.map((row) => row.id),
+    });
   }
 
   // Once a minute, and after a deletion: removals, then sleep for idle computers. One check at a time; a call made
@@ -150,8 +170,18 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
 
   private async check() {
     const client = this.need();
-    await this.removeWaiting(client);
-    const listed = await client.list();
+    let listed: Awaited<ReturnType<ComputerClient['list']>>;
+    try {
+      listed = await client.list();
+    } catch (error) {
+      if (!this.away) this.logger.warn(`The computer service does not answer: ${(error as Error).message}`);
+      this.away = true;
+      return;
+    }
+    if (this.away) this.logger.log('The computer service answers again');
+    this.away = false;
+    // What was removed is listed again without it.
+    if (await this.removeWaiting(client)) listed = await client.list();
     if (listed.length === 0) return;
     const { sleepAfterMinutes } = await this.serverSettings.computers();
     const idleBefore = Date.now() - sleepAfterMinutes * MINUTE_MS;
@@ -171,21 +201,28 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     const removing = new Set(waiting.map((row) => row.id));
     const rowsById = new Map(rows.map((row) => [row.assistantId, row]));
     for (const each of listed) {
-      const assistant = assistantsById.get(each.assistantId);
-      if (!assistant) {
-        // A computer whose assistant is unknown here (a database restored from an older backup, say): its container
-        // goes, its home stays.
-        if (!removing.has(each.assistantId)) await client.remove(each.assistantId, true);
-        continue;
+      // One computer that fails does not keep the others awake.
+      try {
+        const assistant = assistantsById.get(each.assistantId);
+        if (!assistant) {
+          // A computer whose assistant is unknown here (a database restored from an older backup, say): its
+          // container goes, its home stays.
+          if (!removing.has(each.assistantId)) await client.remove(each.assistantId, true);
+          continue;
+        }
+        if (!each.running) continue;
+        const row = rowsById.get(each.assistantId);
+        const idle = (row?.lastUsedAt.getTime() ?? 0) < idleBefore;
+        if (!assistant.enabled || (idle && row?.state !== 'starting')) await this.stop(each.assistantId);
+      } catch (error) {
+        this.logger.warn(`Computer of ${each.assistantId}: ${(error as Error).message}`);
       }
-      if (!each.running) continue;
-      const row = rowsById.get(each.assistantId);
-      const idle = (row?.lastUsedAt.getTime() ?? 0) < idleBefore;
-      if (!assistant.enabled || (idle && row?.state !== 'starting')) await this.stop(each.assistantId);
     }
   }
 
-  private async removeWaiting(client: ComputerClient) {
+  // Says whether it removed something.
+  private async removeWaiting(client: ComputerClient): Promise<boolean> {
+    let removed = false;
     // Assistants before spaces, so that a space's folder is no longer in use when it goes.
     const waiting = await this.db
       .select()
@@ -194,16 +231,30 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       .limit(50);
     for (const row of waiting) {
       try {
+        // Recorded before a deletion that then failed: what it names is still there, and stays.
+        const table = row.kind === 'assistant' ? assistants : spaces;
+        const [still] = await this.db.select({ id: table.id }).from(table).where(eq(table.id, row.targetId));
+        if (still) {
+          await this.db.delete(computerRemovals).where(eq(computerRemovals.id, row.id));
+          continue;
+        }
         if (row.kind === 'assistant') await client.remove(row.targetId);
         else await client.removeSpace(row.targetId);
         await this.db.delete(computerRemovals).where(eq(computerRemovals.id, row.id));
+        removed = true;
       } catch (error) {
+        // Logged on the first failure and then once an hour.
+        if (row.tries % 60 === 0)
+          this.logger.warn(
+            `Removing the ${row.kind} ${row.targetId}'s computer things failed: ${(error as Error).message}`,
+          );
         await this.db
           .update(computerRemovals)
           .set({ tries: sql`${computerRemovals.tries} + 1`, lastError: error instanceof Error ? error.message : null })
           .where(eq(computerRemovals.id, row.id));
       }
     }
+    return removed;
   }
 
   // Runs the removals now, without waiting for the next minute.

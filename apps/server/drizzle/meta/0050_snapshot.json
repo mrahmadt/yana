@@ -1,5 +1,5 @@
 {
-  "id": "b1e55abe-9647-41ed-830a-155388893d2e",
+  "id": "2dda1476-8437-4e9a-8da3-1aec66defa34",
   "prevId": "d1cae71f-d623-4097-b795-1515f21c44bc",
   "version": "7",
   "dialect": "postgresql",
@@ -1332,6 +1332,12 @@
         },
         "problem": {
           "name": "problem",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "problem_code": {
+          "name": "problem_code",
           "type": "text",
           "primaryKey": false,
           "notNull": false

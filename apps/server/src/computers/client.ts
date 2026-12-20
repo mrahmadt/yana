@@ -50,7 +50,12 @@ export function computerClient(url: string, secret: string) {
     one: (assistantId: string) => call<{ exists: boolean; running: boolean }>('GET', `/computers/${assistantId}`),
     // A first start may wait for Docker to make the network and the folders; a minute and a half at most.
     ensure: (assistantId: string, spec: ComputerSpec) =>
-      call<null>('POST', `/computers/${assistantId}/ensure`, spec, 90_000),
+      call<{ result: 'running' | 'started' | 'made' | 'replaced' }>(
+        'POST',
+        `/computers/${assistantId}/ensure`,
+        spec,
+        90_000,
+      ),
     stop: (assistantId: string) => call<null>('POST', `/computers/${assistantId}/stop`, {}, 30_000),
     remove: (assistantId: string, keepHome = false) =>
       call<null>('DELETE', `/computers/${assistantId}`, { keepHome }, 30_000),

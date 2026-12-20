@@ -11,6 +11,7 @@ CREATE TABLE "computers" (
 	"assistant_id" uuid PRIMARY KEY NOT NULL,
 	"state" text NOT NULL,
 	"problem" text,
+	"problem_code" text,
 	"last_used_at" timestamp DEFAULT now() NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL
 );

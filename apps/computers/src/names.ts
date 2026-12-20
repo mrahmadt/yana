@@ -9,13 +9,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const isId = (value: unknown): value is string => typeof value === 'string' && UUID.test(value);
 
 // This installation's mark on what it makes, so that another Yana on the same Docker is never touched.
-export const installationOf = (secret: string) => createHash('sha256').update(secret).digest('hex').slice(0, 12);
+// The Compose project's name is in it too, so that a copied .env on the same Docker makes another installation.
+export const installationOf = (secret: string, project = 'yana') =>
+  `${project}-${createHash('sha256').update(secret).digest('hex').slice(0, 12)}`;
 
 export const LABEL = {
   installation: 'yana.installation',
   assistant: 'yana.assistant',
   space: 'yana.space',
-  memory: 'yana.memory-gb',
   spec: 'yana.spec',
 } as const;
 

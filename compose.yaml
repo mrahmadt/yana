@@ -50,6 +50,8 @@ services:
     depends_on: { computer-image: { condition: service_completed_successfully } }
     environment:
       COMPUTERS_SECRET: ${COMPUTERS_SECRET:-}
+      # Part of this installation's mark on its computers, so that two installations on one Docker stay apart.
+      YANA_PROJECT: ${COMPOSE_PROJECT_NAME}
       PORT: 4000
     volumes:
       - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
