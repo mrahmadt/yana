@@ -726,6 +726,11 @@ describe('chat', () => {
     const stranger = yana.browser();
     try {
       const groq = (await admin.post('/api/ai/connections', { provider: 'groq', apiKey: 'test-key' })).json.id;
+      // A reply of its own to read, so that the test also runs alone.
+      const page = await listen(admin);
+      const asked = (await admin.post(`/api/chats/${chatId}/messages`, { text: 'Say something to read aloud.' })).json;
+      await page.ended(asked.reply.id);
+      page.close();
       const reply = (await messagesOf()).findLast((message) => message.role === 'assistant' && message.text.trim());
       const path = `/api/chats/${chatId}/messages/${reply?.id}/speech`;
 
@@ -3450,6 +3455,7 @@ describe('webhook routine work', () => {
       hasKey: true,
       hasGithub: false,
       hasStandard: false,
+      filter: null,
     });
     // A second Create never replaces a key in use.
     expect((await admin.post(`${item}/hook/key`)).status).toBe(409);
@@ -3744,6 +3750,38 @@ describe('webhook routine work', () => {
     await settled(1);
   });
 
+  it('drops requests that do not match the filter before any limit, counts them and starts the count again on save', async () => {
+    const { item, send, history, settled, row, routineId } = await create();
+    const filter = { words: ['tea'], fields: [{ path: 'items.0.qty', values: ['2', '3'] }] };
+    expect((await sara.put(`${item}/hook/filter`, { filter })).status).toBe(404);
+    expect(
+      (await admin.put(`${item}/hook/filter`, { filter: { fields: [{ path: 'a..b', values: ['x'] }] } })).status,
+    ).toBe(400);
+    expect((await admin.put(`${item}/hook/filter`, { filter })).json).toEqual({ filter: { ...filter, events: [] } });
+    expect((await admin.get(`${item}/hook`)).json.filter).toMatchObject(filter);
+    const other = JSON.stringify({ order: 'x', items: [{ name: 'Coffee', qty: 2 }] });
+    // More than the hourly limit of runs: ignored requests do not count toward it.
+    for (let n = 0; n < 14; n++) expect((await send(other)).json).toEqual({ status: 'ignored' });
+    expect(await send('not json, but tea')).toMatchObject({ status: 200, json: { status: 'ignored' } });
+    expect(await row()).toMatchObject({ filtered: true, ignored: 15, refused: 0 });
+    expect((await row()).ignoredAt).toEqual(expect.any(String));
+    const { rows } = await yana.db.pool.query('select count(*)::int as n from routine_events where routine_id = $1', [
+      routineId,
+    ]);
+    expect(rows[0].n).toBe(0);
+    expect(await history()).toEqual([]);
+    expect((await send(order('tea-1'))).status).toBe(202);
+    await settled(1);
+    // Nothing set is no filter, and the count starts again.
+    expect((await admin.put(`${item}/hook/filter`, { filter: { words: [], fields: [], events: [] } })).json).toEqual({
+      filter: null,
+    });
+    expect(await row()).toMatchObject({ filtered: false, ignored: 0, ignoredAt: null });
+    expect((await send(other)).status).toBe(202);
+    await settled(2);
+    expect((await admin.put(`${item}/hook/filter`, { filter: null })).status).toBe(200);
+  });
+
   it('proposes an address from the chat and saves it without a key', async () => {
     const { mainAssistantId: id } = (await admin.post('/api/spaces', { name: 'Store', assistantName: 'Nora' })).json;
     const { chatId: chat } = (await admin.get(`/api/assistants/${id}/chat`)).json;
@@ -3810,6 +3848,21 @@ describe('webhook routine work', () => {
         pad: 'p'.repeat(pad),
       });
     const input = () => JSON.stringify(ai.requests.at(-1)?.messages);
+
+    it('starts only on the GitHub events chosen in the filter', async () => {
+      const { item, send, settled, row } = await create();
+      const secret: string = (await admin.post(`${item}/hook/github`)).json.secret;
+      await admin.put(`${item}/hook/filter`, { filter: { events: ['pull_request'] } });
+      const body = push('Fix the café menu');
+      expect((await send(body, github(secret, body, 'push'), null)).json).toEqual({ status: 'ignored' });
+      const pull = JSON.stringify({ action: 'opened', number: 7 });
+      expect((await send(pull, github(secret, pull, 'pull_request'), null)).status).toBe(202);
+      await settled(1);
+      expect(await row()).toMatchObject({ ignored: 1 });
+      // A request with the key is not a GitHub event: the event choice does not apply to it.
+      expect((await send(order('by-key'))).status).toBe(202);
+      await settled(2);
+    });
 
     it('runs a GitHub event signed with its own secret, once, and refuses other signatures', async () => {
       const { item, send, history, settled, row, key } = await create();
@@ -4238,6 +4291,8 @@ describe('long chats', () => {
 
   it('sends a refused request once more, smaller, and keeps the limit the provider named', async () => {
     await windowIs(50_000);
+    // Earlier messages to leave out of the retry, also when this test runs alone.
+    await fill(10, 400);
     ai.refuse = [
       "This model's maximum context length is 12000 tokens. However, your messages resulted in 30000 tokens.",
     ];
@@ -6164,11 +6219,10 @@ describe('files', () => {
     const { FilesService } = await import('../src/files/files.service');
     const service = yana.app.get(FilesService);
     const notices = async () => (await admin.get(`/api/assistants/${assistant}/notices`)).json;
-    // The total crosses 100 MB: one notice, also when the next upload crosses it again.
-    await yana.db.pool.query('update files set size = 104857600 where assistant_id = $1 and name = $2', [
-      assistant,
-      'one.txt',
-    ]);
+    // The total crosses 100 MB: one notice, also when the next upload crosses it again. The test's own file, so that it
+    // also runs alone.
+    const large = (await upload('large.txt', 'large\n')).json;
+    await yana.db.pool.query('update files set size = 104857600 where id = $1', [large.id]);
     const page = await listen(admin);
     await upload('after.txt', 'after\n');
     await page.until((event) => event.type === 'notices' && event.assistantId === assistant);

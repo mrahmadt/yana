@@ -1,6 +1,6 @@
 {
-  "id": "26f74eca-39e4-4aad-94db-0382287d2b99",
-  "prevId": "b44be1d4-0a36-4c69-b4f3-00a6ec681f2e",
+  "id": "8a7e4840-6543-469c-804d-e136a5c6e636",
+  "prevId": "ae21c154-fbba-404e-8366-9caaf5440c2e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3174,6 +3174,25 @@
           "primaryKey": false,
           "notNull": false
         },
+        "hook_filter": {
+          "name": "hook_filter",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hook_ignored": {
+          "name": "hook_ignored",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "hook_ignored_at": {
+          "name": "hook_ignored_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "date": {
           "name": "date",
           "type": "text",
@@ -4147,6 +4166,87 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.vault_events": {
+      "name": "vault_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "item_id": {
+          "name": "item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "what": {
+          "name": "what",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "field": {
+          "name": "field",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "vault_events_item_idx": {
+          "name": "vault_events_item_idx",
+          "columns": [
+            {
+              "expression": "item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "vault_events_item_id_vault_items_id_fk": {
+          "name": "vault_events_item_id_vault_items_id_fk",
+          "tableFrom": "vault_events",
+          "tableTo": "vault_items",
+          "columnsFrom": [
+            "item_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.vault_item_exclusions": {
       "name": "vault_item_exclusions",
       "schema": "",
@@ -4346,6 +4446,45 @@
           "tableTo": "spaces",
           "columnsFrom": [
             "space_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.vault_unlocks": {
+      "name": "vault_unlocks",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "until": {
+          "name": "until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "vault_unlocks_session_id_session_id_fk": {
+          "name": "vault_unlocks_session_id_session_id_fk",
+          "tableFrom": "vault_unlocks",
+          "tableTo": "session",
+          "columnsFrom": [
+            "session_id"
           ],
           "columnsTo": [
             "id"
