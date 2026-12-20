@@ -1,6 +1,7 @@
 import {
   type AssistantWork,
   type Connection,
+  HookFilterInputSchema,
   HookKeySchema,
   HookStandardSchema,
   type Reminder,
@@ -75,6 +76,16 @@ export class RoutinesController {
   }
 
   // The GitHub secret is in this answer only.
+  @Put(':routineId/hook/filter')
+  filter(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('routineId', ParseUUIDPipe) routineId: string,
+    @Body() body: unknown,
+  ) {
+    return this.hooks.setFilter(scope(request, id), routineId, parseBody(HookFilterInputSchema, body).filter);
+  }
+
   @Post(':routineId/hook/github')
   @Header('cache-control', 'no-store')
   github(

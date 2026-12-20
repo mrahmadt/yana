@@ -128,6 +128,10 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   // Requests refused by the hourly limit since one was last accepted.
   refused: number;
   refusedAt: string | null;
+  // Requests that did not match the filter since it was last saved.
+  ignored: number;
+  ignoredAt: string | null;
+  filtered: boolean;
 };
 // Where other services send requests, as this server is reached now.
 export type RoutineHook = {
@@ -136,7 +140,50 @@ export type RoutineHook = {
   hasKey: boolean;
   hasGithub: boolean;
   hasStandard: boolean;
+  filter: HookFilter | null;
 };
+// GitHub events that may start a task, in the order the filter offers them.
+export const GITHUB_FILTER_EVENTS = [
+  'push',
+  'pull_request',
+  'pull_request_review',
+  'pull_request_review_comment',
+  'issues',
+  'issue_comment',
+  'release',
+  'workflow_run',
+  'check_run',
+  'check_suite',
+  'deployment',
+  'deployment_status',
+  'create',
+  'delete',
+  'star',
+  'fork',
+  'discussion',
+  'discussion_comment',
+] as const;
+export const HOOK_FILTER_WORDS = 20;
+export const HOOK_FILTER_FIELDS = 10;
+const filterText = z.string().trim().min(1).max(200);
+// A dotted path into a JSON body, such as `data.object.status` or `labels.0.name`.
+export const HOOK_FIELD_PATH = /^[^.\s]+(?:\.[^.\s]+){0,9}$/;
+// Only start when: every part that is set must match. Empty parts are left out.
+export const HookFilterSchema = z.strictObject({
+  words: z.array(filterText).max(HOOK_FILTER_WORDS).default([]),
+  fields: z
+    .array(
+      z.strictObject({
+        path: z.string().trim().max(200).regex(HOOK_FIELD_PATH, 'Write a field as a path, such as data.status.'),
+        values: z.array(filterText).min(1).max(20),
+      }),
+    )
+    .max(HOOK_FILTER_FIELDS)
+    .default([]),
+  events: z.array(z.enum(GITHUB_FILTER_EVENTS)).max(GITHUB_FILTER_EVENTS.length).default([]),
+});
+export type HookFilter = z.output<typeof HookFilterSchema>;
+export const HookFilterInputSchema = z.strictObject({ filter: HookFilterSchema.nullable() });
 export const HOOK_MAX_BYTES = 64 * 1024;
 // Requests signed by GitHub may be larger; the run sees a shorter copy.
 export const HOOK_GITHUB_MAX_BYTES = 1024 * 1024;

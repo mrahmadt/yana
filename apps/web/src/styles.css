@@ -3982,6 +3982,45 @@ a.file-row-name:hover {
   white-space: pre-wrap;
 }
 
+.routine-filter-fields {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.routine-filter-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--space-8);
+  align-items: center;
+}
+
+.routine-filter-events {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
+  gap: 0 var(--space-16);
+}
+
+.routine-filter-events .check {
+  min-block-size: var(--control-touch-target);
+}
+
+@media (max-width: 33rem) {
+  .routine-filter-field {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .routine-filter-field > .input:nth-child(2) {
+    grid-column: 1;
+  }
+
+  .routine-filter-field > .icon-button {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}
+
 .routine-caller-head {
   display: flex;
   flex-wrap: wrap;
