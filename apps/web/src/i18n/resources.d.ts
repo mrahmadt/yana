@@ -466,7 +466,8 @@ export default interface Resources {
       "moreActions": "More actions for {{title}}",
       "open_one": "Open · {{count}}",
       "open_other": "Open · {{count}}",
-      "readFailed": "Open work could not be read."
+      "readFailed": "Open work could not be read.",
+      "reminder": "Reminder: <when></when>"
     },
     "pages": {
       "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
@@ -593,6 +594,7 @@ export default interface Resources {
       "openWork": {
         "hint": "Each run gets a read-only copy of {{name}}’s open work and sends it to the task’s model.",
         "label": "Can read open work",
+        "reminder": "For open work: <title>{{title}}</title>",
         "row": "Reads open work"
       },
       "others": "Other routines",
