@@ -302,6 +302,6 @@ export const VaultValueSchema = z.object({
 export type VaultValue = { value: string; left?: number };
 
 export const VAULT_HISTORY = 20;
-export const VAULT_EVENTS = ['added', 'changed', 'keyReplaced', 'access', 'shown', 'copied'] as const;
+export const VAULT_EVENTS = ['added', 'imported', 'changed', 'keyReplaced', 'access', 'shown', 'copied'] as const;
 // `field`: the label of the hidden field shown or copied, else null.
 export type VaultEvent = { id: string; what: (typeof VAULT_EVENTS)[number]; field: string | null; at: string };

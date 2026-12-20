@@ -4,6 +4,8 @@ import {
   VAULT_LIMIT,
   VaultAccessSchema,
   type VaultEvent,
+  type VaultImportResult,
+  VaultImportSchema,
   type VaultItem,
   type VaultList,
   type VaultValue,
@@ -37,7 +39,7 @@ import { parseBody } from '../http';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { recordEvent } from './events';
-import { pick, prepare, type Row, view } from './kinds';
+import { type Prepared, pick, prepare, type Row, view } from './kinds';
 import { openValue, sealValue } from './seal';
 import { VaultUnlocks } from './unlock.controller';
 
@@ -162,6 +164,71 @@ export class VaultController {
       return added;
     });
     return view(row);
+  }
+
+  // Logins from a password manager's file, read in the browser. Each is checked again; a login whose site and user name
+  // the vault already has, or that comes twice, is skipped. All or none: the vault must have room for every new one.
+  @Post('import')
+  async import(
+    @Req() request: AuthedRequest,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Body() body: unknown,
+  ): Promise<VaultImportResult> {
+    const userId = await this.owner(request, spaceId);
+    const { logins } = parseBody(VaultImportSchema, body);
+    const prepared: Prepared[] = [];
+    let failed = 0;
+    for (const login of logins) {
+      try {
+        prepared.push(prepare('login', login, null));
+      } catch {
+        failed++;
+      }
+    }
+    return this.db.transaction(async (tx) => {
+      await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for('update');
+      const saved = await tx
+        .select({ kind: vaultItems.kind, address: vaultItems.address, details: vaultItems.details })
+        .from(vaultItems)
+        .where(eq(vaultItems.spaceId, spaceId));
+      const key = (address: string, username: string) => `${address}\n${username.trim().toLowerCase()}`;
+      const seen = new Set(
+        saved
+          .filter((row) => row.kind === 'login')
+          .map((row) => key(row.address ?? '', (row.details as { username?: string }).username ?? '')),
+      );
+      const fresh = prepared.filter((one) => {
+        const id = key(one.address, (one.details as { username: string }).username);
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      });
+      const duplicates = prepared.length - fresh.length;
+      if (saved.length + fresh.length > VAULT_LIMIT)
+        throw new ConflictException(
+          `This vault has room for ${Math.max(0, VAULT_LIMIT - saved.length)} more items, not ${fresh.length}. Remove items first, or import fewer.`,
+        );
+      if (fresh.length) {
+        const rows = fresh.map((one) => {
+          const id = randomUUID();
+          return {
+            id,
+            userId,
+            spaceId,
+            kind: 'login' as const,
+            title: one.title,
+            note: one.note,
+            address: one.address,
+            details: one.details,
+            sealed: sealValue(this.box, id, one.value(null) ?? ''),
+            hint: '',
+          };
+        });
+        await tx.insert(vaultItems).values(rows);
+        await tx.insert(vaultEvents).values(rows.map((row) => ({ itemId: row.id, what: 'imported' as const })));
+      }
+      return { added: fresh.length, duplicates, failed };
+    });
   }
 
   @Patch(':id')

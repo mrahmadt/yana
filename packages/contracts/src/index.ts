@@ -552,3 +552,4 @@ export * from './routines';
 export * from './speech';
 export * from './usage';
 export * from './vault';
+export * from './vault-import';
