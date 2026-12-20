@@ -607,6 +607,11 @@ export default interface Resources {
         "weekdays": "Weekdays",
         "weekly": "Choose days"
       },
+      "pauseAll": {
+        "hint": "Stops every routine of {{name}} until you turn this off. Runs in progress finish.",
+        "label": "Pause all routines",
+        "on": "Nothing starts on its schedule or from a service. Run now still works. When you turn this off, repeating times that passed are skipped; a one-time routine that came due runs once, late."
+      },
       "paused": "{{date}} · {{time}} · Paused",
       "pickDays": "Choose at least one day.",
       "proposal": {

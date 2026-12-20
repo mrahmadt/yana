@@ -427,6 +427,11 @@
       "keyMade": "Key made",
       "noKey": "No key",
       "back": "All callers"
+    },
+    "pauseAll": {
+      "label": "Pause all routines",
+      "hint": "Stops every routine of {{name}} until you turn this off. Runs in progress finish.",
+      "on": "Nothing starts on its schedule or from a service. Run now still works. When you turn this off, repeating times that passed are skipped; a one-time routine that came due runs once, late."
     }
   },
   "later": {

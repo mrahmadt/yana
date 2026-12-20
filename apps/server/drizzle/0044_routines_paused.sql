@@ -1,0 +1,1 @@
+ALTER TABLE "assistants" ADD COLUMN "routines_paused" boolean DEFAULT false NOT NULL;

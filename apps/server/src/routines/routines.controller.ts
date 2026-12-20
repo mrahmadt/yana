@@ -9,6 +9,7 @@ import {
   RoutinePreviewSchema,
   type RoutineRun,
   RoutineSwitchSchema,
+  RoutinesPauseSchema,
 } from '@app/contracts';
 import {
   Body,
@@ -229,6 +230,12 @@ export class RoutinesController {
   @Post()
   add(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.writeWork(scope(request, id), null, parseBody(RoutineInputSchema, body));
+  }
+
+  // Pause all for this assistant, or end it. Declared before Put(':routineId'), which would take this path.
+  @Put('paused')
+  pauseAll(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.service.pauseAll(scope(request, id), parseBody(RoutinesPauseSchema, body).paused);
   }
 
   @Put(':routineId')

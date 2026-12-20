@@ -39,6 +39,7 @@ async function dueRows(db: Pick<Db, 'select'>, occurrence?: string) {
       and(
         eq(routines.enabled, true),
         eq(routines.done, false),
+        eq(assistants.routinesPaused, false),
         sql`${routines.date} <= to_char(statement_timestamp() at time zone 'UTC' + interval '1 day', 'YYYY-MM-DD')`,
         occurrence ? eq(routines.occurrenceId, occurrence) : undefined,
       ),

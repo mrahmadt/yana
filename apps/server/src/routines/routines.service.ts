@@ -328,7 +328,52 @@ export class RoutinesService {
     const clock = await this.clock(this.db, owner);
     const reminders = await this.reminders(owner, clock);
     const tasks = await this.tasks(this.db, owner, clock);
-    return { timeZone: clock.timeZone, routines: [...reminders.routines, ...tasks].sort(routineOrder) };
+    const [assistant] = await this.db
+      .select({ paused: assistants.routinesPaused })
+      .from(assistants)
+      .where(and(eq(assistants.id, owner.assistantId), eq(assistants.userId, owner.userId)));
+    return {
+      timeZone: clock.timeZone,
+      paused: !!assistant?.paused,
+      routines: [...reminders.routines, ...tasks].sort(routineOrder),
+    };
+  }
+
+  // Pause all for this assistant. Each routine keeps its own switch, and runs in progress finish. Requests waiting at
+  // an address are dropped, as for a single pause. On resume, repeating times that passed meanwhile are skipped; a
+  // one-time routine that came due meanwhile fires once, late, as after the server was off.
+  async pauseAll(owner: RoutineOwner, paused: boolean): Promise<RoutinesView> {
+    await this.db.transaction(async (tx) => {
+      const [assistant] = await tx
+        .select({ paused: assistants.routinesPaused })
+        .from(assistants)
+        .where(and(eq(assistants.id, owner.assistantId), eq(assistants.userId, owner.userId)))
+        .for('update');
+      if (!assistant) throw new NotFoundException('This assistant no longer exists.');
+      if (assistant.paused === paused) return;
+      await tx.update(assistants).set({ routinesPaused: paused }).where(eq(assistants.id, owner.assistantId));
+      const rows = await tx
+        .select()
+        .from(routines)
+        .where(and(mine(owner), eq(routines.enabled, true), eq(routines.done, false)))
+        .for('update');
+      if (paused) {
+        for (const row of rows) if (row.webhook) await dropWaiting(tx, row.id);
+        return;
+      }
+      const clock = await this.clock(tx, owner);
+      for (const row of rows) {
+        if (!row.date || !row.time || !row.start || !row.repeat) continue;
+        if (dueInstant(row.date, row.time, clock.timeZone) > clock.now) continue;
+        const [next] = schedule(row.start, row.repeat as Repeat, clock.timeZone, clock.now).next;
+        if (next)
+          await tx
+            .update(routines)
+            .set({ date: next.date, time: next.time, occurrenceId: randomUUID() })
+            .where(eq(routines.id, row.id));
+      }
+    });
+    return this.list(owner);
   }
 
   private async tasks(

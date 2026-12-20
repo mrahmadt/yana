@@ -5,7 +5,7 @@ import { and, asc, count, eq, gt, inArray, isNull, lt, notInArray, or, sql } fro
 import type { FastifyInstance } from 'fastify';
 import { enqueueWork } from '../chat/durable';
 import type { Db } from '../db';
-import { routineEvents, routineRuns, routines } from '../db/schema';
+import { assistants, routineEvents, routineRuns, routines } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import { RemoteAccessService } from '../remote/remote.service';
 import type { SecretBox } from '../secret-box';
@@ -173,7 +173,7 @@ export class RoutineHooks {
       const event = proof.by === 'github' ? githubEvent(header('x-github-event')) : null;
       if (proof.by === 'github' && githubPing(event, body)) return { status: 200, body: { status: 'ping' } };
       const { deliveryId } = proof;
-      if (!row.enabled) return answer(409, 'paused');
+      if (!row.enabled || (await this.pausedAll(tx, row))) return answer(409, 'paused');
       if (deliveryId) {
         const [seen] = await tx
           .select({ id: routineEvents.id })
@@ -239,10 +239,19 @@ export class RoutineHooks {
     return { count: rows.length, retryAfter: Math.max(1, Math.ceil((oldest + 3_600_000 - Date.now()) / 1000)) };
   }
 
+  // Pause all is on for the routine's assistant.
+  private async pausedAll(tx: Tx, row: Row) {
+    const [owner] = await tx
+      .select({ paused: assistants.routinesPaused })
+      .from(assistants)
+      .where(eq(assistants.id, row.assistantId));
+    return !!owner?.paused;
+  }
+
   // With the routine's row locked: when nothing runs, start a run with the oldest waiting deliveries. The batch is
   // the run's from here on, so Stop before it starts, a retry and a restart all see the same deliveries.
   async startNext(tx: Tx, client: Parameters<typeof enqueueWork>[0], row: Row) {
-    if (!row.webhook || !row.enabled || row.done) return;
+    if (!row.webhook || !row.enabled || row.done || (await this.pausedAll(tx, row))) return;
     const waiting = await tx
       .select({ id: routineEvents.id, size: sql<number>`coalesce(octet_length(${routineEvents.body}), 0)` })
       .from(routineEvents)
