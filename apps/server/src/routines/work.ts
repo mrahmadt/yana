@@ -21,6 +21,7 @@ import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/ope
 import { kindOf } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { CONFIG, DB } from '../tokens';
+import { VaultTools } from '../vault/tools';
 import { githubEvent, githubShort } from './signatures';
 
 type Task = typeof routines.$inferSelect;
@@ -67,6 +68,7 @@ export class RoutineWork {
     @Inject(FactsService) private readonly facts: FactsService,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(OpenWorkService) private readonly openWork: OpenWorkService,
+    @Inject(VaultTools) private readonly vault: VaultTools,
   ) {}
 
   private async input(task: Task, runId: string, now: Date, zone: string, signal: AbortSignal, dueAt?: Date) {
@@ -115,6 +117,8 @@ export class RoutineWork {
       { routineId: task.id, routineRunId: runId },
       signal,
     );
+    // The vault's reads, as in chat only with a window where they fit.
+    const vault = window >= OPEN_WORK_MIN_WINDOW;
     const system = (web: boolean) =>
       instructionsFor({
         assistant: {
@@ -130,6 +134,7 @@ export class RoutineWork {
         zone,
         web,
         work: true,
+        vault: web && vault,
         ...(openWork && { openWork: { canChange: false, items: openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         memory: !memory
@@ -206,6 +211,9 @@ export class RoutineWork {
       system: system(true),
       systemWithoutTools: system(false),
       advanced: memory?.kind === 'advanced',
+      vault,
+      spaceId: assistant.spaceId,
+      assistantName: assistant.name,
       content,
       // A new request is news even when it looks like an earlier one.
       reports:
@@ -262,6 +270,7 @@ export class RoutineWork {
       if (addresses.find(source.url)) addSource(sources, source);
     };
     let pageRoom = 0;
+    const hide = await this.vault.hider(input.spaceId);
     const offered = {
       ...webTools({
         settings: input.engine ? settings : null,
@@ -273,6 +282,18 @@ export class RoutineWork {
         allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
       }),
       ...(input.advanced && { memory_search: memorySearch(this.facts, task.assistantId, run) }),
+      ...(input.vault &&
+        (await this.vault.tools({
+          userId: task.userId,
+          spaceId: input.spaceId,
+          assistantId: task.assistantId,
+          assistantName: `${input.assistantName} (routine)`,
+          maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
+          used: (text) => {
+            pageRoom = Math.max(0, pageRoom - rawTokens(text) * 4);
+          },
+          allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
+        }))),
     };
     const description = toolsTextOf(offered);
     // Earlier reports are optional on every model call. Let the oldest yield to a new tool result.
@@ -291,6 +312,7 @@ export class RoutineWork {
     let started = false;
     const tools = modelTools(offered, {
       signal,
+      hide,
       callsPerTurn: effort.callsPerTurn,
       started: () => {
         started = true;
