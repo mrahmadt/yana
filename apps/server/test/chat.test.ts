@@ -2451,6 +2451,49 @@ describe('manual routine work', () => {
     }
   });
 
+  it('Pause all stops scheduled runs but not Run now, and skips passed repeating times on resume', async () => {
+    const { path, runs, history, due, wait } = await scheduled(true);
+    const pause = `${path}/paused`;
+    expect((await sara.put(pause, { paused: true })).status).toBe(404);
+    expect((await admin.put(pause, { paused: true })).json).toMatchObject({ paused: true });
+    expect((await admin.get(path)).json).toMatchObject({ paused: true, routines: [{ schedule: { enabled: true } }] });
+    const { occurrence } = await due();
+    await yana.app.get(RoutineScheduler).fire(occurrence);
+    await yana.app.get(RoutineScheduler).check();
+    expect(await history()).toEqual([]);
+    await admin.post(runs);
+    await vi.waitFor(async () => expect(['complete', 'quiet']).toContain((await history())[0]?.status), {
+      timeout: 10000,
+    });
+    const resumed = (await admin.put(pause, { paused: false })).json;
+    expect(resumed.paused).toBe(false);
+    const [task] = resumed.routines;
+    expect(task.schedule).toMatchObject({ enabled: true });
+    expect(task.schedule.occurrenceId).not.toBe(occurrence);
+    expect(Date.parse(task.schedule.next[0])).toBeGreaterThan(Date.now());
+    await yana.app.get(RoutineScheduler).check();
+    expect(await history()).toHaveLength(1);
+    await wait(task.lastStatus ?? 'complete');
+  });
+
+  it('Pause all holds a one-time reminder that comes due, which fires once, late, on resume', async () => {
+    const { path, id } = await create();
+    const reminder = (await admin.post(path, { message: 'Water the plants', date: '2099-01-01', time: '09:00' })).json;
+    await admin.put(`${path}/paused`, { paused: true });
+    const past = new Date(Date.now() + 3 * 3600000 - 5 * 60000).toISOString();
+    await yana.db.pool.query('update routines set date=$2,time=$3 where id=$1', [
+      reminder.id,
+      past.slice(0, 10),
+      past.slice(11, 16),
+    ]);
+    await yana.app.get(RoutineScheduler).check();
+    expect((await messagesOf(admin, id)).filter((m) => m.routine?.kind === 'reminder')).toHaveLength(0);
+    await admin.put(`${path}/paused`, { paused: false });
+    await yana.app.get(RoutineScheduler).check();
+    const delivered = (await messagesOf(admin, id)).filter((m) => m.routine?.kind === 'reminder');
+    expect(delivered.map((m) => m.text)).toEqual(['Water the plants']);
+  });
+
   it('stops a running routine retry without a later delivery or failure', async () => {
     const { ManualRuns } = await import('../src/routines/run');
     const { id, runs, row, history } = await scheduled(true);
@@ -3689,6 +3732,16 @@ describe('webhook routine work', () => {
     }
     expect(await row()).toMatchObject({ autoPaused: true, enabled: false, failures: 3 });
     expect((await send(order('late'))).status).toBe(409);
+  });
+
+  it('refuses requests to the address while Pause all is on, and accepts them again after', async () => {
+    const { path, send, history, settled } = await create();
+    await admin.put(`${path}/paused`, { paused: true });
+    expect(await send(order('held'))).toMatchObject({ status: 409, json: { error: 'paused' } });
+    expect(await history()).toEqual([]);
+    await admin.put(`${path}/paused`, { paused: false });
+    expect((await send(order('after'))).status).toBe(202);
+    await settled(1);
   });
 
   it('proposes an address from the chat and saves it without a key', async () => {

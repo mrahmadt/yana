@@ -216,6 +216,8 @@ export const assistants = pgTable(
     model: jsonb('model'),
     backgroundModel: jsonb('background_model'),
     effortLevel: text('effort_level', { enum: ['quick', 'balanced', 'thorough'] }),
+    // Pause all: none of its routines starts on a schedule or from its address. Each keeps its own switch.
+    routinesPaused: boolean('routines_paused').notNull().default(false),
     chatSearch: text('chat_search', { enum: ['off', 'keyword', 'semantic'] })
       .notNull()
       .default('keyword'),

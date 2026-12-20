@@ -198,7 +198,9 @@ export const routineOrder = (a: Routine, b: Routine) => {
   if (!left || !right) return left ? -1 : right ? 1 : (a.name || a.message).localeCompare(b.name || b.message);
   return left.date.localeCompare(right.date) || left.time.localeCompare(right.time) || a.id.localeCompare(b.id);
 };
-export type RoutinesView = { timeZone: string; routines: Routine[] };
+// `paused`: Pause all is on for the assistant.
+export type RoutinesView = { timeZone: string; paused: boolean; routines: Routine[] };
+export const RoutinesPauseSchema = z.object({ paused: z.boolean() });
 export type RoutineRun = {
   id: string;
   dueAt: string;

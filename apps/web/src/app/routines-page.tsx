@@ -337,6 +337,23 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
       setBusy(false);
     }
   };
+  const pauseAll = async (paused: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    setSent(undefined);
+    setError(null);
+    setFailedId(undefined);
+    try {
+      const view = await api<RoutinesView>('PUT', `${path}/paused`, { paused });
+      await client.cancelQueries({ queryKey });
+      client.setQueryData<RoutinesView>(queryKey, view);
+    } catch (e) {
+      setError(errorText(e));
+      void list.refetch();
+    } finally {
+      setBusy(false);
+    }
+  };
   const run = async (row: Routine) => {
     if (busy) return;
     const route = `${path}/${row.id}/runs`;
@@ -414,6 +431,17 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
     >
       <div className="stack-8">
         <Zone timeZone={timeZone} />
+        {(routines.length > 0 || list.data?.paused) && (
+          <Switch
+            label={t('routines.pauseAll.label')}
+            description={
+              list.data?.paused ? t('routines.pauseAll.on') : t('routines.pauseAll.hint', { name: assistant.data.name })
+            }
+            checked={!!list.data?.paused}
+            busy={busy}
+            onChange={(paused) => void pauseAll(paused)}
+          />
+        )}
         {full && <Notice>{t('routines.limit', { max: formatNumber(ROUTINE_LIMIT) })}</Notice>}
         {failure && (
           <Notice tone="error">
