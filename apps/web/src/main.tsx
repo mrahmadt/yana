@@ -21,11 +21,11 @@ import {
   ServerDetailsPage,
   SpaceAboutYouPage,
   SpaceDetailsRoute,
-  SpaceLaterPage,
   StepPage,
 } from './app/settings-pages';
 import { AppShell } from './app/shell';
 import { ServerUsagePage, SpaceUsagePage } from './app/usage-page';
+import { VaultRoute } from './app/vault-page';
 import { SignInPage } from './pages/sign-in';
 import { SetupPage } from './setup/setup-page';
 import './styles.css';
@@ -77,10 +77,8 @@ function App() {
               <Route path="space/:spaceId">
                 <Route path="details" element={<SpaceDetailsRoute />} />
                 <Route path="about-you" element={<SpaceAboutYouPage />} />
-                <Route
-                  path="vault"
-                  element={<SpaceLaterPage title={t('later.vault.title')} text={t('later.vault.text')} />}
-                />
+                <Route path="vault" element={<VaultRoute />} />
+                <Route path="vault/:itemId" element={<VaultRoute />} />
                 <Route path="usage" element={<SpaceUsagePage />} />
               </Route>
               <Route path="account">

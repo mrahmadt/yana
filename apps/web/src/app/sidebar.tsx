@@ -220,7 +220,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
         )}
         <NavLink to={`/settings/space/${space.id}/vault`} className="nav-row">
           <KeyRound size={16} aria-hidden="true" />
-          {t('later.vault.title')}
+          {t('vault.title')}
         </NavLink>
         <NavLink to={`${base}/plugins`} className="nav-row">
           <Blocks size={16} aria-hidden="true" />

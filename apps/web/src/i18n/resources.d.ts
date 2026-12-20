@@ -397,10 +397,6 @@ export default interface Resources {
       "updates": {
         "text": "A daily check for a new version of Yana, and Install.",
         "title": "Updates"
-      },
-      "vault": {
-        "text": "API keys, website logins and cards for this space's assistants. They use them without seeing the values.",
-        "title": "Vault"
       }
     },
     "memory": {
@@ -1663,6 +1659,113 @@ export default interface Resources {
         "models": "Models",
         "people": "People"
       }
+    },
+    "vault": {
+      "add": "Add an API key",
+      "back": "Back to the vault",
+      "clearSearch": "Clear the search",
+      "details": "Details",
+      "edit": "Edit",
+      "emptyText": "Save what your assistants will need to work for you.",
+      "emptyTitle": "Nothing in the vault yet",
+      "fields": {
+        "address": "Address",
+        "header": "Header {{name}}",
+        "key": "Key",
+        "sent": "Sent"
+      },
+      "form": {
+        "addHeader": "Add a header",
+        "addTitle": "Add an API key",
+        "address": "Service address",
+        "addressHint": "The key is sent only to this address and the pages under it.",
+        "addressPlaceholder": "https://api.example.com",
+        "basic": "As Basic sign-in",
+        "basicHint": "A user name with the key as its password.",
+        "basicUser": "User name",
+        "bearer": "As a bearer token",
+        "bearerHint": "Authorization: Bearer … Most services use this.",
+        "editTitle": "Edit {{title}}",
+        "header": "In a header of its own",
+        "headerHint": "For example X-API-Key.",
+        "headerName": "Header name",
+        "headerNameN": "Header {{n}} name",
+        "headerNamePlaceholder": "X-API-Key",
+        "headerValueN": "Header {{n}} value",
+        "headers": "Fixed headers",
+        "headersHint": "Sent with every request, for services that need them, such as Notion-Version. Not secret.",
+        "hide": "Hide what you typed",
+        "key": "Key",
+        "keyHint": "Paste it from the service’s settings page. It is sealed as soon as you save.",
+        "keyKeep": "New key (optional)",
+        "keyKeepHint": "Leave it empty to keep the saved key, which ends in {{hint}}.",
+        "name": "Name",
+        "note": "When to use it (optional)",
+        "noteHint": "Your assistants read this to choose the right key.",
+        "optional": "(optional)",
+        "peek": "Show what you typed",
+        "removeHeader": "Remove header {{n}}",
+        "sentAs": "How the service wants it",
+        "title": "Title",
+        "titleHint": "A name you’ll know it by, such as “Notion, work”.",
+        "value": "Value"
+      },
+      "full": "This vault is full: {{count}} items. Remove an item before you add another.",
+      "intro": "Keys, logins, cards and details that {{name}}’s assistants can use for you without seeing them. Only you can see this vault.",
+      "keyDetail": "{{address}} · ••••{{hint}}",
+      "kinds": {
+        "apiKey": {
+          "hint": "A key that lets an assistant use a service, such as Notion or GitHub",
+          "many": "API keys",
+          "one": "API key"
+        }
+      },
+      "loadFailed": "Couldn’t load the vault. Check your connection and try again.",
+      "loading": "Loading the vault…",
+      "masked": "••••••••{{hint}}",
+      "missing": "This item is no longer in the vault.",
+      "more": "More actions for {{title}}",
+      "noMatches": "No items match",
+      "noMatchesHint": "Try another word.",
+      "notYet": "Your assistants can’t use the vault yet. What you save here is kept sealed, and they can use it from a later version of Yana.",
+      "problems": {
+        "addressHasExtras": "Use the address without a user name, a password, ? or #.",
+        "addressMissing": "Enter the address of the service.",
+        "addressNotHttps": "Use an address that starts with https://, so the key is sent encrypted.",
+        "addressNotUrl": "This isn’t a web address.",
+        "addressPrivate": "This address is inside a network. Use the address of a service on the internet.",
+        "basicUserMissing": "Enter the user name.",
+        "headerNameMissing": "Enter the name of the header.",
+        "headerNameNotAllowed": "This header can’t carry a key.",
+        "headerNameNotValid": "This isn’t a header name. Use letters, digits and -.",
+        "headersNotValid": "Check the fixed headers: each needs a name and a value, once, and none can be Authorization or the key’s own header.",
+        "keyLines": "A key has no line breaks. Check what you pasted.",
+        "keyMissing": "Paste the key.",
+        "titleMissing": "Give it a title."
+      },
+      "protects": {
+        "erased": "Removing an item erases its value at once.",
+        "limits": "It is not a perfect wall: whoever controls the server machine can read its database, and a service can misuse a key you give it.",
+        "names": "Assistants see titles and notes, never values. A key is sent only to its own https address.",
+        "private": "Nobody else on this server, the admin included, can see your vault.",
+        "sealed": "Values are sealed on your Yana server. Each one opens only in its own item.",
+        "title": "What the vault protects"
+      },
+      "remove": "Remove",
+      "removeBody": "Your assistants can no longer use it, and its key is erased now. This can’t be undone.",
+      "removeTitle": "Remove {{title}}?",
+      "removed": "{{title}} removed.",
+      "saved": "{{title}} saved.",
+      "search": "Search",
+      "searchHint": "Title, address or note",
+      "sent": {
+        "basic": "As Basic sign-in, user name {{name}}",
+        "bearer": "As a bearer token (Authorization: Bearer …)",
+        "header": "In its own header: {{name}}"
+      },
+      "showLater": "You can’t show or copy a saved key yet.",
+      "title": "Vault",
+      "tryAgain": "Try again"
     },
     "voice": {
       "couldNotPlay": "Couldn’t play a sample.",

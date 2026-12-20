@@ -316,6 +316,13 @@
       "when": 1797747623471,
       "tag": "0044_routines_paused",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797753205929,
+      "tag": "0045_vault_items",
+      "breakpoints": true
     }
   ]
 }
