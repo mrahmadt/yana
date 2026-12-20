@@ -514,6 +514,10 @@ describe('assistant routines', () => {
       failure: 'model',
       autoPaused: false,
     });
+    // The list shows when the last run ended, and History how long it took.
+    const [ended] = (await owner.get(`${item}/runs`)).json;
+    expect(Date.parse(ended.finishedAt)).toBeGreaterThanOrEqual(Date.parse(ended.startedAt ?? ended.firedAt));
+    expect((await owner.get(path)).json.routines[0].lastRunAt).toBe(ended.finishedAt);
     expect((await owner.request('DELETE', item)).status).toBe(204);
   });
 
