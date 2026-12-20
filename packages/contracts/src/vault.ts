@@ -276,6 +276,25 @@ export const VAULT_SOON_DAYS = 14;
 // Copy an item to another space of the same person.
 export const VaultCopySchema = z.object({ spaceId: z.uuid() });
 
+// The card on which an assistant asks the person for an API key: the service as the assistant named it, filled in for
+// the person to check or change, and the saved keys of the same site, which the person may give instead.
+export type VaultKeyAsk = {
+  spaceId: string;
+  title: string;
+  address: string;
+  sentAs: VaultSentAs;
+  headerName: string | null;
+  basicUser: string | null;
+  note: string;
+  // Why the assistant needs it, in its words.
+  reason: string;
+  fits: { id: string; title: string }[];
+};
+
+// The person's answer on that card: a new key, saved as an API key would be, or a saved key of the vault.
+export const VaultKeyAnswerSchema = z.union([z.object({ use: z.uuid() }), z.object({ key: ApiKeyInputSchema })]);
+export type VaultKeyAnswer = z.input<typeof VaultKeyAnswerSchema>;
+
 export const VAULT_BACKUP_CODES = 50;
 export type Totp = { secret: string; algorithm: 'SHA1' | 'SHA256' | 'SHA512'; digits: 6 | 8; period: number };
 

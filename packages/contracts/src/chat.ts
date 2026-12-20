@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { MessageFile } from './files';
 import type { EffortLevel, MemorySettings } from './index';
 import type { RoutineFailure, RoutineProposal, RoutineSchedule } from './routines';
+import type { VaultKeyAsk } from './vault';
 
 // The assistant chat: its messages, what a page is told while it is open, and how a page puts the two together.
 
@@ -87,8 +88,9 @@ export type ToolCall = {
   // A call that asks for approval: the request (`POST /api/approvals/:id`) and what the card says, written by Yana's
   // code: "{{name}} wants to {{action}}", with `detail` under it. It stays once answered, for the card's history, with
   // how it was decided: the person allowed or denied it, the reply was stopped (Stop, or the assistant's deletion), the
-  // person wrote a new message instead, or no one answered in time.
-  approval?: { id: string; action: string; detail?: string; decision?: ApprovalDecision };
+  // person wrote a new message instead, or no one answered in time. `keyAsk`: the card asks the person for an API key
+  // instead (`POST /api/spaces/:spaceId/vault/asks/:id`), which goes to the vault and never into the chat.
+  approval?: { id: string; action: string; detail?: string; decision?: ApprovalDecision; keyAsk?: VaultKeyAsk };
   // Pages the call found or read, for the page to link: http and https only. A page read's link holds the page's
   // first pictures, as Yana's page reader found them: the only pictures that the page loads.
   links?: { title: string; url: string; pictures?: { url: string; alt: string }[] }[];

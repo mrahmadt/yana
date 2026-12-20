@@ -1,5 +1,5 @@
 import type { ChatTool, ImageRef, PdfRef } from '@app/ai';
-import type { ChatMessage, MessageFile, ToolCall } from '@app/contracts';
+import type { ChatMessage, MessageFile, ToolCall, VaultKeyAsk } from '@app/contracts';
 import { z } from 'zod';
 
 // What a tool did, for the model and for the page. `output` goes to the model only; `summary` is the line the page
@@ -35,7 +35,7 @@ export type RunTool = {
   // Whether this call needs the person's approval, and what the card says. Null: it runs without asking. Written by code
   // from the call's input, never by the model, so the card shows what will really run. `action` completes
   // "{{name}} wants to …" and "Not allowed: …".
-  approval?: (input: unknown) => { action: string; detail?: string } | null;
+  approval?: (input: unknown) => { action: string; detail?: string; keyAsk?: VaultKeyAsk } | null;
   completed?: (outcome: ToolOutcome) => void;
   // `signal`: aborts when the reply is stopped; `callId`: identifies a call across steps of the reply.
   run(input: unknown, context: { signal: AbortSignal; callId?: string; step?: number }): Promise<ToolOutcome>;
