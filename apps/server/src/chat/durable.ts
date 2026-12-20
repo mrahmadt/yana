@@ -74,20 +74,24 @@ export async function enqueueReply(tx: pg.ClientBase, messageId: string, workflo
   );
 }
 
-// Separate checkpoints for the two attempts, one run in the owner's history.
-export const workWorkflowId = (runId: string, retried: boolean) => (retried ? `${runId}:retry` : runId);
-export async function enqueueWork(tx: pg.ClientBase, runId: string, retried = false) {
+// A checkpoint of its own for each try, one run in the owner's history. The second try keeps the name it had when a
+// run had at most two. Work queued by an older version passes a boolean.
+export const workWorkflowId = (runId: string, attempt: number | boolean | undefined) => {
+  const n = Number(attempt ?? 0);
+  return n === 0 ? runId : n === 1 ? `${runId}:retry` : `${runId}:retry${n}`;
+};
+export async function enqueueWork(tx: pg.ClientBase, runId: string, attempt = 0) {
   if (!client) throw new Error('Routine work is not ready');
-  await client.enqueueInTransaction<(id: string, retried: boolean) => Promise<void>>(
+  await client.enqueueInTransaction<(id: string, attempt: number) => Promise<void>>(
     tx,
     {
       queueName: WORK_FLOW,
       workflowName: WORK_FLOW,
-      workflowID: workWorkflowId(runId, retried),
+      workflowID: workWorkflowId(runId, attempt),
       appVersion: REPLY_WORKFLOW_VERSION,
     },
     runId,
-    retried,
+    attempt,
   );
 }
 

@@ -172,7 +172,13 @@ function RunHistory({ path, userId }: { path: string; userId: string }) {
           <li key={run.id}>
             <div className="stack-8">
               {(run.manual || run.startedAt || run.status !== 'complete') && (
-                <span className="label">{t(`routines.status.${run.status}`)}</span>
+                <span className="label">
+                  {t(
+                    run.status === 'running' && run.retryAt
+                      ? 'routines.status.waiting'
+                      : `routines.status.${run.status}`,
+                  )}
+                </span>
               )}
               <span>
                 {t(
@@ -193,7 +199,10 @@ function RunHistory({ path, userId }: { path: string; userId: string }) {
               )}
               {run.retryAt && <span>{t('routines.retryAt', { at: stamp(run.retryAt) })}</span>}
               {run.retried && <span className="supporting">{t('routines.retried')}</span>}
-              {run.failure && <span>{t(`routines.failure.${run.failure}`)}</span>}
+              {/* A run that waits says why only when someone must act; an outage ends by itself. */}
+              {run.failure && !(run.retryAt && run.failure === 'offline') && (
+                <span>{t(`routines.failure.${run.failure}`)}</span>
+              )}
               {late && <span className="supporting">{t('routines.due', { at: stamp(run.dueAt) })}</span>}
               {run.missed > 0 && <span>{t('routines.missed', { count: run.missed })}</span>}
               <span className="supporting">{run.timeZone}</span>
@@ -350,7 +359,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
               routines: view.routines.map(
                 (item): Routine =>
                   item.kind === 'work' && item.id === row.id
-                    ? { ...item, running: result?.id ?? null, retryAt: null, lastStatus }
+                    ? { ...item, running: result?.id ?? null, retryAt: null, waitingFor: null, lastStatus }
                     : item,
               ),
             },
@@ -540,10 +549,15 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                           {r.kind === 'work' && (
                             <div className="row spread">
                               {r.running && r.retryAt ? (
-                                <span role="status" className="supporting">
-                                  {t('routines.retryAt', {
-                                    at: formatDate(r.retryAt, { timeZone, dateStyle: 'medium', timeStyle: 'short' }),
-                                  })}
+                                <span role="status" className="tight">
+                                  <span className="supporting">
+                                    {t('routines.retryAt', {
+                                      at: formatDate(r.retryAt, { timeZone, dateStyle: 'medium', timeStyle: 'short' }),
+                                    })}
+                                  </span>
+                                  {(r.waitingFor === 'auth' || r.waitingFor === 'limit') && (
+                                    <span className="supporting">{t(`routines.failure.${r.waitingFor}`)}</span>
+                                  )}
                                 </span>
                               ) : r.running ? (
                                 <Waiting label={t('routines.status.running')} kite={assistant.data.kite} />

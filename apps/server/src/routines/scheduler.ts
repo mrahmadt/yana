@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { DBOS } from '@dbos-inc/dbos-sdk';
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
-import { and, eq, gt, lte, or, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { enqueueWork } from '../chat/durable';
 import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
@@ -10,6 +10,7 @@ import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { dueInstant } from './clock';
 import { deliver, trimHistory } from './delivery';
+import { recordFailure } from './failure';
 import { RoutineHooks } from './hooks';
 import { ManualRuns } from './run';
 import { runTransaction } from './run-transaction';
@@ -152,7 +153,8 @@ export class RoutineScheduler implements OnModuleDestroy {
         return;
       }
       const dueAt = repeat?.dueAt ?? current.dueAt;
-      // A previous run may already have finished between this due minute and the scan.
+      // A previous run may already have finished between this due minute and the scan. A run that waits for the AI
+      // service is no overlap: this run takes its place.
       const [overlap] =
         row.kind === 'work'
           ? await tx
@@ -162,13 +164,23 @@ export class RoutineScheduler implements OnModuleDestroy {
                 and(
                   eq(routineRuns.routineId, row.id),
                   or(
-                    eq(routineRuns.status, 'running'),
+                    and(eq(routineRuns.status, 'running'), isNull(routineRuns.retryAt)),
                     and(lte(routineRuns.firedAt, dueAt), gt(routineRuns.finishedAt, dueAt)),
                   ),
                 ),
               )
               .limit(1)
           : [];
+      let gaveUp: Awaited<ReturnType<typeof recordFailure>>;
+      if (row.kind === 'work' && !overlap) {
+        const waiting = and(
+          eq(routineRuns.routineId, row.id),
+          eq(routineRuns.status, 'running'),
+          isNotNull(routineRuns.retryAt),
+        );
+        const [old] = await tx.select({ failure: routineRuns.failure }).from(routineRuns).where(waiting);
+        if (old) gaveUp = await recordFailure(tx, waiting, old.failure ?? 'offline', false);
+      }
       const [run] = await tx
         .insert(routineRuns)
         .values({
@@ -190,7 +202,7 @@ export class RoutineScheduler implements OnModuleDestroy {
       await trimHistory(tx, row.id);
       if (row.kind === 'work') {
         if (run.status === 'running') await enqueueWork(client, run.id);
-        return;
+        return gaveUp?.event && gaveUp.userId ? { userId: gaveUp.userId, event: gaveUp.event } : undefined;
       }
       const event = await deliver(tx, row, row.message, {
         kind: 'reminder',

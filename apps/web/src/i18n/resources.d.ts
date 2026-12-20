@@ -634,8 +634,8 @@ export default interface Resources {
       "repeat": "Repeat",
       "result": "Routine result",
       "resume": "Resume",
-      "retried": "Tried again after a connection problem.",
-      "retryAt": "Couldn’t reach the AI service. Trying again at {{at}}.",
+      "retried": "Tried again after a problem with the AI service.",
+      "retryAt": "Waiting for the AI service. Trying again at {{at}}.",
       "run": "Run now",
       "save": "Save reminder",
       "saveWork": "Save routine",
@@ -674,7 +674,8 @@ export default interface Resources {
         "quiet": "Nothing to report",
         "running": "Running…",
         "skipped": "Skipped while another run was in progress",
-        "stopped": "Stopped"
+        "stopped": "Stopped",
+        "waiting": "Waiting"
       },
       "steps": {
         "back": "Back",

@@ -179,8 +179,8 @@
     "attention": "Needs attention",
     "others": "Other routines",
     "resume": "Resume",
-    "retryAt": "Couldn’t reach the AI service. Trying again at {{at}}.",
-    "retried": "Tried again after a connection problem.",
+    "retryAt": "Waiting for the AI service. Trying again at {{at}}.",
+    "retried": "Tried again after a problem with the AI service.",
     "autoPaused": "Paused after three failed runs. Resume when you’re ready.",
     "failureTitle": "An assistant task failed",
     "failureName": "Routine failed: {{name}}",
@@ -208,7 +208,8 @@
       "complete": "Sent to chat",
       "failed": "Run failed",
       "skipped": "Skipped while another run was in progress",
-      "quiet": "Nothing to report"
+      "quiet": "Nothing to report",
+      "waiting": "Waiting"
     },
     "calls_one": "{{amount}} AI call",
     "calls_other": "{{amount}} AI calls",
