@@ -508,6 +508,18 @@ export default interface Resources {
         "standardHint": "Standard Webhooks, such as services built on Svix."
       },
       "date": "Date",
+      "day": {
+        "other": "{{date}}, {{time}}",
+        "today": "today {{time}}",
+        "tomorrow": "tomorrow {{time}}",
+        "yesterday": "yesterday {{time}}"
+      },
+      "dayTitle": {
+        "other": "{{date}} · {{time}}",
+        "today": "Today {{time}}",
+        "tomorrow": "Tomorrow {{time}}",
+        "yesterday": "Yesterday {{time}}"
+      },
       "days": "Days of the week",
       "done": "{{date}} · {{time}} · Done",
       "due": "Due on {{at}}",
@@ -593,7 +605,6 @@ export default interface Resources {
         "reminder": "For open work: <title>{{title}}</title>",
         "row": "Reads open work"
       },
-      "others": "Other routines",
       "partialEstimate": "Partial estimate: {{amount}}",
       "patterns": {
         "daily": "Every day",
@@ -604,8 +615,7 @@ export default interface Resources {
         "weekly": "Choose days"
       },
       "pauseAll": {
-        "hint": "Stops every routine of {{name}} until you turn this off. Runs in progress finish.",
-        "label": "Pause all routines",
+        "label": "Pause all",
         "on": "Nothing starts on its schedule or from a service. Run now still works. When you turn this off, repeating times that passed are skipped; a one-time routine that came due runs once, late."
       },
       "paused": "{{date}} · {{time}} · Paused",
@@ -630,6 +640,7 @@ export default interface Resources {
       "queuedAt": "Requested by you on {{at}}",
       "reminder": "Reminder",
       "reminderHint": "{{name}} will post these exact words in your chat. No AI is used.",
+      "reminders": "Reminders",
       "remove": "Delete reminder",
       "removeWork": "Delete task",
       "repeat": "Repeat",
@@ -637,7 +648,60 @@ export default interface Resources {
       "resume": "Resume",
       "retried": "Tried again after a problem with the AI service.",
       "retryAt": "Waiting for the AI service. Trying again at {{at}}.",
+      "row": {
+        "autoPaused": "Paused after 3 failed runs",
+        "ended": "Ended",
+        "failed": "Failed {{at}}",
+        "manualOnly": "Only when you start it",
+        "next": "Next {{at}}",
+        "notRun": "Not run yet",
+        "paused": "Paused",
+        "quiet": "Nothing to report {{at}}",
+        "reported": "Reported {{at}}",
+        "running": "Running now",
+        "sent": "Sent {{at}}",
+        "skipped": "Skipped {{at}}",
+        "stopped": "Stopped {{at}}",
+        "task": "Task · {{when}}",
+        "waiting": "Waiting for the AI service · next try {{at}}",
+        "webhook": "When a service calls it",
+        "withNext": "{{status}} · next {{at}}",
+        "withState": "{{status}} · {{state}}"
+      },
       "run": "Run now",
+      "runs": {
+        "byYou": "Started by you",
+        "count": {
+          "failed_one": "{{count}} failed",
+          "failed_other": "{{count}} failed",
+          "quiet_one": "{{count}} with nothing to report",
+          "quiet_other": "{{count}} with nothing to report",
+          "reported_one": "{{count}} reported",
+          "reported_other": "{{count}} reported",
+          "sent_one": "{{count}} sent",
+          "sent_other": "{{count}} sent",
+          "skipped_one": "{{count}} skipped",
+          "skipped_other": "{{count}} skipped",
+          "stopped_one": "{{count}} stopped",
+          "stopped_other": "{{count}} stopped"
+        },
+        "failed": "Failed",
+        "late": "Due {{at}}; started late",
+        "minutes": "{{amount}} min",
+        "nextTry": "Next try at {{at}}.",
+        "nowRunning": "Running",
+        "nowWaiting": "Waiting for the AI service",
+        "quiet": "Nothing to report",
+        "reported": "Reported",
+        "seconds": "{{amount}} s",
+        "sent": "Sent",
+        "skipped": "Skipped",
+        "skippedWhy": "The previous run was still working.",
+        "startedAt": "Started {{at}}.",
+        "startedByYouAt": "Started by you {{at}}.",
+        "stopped": "Stopped",
+        "subtitle": "History · times in {{zone}}"
+      },
       "save": "Save reminder",
       "saveWork": "Save routine",
       "schedule": {
@@ -726,6 +790,7 @@ export default interface Resources {
         "when": "When",
         "whenNeeded": "Only when there’s something to report"
       },
+      "tasks": "Tasks",
       "time": "Time",
       "tokens_one": "{{amount}} token",
       "tokens_other": "{{amount}} tokens",
