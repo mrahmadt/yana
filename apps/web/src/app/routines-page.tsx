@@ -5,6 +5,7 @@ import {
   type ReminderInput,
   ROUTINE_LIMIT,
   type Routine,
+  type RoutineHook,
   type RoutineInput,
   type RoutinePreview,
   RoutinePreviewSchema,
@@ -635,12 +636,14 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
         onClose={() => {
           if (keyBusy) return;
           const row = hookId;
+          const flags = row ? client.getQueryData<RoutineHook>(['routine-hook', userId, `${path}/${row}`]) : undefined;
           setHook(null);
-          // The row's Connect a service button is gone once a caller is set up: focus stays in that row.
-          requestAnimationFrame(() => {
-            if (row && (!document.activeElement || document.activeElement === document.body))
-              document.getElementById(row)?.querySelector<HTMLElement>('button, a')?.focus();
-          });
+          // Once a caller is set up, the row's Connect a service button goes away (perhaps only after the list
+          // refreshes), so focus moves to the row's menu, which stays.
+          if (row && (flags?.hasKey || flags?.hasGithub || flags?.hasStandard))
+            requestAnimationFrame(() =>
+              document.getElementById(row)?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus(),
+            );
         }}
       >
         {hook?.kind === 'work' && (
@@ -881,7 +884,13 @@ function Editor({
     go(view === 'type' ? 'what' : view === 'what' ? 'when' : 'summary');
   };
   const stopsAfterMatch = scheduled && !!repeat && onlyWhenNeeded && endAfterReport;
-  const paused = !!when && !when.enabled;
+  // The status that Save will give it, by the server's rules: a finished schedule that changes starts again; an
+  // unchanged one stays Done or Ended; a task that moves onto a schedule starts enabled.
+  const savedSchedule = task ? task.schedule : when;
+  const scheduleChanged =
+    date !== original.date || time !== original.time || JSON.stringify(repeat) !== JSON.stringify(original.repeat);
+  const finished = !!savedSchedule?.done && !scheduleChanged;
+  const paused = !!savedSchedule && !savedSchedule.enabled && !savedSchedule.done;
   const scheduleFields = (
     <>
       <RepeatPicker {...repeatProps} />
@@ -1012,9 +1021,10 @@ function Editor({
               ? t('routines.summary.callers', { names: callers.join(', ') })
               : t('routines.summary.noCallers')}
         </span>
+        {task?.webhook && !task.enabled && <span className="supporting">{t('routines.webhook.paused')}</span>}
       </span>
     )
-  ) : staysEnded ? (
+  ) : finished && repeat ? (
     t('routines.ended')
   ) : repeat ? (
     <span className="tight">
@@ -1023,7 +1033,7 @@ function Editor({
     </span>
   ) : (
     <When
-      reminder={{ date, time, start: null, repeat: null, enabled: !paused, done: false } as RoutineSchedule}
+      reminder={{ date, time, start: null, repeat: null, enabled: !paused, done: finished } as RoutineSchedule}
       timeZone={timeZone}
       paused={paused}
     />

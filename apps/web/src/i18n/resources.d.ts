@@ -565,7 +565,6 @@ export default interface Resources {
       "loading": "Loading routines…",
       "loss": "This cannot be undone.",
       "manual": "Started by you on {{at}}",
-      "manualOnly": "Run manually only",
       "message": "Message",
       "minimum": "Runs must be at least 5 minutes apart.",
       "missed_one": "Missed {{count}}",
@@ -726,7 +725,6 @@ export default interface Resources {
       "time": "Time",
       "tokens_one": "{{amount}} token",
       "tokens_other": "{{amount}} tokens",
-      "type": "Type",
       "undo": "Undo",
       "undone": "Undone",
       "unit": "Unit",
@@ -751,8 +749,7 @@ export default interface Resources {
           "remove": "Remove",
           "rotate": "Replace GitHub secret",
           "rotateHint": "For security, the secret was shown only once. Replacing it stops the current one right away, so paste the new one in GitHub too.",
-          "secret": "GitHub secret",
-          "title": "GitHub"
+          "secret": "GitHub secret"
         },
         "keyLabel": "Key",
         "keyOnce": "Copy the key now. It won’t be shown again.",
@@ -760,11 +757,8 @@ export default interface Resources {
         "local": "Only devices on this network can reach this address. Turn on Access from anywhere so other services can call it.",
         "localMember": "Only devices on this network can reach this address. Ask your admin to turn on Access from anywhere so other services can call it.",
         "noKey": "Connect a service so it can start this task.",
-        "onSchedule": "On a schedule",
         "openRemote": "Access from anywhere",
-        "option": "When its address is called",
         "paused": "Paused · Requests to its address are refused",
-        "proofs": "Callers prove they may use this address in one of three ways: a key in the request, a GitHub secret, or the signing secret of a service that signs its requests. Set up any of them.",
         "refreshFailed": "Couldn’t refresh these details. What’s shown may be out of date.",
         "refused_one": "{{count}} request was refused because this task reached its limit of 12 runs an hour. Last refused {{at}}.",
         "refused_other": "{{count}} requests were refused because this task reached its limit of 12 runs an hour. Last refused {{at}}.",
@@ -777,16 +771,13 @@ export default interface Resources {
           "replace": "New signing secret",
           "save": "Save",
           "saved": "A signing secret is saved. For security, it isn’t shown again.",
-          "secret": "Signing secret",
-          "title": "Another service that signs requests"
+          "secret": "Signing secret"
         },
-        "starts": "Starts",
         "when": "Runs when its address receives a request"
       },
       "when": "{{date}} · {{time}}",
       "wholeNumber": "Enter a whole number above zero.",
       "window": "Limit to part of the day",
-      "work": "The assistant does the work",
       "workHint": "{{name}} will use AI for each run and send the result to your chat. Usage charges may apply.",
       "zone": "Times in {{zone}}"
     },

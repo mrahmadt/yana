@@ -148,12 +148,9 @@
       "copy": "Snoozed reminder",
       "late": "Snoozed reminder · Due {{date}} ({{zone}})"
     },
-    "type": "Type",
-    "work": "The assistant does the work",
     "instructions": "Instructions",
     "reminderHint": "{{name}} will post these exact words in your chat. No AI is used.",
     "workHint": "{{name}} will use AI for each run and send the result to your chat. Usage charges may apply.",
-    "manualOnly": "Run manually only",
     "onlyWhenNeeded": "Only message me when there’s something to report",
     "endAfterReport": "End this routine after the first scheduled match",
     "ended": "Ended",
@@ -291,8 +288,6 @@
     "confirm": "Delete this reminder?",
     "loss": "This cannot be undone.",
     "webhook": {
-      "starts": "Starts",
-      "onSchedule": "On a schedule",
       "when": "Runs when its address receives a request",
       "paused": "Paused · Requests to its address are refused",
       "address": "Connect a service",
@@ -312,9 +307,7 @@
       "refused_other": "{{count}} requests were refused because this task reached its limit of 12 runs an hour. Last refused {{at}}.",
       "events_one": "Started by {{count}} request",
       "events_other": "Started by {{count}} requests",
-      "option": "When its address is called",
       "github": {
-        "title": "GitHub",
         "hint": "In your repository’s settings, add a webhook: paste the address as the Payload URL, choose application/json as the Content type, and paste a secret made here. Requests from GitHub can be up to 1 MB; large ones are shortened before the assistant reads them.",
         "secret": "GitHub secret",
         "create": "Create GitHub secret",
@@ -324,7 +317,6 @@
         "rotateHint": "For security, the secret was shown only once. Replacing it stops the current one right away, so paste the new one in GitHub too."
       },
       "standard": {
-        "title": "Another service that signs requests",
         "hint": "For services that sign requests with Standard Webhooks, such as those built on Svix. Paste the signing secret the service gives you.",
         "secret": "Signing secret",
         "replace": "New signing secret",
@@ -333,7 +325,6 @@
         "saved": "A signing secret is saved. For security, it isn’t shown again.",
         "invalid": "Paste the signing secret that starts with whsec_."
       },
-      "proofs": "Callers prove they may use this address in one of three ways: a key in the request, a GitHub secret, or the signing secret of a service that signs its requests. Set up any of them.",
       "keyOptional": "Optional. A key lets any service or script call this address.",
       "refreshFailed": "Couldn’t refresh these details. What’s shown may be out of date."
     },
