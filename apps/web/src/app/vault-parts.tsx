@@ -243,7 +243,7 @@ export function SecretDetail({
   );
 }
 
-function ConfirmItsYou({ onClose, onConfirmed }: { onClose: () => void; onConfirmed: () => void }) {
+export function ConfirmItsYou({ onClose, onConfirmed }: { onClose: () => void; onConfirmed: () => void }) {
   const { t } = useTranslation();
   const lock = useVaultLock();
   const ids = useId();

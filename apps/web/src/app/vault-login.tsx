@@ -3,20 +3,23 @@ import {
   LoginInputSchema,
   type LoginItem,
   loginProblems,
+  parseTotp,
   VAULT_FIELDS,
   VAULT_MORE_ADDRESSES,
   type VaultItem,
   type VaultProblems,
+  type VaultValue,
 } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
-import { Eye, EyeOff, Plus, X } from 'lucide-react';
-import { type FormEvent, type InputHTMLAttributes, type ReactNode, useId, useState } from 'react';
+import { Copy, Eye, EyeOff, Plus, QrCode, X } from 'lucide-react';
+import { type FormEvent, type InputHTMLAttributes, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
-import { api, errorText } from '../api';
+import { ApiError, api, errorText } from '../api';
+import { copyText } from '../chat/clipboard';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
-import { Detail, NO_FILL, SecretDetail } from './vault-parts';
+import { ConfirmItsYou, Detail, NO_FILL, SecretDetail, useVaultLock } from './vault-parts';
 
 // A login: a website's user name and password, the other sites where it works, and more fields the site asks for.
 
@@ -65,6 +68,17 @@ export function LoginDetails({ item, path }: { item: LoginItem; path: string }) 
           </Detail>
         ),
       )}
+      {item.totp && <TotpDetail item={item} path={path} />}
+      {item.backup > 0 && (
+        <SecretDetail
+          label={t('vault.login.backup')}
+          what={t('vault.login.theBackup')}
+          mask={t('vault.login.backupCount', { count: item.backup })}
+          item={item}
+          path={path}
+          field="backup"
+        />
+      )}
     </>
   );
 }
@@ -78,6 +92,9 @@ type Draft = {
   username: string;
   password: string;
   fields: FieldDraft[];
+  totp: string;
+  backup: string;
+  clear: ('totp' | 'backup')[];
 };
 
 export function LoginForm({
@@ -105,7 +122,26 @@ export function LoginForm({
     password: '',
     // A hidden field's value is never sent back: empty means keep it.
     fields: item?.fields.map((field) => ({ ...field, value: field.value ?? '' })) ?? [],
+    totp: '',
+    backup: '',
+    clear: [],
   });
+  const picture = useRef<HTMLInputElement>(null);
+  const [qr, setQr] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const [peekTotp, setPeekTotp] = useState(false);
+  const toggleClear = (what: 'totp' | 'backup', on: boolean) =>
+    set({ clear: on ? [...draft.clear, what] : draft.clear.filter((one) => one !== what) });
+  const pickPicture = async (file: File | undefined) => {
+    if (!file) return;
+    setQr(null);
+    const text = await readQr(file).catch(() => null);
+    if (text && parseTotp(text)) {
+      set({ totp: text });
+      setPeekTotp(false);
+      setProblems(({ totp: _, ...others }) => others);
+      setQr({ tone: 'success', text: t('vault.login.qrRead') });
+    } else setQr({ tone: 'error', text: t('vault.login.qrNone') });
+  };
   const [problems, setProblems] = useState<VaultProblems>({});
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -126,6 +162,9 @@ export function LoginForm({
       username: draft.username,
       ...(draft.password ? { password: draft.password } : {}),
       fields: draft.fields.filter((field) => field.id || field.label.trim() || field.value.trim()),
+      ...(draft.totp.trim() ? { totp: draft.totp } : {}),
+      ...(draft.backup.trim() ? { backup: draft.backup } : {}),
+      clear: draft.clear,
     };
     const found = loginProblems(LoginInputSchema.parse(body), saved);
     setProblems(found);
@@ -343,6 +382,101 @@ export function LoginForm({
             </Button>
           </div>
         </fieldset>
+        <fieldset className="plain-fieldset stack-8">
+          <legend className="label">
+            {t('vault.login.twoStep')} <span className="supporting">{t('vault.form.optional')}</span>
+          </legend>
+          <div className="field">
+            <label className="label" htmlFor={id('totp')}>
+              {t('vault.login.totp')}
+            </label>
+            <div className="vault-secret-input">
+              <input
+                id={id('totp')}
+                className="input vault-mono"
+                type={peekTotp ? 'text' : 'password'}
+                dir="ltr"
+                {...NO_FILL}
+                spellCheck={false}
+                placeholder={item?.totp ? t('vault.login.keepValue') : t('vault.login.totpPlaceholder')}
+                value={draft.totp}
+                disabled={draft.clear.includes('totp')}
+                aria-invalid={problems.totp ? true : undefined}
+                aria-describedby={described('totp', true)}
+                onChange={(event) => set({ totp: event.target.value })}
+              />
+              <PeekButton peek={peekTotp} onToggle={() => setPeekTotp(!peekTotp)} />
+            </div>
+            <p id={`${id('totp')}-hint`} className="supporting">
+              {t('vault.login.totpHint')}
+            </p>
+            {error('totp')}
+          </div>
+          <div>
+            <Button variant="tonal" onClick={() => picture.current?.click()}>
+              <QrCode size={16} aria-hidden="true" />
+              {t('vault.login.qr')}
+            </Button>
+            <input
+              ref={picture}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(event) => {
+                void pickPicture(event.target.files?.[0]);
+                event.target.value = '';
+              }}
+            />
+          </div>
+          {qr && (
+            <Notice tone={qr.tone}>
+              <p>{qr.text}</p>
+            </Notice>
+          )}
+          {item?.totp && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={draft.clear.includes('totp')}
+                onChange={(event) => toggleClear('totp', event.target.checked)}
+              />
+              {t('vault.login.removeTotp')}
+            </label>
+          )}
+          <div className="field">
+            <label className="label" htmlFor={id('backup')}>
+              {t('vault.login.backup')}
+            </label>
+            <textarea
+              id={id('backup')}
+              className="textarea vault-mono"
+              rows={3}
+              dir="ltr"
+              {...NO_FILL}
+              spellCheck={false}
+              placeholder={item?.backup ? t('vault.login.backupKeep', { count: item.backup }) : undefined}
+              value={draft.backup}
+              disabled={draft.clear.includes('backup')}
+              aria-invalid={problems.backup ? true : undefined}
+              aria-describedby={described('backup', true)}
+              onChange={(event) => set({ backup: event.target.value })}
+            />
+            <p id={`${id('backup')}-hint`} className="supporting">
+              {t('vault.login.backupHint')}
+            </p>
+            {error('backup')}
+          </div>
+          {item && item.backup > 0 && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={draft.clear.includes('backup')}
+                onChange={(event) => toggleClear('backup', event.target.checked)}
+              />
+              {t('vault.login.removeBackup')}
+            </label>
+          )}
+        </fieldset>
         <Field label={t('vault.form.note')} hint={t('vault.form.noteHint')}>
           {(props) => (
             <textarea
@@ -385,4 +519,139 @@ function PeekButton({ peek, onToggle }: { peek: boolean; onToggle: () => void })
       {peek ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
     </button>
   );
+}
+
+// The current authenticator code, made by the server after Confirm it's you, renewed while it is shown.
+function TotpDetail({ item, path }: { item: LoginItem; path: string }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const lock = useVaultLock();
+  const [shown, setShown] = useState<{ code: string; until: number } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [confirming, setConfirming] = useState<'show' | 'copy' | null>(null);
+  const [said, setSaid] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const open = lock.open;
+
+  const run = async (purpose: 'show' | 'copy', again = false) => {
+    setBusy(true);
+    if (!again) setSaid(null);
+    try {
+      const { value, left = 30 } = await api<VaultValue>('POST', `${path}/${item.id}/value`, {
+        for: purpose,
+        field: 'totp',
+        again,
+      });
+      if (!again) void queryClient.invalidateQueries({ queryKey: ['vault-history', item.id] });
+      if (purpose === 'show') setShown({ code: value, until: Date.now() + left * 1000 });
+      else
+        setSaid(
+          (await copyText(value))
+            ? { tone: 'success', text: t('vault.copied', { label: t('vault.login.code') }) }
+            : { tone: 'error', text: t('vault.copyFailed') },
+        );
+    } catch (cause) {
+      setShown(null);
+      if (cause instanceof ApiError && cause.status === 403) {
+        lock.set({ until: null });
+        if (!again) setConfirming(purpose);
+      } else setSaid({ tone: 'error', text: errorText(cause) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Each second while shown; a new code when this one ends.
+  useEffect(() => {
+    if (!shown) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [shown]);
+  const ended = shown !== null && now >= shown.until;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: renew once, when the shown code ends.
+  useEffect(() => {
+    if (ended && open && !busy) void run('show', true);
+  }, [ended, open]);
+  useEffect(() => {
+    if (!open) setShown(null);
+  }, [open]);
+  const saved = item.updatedAt;
+  useEffect(() => {
+    if (saved) setShown(null);
+  }, [saved]);
+
+  const ask = (purpose: 'show' | 'copy') => (open ? void run(purpose) : setConfirming(purpose));
+  const left = shown ? Math.max(0, Math.ceil((shown.until - now) / 1000)) : 0;
+  const code = shown ? shown.code.replace(/^(\d{3,4})(\d{3,4})$/, '$1 $2') : null;
+  const showLabel = shown
+    ? t('vault.hideValue', { what: t('vault.login.theCode') })
+    : t('vault.showValue', { what: t('vault.login.theCode') });
+  return (
+    <div className="vault-field">
+      <dt className="label">{t('vault.login.code')}</dt>
+      <dd>
+        <span className={`vault-value vault-mono${code ? ' vault-code' : ' masked'}`} dir="ltr">
+          {code ?? t('vault.login.codeMasked')}
+        </span>
+        {code && <span className="supporting vault-code-left">{t('vault.login.codeLeft', { count: left })}</span>}
+        <span className="vault-actions">
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={showLabel}
+            title={showLabel}
+            disabled={busy && !shown}
+            onClick={() => (shown ? setShown(null) : ask('show'))}
+          >
+            {shown ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t('vault.copyValue', { what: t('vault.login.theCode') })}
+            title={t('vault.copyValue', { what: t('vault.login.theCode') })}
+            disabled={busy}
+            onClick={() => ask('copy')}
+          >
+            <Copy size={18} aria-hidden="true" />
+          </button>
+        </span>
+      </dd>
+      {said && (
+        <dd className="vault-said">
+          <Notice tone={said.tone}>
+            <p>{said.text}</p>
+          </Notice>
+        </dd>
+      )}
+      {confirming && (
+        <ConfirmItsYou
+          onClose={() => setConfirming(null)}
+          onConfirmed={() => {
+            const purpose = confirming;
+            setConfirming(null);
+            void run(purpose);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// The text of a QR code in a picture, or null. The reader loads only when a picture is chosen.
+async function readQr(file: File): Promise<string | null> {
+  const { default: jsQR } = await import('jsqr');
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  context.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  const pixels = context.getImageData(0, 0, width, height);
+  return jsQR(pixels.data, width, height, { inversionAttempts: 'attemptBoth' })?.data ?? null;
 }

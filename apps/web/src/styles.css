@@ -4911,3 +4911,15 @@ a.file-row-name:hover {
 .vault-line {
   display: block;
 }
+
+.vault-value {
+  white-space: pre-line;
+}
+
+.vault-value.vault-code {
+  font-size: var(--text-section-title-size);
+}
+
+.vault-code-left {
+  flex: none;
+}

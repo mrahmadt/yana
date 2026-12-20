@@ -263,16 +263,16 @@ export class VaultController {
     @Body() body: unknown,
   ): Promise<VaultValue> {
     const userId = await this.owner(request, spaceId);
-    const { for: purpose, field } = parseBody(VaultValueSchema, body);
+    const { for: purpose, field, again } = parseBody(VaultValueSchema, body);
     const [row] = await this.db
       .select({ ...columns, sealed: vaultItems.sealed })
       .from(vaultItems)
       .where(this.mine(userId, spaceId, id));
     if (!row) throw new NotFoundException('This item is no longer in the vault');
     if (!(await this.unlocks.until(request))) throw new ForbiddenException('locked: Confirm it’s you first.');
-    const { value, label } = pick(row, openValue(this.box, id, row.sealed), field);
-    await recordEvent(this.db, id, purpose === 'show' ? 'shown' : 'copied', label);
-    return { value };
+    const { value, label, left } = pick(row, openValue(this.box, id, row.sealed), field);
+    if (!again) await recordEvent(this.db, id, purpose === 'show' ? 'shown' : 'copied', label);
+    return { value, ...(left !== undefined && { left }) };
   }
 
   @Get(':id/history')

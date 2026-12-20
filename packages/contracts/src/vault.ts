@@ -42,6 +42,10 @@ export type LoginItem = VaultBase & {
   more: string[];
   username: string;
   fields: LoginField[];
+  // The authenticator key's code shape, when one is saved; the key is sealed.
+  totp: { digits: number; period: number } | null;
+  // How many backup codes are saved; they are sealed.
+  backup: number;
 };
 export type VaultItem = ApiKeyItem | LoginItem;
 export type VaultList = { items: VaultItem[]; limit: number };
@@ -76,8 +80,54 @@ export const LoginInputSchema = z.object({
     .array(z.object({ id: z.uuid().optional(), label: text(100), secret: z.boolean(), value: z.string().max(1000) }))
     .max(VAULT_FIELDS)
     .default([]),
+  // A new authenticator key (the setup key, or the otpauth:// address of its QR code); missing keeps the saved one.
+  totp: z.string().max(2048).optional(),
+  // New backup codes, one per line; missing keeps the saved ones.
+  backup: z.string().max(10_000).optional(),
+  // What an edit removes.
+  clear: z.array(z.enum(['totp', 'backup'])).default([]),
 });
 export type LoginInput = z.input<typeof LoginInputSchema>;
+
+export const VAULT_BACKUP_CODES = 50;
+export type Totp = { secret: string; algorithm: 'SHA1' | 'SHA256' | 'SHA512'; digits: 6 | 8; period: number };
+
+// An authenticator key from its setup key or the otpauth:// address of its QR code, or null when it is not one.
+export function parseTotp(raw: string): Totp | null {
+  const text = raw.trim();
+  let secret = text;
+  let algorithm: Totp['algorithm'] = 'SHA1';
+  let digits: Totp['digits'] = 6;
+  let period = 30;
+  if (/^otpauth:/i.test(text)) {
+    const url = URL.parse(text);
+    if (url?.host.toLowerCase() !== 'totp') return null;
+    secret = url.searchParams.get('secret') ?? '';
+    const named = (url.searchParams.get('algorithm') ?? 'SHA1').toUpperCase();
+    if (named !== 'SHA1' && named !== 'SHA256' && named !== 'SHA512') return null;
+    algorithm = named;
+    const shown = Number(url.searchParams.get('digits') ?? 6);
+    if (shown !== 6 && shown !== 8) return null;
+    digits = shown;
+    period = Number(url.searchParams.get('period') ?? 30);
+    if (!Number.isInteger(period) || period < 15 || period > 120) return null;
+  }
+  secret = secret.replace(/[\s-]/g, '').replace(/=+$/, '').toUpperCase();
+  if (!/^[A-Z2-7]{16,256}$/.test(secret)) return null;
+  return { secret, algorithm, digits, period };
+}
+
+// Backup codes, one per line, without blank lines and repeats.
+export function backupCodes(raw: string): string[] {
+  return [
+    ...new Set(
+      raw
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
 
 export const VaultAccessSchema = z.object({ except: z.array(z.uuid()).max(200), ask: z.boolean() });
 export type VaultAccess = z.infer<typeof VaultAccessSchema>;
@@ -99,10 +149,22 @@ export type VaultProblem =
   | 'headersNotValid'
   | 'moreNotValid'
   | 'passwordMissing'
-  | 'fieldsNotValid';
+  | 'fieldsNotValid'
+  | 'totpNotValid'
+  | 'backupNotValid';
 export type VaultProblems = Partial<
   Record<
-    'title' | 'address' | 'key' | 'headerName' | 'basicUser' | 'headers' | 'more' | 'password' | 'fields',
+    | 'title'
+    | 'address'
+    | 'key'
+    | 'headerName'
+    | 'basicUser'
+    | 'headers'
+    | 'more'
+    | 'password'
+    | 'fields'
+    | 'totp'
+    | 'backup',
     VaultProblem
   >
 >;
@@ -180,6 +242,12 @@ export function loginProblems(
     if (!field.label || labels.has(label) || (!field.value.trim() && !kept)) problems.fields = 'fieldsNotValid';
     labels.add(label);
   }
+  if (input.totp?.trim() && !parseTotp(input.totp)) problems.totp = 'totpNotValid';
+  if (input.backup !== undefined) {
+    const codes = backupCodes(input.backup);
+    if (codes.length > VAULT_BACKUP_CODES || codes.some((code) => code.length > 100))
+      problems.backup = 'backupNotValid';
+  }
   return problems;
 }
 
@@ -223,8 +291,15 @@ export const VaultUnlockSchema = z.object({ password: z.string().min(1).max(1000
 // `until`: an ISO time, or null when locked.
 export type VaultUnlock = { until: string | null };
 // `field`: a login's hidden field; without it, the item's own value (the key, the password).
-export const VaultValueSchema = z.object({ for: z.enum(['show', 'copy']), field: z.uuid().optional() });
-export type VaultValue = { value: string };
+// `field` may also be `totp` (the current code) or `backup` (the backup codes). `again`: the code shown is renewed, which
+// the history does not list again.
+export const VaultValueSchema = z.object({
+  for: z.enum(['show', 'copy']),
+  field: z.union([z.uuid(), z.enum(['totp', 'backup'])]).optional(),
+  again: z.boolean().optional(),
+});
+// `left`: for a code, the seconds before it changes.
+export type VaultValue = { value: string; left?: number };
 
 export const VAULT_HISTORY = 20;
 export const VAULT_EVENTS = ['added', 'changed', 'keyReplaced', 'access', 'shown', 'copied'] as const;

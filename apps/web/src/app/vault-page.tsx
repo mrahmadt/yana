@@ -1092,7 +1092,13 @@ function History({ item, path }: { item: VaultItem; path: string }) {
               <span>
                 {event.what === 'shown' || event.what === 'copied'
                   ? t(`vault.history.field.${event.what}`, {
-                      field: event.field ?? (item.kind === 'login' ? t('vault.login.password') : t('vault.fields.key')),
+                      field:
+                        event.field === '@totp'
+                          ? t('vault.login.code')
+                          : event.field === '@backup'
+                            ? t('vault.login.backup')
+                            : (event.field ??
+                              (item.kind === 'login' ? t('vault.login.password') : t('vault.fields.key'))),
                     })
                   : item.kind === 'login' && event.what === 'keyReplaced'
                     ? t('vault.history.passwordReplaced')

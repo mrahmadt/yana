@@ -1842,7 +1842,9 @@
       "headersNotValid": "Check the fixed headers: each needs a name and a value, once, and none can be Authorization or the key’s own header.",
       "moreNotValid": "Check the other addresses: each must start with https:// and be a site on the internet.",
       "passwordMissing": "Enter the password.",
-      "fieldsNotValid": "Check the more fields: each needs a label, used once, and a value."
+      "fieldsNotValid": "Check the more fields: each needs a label, used once, and a value.",
+      "totpNotValid": "This isn’t an authenticator key. It has the letters A–Z and the digits 2–7, usually 16 or 32 of them.",
+      "backupNotValid": "Use at most 50 backup codes, one per line."
     },
     "marks": {
       "none": "No assistant",
@@ -1929,7 +1931,28 @@
       "label": "Label",
       "keepValue": "Saved: leave empty to keep it",
       "hideValue": "Hide this value",
-      "addField": "Add a field"
+      "addField": "Add a field",
+      "code": "Authenticator code",
+      "theCode": "the authenticator code",
+      "codeMasked": "••• •••",
+      "codeLeft_one": "Changes in {{count}} second",
+      "codeLeft_other": "Changes in {{count}} seconds",
+      "backup": "Backup codes",
+      "theBackup": "the backup codes",
+      "backupCount_one": "{{count}} code",
+      "backupCount_other": "{{count}} codes",
+      "twoStep": "Two-step sign-in",
+      "totp": "Authenticator key",
+      "totpPlaceholder": "JBSW Y3DP EHPK 3PXP",
+      "totpHint": "The setup key the site shows with its QR code, or the QR code itself. Yana then makes the codes.",
+      "qr": "Read it from a QR picture",
+      "qrRead": "Authenticator key read from the picture.",
+      "qrNone": "No authenticator key found in this picture. Try a sharper picture of the QR code, or type the key.",
+      "removeTotp": "Remove the saved authenticator key",
+      "backupKeep_one": "{{count}} code saved: leave empty to keep it",
+      "backupKeep_other": "{{count}} codes saved: leave empty to keep them",
+      "backupHint": "One per line. Only you can see them; no assistant uses them.",
+      "removeBackup": "Remove the saved backup codes"
     }
   }
 }
