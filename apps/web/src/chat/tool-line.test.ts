@@ -167,7 +167,7 @@ describe('asking another assistant', () => {
       createdAt: '2026-12-21T09:00:00Z',
     };
     const html = inSpace(createElement(Reply, { message, name: 'Travel' }));
-    const order = ['Nora asked', 'Find a flight.', 'SV263 lands 08:05.'].map((part) => html.indexOf(part));
+    const order = ['<bdi>Nora</bdi> asked', 'Find a flight.', 'SV263 lands 08:05.'].map((part) => html.indexOf(part));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });

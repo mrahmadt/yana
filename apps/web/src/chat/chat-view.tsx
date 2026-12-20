@@ -892,11 +892,11 @@ export function Reply({
         <>
           <p className="message-note">
             <MessagesSquare size={16} aria-hidden="true" />
-            <span className="reminder-text">{t('chat.asked', { name: message.routine.fromName })}</span>
+            <span className="reminder-text">
+              <Trans i18nKey="chat.asked" values={{ name: message.routine.fromName }} components={{ name: <bdi /> }} />
+            </span>
           </p>
-          <p className="ask-task" dir="auto">
-            {message.routine.task}
-          </p>
+          <AskTask task={message.routine.task} />
         </>
       )}
       {message.routine?.kind === 'work' && (
@@ -1017,6 +1017,22 @@ const siteOf = (url: string) => {
     return url;
   }
 };
+
+// What the main assistant asked, folded to three lines when long.
+function AskTask({ task }: { task: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const long = task.length > 240 || task.split('\n').length > 3;
+  return (
+    <div className="ask-task">
+      <p id={id} className={long && !open ? 'folded' : undefined} dir="auto">
+        {task}
+      </p>
+      {long && <TextToggle label={t('chat.wholeTask')} expanded={open} controls={id} onClick={() => setOpen(!open)} />}
+    </div>
+  );
+}
 
 // The pages the AI's own search cited, under the answer: the first few, then the rest on request.
 const SHOWN_SOURCES = 8;

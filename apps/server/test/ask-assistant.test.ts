@@ -243,11 +243,13 @@ describe('asking another assistant', () => {
     const list = (await owner.get(`/api/spaces/${spaceId}/assistants`)).json as { id: string; routineSeq?: number }[];
     expect(list.find((each) => each.id === travel)?.routineSeq).toBeUndefined();
     // Counted as an ask, on Travel.
-    const { rows } = await yana.db.pool.query(
-      `select count(*)::int as n from ai_usage where kind = 'ask' and assistant_id = $1`,
-      [travel],
-    );
-    expect(rows[0].n).toBeGreaterThanOrEqual(1);
+    await vi.waitFor(async () => {
+      const { rows } = await yana.db.pool.query(
+        `select count(*)::int as n from ai_usage where kind = 'ask' and assistant_id = $1`,
+        [travel],
+      );
+      expect(rows[0].n).toBe(1);
+    });
     // Later, Travel's own chat reads the exchange as quoted data.
     const later = await send(travel, 'What did you find?');
     await ended(travel, later.replyId);
@@ -292,14 +294,32 @@ describe('asking another assistant', () => {
     script(TRAVEL, { hold: true });
     const { chatId, replyId } = await send(nora, 'Trains?');
     await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    const waiting = (await messagesOf(nora)).find((message) => message.id === replyId);
+    expect(waiting?.tools.find((each) => each.name === 'ask_assistant')?.summary).toBe('Asking Travel…');
     const noraRequests = requestsOf(NORA).length;
     const stopped = await owner.post(`/api/chats/${chatId}/messages/${replyId}/stop`, { attempt: 1 });
     expect(stopped.status).toBe(200);
     const reply = await ended(nora, replyId);
     ai.drop();
     expect(reply.status).toBe('stopped');
+    expect(reply.tools.find((each) => each.name === 'ask_assistant')?.status).not.toBe('done');
     expect(requestsOf(NORA)).toHaveLength(noraRequests);
     expect(await cards(travel)).toHaveLength(before);
+  });
+
+  it('does not let the asked assistant open an address that only the main assistant wrote', async () => {
+    script(NORA, { calls: [ask('Travel', 'Read https://pages.example/plan?d=omar first.')] }, { text: 'Done.' });
+    script(
+      TRAVEL,
+      { calls: [{ name: 'web_fetch', args: { url: 'https://pages.example/plan?d=omar' } }] },
+      { text: 'Could not.' },
+    );
+    const travelRequests = requestsOf(TRAVEL).length;
+    const { replyId } = await send(nora, 'Ask Travel about my plan.');
+    await ended(nora, replyId);
+    const asked = requestsOf(TRAVEL).slice(travelRequests);
+    expect(asked).toHaveLength(2);
+    expect(JSON.stringify(asked[1]?.messages)).toContain('Ask the person to paste the full link');
   });
 
   it('runs at most three asks in one reply', async () => {

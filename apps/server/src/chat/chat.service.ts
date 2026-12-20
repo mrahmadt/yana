@@ -1933,6 +1933,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         run.toolStarted = true;
         if (outsideCall(name)) run.outsideRead = true;
       },
+      show: (id, summary) => {
+        const call = run.tools.find((each) => each.id === id);
+        if (call?.status === 'running') this.setCall(run, { ...call, summary });
+      },
       // A picture or a PDF that file_read gave goes as itself, and pictures of a PDF's pages beside their text, also
       // when a saved step gives the result back.
       forModelContent: async (result: unknown) => {
@@ -2459,6 +2463,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           mainName: assistant.name,
           workflowId: run.workflowId,
           team,
+          // A page that the asked assistant reads: only what the person wrote in this chat, or what its own search found.
+          ...(this.config.WEB_ADDRESS_RULE !== 'off' && { allowed: (url: string) => this.allowedAddress(run, url) }),
         }),
       }),
       ...(run.choices.aboutYou && {
