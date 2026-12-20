@@ -13,7 +13,9 @@ export class ComputerError extends Error {
 }
 
 export type Spec = { spaceId: string; cpus: number; memoryGb: number; timeZone: string };
-export type ComputerState = { assistantId: string; spaceId: string; running: boolean; memoryGb: number };
+export type ComputerState = { assistantId: string; spaceId: string; running: boolean };
+// What a start did: already running, started, made new, or made again from a newer image (sudo installs gone).
+export type EnsureResult = 'running' | 'started' | 'made' | 'replaced';
 
 const GIB = 1024 ** 3;
 // Memory kept back for Yana itself and the system.
@@ -23,8 +25,9 @@ const READY_WAIT_MS = 60_000;
 type Inspect = {
   Id: string;
   Image: string;
-  State: { Running: boolean };
+  State: { Running: boolean; ExitCode?: number };
   Config: { Labels: Record<string, string> | null };
+  HostConfig?: { Memory?: number };
 };
 type Summary = { Id: string; State: string; Labels: Record<string, string> };
 
@@ -55,7 +58,6 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
         assistantId: row.Labels[LABEL.assistant] ?? '',
         spaceId: row.Labels[LABEL.space] ?? '',
         running: row.State === 'running',
-        memoryGb: Number(row.Labels[LABEL.memory]) || 0,
       }));
   }
 
@@ -129,14 +131,25 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
 
   async function waitReady(assistantId: string) {
     const until = Date.now() + READY_WAIT_MS;
-    while (Date.now() < until) {
+    for (let poll = 0; Date.now() < until; poll++) {
       const answer = await docker
         .exec(computerName(assistantId), ['test', '-e', '/tmp/.yana-ready'])
         .catch(() => ({ code: 1 }));
       if (answer.code === 0) return;
+      // A computer that ended while starting fails at once, not after a minute.
+      if (poll % 4 === 3 && !(await inspect(assistantId))?.State.Running)
+        throw new ComputerError('not-ready', 'The computer stopped while it was starting');
       await wait(250);
     }
+    await stop(assistantId).catch(() => {});
     throw new ComputerError('not-ready', 'The computer did not finish starting within a minute');
+  }
+
+  // The memory that awake computers other than this one hold, in GB.
+  async function memoryInUse(assistantId: string) {
+    const awake = (await list()).filter((each) => each.running && each.assistantId !== assistantId);
+    const sizes = await Promise.all(awake.map((each) => inspect(each.assistantId).catch(() => null)));
+    return sizes.reduce((sum, found) => sum + (found?.HostConfig?.Memory ?? 0) / GIB, 0);
   }
 
   // Starts are made one at a time, so that two cannot take the same last room on the server.
@@ -147,27 +160,37 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
     return next;
   };
 
-  async function ensure(assistantId: string, spec: Spec): Promise<void> {
+  async function ensure(assistantId: string, spec: Spec): Promise<EnsureResult> {
     return oneAtATime(async () => {
       const image = await imageId();
+      // Only a newer image (a Yana update) or another space makes a stopped computer again. A new size is applied to
+      // the same container, so programs installed with sudo stay. The time zone is set when the computer is made.
       const specHash = createHash('sha256')
-        .update(JSON.stringify([image, spec.spaceId, spec.cpus, spec.memoryGb, spec.timeZone]))
+        .update(JSON.stringify([image, spec.spaceId]))
         .digest('hex')
         .slice(0, 16);
-      let found = await inspect(assistantId);
-      if (found?.State.Running) return waitReady(assistantId);
-      // A stopped computer made from an older image, size or time zone is made again; its folders stay.
-      if (found && found.Config.Labels?.[LABEL.spec] !== specHash) {
-        await docker.call('DELETE', `/containers/${computerName(assistantId)}?force=1`).catch(ignoreMissing);
-        found = null;
+      const found = await inspect(assistantId);
+      if (found?.State.Running) {
+        await waitReady(assistantId);
+        return 'running';
       }
-      const [{ memoryGb: total }, awake] = await Promise.all([machine(), list()]);
-      const used = awake
-        .filter((each) => each.running && each.assistantId !== assistantId)
-        .reduce((sum, each) => sum + each.memoryGb, 0);
+      const [{ memoryGb: total }, used] = await Promise.all([machine(), memoryInUse(assistantId)]);
       if (used + spec.memoryGb > total - RESERVED_GB)
         throw new ComputerError('no-room', 'There is no room on the server for another computer now');
-      if (!found) {
+      const limits = {
+        Memory: Math.round(spec.memoryGb * GIB),
+        // The same as the memory: no swap on top of it.
+        MemorySwap: Math.round(spec.memoryGb * GIB),
+        NanoCpus: Math.round(spec.cpus * 1e9),
+      };
+      let result: EnsureResult = 'started';
+      if (found && found.Config.Labels?.[LABEL.spec] !== specHash) {
+        await docker.call('DELETE', `/containers/${computerName(assistantId)}?force=1`).catch(ignoreMissing);
+        result = 'replaced';
+      } else if (found) {
+        await docker.call('POST', `/containers/${computerName(assistantId)}/update`, limits);
+      } else result = 'made';
+      if (result !== 'started') {
         const owner = { [LABEL.installation]: installation, [LABEL.assistant]: assistantId };
         await ensureNetwork(assistantId, owner);
         await ensureVolume(homeVolume(assistantId), owner);
@@ -179,18 +202,10 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
           Image: image,
           Hostname: 'computer',
           Env: [`TZ=${spec.timeZone}`],
-          Labels: {
-            ...owner,
-            [LABEL.space]: spec.spaceId,
-            [LABEL.memory]: String(spec.memoryGb),
-            [LABEL.spec]: specHash,
-          },
+          Labels: { ...owner, [LABEL.space]: spec.spaceId, [LABEL.spec]: specHash },
           HostConfig: {
             NetworkMode: networkName(assistantId),
-            Memory: Math.round(spec.memoryGb * GIB),
-            // The same as the memory: no swap on top of it.
-            MemorySwap: Math.round(spec.memoryGb * GIB),
-            NanoCpus: Math.round(spec.cpus * 1e9),
+            ...limits,
             PidsLimit: 2048,
             ShmSize: GIB,
             CapDrop: ['NET_RAW'],
@@ -209,6 +224,7 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
         if (!(error instanceof DockerError && error.status === 304)) throw error;
       });
       await waitReady(assistantId);
+      return result;
     });
   }
 

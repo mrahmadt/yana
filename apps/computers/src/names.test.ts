@@ -15,8 +15,10 @@ describe('names', () => {
   });
 
   it('marks an installation by its secret', () => {
-    expect(installationOf('a'.repeat(40))).toMatch(/^[0-9a-f]{12}$/);
+    expect(installationOf('a'.repeat(40))).toMatch(/^yana-[0-9a-f]{12}$/);
     expect(installationOf('a'.repeat(40))).not.toBe(installationOf('b'.repeat(40)));
+    // A copied .env in another Compose project is another installation.
+    expect(installationOf('a'.repeat(40), 'yana2')).not.toBe(installationOf('a'.repeat(40)));
   });
 });
 

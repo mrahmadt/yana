@@ -628,23 +628,26 @@ export const AssistantComputerPage = withAssistant(function ComputerPage({ assis
   const computer = useQuery({
     queryKey: ['computer', assistant.id],
     queryFn: () => api<ComputerView>('GET', path),
-    // While it starts in another tab or by the assistant, the state follows.
-    refetchInterval: (query) => (query.state.data?.state === 'starting' ? 2000 : false),
+    // The state follows a start elsewhere and the sleep after idle.
+    refetchInterval: (query) => (query.state.data?.state === 'starting' ? 2000 : 15_000),
+    refetchOnWindowFocus: true,
   });
   const [busy, setBusy] = useState<'switch' | 'start' | 'stop' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const act = async (kind: 'switch' | 'start' | 'stop', work: () => Promise<unknown>) => {
     setBusy(kind);
     setError(null);
+    let failure: string | null = null;
     try {
       await work();
     } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      await queryClient.invalidateQueries({ queryKey: ['assistant', assistant.id] });
-      await queryClient.invalidateQueries({ queryKey: ['computer', assistant.id] });
-      setBusy(null);
+      failure = errorText(cause);
     }
+    await queryClient.invalidateQueries({ queryKey: ['assistant', assistant.id] });
+    await queryClient.invalidateQueries({ queryKey: ['computer', assistant.id] });
+    // A problem that the state already shows is not shown again below it.
+    if (queryClient.getQueryData<ComputerView>(['computer', assistant.id])?.state !== 'problem') setError(failure);
+    setBusy(null);
   };
   const view = computer.data;
   const state = busy === 'start' ? 'starting' : view?.state;
@@ -691,7 +694,7 @@ export const AssistantComputerPage = withAssistant(function ComputerPage({ assis
               </Button>
               <Button
                 busy={busy === 'stop'}
-                disabled={state !== 'ready' || busy !== null}
+                disabled={(state !== 'ready' && state !== 'problem') || busy !== null}
                 onClick={() => void act('stop', () => api('POST', `${path}/stop`))}
               >
                 {t('assistantSettings.computer.stop')}

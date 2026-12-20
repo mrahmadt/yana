@@ -33,15 +33,18 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     const user = await api.exec(computerName(a), ['sudo', 'id', '-un'], { user: 'yana' });
     expect(user.output.trim()).toBe('root');
     await api.exec(computerName(a), ['sh', '-c', 'echo kept > /home/yana/kept.txt'], { user: 'yana' });
+    await api.exec(computerName(a), ['sudo', 'touch', '/usr/local/bin/installed-with-sudo'], { user: 'yana' });
 
     await service.stop(a);
     expect(await service.one(a)).toEqual({ exists: true, running: false });
     expect((await service.list()).find((each) => each.assistantId === a)?.running).toBe(false);
 
-    // A new time zone makes the stopped computer again; its home stays.
-    await service.ensure(a, { ...spec, timeZone: 'UTC' });
+    // A new size is applied to the same computer: its home and what sudo installed stay.
+    expect(await service.ensure(a, { ...spec, memoryGb: 1.5 })).toBe('started');
     expect((await api.exec(computerName(a), ['cat', '/home/yana/kept.txt'])).output.trim()).toBe('kept');
-    expect((await api.exec(computerName(a), ['date', '+%Z'])).output.trim()).toBe('UTC');
+    expect((await api.exec(computerName(a), ['test', '-e', '/usr/local/bin/installed-with-sudo'])).code).toBe(0);
+    const memory = await api.exec(computerName(a), ['cat', '/sys/fs/cgroup/memory.max']);
+    expect(memory.output.trim()).toBe(String(1.5 * 1024 ** 3));
   });
 
   it('keeps two computers apart and shares the space folder', async () => {

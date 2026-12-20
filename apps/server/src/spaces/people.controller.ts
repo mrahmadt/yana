@@ -123,12 +123,11 @@ export class PeopleController {
     if (id === request.user?.id) throw new BadRequestException('You cannot delete your own account');
     // Their replies that wait for an approval are woken and end first.
     await this.chat.closeApprovalsOf({ userId: id });
-    const computers = await this.computers.targetsOf(id);
+    // Their computers, homes and shared folders go after them.
+    await this.computers.recordPersonRemovals(id);
     await this.auth.api
       .removeUser({ body: { userId: id }, headers: fromNodeHeaders(request.headers) })
       .catch(authProblem);
-    // Their computers, homes and shared folders go after them.
-    await this.computers.recordRemovals(this.db, computers);
     await this.manual.abortDeleted();
     this.computers.removeSoon();
   }

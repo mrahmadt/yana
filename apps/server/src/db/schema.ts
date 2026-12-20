@@ -242,6 +242,8 @@ export const computers = pgTable('computers', {
     .references(() => assistants.id, { onDelete: 'cascade' }),
   state: text('state', { enum: ['starting', 'ready', 'asleep', 'problem'] }).notNull(),
   problem: text('problem'),
+  // The computer service's code for it (image, docker, not-ready, not-ours), for a translated text later.
+  problemCode: text('problem_code'),
   lastUsedAt: timestamp('last_used_at').defaultNow().notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });

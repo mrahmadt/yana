@@ -102,6 +102,13 @@ port="${port:-3000}"
 
 say ""
 say "Building and starting Yana. The first time takes a few minutes…"
+# The computers' image needs the internet and about 3 GB of disk. When it cannot be built, Yana is still updated, with
+# computers off until the next run.
+if grep -qE '^COMPOSE_PROFILES=.*computers' .env && ! docker compose build computer-image computers; then
+  say ""
+  say "The computers' image could not be built (see above). Yana starts without computers; run ./install.sh again later."
+  export COMPOSE_PROFILES=
+fi
 docker compose up -d --build
 
 say "Waiting for Yana to start…"

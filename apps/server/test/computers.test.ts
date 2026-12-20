@@ -11,7 +11,7 @@ const SECRET = 'a-computers-secret-that-is-long-enough';
 function startFakeComputers() {
   const computers = new Map<string, { spaceId: string; running: boolean; memoryGb: number }>();
   const calls: string[] = [];
-  const state = { up: true, noRoom: false, failRemove: false, lastSpec: null as unknown };
+  const state = { up: true, noRoom: false, noImage: false, failRemove: false, lastSpec: null as unknown };
   const server: Server = createServer((request, response) => {
     let text = '';
     request.on('data', (part) => {
@@ -40,9 +40,10 @@ function startFakeComputers() {
         if (action === 'ensure') {
           if (state.noRoom)
             return send(409, { error: 'no-room', message: 'There is no room on the server for another computer now' });
+          if (state.noImage) return send(503, { error: 'image', message: 'The computer image is missing.' });
           state.lastSpec = body;
           computers.set(id, { spaceId: body.spaceId, running: true, memoryGb: body.memoryGb });
-          return send(204);
+          return send(200, { result: found ? 'started' : 'made' });
         }
         if (action === 'stop') {
           if (found) found.running = false;
@@ -134,17 +135,28 @@ describe('computers', () => {
     expect((await other.post(`${path}/start`)).status).toBe(404);
   });
 
-  it('keeps a failed start as the problem, and starts again', async () => {
+  it('says there is no room without keeping it as a problem', async () => {
     const { main } = await space('Busy');
     const path = `/api/assistants/${main}/computer`;
     fake.state.noRoom = true;
     const refused = await owner.post(`${path}/start`);
     expect(refused.status).toBe(409);
-    expect((await owner.get(path)).json).toMatchObject({
-      state: 'problem',
-      problem: 'There is no room on the server for another computer now',
-    });
+    expect(refused.json.message).toBe('There is no room on the server for another computer now');
+    expect((await owner.get(path)).json).toMatchObject({ state: 'none', problem: null });
     fake.state.noRoom = false;
+    expect((await owner.post(`${path}/start`)).status).toBe(204);
+    expect((await owner.get(path)).json).toMatchObject({ state: 'ready', problem: null });
+  });
+
+  it('keeps a lasting failure as the problem until a start works', async () => {
+    const { main } = await space('Broken');
+    const path = `/api/assistants/${main}/computer`;
+    fake.state.noImage = true;
+    expect((await owner.post(`${path}/start`)).status).toBe(503);
+    expect((await owner.get(path)).json).toMatchObject({ state: 'problem', problem: 'The computer image is missing.' });
+    const stored = await yana.db.pool.query('select problem_code from computers where assistant_id = $1', [main]);
+    expect(stored.rows[0].problem_code).toBe('image');
+    fake.state.noImage = false;
     expect((await owner.post(`${path}/start`)).status).toBe(204);
     expect((await owner.get(path)).json).toMatchObject({ state: 'ready', problem: null });
   });
@@ -205,6 +217,37 @@ describe('computers', () => {
       expect.stringMatching(/^DELETE \/computers\//),
       `DELETE /spaces/${work.id}`,
     ]);
+  });
+
+  it('removes the computers and folders of a deleted person', async () => {
+    const mira = (await owner.get('/api/people')).json.find(
+      (each: { email: string }) => each.email === 'mira@example.com',
+    );
+    const { json } = await other.post('/api/spaces', { name: 'Mine', assistantName: 'Zed' });
+    await other.post(`/api/assistants/${json.mainAssistantId}/computer/start`);
+    fake.calls.length = 0;
+    expect((await owner.request('DELETE', `/api/people/${mira.id}`)).status).toBe(204);
+    await tick();
+    expect(fake.computers.has(json.mainAssistantId)).toBe(false);
+    expect(fake.calls).toContain(`DELETE /spaces/${json.id}`);
+    expect((await yana.db.pool.query('select 1 from computer_removals')).rowCount).toBe(0);
+  });
+
+  it('drops a recorded removal whose assistant still exists', async () => {
+    const { main } = await space('Kept');
+    await owner.post(`/api/assistants/${main}/computer/start`);
+    await yana.db.pool.query(`insert into computer_removals (kind, target_id) values ('assistant', $1)`, [main]);
+    await tick();
+    expect(fake.computers.has(main)).toBe(true);
+    expect((await yana.db.pool.query('select 1 from computer_removals')).rowCount).toBe(0);
+  });
+
+  it('after a restart, a start that was under way no longer shows as starting', async () => {
+    const { main } = await space('Restart');
+    await owner.post(`/api/assistants/${main}/computer/start`);
+    await yana.db.pool.query(`update computers set state = 'starting' where assistant_id = $1`, [main]);
+    await yana.restart();
+    expect((await owner.get(`/api/assistants/${main}/computer`)).json.state).toBe('ready');
   });
 
   it('removes the container of an assistant it does not know, and keeps its home', async () => {

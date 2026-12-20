@@ -30,8 +30,7 @@ export function handler(service: Computers, secret: string) {
         const spec = parseSpec(body);
         if (!spec)
           return { status: 400, body: { error: 'bad-request', message: 'Send spaceId, cpus, memoryGb, timeZone' } };
-        await service.ensure(id, spec);
-        return { status: 204 };
+        return { status: 200, body: { result: await service.ensure(id, spec) } };
       }
       if (method === 'POST' && action === 'stop') {
         await service.stop(id);
@@ -93,7 +92,7 @@ function main() {
   }
   const socket = process.env.DOCKER_SOCKET_PATH ?? '/var/run/docker.sock';
   const port = Number(process.env.PORT ?? 4000);
-  const service = computers(docker(socket), installationOf(secret));
+  const service = computers(docker(socket), installationOf(secret, process.env.YANA_PROJECT || 'yana'));
   http.createServer(handler(service, secret)).listen(port, '0.0.0.0', () => console.log(`Computers on port ${port}`));
 }
 
