@@ -1832,6 +1832,16 @@
         "one": "Login",
         "many": "Logins",
         "hint": "A user name and password for a website"
+      },
+      "card": {
+        "one": "Card",
+        "many": "Cards",
+        "hint": "A payment card, for buying things online"
+      },
+      "contact": {
+        "one": "Contact",
+        "many": "Contacts",
+        "hint": "A name and address, for forms and deliveries"
       }
     },
     "search": "Search",
@@ -1905,7 +1915,7 @@
       "name": "Name",
       "value": "Value",
       "note": "When to use it (optional)",
-      "noteHint": "Your assistants read this to choose the right key."
+      "noteHint": "Your assistants read this to choose the right one."
     },
     "problems": {
       "titleMissing": "Give it a title.",
@@ -1925,7 +1935,15 @@
       "passwordMissing": "Enter the password.",
       "fieldsNotValid": "Check the more fields: each needs a label, used once, and a value.",
       "totpNotValid": "This isn’t an authenticator key. It has the letters A–Z and the digits 2–7, usually 16 or 32 of them.",
-      "backupNotValid": "Use at most 50 backup codes, one per line."
+      "backupNotValid": "Use at most 50 backup codes, one per line.",
+      "numberMissing": "Enter the card number.",
+      "numberNotValid": "This card number isn’t right. Check the digits.",
+      "expiryNotValid": "Enter the expiry date as MM/YY, such as 08/28.",
+      "cvcNotValid": "The security code has 3 or 4 digits.",
+      "contactNotFound": "Choose a contact from this vault.",
+      "nameMissing": "Enter the name.",
+      "emailNotValid": "This isn’t an email address.",
+      "phoneNotValid": "This isn’t a phone number."
     },
     "marks": {
       "none": "No assistant",
@@ -1986,7 +2004,8 @@
         "shown": "{{field}} shown to you",
         "copied": "{{field}} copied by you"
       },
-      "imported": "Imported from a file"
+      "imported": "Imported from a file",
+      "numberReplaced": "Card number replaced by you"
     },
     "loginDetail": "{{user}} · {{address}}",
     "login": {
@@ -2079,6 +2098,50 @@
       "notAdded_other": "{{count}} weren’t added: they were already in the vault or couldn’t be checked.",
       "deleteFile": "Now delete {{file}} from your computer: it holds your passwords unprotected.",
       "done": "Done"
+    },
+    "card": {
+      "addTitle": "Add a card",
+      "titleHint": "A name you’ll know it by, such as “Visa, personal”.",
+      "number": "Card number",
+      "numberKeep": "New card number (optional)",
+      "numberKeepHint": "Leave it empty to keep the saved number, which ends in {{hint}}.",
+      "numberPlaceholder": "1234 5678 9012 3456",
+      "theNumber": "the card number",
+      "masked": "•••• {{hint}}",
+      "detail": "Ends in {{hint}} · Expires {{expiry}}",
+      "brand": "Type",
+      "brands": {
+        "visa": "Visa",
+        "mastercard": "Mastercard",
+        "amex": "American Express",
+        "other": "Other"
+      },
+      "expiry": "Expires",
+      "expiryPlaceholder": "MM/YY",
+      "name": "Name on card",
+      "cvc": "Security code",
+      "theCvc": "the security code",
+      "cvcHint": "The 3 or 4 digits on the back. If you don’t save it, you are asked for it when it’s needed.",
+      "cvcNotSaved": "Not saved: you are asked for it when it’s needed",
+      "removeCvc": "Remove the saved security code",
+      "contact": "Billing contact",
+      "contactNone": "Add a contact first to choose it here.",
+      "noContact": "None"
+    },
+    "contact": {
+      "addTitle": "Add a contact",
+      "titleHint": "A name you’ll know it by, such as “Home” or “Office”.",
+      "name": "Full name",
+      "email": "Email",
+      "phone": "Phone",
+      "address": "Address",
+      "country": "Country or region",
+      "noCountry": "Not set",
+      "street": "Street address",
+      "street2": "Apartment, suite or building",
+      "city": "City",
+      "region": "State or province",
+      "postal": "Postal code"
     }
   }
 }

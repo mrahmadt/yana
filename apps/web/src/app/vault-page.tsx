@@ -16,6 +16,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ChevronDown,
+  Contact,
+  CreditCard,
   Eye,
   EyeOff,
   FileUp,
@@ -43,6 +45,7 @@ import { formatDate } from '../i18n/format';
 import { useAssistants } from './data';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
+import { CardDetails, CardForm, ContactDetails, ContactForm, countryName } from './vault-card';
 import { ImportDialog } from './vault-import';
 import { LoginDetails, LoginForm } from './vault-login';
 import { Detail, NO_FILL, SecretDetail, Unlocked } from './vault-parts';
@@ -102,6 +105,16 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
       <LoginForm path={path} spaceId={spaceId} item={typeof editing === 'object' ? editing : null} onClose={close} />
     ) : editing === 'apiKey' || (typeof editing === 'object' && editing?.kind === 'apiKey') ? (
       <KeyForm path={path} spaceId={spaceId} item={typeof editing === 'object' ? editing : null} onClose={close} />
+    ) : editing === 'card' || (typeof editing === 'object' && editing?.kind === 'card') ? (
+      <CardForm
+        path={path}
+        spaceId={spaceId}
+        item={typeof editing === 'object' ? editing : null}
+        items={items}
+        onClose={close}
+      />
+    ) : editing === 'contact' || (typeof editing === 'object' && editing?.kind === 'contact') ? (
+      <ContactForm path={path} spaceId={spaceId} item={typeof editing === 'object' ? editing : null} onClose={close} />
     ) : null;
 
   if (itemId) {
@@ -116,6 +129,7 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
           spaceName={spaceName}
           flash={flash}
           assistants={assistants}
+          items={items}
           onEdit={() => item && setEditing(item)}
         />
         {form}
@@ -268,16 +282,32 @@ function Protects() {
   );
 }
 
+// What search looks in: never a sealed value.
+const searched = (item: VaultItem) => {
+  if (item.kind === 'login') return [item.address, item.username, ...item.more];
+  if (item.kind === 'card') return [item.name, item.hint];
+  if (item.kind === 'contact') return [item.name, item.email, item.phone, item.city, item.street];
+  return [item.address];
+};
 const matches = (item: VaultItem, query: string) =>
-  [item.title, item.note, item.address, item.kind === 'login' ? [item.username, ...item.more].join('\n') : '']
-    .join('\n')
-    .toLowerCase()
-    .includes(query.trim().toLowerCase());
+  [item.title, item.note, ...searched(item)].join('\n').toLowerCase().includes(query.trim().toLowerCase());
 
 // The kinds that can be added so far, in the order of the list and the Add menu.
-const KINDS = ['login', 'apiKey'] as const;
+const KINDS = ['login', 'apiKey', 'card', 'contact'] as const;
 type AddableKind = (typeof KINDS)[number];
-const KIND_ICON = { login: LogIn, apiKey: KeyRound } as const;
+const KIND_ICON = { login: LogIn, apiKey: KeyRound, card: CreditCard, contact: Contact } as const;
+
+// The second line of a row in the list.
+function RowDetail({ item }: { item: VaultItem }) {
+  const { t, i18n } = useTranslation();
+  if (item.kind === 'apiKey') return t('vault.keyDetail', { address: hostOf(item.address), hint: item.hint });
+  if (item.kind === 'card') return t('vault.card.detail', { hint: item.hint, expiry: item.expiry });
+  if (item.kind === 'contact')
+    return [item.name, item.city || countryName(item.country, i18n.language)].filter(Boolean).join(' · ');
+  return item.username
+    ? t('vault.loginDetail', { user: item.username, address: hostOf(item.address) })
+    : hostOf(item.address);
+}
 
 function List({
   items,
@@ -360,11 +390,7 @@ function List({
                         </span>
                         <span className="supporting">
                           <bdi>
-                            {item.kind === 'apiKey'
-                              ? t('vault.keyDetail', { address: hostOf(item.address), hint: item.hint })
-                              : item.username
-                                ? t('vault.loginDetail', { user: item.username, address: hostOf(item.address) })
-                                : hostOf(item.address)}
+                            <RowDetail item={item} />
                           </bdi>
                         </span>
                         <Marks item={item} assistants={assistants} />
@@ -438,6 +464,7 @@ function ItemPage({
   spaceName,
   flash,
   assistants,
+  items,
   onEdit,
 }: {
   item: VaultItem | undefined;
@@ -447,6 +474,7 @@ function ItemPage({
   spaceName: string;
   flash?: Flash;
   assistants: AssistantView[];
+  items: VaultItem[];
   onEdit: () => void;
 }) {
   const { t } = useTranslation();
@@ -494,9 +522,17 @@ function ItemPage({
       )}
       <section className="stack-8">
         <h2>{t('vault.details')}</h2>
-        <Unlocked />
+        {item.kind !== 'contact' && <Unlocked />}
         <dl className="vault-fields">
-          {item.kind === 'apiKey' ? <KeyDetails item={item} path={path} /> : <LoginDetails item={item} path={path} />}
+          {item.kind === 'apiKey' ? (
+            <KeyDetails item={item} path={path} />
+          ) : item.kind === 'card' ? (
+            <CardDetails item={item} path={path} base={base} items={items} />
+          ) : item.kind === 'contact' ? (
+            <ContactDetails item={item} />
+          ) : (
+            <LoginDetails item={item} path={path} />
+          )}
         </dl>
       </section>
       <section className="stack-8">
@@ -1129,14 +1165,22 @@ function History({ item, path }: { item: VaultItem; path: string }) {
                       field:
                         event.field === '@totp'
                           ? t('vault.login.code')
-                          : event.field === '@backup'
-                            ? t('vault.login.backup')
-                            : (event.field ??
-                              (item.kind === 'login' ? t('vault.login.password') : t('vault.fields.key'))),
+                          : event.field === '@cvc'
+                            ? t('vault.card.cvc')
+                            : event.field === '@backup'
+                              ? t('vault.login.backup')
+                              : (event.field ??
+                                (item.kind === 'login'
+                                  ? t('vault.login.password')
+                                  : item.kind === 'card'
+                                    ? t('vault.card.number')
+                                    : t('vault.fields.key'))),
                     })
                   : item.kind === 'login' && event.what === 'keyReplaced'
                     ? t('vault.history.passwordReplaced')
-                    : t(`vault.history.${event.what}`)}
+                    : item.kind === 'card' && event.what === 'keyReplaced'
+                      ? t('vault.history.numberReplaced')
+                      : t(`vault.history.${event.what}`)}
               </span>
               <span className="supporting">
                 {formatDate(event.at, { timeZone, dateStyle: 'medium', timeStyle: 'short' })}

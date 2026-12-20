@@ -56,7 +56,7 @@ const columns = {
   updatedAt: vaultItems.updatedAt,
 };
 
-const KINDS = ['apiKey', 'login'] as const;
+const KINDS = ['apiKey', 'login', 'card', 'contact'] as const;
 
 @Controller('api/spaces/:spaceId/vault')
 @UseGuards(SignedInGuard)
@@ -93,6 +93,17 @@ export class VaultController {
 
   private async viewed(row: Row) {
     return view(row, (await this.exclusions([row.id])).get(row.id));
+  }
+
+  // A card's billing contact must be a contact of the same vault.
+  private async contactOf(tx: Pick<Db, 'select'>, spaceId: string, prepared: Prepared) {
+    const contactId = (prepared.details as { contactId?: string | null }).contactId;
+    if (!contactId) return;
+    const [found] = await tx
+      .select({ id: vaultItems.id })
+      .from(vaultItems)
+      .where(and(eq(vaultItems.id, contactId), eq(vaultItems.spaceId, spaceId), eq(vaultItems.kind, 'contact')));
+    if (!found) throw new BadRequestException('contactId: Choose a contact of this vault.');
   }
 
   private mine(userId: string, spaceId: string, id: string) {
@@ -139,6 +150,7 @@ export class VaultController {
     const prepared = prepare(kind, body, null);
     const id = randomUUID();
     const row = await this.db.transaction(async (tx) => {
+      await this.contactOf(tx, spaceId, prepared);
       // Counted under the space's lock, so two adds at once cannot pass the limit.
       await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for('update');
       const [counted] = await tx.select({ n: count() }).from(vaultItems).where(eq(vaultItems.spaceId, spaceId));
@@ -245,10 +257,12 @@ export class VaultController {
         .from(vaultItems)
         .where(this.mine(userId, spaceId, id))
         .for('update');
-      if (!old || (old.kind !== 'apiKey' && old.kind !== 'login'))
-        throw new NotFoundException('This item is no longer in the vault');
-      const prepared = prepare(old.kind, body, old);
-      const value = prepared.value(old.kind === 'login' ? openValue(this.box, id, old.sealed) : null);
+      const kind = KINDS.find((one) => one === old?.kind);
+      if (!old || !kind) throw new NotFoundException('This item is no longer in the vault');
+      const prepared = prepare(kind, body, old);
+      await this.contactOf(tx, spaceId, prepared);
+      // Logins and cards seal several values together, so the saved ones are opened to keep what is not replaced.
+      const value = prepared.value(kind === 'login' || kind === 'card' ? openValue(this.box, id, old.sealed) : null);
       const [changed] = await tx
         .update(vaultItems)
         .set({

@@ -4873,6 +4873,8 @@ a.file-row-name:hover {
   flex: 1;
   min-inline-size: 0;
   overflow-wrap: anywhere;
+  /* A contact's address shows one part per line. */
+  white-space: pre-line;
 }
 
 .vault-value.masked {
@@ -4904,6 +4906,19 @@ a.file-row-name:hover {
   padding-block: var(--space-12) var(--space-24);
   border-block-start: 1px solid var(--color-separator);
   background: var(--color-panel);
+}
+
+/* Two short fields side by side, such as a card's expiry and security code; one above the other on a phone. */
+.vault-two {
+  display: grid;
+  gap: var(--space-16);
+  align-items: start;
+}
+
+@media (min-width: 30rem) {
+  .vault-two {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 .vault-form > fieldset {
