@@ -3,6 +3,7 @@ import {
   type AssistantDraft,
   type AssistantUpdate,
   CHAT_SEARCH_MODES,
+  type ComputerView,
   EFFORT_LEVELS,
   type EffortLevel,
   type ModelChoices,
@@ -616,3 +617,90 @@ export function DescribeFiles({ assistant }: { assistant: AssistantDetail }) {
     </section>
   );
 }
+
+const STATE_TONE = { ready: 'passed', starting: 'muted', asleep: 'muted', none: 'muted', problem: 'failed' } as const;
+
+// Computer: whether the assistant has a computer of its own, its state, and Start and Stop.
+export const AssistantComputerPage = withAssistant(function ComputerPage({ assistant }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const path = `/api/assistants/${assistant.id}/computer`;
+  const computer = useQuery({
+    queryKey: ['computer', assistant.id],
+    queryFn: () => api<ComputerView>('GET', path),
+    // While it starts in another tab or by the assistant, the state follows.
+    refetchInterval: (query) => (query.state.data?.state === 'starting' ? 2000 : false),
+  });
+  const [busy, setBusy] = useState<'switch' | 'start' | 'stop' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const act = async (kind: 'switch' | 'start' | 'stop', work: () => Promise<unknown>) => {
+    setBusy(kind);
+    setError(null);
+    try {
+      await work();
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: ['assistant', assistant.id] });
+      await queryClient.invalidateQueries({ queryKey: ['computer', assistant.id] });
+      setBusy(null);
+    }
+  };
+  const view = computer.data;
+  const state = busy === 'start' ? 'starting' : view?.state;
+  return (
+    <Page assistant={assistant} title={t('assistantSettings.computer.title')}>
+      <section className="stack-8">
+        <Switch
+          label={t('assistantSettings.computer.switch')}
+          description={t('assistantSettings.computer.switchText', { name: assistant.name })}
+          checked={assistant.computer}
+          busy={busy === 'switch'}
+          onChange={(on) => void act('switch', () => api('PATCH', `/api/assistants/${assistant.id}`, { computer: on }))}
+        />
+      </section>
+      <section className="stack-8" aria-labelledby="computer-state">
+        <h2 id="computer-state">{t('assistantSettings.computer.stateTitle')}</h2>
+        {!view || !state ? (
+          computer.error ? (
+            <Notice tone="error">{errorText(computer.error)}</Notice>
+          ) : (
+            <Loading label={t('assistantSettings.computer.loading')} />
+          )
+        ) : state === 'off' ? (
+          <Notice tone="warning">{t(`assistantSettings.computer.off.${view.off ?? 'unreachable'}`)}</Notice>
+        ) : (
+          <>
+            <div>
+              <span className={`status ${STATE_TONE[state]}`}>{t(`assistantSettings.computer.states.${state}`)}</span>
+            </div>
+            <p className="supporting">
+              {state === 'problem'
+                ? view.problem
+                : !assistant.computer && state !== 'ready'
+                  ? t('assistantSettings.computer.stateText.disabled')
+                  : t(`assistantSettings.computer.stateText.${state}`, { name: assistant.name })}
+            </p>
+            <div className="row">
+              <Button
+                busy={busy === 'start'}
+                disabled={!assistant.computer || state === 'ready' || state === 'starting' || busy !== null}
+                onClick={() => void act('start', () => api('POST', `${path}/start`))}
+              >
+                {t('assistantSettings.computer.start')}
+              </Button>
+              <Button
+                busy={busy === 'stop'}
+                disabled={state !== 'ready' || busy !== null}
+                onClick={() => void act('stop', () => api('POST', `${path}/stop`))}
+              >
+                {t('assistantSettings.computer.stop')}
+              </Button>
+            </div>
+          </>
+        )}
+        {error && <Notice tone="error">{error}</Notice>}
+      </section>
+    </Page>
+  );
+});

@@ -226,10 +226,36 @@ export const assistants = pgTable(
     describeFiles: boolean('describe_files').notNull().default(true),
     // The voice that reads its replies (a VoiceChoice); null: the default voice.
     voice: jsonb('voice'),
+    // Whether it has a computer of its own (the computer is made at its first use).
+    computer: boolean('computer').notNull().default(true),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [index('assistants_space_id_idx').on(table.spaceId)],
 );
+
+// An assistant's computer as the main server knows it; Docker, through the computer service, says whether it runs.
+// state: starting while a start is under way, ready after it, asleep after a stop, problem when the last start
+// failed (`problem` holds the reason).
+export const computers = pgTable('computers', {
+  assistantId: uuid('assistant_id')
+    .primaryKey()
+    .references(() => assistants.id, { onDelete: 'cascade' }),
+  state: text('state', { enum: ['starting', 'ready', 'asleep', 'problem'] }).notNull(),
+  problem: text('problem'),
+  lastUsedAt: timestamp('last_used_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// What the computer service must still remove after an assistant, a space or a person was deleted: tried again
+// every minute until the service confirms.
+export const computerRemovals = pgTable('computer_removals', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  kind: text('kind', { enum: ['assistant', 'space'] }).notNull(),
+  targetId: uuid('target_id').notNull(),
+  tries: integer('tries').notNull().default(0),
+  lastError: text('last_error'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
 
 // A reminder follows the space's clock: 09:00 stays 09:00 if the space changes time zone.
 export const routines = pgTable(

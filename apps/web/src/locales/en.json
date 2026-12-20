@@ -1270,7 +1270,8 @@
         "model": "Model and effort",
         "memory": "Memory",
         "openWork": "Open work",
-        "routines": "Routines"
+        "routines": "Routines",
+        "computer": "Computer"
       },
       "account": {
         "profile": "Profile",
@@ -1348,9 +1349,9 @@
       "timeZoneHint": "Routines and times of this space's assistants use it.",
       "yourTimeZone": "Your time zone ({{zone}})",
       "deleteTitle": "Delete this space",
-      "deleteText": "Its assistants, their instructions and routines, its saved replies and its vault are deleted.",
+      "deleteText": "Its assistants with their computers, their instructions and routines, its shared folder, its saved replies and its vault are deleted.",
       "confirmTitle": "Delete {{name}}?",
-      "confirmBody": "Its assistants, their chats, memory, routines and instructions, and the space’s saved replies and vault are deleted. This cannot be undone.",
+      "confirmBody": "Its assistants with their computers, their chats, memory, routines and instructions, and the space’s shared folder, saved replies and vault are deleted. This cannot be undone.",
       "confirmLabel": "Delete space"
     },
     "profile": {
@@ -1469,7 +1470,7 @@
     },
     "computers": {
       "loading": "Loading computer settings…",
-      "intro": "These settings apply to every computer on this server. Computers that already exist keep their size.",
+      "intro": "These settings apply to every computer on this server. A computer that is awake takes a new size at its next start.",
       "sizeTitle": "Size of new computers",
       "machine": "This server has {{cpus}} CPUs and {{memory}} GB of memory for computers.",
       "sizes": {
@@ -1480,31 +1481,16 @@
       },
       "spec_one": "{{count}} CPU · {{memory}} GB of memory",
       "spec_other": "{{count}} CPUs · {{memory}} GB of memory",
-      "customText": "Choose CPUs, memory and disk",
+      "customText": "Choose CPUs and memory",
       "cpus": "CPUs",
       "cpusHint": "1 to {{max}}",
       "memory": "Memory (GB)",
       "memoryHint": "2 to {{max}}, in steps of 0.5",
-      "disk": "Disk (GB)",
-      "diskHint": "10 to 200",
       "tooBig": "This size does not fit this server. Choose fewer CPUs or less memory.",
-      "diskNote": "Small, Standard and Large have 20 GB of disk. The disk size is a guide, not a hard limit: you're warned when a computer nears it.",
       "sleep": "Sleep after this many minutes without use",
       "sleepHint": "Between 5 and 60. Sleeping computers keep their files and wake in a few seconds.",
       "sleepBad": "Enter a whole number from 5 to 60.",
       "save": "Save settings",
-      "protection": {
-        "title": "Browser protection",
-        "on": "On",
-        "off": "Off",
-        "onText": "Each computer's browser runs in its own sandbox.",
-        "turnOff": "Turn off…",
-        "offText": "Computers may run without the browser's sandbox when it can't start. A page that broke into the browser could read a computer's sign-ins.",
-        "turnOn": "Turn on",
-        "confirmTitle": "Turn off browser protection?",
-        "confirmBody": "Any computer on this server could run without the browser's sandbox when the sandbox can't start, so a page that broke into the browser could read that computer's sign-ins.",
-        "confirmLabel": "Turn off protection"
-      },
       "machines": {
         "title": "Machines",
         "text": "Other servers that run computers for this one can be added once computers are built."
@@ -1535,11 +1521,11 @@
       "notMainHere": "The main assistant of this space hands work to the other assistants there.",
       "makeMain": "Make main assistant",
       "deleteTitle": "Delete this assistant",
-      "deleteText": "Its chat, memory, routines, files, instructions and About are deleted. Saved replies stay in the space.",
+      "deleteText": "Its chat, memory, routines, files, instructions and About are deleted, and its computer with everything in its home folder. Saved replies stay in the space.",
       "deleteLabel": "Delete {{name}}",
       "chooseKite": "Choose a kite",
       "confirmTitle": "Delete {{name}}?",
-      "confirmBody": "Its chat, memory, routines, files, instructions and About are deleted. Saved replies stay in the space. This cannot be undone.",
+      "confirmBody": "Its chat, memory, routines, files, instructions and About are deleted, and its computer with everything in its home folder. Saved replies stay in the space. This cannot be undone.",
       "confirmDelete": "Delete assistant"
     },
     "instructions": {
@@ -1583,6 +1569,36 @@
       },
       "unavailable": "Semantic search needs an embedding model. The admin can set one up in This server › Memory.",
       "fallback": "Using keyword search until the admin sets up an embedding model in This server › Memory."
+    },
+    "computer": {
+      "title": "Computer",
+      "switch": "Own computer",
+      "switchText": "{{name}} gets a computer of its own on this server, made the first time it is needed. Turning it off stops the computer; its home folder is kept.",
+      "stateTitle": "State",
+      "states": {
+        "none": "Not made yet",
+        "starting": "Starting…",
+        "ready": "Ready",
+        "asleep": "Asleep",
+        "problem": "Problem",
+        "off": "Off"
+      },
+      "stateText": {
+        "none": "It is made the first time {{name}} needs it, or when you start it.",
+        "starting": "This takes a few seconds.",
+        "ready": "It goes to sleep when it is not used for a while.",
+        "asleep": "Its files are kept. It wakes in a few seconds.",
+        "disabled": "Turn on Own computer to start it."
+      },
+      "off": {
+        "not-set-up": "Computers are off on this server. Run ./install.sh on the server to turn them on.",
+        "unreachable": "Computers are off on this server: the computer service does not answer.",
+        "docker": "Computers are off on this server: Docker is not running.",
+        "image": "Computers are off on this server: the computer image is missing. Run ./install.sh on the server."
+      },
+      "start": "Start",
+      "stop": "Stop",
+      "loading": "Loading the computer…"
     }
   },
   "newSpace": {

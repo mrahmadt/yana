@@ -511,15 +511,20 @@ describe('people and spaces', () => {
     expect(stored.rows[0].effort.overrides).toEqual({ quick: { turns: 12 } });
     expect((await user.get('/api/settings/effort')).status).toBe(401);
 
-    // Computer settings refuse a size the server cannot hold.
+    // Computer settings refuse a size the server cannot hold. Fields of an older release are gone.
+    await db.pool.query(
+      `update server_settings set computers = '{"size":"standard","custom":{"cpus":2,"memoryGb":4,"diskGb":20},"sleepAfterMinutes":10,"browserProtection":true}'`,
+    );
     const computers = (await admin.get('/api/settings/computers')).json;
-    expect(computers).toMatchObject({ size: 'standard', sleepAfterMinutes: 10, browserProtection: true });
+    expect(computers).toMatchObject({ size: 'standard', sleepAfterMinutes: 10, custom: { cpus: 2, memoryGb: 4 } });
+    expect(computers).not.toHaveProperty('browserProtection');
+    expect(computers.custom).not.toHaveProperty('diskGb');
     const { machine: _machine, ...base } = computers;
     expect((await admin.put('/api/settings/computers', { ...base, size: 'small', sleepAfterMinutes: 30 })).status).toBe(
       204,
     );
     expect((await admin.put('/api/settings/computers', { ...base, sleepAfterMinutes: 90 })).status).toBe(400);
-    const huge = { ...base, size: 'custom', custom: { cpus: 16, memoryGb: 64, diskGb: 200 } };
+    const huge = { ...base, size: 'custom', custom: { cpus: 16, memoryGb: 64 } };
     expect([204, 400]).toContain((await admin.put('/api/settings/computers', huge)).status);
 
     // Deleting Sara deletes her spaces.

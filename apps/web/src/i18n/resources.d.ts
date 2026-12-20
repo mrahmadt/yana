@@ -31,6 +31,36 @@ export default interface Resources {
         "title": "Chat search",
         "unavailable": "Semantic search needs an embedding model. The admin can set one up in This server › Memory."
       },
+      "computer": {
+        "loading": "Loading the computer…",
+        "off": {
+          "docker": "Computers are off on this server: Docker is not running.",
+          "image": "Computers are off on this server: the computer image is missing. Run ./install.sh on the server.",
+          "not-set-up": "Computers are off on this server. Run ./install.sh on the server to turn them on.",
+          "unreachable": "Computers are off on this server: the computer service does not answer."
+        },
+        "start": "Start",
+        "stateText": {
+          "asleep": "Its files are kept. It wakes in a few seconds.",
+          "disabled": "Turn on Own computer to start it.",
+          "none": "It is made the first time {{name}} needs it, or when you start it.",
+          "ready": "It goes to sleep when it is not used for a while.",
+          "starting": "This takes a few seconds."
+        },
+        "stateTitle": "State",
+        "states": {
+          "asleep": "Asleep",
+          "none": "Not made yet",
+          "off": "Off",
+          "problem": "Problem",
+          "ready": "Ready",
+          "starting": "Starting…"
+        },
+        "stop": "Stop",
+        "switch": "Own computer",
+        "switchText": "{{name}} gets a computer of its own on this server, made the first time it is needed. Turning it off stops the computer; its home folder is kept.",
+        "title": "Computer"
+      },
       "instructions": {
         "aboutFailed": "Couldn’t write the About just now. Try again.",
         "aboutHint": "Your other assistants read this to choose who helps.",
@@ -61,12 +91,12 @@ export default interface Resources {
         "changeKite": "Change kite",
         "changePersonality": "Change personality",
         "chooseKite": "Choose a kite",
-        "confirmBody": "Its chat, memory, routines, files, instructions and About are deleted. Saved replies stay in the space. This cannot be undone.",
+        "confirmBody": "Its chat, memory, routines, files, instructions and About are deleted, and its computer with everything in its home folder. Saved replies stay in the space. This cannot be undone.",
         "confirmDelete": "Delete assistant",
         "confirmTitle": "Delete {{name}}?",
         "defaultVoice": "Default — {{name}}",
         "deleteLabel": "Delete {{name}}",
-        "deleteText": "Its chat, memory, routines, files, instructions and About are deleted. Saved replies stay in the space.",
+        "deleteText": "Its chat, memory, routines, files, instructions and About are deleted, and its computer with everything in its home folder. Saved replies stay in the space.",
         "deleteTitle": "Delete this assistant",
         "describeFiles": "Describe new files",
         "describeFilesText": "{{name}} writes a short description of each new file with its AI model, so you can find it later.",
@@ -1033,11 +1063,8 @@ export default interface Resources {
       "computers": {
         "cpus": "CPUs",
         "cpusHint": "1 to {{max}}",
-        "customText": "Choose CPUs, memory and disk",
-        "disk": "Disk (GB)",
-        "diskHint": "10 to 200",
-        "diskNote": "Small, Standard and Large have 20 GB of disk. The disk size is a guide, not a hard limit: you're warned when a computer nears it.",
-        "intro": "These settings apply to every computer on this server. Computers that already exist keep their size.",
+        "customText": "Choose CPUs and memory",
+        "intro": "These settings apply to every computer on this server. A computer that is awake takes a new size at its next start.",
         "loading": "Loading computer settings…",
         "machine": "This server has {{cpus}} CPUs and {{memory}} GB of memory for computers.",
         "machines": {
@@ -1046,18 +1073,6 @@ export default interface Resources {
         },
         "memory": "Memory (GB)",
         "memoryHint": "2 to {{max}}, in steps of 0.5",
-        "protection": {
-          "confirmBody": "Any computer on this server could run without the browser's sandbox when the sandbox can't start, so a page that broke into the browser could read that computer's sign-ins.",
-          "confirmLabel": "Turn off protection",
-          "confirmTitle": "Turn off browser protection?",
-          "off": "Off",
-          "offText": "Computers may run without the browser's sandbox when it can't start. A page that broke into the browser could read a computer's sign-ins.",
-          "on": "On",
-          "onText": "Each computer's browser runs in its own sandbox.",
-          "title": "Browser protection",
-          "turnOff": "Turn off…",
-          "turnOn": "Turn on"
-        },
         "save": "Save settings",
         "sizeTitle": "Size of new computers",
         "sizes": {
@@ -1127,6 +1142,7 @@ export default interface Resources {
           "security": "Sign-in and security"
         },
         "assistant": {
+          "computer": "Computer",
           "instructions": "Instructions",
           "memory": "Memory",
           "model": "Model and effort",
@@ -1237,10 +1253,10 @@ export default interface Resources {
         "timeZoneHint": "For people and spaces that choose none."
       },
       "space": {
-        "confirmBody": "Its assistants, their chats, memory, routines and instructions, and the space’s saved replies and vault are deleted. This cannot be undone.",
+        "confirmBody": "Its assistants with their computers, their chats, memory, routines and instructions, and the space’s shared folder, saved replies and vault are deleted. This cannot be undone.",
         "confirmLabel": "Delete space",
         "confirmTitle": "Delete {{name}}?",
-        "deleteText": "Its assistants, their instructions and routines, its saved replies and its vault are deleted.",
+        "deleteText": "Its assistants with their computers, their instructions and routines, its shared folder, its saved replies and its vault are deleted.",
         "deleteTitle": "Delete this space",
         "name": "Name",
         "nameHint": "Just for you, to know what the space is about.",

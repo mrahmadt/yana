@@ -1,0 +1,100 @@
+import { timingSafeEqual } from 'node:crypto';
+import http from 'node:http';
+import { ComputerError, type Computers, computers, type Spec } from './computers';
+import { docker } from './docker';
+import { installationOf, isId } from './names';
+
+// The computer service: the only part of Yana that holds Docker's socket. The main server calls it on Yana's
+// internal network with COMPUTERS_SECRET. It takes ids and sizes, never Docker options.
+
+const STATUS = { 'no-room': 409, busy: 409, 'not-ours': 409, image: 503, docker: 503, 'not-ready': 504 } as const;
+
+type Answer = { status: number; body?: unknown };
+
+export function handler(service: Computers, secret: string) {
+  const expected = Buffer.from(`Bearer ${secret}`);
+  const allowed = (header: string | undefined) => {
+    const given = Buffer.from(header ?? '');
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  };
+
+  async function route(method: string, path: string, body: unknown): Promise<Answer> {
+    const parts = path.split('/').filter(Boolean);
+    if (method === 'GET' && path === '/status') return { status: 200, body: await service.status() };
+    if (method === 'GET' && path === '/computers') return { status: 200, body: await service.list() };
+    const [kind, id, action] = parts;
+    if (!isId(id)) return { status: 404 };
+    if (kind === 'computers') {
+      if (method === 'GET' && !action) return { status: 200, body: await service.one(id) };
+      if (method === 'POST' && action === 'ensure') {
+        const spec = parseSpec(body);
+        if (!spec)
+          return { status: 400, body: { error: 'bad-request', message: 'Send spaceId, cpus, memoryGb, timeZone' } };
+        await service.ensure(id, spec);
+        return { status: 204 };
+      }
+      if (method === 'POST' && action === 'stop') {
+        await service.stop(id);
+        return { status: 204 };
+      }
+      if (method === 'DELETE' && !action) {
+        await service.remove(id, (body as { keepHome?: unknown } | null)?.keepHome === true);
+        return { status: 204 };
+      }
+    }
+    if (kind === 'spaces' && method === 'DELETE' && !action) {
+      await service.removeSpace(id);
+      return { status: 204 };
+    }
+    return { status: 404 };
+  }
+
+  return async (request: http.IncomingMessage, response: http.ServerResponse) => {
+    const send = ({ status, body }: Answer) => {
+      response.writeHead(status, body === undefined ? {} : { 'content-type': 'application/json' });
+      response.end(body === undefined ? undefined : JSON.stringify(body));
+    };
+    if (!allowed(request.headers.authorization)) return send({ status: 401 });
+    try {
+      let text = '';
+      for await (const part of request) {
+        text += part;
+        if (text.length > 10_000) return send({ status: 413 });
+      }
+      const body = text ? (JSON.parse(text) as unknown) : null;
+      send(await route(request.method ?? 'GET', new URL(request.url ?? '/', 'http://x').pathname, body));
+    } catch (error) {
+      if (error instanceof ComputerError)
+        return send({ status: STATUS[error.code], body: { error: error.code, message: error.message } });
+      if (error instanceof SyntaxError)
+        return send({ status: 400, body: { error: 'bad-request', message: 'Not JSON' } });
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`${request.method} ${request.url}: ${message}`);
+      send({ status: 502, body: { error: 'docker', message } });
+    }
+  };
+}
+
+function parseSpec(body: unknown): Spec | null {
+  const value = body as Partial<Spec> | null;
+  if (!value || !isId(value.spaceId)) return null;
+  const { cpus, memoryGb, timeZone } = value;
+  if (typeof cpus !== 'number' || !(cpus >= 0.5 && cpus <= 64)) return null;
+  if (typeof memoryGb !== 'number' || !(memoryGb >= 0.5 && memoryGb <= 256)) return null;
+  if (typeof timeZone !== 'string' || !/^[A-Za-z0-9_+\-/]{1,64}$/.test(timeZone)) return null;
+  return { spaceId: value.spaceId, cpus, memoryGb, timeZone };
+}
+
+function main() {
+  const secret = process.env.COMPUTERS_SECRET ?? '';
+  if (secret.length < 32) {
+    console.error('COMPUTERS_SECRET is missing or short. Run ./install.sh on the server.');
+    process.exit(1);
+  }
+  const socket = process.env.DOCKER_SOCKET_PATH ?? '/var/run/docker.sock';
+  const port = Number(process.env.PORT ?? 4000);
+  const service = computers(docker(socket), installationOf(secret));
+  http.createServer(handler(service, secret)).listen(port, '0.0.0.0', () => console.log(`Computers on port ${port}`));
+}
+
+if (process.argv[1]?.endsWith('main.js') || process.argv[1]?.endsWith('main.ts')) main();

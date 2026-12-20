@@ -1359,7 +1359,6 @@ export function ComputerSettingsPage() {
   });
   const [draft, setDraft] = useState<ComputerSettings | null>(null);
   const [sleepText, setSleepText] = useState<string | null>(null);
-  const [protecting, setProtecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const done = useSaved();
@@ -1373,16 +1372,11 @@ export function ComputerSettingsPage() {
   const value: ComputerSettings = draft ?? view;
   const machine = view.machine;
   const fits = (cpus: number, memoryGb: number) => cpus <= machine.cpus && memoryGb <= machine.memoryGb;
-  const custom = value.custom ?? { cpus: 2, memoryGb: 4, diskGb: 20 };
+  const custom = value.custom ?? { cpus: 2, memoryGb: 4 };
   const sleep = sleepText === null ? value.sleepAfterMinutes : Number(sleepText);
   const sleepBad = !Number.isInteger(sleep) || sleep < 5 || sleep > 60;
   const customBad =
-    value.size === 'custom' &&
-    (!fits(custom.cpus, custom.memoryGb) ||
-      custom.cpus < 1 ||
-      custom.memoryGb < 2 ||
-      custom.diskGb < 10 ||
-      custom.diskGb > 200);
+    value.size === 'custom' && (!fits(custom.cpus, custom.memoryGb) || custom.cpus < 1 || custom.memoryGb < 2);
 
   const store = async (next: ComputerSettings) => {
     setBusy(true);
@@ -1400,7 +1394,7 @@ export function ComputerSettingsPage() {
     }
   };
 
-  const numberField = (label: string, hint: string, key: 'cpus' | 'memoryGb' | 'diskGb', step = 1) => (
+  const numberField = (label: string, hint: string, key: 'cpus' | 'memoryGb', step = 1) => (
     <Field label={label} hint={hint}>
       {(props) => (
         <input
@@ -1461,7 +1455,7 @@ export function ComputerSettingsPage() {
             })}
           </div>
           {value.size === 'custom' && (
-            <div className="grid-3">
+            <div className="grid-2">
               {numberField(
                 t('settings.computers.cpus'),
                 t('settings.computers.cpusHint', { max: Math.min(16, machine.cpus) }),
@@ -1473,11 +1467,9 @@ export function ComputerSettingsPage() {
                 'memoryGb',
                 0.5,
               )}
-              {numberField(t('settings.computers.disk'), t('settings.computers.diskHint'), 'diskGb')}
             </div>
           )}
           {customBad && <Notice tone="error">{t('settings.computers.tooBig')}</Notice>}
-          <p className="supporting">{t('settings.computers.diskNote')}</p>
         </fieldset>
         <Field
           label={t('settings.computers.sleep')}
@@ -1508,48 +1500,10 @@ export function ComputerSettingsPage() {
         </div>
       </form>
 
-      <section className="stack-8" aria-labelledby="protection-title">
-        <div className="row spread">
-          <h2 id="protection-title">{t('settings.computers.protection.title')}</h2>
-          <span className={`status ${view.browserProtection ? 'passed' : 'warning'}`}>
-            {view.browserProtection ? t('settings.computers.protection.on') : t('settings.computers.protection.off')}
-          </span>
-        </div>
-        {view.browserProtection ? (
-          <>
-            <p className="supporting">{t('settings.computers.protection.onText')}</p>
-            <div>
-              <Button variant="danger-outline" onClick={() => setProtecting(true)}>
-                {t('settings.computers.protection.turnOff')}
-              </Button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="supporting">{t('settings.computers.protection.offText')}</p>
-            <div>
-              <Button busy={busy} onClick={() => store({ ...view, browserProtection: true })}>
-                {t('settings.computers.protection.turnOn')}
-              </Button>
-            </div>
-          </>
-        )}
-      </section>
       <section className="stack-8">
         <h2>{t('settings.computers.machines.title')}</h2>
         <p className="supporting">{t('settings.computers.machines.text')}</p>
       </section>
-      <ConfirmDialog
-        open={protecting}
-        title={t('settings.computers.protection.confirmTitle')}
-        body={<p>{t('settings.computers.protection.confirmBody')}</p>}
-        confirmLabel={t('settings.computers.protection.confirmLabel')}
-        onClose={() => setProtecting(false)}
-        onConfirm={() => {
-          setProtecting(false);
-          void store({ ...view, browserProtection: false });
-        }}
-      />
     </SettingsPage>
   );
 }

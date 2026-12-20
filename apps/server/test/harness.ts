@@ -36,6 +36,9 @@ export async function startYana(options: Partial<Config> = {}) {
     FILES_DIR: mkdtempSync(join(tmpdir(), 'yana-files-')),
     WEB_ALLOW_LOOPBACK: true,
     APPROVAL_PRACTICE: 'off',
+    // No secret: computers are off, unless a test gives its own computer service.
+    COMPUTERS_URL: 'http://computers.invalid',
+    COMPUTERS_SECRET: '',
     ...options,
   };
   let app: NestFastifyApplication = await createApp(config, db.db);
