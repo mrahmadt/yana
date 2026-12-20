@@ -39,6 +39,7 @@ import { DB } from '../tokens';
 import { RoutineHooks } from './hooks';
 import { mine, missing, RoutinesService } from './routines.service';
 import { ManualRuns } from './run';
+import { runView } from './run-view';
 
 const scope = (request: AuthedRequest, assistantId: string) => ({ userId: request.user?.id ?? '', assistantId });
 
@@ -183,22 +184,7 @@ export class RoutinesController {
       id,
       rows.map(({ run }) => run.id),
     );
-    return rows.map(({ run }) => ({
-      id: run.id,
-      dueAt: run.dueAt.toISOString(),
-      firedAt: run.firedAt.toISOString(),
-      startedAt: run.startedAt?.toISOString(),
-      finishedAt: run.finishedAt?.toISOString(),
-      retryAt: run.retryAt?.toISOString() ?? null,
-      retried: run.retried,
-      failure: run.failure,
-      timeZone: run.timeZone,
-      missed: run.missed,
-      manual: run.manual,
-      events: run.events,
-      status: run.status,
-      usage: usage.get(run.id),
-    }));
+    return rows.map(({ run }) => runView(run, usage.get(run.id)));
   }
 
   @Post(':routineId/runs')

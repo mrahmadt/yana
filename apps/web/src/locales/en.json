@@ -1582,6 +1582,39 @@
     "couldntFinish": "Couldn’t finish",
     "paused": "Paused"
   },
+  "runActivity": {
+    "title": "Activity",
+    "result": "Result",
+    "status": {
+      "all": "All results",
+      "failed": "Failed",
+      "active": "Running or waiting",
+      "reported": "Reported or sent",
+      "quiet": "Nothing to report",
+      "other": "Skipped or stopped"
+    },
+    "period": "Period",
+    "days": {
+      "1": "Last 24 hours",
+      "7": "Last 7 days",
+      "30": "Last 30 days"
+    },
+    "search": "Search",
+    "clearSearch": "Clear search",
+    "limit": "Runs of your routines in this space. Each routine keeps its last 20 runs.",
+    "empty": "No runs in this period",
+    "emptyHint": "When your routines run, each run shows here with its result.",
+    "noMatches": "No runs match",
+    "noMatchesHint": "Try another result, period or search.",
+    "more": "Show more",
+    "loadFailed": "Couldn’t load activity.",
+    "running": "Running",
+    "waiting": "Waiting for the AI service",
+    "line": "{{result}} · {{when}} · {{assistant}}",
+    "open": "Open History of {{name}}",
+    "loading": "Loading activity…",
+    "nextTry": "Next try {{at}}"
+  },
   "shell": {
     "loadFailed": "Yana could not load your account.",
     "checkAccess": "Check remote access again",

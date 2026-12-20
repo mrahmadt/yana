@@ -25,6 +25,7 @@ import { OpenWorkController } from './open-work/open-work.controller';
 import { OpenWorkService } from './open-work/open-work.service';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
+import { RoutineActivityController } from './routines/activity.controller';
 import { RoutineHooks } from './routines/hooks';
 import { RoutinesController } from './routines/routines.controller';
 import { RoutinesService } from './routines/routines.service';
@@ -60,6 +61,7 @@ export class AppModule {
         PeopleController,
         SavedRepliesController,
         RoutinesController,
+        RoutineActivityController,
         SnoozeController,
         AboutYouSuggestionsController,
         ChatController,

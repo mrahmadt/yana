@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useTranslation } from 'react-i18next';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { ActivityPage } from './app/activity-page';
 import { AssistantInstructionsPage, AssistantModelPage, AssistantProfilePage } from './app/assistant-settings';
 import { FilesPage } from './app/files-page';
 import { MemoryPage } from './app/memory-page';
@@ -53,6 +54,7 @@ function App() {
               <Route path="a/:assistantId" element={<AssistantPage />} />
               <Route path="a/:assistantId/files" element={<FilesPage />} />
               <Route path="saved-replies" element={<SavedRepliesPage />} />
+              <Route path="activity" element={<ActivityPage />} />
               <Route path="new-assistant" element={<NewAssistantPage />} />
               <Route
                 path="groups"
