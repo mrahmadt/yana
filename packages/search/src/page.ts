@@ -161,6 +161,7 @@ function get(
   options: ReadOptions,
   signal: AbortSignal,
   headers: Record<string, string> = { 'user-agent': USER_AGENT, accept: ACCEPT },
+  send?: { method: string; body?: string },
 ): Promise<Answer> {
   const host = url.hostname.replace(/^\[|\]$/g, '');
   // A literal address is checked here: no name is looked up for it.
@@ -171,7 +172,7 @@ function get(
     const request = client.request(
       url,
       {
-        method: 'GET',
+        method: send?.method ?? 'GET',
         // A fresh agent of its own: never a proxy from the environment, never a connection kept from another read.
         agent: url.protocol === 'https:' ? new https.Agent({ keepAlive: false }) : new http.Agent({ keepAlive: false }),
         lookup: guardedLookup(options.allowAddress),
@@ -186,7 +187,7 @@ function get(
       else if (signal.aborted) reject(new PageError('timeout', 'The page took too long to answer.'));
       else reject(new PageError('network', 'The page could not be reached.'));
     });
-    request.end();
+    request.end(send?.body);
   });
 }
 
@@ -442,20 +443,37 @@ export async function readPage(raw: string, options: ReadOptions = {}): Promise<
 // it is not text.
 export type Sent = { status: number; type: string; location: string | null; text: string | null };
 
-// One GET with the caller's headers, such as a saved key's, to a public address checked as a page read's is. A redirect
-// is reported, never followed, so the headers go nowhere else. An error status still gives its text: an API explains
-// its errors there.
-export async function sendOnce(raw: string, options: ReadOptions & { headers: Record<string, string> }): Promise<Sent> {
+// One request with the caller's headers, such as a saved key's, to a public address checked as a page read's is: a GET,
+// or another method with a JSON body. A redirect is reported, never followed, so the headers go nowhere else. An error
+// status still gives its text: an API explains its errors there.
+export async function sendOnce(
+  raw: string,
+  options: ReadOptions & {
+    headers: Record<string, string>;
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    json?: string;
+  },
+): Promise<Sent> {
   const deadline = AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
   const url = checkedUrl(raw);
   let answer: Answer;
   try {
-    answer = await get(url, options, signal, {
-      'user-agent': USER_AGENT,
-      accept: 'application/json, text/*;q=0.9, */*;q=0.1',
-      ...options.headers,
-    });
+    answer = await get(
+      url,
+      options,
+      signal,
+      {
+        'user-agent': USER_AGENT,
+        accept: 'application/json, text/*;q=0.9, */*;q=0.1',
+        ...options.headers,
+        ...(options.json !== undefined && {
+          'content-type': 'application/json',
+          'content-length': String(Buffer.byteLength(options.json)),
+        }),
+      },
+      { method: options.method ?? 'GET', body: options.json },
+    );
   } catch (error) {
     if (error instanceof PageError) throw error;
     throw new PageError(signal.aborted ? 'timeout' : 'network', 'The service could not be reached.');

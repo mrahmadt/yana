@@ -2111,7 +2111,7 @@ export default interface Resources {
       "more": "More actions for {{title}}",
       "noMatches": "No items match",
       "noMatchesHint": "Try another word.",
-      "notYet": "Your assistants can now read from services with your API keys, in chat. Changes, logins, cards and the rest come in later versions of Yana; until then they stay sealed here.",
+      "notYet": "Your assistants can now use services with your API keys, in chat: they read at once, and ask you before a change. Logins, cards and the rest come in later versions of Yana; until then they stay sealed here.",
       "note": {
         "addTitle": "Add a secure note",
         "detail": "Only you can see it",

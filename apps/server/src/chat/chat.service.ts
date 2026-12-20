@@ -2466,7 +2466,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
       }),
       ...(run.choices.vault &&
-        this.vault.tools({
+        (await this.vault.tools({
           userId: person.id,
           spaceId: space.id,
           assistantId: assistant.id,
@@ -2476,7 +2476,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
           },
           allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
-        })),
+        }))),
       ...(run.choices.fileTools &&
         fileTools({
           userId: person.id,
