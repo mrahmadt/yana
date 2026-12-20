@@ -149,7 +149,7 @@ export default interface Resources {
         "messageCounts": "Sending a message counts as Deny.",
         "title": "<name>{{name}}</name> wants to {{action}}"
       },
-      "asked": "{{name}} asked",
+      "asked": "<name>{{name}}</name> asked",
       "chatWith": "Chat with {{name}}",
       "code": "Code",
       "commands": {
@@ -304,6 +304,7 @@ export default interface Resources {
       "tryAgain": "Try again",
       "waiting": "Waiting for the current reply",
       "wholeSearch": "Full search",
+      "wholeTask": "Whole task",
       "yesterday": "Yesterday {{time}}"
     },
     "common": {

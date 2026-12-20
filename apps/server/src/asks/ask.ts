@@ -9,7 +9,7 @@ import { ASK_MAX, dayOf, instructionsFor, recallBlock, stampOf } from '../chat/i
 import { messageView } from '../chat/message-view';
 import { outputShare, rawMessage, rawTokens, roomOf, UNCALIBRATED } from '../chat/size';
 import { modelTools, type RunTool, type ToolOutcome, toolFailed, toolsTextOf } from '../chat/tools';
-import { AllowedAddresses, addressesIn } from '../chat/web-addresses';
+import { AllowedAddresses } from '../chat/web-addresses';
 import { webTools } from '../chat/web-tools';
 import type { Config } from '../config';
 import type { Db } from '../db';
@@ -103,6 +103,8 @@ export class AskWork {
     mainName: string;
     workflowId: string;
     team: TeamMember[];
+    // Whether a page that the person wrote in the main assistant's chat may be read; without it, any address may.
+    allowed?: (url: string) => Promise<string | null>;
   }): RunTool {
     const labels = teamLabels(context.team);
     const Input = z.object({
@@ -126,7 +128,7 @@ export class AskWork {
       completed: () => {
         asked += 1;
       },
-      run: async (raw, { signal, callId }): Promise<ToolOutcome> => {
+      run: async (raw, { signal, callId, show }): Promise<ToolOutcome> => {
         const input = Input.parse(raw);
         const member = context.team[labels.indexOf(input.assistant)];
         const name = member?.name ?? input.assistant;
@@ -140,16 +142,23 @@ export class AskWork {
         if (!member) return failed('No assistant of that name.', `Couldn’t ask ${name}`);
         const askId = `${context.workflowId}:${callId ?? ''}`;
         const done = (answer: string): ToolOutcome => ({
-          output: { assistant: name, answer: answer.slice(0, ANSWER_TO_MODEL) },
+          output: {
+            assistant: name,
+            answer:
+              answer.length > ANSWER_TO_MODEL
+                ? `${answer.slice(0, ANSWER_TO_MODEL)}\n[Cut here; the whole answer is in ${name}'s chat.]`
+                : answer,
+          },
           status: 'done',
           summary: `Asked ${name}: ${short(input.task)}`,
           ask: { assistantId: member.id, name, answer: answer.slice(0, ANSWER_ON_LINE) },
         });
+        const limit = AbortSignal.timeout(this.config.ASK_WAIT_MS ?? ASK_WAIT_MS);
         try {
           // Answered already, before a restart: the same answer, and nothing runs again.
-          const saved = callId ? await this.answered(member.id, askId) : null;
+          const saved = callId ? await this.answered(context.userId, member.id, askId) : null;
           if (saved !== null) return done(saved);
-          const limit = AbortSignal.timeout(this.config.ASK_WAIT_MS ?? ASK_WAIT_MS);
+          show?.(`Asking ${name}…`);
           const answer = await this.perform(
             context.userId,
             context.spaceId,
@@ -157,13 +166,13 @@ export class AskWork {
             context.mainName,
             input.task,
             AbortSignal.any([signal, limit]),
+            context.allowed,
           );
           await this.deliver(context, member.id, askId, input.task, answer);
           return done(answer);
         } catch (error) {
           if (signal.aborted) return failed('The reply was stopped, so the ask ended.', `Stopped asking ${name}`);
-          if (error instanceof DOMException && error.name === 'TimeoutError')
-            return failed(`${name} did not finish within 5 minutes.`, `${name} didn’t finish in time`);
+          if (limit.aborted) return failed(`${name} did not finish within 5 minutes.`, `${name} didn’t finish in time`);
           if (error instanceof AskFailure || error instanceof AiError)
             return failed(`${name} could not answer: ${error.message}`, `${name} couldn’t answer: ${error.message}`);
           this.logger.error(`An ask failed: ${kindOf(error)}`);
@@ -174,18 +183,32 @@ export class AskWork {
   }
 
   // The answer of an ask that was delivered already, from its card; null when there is none.
-  private async answered(assistantId: string, askId: string): Promise<string | null> {
+  private async answered(userId: string, assistantId: string, askId: string): Promise<string | null> {
     const [row] = await this.db
       .select({ text: messages.text })
       .from(messages)
       .innerJoin(chats, eq(chats.id, messages.chatId))
-      .where(and(eq(chats.assistantId, assistantId), sql`${messages.routine}->>'askId' = ${askId}`))
+      .where(
+        and(
+          eq(chats.userId, userId),
+          eq(chats.assistantId, assistantId),
+          sql`${messages.routine}->>'askId' = ${askId}`,
+        ),
+      )
       .limit(1);
     return row ? row.text : null;
   }
 
   // The asked assistant's turn: its finished answer. Throws an AskFailure or an AiError with a sentence for the person.
-  async perform(userId: string, spaceId: string, assistantId: string, by: string, task: string, signal: AbortSignal) {
+  async perform(
+    userId: string,
+    spaceId: string,
+    assistantId: string,
+    by: string,
+    task: string,
+    signal: AbortSignal,
+    allowed?: (url: string) => Promise<string | null>,
+  ) {
     const [owner] = await this.db
       .select({ assistant: assistants, space: spaces, person: user })
       .from(assistants)
@@ -275,8 +298,9 @@ export class AskWork {
       .filter(Boolean)
       .join('\n\n');
     const room = roomOf(window, maxOutput);
+    // The task is the main assistant's words, not the person's: its addresses are not opened unless the person wrote
+    // them in that chat (`allowed`). What this turn's own searches find may be read.
     const addresses = new AllowedAddresses();
-    for (const url of addressesIn(task)) addresses.add(url);
     // A page that a search found, or that the AI's own search cited, may be read.
     const cite = (source: { url: string }) => addresses.add(source.url);
     let pageRoom = 0;
@@ -287,7 +311,9 @@ export class AskWork {
         used: (text) => {
           pageRoom = Math.max(0, pageRoom - rawTokens(text) * 4);
         },
-        ...(this.config.WEB_ADDRESS_RULE !== 'off' && { allowed: async (url: string) => addresses.find(url) }),
+        ...(this.config.WEB_ADDRESS_RULE !== 'off' && {
+          allowed: async (url: string) => addresses.find(url) ?? (await allowed?.(url)) ?? null,
+        }),
         allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
       }),
       ...(mode === 'advanced' && { memory_search: memorySearch(this.facts, assistant.id) }),
