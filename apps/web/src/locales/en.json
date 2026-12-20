@@ -89,6 +89,7 @@
     "done_one": "Done · {{count}}",
     "done_other": "Done · {{count}}",
     "doneOn": "Done {{date}}",
+    "reminder": "Reminder: <when></when>",
     "empty": "Nothing open",
     "emptyText": "When <name>{{name}}</name> promises to do something later, it appears here.",
     "moreActions": "More actions for {{title}}",
@@ -342,7 +343,8 @@
     "openWork": {
       "label": "Can read open work",
       "hint": "Each run gets a read-only copy of {{name}}’s open work and sends it to the task’s model.",
-      "row": "Reads open work"
+      "row": "Reads open work",
+      "reminder": "For open work: <title>{{title}}</title>"
     },
     "ideas": {
       "title": "Start with an idea",
