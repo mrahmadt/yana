@@ -646,7 +646,7 @@ export const AssistantComputerPage = withAssistant(function ComputerPage({ assis
     await queryClient.invalidateQueries({ queryKey: ['assistant', assistant.id] });
     await queryClient.invalidateQueries({ queryKey: ['computer', assistant.id] });
     // A problem that the state already shows is not shown again below it.
-    if (queryClient.getQueryData<ComputerView>(['computer', assistant.id])?.state !== 'problem') setError(failure);
+    if (queryClient.getQueryData<ComputerView>(['computer', assistant.id])?.problem !== failure) setError(failure);
     setBusy(null);
   };
   const view = computer.data;
