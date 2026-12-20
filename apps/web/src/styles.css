@@ -1889,6 +1889,22 @@ a {
   overflow-wrap: anywhere;
 }
 
+/* A command and the end of its output, as the computer printed them. */
+.tool-line-command {
+  margin: 0;
+  margin-inline-start: calc(var(--space-16) + var(--space-8));
+  padding: var(--space-8) var(--space-12);
+  max-block-size: calc(var(--space-16) * 20);
+  overflow: auto;
+  border-radius: var(--radius-control);
+  background: var(--color-subtle);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* The pictures of a page read: whole, within the chat's width and the picture height, with words and site below. */
 .tool-line-pictures {
   display: flex;

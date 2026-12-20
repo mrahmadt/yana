@@ -108,6 +108,18 @@ export type ToolCall = {
   // decision is the suggestion's own (`POST /api/about-you-suggestions/:id`), given when the chat is read and in the
   // answer's message. With no decision, the card waits. `replaces`: the piece of About you that `content` changes.
   aboutYou?: AboutYouCard;
+  // A command on the assistant's computer (`computer_run`): the whole command, how it ended and the end of its output,
+  // with the space's vault values taken out.
+  computer?: ComputerRun;
+};
+
+export type ComputerRun = {
+  command: string;
+  // Null when it did not get to run (the computer could not start, say).
+  exitCode: number | null;
+  output: string;
+  timedOut?: boolean;
+  stopped?: boolean;
 };
 
 export type AboutYouCard = { id: string; content: string; replaces?: string; decision?: AboutYouDecision };

@@ -38,6 +38,7 @@ import {
   Search,
   SendHorizontal,
   Square,
+  SquareTerminal,
   Volume2,
 } from 'lucide-react';
 import {
@@ -1204,6 +1205,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   vault_ask_key: KeyRound,
   vault_keys: KeyRound,
   vault_request: KeyRound,
+  computer_run: SquareTerminal,
 };
 
 // The assistant whose chat this is, for the links of its calls (Open work).
@@ -1363,11 +1365,14 @@ function CallLine({
   const { t } = useTranslation();
   // A call that was not allowed (denied, stopped, replaced by a message, expired) is not an error: a muted sign says so.
   const refused = Boolean(call.approval?.decision && call.approval.decision !== 'allowed');
+  // A command that ran but did not succeed is marked as a failure, though the reply goes on.
+  const command = call.status === 'running' ? undefined : call.computer;
+  const commandFailed = Boolean(command && (command.exitCode !== 0 || command.timedOut || command.stopped));
   const Icon = refused
     ? Ban
     : call.status === 'running'
       ? Loader2
-      : call.status === 'failed'
+      : call.status === 'failed' || commandFailed
         ? CircleAlert
         : call.status === 'waiting'
           ? Hand
@@ -1385,7 +1390,7 @@ function CallLine({
   // A search whose line shows only the start of its query opens to all of it, also when it found nothing.
   // For a batch, the line only shows the first query.
   const queries = call.queries ?? (call.query && !call.summary.endsWith(call.query) ? [call.query] : []);
-  const more = found || queries.length > 0;
+  const more = found || queries.length > 0 || Boolean(command);
   const [open, setOpen] = useState(false);
   const listId = useId();
   return (
@@ -1424,11 +1429,13 @@ function CallLine({
               {' · '}
               <TextToggle
                 label={
-                  found
-                    ? t('chat.results', { count: links.length })
-                    : queries.length > 1
-                      ? t('chat.searches', { count: queries.length })
-                      : t('chat.wholeSearch')
+                  command
+                    ? t('chat.commandDetails')
+                    : found
+                      ? t('chat.results', { count: links.length })
+                      : queries.length > 1
+                        ? t('chat.searches', { count: queries.length })
+                        : t('chat.wholeSearch')
                 }
                 expanded={open}
                 controls={listId}
@@ -1446,6 +1453,23 @@ function CallLine({
               {query}
             </p>
           ))}
+          {command && (
+            <>
+              <pre className="tool-line-command" dir="ltr">
+                {command.command}
+              </pre>
+              <p className="tool-line-query supporting">
+                {command.exitCode === null ? t('chat.commandNotRun') : t('chat.exitCode', { code: command.exitCode })}
+                {command.timedOut && ` · ${t('chat.commandTimedOut')}`}
+                {command.stopped && ` · ${t('chat.commandStopped')}`}
+              </p>
+              {command.output && (
+                <pre className="tool-line-command" dir="ltr">
+                  {command.output}
+                </pre>
+              )}
+            </>
+          )}
           {found && (
             <ol className="tool-line-links">
               {links.map((link) => (

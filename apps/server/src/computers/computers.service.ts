@@ -6,14 +6,14 @@ import {
   Logger,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, computerRemovals, computers, spaces, user } from '../db/schema';
+import { assistants, computerCalls, computerRemovals, computers, spaces, user } from '../db/schema';
 import { ServerSettingsService, sizeOf } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
-import { type ComputerClient, ComputerServiceError, computerClient } from './client';
+import { type ComputerClient, ComputerServiceError, computerClient, type RunResult, type RunSpec } from './client';
 
 const MINUTE_MS = 60_000;
 // Failures that stay until someone acts; the others (no room, the service away) pass, and the next start tries again.
@@ -31,6 +31,13 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   private ticking: Promise<void> | null = null;
   // Whether the last check found the service away, so that it is logged once and again when it is back.
   private away = false;
+  // Assistants whose computer is working for them now, with how many commands: it is not put to sleep under them.
+  private readonly busy = new Map<string, number>();
+
+  // Whether this server has computers at all.
+  get on(): boolean {
+    return this.client !== null;
+  }
 
   constructor(
     @Inject(CONFIG) config: Config,
@@ -84,12 +91,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       .where(eq(assistants.id, assistantId));
     if (!assistant) throw new ComputerServiceError('gone', 'This assistant no longer exists');
     if (!assistant.enabled) throw new ComputerServiceError('disabled', 'Turn on the computer first');
-    const [space] = await this.db
-      .select({ timeZone: spaces.timeZone })
-      .from(spaces)
-      .where(eq(spaces.id, assistant.spaceId));
-    const [person] = await this.db.select({ timeZone: user.timeZone }).from(user).where(eq(user.id, assistant.userId));
-    const timeZone = space?.timeZone ?? person?.timeZone ?? (await this.settings.get()).timeZone;
+    const timeZone = await this.timeZoneOf(assistant);
     const size = sizeOf(await this.serverSettings.computers());
     await this.db
       .insert(computers)
@@ -117,6 +119,75 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       .update(computers)
       .set({ state: 'ready', problem: null, problemCode: null, lastUsedAt: new Date() })
       .where(eq(computers.assistantId, assistantId));
+  }
+
+  // The space's time zone, else the person's, else the server's.
+  private async timeZoneOf(assistant: { spaceId: string; userId: string }): Promise<string> {
+    const [space] = await this.db
+      .select({ timeZone: spaces.timeZone })
+      .from(spaces)
+      .where(eq(spaces.id, assistant.spaceId));
+    const [person] = await this.db.select({ timeZone: user.timeZone }).from(user).where(eq(user.id, assistant.userId));
+    return space?.timeZone ?? person?.timeZone ?? (await this.settings.get()).timeZone;
+  }
+
+  // Runs one of the assistant's commands on its computer and waits for it. A computer that is not running is started
+  // first, and `state` is told before and after; one in Problem fails at once with its reason. While the command runs, the computer
+  // is not put to sleep. `signal` (Stop in the chat) ends the command on the computer.
+  async run(
+    assistantId: string,
+    input: Omit<RunSpec, 'timeZone'>,
+    signal: AbortSignal,
+    state: (now: 'starting' | 'running') => void,
+  ): Promise<RunResult> {
+    const client = this.need();
+    const [assistant] = await this.db
+      .select({ spaceId: assistants.spaceId, userId: assistants.userId })
+      .from(assistants)
+      .where(eq(assistants.id, assistantId));
+    if (!assistant) throw new ComputerServiceError('gone', 'This assistant no longer exists');
+    const [row] = await this.db.select().from(computers).where(eq(computers.assistantId, assistantId));
+    if (row?.state === 'problem')
+      throw new ComputerServiceError(row.problemCode ?? 'docker', row.problem ?? 'The computer has a problem');
+    this.busy.set(assistantId, (this.busy.get(assistantId) ?? 0) + 1);
+    try {
+      const spec = { ...input, timeZone: await this.timeZoneOf(assistant) };
+      const wake = async () => {
+        state('starting');
+        await this.start(assistantId);
+        state('running');
+      };
+      if (!(await client.one(assistantId)).running) await wake();
+      else await this.touch(assistantId);
+      try {
+        return await client.run(assistantId, spec, signal);
+      } catch (error) {
+        // Put to sleep between the check and the command: woken once more.
+        if (!(error instanceof ComputerServiceError && error.code === 'asleep')) throw error;
+        await wake();
+        return await client.run(assistantId, spec, signal);
+      }
+    } finally {
+      const left = (this.busy.get(assistantId) ?? 1) - 1;
+      if (left > 0) this.busy.set(assistantId, left);
+      else this.busy.delete(assistantId);
+      await this.touch(assistantId).catch(() => {});
+    }
+  }
+
+  private async touch(assistantId: string) {
+    await this.db.update(computers).set({ lastUsedAt: new Date() }).where(eq(computers.assistantId, assistantId));
+  }
+
+  // Records a reply's command before it is sent. False: it was recorded before, by a try of the reply that a restart
+  // ended, so it may have run already.
+  async firstSend(workflowId: string, callId: string): Promise<boolean> {
+    const added = await this.db
+      .insert(computerCalls)
+      .values({ workflowId, callId })
+      .onConflictDoNothing()
+      .returning({ callId: computerCalls.callId });
+    return added.length > 0;
   }
 
   async stop(assistantId: string): Promise<void> {
@@ -180,6 +251,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     }
     if (this.away) this.logger.log('The computer service answers again');
     this.away = false;
+    await this.db.delete(computerCalls).where(lt(computerCalls.createdAt, new Date(Date.now() - 24 * 60 * MINUTE_MS)));
     // What was removed is listed again without it.
     if (await this.removeWaiting(client)) listed = await client.list();
     if (listed.length === 0) return;
@@ -210,7 +282,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
           if (!removing.has(each.assistantId)) await client.remove(each.assistantId, true);
           continue;
         }
-        if (!each.running) continue;
+        if (!each.running || (assistant.enabled && this.busy.has(each.assistantId))) continue;
         const row = rowsById.get(each.assistantId);
         const idle = (row?.lastUsedAt.getTime() ?? 0) < idleBefore;
         if (!assistant.enabled || (idle && row?.state !== 'starting')) await this.stop(each.assistantId);

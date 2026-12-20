@@ -20,6 +20,7 @@ export type ToolOutcome = {
   reminder?: ToolCall['reminder'];
   proposal?: ToolCall['proposal'];
   aboutYou?: ToolCall['aboutYou'];
+  computer?: ToolCall['computer'];
   // A picture that the call gives the model beside `output`: read when the request is sent, never kept as bytes. And
   // pictures of a PDF's pages, and a PDF as itself, the same way.
   image?: ImageRef;
@@ -31,15 +32,23 @@ export type ToolOutcome = {
 export type RunTool = {
   description: string;
   input: z.ZodType;
-  pending: string;
+  // The line while it runs, which may name what the call does.
+  pending: string | ((input: unknown) => string);
   // Whether this call needs the person's approval, and what the card says. Null: it runs without asking. Written by code
   // from the call's input, never by the model, so the card shows what will really run. `action` completes
   // "{{name}} wants to …" and "Not allowed: …".
   approval?: (input: unknown) => { action: string; detail?: string; keyAsk?: VaultKeyAsk } | null;
   completed?: (outcome: ToolOutcome) => void;
-  // `signal`: aborts when the reply is stopped; `callId`: identifies a call across steps of the reply.
-  run(input: unknown, context: { signal: AbortSignal; callId?: string; step?: number }): Promise<ToolOutcome>;
+  // `signal`: aborts when the reply is stopped; `callId`: identifies a call across steps of the reply; `progress`: puts
+  // another line on the running call, as "Starting the computer…".
+  run(
+    input: unknown,
+    context: { signal: AbortSignal; callId?: string; step?: number; progress?: (summary: string) => void },
+  ): Promise<ToolOutcome>;
 };
+
+export const pendingLine = (tool: RunTool | undefined, input: unknown) =>
+  !tool ? undefined : typeof tool.pending === 'string' ? tool.pending : tool.pending(input);
 
 export function addSource(sources: ChatMessage['sources'], { url, title }: { url: string; title: string }) {
   if (sources.length < 20 && /^https?:\/\//i.test(url) && !sources.some((source) => source.url === url))
@@ -79,6 +88,7 @@ export function modelTools(
       call: { id: string; step: number },
     ) => Promise<{ allowed: true } | { allowed: false; result: ToolOutcome }>;
     started?: (name: string) => void;
+    progress?: (callId: string, summary: string) => void;
     running?: Set<Promise<unknown>>;
     outcomes?: Map<string, ToolOutcome & { name: string }>;
     forModelContent?: ChatTool['forModelContent'];
@@ -137,7 +147,12 @@ export function modelTools(
         if (options.signal.aborted)
           return { output: { error: 'The reply was stopped, so this did not run.' }, status: 'failed', summary: '' };
         options.started?.(name);
-        const pending = tool.run(input, { signal: options.signal, callId, step });
+        const pending = tool.run(input, {
+          signal: options.signal,
+          callId,
+          step,
+          progress: (summary) => options.progress?.(callId, summary),
+        });
         options.running?.add(pending);
         try {
           const outcome = await pending;

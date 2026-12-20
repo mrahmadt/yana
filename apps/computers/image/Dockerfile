@@ -31,7 +31,9 @@ RUN groupadd -g 1000 yana && useradd -m -u 1000 -g 1000 -s /bin/bash yana \
 COPY chrome-policy.json /etc/opt/chrome/policies/managed/yana.json
 COPY chrome-policy.json /etc/chromium/policies/managed/yana.json
 COPY start.sh /usr/local/bin/yana-start
-RUN chmod 755 /usr/local/bin/yana-start
+COPY run.sh /usr/local/bin/yana-run
+COPY run-stop.sh /usr/local/bin/yana-run-stop
+RUN chmod 755 /usr/local/bin/yana-start /usr/local/bin/yana-run /usr/local/bin/yana-run-stop
 WORKDIR /home/yana
 # tini signals only the start script, which closes the browser before the desktop.
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/yana-start"]

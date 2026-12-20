@@ -86,6 +86,36 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     expect(edit.output.trim()).toBe('from-a\nfrom-b');
   });
 
+  it('runs commands: exit code, folder, time zone, sudo, time limit, Stop and long output', async () => {
+    const run = (command: string, more: { cwd?: string; timeoutSeconds?: number } = {}, signal?: AbortSignal) =>
+      service.run(
+        a,
+        { runId: randomUUID(), command, cwd: '/home/yana', timeoutSeconds: 30, timeZone: 'Asia/Riyadh', ...more },
+        signal,
+      );
+    const first = await run('mkdir -p /tmp/w && cd /tmp/w && date +%Z && sudo id -un && echo oops >&2; exit 0');
+    expect(first).toMatchObject({ code: 0, output: '+03\nroot\noops\n', timedOut: false, stopped: false });
+    expect(await run('cd /tmp/w; pwd; false')).toMatchObject({ code: 1, cwd: '/tmp/w' });
+    // A program left running in the background does not hold the command open.
+    const started = Date.now();
+    expect((await run('sleep 120 >/dev/null 2>&1 & echo left')).output).toBe('left\n');
+    expect(Date.now() - started).toBeLessThan(5000);
+    await run('pkill -u yana -x sleep || true');
+
+    const limited = await run('echo before; sudo sleep 301 & sleep 302', { timeoutSeconds: 2 });
+    expect(limited).toMatchObject({ timedOut: true, output: 'before\n' });
+    const stop = new AbortController();
+    const stopping = run('echo go; sudo sleep 303; sleep 304', {}, stop.signal);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    stop.abort();
+    expect(await stopping).toMatchObject({ stopped: true, output: 'go\n' });
+    expect((await run('pgrep -c -f "sleep 30[1-4]" || true')).output.trim()).toBe('0');
+
+    const long = await run('seq 1 300000');
+    expect(long.outputBytes).toBe(1_988_895);
+    expect(long.output).toMatch(/^1\n2\n[\s\S]*bytes left out[\s\S]*\n300000\n$/);
+  });
+
   it('removes everything of an assistant, then the space folder', async () => {
     await service.remove(a);
     await service.remove(b);

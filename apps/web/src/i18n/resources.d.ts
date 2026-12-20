@@ -150,6 +150,10 @@ export default interface Resources {
       },
       "chatWith": "Chat with {{name}}",
       "code": "Code",
+      "commandDetails": "Details",
+      "commandNotRun": "It did not run",
+      "commandStopped": "Stopped",
+      "commandTimedOut": "Ended at its time limit",
       "commands": {
         "about": "About",
         "backgroundModel": "Background",
@@ -249,6 +253,7 @@ export default interface Resources {
       "couldNotRead": "Couldn’t read aloud",
       "dateAndTime": "{{date}}, {{time}}",
       "deviceSampleFailed": "This device could not read the sample.",
+      "exitCode": "Exit code {{code}}",
       "failed": "This reply failed.",
       "joined": "Added to the current task",
       "jumpToLatest": "Jump to latest",
