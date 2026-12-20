@@ -18,6 +18,7 @@ import {
   ChevronDown,
   Eye,
   EyeOff,
+  FileUp,
   Hand,
   KeyRound,
   LogIn,
@@ -42,6 +43,7 @@ import { formatDate } from '../i18n/format';
 import { useAssistants } from './data';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
+import { ImportDialog } from './vault-import';
 import { LoginDetails, LoginForm } from './vault-login';
 import { Detail, NO_FILL, SecretDetail, Unlocked } from './vault-parts';
 
@@ -63,6 +65,7 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
   const team = useAssistants(spaceId);
   const assistants = team.data ?? [];
   const [editing, setEditing] = useState<VaultItem | AddableKind | null>(null);
+  const [importing, setImporting] = useState(false);
   const location = useLocation();
   const flash = (location.state as { flash?: Flash } | null)?.flash;
 
@@ -139,7 +142,7 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
             </Notice>
           )}
           {items.length === 0 ? (
-            <Empty onAdd={setEditing} />
+            <Empty onAdd={setEditing} onImport={() => setImporting(true)} />
           ) : (
             <List items={items} assistants={assistants} base={base} path={path} spaceId={spaceId} onEdit={setEditing} />
           )}
@@ -176,17 +179,42 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
                     {t(`vault.kinds.${kind}.one`)}
                   </button>
                 );
-              })
+              }).concat(
+                <hr key="rule" className="menu-separator" />,
+                <button
+                  key="import"
+                  type="button"
+                  role="menuitem"
+                  className="menu-item"
+                  onClick={() => {
+                    closeMenu();
+                    setImporting(true);
+                  }}
+                >
+                  <FileUp size={16} aria-hidden="true" />
+                  {t('vault.import.title')}
+                </button>,
+              )
             }
           </MenuButton>
         ),
       )}
       {form}
+      {importing && (
+        <ImportDialog
+          path={path}
+          spaceId={spaceId}
+          spaceName={spaceName}
+          items={items}
+          limit={limit}
+          onClose={() => setImporting(false)}
+        />
+      )}
     </>
   );
 }
 
-function Empty({ onAdd }: { onAdd: (kind: AddableKind) => void }) {
+function Empty({ onAdd, onImport }: { onAdd: (kind: AddableKind) => void; onImport: () => void }) {
   const { t } = useTranslation();
   return (
     <>
@@ -211,6 +239,12 @@ function Empty({ onAdd }: { onAdd: (kind: AddableKind) => void }) {
           );
         })}
       </ul>
+      <div>
+        <Button onClick={onImport}>
+          <FileUp size={16} aria-hidden="true" />
+          {t('vault.import.title')}
+        </Button>
+      </div>
     </>
   );
 }

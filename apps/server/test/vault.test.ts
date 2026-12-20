@@ -435,6 +435,56 @@ describe('vault: API keys', () => {
     ).toMatch(/^backup:/);
   });
 
+  it('imports logins, skipping the ones it has and refusing what does not fit', async () => {
+    const home = await space('Import');
+    await owner.post(home.path, {
+      kind: 'login',
+      title: 'GitHub',
+      address: 'https://github.com',
+      username: 'omar',
+      password: 'x',
+    });
+    const logins = [
+      {
+        title: 'Amazon',
+        address: 'https://www.amazon.sa',
+        username: 'omar@example.com',
+        password: 'a',
+        totp: 'JBSWY3DPEHPK3PXP',
+      },
+      { title: 'GitHub again', address: 'https://github.com/login', username: 'OMAR', password: 'b' },
+      { title: 'Amazon twice', address: 'https://www.amazon.sa', username: 'omar@example.com', password: 'c' },
+      { title: 'Router', address: 'https://192.168.1.1', username: 'admin', password: 'd' },
+    ];
+    const result = await owner.post(`${home.path}/import`, { logins });
+    expect(result.status).toBe(201);
+    expect(result.json).toEqual({ added: 1, duplicates: 2, failed: 1 });
+    const items = (await owner.get(home.path)).json.items as { title: string; id: string; totp: unknown }[];
+    const amazon = items.find((item) => item.title === 'Amazon');
+    expect(amazon?.totp).toEqual({ digits: 6, period: 30 });
+    expect(
+      (await owner.get(`${home.path}/${amazon?.id}/history`)).json.map((event: { what: string }) => event.what),
+    ).toEqual(['imported']);
+    expect((await other.post(`${home.path}/import`, { logins })).status).toBe(404);
+
+    const { rows } = await yana.db.pool.query('select user_id from spaces where id = $1', [home.id]);
+    await yana.db.pool.query(
+      `insert into vault_items (user_id, space_id, kind, title, sealed)
+       select $1, $2, 'apiKey', 'Key ' || n, 'x' from generate_series(1, 997) as n`,
+      [rows[0].user_id, home.id],
+    );
+    const many = ['a', 'b', 'c'].map((name) => ({
+      title: name,
+      address: `https://${name}.example.com`,
+      username: '',
+      password: 'p',
+    }));
+    const full = await owner.post(`${home.path}/import`, { logins: many });
+    expect(full.status).toBe(409);
+    expect(full.json.message).toMatch(/room for 1 more/);
+    expect((await owner.get(home.path)).json.items).toHaveLength(999);
+  });
+
   it('keeps each vault to its person and its space, and goes with the space', async () => {
     const home = await space('Private');
     const elsewhere = await space('Elsewhere');

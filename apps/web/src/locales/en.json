@@ -1904,7 +1904,8 @@
       "field": {
         "shown": "{{field}} shown to you",
         "copied": "{{field}} copied by you"
-      }
+      },
+      "imported": "Imported from a file"
     },
     "loginDetail": "{{user}} · {{address}}",
     "login": {
@@ -1953,6 +1954,50 @@
       "backupKeep_other": "{{count}} codes saved: leave empty to keep them",
       "backupHint": "One per line. Only you can see them; no assistant uses them.",
       "removeBackup": "Remove the saved backup codes"
+    },
+    "import": {
+      "title": "Import logins from a file",
+      "intro": "Export your logins to a CSV file from your password manager or browser, then choose the file here. Yana reads the columns by their names, so most exports work: 1Password, Bitwarden, LastPass, Dashlane, Chrome, Edge, Firefox and Safari.",
+      "choose": "Choose a CSV file",
+      "private": "The file is read in this browser. Only the logins you import are sent to your Yana server, where they are sealed.",
+      "tooBig": "This file is larger than 5 MB. Export only your logins, then try again.",
+      "unreadable": "Couldn’t read this file. Choose the CSV file again.",
+      "notLogins": "This file has no logins Yana can read. It needs a website column and a password column: export your logins as CSV.",
+      "found_one": "{{count}} row found.",
+      "found_other": "{{count}} rows found.",
+      "noRoom_one": "This vault has room for {{count}} more item. Remove items first, or import a smaller file.",
+      "noRoom_other": "This vault has room for {{count}} more items. Remove items first, or import a smaller file.",
+      "toImport_one": "{{count}} login to import",
+      "toImport_other": "{{count}} logins to import",
+      "skipped_one": "{{count}} skipped",
+      "skipped_other": "{{count}} skipped",
+      "line": "Row {{line}}",
+      "reasons": {
+        "duplicate_one": "{{count}} is already in the vault (same site and user name):",
+        "duplicate_other": "{{count}} are already in the vault (same site and user name):",
+        "notHttps_one": "{{count}} uses an http:// address, which isn’t encrypted:",
+        "notHttps_other": "{{count}} use an http:// address, which isn’t encrypted:",
+        "insideNetwork_one": "{{count}} is for a site inside your network:",
+        "insideNetwork_other": "{{count}} are for sites inside your network:",
+        "noPassword_one": "{{count}} has no password:",
+        "noPassword_other": "{{count}} have no password:",
+        "noAddress_one": "{{count}} has no website address:",
+        "noAddress_other": "{{count}} have no website address:",
+        "notLogin_one": "{{count}} isn’t a login, such as a card or a note:",
+        "notLogin_other": "{{count}} aren’t logins, such as cards or notes:"
+      },
+      "badKeys_one": "{{count}} authenticator key couldn’t be read. That login comes without it; add the key on its page.",
+      "badKeys_other": "{{count}} authenticator keys couldn’t be read. Those logins come without them; add the keys on their pages.",
+      "who": "Every assistant in {{space}} may use them. Change that on each item.",
+      "back": "Back",
+      "run_one": "Import {{count}} login",
+      "run_other": "Import {{count}} logins",
+      "added_one": "{{count}} login added to {{space}}’s vault.",
+      "added_other": "{{count}} logins added to {{space}}’s vault.",
+      "notAdded_one": "{{count}} wasn’t added: it was already in the vault or couldn’t be checked.",
+      "notAdded_other": "{{count}} weren’t added: they were already in the vault or couldn’t be checked.",
+      "deleteFile": "Now delete {{file}} from your computer: it holds your passwords unprotected.",
+      "done": "Done"
     }
   }
 }
