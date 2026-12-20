@@ -43,6 +43,7 @@ import { AppController } from './spaces/app.controller';
 import { PeopleController } from './spaces/people.controller';
 import { SavedRepliesController } from './spaces/saved-replies.controller';
 import { AUTH, CONFIG, DB, SECRET_BOX } from './tokens';
+import { VaultController } from './vault/vault.controller';
 
 @Module({})
 // biome-ignore lint/complexity/noStaticOnlyClass: a Nest module is a class.
@@ -59,6 +60,7 @@ export class AppModule {
         AppController,
         PeopleController,
         SavedRepliesController,
+        VaultController,
         RoutinesController,
         SnoozeController,
         AboutYouSuggestionsController,

@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { ApiKeyInputSchema, apiKeyProblems, isInsideAddress, keyAddress } from './vault';
+
+const base = { title: 'Notion', address: 'https://api.notion.com', key: 'k', sentAs: 'bearer' as const };
+const problems = (change: Record<string, unknown>, editing = false) =>
+  apiKeyProblems(ApiKeyInputSchema.parse({ ...base, ...change }), editing);
+
+describe('vault checks', () => {
+  it('knows addresses inside a network', () => {
+    for (const host of [
+      '10.1.2.3',
+      '127.0.0.1',
+      '192.168.1.73',
+      '172.20.0.1',
+      '169.254.1.1',
+      '100.102.177.4',
+      '[::1]',
+      'fd7a::1',
+      'fe80::1',
+      '::ffff:10.0.0.1',
+    ])
+      expect(isInsideAddress(host), host).toBe(true);
+    for (const host of ['8.8.8.8', '172.32.0.1', 'api.notion.com', '2606:4700::1111'])
+      expect(isInsideAddress(host), host).toBe(false);
+  });
+
+  it('keeps an address as origin and path', () => {
+    expect(keyAddress('https://API.example.com:443/v1/')).toBe('https://api.example.com/v1');
+    expect(keyAddress('not an address')).toBeNull();
+  });
+
+  it('names the field and the problem', () => {
+    expect(problems({})).toEqual({});
+    expect(problems({ key: undefined }, true)).toEqual({});
+    expect(problems({ key: undefined })).toEqual({ key: 'keyMissing' });
+    expect(problems({ address: 'http://api.notion.com' })).toEqual({ address: 'addressNotHttps' });
+    expect(problems({ address: 'https://nas.lan' })).toEqual({ address: 'addressPrivate' });
+    expect(problems({ address: 'https://api.notion.com?x=1' })).toEqual({ address: 'addressHasExtras' });
+    expect(problems({ sentAs: 'header', headerName: 'X-API-Key', headers: [['x-api-key', '1']] })).toEqual({
+      headers: 'headersNotValid',
+    });
+    expect(problems({ sentAs: 'header', headerName: 'Host' })).toEqual({ headerName: 'headerNameNotAllowed' });
+  });
+});

@@ -883,3 +883,29 @@ export const openWork = pgTable(
   },
   (table) => [index('open_work_assistant_status_idx').on(table.assistantId, table.status)],
 );
+
+// An item of a space's vault. `sealed` holds the value sealed with SECRETS_KEY together with the item's id, so that a
+// sealed value copied to another row does not open. `details` holds only what is not secret (how a key is sent, the
+// fixed headers); `hint` the last four characters. No route returns `sealed` or the value.
+export const vaultItems = pgTable(
+  'vault_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['login', 'apiKey', 'card', 'contact', 'variable', 'note'] }).notNull(),
+    title: text('title').notNull(),
+    note: text('note').notNull().default(''),
+    address: text('address'),
+    details: jsonb('details').notNull().default({}),
+    sealed: text('sealed').notNull(),
+    hint: text('hint').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('vault_items_space_idx').on(table.spaceId, table.kind, table.title)],
+);

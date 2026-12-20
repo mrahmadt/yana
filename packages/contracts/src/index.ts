@@ -551,3 +551,4 @@ export * from './models';
 export * from './routines';
 export * from './speech';
 export * from './usage';
+export * from './vault';

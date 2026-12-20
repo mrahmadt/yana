@@ -1185,12 +1185,6 @@ export function LaterPage({
   );
 }
 
-export function SpaceLaterPage({ title, text }: { title: string; text: string }) {
-  const { space } = useSpace();
-  if (!space) return <Navigate to="/" replace />;
-  return <LaterPage group="space" groupName={space.name} title={title} text={text} />;
-}
-
 // An effort level's name and what it is for, in the interface's language.
 export const levelName = (level: EffortLevel) => i18n.t(`settings.effort.levels.${level}.name`);
 export const levelText = (level: EffortLevel) => i18n.t(`settings.effort.levels.${level}.text`);

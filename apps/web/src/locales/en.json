@@ -443,10 +443,6 @@
       "title": "Plugins",
       "text": "Add skills and connections (MCP servers), then choose which assistants can use them."
     },
-    "vault": {
-      "title": "Vault",
-      "text": "API keys, website logins and cards for this space's assistants. They use them without seeing the values."
-    },
     "approvals": {
       "title": "Approvals",
       "text": "Choose when assistants ask before they act: Ask, Auto (a safety check decides) or Never ask."
@@ -1668,5 +1664,112 @@
     "chatgptRule": "ChatGPT uses the matching model’s OpenAI API price. GitHub Copilot uses its own catalog price. These amounts let you compare plans with API keys.",
     "exceptions": "Your bill may differ. Estimates exclude subscription fees, discounts and separate tool charges.",
     "earlier": "For calls made before Yana saved prices, the estimate uses the first available prices after the update. Later price changes don’t affect it."
+  },
+  "vault": {
+    "title": "Vault",
+    "intro": "Keys, logins, cards and details that {{name}}’s assistants can use for you without seeing them. Only you can see this vault.",
+    "notYet": "Your assistants can’t use the vault yet. What you save here is kept sealed, and they can use it from a later version of Yana.",
+    "add": "Add an API key",
+    "loading": "Loading the vault…",
+    "loadFailed": "Couldn’t load the vault. Check your connection and try again.",
+    "tryAgain": "Try again",
+    "full": "This vault is full: {{count}} items. Remove an item before you add another.",
+    "emptyTitle": "Nothing in the vault yet",
+    "emptyText": "Save what your assistants will need to work for you.",
+    "kinds": {
+      "apiKey": {
+        "one": "API key",
+        "many": "API keys",
+        "hint": "A key that lets an assistant use a service, such as Notion or GitHub"
+      }
+    },
+    "search": "Search",
+    "searchHint": "Title, address or note",
+    "clearSearch": "Clear the search",
+    "noMatches": "No items match",
+    "noMatchesHint": "Try another word.",
+    "keyDetail": "{{address}} · ••••{{hint}}",
+    "more": "More actions for {{title}}",
+    "edit": "Edit",
+    "remove": "Remove",
+    "back": "Back to the vault",
+    "missing": "This item is no longer in the vault.",
+    "details": "Details",
+    "fields": {
+      "address": "Address",
+      "key": "Key",
+      "sent": "Sent",
+      "header": "Header {{name}}"
+    },
+    "masked": "••••••••{{hint}}",
+    "sent": {
+      "bearer": "As a bearer token (Authorization: Bearer …)",
+      "header": "In its own header: {{name}}",
+      "basic": "As Basic sign-in, user name {{name}}"
+    },
+    "showLater": "You can’t show or copy a saved key yet.",
+    "saved": "{{title}} saved.",
+    "removed": "{{title}} removed.",
+    "removeTitle": "Remove {{title}}?",
+    "removeBody": "Your assistants can no longer use it, and its key is erased now. This can’t be undone.",
+    "protects": {
+      "title": "What the vault protects",
+      "sealed": "Values are sealed on your Yana server. Each one opens only in its own item.",
+      "names": "Assistants see titles and notes, never values. A key is sent only to its own https address.",
+      "private": "Nobody else on this server, the admin included, can see your vault.",
+      "erased": "Removing an item erases its value at once.",
+      "limits": "It is not a perfect wall: whoever controls the server machine can read its database, and a service can misuse a key you give it."
+    },
+    "form": {
+      "addTitle": "Add an API key",
+      "editTitle": "Edit {{title}}",
+      "title": "Title",
+      "titleHint": "A name you’ll know it by, such as “Notion, work”.",
+      "address": "Service address",
+      "addressHint": "The key is sent only to this address and the pages under it.",
+      "addressPlaceholder": "https://api.example.com",
+      "key": "Key",
+      "keyKeep": "New key (optional)",
+      "keyHint": "Paste it from the service’s settings page. It is sealed as soon as you save.",
+      "keyKeepHint": "Leave it empty to keep the saved key, which ends in {{hint}}.",
+      "peek": "Show what you typed",
+      "hide": "Hide what you typed",
+      "sentAs": "How the service wants it",
+      "bearer": "As a bearer token",
+      "bearerHint": "Authorization: Bearer … Most services use this.",
+      "header": "In a header of its own",
+      "headerHint": "For example X-API-Key.",
+      "basic": "As Basic sign-in",
+      "basicHint": "A user name with the key as its password.",
+      "headerName": "Header name",
+      "headerNamePlaceholder": "X-API-Key",
+      "basicUser": "User name",
+      "headers": "Fixed headers",
+      "optional": "(optional)",
+      "headersHint": "Sent with every request, for services that need them, such as Notion-Version. Not secret.",
+      "headerNameN": "Header {{n}} name",
+      "headerValueN": "Header {{n}} value",
+      "removeHeader": "Remove header {{n}}",
+      "addHeader": "Add a header",
+      "name": "Name",
+      "value": "Value",
+      "note": "When to use it (optional)",
+      "noteHint": "Your assistants read this to choose the right key."
+    },
+    "problems": {
+      "titleMissing": "Give it a title.",
+      "addressMissing": "Enter the address of the service.",
+      "addressNotUrl": "This isn’t a web address.",
+      "addressNotHttps": "Use an address that starts with https://, so the key is sent encrypted.",
+      "addressHasExtras": "Use the address without a user name, a password, ? or #.",
+      "addressPrivate": "This address is inside a network. Use the address of a service on the internet.",
+      "keyMissing": "Paste the key.",
+      "keyLines": "A key has no line breaks. Check what you pasted.",
+      "headerNameMissing": "Enter the name of the header.",
+      "headerNameNotValid": "This isn’t a header name. Use letters, digits and -.",
+      "headerNameNotAllowed": "This header can’t carry a key.",
+      "basicUserMissing": "Enter the user name.",
+      "headersNotValid": "Check the fixed headers: each needs a name and a value, once, and none can be Authorization or the key’s own header."
+    }
   }
 }
