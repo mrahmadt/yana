@@ -504,7 +504,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                           {r.kind === 'work' && r.openWork && (
                             <p className="supporting">{t('routines.openWork.row')}</p>
                           )}
-                          {r.kind === 'reminder' && r.openWorkTitle && (
+                          {r.kind !== 'work' && r.openWorkTitle && (
                             <p className="supporting">
                               <Trans
                                 i18nKey="routines.openWork.reminder"
