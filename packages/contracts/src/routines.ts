@@ -184,6 +184,30 @@ export const HookFilterSchema = z.strictObject({
 });
 export type HookFilter = z.output<typeof HookFilterSchema>;
 export const HookFilterInputSchema = z.strictObject({ filter: HookFilterSchema.nullable() });
+// Activity: your runs across a space's assistants, newest first.
+export const ACTIVITY_STATUSES = ['all', 'failed', 'active', 'reported', 'quiet', 'other'] as const;
+export const ACTIVITY_DAYS = [1, 7, 30] as const;
+export const ACTIVITY_PAGE = 50;
+export const ActivityQuerySchema = z.object({
+  status: z.enum(ACTIVITY_STATUSES).default('all'),
+  days: z.coerce
+    .number()
+    .refine((days) => (ACTIVITY_DAYS as readonly number[]).includes(days))
+    .default(7),
+  q: z.string().trim().max(200).default(''),
+  offset: z.coerce.number().int().min(0).max(10_000).default(0),
+});
+export type ActivityQuery = z.input<typeof ActivityQuerySchema>;
+export type ActivityRun = RoutineRun & {
+  routineId: string;
+  kind: 'reminder' | 'work';
+  name: string | null;
+  // The start of the message, for a routine without a name.
+  message: string;
+  assistantId: string;
+  assistantName: string;
+};
+export type ActivityPage = { runs: ActivityRun[]; more: boolean };
 export const HOOK_MAX_BYTES = 64 * 1024;
 // Requests signed by GitHub may be larger; the run sees a shorter copy.
 export const HOOK_GITHUB_MAX_BYTES = 1024 * 1024;
