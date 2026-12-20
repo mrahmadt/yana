@@ -1281,7 +1281,9 @@ describe('a reminder for an open item', () => {
       { calls: [{ name: 'open_work_update', args: { id: short(a.id), status: 'done' } }] },
       { text: 'Done.' },
     );
-    await chat.say('The first is finished');
+    const finished = await chat.say('The first is finished');
+    expect(finished.tools[0]?.summary).toBe('Done: First · reminder deleted');
+    expect(toolResults().at(-1)).toEqual({ id: short(a.id), change: 'done', reminder: 'Its reminder was deleted.' });
     expect((await admin.patch(`${chat.path}/${b.id}`, { status: 'done' })).status).toBe(200);
     expect((await admin.request('DELETE', `${chat.path}/${c.id}`)).status).toBe(204);
     expect(await reminderRows(chat.assistantId)).toEqual([]);

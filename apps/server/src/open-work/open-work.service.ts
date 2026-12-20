@@ -39,7 +39,7 @@ export type UpdateResult =
   | { error: 'secret' | 'full' }
   | { error: 'unknown'; open: Row[] }
   | { error: 'shared'; items: Row[] }
-  | { item: Row; change: 'done' | 'opened' | 'changed' | 'unchanged' };
+  | { item: Row; change: 'done' | 'opened' | 'changed' | 'unchanged'; reminderDeleted?: boolean };
 
 export const itemView = (row: Row): OpenWorkItem => ({
   id: row.id,
@@ -183,8 +183,12 @@ export class OpenWorkService {
     // Deleted meanwhile: as an item that is not there.
     if (!item) return { error: 'unknown', open: await this.openIn(tx, row.assistantId) };
     // A done item's reminder goes with it, and does not come back when the item is opened again.
-    if (closing) await dropReminders(tx, item.assistantId, item.id);
-    return { item, change: closing ? 'done' : opening ? 'opened' : 'changed' };
+    const reminderDeleted = closing && (await dropReminders(tx, item.assistantId, item.id));
+    return {
+      item,
+      change: closing ? 'done' : opening ? 'opened' : 'changed',
+      ...(reminderDeleted && { reminderDeleted }),
+    };
   }
 
   // The open items, oldest first, read through the caller's connection or transaction, with nothing removed: as a sent
@@ -244,7 +248,8 @@ export class OpenWorkService {
 
 // Delete an item's reminders, and the copies of them that their chat receipts keep for Undo, as deleting a reminder
 // does. Called under the assistant's lock, which saving a reminder takes too.
-async function dropReminders(tx: Tx, assistantId: string, itemId: string): Promise<void> {
+// True when there was one.
+async function dropReminders(tx: Tx, assistantId: string, itemId: string): Promise<boolean> {
   const dropped = await tx
     .delete(routines)
     .where(and(eq(routines.assistantId, assistantId), eq(routines.openWorkId, itemId)))
@@ -259,4 +264,5 @@ async function dropReminders(tx: Tx, assistantId: string, itemId: string): Promi
           dropped.map((row) => row.id),
         ),
       );
+  return dropped.length > 0;
 }
