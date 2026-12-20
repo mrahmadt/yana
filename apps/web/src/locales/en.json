@@ -1199,6 +1199,17 @@
       "save": "Save to the vault",
       "use": "Use this key",
       "notNow": "Not now"
+    },
+    "secret": {
+      "title": "This looks like a password or a key",
+      "body": "{{name}} would see it, and it would stay in this chat. Save it in your vault instead: your assistants use a saved API key without ever seeing it.",
+      "save": "Save in the vault",
+      "send": "Send anyway",
+      "dialogTitle": "Save in the vault",
+      "saveAs": "Save it as",
+      "apiKeyHint": "your assistants can use it, never see it",
+      "noteHint": "only you can see it",
+      "placeholder": "[saved in the vault as “{{title}}”]"
     }
   },
   "savedReplies": {
@@ -2228,6 +2239,11 @@
       "noOther": "You have no other space. Make one first, then copy the item to it.",
       "done": "A copy of {{title}} is in {{space}}.",
       "open": "Open the copy"
+    },
+    "reminder": {
+      "title": "<title>{{title}}</title> expires soon",
+      "body": "It stops working on {{date}}. Renew it, then save the new one in your vault.",
+      "open": "Open in the vault"
     }
   }
 }

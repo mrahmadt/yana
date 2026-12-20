@@ -8,6 +8,7 @@ import type { Db } from '../db';
 import { assistants, routineRuns, routines, serverSettings, spaces, user } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
+import { VaultReminders } from '../vault/reminders';
 import { dueInstant } from './clock';
 import { deliver, trimHistory } from './delivery';
 import { recordFailure } from './failure';
@@ -72,6 +73,7 @@ export class RoutineScheduler implements OnModuleDestroy {
     @Inject(ManualRuns) private readonly manual: ManualRuns,
     @Inject(RoutineHooks) private readonly hooks: RoutineHooks,
     @Inject(ReminderSnooze) private readonly snooze: ReminderSnooze,
+    @Inject(VaultReminders) private readonly vaultReminders: VaultReminders,
   ) {
     runner = this;
   }
@@ -119,6 +121,7 @@ export class RoutineScheduler implements OnModuleDestroy {
     await this.manual.sweep();
     await this.hooks.sweep();
     await this.snooze.sweep();
+    await this.vaultReminders.sweep();
   }
 
   async fire(occurrence: string): Promise<void> {

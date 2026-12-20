@@ -73,7 +73,7 @@ const SAID: Record<VaultProblem, string> = {
   fieldsNotValid: 'Check the more fields: each needs a label, once, and a value.',
 };
 
-export type Row = Omit<typeof vaultItems.$inferSelect, 'userId' | 'spaceId' | 'sealed'>;
+export type Row = Omit<typeof vaultItems.$inferSelect, 'userId' | 'spaceId' | 'sealed' | 'remindedFor'>;
 type KeyDetails = Pick<ApiKeyItem, 'sentAs' | 'headerName' | 'basicUser' | 'headers'> & { commandVar?: string | null };
 type VariableDetails = { name: string };
 type NoteDetails = Record<string, never>;

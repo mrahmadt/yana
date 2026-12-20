@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { ChatMessage } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createSetupLink } from '../src/setup/links';
+import { VaultReminders } from '../src/vault/reminders';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 // The assistant reads with a saved API key: the server sends the request with the key, and the model never sees it.
@@ -550,5 +551,40 @@ describe('vault: the assistant reads with a key', () => {
       what: 'used',
       field: `Worker (routine): GET 127.0.0.1:${new URL(api.url).port}/api/pages`,
     });
+  });
+
+  it('reminds in the main assistant’s chat 7 days before an item expires, once for each date', async () => {
+    const day = (days: number) => {
+      const at = new Date(Date.now() + days * 86_400_000);
+      return at.toLocaleDateString('en-CA', { timeZone: 'Asia/Riyadh' });
+    };
+    const soon = (await owner.post(vault, { kind: 'note', title: 'Wi-Fi', text: 'garden-77', expires: day(3) })).json
+      .id;
+    await owner.post(vault, { kind: 'note', title: 'Later', text: 'later-77', expires: day(30) });
+    const { rows } = await yana.db.pool.query('select main_assistant_id from spaces where id = $1', [spaceId]);
+    const main = rows[0].main_assistant_id as string;
+    const reminders = async () =>
+      ((await owner.get(`/api/assistants/${main}/chat`)).json.messages as ChatMessage[]).filter(
+        (message) => message.routine?.kind === 'vault',
+      );
+    const sweep = () => yana.app.get(VaultReminders).sweep();
+    await sweep();
+    await sweep();
+    expect((await reminders()).map((message) => message.routine)).toEqual([
+      { kind: 'vault', spaceId, itemId: soon, title: 'Wi-Fi', expires: day(3) },
+    ]);
+    // A new date within 7 days is reminded of again.
+    await owner.patch(`${vault}/${soon}`, { kind: 'note', title: 'Wi-Fi', expires: day(6) });
+    await sweep();
+    expect(
+      (await reminders()).map((message) => message.routine && 'expires' in message.routine && message.routine.expires),
+    ).toEqual([day(3), day(6)]);
+    // Not given to the model.
+    const chat = (await owner.get(`/api/assistants/${main}/chat`)).json.chatId;
+    await yana.db.pool.query('update assistants set instructions = $1 where id = $2', [INSTRUCTIONS, main]);
+    ai.script.push({ text: 'Hello.' });
+    await owner.post(`/api/chats/${chat}/messages`, { text: 'Hi' });
+    await vi.waitFor(() => expect(ai.requests.at(-1)?.messages.at(-1)?.content).toContain('Hi'), { timeout: 15_000 });
+    expect(JSON.stringify(ai.requests.at(-1))).not.toContain('Wi-Fi');
   });
 });

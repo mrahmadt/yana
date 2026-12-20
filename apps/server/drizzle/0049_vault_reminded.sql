@@ -1,0 +1,1 @@
+ALTER TABLE "vault_items" ADD COLUMN "reminded_for" date;

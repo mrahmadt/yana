@@ -243,6 +243,17 @@ export default interface Resources {
       "results_other": "{{count}} results",
       "searches_one": "{{count}} search",
       "searches_other": "{{count}} searches",
+      "secret": {
+        "apiKeyHint": "your assistants can use it, never see it",
+        "body": "{{name}} would see it, and it would stay in this chat. Save it in your vault instead: your assistants use a saved API key without ever seeing it.",
+        "dialogTitle": "Save in the vault",
+        "noteHint": "only you can see it",
+        "placeholder": "[saved in the vault as “{{title}}”]",
+        "save": "Save in the vault",
+        "saveAs": "Save it as",
+        "send": "Send anyway",
+        "title": "This looks like a password or a key"
+      },
       "send": "Send",
       "showEarlier": "Show earlier messages",
       "showMore_one": "Show {{count}} more",
@@ -2176,6 +2187,11 @@ export default interface Resources {
         "private": "Nobody else on this server, the admin included, can see your vault.",
         "sealed": "Values are sealed on your Yana server. Each one opens only in its own item.",
         "title": "What the vault protects"
+      },
+      "reminder": {
+        "body": "It stops working on {{date}}. Renew it, then save the new one in your vault.",
+        "open": "Open in the vault",
+        "title": "<title>{{title}}</title> expires soon"
       },
       "remove": "Remove",
       "removeBody": "Your assistants can no longer use it, and its value is erased now. This can’t be undone.",

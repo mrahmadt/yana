@@ -35,3 +35,10 @@ it('finds a value written straight after its label, and leaves ordinary words al
   expect(looksLikeSecret('Uses a password manager')).toBe(false);
   expect(looksLikeSecret('Changed the password last week')).toBe(false);
 });
+
+it('gives the secret it found, for the message box to offer saving it', async () => {
+  const { secretIn } = await import('@app/contracts');
+  expect(secretIn('Use ghp_abcdefghijklmnopqrstuvwxyz0123 for the repo')).toBe('ghp_abcdefghijklmnopqrstuvwxyz0123');
+  expect(secretIn('My router password: Zebra!Canyon42.')).toBe('Zebra!Canyon42');
+  expect(secretIn('I keep forgetting my password')).toBeNull();
+});
