@@ -12,6 +12,8 @@ import { ChatSearch } from './chat/chat-search';
 import { ChatCommands } from './chat/commands';
 import { ChatEvents } from './chat/events';
 import { SummaryService } from './chat/summary';
+import { ComputersController } from './computers/computers.controller';
+import { ComputersService } from './computers/computers.service';
 import type { Config } from './config';
 import type { Db } from './db';
 import { DescribeService } from './files/describe';
@@ -74,6 +76,7 @@ export class AppModule {
         MemoryController,
         OpenWorkController,
         FilesController,
+        ComputersController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -110,6 +113,7 @@ export class AppModule {
         RoutineWork,
         FilesService,
         DescribeService,
+        ComputersService,
         ChatService,
         ChatSearch,
         ChatCommands,

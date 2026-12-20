@@ -50,6 +50,7 @@ import { AiService } from '../ai/ai.service';
 import { ChatService } from '../chat/chat.service';
 import { ChatSearch } from '../chat/chat-search';
 import { ChatSnapshot } from '../chat/events';
+import { ComputersService } from '../computers/computers.service';
 import type { Db } from '../db';
 import { assistants, chats, messages, spaces, user } from '../db/schema';
 import { DescribeService } from '../files/describe';
@@ -104,6 +105,7 @@ const assistantDetail = (row: AssistantRow, view: AssistantView): AssistantDetai
   effortLevel: row.effortLevel,
   chatSearch: row.chatSearch,
   describeFiles: row.describeFiles,
+  computer: row.computer,
 });
 
 const EFFORT_NAMES = { quick: 'Quick', balanced: 'Balanced', thorough: 'Thorough' } as const;
@@ -124,6 +126,7 @@ export class AppController {
     @Inject(ChatService) private readonly chat: ChatService,
     @Inject(ManualRuns) private readonly manual: ManualRuns,
     @Inject(AboutYouSuggestions) private readonly suggestions: AboutYouSuggestions,
+    @Inject(ComputersService) private readonly computers: ComputersService,
   ) {}
 
   // The models a person can choose for an assistant, and the server's defaults. Only each connection's name and chat
@@ -358,12 +361,19 @@ export class AppController {
     await this.chat.closeApprovalsOf({ assistantIds: inside.map((each) => each.id) });
     // Its assistants' cards for About you go with their chats; what the person dismissed stays.
     await this.suggestions.forgetWaiting(this.db, { assistantIds: inside.map((each) => each.id) });
-    const deleted = await this.db
-      .delete(spaces)
-      .where(and(eq(spaces.id, id), eq(spaces.userId, owner)))
-      .returning({ id: spaces.id });
+    // Its computers and their homes, then its shared folder, go after the rows.
+    const deleted = await this.db.transaction(async (tx) => {
+      const gone = await tx
+        .delete(spaces)
+        .where(and(eq(spaces.id, id), eq(spaces.userId, owner)))
+        .returning({ id: spaces.id });
+      if (gone.length > 0)
+        await this.computers.recordRemovals(tx, { assistantIds: inside.map((each) => each.id), spaceIds: [id] });
+      return gone;
+    });
     if (deleted.length === 0) throw new NotFoundException('This space no longer exists');
     await this.manual.abortDeleted();
+    this.computers.removeSoon();
   }
 
   @Get('spaces/:id/assistants')
@@ -435,6 +445,8 @@ export class AppController {
     // Turned off: the files that waited to be described are not.
     if (input.describeFiles === false) await this.describer.cancel(row.id);
     if (input.chatSearch === 'semantic') this.search.schedule(row.id);
+    // Turned off: its computer stops; its home stays. The minute's check stops it if the service is away now.
+    if (input.computer === false) await this.computers.stop(row.id).catch(() => {});
     return assistantView(updated, space.mainAssistantId, (await this.activity([row.id])).get(row.id));
   }
 
@@ -458,8 +470,13 @@ export class AppController {
     await this.chat.closeApprovalsOf({ assistantIds: [row.id] });
     // Its cards for About you go with its chat; what the person dismissed stays, so that it is not suggested again.
     await this.suggestions.forgetWaiting(this.db, { assistantIds: [row.id] });
-    await this.db.delete(assistants).where(eq(assistants.id, row.id));
+    // Its computer and home go after the row.
+    await this.db.transaction(async (tx) => {
+      await tx.delete(assistants).where(eq(assistants.id, row.id));
+      await this.computers.recordRemovals(tx, { assistantIds: [row.id] });
+    });
     await this.manual.abortDeleted();
+    this.computers.removeSoon();
   }
 
   // The chat of each assistant, its newest reply and what the person has seen there.

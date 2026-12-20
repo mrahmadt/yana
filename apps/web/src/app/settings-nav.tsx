@@ -49,6 +49,7 @@ export const ASSISTANT_PAGES: Page[] = [
   { path: 'profile', label: 'settings.pages.assistant.profile', icon: SquareUser },
   { path: 'instructions', label: 'settings.pages.assistant.instructions', icon: ScrollText },
   { path: 'model', label: 'settings.pages.assistant.model', icon: Cpu },
+  { path: 'computer', label: 'settings.pages.assistant.computer', icon: Monitor },
   { path: 'memory', label: 'settings.pages.assistant.memory', icon: Brain },
   { path: 'open-work', label: 'settings.pages.assistant.openWork', icon: ClipboardList },
   { path: 'routines', label: 'settings.pages.assistant.routines', icon: CalendarClock },

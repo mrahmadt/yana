@@ -188,6 +188,12 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.19.2)(vite@8.3.6(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
+  apps/computers:
+    devDependencies:
+      '@swc-node/register':
+        specifier: 1.12.1
+        version: 1.12.1(@swc/core@1.16.21)(@swc/types@0.1.28)(typescript@6.0.3)
+
   apps/server:
     dependencies:
       '@app/ai':

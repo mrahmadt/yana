@@ -1,0 +1,252 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ComputersService } from '../src/computers/computers.service';
+import { createSetupLink } from '../src/setup/links';
+import { PUBLIC_URL, startYana, type Yana } from './harness';
+
+const SECRET = 'a-computers-secret-that-is-long-enough';
+
+// A computer service that keeps its computers in memory and records the calls it gets.
+function startFakeComputers() {
+  const computers = new Map<string, { spaceId: string; running: boolean; memoryGb: number }>();
+  const calls: string[] = [];
+  const state = { up: true, noRoom: false, failRemove: false, lastSpec: null as unknown };
+  const server: Server = createServer((request, response) => {
+    let text = '';
+    request.on('data', (part) => {
+      text += part;
+    });
+    request.on('end', () => {
+      const send = (status: number, body?: unknown) => {
+        response.writeHead(status, body === undefined ? {} : { 'content-type': 'application/json' });
+        response.end(body === undefined ? undefined : JSON.stringify(body));
+      };
+      if (request.headers.authorization !== `Bearer ${SECRET}`) return send(401);
+      if (!state.up) return send(502, { error: 'docker', message: 'Docker is not running' });
+      const body = text ? JSON.parse(text) : null;
+      const [, kind, id, action] = (request.url ?? '').split('/');
+      calls.push(`${request.method} ${request.url}${body?.keepHome ? ' keepHome' : ''}`);
+      if (request.url === '/status')
+        return send(200, { docker: true, image: true, machine: { cpus: 8, memoryGb: 16 } });
+      if (request.url === '/computers')
+        return send(
+          200,
+          [...computers].map(([assistantId, each]) => ({ assistantId, ...each })),
+        );
+      if (kind === 'computers' && id) {
+        const found = computers.get(id);
+        if (request.method === 'GET') return send(200, { exists: Boolean(found), running: Boolean(found?.running) });
+        if (action === 'ensure') {
+          if (state.noRoom)
+            return send(409, { error: 'no-room', message: 'There is no room on the server for another computer now' });
+          state.lastSpec = body;
+          computers.set(id, { spaceId: body.spaceId, running: true, memoryGb: body.memoryGb });
+          return send(204);
+        }
+        if (action === 'stop') {
+          if (found) found.running = false;
+          return send(204);
+        }
+        if (request.method === 'DELETE') {
+          if (state.failRemove) return send(409, { error: 'busy', message: 'In use' });
+          computers.delete(id);
+          return send(204);
+        }
+      }
+      if (kind === 'spaces' && request.method === 'DELETE') return send(204);
+      send(404);
+    });
+  });
+  return new Promise<{ computers: typeof computers; calls: string[]; state: typeof state; url: string; close(): void }>(
+    (resolve) =>
+      server.listen(0, '127.0.0.1', () =>
+        resolve({
+          computers,
+          calls,
+          state,
+          url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+          close: () => {
+            server.closeAllConnections();
+            server.close();
+          },
+        }),
+      ),
+  );
+}
+
+let yana: Yana;
+let fake: Awaited<ReturnType<typeof startFakeComputers>>;
+let owner: ReturnType<Yana['browser']>;
+let other: ReturnType<Yana['browser']>;
+
+beforeAll(async () => {
+  fake = await startFakeComputers();
+  yana = await startYana({ COMPUTERS_URL: fake.url, COMPUTERS_SECRET: SECRET });
+  owner = yana.browser();
+  const link = await createSetupLink(yana.db.db, PUBLIC_URL);
+  const token = new URL(link ?? '').searchParams.get('token') ?? '';
+  await owner.post(
+    '/api/auth/sign-up/email',
+    { name: 'Sam', email: 'sam@example.com', password: 'correct horse 1' },
+    { 'x-setup-token': token },
+  );
+  await owner.put('/api/setup/server', { name: 'Home', timeZone: 'Asia/Riyadh' });
+  const second = { name: 'Mira', email: 'mira@example.com', password: 'correct horse 2' };
+  await owner.post('/api/people', second);
+  other = yana.browser();
+  await other.post('/api/auth/sign-in/email', { email: second.email, password: second.password });
+});
+
+afterAll(async () => {
+  await yana?.close();
+  fake?.close();
+});
+
+const tick = () => yana.app.get(ComputersService).tick();
+
+async function space(name: string) {
+  const { json } = await owner.post('/api/spaces', { name, assistantName: 'Nora' });
+  const helper = (
+    await owner.post(`/api/spaces/${json.id}/assistants`, {
+      name: 'Omar',
+      personality: null,
+      kite: null,
+      instructions: '',
+      about: '',
+    })
+  ).json;
+  return { id: json.id as string, main: json.mainAssistantId as string, helper: helper.id as string };
+}
+
+describe('computers', () => {
+  it('starts, shows its state, stops, and keeps others out', async () => {
+    const { main } = await space('Home');
+    const path = `/api/assistants/${main}/computer`;
+    expect((await owner.get(`/api/assistants/${main}`)).json.computer).toBe(true);
+    expect((await owner.get(path)).json).toEqual({ enabled: true, state: 'none', problem: null, off: null });
+    expect((await owner.post(`${path}/start`)).status).toBe(204);
+    expect(fake.state.lastSpec).toEqual({ spaceId: expect.any(String), cpus: 2, memoryGb: 4, timeZone: 'Asia/Riyadh' });
+    expect((await owner.get(path)).json.state).toBe('ready');
+    expect((await owner.post(`${path}/stop`)).status).toBe(204);
+    expect((await owner.get(path)).json.state).toBe('asleep');
+    expect((await other.get(path)).status).toBe(404);
+    expect((await other.post(`${path}/start`)).status).toBe(404);
+  });
+
+  it('keeps a failed start as the problem, and starts again', async () => {
+    const { main } = await space('Busy');
+    const path = `/api/assistants/${main}/computer`;
+    fake.state.noRoom = true;
+    const refused = await owner.post(`${path}/start`);
+    expect(refused.status).toBe(409);
+    expect((await owner.get(path)).json).toMatchObject({
+      state: 'problem',
+      problem: 'There is no room on the server for another computer now',
+    });
+    fake.state.noRoom = false;
+    expect((await owner.post(`${path}/start`)).status).toBe(204);
+    expect((await owner.get(path)).json).toMatchObject({ state: 'ready', problem: null });
+  });
+
+  it('turned off: refuses a start and stops the computer', async () => {
+    const { main } = await space('Off');
+    const path = `/api/assistants/${main}/computer`;
+    await owner.post(`${path}/start`);
+    expect((await owner.patch(`/api/assistants/${main}`, { computer: false })).status).toBe(200);
+    expect(fake.computers.get(main)?.running).toBe(false);
+    expect((await owner.get(path)).json).toMatchObject({ enabled: false });
+    expect((await owner.post(`${path}/start`)).status).toBe(400);
+    await owner.patch(`/api/assistants/${main}`, { computer: true });
+  });
+
+  it('puts an idle computer to sleep, and keeps a recent one awake', async () => {
+    const { main, helper } = await space('Idle');
+    await owner.post(`/api/assistants/${main}/computer/start`);
+    await owner.post(`/api/assistants/${helper}/computer/start`);
+    await yana.db.pool.query(
+      `update computers set last_used_at = now() - interval '11 minutes' where assistant_id = $1`,
+      [main],
+    );
+    await tick();
+    expect(fake.computers.get(main)?.running).toBe(false);
+    expect(fake.computers.get(helper)?.running).toBe(true);
+    expect((await owner.get(`/api/assistants/${main}/computer`)).json.state).toBe('asleep');
+  });
+
+  it('removes the computer of a deleted assistant, and retries until the service confirms', async () => {
+    const { helper } = await space('Leaving');
+    await owner.post(`/api/assistants/${helper}/computer/start`);
+    fake.state.failRemove = true;
+    expect((await owner.request('DELETE', `/api/assistants/${helper}`)).status).toBe(204);
+    await tick();
+    const waiting = await yana.db.pool.query('select tries, last_error from computer_removals where target_id = $1', [
+      helper,
+    ]);
+    expect(waiting.rows[0]).toMatchObject({ tries: expect.any(Number), last_error: 'In use' });
+    fake.state.failRemove = false;
+    await tick();
+    expect(fake.computers.has(helper)).toBe(false);
+    expect(fake.calls).toContain(`DELETE /computers/${helper}`);
+    expect((await yana.db.pool.query('select 1 from computer_removals where target_id = $1', [helper])).rowCount).toBe(
+      0,
+    );
+  });
+
+  it('removes a deleted space: its computers first, then its shared folder', async () => {
+    const work = await space('Work');
+    await owner.post(`/api/assistants/${work.helper}/computer/start`);
+    fake.calls.length = 0;
+    expect((await owner.request('DELETE', `/api/spaces/${work.id}`)).status).toBe(204);
+    await tick();
+    const order = fake.calls.filter((call) => call.startsWith('DELETE'));
+    expect(order).toEqual([
+      expect.stringMatching(/^DELETE \/computers\//),
+      expect.stringMatching(/^DELETE \/computers\//),
+      `DELETE /spaces/${work.id}`,
+    ]);
+  });
+
+  it('removes the container of an assistant it does not know, and keeps its home', async () => {
+    const stranger = '0f8e4a52-1b8c-4c55-9a7e-2f1d3c4b5a69';
+    fake.computers.set(stranger, { spaceId: stranger, running: true, memoryGb: 4 });
+    await tick();
+    expect(fake.calls).toContain(`DELETE /computers/${stranger} keepHome`);
+  });
+
+  it('says why computers are off when the service is away', async () => {
+    const { main } = await space('Away');
+    fake.state.up = false;
+    expect((await owner.get(`/api/assistants/${main}/computer`)).json).toMatchObject({
+      state: 'off',
+      off: 'unreachable',
+    });
+    expect((await owner.post(`/api/assistants/${main}/computer/start`)).status).toBe(503);
+    fake.state.up = true;
+  });
+});
+
+describe('a server without the computer service', () => {
+  it('says to run the installer, and the rest works', { timeout: 180_000 }, async () => {
+    const plain = await startYana();
+    try {
+      const browser = plain.browser();
+      const link = await createSetupLink(plain.db.db, PUBLIC_URL);
+      const token = new URL(link ?? '').searchParams.get('token') ?? '';
+      await browser.post(
+        '/api/auth/sign-up/email',
+        { name: 'Sam', email: 'sam@example.com', password: 'correct horse 1' },
+        { 'x-setup-token': token },
+      );
+      const { json } = await browser.post('/api/spaces', { name: 'Home', assistantName: 'Nora' });
+      const path = `/api/assistants/${json.mainAssistantId}/computer`;
+      expect((await browser.get(path)).json).toEqual({ enabled: true, state: 'off', problem: null, off: 'not-set-up' });
+      expect((await browser.post(`${path}/start`)).status).toBe(503);
+      const second = (await browser.post('/api/spaces', { name: 'Work', assistantName: 'Omar' })).json;
+      expect((await browser.request('DELETE', `/api/spaces/${second.id}`)).status).toBe(204);
+      expect((await plain.db.pool.query('select count(*)::int as n from computer_removals')).rows[0].n).toBe(0);
+    } finally {
+      await plain.close();
+    }
+  });
+});

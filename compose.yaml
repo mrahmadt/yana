@@ -32,11 +32,35 @@ services:
       MODEL_CATALOG_SOURCE: ${MODEL_CATALOG_SOURCE:-models.dev}
       WEB_ADDRESS_RULE: ${WEB_ADDRESS_RULE:-on}
       APPROVAL_PRACTICE: ${APPROVAL_PRACTICE:-off}
+      COMPUTERS_URL: http://computers:4000
+      COMPUTERS_SECRET: ${COMPUTERS_SECRET:-}
       PORT: 3000
     volumes:
       - files:/data/files
     ports:
       - "${YANA_PORT:-3000}:3000"
+
+  # Assistants' computers, on when .env has COMPOSE_PROFILES=computers (./install.sh writes it). The computer service
+  # is the only part of Yana that holds Docker's socket; it publishes no port.
+  computers:
+    profiles: [computers]
+    build: { context: ., dockerfile: apps/computers/Dockerfile }
+    image: yana-computers:local
+    restart: unless-stopped
+    depends_on: { computer-image: { condition: service_completed_successfully } }
+    environment:
+      COMPUTERS_SECRET: ${COMPUTERS_SECRET:-}
+      PORT: 4000
+    volumes:
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+
+  # Builds the image of a computer (yana-computer:local) with each `docker compose up --build`, then exits.
+  computer-image:
+    profiles: [computers]
+    build: { context: apps/computers/image }
+    image: yana-computer:local
+    entrypoint: ["true"]
+    restart: "no"
 
 volumes:
   postgres:

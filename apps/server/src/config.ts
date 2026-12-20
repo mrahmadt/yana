@@ -49,6 +49,9 @@ const ConfigSchema = z.object({
     .toLowerCase()
     .pipe(z.enum(['on', 'off']))
     .catch('on'),
+  // The computer service (assistants' computers). No secret: computers are off on this server.
+  COMPUTERS_URL: z.url().default('http://computers:4000'),
+  COMPUTERS_SECRET: z.string().default(''),
   // 'on' offers a practice action that does nothing but ask for approval, for trying approvals. Any other value, or
   // none, keeps it off.
   APPROVAL_PRACTICE: z

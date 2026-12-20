@@ -462,6 +462,8 @@ export const AssistantUpdateSchema = FirstAssistantSchema.omit({ photo: true })
     voice: VoiceChoiceSchema.nullable(),
     // Whether it writes a short description of each new file.
     describeFiles: z.boolean(),
+    // Whether it has a computer of its own.
+    computer: z.boolean(),
   })
   .partial();
 export type AssistantUpdate = z.output<typeof AssistantUpdateSchema>;
@@ -475,6 +477,8 @@ export type AssistantDetail = AssistantView & {
   chatSearch: ChatSearchMode;
   // Whether it writes a short description of each new file (Files, "Describe new files").
   describeFiles?: boolean;
+  // Whether it has a computer of its own.
+  computer: boolean;
 };
 
 // What a person can choose for an assistant: the connections' models, without the connections' details, and what
@@ -494,9 +498,9 @@ export type ModelChoices = {
 // Computer settings for every computer on the server.
 
 export const COMPUTER_SIZES = {
-  small: { cpus: 1, memoryGb: 2, diskGb: 20 },
-  standard: { cpus: 2, memoryGb: 4, diskGb: 20 },
-  large: { cpus: 4, memoryGb: 8, diskGb: 20 },
+  small: { cpus: 1, memoryGb: 2 },
+  standard: { cpus: 2, memoryGb: 4 },
+  large: { cpus: 4, memoryGb: 8 },
 } as const;
 export type ComputerSize = keyof typeof COMPUTER_SIZES | 'custom';
 export const ComputerSettingsSchema = z.object({
@@ -505,12 +509,9 @@ export const ComputerSettingsSchema = z.object({
     .object({
       cpus: z.number().int().min(1).max(16),
       memoryGb: z.number().min(2).max(64).multipleOf(0.5),
-      diskGb: z.number().int().min(10).max(200),
     })
     .nullable(),
   sleepAfterMinutes: z.number().int().min(5).max(60),
-  // On: each computer's browser runs in its own sandbox, and a computer whose sandbox cannot start does not start.
-  browserProtection: z.boolean(),
 });
 export type ComputerSettings = z.output<typeof ComputerSettingsSchema>;
 export type ComputerSettingsView = ComputerSettings & {
@@ -521,7 +522,20 @@ export const DEFAULT_COMPUTER_SETTINGS: ComputerSettings = {
   size: 'standard',
   custom: null,
   sleepAfterMinutes: 10,
-  browserProtection: true,
+};
+
+// An assistant's computer, as its settings show it.
+// state: none (not made yet), starting, ready, asleep, problem (`problem` says why), off (computers are off on this
+// server; `off` says why).
+export const COMPUTER_STATES = ['none', 'starting', 'ready', 'asleep', 'problem', 'off'] as const;
+export type ComputerState = (typeof COMPUTER_STATES)[number];
+export type ComputerOffReason = 'not-set-up' | 'unreachable' | 'docker' | 'image';
+export type ComputerView = {
+  // The assistant's switch: whether it has a computer.
+  enabled: boolean;
+  state: ComputerState;
+  problem: string | null;
+  off: ComputerOffReason | null;
 };
 
 // Help me write About you: up to ten questions, then a draft.

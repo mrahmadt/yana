@@ -1,0 +1,17 @@
+{
+  "name": "@app/computers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "swc src -d dist --delete-dir-on-start --strip-leading-paths --ignore \"**/*.test.ts\"",
+    "check": "tsc --noEmit",
+    "dev": "node --conditions=development --import @swc-node/register/esm-register src/main.ts"
+  },
+  "devDependencies": {
+    "@swc-node/register": "1.12.1"
+  }
+}

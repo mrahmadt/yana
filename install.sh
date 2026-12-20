@@ -67,6 +67,36 @@ EOF
   say "Saved the settings in .env."
 fi
 
+# Assistants' computers: the computer service needs the path of Docker's socket on this machine and a secret of its
+# own. Added to an existing .env too; settings already there are kept.
+docker_socket() {
+  local host
+  # Docker Desktop shares its socket with containers at the usual path, whatever the context says.
+  if [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null || true)" == *"Docker Desktop"* ]]; then
+    printf '/var/run/docker.sock'
+    return
+  fi
+  host="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)}"
+  case "$host" in
+  unix://*) printf '%s' "${host#unix://}" ;;
+  "") [ -S /var/run/docker.sock ] && printf '/var/run/docker.sock' ;;
+  esac
+}
+if ! grep -qE '^COMPUTERS_SECRET=.+' .env; then
+  socket="$(docker_socket || true)"
+  if [ -n "$socket" ]; then
+    {
+      printf '\n# Assistants computers (added by ./install.sh).\n'
+      printf 'COMPOSE_PROFILES=computers\n'
+      printf 'DOCKER_SOCKET=%s\n' "$socket"
+      printf 'COMPUTERS_SECRET=%s\n' "$(random hex 32)"
+    } >>.env
+    say "Assistants' computers are on. The first start builds their image, which takes about 10 minutes."
+  else
+    say "Assistants' computers stay off: Docker's socket was not found on this machine."
+  fi
+fi
+
 port="$(grep -E '^YANA_PORT=' .env | cut -d= -f2)"
 port="${port:-3000}"
 

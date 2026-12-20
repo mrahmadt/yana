@@ -1,0 +1,61 @@
+// Calls the computer service (apps/computers) on Yana's internal network.
+
+export class ComputerServiceError extends Error {
+  constructor(
+    // The service's own code (no-room, image, docker, not-ready, not-ours, busy) or unreachable.
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export type ComputerStatus = { docker: boolean; image: boolean; machine: { cpus: number; memoryGb: number } | null };
+export type ComputerListed = { assistantId: string; spaceId: string; running: boolean; memoryGb: number };
+export type ComputerSpec = { spaceId: string; cpus: number; memoryGb: number; timeZone: string };
+
+export function computerClient(url: string, secret: string) {
+  async function call<T>(method: string, path: string, body?: unknown, timeoutMs = 10_000): Promise<T> {
+    let response: Response;
+    try {
+      response = await fetch(`${url}${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${secret}`,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      throw new ComputerServiceError('unreachable', 'The computer service does not answer');
+    }
+    const text = await response.text();
+    if (!response.ok) {
+      let answer: { error?: string; message?: string } = {};
+      try {
+        answer = text ? JSON.parse(text) : {};
+      } catch {}
+      throw new ComputerServiceError(
+        answer.error ?? (response.status === 401 ? 'secret' : 'unreachable'),
+        answer.message ?? `The computer service answered ${response.status}`,
+      );
+    }
+    return (text ? JSON.parse(text) : null) as T;
+  }
+
+  return {
+    status: () => call<ComputerStatus>('GET', '/status', undefined, 5_000),
+    list: () => call<ComputerListed[]>('GET', '/computers'),
+    one: (assistantId: string) => call<{ exists: boolean; running: boolean }>('GET', `/computers/${assistantId}`),
+    // A first start may wait for Docker to make the network and the folders; a minute and a half at most.
+    ensure: (assistantId: string, spec: ComputerSpec) =>
+      call<null>('POST', `/computers/${assistantId}/ensure`, spec, 90_000),
+    stop: (assistantId: string) => call<null>('POST', `/computers/${assistantId}/stop`, {}, 30_000),
+    remove: (assistantId: string, keepHome = false) =>
+      call<null>('DELETE', `/computers/${assistantId}`, { keepHome }, 30_000),
+    removeSpace: (spaceId: string) => call<null>('DELETE', `/spaces/${spaceId}`, {}, 30_000),
+  };
+}
+
+export type ComputerClient = ReturnType<typeof computerClient>;

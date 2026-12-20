@@ -86,11 +86,18 @@ export class ServerSettingsService {
 
   async computers(): Promise<ComputerSettingsView> {
     const stored = (await this.settings.get()).computers as Partial<ComputerSettings> | null;
-    return { ...DEFAULT_COMPUTER_SETTINGS, ...stored, machine: machineLimits() };
+    // Settings saved by an older release may hold fields that are gone (browser protection, disk).
+    const { size, custom, sleepAfterMinutes } = { ...DEFAULT_COMPUTER_SETTINGS, ...stored };
+    return {
+      size,
+      custom: custom ? { cpus: custom.cpus, memoryGb: custom.memoryGb } : null,
+      sleepAfterMinutes,
+      machine: machineLimits(),
+    };
   }
 
   async saveComputers(input: ComputerSettings): Promise<void> {
-    if (input.size === 'custom' && !input.custom) throw new BadRequestException('Choose the CPUs, memory and disk');
+    if (input.size === 'custom' && !input.custom) throw new BadRequestException('Choose the CPUs and memory');
     const machine = machineLimits();
     const size = sizeOf(input);
     if (size.cpus > machine.cpus || size.memoryGb > machine.memoryGb)
