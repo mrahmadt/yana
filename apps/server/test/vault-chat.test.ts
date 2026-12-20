@@ -92,9 +92,11 @@ async function startFakeAi() {
 
 // A service on this machine that answers with what it was sent, the key among it in several forms.
 async function startApi() {
-  const state = { requests: [] as { url: string; headers: Record<string, unknown> }[] };
-  const server: Server = createServer((request, response) => {
-    state.requests.push({ url: request.url ?? '', headers: request.headers });
+  const state = { requests: [] as { method: string; url: string; headers: Record<string, unknown>; body: string }[] };
+  const server: Server = createServer(async (request, response) => {
+    let body = '';
+    for await (const part of request) body += part;
+    state.requests.push({ method: request.method ?? '', url: request.url ?? '', headers: request.headers, body });
     if (request.url?.startsWith('/api/moved')) {
       response.writeHead(302, { location: `https://elsewhere.example/?k=${KEY}` });
       response.end();
@@ -193,8 +195,36 @@ async function newChat(name: string) {
     about: '',
   });
   const chatId: string = (await owner.get(`/api/assistants/${assistant.json.id}/chat`)).json.chatId;
+  const replyOf = async (id: string) =>
+    ((await owner.get(`/api/assistants/${assistant.json.id}/chat`)).json.messages as ChatMessage[]).find(
+      (message) => message.id === id,
+    );
   return {
     assistantId: assistant.json.id as string,
+    async send(text: string): Promise<string> {
+      const sent = await owner.post(`/api/chats/${chatId}/messages`, { text });
+      expect(sent.status).toBe(201);
+      return sent.json.reply?.id;
+    },
+    // The card of the reply's call that waits, once it shows.
+    card: (id: string) =>
+      vi.waitFor(
+        async () => {
+          const call = (await replyOf(id))?.tools.find((one) => one.status === 'waiting' && one.approval);
+          if (!call?.approval) throw new Error('No card yet');
+          return call.approval;
+        },
+        { timeout: 15_000, interval: 50 },
+      ),
+    ended: (id: string) =>
+      vi.waitFor(
+        async () => {
+          const reply = await replyOf(id);
+          if (!reply || reply.status === 'streaming') throw new Error('Still streaming');
+          return reply;
+        },
+        { timeout: 15_000, interval: 50 },
+      ),
     async ask(text: string): Promise<ChatMessage> {
       const sent = await owner.post(`/api/chats/${chatId}/messages`, { text });
       expect(sent.status).toBe(201);
@@ -284,10 +314,8 @@ describe('vault: the assistant reads with a key', () => {
     expect(basic).toBeTruthy();
   });
 
-  it('refuses another address, a redirect, a picture, a key set to ask, and a key the assistant is kept from', async () => {
+  it('refuses another address, a redirect, a picture, and a key the assistant is kept from', async () => {
     const id = await key({ title: 'Refusals' });
-    const asks = await key({ title: 'Asks each time' });
-    await owner.put(`${vault}/${asks}/access`, { except: [], ask: true });
     const chat = await newChat('Lina');
     const kept = await key({ title: 'Not for Lina' });
     await owner.put(`${vault}/${kept}/access`, { except: [chat.assistantId], ask: false });
@@ -297,7 +325,6 @@ describe('vault: the assistant reads with a key', () => {
         calls: [
           { name: 'vault_request', args: { key: id, url: `${api.url}/other` } },
           { name: 'vault_request', args: { key: id, url: 'https://evil.example/api' } },
-          { name: 'vault_request', args: { key: asks, url: `${api.url}/api/x` } },
           { name: 'vault_request', args: { key: kept, url: `${api.url}/api/x` } },
         ],
       },
@@ -307,7 +334,6 @@ describe('vault: the assistant reads with a key', () => {
     expect(api.requests.length).toBe(before);
     const results = toolText();
     expect(results).toContain('goes only to');
-    expect(results).toContain('Ask me each time');
     expect(results).toContain('There is no such key for you');
 
     ai.script.push(
@@ -322,5 +348,82 @@ describe('vault: the assistant reads with a key', () => {
     expect(more).toContain('It was not followed');
     expect(more).toContain('not text');
     expect(toolResults().length).toBeGreaterThan(0);
+  });
+
+  it('asks before a change, sends it with its JSON after Allow, and sends nothing after Deny', async () => {
+    const id = await key({ title: 'Notion, work' });
+    const chat = await newChat('Omar’s helper');
+    const page = { parent: { database_id: 'abc' }, properties: { title: 'Shopping' } };
+    ai.script.push(
+      {
+        calls: [
+          { name: 'vault_request', args: { key: id, url: `${api.url}/api/v1/pages`, method: 'POST', body: page } },
+        ],
+      },
+      { text: 'Added.' },
+    );
+    const before = api.requests.length;
+    const first = await chat.send('Add a page called Shopping');
+    const card = await chat.card(first);
+    expect(card.action).toBe(`send new data to 127.0.0.1:${new URL(api.url).port}/api/v1/pages with Notion, work`);
+    expect(card.detail).toBe(`POST ${api.url}/api/v1/pages with ${JSON.stringify(page)}`);
+    expect(api.requests.length).toBe(before);
+    expect((await owner.post(`/api/approvals/${card.id}`, { decision: 'allow' })).status).toBeLessThan(300);
+    const done = await chat.ended(first);
+    expect(done.text).toBe('Added.');
+    const sent = api.requests.at(-1);
+    expect(sent).toMatchObject({ method: 'POST', url: '/api/v1/pages', body: JSON.stringify(page) });
+    expect(sent?.headers.authorization).toBe(`Bearer ${KEY}`);
+    expect(sent?.headers['content-type']).toBe('application/json');
+    expect(done.tools[0]?.summary).toBe(
+      `Sent POST to 127.0.0.1:${new URL(api.url).port}/api/v1/pages with Notion, work`,
+    );
+    expect((await owner.get(`${vault}/${id}/history`)).json[0]).toMatchObject({
+      what: 'used',
+      field: `Omar’s helper: POST 127.0.0.1:${new URL(api.url).port}/api/v1/pages`,
+    });
+    expect(JSON.stringify(ai.requests)).not.toContain(KEY);
+
+    // Deny: nothing is sent, and the model is told.
+    ai.script.push(
+      { calls: [{ name: 'vault_request', args: { key: id, url: `${api.url}/api/v1/pages/1`, method: 'DELETE' } }] },
+      { text: 'I left it.' },
+    );
+    const second = await chat.send('Delete it');
+    const denied = await chat.card(second);
+    expect(denied.action).toBe(`delete 127.0.0.1:${new URL(api.url).port}/api/v1/pages/1 with Notion, work`);
+    await owner.post(`/api/approvals/${denied.id}`, { decision: 'deny' });
+    expect((await chat.ended(second)).text).toBe('I left it.');
+    expect(api.requests.length).toBe(before + 1);
+
+    // A read runs at once; a body on a GET is refused.
+    ai.script.push(
+      { calls: [{ name: 'vault_request', args: { key: id, url: `${api.url}/api/v1/pages`, body: { a: 1 } } }] },
+      { calls: [{ name: 'vault_request', args: { key: id, url: `${api.url}/api/v1/pages` } }] },
+      { text: 'Read.' },
+    );
+    const read = await chat.ask('Read it');
+    expect(read.tools.map((call) => call.approval)).toEqual([undefined, undefined]);
+    expect(toolText()).toContain('has no body');
+    expect(api.requests.at(-1)?.method).toBe('GET');
+  });
+
+  it('asks before every use of a key set to Ask me each time, a read included', async () => {
+    const id = await key({ title: 'Bank' });
+    await owner.put(`${vault}/${id}/access`, { except: [], ask: true });
+    const chat = await newChat('Careful');
+    ai.script.push(
+      { calls: [{ name: 'vault_keys', args: {} }] },
+      { calls: [{ name: 'vault_request', args: { key: id, url: `${api.url}/api/balance` } }] },
+      { text: 'Your balance.' },
+    );
+    const before = api.requests.length;
+    const reply = await chat.send('What is my balance?');
+    const card = await chat.card(reply);
+    expect(card.action).toBe(`read 127.0.0.1:${new URL(api.url).port}/api/balance with Bank`);
+    expect(api.requests.length).toBe(before);
+    await owner.post(`/api/approvals/${card.id}`, { decision: 'allow' });
+    expect((await chat.ended(reply)).text).toBe('Your balance.');
+    expect(api.requests.at(-1)).toMatchObject({ method: 'GET', url: '/api/balance' });
   });
 });
