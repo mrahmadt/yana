@@ -1,5 +1,6 @@
 import { isUnread, type Me, type SpaceView, stateOf } from '@app/contracts';
 import {
+  Activity as ActivityIcon,
   Blocks,
   Bookmark,
   Check,
@@ -218,6 +219,10 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
             {t('savedReplies.title')}
           </NavLink>
         )}
+        <NavLink to={`${base}/activity`} className="nav-row">
+          <ActivityIcon size={16} aria-hidden="true" />
+          {t('runActivity.title')}
+        </NavLink>
         <NavLink to={`/settings/space/${space.id}/vault`} className="nav-row">
           <KeyRound size={16} aria-hidden="true" />
           {t('later.vault.title')}
