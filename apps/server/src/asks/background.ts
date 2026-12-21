@@ -61,6 +61,12 @@ export class BackgroundAsks implements OnModuleDestroy {
     ids: { id: string; callId: string },
     handoff?: Handoff,
   ): Promise<'started' | 'busy'> {
+    // One that exists already runs its own turn: a second one is not kept.
+    const [existing] = await this.db.select().from(backgroundAsks).where(eq(backgroundAsks.id, ids.id));
+    if (existing) {
+      handoff?.controller.abort();
+      return 'started';
+    }
     if (handoff) this.handed.set(ids.id, handoff);
     const started = await runTransaction(this.db, async (tx, client) => {
       const [existing] = await tx.select().from(backgroundAsks).where(eq(backgroundAsks.id, ids.id));
@@ -82,6 +88,9 @@ export class BackgroundAsks implements OnModuleDestroy {
       });
       await enqueueAsk(client, ids.id);
       return 'started' as const;
+    }).catch((error) => {
+      this.handed.delete(ids.id);
+      throw error;
     });
     if (started === 'started') await this.track(ids.id, context, member.name, task);
     else this.handed.delete(ids.id);
@@ -145,6 +154,7 @@ export class BackgroundAsks implements OnModuleDestroy {
         row.id,
         row.task,
         answer,
+        handoff?.direct,
       );
       return { answer };
     } catch (error) {
@@ -157,6 +167,8 @@ export class BackgroundAsks implements OnModuleDestroy {
       return { failed: 'It could not answer.' };
     } finally {
       this.live.delete(row.id);
+      // A turn handed on that this did not wait to the end of stops too.
+      controller.abort();
     }
   }
 
