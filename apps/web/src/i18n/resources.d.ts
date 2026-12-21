@@ -688,7 +688,8 @@ export default interface Resources {
         "edit": "Change",
         "editTitle": "Change the skill",
         "file": "Or take it from a file",
-        "fileHint": "A SKILL.md, Markdown or text file.",
+        "fileHint": "A SKILL.md, Markdown or text file. It replaces what is in the fields.",
+        "fileTooLong": "This file is longer than a skill may be ({{count}} characters of instructions). Shorten it first.",
         "instructions": "Instructions",
         "name": "Name",
         "required": "Fill this in.",
@@ -703,7 +704,8 @@ export default interface Resources {
       "skillCount_other": "{{count}} skills",
       "tabs": {
         "browse": "Browse",
-        "yours": "Yours · {{count}}"
+        "yours": "Yours · {{count}}",
+        "yoursPlain": "Yours"
       },
       "tier": {
         "community": "Community",
@@ -720,7 +722,7 @@ export default interface Resources {
       "toolCount_other": "{{count}} tools",
       "yours": {
         "none": "You have no plugin yet. Write a skill: steps or rules that your assistants follow when a task matches it.",
-        "unused": "Not used by an assistant",
+        "unused": "Not used by an assistant of this space",
         "usedBy": "Used by <names>{{names}}</names>"
       }
     },

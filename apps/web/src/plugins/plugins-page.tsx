@@ -37,7 +37,12 @@ export function PluginsPage() {
       <Tabs
         label={t('plugins.title')}
         tabs={[
-          { id: 'yours', label: t('plugins.tabs.yours', { count: plugins.data?.length ?? 0 }) },
+          {
+            id: 'yours',
+            label: plugins.data
+              ? t('plugins.tabs.yours', { count: plugins.data.length })
+              : t('plugins.tabs.yoursPlain'),
+          },
           { id: 'browse', label: t('plugins.tabs.browse') },
         ]}
         selected={tab}
@@ -170,16 +175,17 @@ function Yours({ base, spaceId, onWrite }: { base: string; spaceId: string; onWr
                   </span>
                   <span className="supporting">
                     {t('plugins.skillCount', { count: plugin.skills.length })}
-                    {' · '}
-                    {names.length > 0 ? (
-                      <Trans
-                        i18nKey="plugins.yours.usedBy"
-                        values={{ names: names.join(t('sidebar.listSeparator')) }}
-                        components={{ names: <bdi /> }}
-                      />
-                    ) : (
-                      t('plugins.yours.unused')
-                    )}
+                    {assistants.data && ' · '}
+                    {assistants.data &&
+                      (names.length > 0 ? (
+                        <Trans
+                          i18nKey="plugins.yours.usedBy"
+                          values={{ names: names.join(t('sidebar.listSeparator')) }}
+                          components={{ names: <bdi /> }}
+                        />
+                      ) : (
+                        t('plugins.yours.unused')
+                      ))}
                   </span>
                 </span>
               </Link>

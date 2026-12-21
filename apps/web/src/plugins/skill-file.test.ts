@@ -19,6 +19,10 @@ describe('a skill file', () => {
     expect(readSkillFile('---\nname: x\nno end')).toEqual({ instructions: '---\nname: x\nno end' });
   });
 
+  it('leaves out a value written as a block over several lines', () => {
+    expect(readSkillFile('---\nname: pdf\ndescription: >-\n  Fill forms.\n---\nBody').description).toBeUndefined();
+  });
+
   it('leaves out an empty field', () => {
     expect(readSkillFile("---\nname: ''\ndescription:\n---\nBody")).toEqual({
       name: undefined,
