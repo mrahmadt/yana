@@ -98,6 +98,8 @@ export class UsageService {
           gte(aiUsage.createdAt, from),
           lt(aiUsage.createdAt, to),
           eq(aiUsage.messageId, replyId),
+          // Learning and summaries after the reply name it too: they are not what the reply took.
+          inArray(aiUsage.kind, ['reply', 'ask']),
         ),
       );
     return { asked: row?.asked ?? 0, ...pick(row ?? EMPTY) };

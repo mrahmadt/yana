@@ -259,12 +259,14 @@ describe('asking another assistant', () => {
       );
     };
     const totals = { calls: 3, input: 9000, output: 400, cacheRead: null, cacheWrite: null, unpriced: 0 };
-    expect(line({ ...totals, asked: 2, usd: '0.04' })).toContain('Asked 2 assistants · $0.04 for this reply');
-    expect(line({ ...totals, asked: 1, usd: '0.04', unpriced: 1 })).toContain(
-      'Asked 1 assistant · at least $0.04 for this reply',
+    expect(line({ ...totals, asked: 2, usd: '0.04' })).toMatch(
+      /Asked 2 assistants.*9,400 tokens.*Estimated cost: \$0\.04/,
     );
-    expect(line({ ...totals, asked: 1, usd: null })).toContain('Asked 1 assistant · 9,400 tokens for this reply');
-    expect(line({ ...totals, asked: 2, usd: null, input: null, output: null })).toContain('Asked 2 assistants</span>');
+    expect(line({ ...totals, asked: 1, usd: '0.004', unpriced: 1 })).toMatch(
+      /Asked 1 assistant<.*Partial estimate: Less than \$0\.01/,
+    );
+    expect(line({ ...totals, asked: 1, usd: null })).toMatch(/Asked 1 assistant<.*9,400 tokens.*No price/);
+    expect(line({ ...totals, asked: 2, usd: null, input: null, output: null })).toBe('');
     expect(line({ ...totals, asked: 0, usd: null })).toBe('');
   });
 });

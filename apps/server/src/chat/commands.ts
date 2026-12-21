@@ -232,7 +232,7 @@ export class ChatCommands {
       .innerJoin(assistants, eq(assistants.id, chats.assistantId))
       .where(and(eq(messages.id, messageId), eq(messages.chatId, chatId), eq(messages.role, 'assistant')));
     if (!reply?.endedAt) throw new NotFoundException('This reply has not ended');
-    // Its calls are made while it is written, which Keep going may start again later: up to a minute after it ended.
+    // Its calls are made while it is written (Keep going moves its end); a minute more for rows written just after it.
     return this.usageTotals.byReply(
       reply.spaceId,
       messageId,
