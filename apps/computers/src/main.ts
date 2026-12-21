@@ -154,6 +154,7 @@ function parseFile(body: unknown): FileRequest | null {
 export function screenUpgrade(service: Computers, secret: string) {
   const expected = Buffer.from(`Bearer ${secret}`);
   return async (req: http.IncomingMessage, socket: import('node:net').Socket, head: Buffer) => {
+    socket.on('error', () => socket.destroy());
     const refuse = (status: number, text: string) => {
       socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
     };
@@ -168,6 +169,8 @@ export function screenUpgrade(service: Computers, secret: string) {
     } catch (error) {
       return refuse(error instanceof ComputerError && error.code === 'asleep' ? 409 : 503, 'Unavailable');
     }
+    // The main server left while the screen opened.
+    if (socket.destroyed) return stream.destroy();
     socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: yana-screen\r\n\r\n');
     if (head.length) stream.write(head);
     socket.pipe(stream).pipe(socket);

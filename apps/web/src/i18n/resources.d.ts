@@ -1264,6 +1264,7 @@ export default interface Resources {
       "pasteSent": "Sent. Press Ctrl+V in the computer.",
       "send": "Send to the computer",
       "settings": "Computer settings",
+      "starting": "Starting the computer…",
       "takeControl": "Take control",
       "title": "{{name}}’s computer",
       "watchText": "You see what {{name}} does. Take control to use the mouse and keyboard yourself.",
@@ -1318,7 +1319,6 @@ export default interface Resources {
         "customText": "Choose CPUs and memory",
         "intro": "These settings apply to every computer on this server. A computer that is awake takes a new size at its next start.",
         "loading": "Loading computer settings…",
-        "machine": "This server has {{cpus}} CPUs and {{memory}} GB of memory for computers.",
         "machines": {
           "text": "Other servers that run computers for this one can be added once computers are built.",
           "title": "Machines"
@@ -1326,7 +1326,7 @@ export default interface Resources {
         "memory": "Memory (GB)",
         "memoryHint": "2 to {{max}}, in steps of 0.5",
         "save": "Save settings",
-        "sizeIntro": "Each assistant uses this size unless its Computer settings choose another.",
+        "sizeIntro": "Each assistant uses this size unless its Computer settings choose another. This server has {{cpus}} CPUs and {{memory}} GB of memory for computers.",
         "sizeTitle": "Default size",
         "sizes": {
           "custom": "Custom",

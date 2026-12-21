@@ -1,7 +1,13 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
-import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import {
+  type BeforeApplicationShutdown,
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+} from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import { fromNodeHeaders } from 'better-auth/node';
 import { createWebSocketStream, type WebSocket, WebSocketServer } from 'ws';
@@ -20,12 +26,16 @@ type Link = { assistantId: string; userId: string; sessionId: string; mode: Scre
 // signed-in session; its WebSocket at /api/screen?link=… is then piped to the computer's VNC server through the
 // computer service. Watching or control is the screen server's own rule: the page gets only the password of its mode.
 @Injectable()
-export class ScreenService implements OnApplicationBootstrap {
+export class ScreenService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger('Screen');
   private readonly links = new Map<string, Link>();
   private readonly sockets = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 1 << 20 });
   // The one control connection of each computer.
   private readonly controls = new Map<string, WebSocket>();
+  // Open views: each is pinged every 30 seconds, and one that did not answer the last ping is ended, so that a phone
+  // that left the network does not keep control.
+  private readonly alive = new Map<WebSocket, boolean>();
+  private pinger: NodeJS.Timeout | null = null;
 
   constructor(
     @Inject(HttpAdapterHost) private readonly adapter: HttpAdapterHost,
@@ -36,12 +46,30 @@ export class ScreenService implements OnApplicationBootstrap {
   onApplicationBootstrap() {
     const server = this.adapter.httpAdapter?.getHttpServer() as import('node:http').Server | undefined;
     server?.on('upgrade', (req: IncomingMessage, socket: Socket, head: Buffer) => {
-      if (!req.url?.startsWith(`${SCREEN_PATH}?`)) return;
+      socket.on('error', () => socket.destroy());
+      // No other upgrade is served here.
+      if (!req.url?.startsWith(`${SCREEN_PATH}?`)) return socket.destroy();
       void this.upgrade(req, socket, head).catch((error) => {
         this.logger.warn(`Screen view failed: ${error instanceof Error ? error.message : error}`);
         socket.destroy();
       });
     });
+    this.pinger = setInterval(() => {
+      for (const [ws, answered] of this.alive) {
+        if (!answered) {
+          ws.terminate();
+          continue;
+        }
+        this.alive.set(ws, false);
+        ws.ping();
+      }
+    }, 30_000);
+    this.pinger.unref();
+  }
+
+  beforeApplicationShutdown() {
+    if (this.pinger) clearInterval(this.pinger);
+    for (const ws of this.alive.keys()) ws.terminate();
   }
 
   // A link for the page, with the screen password of its mode. The computer must be running.
@@ -75,7 +103,17 @@ export class ScreenService implements OnApplicationBootstrap {
     } catch {
       return refuse(503);
     }
-    this.sockets.handleUpgrade(req, socket, head, (ws) => this.pipe(ws, upstream, link));
+    // The page left while the screen opened.
+    if (socket.destroyed) return upstream.destroy();
+    // If the handshake never completes, the screen's stream goes too.
+    let piped = false;
+    socket.once('close', () => {
+      if (!piped) upstream.destroy();
+    });
+    this.sockets.handleUpgrade(req, socket, head, (ws) => {
+      piped = true;
+      this.pipe(ws, upstream, link);
+    });
   }
 
   private pipe(ws: WebSocket, upstream: Socket, link: Link) {
@@ -86,6 +124,8 @@ export class ScreenService implements OnApplicationBootstrap {
       this.controls.set(link.assistantId, ws);
       release.push(this.computers.takeControl(link.assistantId));
     }
+    this.alive.set(ws, true);
+    ws.on('pong', () => this.alive.set(ws, true));
     const stream = createWebSocketStream(ws);
     stream.pipe(upstream).pipe(stream);
     let closed = false;
@@ -93,6 +133,7 @@ export class ScreenService implements OnApplicationBootstrap {
       if (closed) return;
       closed = true;
       for (const each of release) each();
+      this.alive.delete(ws);
       if (this.controls.get(link.assistantId) === ws) this.controls.delete(link.assistantId);
       upstream.destroy();
       stream.destroy();
