@@ -24,7 +24,9 @@ import {
   CircleAlert,
   Clock,
   Copy,
+  FilePen,
   FileText,
+  FolderOpen,
   FolderSearch,
   Globe,
   Hand,
@@ -1278,6 +1280,11 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   vault_keys: KeyRound,
   vault_request: KeyRound,
   computer_run: SquareTerminal,
+  computer_read: FileText,
+  computer_write: FilePen,
+  computer_edit: FilePen,
+  computer_list: FolderOpen,
+  computer_search: Search,
   ask_assistant: MessagesSquare,
 };
 
@@ -1459,6 +1466,8 @@ function CallLine({
   // A command that ran but did not succeed is marked as a failure, though the reply goes on.
   const command = call.status === 'running' ? undefined : call.computer;
   const commandFailed = Boolean(command && (command.exitCode !== 0 || command.ended));
+  // A file the assistant wrote or edited on its computer opens to what changed.
+  const changed = call.status === 'done' ? call.computerFile : undefined;
   const Icon = refused
     ? Ban
     : call.status === 'running'
@@ -1485,7 +1494,7 @@ function CallLine({
   const answer = call.name === 'ask_assistant' && call.status === 'done' ? call.ask?.answer : undefined;
   const { spaceId } = useParams();
   const replyTo = useContext(ReplyTo);
-  const more = found || queries.length > 0 || Boolean(answer) || Boolean(command);
+  const more = found || queries.length > 0 || Boolean(answer) || Boolean(command) || Boolean(changed);
   // What the person asked with "@Name" is open until they fold it.
   const [chosen, setOpen] = useState<boolean | null>(null);
   const open = chosen ?? Boolean(answer && call.ask?.direct);
@@ -1512,7 +1521,9 @@ function CallLine({
           ) : (
             // A tool's line starts with the app's words and may end with the person's (a title, a query, a reminder):
             // the first letter sets the direction, so Arabic words follow the app's instead of turning the line around.
-            <span dir="auto">{call.name === 'computer_run' ? <WithCode text={call.summary} /> : call.summary}</span>
+            <span dir="auto">
+              {call.name.startsWith('computer_') ? <WithCode text={call.summary} /> : call.summary}
+            </span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}
           {call.ask && spaceId && (
@@ -1534,7 +1545,7 @@ function CallLine({
               {' · '}
               <TextToggle
                 label={
-                  command
+                  command || changed
                     ? t('chat.commandDetails')
                     : answer
                       ? t('chat.answer')
@@ -1576,6 +1587,23 @@ function CallLine({
               {query}
             </p>
           ))}
+          {changed?.preview !== undefined && (
+            <pre className="tool-line-command" dir="ltr">
+              {changed.preview}
+            </pre>
+          )}
+          {changed?.old !== undefined && (
+            <>
+              <p className="tool-line-query supporting">{t('chat.replaced')}</p>
+              <pre className="tool-line-command" dir="ltr">
+                {changed.old}
+              </pre>
+              <p className="tool-line-query supporting">{t('chat.replacedWith')}</p>
+              <pre className="tool-line-command" dir="ltr">
+                {changed.new}
+              </pre>
+            </>
+          )}
           {command && (
             <>
               <pre className="tool-line-command" dir="ltr">

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { posix } from 'node:path';
 import { z } from 'zod';
 import { ComputerServiceError, type RunResult } from '../computers/client';
 import type { ComputersService } from '../computers/computers.service';
@@ -17,6 +18,7 @@ export const COMPUTER_GUIDE = [
   '- Your home is /home/yana. /shared is shared with the other assistants of this space. Files there are kept; programs installed with sudo outside them may be gone after an update of Yana, so install them again when they are missing.',
   '- Each command starts in the folder where the last one ended. Shell variables do not carry to the next command. Commands cannot ask questions: use flags such as -y, and do not start interactive programs or editors. Run sudo apt-get update before installing with apt.',
   '- A command may run for 2 minutes; set timeoutSeconds, up to 600, for longer work. A program started in the background keeps running after the command until the computer sleeps, a few minutes after your last command; send its output to a file.',
+  '- For files use computer_read, computer_write, computer_edit, computer_list and computer_search rather than cat, sed or echo. Read a file in this reply before you write over it or edit it. Paths may start with ~, or be relative to the folder of your last command.',
   '- It has no screen for you yet. Never run what could harm the person, their data or other people, and ask before changing or deleting something you did not make.',
 ].join('\n');
 
@@ -38,6 +40,22 @@ export function cutOutput(text: string, max: number): string {
 }
 
 const MAX_COMMAND_BYTES = 100_000;
+const MAX_WRITE_BYTES = 100_000;
+// What the page shows of a written file or an edit.
+const SHOWN_FILE = 2_000;
+
+// A path as the person reads it: the home as ~.
+const shownPath = (path: string) =>
+  path === HOME ? '~' : path.startsWith(`${HOME}/`) ? `~${path.slice(HOME.length)}` : path;
+
+const size = (bytes: number) =>
+  bytes < 1024
+    ? `${bytes} B`
+    : bytes < 1024 ** 2
+      ? `${(bytes / 1024).toFixed(1)} KB`
+      : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+
+type Entry = { name: string; kind: string; size?: number; modified: string };
 
 // The tool that runs commands on the assistant's computer. A reply's commands run one at a time, in the order they were
 // called. The folder a command ends in is where the next one starts, for the rest of the reply; also after a restart,
@@ -148,7 +166,260 @@ export function computerTools(options: {
     };
   }
 
+  // A path's version as the reply last saw it, for the rule that a file is read before it is written over or edited.
+  const versions = new Map<string, string>();
+  const at = (path: string) =>
+    path.startsWith('/') ? path : path === '~' || path.startsWith('~/') ? `${HOME}${path.slice(1)}` : `${cwd}/${path}`;
+  const versionOf = (path: string) => versions.get(posix.normalize(at(path)).replace(/(.)\/+$/, '$1'));
+  const inQueue = <T>(work: () => Promise<T>): Promise<T> => {
+    const turn = queue.then(work);
+    queue = turn.catch(() => {});
+    return turn;
+  };
+
+  // A file tool: the request to the computer, then what the model and the page get from its answer.
+  async function fileOne(
+    request: { op: string } & Record<string, unknown>,
+    context: Parameters<RunTool['run']>[1],
+    line: { pending: string; failed: string },
+    done: (answer: Record<string, unknown>) => ToolOutcome,
+  ): Promise<ToolOutcome> {
+    const failed = (error: string): ToolOutcome => ({
+      output: { error },
+      status: 'failed',
+      summary: `${line.failed}: ${clean(options.hide(error))}`,
+    });
+    if (context.signal.aborted) return failed('The reply was stopped, so this did not run.');
+    let answer: Record<string, unknown>;
+    try {
+      answer = await options.computers.file(options.assistantId, { ...request, cwd }, (state) =>
+        context.show?.(state === 'starting' ? 'Starting the computer…' : line.pending),
+      );
+    } catch (error) {
+      return failed(error instanceof Error ? error.message : String(error));
+    }
+    if (answer.ok !== true) return failed(String(answer.message ?? 'It failed'));
+    if (typeof answer.path === 'string' && typeof answer.version === 'string')
+      versions.set(answer.path, answer.version);
+    return done(answer);
+  }
+
+  // A text for the model, cut to the room left and charged to it.
+  const fitted = (text: string) => {
+    const cut = cutOutput(clean(text), Math.min(MAX_OUTPUT, Math.max(1_000, options.maxChars())));
+    options.used(cut);
+    return cut;
+  };
+  const pathInput = z
+    .string()
+    .min(1)
+    .describe('The path: absolute, from ~, or relative to the folder of your last command.');
+  const quoted = (text: string) => `\`${short(options.hide(text))}\``;
+  const readInput = z.object({
+    path: pathInput,
+    offset: z.number().int().min(1).optional().describe('The first line to read, from 1.'),
+    limit: z.number().int().min(1).max(2000).optional().describe('How many lines, 2,000 at most.'),
+    pages: z.string().optional().describe('For a PDF: a page or a range, such as 2 or 3-5. The first 20 if not given.'),
+  });
+  const writeInput = z.object({ path: pathInput, content: z.string().describe('The whole new content of the file.') });
+  const editInput = z.object({
+    path: pathInput,
+    old: z.string().min(1).describe('The exact text to replace, with enough around it to be found once.'),
+    new: z.string().describe('The text to put in its place.'),
+    all: z.boolean().optional().describe('Replace every place where the text is found.'),
+  });
+  const listInput = z.object({
+    path: pathInput.optional(),
+    depth: z.number().int().min(1).max(2).optional().describe('1 (the default) or 2 levels.'),
+  });
+  const searchInput = z.object({
+    pattern: z.string().optional().describe('A regular expression to find in the files (ripgrep).'),
+    name: z
+      .string()
+      .optional()
+      .describe('A file name pattern such as *.py; with pattern, only these files are searched.'),
+    path: pathInput.optional(),
+    caseSensitive: z.boolean().optional(),
+  });
+  const pathOf = (value: unknown) => String((value as { path?: unknown })?.path ?? '.');
+  const remember = (outcome: ToolOutcome) => {
+    const { path, version } = (outcome.output ?? {}) as { path?: unknown; version?: unknown };
+    if (typeof path === 'string' && typeof version === 'string') versions.set(path, version);
+  };
+
   return {
+    computer_read: {
+      description:
+        'Reads a file on your computer: a text file by lines, with their numbers; a PDF as text by pages; for another kind, what it is.',
+      input: readInput,
+      pending: (value) => `Reading ${quoted(pathOf(value))}…`,
+      completed: remember,
+      run: (value, context) =>
+        inQueue(() => {
+          const { path, offset, limit, pages } = readInput.parse(value);
+          return fileOne(
+            { op: 'read', path, offset, limit, pages },
+            context,
+            { pending: `Reading ${quoted(path)}…`, failed: `Couldn’t read ${quoted(path)}` },
+            (answer) => {
+              const where = quoted(shownPath(String(answer.path)));
+              if (answer.kind === 'pdf')
+                return {
+                  output: {
+                    path: answer.path,
+                    pages: answer.pages,
+                    totalPages: answer.totalPages,
+                    text: fitted(String(answer.text)),
+                    version: answer.version,
+                  },
+                  status: 'done',
+                  summary: `Read ${where}, pages ${String(answer.pages).replace('-', '–')}`,
+                };
+              if (answer.kind === 'binary')
+                return {
+                  output: {
+                    path: answer.path,
+                    kind: answer.description,
+                    size: size(Number(answer.size)),
+                    ...(answer.dimensions ? { dimensions: answer.dimensions } : {}),
+                    note: 'Not text. Pictures cannot be shown to you yet; inspect or convert it with computer_run.',
+                    version: answer.version,
+                  },
+                  status: 'done',
+                  summary: `Read ${where}`,
+                };
+              const to = Number(answer.to);
+              const total = Number(answer.totalLines);
+              return {
+                output: {
+                  path: answer.path,
+                  lines: fitted(String(answer.lines)),
+                  ...(to < total && { more: `Lines ${to + 1} to ${total} are not shown; read them with offset.` }),
+                  totalLines: total,
+                  version: answer.version,
+                },
+                status: 'done',
+                summary: `Read ${where}`,
+              };
+            },
+          );
+        }),
+    },
+    computer_write: {
+      description:
+        'Writes a whole file on your computer, making its folders. An existing file must have been read in this reply first.',
+      input: writeInput,
+      pending: (value) => `Writing ${quoted(pathOf(value))}…`,
+      completed: remember,
+      run: (value, context) =>
+        inQueue(async () => {
+          const { path, content } = writeInput.parse(value);
+          if (Buffer.byteLength(content) > MAX_WRITE_BYTES)
+            return {
+              output: {
+                error: 'The content is over 100,000 bytes. Write it in parts with computer_run, or with a script.',
+              },
+              status: 'failed',
+              summary: `Couldn’t write ${quoted(path)}: too long`,
+            };
+          return fileOne(
+            { op: 'write', path, content, expect: versionOf(path) },
+            context,
+            { pending: `Writing ${quoted(path)}…`, failed: `Couldn’t write ${quoted(path)}` },
+            (answer) => ({
+              output: { path: answer.path, created: answer.created, bytes: answer.bytes, version: answer.version },
+              status: 'done',
+              summary: `Wrote ${quoted(shownPath(String(answer.path)))}`,
+              computerFile: { path: String(answer.path), preview: clean(options.hide(content.slice(0, SHOWN_FILE))) },
+            }),
+          );
+        }),
+    },
+    computer_edit: {
+      description:
+        'Replaces an exact text in a file on your computer with a new text. The file must have been read in this reply first.',
+      input: editInput,
+      pending: (value) => `Editing ${quoted(pathOf(value))}…`,
+      completed: remember,
+      run: (value, context) =>
+        inQueue(() => {
+          const { path, old, new: next, all } = editInput.parse(value);
+          return fileOne(
+            { op: 'edit', path, old, new: next, all, expect: versionOf(path) },
+            context,
+            { pending: `Editing ${quoted(path)}…`, failed: `Couldn’t edit ${quoted(path)}` },
+            (answer) => ({
+              output: { path: answer.path, replaced: answer.replaced, line: answer.line, version: answer.version },
+              status: 'done',
+              summary: `Edited ${quoted(shownPath(String(answer.path)))}`,
+              computerFile: {
+                path: String(answer.path),
+                old: clean(options.hide(old.slice(0, SHOWN_FILE))),
+                new: clean(options.hide(next.slice(0, SHOWN_FILE))),
+              },
+            }),
+          );
+        }),
+    },
+    computer_list: {
+      description: 'Lists a folder on your computer: each entry with its kind, size and date.',
+      input: listInput,
+      pending: (value) => `Listing ${quoted(pathOf(value))}…`,
+      run: (value, context) =>
+        inQueue(() => {
+          const { path = '.', depth } = listInput.parse(value);
+          return fileOne(
+            { op: 'list', path, depth },
+            context,
+            { pending: `Listing ${quoted(path)}…`, failed: `Couldn’t list ${quoted(path)}` },
+            (answer) => {
+              const entries = (answer.entries as Entry[]).map((entry) =>
+                entry.kind === 'folder'
+                  ? `${entry.name}/`
+                  : `${entry.name}${entry.kind === 'link' ? ' (link)' : ''}  ${size(entry.size ?? 0)}  ${entry.modified.slice(0, 16).replace('T', ' ')}`,
+              );
+              return {
+                output: {
+                  path: answer.path,
+                  entries: fitted(entries.join('\n') || '(empty)'),
+                  ...(answer.more ? { more: 'Only the first 500 entries are listed.' } : {}),
+                },
+                status: 'done',
+                summary: `Listed ${quoted(shownPath(String(answer.path)))}`,
+              };
+            },
+          );
+        }),
+    },
+    computer_search: {
+      description:
+        'Searches files on your computer: by content (pattern), by name (name), or both, under a folder (your home if not given).',
+      input: searchInput,
+      pending: (value) =>
+        `Searching for ${quoted(String((value as { pattern?: unknown; name?: unknown })?.pattern ?? (value as { name?: unknown })?.name ?? ''))}…`,
+      run: (value, context) =>
+        inQueue(() => {
+          const { pattern, name, path = '~', caseSensitive } = searchInput.parse(value);
+          const what = quoted(pattern ?? name ?? '');
+          return fileOne(
+            { op: 'search', pattern, name, path, caseSensitive },
+            context,
+            { pending: `Searching for ${what}…`, failed: `Couldn’t search for ${what}` },
+            (answer) => {
+              const matches = answer.matches as string[];
+              return {
+                output: {
+                  path: answer.path,
+                  matches: fitted(matches.join('\n') || '(nothing found)'),
+                  ...(answer.more ? { more: 'Only the first 200 matches are listed; search a smaller folder.' } : {}),
+                },
+                status: 'done',
+                summary: `Searched for ${what}: ${matches.length === 0 ? 'nothing found' : `${matches.length}${answer.more ? '+' : ''} found`}`,
+              };
+            },
+          );
+        }),
+    },
     computer_run: {
       description:
         'Runs a bash command on your own computer and gives back its exit code, its output (stdout and stderr together) and the folder it ended in.',
@@ -158,12 +429,8 @@ export function computerTools(options: {
         const folder = (outcome.output as { folder?: unknown } | null)?.folder;
         if (typeof folder === 'string') cwd = folder;
       },
-      // Commands called together run one after another, so that each starts where the last ended.
-      run(value, context) {
-        const turn = queue.then(() => runOne(value, context));
-        queue = turn.catch(() => {});
-        return turn;
-      },
+      // Commands and file calls made together run one after another, so that each starts where the last ended.
+      run: (value, context) => inQueue(() => runOne(value, context)),
     },
   };
 }

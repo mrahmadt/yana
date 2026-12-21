@@ -21,6 +21,19 @@ export type RunSpec = { runId: string; command: string; cwd: string; timeoutSeco
 // What it did: its exit code, its output (stdout and stderr together; the middle of a long one left out, with
 // `outputBytes` saying how long it was), the folder it ended in (null when it left with `exit`), and what ended it: itself,
 // its time limit, Stop, or more than 50 MB of output.
+// A request of the file tools: `op` and its fields, with the folder that relative paths start from.
+export type FileRequest = { op: string; cwd: string; timeZone: string } & Record<string, unknown>;
+
+// The environment of what runs as yana: its home, and programs installed for it (pip --user, uv tool, pipx) found.
+const userEnv = (timeZone: string) => [
+  'HOME=/home/yana',
+  'USER=yana',
+  'LANG=C.UTF-8',
+  'TERM=dumb',
+  'PATH=/home/yana/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games',
+  `TZ=${timeZone}`,
+];
+
 export type RunEnd = 'done' | 'timedout' | 'stopped' | 'toolarge';
 export type RunResult = { code: number; output: string; outputBytes: number; cwd: string | null; ended: RunEnd };
 const ENDS = new Set<string>(['done', 'timedout', 'stopped', 'toolarge']);
@@ -291,15 +304,7 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
           ['yana-run', spec.runId, spec.cwd, String(spec.timeoutSeconds), spec.command],
           {
             user: 'yana',
-            env: [
-              'HOME=/home/yana',
-              'USER=yana',
-              'LANG=C.UTF-8',
-              'TERM=dumb',
-              // Programs installed for yana (pip --user, uv tool, pipx) are found too.
-              'PATH=/home/yana/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games',
-              `TZ=${spec.timeZone}`,
-            ],
+            env: userEnv(spec.timeZone),
             // The runner is silent until the command ends; a minute more for the end of a stopped one.
             timeoutMs: (spec.timeoutSeconds + 60) * 1000,
           },
@@ -316,12 +321,29 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
     }
   }
 
+  // One of the file tools (yana-file in the image), as yana. Its answer is the program's JSON: `ok` with the result, or
+  // `ok: false` with `error` and `message`.
+  async function file(assistantId: string, request: FileRequest): Promise<Record<string, unknown>> {
+    if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    const { timeZone, ...rest } = request;
+    const answer = await docker.exec(computerName(assistantId), ['yana-file', JSON.stringify(rest)], {
+      user: 'yana',
+      env: userEnv(timeZone),
+      timeoutMs: 60_000,
+    });
+    try {
+      return JSON.parse(answer.output) as Record<string, unknown>;
+    } catch {
+      throw new ComputerError('docker', `The computer gave no answer: ${answer.output.slice(0, 300)}`);
+    }
+  }
+
   async function one(assistantId: string): Promise<{ exists: boolean; running: boolean }> {
     const found = await inspect(assistantId);
     return { exists: Boolean(found), running: Boolean(found?.State.Running) };
   }
 
-  return { status, list, one, ensure, stop, remove, removeSpace, run };
+  return { status, list, one, ensure, stop, remove, removeSpace, run, file };
 }
 
 export type Computers = ReturnType<typeof computers>;

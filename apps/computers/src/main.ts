@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
-import { ComputerError, type Computers, computers, type RunSpec, type Spec } from './computers';
+import { ComputerError, type Computers, computers, type FileRequest, type RunSpec, type Spec } from './computers';
 import { docker } from './docker';
 import { installationOf, isId } from './names';
 
@@ -52,6 +52,12 @@ export function handler(service: Computers, secret: string) {
             body: { error: 'bad-request', message: 'Send runId, command, cwd, timeoutSeconds, timeZone' },
           };
         return { status: 200, body: await service.run(id, spec, signal) };
+      }
+      if (method === 'POST' && action === 'file') {
+        const request = parseFile(body);
+        if (!request)
+          return { status: 400, body: { error: 'bad-request', message: 'Send op, cwd, timeZone and the fields' } };
+        return { status: 200, body: await service.file(id, request) };
       }
       if (method === 'POST' && action === 'stop') {
         await service.stop(id);
@@ -124,6 +130,18 @@ function parseRun(body: unknown): RunSpec | null {
   if (!Number.isInteger(timeoutSeconds) || !(Number(timeoutSeconds) >= 1 && Number(timeoutSeconds) <= 600)) return null;
   if (typeof timeZone !== 'string' || !ZONE.test(timeZone)) return null;
   return { runId: value.runId, command, cwd, timeoutSeconds: Number(timeoutSeconds), timeZone };
+}
+
+const FILE_OPS = new Set(['read', 'write', 'edit', 'list', 'search']);
+
+function parseFile(body: unknown): FileRequest | null {
+  const value = body as Partial<FileRequest> | null;
+  if (!value || typeof value !== 'object' || !FILE_OPS.has(String(value.op))) return null;
+  if (typeof value.cwd !== 'string' || !value.cwd.startsWith('/') || value.cwd.length > 4096) return null;
+  if (typeof value.timeZone !== 'string' || !ZONE.test(value.timeZone)) return null;
+  // One argument of the program: at most 128 KB, so a written file is at most 100,000 bytes with room for the rest.
+  if (Buffer.byteLength(JSON.stringify(value)) > 120_000) return null;
+  return value as FileRequest;
 }
 
 function main() {

@@ -87,6 +87,9 @@ export function computerClient(url: string, secret: string) {
     // Waits for the command; dropping the request (`signal`, Stop in the chat) ends it on the computer.
     run: (assistantId: string, spec: RunSpec, signal?: AbortSignal) =>
       call<RunResult>('POST', `/computers/${assistantId}/run`, spec, (spec.timeoutSeconds + 90) * 1000, signal, true),
+    // One of the file tools; at most 25 seconds in the computer.
+    file: (assistantId: string, request: { op: string; cwd: string; timeZone: string } & Record<string, unknown>) =>
+      call<Record<string, unknown>>('POST', `/computers/${assistantId}/file`, request, 70_000),
     stop: (assistantId: string) => call<null>('POST', `/computers/${assistantId}/stop`, {}, 30_000),
     remove: (assistantId: string, keepHome = false) =>
       call<null>('DELETE', `/computers/${assistantId}`, { keepHome }, 30_000),
