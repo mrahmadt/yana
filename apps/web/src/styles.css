@@ -1895,9 +1895,10 @@ a {
   max-inline-size: 60%;
   overflow: hidden;
   font-size: var(--text-supporting-size);
+  line-height: inherit;
   text-overflow: ellipsis;
   white-space: nowrap;
-  vertical-align: bottom;
+  vertical-align: top;
 }
 
 /* A command and the end of its output, as the computer printed them. */
