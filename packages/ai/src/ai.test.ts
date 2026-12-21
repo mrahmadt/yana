@@ -898,6 +898,44 @@ describe('pictures', () => {
     expect(tight.filter((each) => each.type === 'file')).toHaveLength(1);
   });
 
+  it('keeps only the newest pictures of a screen, within the count of all pictures', () => {
+    const shot = (n: number) => ({
+      role: 'tool' as const,
+      content: [
+        {
+          type: 'tool-result' as const,
+          toolCallId: `t${n}`,
+          toolName: 'screen_look',
+          output: {
+            type: 'content' as const,
+            value: [
+              { type: 'text' as const, text: `look ${n}` },
+              {
+                type: 'file' as const,
+                mediaType: 'image/png',
+                data: { type: 'data' as const, data: 'AAAA' },
+                providerOptions: { yana: { fileId: `screen:${n}`, name: 'the screen', label: '' } },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const out = limitImages([1, 2, 3, 4, 5].map(shot), {
+      max: 8,
+      screens: 3,
+      reference: () => 'An earlier picture of the screen.',
+    }) as { content: { output: { value: { type: string; text?: string }[] } }[] }[];
+    expect(out.map((message) => message.content[0]?.output.value[1]?.type ?? '')).toEqual([
+      'text',
+      'text',
+      'file',
+      'file',
+      'file',
+    ]);
+    expect(out[0]?.content[0]?.output.value[1]?.text).toBe('An earlier picture of the screen.');
+  });
+
   it('sends at most so many pictures in each call, the newest, the older ones and those over the room as their lines', () => {
     const header = (width: number, height: number) => png(width, height).subarray(0, 24);
     const picture = (id: string) => ({

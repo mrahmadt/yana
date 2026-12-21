@@ -5,7 +5,7 @@ import { type SkillList, skillsBlock } from '../plugins/skills';
 import { ROUTINE_GUIDE } from '../routines/tool';
 import { VAULT_GUIDE, VAULT_WORK_GUIDE } from '../vault/tools';
 import { pdfResult, photoResult } from './attachments';
-import { COMPUTER_GUIDE } from './computer-tools';
+import { computerGuide } from './computer-tools';
 import { FILES_GUIDE } from './file-tools';
 import { webGuide } from './web-tools';
 
@@ -255,7 +255,8 @@ export function instructionsFor(input: {
   // Whether the reply has the tools of the assistant's files.
   files?: boolean;
   // Whether the reply has the assistant's computer.
-  computer?: boolean;
+  // 'screen': with the screen tools.
+  computer?: boolean | 'screen';
   routines?: boolean;
   // Whether the reply may suggest lines for About you (true), or could but has no tools in this request (false).
   aboutYouSuggest?: boolean;
@@ -317,7 +318,7 @@ export function instructionsFor(input: {
         ? `- Give ${input.asked.direct ? person : input.asked.by} the finished result as your answer, complete in itself. Do not wait for a reply. You cannot save notes, set reminders, open files, use apps, ask other assistants or send anything elsewhere. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web for this task.'}\n- When you need something that only ${person} knows, do not guess: do what you can, then end your answer with the question.`
         : input.work
           ? `- Send the finished result to the person as your answer. Do not wait for a reply. You cannot save notes, set reminders, open files, use apps or send anything elsewhere. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web on this run.'}`
-          : limits(Boolean(memory), Boolean(input.web), Boolean(input.files), input.routines, input.computer)),
+          : limits(Boolean(memory), Boolean(input.web), Boolean(input.files), input.routines, Boolean(input.computer))),
     guide,
     input.openWork
       ? input.openWork.canChange
@@ -329,7 +330,7 @@ export function instructionsFor(input: {
     input.web ? webGuide(input.addressRule !== false) : '',
     input.vault ? (input.work ? VAULT_WORK_GUIDE : VAULT_GUIDE) : '',
     input.files ? FILES_GUIDE : '',
-    input.computer ? COMPUTER_GUIDE : '',
+    input.computer ? computerGuide(input.computer === 'screen') : '',
     input.routines ? ROUTINE_GUIDE : '',
     input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,
     input.team?.length ? ASK_GUIDE : '',

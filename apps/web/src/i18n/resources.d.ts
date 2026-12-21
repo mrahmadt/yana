@@ -310,6 +310,14 @@ export default interface Resources {
       },
       "message": "Message {{name}}",
       "messagePlaceholder": "Message {{name}}…",
+      "needsYou": {
+        "done": "I’m done",
+        "messageCounts": "A new message counts as Skip.",
+        "picture": "{{name}}’s screen when it asked",
+        "skip": "Skip",
+        "takeControl": "Take control",
+        "title": "<name>{{name}}</name> needs you on the computer"
+      },
       "openChatOf": "Open <name>{{name}}</name>’s chat",
       "opening": "Opening {{name}}…",
       "readAloud": "Read aloud",
@@ -319,6 +327,9 @@ export default interface Resources {
       "replying": "{{name}} is replying",
       "results_one": "{{count}} result",
       "results_other": "{{count}} results",
+      "screenPicture": "The assistant’s screen",
+      "screenPictureGone": "This picture of the screen is no longer kept.",
+      "screenToggle": "Screen",
       "searches_one": "{{count}} search",
       "searches_other": "{{count}} searches",
       "secret": {
@@ -374,6 +385,22 @@ export default interface Resources {
         "unreachable": "Nothing answered at this address. Check the address, and check that the server is on and that this computer can reach it."
       },
       "localNetwork": "Also check System Settings › Privacy & Security › Local Network, and turn on Yana.",
+      "menu": {
+        "changeServer": "Change server…"
+      },
+      "news": {
+        "couldntFinish": "{{name}} couldn’t finish",
+        "couldntFinishText": "Open the chat to see what happened.",
+        "needsYou": "{{name}} needs you",
+        "needsYouText": "Open the chat to answer.",
+        "replied": "{{name}} replied",
+        "someone": "Your assistant"
+      },
+      "tray": {
+        "open": "Open Yana",
+        "quit": "Quit Yana",
+        "startAtLogin": "Start at login"
+      },
       "unreachable": {
         "change": "Change server",
         "retry": "Try again",
@@ -752,6 +779,25 @@ export default interface Resources {
       },
       "sample": "A sample of the catalog that comes later. It cannot be installed yet.",
       "samples": "The catalog comes later. These sample plugins show what it will hold; they cannot be installed yet. Write your own skills under Yours.",
+      "server": {
+        "address": "Address",
+        "addressHint": "The address of a remote MCP server, starting with https://. Its tools are read before you add it.",
+        "asks": "Each use of a tool asks you first. An assistant is offered at most {{count}} server tools in a reply.",
+        "headerHint": "Only if the server asks for a key: the header that carries it, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
+        "headerName": "Key header (optional)",
+        "headerValue": "Key",
+        "key": "Key",
+        "keyNone": "None",
+        "keySaved": "Saved, never shown again",
+        "lastError": "Last problem, {{when}}:",
+        "leftOut": "Not offered to assistants:",
+        "more": "The server has more tools than Yana reads; the first {{count}} are listed.",
+        "noTools": "This server has no tools.",
+        "notReviewed": "Yana has not reviewed this server. Each time an assistant wants to use one of its tools, it asks you first.",
+        "readOnly": "Says it only reads.",
+        "title": "Server by address",
+        "tools": "Tools"
+      },
       "skill": {
         "add": "Add",
         "edit": "Change",
@@ -780,19 +826,21 @@ export default interface Resources {
         "community": "Community",
         "github": "Not reviewed",
         "own": "Written by you",
+        "server": "Not reviewed",
         "verified": "Verified"
       },
       "tierText": {
         "community": "Reviewed for the Yana catalog. Not published by the service itself.",
         "github": "Added from GitHub. Yana has not reviewed it: read what it does before you give it to an assistant.",
         "own": "You wrote this plugin. It is not in the Yana catalog.",
+        "server": "A server you added by its address. Yana has not reviewed it: each use of its tools asks you first.",
         "verified": "Published by the service itself and reviewed for the Yana catalog."
       },
       "title": "Plugins",
       "toolCount_one": "{{count}} tool",
       "toolCount_other": "{{count}} tools",
       "yours": {
-        "none": "You have no plugin yet. Write a skill, or add one from GitHub: steps or rules that your assistants follow when a task matches them.",
+        "none": "You have no plugin yet. Write a skill, add one from GitHub, or add a server by its address.",
         "unused": "Not used by an assistant of this space",
         "usedBy": "Used by <names>{{names}}</names>"
       }
@@ -1291,6 +1339,7 @@ export default interface Resources {
       "failed": "The screen did not open.",
       "handBack": "Hand back",
       "lost": "The screen closed.",
+      "needsYouText": "{{name}} needs you: {{reason}} Press I’m done when you finish; {{name}} waits until then.",
       "open": "Computer",
       "pasteHint": "Send it, then press Ctrl+V in the computer.",
       "pasteLabel": "Paste into the computer",

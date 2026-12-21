@@ -99,7 +99,16 @@ export type ToolCall = {
   // how it was decided: the person allowed or denied it, the reply was stopped (Stop, or the assistant's deletion), the
   // person wrote a new message instead, or no one answered in time. `keyAsk`: the card asks the person for an API key
   // instead (`POST /api/spaces/:spaceId/vault/asks/:id`), which goes to the vault and never into the chat.
-  approval?: { id: string; action: string; detail?: string; decision?: ApprovalDecision; keyAsk?: VaultKeyAsk };
+  // `needsYou`: the assistant asks the person to do a step on its computer (`detail`: why); allowed is I'm done, denied
+  // is Skip.
+  approval?: {
+    id: string;
+    action: string;
+    detail?: string;
+    decision?: ApprovalDecision;
+    keyAsk?: VaultKeyAsk;
+    needsYou?: true;
+  };
   // Pages the call found or read, for the page to link: http and https only. A page read's link holds the page's
   // first pictures, as Yana's page reader found them: the only pictures that the page loads.
   links?: { title: string; url: string; pictures?: { url: string; alt: string }[] }[];
@@ -137,6 +146,8 @@ export type ToolCall = {
   computerFile?: { path: string; preview?: string; old?: string; new?: string };
   // The assistant's computer was rebuilt or updated (a new system) just before this call; shown once, above it.
   computerNote?: 'rebuilt' | 'updated';
+  // A screen tool's picture of the screen after the call, by its id (GET /api/screen-pictures/:id).
+  screenPicture?: string;
 };
 
 export type BackgroundState = 'running' | 'done' | 'failed' | 'stopped';

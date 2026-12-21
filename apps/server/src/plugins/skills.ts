@@ -54,12 +54,13 @@ const failed = (error: string, summary: string): ToolOutcome => ({ output: { err
 // `copy`: puts a skill's files on the assistant's computer, for its scripts; missing when the assistant has none.
 export function loadSkillTool(options: {
   lines: SkillLine[];
-  load: (id: string) => Promise<{ instructions: string; files: Record<string, string> } | null>;
+  load: (id: string) => Promise<{ instructions: string; files: Record<string, string>; version: string } | null>;
   maxChars: () => number;
   room: () => number;
   used: (text: string) => void;
   copy?: (
     name: string,
+    version: string,
     files: Record<string, string>,
     signal: AbortSignal,
     show?: (line: string) => void,
@@ -106,7 +107,7 @@ export function loadSkillTool(options: {
                 'You have no computer here, so this skill’s scripts cannot run. Read its files with load_skill and file.',
             };
           else {
-            const copied = await options.copy(name, skill.files, context.signal, context.show);
+            const copied = await options.copy(name, skill.version, skill.files, context.signal, context.show);
             computer =
               'folder' in copied
                 ? {

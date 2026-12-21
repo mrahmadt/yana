@@ -23,6 +23,7 @@ A4 landscape, for sharing.
 | The kite below 32 px | `logo/svg/yana-kite-small-color-light.svg` below 32 px, and `logo/svg/yana-kite-micro-color-light.svg` at 16 px and below |
 | A favicon | `app-icons/web/favicon.svg`, with `app-icons/web/favicon.ico` for older browsers |
 | An app icon | `app-icons/macos/yana.icns`, `app-icons/windows/yana.ico`, `app-icons/android/`, `app-icons/ios/AppIcon-1024.png` |
+| Yana Desktop's menu bar or tray icon | `app-icons/desktop/trayTemplate.png` (with `@2x`) in the macOS menu bar; `app-icons/desktop/tray.png` in the Windows and Linux tray |
 | An assistant's avatar | `assistants/svg/<shape>-<colour>.svg`, and `assistants/svg-small/` below 48 px |
 | What an assistant is doing | `motion/<state>.svg`, and `motion/<state>-still.svg` when someone asked for less motion; both show one sample kite, the saffron rokkaku |
 | The line around an assistant while it works | `motion/working-outline.svg`, and `motion/working-outline-still.svg` for less motion: drawn 1.24 times the avatar's size, centred on its kite tile or photo |
@@ -40,7 +41,7 @@ The brand book has the rules for each: clear space, minimum sizes, what never to
   its tail and the micro kite without spars or tail come in colour for light and dark backgrounds and in one colour:
   deep sky, white or black. The wordmark comes in colour and in white or black, and the four product lockups in
   colour.
-- `app-icons/`: macOS, Windows, web, Android and iOS, and `inspect/small-sizes.png`, which checks the icon at 16, 24
+- `app-icons/`: macOS, Windows, web, Android, iOS and Yana Desktop's tray, and `inspect/small-sizes.png`, which checks the icon at 16, 24
   and 32 px.
 - `assistants/`: the 34 assistant kites, six shapes in six colours with the saffron and red diamonds left to the logo:
   `svg/` with tails, `svg-small/` without, `png/` at 24, 32, 48, 64, 128 and 256 px, `expressions/` and

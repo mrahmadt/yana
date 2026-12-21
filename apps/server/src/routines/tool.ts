@@ -52,7 +52,9 @@ export const outsideCall = (name: string) =>
   name === 'file_read' ||
   name === 'files_find' ||
   name === 'vault_request' ||
-  name.startsWith('computer_');
+  name.startsWith('computer_') ||
+  // A server's tool (`<slug>__<tool>`): what it gives back comes from outside.
+  name.includes('__');
 
 const refused = (error: string): ToolOutcome => ({
   status: 'failed',
