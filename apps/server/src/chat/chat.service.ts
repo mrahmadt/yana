@@ -41,7 +41,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { LATER as ABOUT_YOU_LATER, AboutYouSuggestions, withDecisions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
-import { AskWork, mentionOf, type TeamMember, teamLabels } from '../asks/ask';
+import { AskWork, directText, mentionOf, type TeamMember, teamLabels } from '../asks/ask';
 import type { Config } from '../config';
 import { type Db, schema } from '../db';
 import {
@@ -219,8 +219,9 @@ type Run = {
     // With Advanced memory: the facts recalled for the person's newest words when the reply started; learning after the
     // reply gets them all. Missing in Basic or Off, or on a reply begun on a build that sent them in one request only.
     recalled?: Fact[];
-    // The space's other assistants that the main assistant can ask, as the reply read them when it started. Missing for
-    // any other assistant, a space of one, a window below OPEN_WORK_MIN_WINDOW, or a reply begun on a build without it.
+    // The space's other assistants that the main assistant can ask, as the reply read them when it started: "@Name"
+    // with any window, the list and the tool only with OPEN_WORK_MIN_WINDOW. Missing for any other assistant, a space
+    // of one, or a reply begun on a build without it.
     team?: TeamMember[];
   };
   // Requests for approval made so far, in order (the same order when a recovered reply makes them again); the tools
@@ -1904,8 +1905,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       status: 'running',
       summary: `Asking ${name}…`,
     });
+    // Named by the reply, so that Try again and Keep going get the answer back from its card.
     const work = savedOnce('ask-direct', () =>
-      this.asks.direct(context, mention.label, mention.task, run.controller.signal, 'direct'),
+      this.asks.direct(context, mention.label, mention.task, run.controller.signal, `${run.id}:direct`),
     );
     run.running.add(work);
     try {
@@ -1916,6 +1918,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     } finally {
       run.running.delete(work);
     }
+  }
+
+  private async hasFiles(messageId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: messageFiles.messageId })
+      .from(messageFiles)
+      .where(eq(messageFiles.messageId, messageId))
+      .limit(1);
+    return Boolean(row);
   }
 
   // Adds a tool call of the reply, or brings it up to date, and tells the pages.
@@ -2451,11 +2462,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
       recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
       team:
-        space.mainAssistantId === assistant.id && run.model.window >= OPEN_WORK_MIN_WINDOW
-          ? await this.asks.team(person.id, space.id, assistant.id)
-          : undefined,
+        space.mainAssistantId === assistant.id ? await this.asks.team(person.id, space.id, assistant.id) : undefined,
     }));
-    const team = run.choices.team?.length ? run.choices.team : undefined;
+    // "@Name" reaches the other assistants on any model; the list and the tool only with a window where they fit.
+    const roster = run.choices.team?.length ? run.choices.team : undefined;
+    const team = roster && run.model.window >= OPEN_WORK_MIN_WINDOW ? roster : undefined;
     // Advanced memory: the facts recalled when the reply started. A reply begun on an older build recalls them for each
     // request and sends them in that request only, as it did.
     const advanced = memory?.kind === 'advanced';
@@ -2487,24 +2498,24 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     let pageRoom = 32_000;
     // The space's vault values, taken out of whatever a tool gives the model.
     const hide = await this.vault.hider(space.id);
-    const askContext = team && {
+    const askContext = roster && {
       userId: person.id,
       spaceId: space.id,
       mainId: assistant.id,
       mainName: assistant.name,
       workflowId: run.workflowId,
-      team,
+      team: roster,
       // A page that the asked assistant reads: only what the person wrote in this chat, or what its own search found.
       ...(this.config.WEB_ADDRESS_RULE !== 'off' && { allowed: (url: string) => this.allowedAddress(run, url) }),
     };
-    const askTool = askContext && this.asks.tool(askContext);
-    // "@Name" at the start of the person's newest message: Yana asks that assistant itself, before the model runs, so
-    // that it reaches it on any model. One of the reply's asks.
-    const mention = askContext && !run.from && asked ? mentionOf(asked.text, askContext.team) : null;
-    if (mention && askContext && askTool) {
-      run.direct ??= { ...mention, outcome: await this.askDirect(run, askContext, mention) };
-      askTool.completed?.(run.direct.outcome);
-    }
+    const askTool = team && askContext && this.asks.tool(askContext);
+    // "@Name" at the start of the person's newest message, without files: Yana asks that assistant itself, before the
+    // model runs, so that it reaches it on any model. One of the reply's asks. Keep going finds its card and asks again
+    // nothing.
+    const mention = askContext && asked ? mentionOf(asked.text, askContext.team) : null;
+    if (mention && askContext && !run.direct && !(await this.hasFiles(asked?.id ?? '')))
+      run.direct = { ...mention, outcome: await this.askDirect(run, askContext, mention) };
+    if (run.direct) askTool?.completed?.(run.direct.outcome);
     const runTools: Record<string, RunTool> = {
       ...(run.choices.practice && practiceTools()),
       ...(askTool && { ask_assistant: askTool }),
@@ -2729,6 +2740,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       }
     const saved = before.map((row) => {
       const steps = taskSteps.get(row.id);
+      // What "@Name" asked goes with the person's message as words, which every model and provider reads.
+      const direct = run.direct && row.id === asked?.id ? `\n\n${directText(run.direct, firstName)}` : '';
       const file = attached.texts.get(row.id);
       const reads = attached.reads.get(row.id);
       const images = attached.images.get(row.id);
@@ -2738,7 +2751,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       return {
         ...row,
         tools: row.tools.map((call) => ({ ...call, summary: outcome(call) })),
-        text: withMemory(row, file !== undefined ? withFile(file, row.text) : row.text),
+        text: withMemory(row, (file !== undefined ? withFile(file, row.text) : row.text) + direct),
         ...(reads && { results: reads }),
         ...(images && { images }),
         ...(readImages && { resultImages: readImages }),
@@ -2805,23 +2818,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         });
       going.push({ role: 'user', content: KEEP_GOING });
     }
-    // The ask that the person wrote with "@Name", as the reply's first call, after their message and its memory block.
-    const direct: ChatTurn[] = run.direct
-      ? [
-          {
-            role: 'assistant',
-            content: '',
-            tools: [
-              {
-                name: 'ask_assistant',
-                input: { assistant: run.direct.label, task: run.direct.task },
-                result: JSON.stringify(run.direct.outcome.output),
-              },
-            ],
-          },
-        ]
-      : [];
-    const directCost = direct.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
     // First fit without chat_search: the tool should not itself push the first message out of view.
     const base = cost(instructions(true, ''));
     // The newest message's block takes at most the room left once what must be sent is in: the last facts give way
@@ -2844,7 +2840,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ? newestLines(summary.text, Math.min(summaryBudget(room), room - fixed - mandatory - TOOL_ROOM), cost)
         : '';
       const system = instructions(true, summaryText);
-      const left = room - cost(system) - cost(toolsText) - cost(block) - reserve - TOOL_ROOM - directCost;
+      const left = room - cost(system) - cost(toolsText) - cost(block) - reserve - TOOL_ROOM;
       const goingCost = () => going.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
       for (const turn of going) {
         if (goingCost() <= left / 2) break;
@@ -2931,7 +2927,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     pageRoom = Math.max(400, Math.floor(leftAfter / 2 / multiplier) * 4);
     const last = conversation.at(-1);
     if (block && last?.role === 'user') last.content = `${last.content}\n\n${block}`;
-    conversation.push(...direct);
     // Yana's own count of the text sent, before any multiplier, for the usage row and the next multiplier; the pictures
     // apart (the newest IMAGES_IN_VIEW, as many as go), never multiplied nor calibrated.
     const raw =

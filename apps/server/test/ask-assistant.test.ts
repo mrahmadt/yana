@@ -387,17 +387,42 @@ describe('asking another assistant', () => {
     expect(JSON.stringify(asked[0]?.messages)).toContain(
       "Omar asks you, in Nora's chat:\\n\\nwhat does business class cost on SV263?",
     );
-    // Nora's one request already holds the call and its answer, with what to do with it.
+    // Nora's one request already holds the answer with the person's message, as words, and what to do with it.
     const nora1 = requestsOf(NORA).slice(noraRequests);
     expect(nora1).toHaveLength(1);
-    const sent = JSON.stringify(nora1[0]?.messages);
-    expect(sent).toContain('ask_assistant');
-    expect(sent).toContain('Business on SV263 is 4,950 SAR.');
-    expect(sent).toContain('The person asked this assistant directly');
+    const last = String(nora1[0]?.messages.at(-1)?.content);
+    expect(last).toContain('@travel, what does business class cost on SV263?');
+    expect(last).toContain('[Yana asked Travel for Omar, who started this message with @Travel.');
+    expect(last).toContain('Business on SV263 is 4,950 SAR.');
+    expect(last).toContain('The person asked this assistant directly');
+    // Later, Nora still has the answer that she did not repeat.
+    script(NORA, { text: 'Economy is less.' });
+    const next = await send(nora, 'And economy?');
+    await ended(nora, next.replyId);
+    expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain(
+      'You asked Travel: what does business class cost on SV263?\\nBusiness on SV263 is 4,950 SAR.',
+    );
     // The card in Travel's chat says who asked.
     const added = (await cards(travel)).slice(before);
     expect(added).toHaveLength(1);
     expect(added[0]?.routine).toMatchObject({ kind: 'ask', fromName: 'Nora', direct: true });
+  });
+
+  it('tells Nora when an @ ask did not finish, and she still answers', async () => {
+    script(TRAVEL, { hold: true });
+    script(NORA, { text: 'Travel did not answer in time.' });
+    const { replyId } = await send(nora, '@Travel find hotels.');
+    const reply = await ended(nora, replyId);
+    ai.drop();
+    expect(reply.status).toBe('complete');
+    expect(reply.tools[0]).toMatchObject({
+      id: 'ask-direct',
+      status: 'failed',
+      summary: 'Travel didn’t finish in time',
+    });
+    const last = String(requestsOf(NORA).at(-1)?.messages.at(-1)?.content);
+    expect(last).toContain('Travel did not finish within 5 minutes.');
+    expect(last).toContain('Answer the person with what you have');
   });
 
   it('leaves a message to Nora when its @ names no other assistant, or asks nothing', async () => {

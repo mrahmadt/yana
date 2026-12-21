@@ -128,6 +128,8 @@ const INSTRUCTIONS_LEAD = 'What you help with, as whoever set you up wrote it:';
 
 // How the main assistant of a space asks its other assistants, with ask_assistant.
 export const ASK_MAX = 3;
+// What a later request keeps of an answer that the person asked for with "@Name".
+const DIRECT_IN_HISTORY = 3000;
 export const ASK_GUIDE = [
   'Asking your other assistants:',
   '- You are the main assistant of this space. With ask_assistant you can ask one of the assistants listed below to do a piece of work; you wait for its answer in this reply.',
@@ -241,7 +243,7 @@ export function instructionsFor(input: {
   const frame = input.asked
     ? `You are ${assistant.name}. ${
         input.asked.direct
-          ? `${person} asks you something by writing to you in the chat of ${input.asked.by}, the main assistant of ${person}'s space. ${person} reads your answer there, and ${input.asked.by} may add to it.`
+          ? `${person} asks you something by writing to you in the chat of ${input.asked.by}, the main assistant of ${person}'s space. ${person} reads your answer there, and ${input.asked.by} may add to it. When asked to do something that you cannot do here, say so, and that ${person} can ask you in your own chat.`
           : `${input.asked.by}, the main assistant of ${person}'s space, asks you to do a piece of work for ${person}. Your answer goes to ${input.asked.by}, who tells ${person}.`
       } Today's date is ${today.weekday}, ${today.date} (${zone}, ${today.offset}). The task begins with the current local time.`
     : input.work
@@ -355,7 +357,13 @@ type Saved = {
   text: string;
   status: string;
   createdAt: Date;
-  tools?: { id?: string; name: string; status: string; summary: string }[];
+  tools?: {
+    id?: string;
+    name: string;
+    status: string;
+    summary: string;
+    ask?: { answer?: string; direct?: true };
+  }[];
   // What earlier tool calls gave that is still in view, by call id: the parts of files that file_read gave, and the
   // pictures it gave.
   results?: Record<string, string>;
@@ -400,9 +408,12 @@ export function fitConversation(
       .map((call) => {
         const images = call.name === 'file_read' && call.id ? message.resultImages?.[call.id] : undefined;
         const document = call.name === 'file_read' && call.id ? message.resultDocuments?.[call.id] : undefined;
+        // What the person asked another assistant with "@Name": its answer stays in view, as the main assistant did
+        // not repeat it.
+        const asked = call.ask?.direct && call.ask.answer ? `\n${call.ask.answer.slice(0, DIRECT_IN_HISTORY)}` : '';
         return {
           name: call.name,
-          result: (call.name === 'file_read' && call.id && message.results?.[call.id]) || call.summary,
+          result: ((call.name === 'file_read' && call.id && message.results?.[call.id]) || call.summary) + asked,
           ...(images && { images }),
           ...(document && { documents: [document] }),
         };
