@@ -552,6 +552,8 @@ export default interface Resources {
       "characters": "{{used}} of {{max}} characters",
       "deleteBody": "{{name}} will no longer know: “{{fact}}”. It may still see it in the earlier part of the chat.",
       "deleteConfirm": "Delete fact",
+      "deletePreferenceConfirm": "Delete preference",
+      "deletePreferenceTitle": "Delete this preference?",
       "deleteTitle": "Delete this fact?",
       "factDetails": "{{source}} · {{date}}",
       "factsHint": "Recalled when they fit what you write.",

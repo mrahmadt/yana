@@ -137,7 +137,9 @@
     "moreActions": "More actions for {{fact}}",
     "deleteTitle": "Delete this fact?",
     "deleteBody": "{{name}} will no longer know: “{{fact}}”. It may still see it in the earlier part of the chat.",
-    "deleteConfirm": "Delete fact"
+    "deleteConfirm": "Delete fact",
+    "deletePreferenceTitle": "Delete this preference?",
+    "deletePreferenceConfirm": "Delete preference"
   },
   "routines": {
     "undo": "Undo",
