@@ -95,7 +95,7 @@ export class PlacesService {
     return this.db.transaction(async (tx) => {
       await tx
         .update(routines)
-        .set({ enabled: false })
+        .set({ enabled: false, autoPaused: true, causes: ['place_deleted'] })
         .where(and(eq(routines.placeId, id), eq(routines.userId, userId)));
       const [removed] = await tx
         .delete(places)

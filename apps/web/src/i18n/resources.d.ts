@@ -658,6 +658,7 @@ export default interface Resources {
         "limit": "The AI service reported a usage limit. Ask the admin to check the account.",
         "model": "The AI model is unavailable. Check the assistant’s reply model, or the model chosen for this task in Edit routine.",
         "offline": "The AI service was unavailable. Check the connection and try again.",
+        "place_deleted": "Its place was deleted. Choose another place to turn it back on.",
         "provider": "The AI service couldn’t finish the task. Check the reply model and try again.",
         "sensitive": "Remove passwords and codes from the task before running it again.",
         "size": "The task exceeded the model’s limits. Shorten the instructions or choose a larger model."

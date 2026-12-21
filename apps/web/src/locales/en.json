@@ -192,7 +192,8 @@
       "check": "The assistant couldn’t verify a result. Check the instructions and try again.",
       "sensitive": "Remove passwords and codes from the task before running it again.",
       "interrupted": "The run was interrupted. Use Run now to try again.",
-      "provider": "The AI service couldn’t finish the task. Check the reply model and try again."
+      "provider": "The AI service couldn’t finish the task. Check the reply model and try again.",
+      "place_deleted": "Its place was deleted. Choose another place to turn it back on."
     },
     "run": "Run now",
     "onDemand": "Assistant task",
