@@ -1,10 +1,13 @@
 import {
   type AssistantView,
   type ChatMessage,
+  isCommandDraft,
   isUnread,
   MESSAGE_FILES_MAX,
   MESSAGE_IMAGES_MAX,
   type MessageFile,
+  type MessageQuote,
+  QUOTE_MAX,
   type ReadMark,
   type ReplyCost,
   type SavedReplyMark,
@@ -13,6 +16,7 @@ import {
   secretIn,
   speakable,
   type ToolCall,
+  teamLabels,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -39,6 +43,7 @@ import {
   MessagesSquare,
   Paperclip,
   Play,
+  Reply as ReplyIcon,
   RotateCcw,
   RotateCw,
   Search,
@@ -46,6 +51,7 @@ import {
   Square,
   SquareTerminal,
   Volume2,
+  X,
 } from 'lucide-react';
 import {
   createContext,
@@ -119,32 +125,83 @@ import { type ReadAloud, useReadAloud } from './use-read-aloud';
 // How near the end of the chat still counts as reading its end, in pixels.
 const NEAR_END = 80;
 
-// The chat with an assistant: its messages, and the box that the person writes in. `team`: in the main assistant's
-// chat, the space's other assistants that "@" names.
+// A group's chat on this screen. Its members, in the group's order, answer under their own names; one that was
+// deleted is not among them. What belongs to one assistant's chat is left out until a group has it: files, commands,
+// saved replies, reading aloud, Try again, Keep going and what was seen.
+export type GroupChat = { id: string; name: string; spaceId: string; members: AssistantView[] };
+
+// How a reply began, as the message that answers it quotes it: one line.
+function quoteOf(reply: ChatMessage): MessageQuote {
+  const line = reply.text.replace(/\s+/g, ' ').trim();
+  return {
+    messageId: reply.id,
+    assistantId: reply.assistantId ?? null,
+    text: line.length > QUOTE_MAX ? `${line.slice(0, QUOTE_MAX - 1)}…` : line,
+  };
+}
+
+// What a message answers, above its bubble or in the box: whose reply (`label`) and how it began.
+function Quote({ label, text }: { label: string; text: string }) {
+  return (
+    <p className="message-quote">
+      <bdi className="message-quote-name">{label}</bdi>
+      <span dir={dirOf(text)}>{text}</span>
+    </p>
+  );
+}
+
+// The chat with an assistant (`assistant`) or of a group (`group`): its messages, and the box that the person writes
+// in. `team`: in the main assistant's chat, the space's other assistants that "@" names.
 export function ChatView({
   assistant,
+  group,
   marks,
   chat,
   team,
 }: {
-  assistant: AssistantView;
+  assistant?: AssistantView;
+  group?: GroupChat;
   marks: SavedReplyMark[] | undefined;
   chat: ReturnType<typeof useChat>;
   team?: Mentionable[];
 }) {
   const { t } = useTranslation();
+  // Whose chat it is, for what is kept and named by it.
+  const owner = assistant ?? group;
+  const ownerId = owner?.id ?? '';
+  const ownerName = owner?.name ?? '';
+  const spaceId = owner?.spaceId ?? '';
+  // A group's members as "@" names them and as their replies are headed: a name that two share gets its place.
+  const members = useMemo(() => {
+    if (!group) return undefined;
+    const labels = teamLabels(group.members.map((member) => member.name));
+    return group.members.map((member, at) => ({
+      id: member.id,
+      label: labels[at] ?? member.name,
+      about: member.about.trim().split('\n')[0] ?? '',
+    }));
+  }, [group]);
+  const writerName = (id: string | null | undefined) =>
+    members?.find((member) => member.id === id)?.label ?? t('groups.formerMember');
+  // In a group's chat: the reply that the next message answers.
+  const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const saved = useMemo(() => marks && new Map(marks.map((mark) => [mark.messageId, mark.id])), [marks]);
-  const [draft, setDraft] = useState(() => draftOf(assistant.id).text);
+  const [draft, setDraft] = useState(() => draftOf(ownerId).text);
   const [behind, setBehind] = useState(false);
   // A message on its way to the server, shown at once: through a remote address the answer takes a moment. `after`
   // is the newest message when it was sent; a newer one means that the chat has it.
-  const [sending, setSending] = useState<{ text: string; files: FileRef[]; after: number } | null>(null);
+  const [sending, setSending] = useState<{
+    text: string;
+    files: FileRef[];
+    after: number;
+    quote?: MessageQuote;
+  } | null>(null);
   // The files that go with the next message, in order: uploading, ready or refused.
-  const [attached, setAttached] = useState<Draft['attached']>(() => draftOf(assistant.id).attached);
+  const [attached, setAttached] = useState<Draft['attached']>(() => draftOf(ownerId).attached);
   // The box as it is now, for an answer that comes later; kept for the assistant while the person is on another page.
   const now = useRef<Draft>({ text: draft, attached });
   now.current = { text: draft, attached };
-  useEffect(() => keepDraft(assistant.id, { text: draft, attached }), [assistant.id, draft, attached]);
+  useEffect(() => keepDraft(ownerId, { text: draft, attached }), [ownerId, draft, attached]);
   // Why some of the files picked could not be attached.
   const [attachProblem, setAttachProblem] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -161,7 +218,7 @@ export function ChatView({
   // Where the chat was scrolled to last, to tell the person moving up from the chat growing.
   const lastTop = useRef(0);
   const { me } = useOutletContext<ShellContext>();
-  const readAloud = useReadAloud(chat.chatId, me.readAloud, assistant.voice);
+  const readAloud = useReadAloud(chat.chatId, me.readAloud, assistant?.voice ?? null);
   useEffect(() => {
     if (readAloud.reading && !chat.messages.some((message) => message.id === readAloud.reading?.id)) readAloud.stop();
   }, [chat.messages, readAloud.reading, readAloud.stop]);
@@ -207,22 +264,28 @@ export function ChatView({
   const pictures = useMemo(() => new Set(pictureList ? pictureList.split('\n') : []), [pictureList]);
   // What an approval card needs from the chat: whose request it is, and reading the chat again after an answer.
   const approvals = useMemo(
-    () => ({ name: assistant.name, reload: chat.reload, merge: chat.take }),
-    [assistant.name, chat.reload, chat.take],
+    () => ({ name: ownerName, reload: chat.reload, merge: chat.take }),
+    [ownerName, chat.reload, chat.take],
   );
   const onItsWay = sending && (newest?.seq ?? 0) <= sending.after ? sending : null;
   const ready = readyFiles(attached);
   // A message can be sent while a reply is being written: it joins the reply's task, or waits for it. Files alone are
   // a message too; files still uploading are waited for, and refused ones are left out.
+  // In a group's chat, for now: a message is sent once the reply being written has ended, and none is a command.
+  const noCommands = Boolean(group) && isCommandDraft(draft);
   const canSend =
-    chat.phase === 'ready' && !chat.busy && !isUploading(attached) && (draft.trim() !== '' || ready.length > 0);
+    chat.phase === 'ready' &&
+    !chat.busy &&
+    !isUploading(attached) &&
+    (draft.trim() !== '' || ready.length > 0) &&
+    !(group && (writing || noCommands));
 
   const queryClient = useQueryClient();
 
   // Files picked in the box are added to the assistant's Files at once, three at a time, and wait there for the
   // message. Each chip shows how its own upload went.
   async function attach(picked: File[]) {
-    if (picked.length === 0) return;
+    if (!assistant || picked.length === 0) return;
     const {
       attached: next,
       added,
@@ -270,7 +333,7 @@ export function ChatView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the page is opened with a file.
   useEffect(() => {
     const waiting = (location.state as Partial<AttachState> | null)?.attach;
-    if (!waiting || waiting.assistantId !== assistant.id) return;
+    if (!waiting || waiting.assistantId !== assistant?.id) return;
     putOnMessage({ id: waiting.id, name: waiting.name, kind: waiting.kind });
     navigate(location.pathname, { replace: true, state: null });
   }, [location.state]);
@@ -283,7 +346,7 @@ export function ChatView({
   const sentRead = useRef({ reply: '', routine: '' });
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the newest reply or what was seen changes.
   useEffect(() => {
-    if (!chat.chatId) return;
+    if (!chat.chatId || !assistant) return;
     const mark = (message: ChatMessage, kind: 'reply' | 'routine') => {
       const key = `${message.id}:${message.attempt}`;
       if (sentRead.current[kind] === key) return;
@@ -306,7 +369,7 @@ export function ChatView({
       document.removeEventListener('visibilitychange', read);
       stop();
     };
-  }, [chat.chatId, reply?.id, reply?.attempt, reply?.status, routine?.id, assistant.read]);
+  }, [chat.chatId, reply?.id, reply?.attempt, reply?.status, routine?.id, assistant?.read]);
 
   // Earlier messages come in above what the person reads: the message that was at the top stays where it was, also
   // while a reply below it grows.
@@ -378,11 +441,13 @@ export function ChatView({
   const results = useCommandResults(chat.chatId, assistant, chat.deletedThrough, chat.reset, me);
   const pickerMenu = useCommandMenu(
     box,
-    draft,
+    // A group's chat has no commands yet.
+    group ? '' : draft,
     setDraft,
     // Stopping the reply never depends on the draft's files or a pending command such as /compact.
     (command) => chat.phase !== 'ready' || chat.busy || (command !== 'stop' && (isUploading(attached) || results.busy)),
     (command, argument) => {
+      if (!assistant) return;
       // A command consumes only the words. Navigation can unmount this chat before the draft effect runs.
       keepDraft(assistant.id, { text: '', attached });
       if (command === 'files') navigate(`/s/${assistant.spaceId}/a/${assistant.id}/files`);
@@ -394,7 +459,7 @@ export function ChatView({
     },
   );
 
-  const mentionMenu = useMentionMenu(box, draft, setDraft, team ?? []);
+  const mentionMenu = useMentionMenu(box, draft, setDraft, members ?? team ?? [], Boolean(group));
   const writingId = writing?.id;
   const writingAttempt = writing?.attempt;
   const answerNow = useMemo(
@@ -438,6 +503,7 @@ export function ChatView({
     if (pickerMenu.isCommand) return pickerMenu.submit();
     if (!canSend) return;
     const text = draft.trim();
+    const answers = replyingTo;
     if (!anyway) {
       const found = secretIn(text);
       if (found) {
@@ -454,12 +520,14 @@ export function ChatView({
     setDraft('');
     setAttached([]);
     setAttachProblem(null);
+    setReplyingTo(null);
     box.current?.focus();
-    setSending({ text, files, after: newest?.seq ?? 0 });
+    setSending({ text, files, after: newest?.seq ?? 0, ...(answers && { quote: quoteOf(answers) }) });
     setActing('send');
     const sent = await chat.send(
       text,
       files.map((file) => file.id),
+      answers?.id,
     );
     setActing(null);
     setSending(null);
@@ -467,6 +535,7 @@ export function ChatView({
       const back = afterRefusal(now.current, { text, attached: kept });
       setDraft(back.text);
       setAttached(back.attached);
+      setReplyingTo((later) => later ?? answers);
     }
   }
 
@@ -493,7 +562,7 @@ export function ChatView({
 
   // One button: Stop while a reply is being written and the box is empty, Send otherwise (a message sent while a reply
   // is written joins its task or waits for it).
-  const stopping = writing && draft.trim() === '' && attached.length === 0 && acting !== 'send';
+  const stopping = writing && (group || (draft.trim() === '' && attached.length === 0)) && acting !== 'send';
   const problem = pickerMenu.error ?? attachProblem ?? chat.problem;
   const sendLabel = pickerMenu.isCommand ? t('chat.commands.run') : t('chat.send');
   // A picture waits for a model that cannot see it: the person is told before sending, and may send it anyway.
@@ -508,7 +577,7 @@ export function ChatView({
           // The chat scrolls by itself, so the keyboard can reach it, and it has a name.
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable by keyboard.
           tabIndex={0}
-          aria-label={t('chat.chatWith', { name: assistant.name })}
+          aria-label={group ? t('groups.chatOf', { name: ownerName }) : t('chat.chatWith', { name: ownerName })}
           onScroll={(event) => {
             const element = event.currentTarget;
             const near = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_END;
@@ -521,14 +590,22 @@ export function ChatView({
           }}
         >
           {chat.phase === 'loading' && (
-            <Loading shape="chat" label={t('chat.opening', { name: assistant.name })} kite={assistant.kite} page />
+            <Loading shape="chat" label={t('chat.opening', { name: ownerName })} kite={assistant?.kite} page />
           )}
           {chat.phase === 'failed' && <Notice tone="error">{chat.error}</Notice>}
           {chat.phase === 'ready' && chat.messages.length === 0 && !onItsWay && (
             <div className="chat-empty">
-              <AssistantMark assistant={assistant} size="large" />
-              <h2>{assistant.name}</h2>
-              {assistant.about && <p className="supporting">{assistant.about}</p>}
+              {assistant && <AssistantMark assistant={assistant} size="large" />}
+              {group && (
+                <span className="group-marks">
+                  {group.members.map((member) => (
+                    <AssistantMark key={member.id} assistant={{ ...member, newest: null }} size="small" />
+                  ))}
+                </span>
+              )}
+              <h2>{ownerName}</h2>
+              {assistant?.about && <p className="supporting">{assistant.about}</p>}
+              {members?.[0] && <p className="supporting">{t('groups.emptyHint', { name: members[0].label })}</p>}
             </div>
           )}
           {chat.phase === 'ready' && chat.hasEarlier && (
@@ -541,7 +618,7 @@ export function ChatView({
           {(chat.messages.length > 0 || onItsWay) && (
             <OpenFile.Provider value={setPreviewing}>
               <Approvals.Provider value={approvals}>
-                <ChatAssistant.Provider value={assistant.id}>
+                <ChatAssistant.Provider value={assistant?.id ?? null}>
                   <ReplyTo.Provider value={replyTo}>
                     <AnswerNow.Provider value={answerNow}>
                       <PictureAddresses.Provider value={pictures}>
@@ -550,6 +627,12 @@ export function ChatView({
                             <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
                               {message.role === 'user' ? (
                                 <>
+                                  {message.quote && (
+                                    <Quote
+                                      label={t('groups.quoteOf', { name: writerName(message.quote.assistantId) })}
+                                      text={message.quote.text}
+                                    />
+                                  )}
                                   {message.files && <MessageFiles files={message.files} onOpen={setPreviewing} />}
                                   {message.text !== '' && (
                                     <div className="bubble">
@@ -564,15 +647,34 @@ export function ChatView({
                                 </>
                               ) : (
                                 <>
+                                  {group && (
+                                    <p className="reply-writer">
+                                      {group.members
+                                        .filter((member) => member.id === message.assistantId)
+                                        .map((member) => (
+                                          <AssistantMark
+                                            key={member.id}
+                                            assistant={{
+                                              ...member,
+                                              newest: message.status === 'streaming' ? message : null,
+                                            }}
+                                            size="small"
+                                          />
+                                        ))}
+                                      <bdi>{writerName(message.assistantId)}</bdi>
+                                    </p>
+                                  )}
                                   <Reply
                                     message={message}
-                                    name={assistant.name}
+                                    name={group ? writerName(message.assistantId) : ownerName}
                                     current={message === newest && !onItsWay}
                                     onRetry={
-                                      message === newest && !chat.busy ? () => void chat.retry(message) : undefined
+                                      !group && message === newest && !chat.busy
+                                        ? () => void chat.retry(message)
+                                        : undefined
                                     }
                                     onKeepGoing={
-                                      message === newest && message.continuable
+                                      !group && message === newest && message.continuable
                                         ? () => void chat.keepGoing(message)
                                         : undefined
                                     }
@@ -586,11 +688,20 @@ export function ChatView({
                                   {message.routine?.kind !== 'answered' && (
                                     <ReplyActions
                                       message={message}
-                                      scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
+                                      scope={group ? null : { userId: me.user.id, spaceId }}
                                       savedId={saved ? (saved.get(message.id) ?? null) : undefined}
                                       timeZone={me.user.timeZone ?? undefined}
-                                      readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
+                                      readAloud={!group && me.readAloud.mode !== 'off' ? readAloud : null}
                                       announce={setAnnounce}
+                                      reply={
+                                        group && {
+                                          name: writerName(message.assistantId),
+                                          start: () => {
+                                            setReplyingTo(message);
+                                            box.current?.focus();
+                                          },
+                                        }
+                                      }
                                     />
                                   )}
                                 </>
@@ -599,13 +710,19 @@ export function ChatView({
                             ...(chat.summary?.throughSeq === message.seq
                               ? [
                                   <li key="summary" className="chat-divider">
-                                    {t('chat.summarized', { name: assistant.name })}
+                                    {t('chat.summarized', { name: ownerName })}
                                   </li>,
                                 ]
                               : []),
                           ])}
                           {onItsWay && (
                             <li className="message user">
+                              {onItsWay.quote && (
+                                <Quote
+                                  label={t('groups.quoteOf', { name: writerName(onItsWay.quote.assistantId) })}
+                                  text={onItsWay.quote.text}
+                                />
+                              )}
                               <MessageFiles files={onItsWay.files} />
                               {onItsWay.text !== '' && (
                                 <div className="bubble">
@@ -622,7 +739,7 @@ export function ChatView({
               </Approvals.Provider>
             </OpenFile.Provider>
           )}
-          {chat.phase === 'ready' && <FileNotices assistant={assistant} onFileDeleted={chat.reload} />}
+          {chat.phase === 'ready' && assistant && <FileNotices assistant={assistant} onFileDeleted={chat.reload} />}
         </section>
         {behind && (
           <button
@@ -646,28 +763,29 @@ export function ChatView({
       </div>
       {/* Always there, so that a screen reader hears the words when they come. */}
       <p role="status" className="visually-hidden">
-        {writing ? t('chat.replying', { name: assistant.name }) : ''}
+        {writing ? t('chat.replying', { name: group ? writerName(writing.assistantId) : ownerName }) : ''}
       </p>
       <p role="status" className="visually-hidden">
         {announce}
       </p>
-      {cannotSee && <CannotSee assistant={assistant} elsewhere={chat.imagesElsewhere === true} />}
+      {cannotSee && assistant && <CannotSee assistant={assistant} elsewhere={chat.imagesElsewhere === true} />}
       {results.feedback}
-      {pickerMenu.hint && (
+      {(pickerMenu.hint || noCommands) && (
         <p role="status" className="supporting composer-problem">
-          {pickerMenu.hint}
+          {noCommands ? t('groups.noCommands') : pickerMenu.hint}
         </p>
       )}
       {caught && (
         <SecretCaught
-          name={assistant.name}
-          onSave={() => setSaving(true)}
+          name={ownerName}
+          // What the vault keeps is not in a group's chat yet.
+          onSave={group ? undefined : () => setSaving(true)}
           onSend={() => void submit(undefined, true)}
         />
       )}
       {saving && caught && (
         <SaveSecretDialog
-          spaceId={assistant.spaceId}
+          spaceId={spaceId}
           value={caught}
           onClose={() => setSaving(false)}
           onSaved={(title) => {
@@ -683,7 +801,27 @@ export function ChatView({
           {problem}
         </p>
       )}
-      <form className={`composer ${attached.length > 0 ? 'with-file' : ''}`} onSubmit={submit}>
+      <form className={`composer ${attached.length > 0 || replyingTo ? 'with-file' : ''}`} onSubmit={submit}>
+        {replyingTo && (
+          <div className="composer-file composer-reply">
+            <Quote
+              label={t('groups.replyingTo', { name: writerName(replyingTo.assistantId) })}
+              text={quoteOf(replyingTo).text}
+            />
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t('groups.cancelReply')}
+              title={t('groups.cancelReply')}
+              onClick={() => {
+                setReplyingTo(null);
+                box.current?.focus();
+              }}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         {attached.length > 0 && (
           <ul className="composer-file" aria-label={t('files.attachedList', { count: attached.length })}>
             {attached.map((item) => (
@@ -704,16 +842,18 @@ export function ChatView({
             ))}
           </ul>
         )}
-        <button
-          type="button"
-          className="icon-button composer-attach"
-          aria-label={t('files.attach')}
-          title={t('files.attach')}
-          disabled={chat.phase !== 'ready'}
-          onClick={() => picker.current?.click()}
-        >
-          <Paperclip size={18} aria-hidden="true" />
-        </button>
+        {assistant && (
+          <button
+            type="button"
+            className="icon-button composer-attach"
+            aria-label={t('files.attach')}
+            title={t('files.attach')}
+            disabled={chat.phase !== 'ready'}
+            onClick={() => picker.current?.click()}
+          >
+            <Paperclip size={18} aria-hidden="true" />
+          </button>
+        )}
         <input
           ref={picker}
           type="file"
@@ -729,8 +869,9 @@ export function ChatView({
         <textarea
           ref={box}
           rows={1}
-          aria-label={t('chat.message', { name: assistant.name })}
-          placeholder={t('chat.messagePlaceholder', { name: assistant.name })}
+          className={group ? 'hint-one-line' : undefined}
+          aria-label={group ? t('groups.message', { name: ownerName }) : t('chat.message', { name: ownerName })}
+          placeholder={group ? t('groups.placeholder') : t('chat.messagePlaceholder', { name: ownerName })}
           enterKeyHint="send"
           // As the bubble will show it: by the script that most of its words are in.
           dir={dirOf(draft)}
@@ -1198,15 +1339,19 @@ function ReplyActions({
   timeZone,
   readAloud,
   announce,
+  reply,
 }: {
   message: ChatMessage;
-  scope: SavedScope;
+  // null: replies cannot be saved here.
+  scope: SavedScope | null;
   // undefined until the space's bookmarks are known; null for an unsaved reply.
   savedId: string | null | undefined;
   timeZone?: string;
   // null: replies cannot be read aloud here.
   readAloud: ReadAloud | null;
   announce: (text: string) => void;
+  // In a group's chat: the next message answers this reply, of the assistant with this name.
+  reply?: { name: string; start: () => void } | false;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -1230,7 +1375,7 @@ function ReplyActions({
   const reading = readAloud?.reading?.id === message.id;
   const action = savedId ? t('savedReplies.remove') : t('savedReplies.save');
   const toggle = async () => {
-    if (saving || savedId === undefined) return;
+    if (saving || savedId === undefined || !scope) return;
     setSaving(true);
     setSaveError('');
     try {
@@ -1260,22 +1405,35 @@ function ReplyActions({
       >
         {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
       </button>
-      <button
-        type="button"
-        className={`icon-button ${savedId ? 'on' : ''}`}
-        aria-label={action}
-        title={action}
-        aria-pressed={Boolean(savedId)}
-        aria-busy={saving || undefined}
-        disabled={saving || savedId === undefined}
-        onClick={toggle}
-      >
-        {saving ? (
-          <Loader2 className="spinner" size={18} aria-hidden="true" />
-        ) : (
-          <Bookmark size={18} fill={savedId ? 'currentColor' : 'none'} aria-hidden="true" />
-        )}
-      </button>
+      {reply && (
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t('groups.replyTo', { name: reply.name })}
+          title={t('groups.replyTo', { name: reply.name })}
+          onClick={reply.start}
+        >
+          <ReplyIcon size={18} aria-hidden="true" />
+        </button>
+      )}
+      {scope && (
+        <button
+          type="button"
+          className={`icon-button ${savedId ? 'on' : ''}`}
+          aria-label={action}
+          title={action}
+          aria-pressed={Boolean(savedId)}
+          aria-busy={saving || undefined}
+          disabled={saving || savedId === undefined}
+          onClick={toggle}
+        >
+          {saving ? (
+            <Loader2 className="spinner" size={18} aria-hidden="true" />
+          ) : (
+            <Bookmark size={18} fill={savedId ? 'currentColor' : 'none'} aria-hidden="true" />
+          )}
+        </button>
+      )}
       {readAloud &&
         speakable(message.text) !== '' &&
         (reading ? (

@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { startI18n } from '../i18n';
 import { AnswerNow, AskCost, pictureGalleries, Reply, ReplyTo, ToolLine } from './chat-view';
-import { mentionOptions } from './mention-menu';
+import { mentionAt, mentionOptions } from './mention-menu';
 
 beforeAll(() => startI18n(['en']));
 
@@ -225,6 +225,27 @@ describe('asking another assistant', () => {
     expect(labels('@Travel P')).toEqual(['Travel Plus']);
     expect(labels('@Travel find a flight')).toEqual([]);
     expect(labels('Hello @')).toEqual([]);
+  });
+
+  it('offers a group’s members for the name that ends at the caret, anywhere in the message', () => {
+    const team = [
+      { id: '1', label: 'Travel', about: 'Trips' },
+      { id: '2', label: 'Travel Plus', about: '' },
+      { id: '3', label: 'Money', about: 'Budget' },
+    ];
+    const near = (draft: string, caret = draft.length) => {
+      const found = mentionAt(draft, caret, team);
+      return found && { at: found.at, labels: found.options.map((member) => member.label) };
+    };
+    expect(near('Is it refundable, @')).toEqual({ at: 18, labels: ['Travel', 'Travel Plus', 'Money'] });
+    expect(near('@Money check it, and @tr')).toEqual({ at: 21, labels: ['Travel', 'Travel Plus'] });
+    // The name at the caret, not one further on.
+    expect(near('@mo and @Travel', 3)).toEqual({ at: 0, labels: ['Money'] });
+    // Not once the message goes on after the name, on a new line, in an address or without "@".
+    expect(near('@Travel find a flight')).toBeNull();
+    expect(near('@\nTravel')).toBeNull();
+    expect(near('Write to omar@mo')).toBeNull();
+    expect(near('Hello')).toBeNull();
   });
 
   it('offers Answer now only after a wait, and shows a left-out assistant as the person’s choice', () => {
