@@ -137,6 +137,8 @@ export type ToolCall = {
   computerFile?: { path: string; preview?: string; old?: string; new?: string };
   // The assistant's computer was rebuilt or updated (a new system) just before this call; shown once, above it.
   computerNote?: 'rebuilt' | 'updated';
+  // A screen tool's picture of the screen after the call, by its id (GET …/messages/:messageId/screen/:id).
+  screenPicture?: string;
 };
 
 export type BackgroundState = 'running' | 'done' | 'failed' | 'stopped';

@@ -338,6 +338,22 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
     }
   }
 
+  // The assistant's mouse and keyboard (yana-screen in the image), as yana: its actions done in order, then a picture of
+  // the screen. The program's answer: `ok` with `picture` (PNG, base64), `width`, `height` and `title`, or `ok: false`.
+  async function screenAct(assistantId: string, request: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    const answer = await docker.exec(computerName(assistantId), ['yana-screen', JSON.stringify(request)], {
+      user: 'yana',
+      env: userEnv('UTC'),
+      timeoutMs: 90_000,
+    });
+    try {
+      return JSON.parse(answer.output) as Record<string, unknown>;
+    } catch {
+      throw new ComputerError('docker', `The screen gave no answer: ${answer.output.slice(0, 300)}`);
+    }
+  }
+
   // The person's view of the screen: a byte stream to the computer's VNC server.
   async function screen(assistantId: string) {
     if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
@@ -359,7 +375,7 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
     return { exists: Boolean(found), running: Boolean(found?.State.Running) };
   }
 
-  return { status, list, one, ensure, stop, remove, removeSpace, run, file, screen, screenPasswords };
+  return { status, list, one, ensure, stop, remove, removeSpace, run, file, screen, screenAct, screenPasswords };
 }
 
 export type Computers = ReturnType<typeof computers>;

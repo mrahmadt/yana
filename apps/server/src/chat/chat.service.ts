@@ -63,6 +63,7 @@ import {
   messages,
   type StoredRecall,
   savedReplies,
+  screenPictures,
   serverSettings,
   spaces,
   user,
@@ -467,6 +468,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.computer && { computer: outcome.computer }),
   ...(outcome.computerFile && { computerFile: outcome.computerFile }),
   ...(outcome.computerNote && { computerNote: outcome.computerNote }),
+  ...(outcome.screenPicture && { screenPicture: outcome.screenPicture }),
   ...(outcome.ask && { ask: outcome.ask }),
 });
 
@@ -3028,6 +3030,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
           },
           hide,
+          ...(run.images?.sees &&
+            run.images.tools && {
+              screen: {
+                save: async (png, width, height) => {
+                  const [row] = await this.db
+                    .insert(screenPictures)
+                    .values({ messageId: run.id, data: png, width, height })
+                    .returning({ id: screenPictures.id });
+                  if (!row) throw new Error('The picture of the screen was not kept');
+                  return row.id;
+                },
+              },
+            }),
         })),
       ...(run.choices.fileTools &&
         fileTools({
@@ -3111,7 +3126,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         web: withTools,
         vault: withTools && Boolean(run.choices?.vault),
         files: withTools && Boolean(run.choices?.fileTools),
-        computer: withTools && Boolean(run.choices?.computer),
+        computer:
+          withTools && Boolean(run.choices?.computer) && (run.images?.sees && run.images.tools ? 'screen' : true),
         routines: withTools && Boolean(run.choices?.reminderAt),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
         ...(team &&
@@ -3979,6 +3995,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // never kept beyond it. A file deleted meanwhile becomes its line; a page that could not be drawn says so.
   private async loadFile(run: Run, file: ImageRef | PdfRef) {
     run.imageBytes ??= new Map();
+    // A picture of the assistant's screen, kept with its reply.
+    if (file.fileId.startsWith('screen:')) {
+      const [row] = await this.db
+        .select({ data: screenPictures.data })
+        .from(screenPictures)
+        .where(eq(screenPictures.id, file.fileId.slice('screen:'.length)));
+      return row
+        ? { data: new Uint8Array(row.data), mediaType: 'image/png' }
+        : { text: '[A picture of the screen, no longer kept.]', gone: true };
+    }
     const page = 'page' in file ? file.page : undefined;
     const key = `${file.fileId}:${'cost' in file ? 'pdf' : (page ?? 'sized')}`;
     let found = run.imageBytes.get(key);
