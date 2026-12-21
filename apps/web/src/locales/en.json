@@ -1304,7 +1304,7 @@
     },
     "captions": {
       "assistant": "Applies to this assistant",
-      "space": "Applies in this space",
+      "space": "Space",
       "account": "Applies in every space",
       "server": "Applies to everyone"
     },
