@@ -737,6 +737,25 @@ export default interface Resources {
       },
       "sample": "A sample of the catalog that comes later. It cannot be installed yet.",
       "samples": "The catalog comes later. These sample plugins show what it will hold; they cannot be installed yet. Write your own skills under Yours.",
+      "server": {
+        "address": "Address",
+        "addressHint": "The address of a remote MCP server, starting with https://. Its tools are read before you add it.",
+        "asks": "Each use of a tool asks you first. An assistant is offered at most 20 server tools in a reply.",
+        "headerHint": "Only if the server asks for a key: the header that carries it, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
+        "headerName": "Key header (optional)",
+        "headerValue": "Key",
+        "key": "Key",
+        "keyNone": "None",
+        "keySaved": "Saved, never shown again",
+        "lastError": "Last problem, {{when}}:",
+        "leftOut": "Not offered to assistants:",
+        "more": "The server has more tools than Yana reads; the first 200 are listed.",
+        "noTools": "This server has no tools.",
+        "notReviewed": "Yana has not reviewed this server. Each time an assistant wants to use one of its tools, it asks you first.",
+        "readOnly": "Says it only reads.",
+        "title": "Server by address",
+        "tools": "Tools"
+      },
       "skill": {
         "add": "Add",
         "edit": "Change",
@@ -765,19 +784,21 @@ export default interface Resources {
         "community": "Community",
         "github": "Not reviewed",
         "own": "Written by you",
+        "server": "Not reviewed",
         "verified": "Verified"
       },
       "tierText": {
         "community": "Reviewed for the Yana catalog. Not published by the service itself.",
         "github": "Added from GitHub. Yana has not reviewed it: read what it does before you give it to an assistant.",
         "own": "You wrote this plugin. It is not in the Yana catalog.",
+        "server": "A server you added by its address. Yana has not reviewed it: each use of its tools asks you first.",
         "verified": "Published by the service itself and reviewed for the Yana catalog."
       },
       "title": "Plugins",
       "toolCount_one": "{{count}} tool",
       "toolCount_other": "{{count}} tools",
       "yours": {
-        "none": "You have no plugin yet. Write a skill, or add one from GitHub: steps or rules that your assistants follow when a task matches them.",
+        "none": "You have no plugin yet. Write a skill, add one from GitHub, or add a server by its address.",
         "unused": "Not used by an assistant of this space",
         "usedBy": "Used by <names>{{names}}</names>"
       }
