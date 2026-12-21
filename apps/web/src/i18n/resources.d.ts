@@ -740,7 +740,7 @@ export default interface Resources {
       "server": {
         "address": "Address",
         "addressHint": "The address of a remote MCP server, starting with https://. Its tools are read before you add it.",
-        "asks": "Each use of a tool asks you first. An assistant is offered at most 20 server tools in a reply.",
+        "asks": "Each use of a tool asks you first. An assistant is offered at most {{count}} server tools in a reply.",
         "headerHint": "Only if the server asks for a key: the header that carries it, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
         "headerName": "Key header (optional)",
         "headerValue": "Key",
@@ -749,7 +749,7 @@ export default interface Resources {
         "keySaved": "Saved, never shown again",
         "lastError": "Last problem, {{when}}:",
         "leftOut": "Not offered to assistants:",
-        "more": "The server has more tools than Yana reads; the first 200 are listed.",
+        "more": "The server has more tools than Yana reads; the first {{count}} are listed.",
         "noTools": "This server has no tools.",
         "notReviewed": "Yana has not reviewed this server. Each time an assistant wants to use one of its tools, it asks you first.",
         "readOnly": "Says it only reads.",

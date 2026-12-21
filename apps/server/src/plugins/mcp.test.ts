@@ -8,6 +8,10 @@ describe('server tools', () => {
     expect(schemaProblem({ type: 'array' })).toMatch(/not an object/);
     expect(schemaProblem({ type: 'object', properties: { a: { $ref: '#/$defs/x' } } })).toMatch(/references/);
     expect(schemaProblem({ type: 'object', description: 'x'.repeat(9_000) })).toMatch(/longer than/);
+    // A root oneOf converts to an allOf without a root object, which a provider may refuse.
+    expect(
+      schemaProblem({ type: 'object', oneOf: [{ properties: { a: { type: 'string' } } }, { properties: { b: {} } }] }),
+    ).not.toBeNull();
   });
 
   it('hashes a definition the same whatever the order of its keys', () => {

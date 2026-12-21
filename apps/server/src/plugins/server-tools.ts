@@ -1,5 +1,5 @@
 import { SERVER_TOOLS_PER_REPLY } from '@app/contracts';
-import type { Client } from '@modelcontextprotocol/client';
+import { type Client, ProtocolError } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import { cutOutput } from '../chat/computer-tools';
 import type { RunTool, ToolOutcome } from '../chat/tools';
@@ -36,7 +36,7 @@ const failed = (error: string, summary: string): ToolOutcome => ({ output: { err
 // A short view of a call's input for the card.
 const shownInput = (input: unknown) => {
   const text = JSON.stringify(input ?? {});
-  return text.length > 500 ? `${text.slice(0, 500)}…` : text;
+  return text.length > 2_000 ? `${text.slice(0, 2_000)}…` : text;
 };
 
 // The reply's tools for its chosen server tools. `definitions`: the saved description and schema of each tool by its
@@ -53,10 +53,10 @@ export function serverRunTools(options: {
   used: (text: string) => void;
 }): { tools: Record<string, RunTool>; close: () => Promise<void> } {
   const connections = new Map<string, Promise<Client>>();
-  const connection = (pluginId: string, address: string, headers: Headers) => {
+  const connection = (pluginId: string, address: string, headers: Headers, signal: AbortSignal) => {
     let open = connections.get(pluginId);
     if (!open) {
-      open = connect(address, headers, options.allowLoopback);
+      open = connect(address, headers, options.allowLoopback, signal);
       connections.set(pluginId, open);
       open.catch(() => connections.delete(pluginId));
     }
@@ -86,7 +86,7 @@ export function serverRunTools(options: {
           );
         let answer: { text: string; failed: boolean };
         try {
-          const client = await connection(choice.pluginId, server.address, server.headers);
+          const client = await connection(choice.pluginId, server.address, server.headers, signal);
           answer = resultOf(
             await client.callTool(
               { name: choice.tool, arguments: (raw ?? {}) as Record<string, unknown> },
@@ -95,8 +95,16 @@ export function serverRunTools(options: {
           );
         } catch (error) {
           if (signal.aborted) return failed('The reply was stopped, so this did not finish.', `Stopped: ${label}`);
-          // A connection that failed is made again by the next call.
+          // The server refused this call (as for wrong arguments): its reason goes to the model, and the connection stays.
+          if (error instanceof ProtocolError)
+            return failed(
+              `${choice.plugin} refused the call: ${error.message.slice(0, 1_000)}`,
+              `${label} refused the call`,
+            );
+          // A connection that failed is closed, and made again by the next call.
+          const broken = connections.get(choice.pluginId);
           connections.delete(choice.pluginId);
+          void broken?.then((client) => client.close()).catch(() => {});
           const problem = problemOf(error, server.address);
           await options.noted(choice.pluginId, problem.message).catch(() => {});
           return failed(

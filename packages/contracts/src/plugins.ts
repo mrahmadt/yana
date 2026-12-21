@@ -104,7 +104,14 @@ export const ServerAddSchema = z.object({
       name: z
         .string()
         .trim()
-        .regex(/^[A-Za-z0-9-]{1,100}$/, 'Use letters, digits and hyphens in the header name'),
+        .regex(/^[A-Za-z0-9-]{1,100}$/, 'Use letters, digits and hyphens in the header name')
+        .refine(
+          (name) =>
+            !/^(host|content-length|content-type|connection|transfer-encoding|accept|mcp-session-id|mcp-protocol-version)$/i.test(
+              name,
+            ),
+          'This header is set by Yana itself',
+        ),
       value: z.string().trim().min(1).max(4_000),
     })
     .optional(),
