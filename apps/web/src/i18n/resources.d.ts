@@ -283,6 +283,8 @@ export default interface Resources {
       "openChatOf": "Open <name>{{name}}</name>’s chat",
       "opening": "Opening {{name}}…",
       "readAloud": "Read aloud",
+      "replaced": "Replaced",
+      "replacedWith": "With",
       "replyTo": "Reply to <name>{{name}}</name>",
       "replying": "{{name}} is replying",
       "results_one": "{{count}} result",

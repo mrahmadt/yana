@@ -114,6 +114,9 @@ export type ToolCall = {
   // A command on the assistant's computer (`computer_run`): the whole command, how it ended and the end of its output,
   // with the space's vault values taken out.
   computer?: ComputerRun;
+  // A file the assistant wrote (the start of its content) or edited (the replaced text and the new), on its computer,
+  // with the space's vault values taken out.
+  computerFile?: { path: string; preview?: string; old?: string; new?: string };
 };
 
 export type ComputerRun = {

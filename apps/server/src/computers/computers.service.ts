@@ -131,15 +131,34 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     return space?.timeZone ?? person?.timeZone ?? (await this.settings.get()).timeZone;
   }
 
-  // Runs one of the assistant's commands on its computer and waits for it. A computer that is not running is started
-  // first, and `state` is told before and after; one in Problem fails at once with its reason. While the command runs, the computer
-  // is not put to sleep. `signal` (Stop in the chat) ends the command on the computer.
-  async run(
+  // Runs one of the assistant's commands on its computer and waits for it. `signal` (Stop in the chat) ends the
+  // command on the computer.
+  run(
     assistantId: string,
     input: Omit<RunSpec, 'timeZone'>,
     signal: AbortSignal,
     state: (now: 'starting' | 'running') => void,
   ): Promise<RunResult> {
+    return this.use(assistantId, state, (timeZone) => this.need().run(assistantId, { ...input, timeZone }, signal));
+  }
+
+  // One of the file tools on the assistant's computer: the program's answer, `ok` with the result or `ok: false` with
+  // `error` and `message`.
+  file(
+    assistantId: string,
+    request: { op: string; cwd: string } & Record<string, unknown>,
+    state: (now: 'starting' | 'running') => void,
+  ): Promise<Record<string, unknown>> {
+    return this.use(assistantId, state, (timeZone) => this.need().file(assistantId, { ...request, timeZone }));
+  }
+
+  // Work for the assistant on its computer. A computer that is not running is started first, and `state` is told before
+  // and after; one in Problem fails at once with its reason. While the work runs, the computer is not put to sleep.
+  private async use<T>(
+    assistantId: string,
+    state: (now: 'starting' | 'running') => void,
+    work: (timeZone: string) => Promise<T>,
+  ): Promise<T> {
     const client = this.need();
     const [assistant] = await this.db
       .select({ spaceId: assistants.spaceId, userId: assistants.userId })
@@ -151,7 +170,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       throw new ComputerServiceError(row.problemCode ?? 'docker', row.problem ?? 'The computer has a problem');
     this.busy.set(assistantId, (this.busy.get(assistantId) ?? 0) + 1);
     try {
-      const spec = { ...input, timeZone: await this.timeZoneOf(assistant) };
+      const timeZone = await this.timeZoneOf(assistant);
       const wake = async () => {
         state('starting');
         await this.start(assistantId);
@@ -160,12 +179,12 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       if (!(await client.one(assistantId)).running) await wake();
       else await this.touch(assistantId);
       try {
-        return await client.run(assistantId, spec, signal);
+        return await work(timeZone);
       } catch (error) {
-        // Put to sleep between the check and the command: woken once more.
+        // Put to sleep between the check and the work: woken once more.
         if (!(error instanceof ComputerServiceError && error.code === 'asleep')) throw error;
         await wake();
-        return await client.run(assistantId, spec, signal);
+        return await work(timeZone);
       }
     } finally {
       const left = (this.busy.get(assistantId) ?? 1) - 1;

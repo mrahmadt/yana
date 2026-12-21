@@ -81,7 +81,13 @@ async function startFakeAi() {
 // A computer service in memory. A command `hold` waits until the request is dropped, as a long command until Stop.
 async function startFakeComputers() {
   const computers = new Map<string, { spaceId: string; running: boolean }>();
-  const state = { calls: [] as string[], runs: [] as Record<string, unknown>[], dropped: 0, holding: false };
+  const state = {
+    calls: [] as string[],
+    runs: [] as Record<string, unknown>[],
+    files: [] as Record<string, unknown>[],
+    dropped: 0,
+    holding: false,
+  };
   const server = createServer(async (request, response) => {
     const send = (status: number, body?: unknown) => {
       response.writeHead(status, body === undefined ? {} : { 'content-type': 'application/json' });
@@ -107,6 +113,10 @@ async function startFakeComputers() {
     if (action === 'stop') {
       if (found) found.running = false;
       return send(204);
+    }
+    if (action === 'file') {
+      state.files.push(body);
+      return send(200, { ok: true, path: `/home/yana/${body.path}`, created: true, bytes: 5, version: 'v1' });
     }
     if (action === 'run') {
       if (!found?.running) return send(409, { error: 'asleep', message: 'The computer is not running' });
@@ -242,6 +252,27 @@ describe('computer_run', () => {
     );
     await chat.ended(await chat.send('Look in project.'));
     expect(fake.runs.at(-1)).toMatchObject({ command: 'ls', cwd: '/home/yana/project' });
+  });
+
+  it('writes a file and shows the start of it under the line', async () => {
+    const chat = await newChat('Gita');
+    ai.script.push({ calls: [{ name: 'computer_write', args: { path: 'notes.md', content: 'hello' } }] });
+    const reply = await chat.ended(await chat.send('Save a note.'));
+    expect(offered()).toEqual(
+      expect.arrayContaining(['computer_read', 'computer_write', 'computer_edit', 'computer_list', 'computer_search']),
+    );
+    expect(fake.files.at(-1)).toMatchObject({
+      op: 'write',
+      path: 'notes.md',
+      cwd: '/home/yana',
+      timeZone: 'Asia/Riyadh',
+    });
+    expect(reply.tools[0]).toMatchObject({
+      name: 'computer_write',
+      status: 'done',
+      summary: 'Wrote `~/notes.md`',
+      computerFile: { path: '/home/yana/notes.md', preview: 'hello' },
+    });
   });
 
   it('is not offered with Computer off', async () => {

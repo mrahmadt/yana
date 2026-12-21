@@ -433,6 +433,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.proposal && { proposal: outcome.proposal }),
   ...(outcome.aboutYou && { aboutYou: outcome.aboutYou }),
   ...(outcome.computer && { computer: outcome.computer }),
+  ...(outcome.computerFile && { computerFile: outcome.computerFile }),
   ...(outcome.ask && { ask: outcome.ask }),
 });
 
@@ -3009,7 +3010,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ...run.effort,
         lastLine: LAST_LINE,
         failed: toolFailed,
-        repeatsByResult: ['computer_run'],
+        repeatsByResult: ['computer_run', 'computer_read', 'computer_list', 'computer_search'],
       },
       maxOutputTokens: outputShare(effective, run.model.maxOutput),
       // Each later call of the reply is fitted again with what the tools gave back.

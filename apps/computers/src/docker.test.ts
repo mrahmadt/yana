@@ -127,6 +127,38 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     expect(long.output).toMatch(/^1\n2\n[\s\S]*bytes left out[\s\S]*\n300000\n$/);
   });
 
+  it('reads, writes, edits, lists and searches files, and shares /shared within the space', async () => {
+    const file = (id: string, request: { op: string } & Record<string, unknown>) =>
+      service.file(id, { cwd: '/home/yana', timeZone: 'UTC', ...request });
+    const written = await file(a, { op: 'write', path: 'notes/plan.md', content: 'one\ntwo invoice\n' });
+    expect(written).toMatchObject({ ok: true, created: true, path: '/home/yana/notes/plan.md' });
+    expect(await file(a, { op: 'write', path: 'notes/plan.md', content: 'x' })).toMatchObject({ error: 'not-read' });
+    const read = await file(a, { op: 'read', path: '~/notes/plan.md' });
+    expect(read).toMatchObject({ kind: 'text', lines: '1\tone\n2\ttwo invoice', totalLines: 2 });
+    const edited = await file(a, { op: 'edit', path: 'notes/plan.md', old: 'two', new: 'three', expect: read.version });
+    expect(edited).toMatchObject({ ok: true, replaced: 1, line: 2 });
+    expect(
+      await file(a, { op: 'edit', path: 'notes/plan.md', old: 'one', new: '1', expect: read.version }),
+    ).toMatchObject({
+      error: 'changed',
+    });
+    expect((await file(a, { op: 'list', path: '~' })).entries).toContainEqual(
+      expect.objectContaining({ name: 'notes', kind: 'folder' }),
+    );
+    expect((await file(a, { op: 'search', pattern: 'INVOICE' })).matches).toEqual([
+      '/home/yana/notes/plan.md:2:three invoice',
+    ]);
+    // The space's shared folder: written by one computer, read and changed by the other.
+    await file(a, { op: 'write', path: '/shared/plan.md', content: 'from a\n' });
+    const seen = await file(b, { op: 'read', path: '/shared/plan.md' });
+    expect(seen).toMatchObject({ lines: '1\tfrom a' });
+    expect(
+      await file(b, { op: 'edit', path: '/shared/plan.md', old: 'a', new: 'b', expect: seen.version }),
+    ).toMatchObject({
+      ok: true,
+    });
+  });
+
   it('removes everything of an assistant, then the space folder', async () => {
     await service.remove(a);
     await service.remove(b);
