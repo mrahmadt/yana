@@ -500,6 +500,7 @@ const SKIPPED = {
   deleted: { reason: 'The reply was stopped.', line: () => 'Skipped: the reply was stopped' },
   earlier: { reason: 'The person skipped this earlier in this reply.', line: () => 'Skipped earlier in this reply' },
 } as const;
+const cutLine = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const skippedResult = (reason: string, wrote: boolean) => ({
   skipped: true,
   reason,
@@ -2419,7 +2420,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         return refuse({
           output: skippedResult(SKIPPED[how].reason, how === 'message'),
           status: 'failed',
-          summary: SKIPPED[how].line(ask.detail ?? ask.action),
+          summary: SKIPPED[how].line(cutLine(ask.detail ?? ask.action, 120)),
         });
       return refuse({
         output: deniedResult(NOT_ALLOWED[how].reason, how === 'message'),
