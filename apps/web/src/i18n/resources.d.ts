@@ -165,7 +165,7 @@ export default interface Resources {
         "again": "You allowed this tool. It asks again because this reply has read outside material, such as a web page or another tool’s answer, which could try to steer the assistant.",
         "allow": "Allow once",
         "always": "Always allow",
-        "alwaysText": "Always allow lets the assistant use this tool from now on without asking, whatever it sends. You can change this in Plugins.",
+        "alwaysText": "Always allow lets the assistant use this tool without asking, whatever it sends, except after it has read outside material in a reply. You can change this in Plugins.",
         "deny": "Deny",
         "messageCounts": "Sending a message counts as Deny.",
         "title": "<name>{{name}}</name> wants to {{action}}"
@@ -781,7 +781,7 @@ export default interface Resources {
         "ruleLabel": "What {{name}} does",
         "rules": "Choose what each tool does: Ask first, Allow or Block. An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. An assistant is offered at most {{count}} server tools in a reply.",
         "title": "Server by address",
-        "tooMany": "More than {{count}} tools are offered. Assistants get only the first {{count}} in a reply; block the ones you don’t need.",
+        "tooMany": "This server offers more than {{count}} tools. Assistants get at most {{count}} server tools in a reply; block the ones you don’t need.",
         "tools": "Tools"
       },
       "skill": {

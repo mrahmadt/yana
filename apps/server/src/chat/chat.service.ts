@@ -2954,7 +2954,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const outside = (call: { name: string }) => outsideCall(call.name);
     const earlierRead = before.some((row) => task.has(row.id) && (row.tools.some(outside) || row.sources.length > 0));
     let taskHasAttachment = false;
-    run.outsideBefore = () => taskHasAttachment || earlierRead;
+    // Also what the reply read before a pause that Keep going continues (saved with the reply).
+    const readBeforePause = Boolean(run.from && (run.from.tools.some(outside) || run.from.sources.length > 0));
+    run.outsideBefore = () => taskHasAttachment || earlierRead || readBeforePause;
     run.assistantName = assistant.name;
     // Whether the model sees pictures, chosen with the rest: a recovered reply sends the same request.
     const sight = {

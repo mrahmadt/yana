@@ -183,12 +183,20 @@ export class PluginsService {
 
   // The saved description and schema of server tools, by id.
   async toolDefinitions(ids: string[], db: Pick<Db, 'select'> = this.db) {
-    if (ids.length === 0) return new Map<string, { description: string; schema: Record<string, unknown> }>();
+    type Definition = { description: string; schema: Record<string, unknown>; hash: string };
+    if (ids.length === 0) return new Map<string, Definition>();
     const rows = await db
-      .select({ id: pluginTools.id, description: pluginTools.description, schema: pluginTools.schema })
+      .select({
+        id: pluginTools.id,
+        description: pluginTools.description,
+        schema: pluginTools.schema,
+        hash: pluginTools.hash,
+      })
       .from(pluginTools)
       .where(inArray(pluginTools.id, ids));
-    return new Map(rows.map((row) => [row.id, { description: row.description, schema: row.schema }]));
+    return new Map<string, Definition>(
+      rows.map((row) => [row.id, { description: row.description, schema: row.schema, hash: row.hash }]),
+    );
   }
 
   // A server as a call reaches it: only while it is the person's and the assistant uses it. Null otherwise.
@@ -240,13 +248,18 @@ export class PluginsService {
   // A server's saved tools, to compare with what it holds now.
   savedTools(pluginId: string) {
     return this.db
-      .select({ name: pluginTools.name, description: pluginTools.description, hash: pluginTools.hash })
+      .select({
+        name: pluginTools.name,
+        description: pluginTools.description,
+        hash: pluginTools.hash,
+        readOnly: pluginTools.readOnly,
+      })
       .from(pluginTools)
       .where(eq(pluginTools.pluginId, pluginId));
   }
 
   // Saves a server's tools as they are now: new and changed ones ask again (their rule goes back to Ask), gone ones
-  // are removed, the rest keep their rule. Replies that began before keep the definitions they offered.
+  // are removed, the rest keep their rule. A reply that began before and is rebuilt finds a changed tool gone.
   async acceptTools(userId: string, pluginId: string, read: { name: string; tools: ServerTool[] }) {
     return this.db.transaction(async (tx) => {
       const [owned] = await tx
@@ -256,14 +269,14 @@ export class PluginsService {
         .for('update');
       if (!owned) return null;
       const saved = await tx
-        .select({ id: pluginTools.id, name: pluginTools.name, hash: pluginTools.hash })
+        .select({ id: pluginTools.id, name: pluginTools.name, hash: pluginTools.hash, readOnly: pluginTools.readOnly })
         .from(pluginTools)
         .where(eq(pluginTools.pluginId, pluginId));
       const gone = saved.filter((tool) => !read.tools.some((each) => each.name === tool.name)).map((tool) => tool.id);
       if (gone.length > 0) await tx.delete(pluginTools).where(inArray(pluginTools.id, gone));
       for (const tool of read.tools) {
         const before = saved.find((each) => each.name === tool.name);
-        if (before?.hash === tool.hash) continue;
+        if (before?.hash === tool.hash && before.readOnly === tool.readOnly) continue;
         const values = {
           description: tool.description,
           schema: tool.schema,
