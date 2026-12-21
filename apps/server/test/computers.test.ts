@@ -327,10 +327,10 @@ describe('computers', () => {
     }[];
     expect(listed.find((each) => each.id === work.helper)?.computerProblem).toBe(true);
     expect(listed.find((each) => each.id === work.main)?.computerProblem).toBeUndefined();
-    // In Problem it is not started again by itself; Restart clears it.
+    // In Problem it is not started again by itself; Rebuild clears it.
     await tick();
     expect(fake.computers.get(work.helper)?.running).toBe(false);
-    expect((await owner.post(`/api/assistants/${work.helper}/computer/restart`)).status).toBe(204);
+    expect((await owner.post(`/api/assistants/${work.helper}/computer/rebuild`)).status).toBe(204);
     expect(
       (await owner.get(`/api/spaces/${work.id}/assistants`)).json.some(
         (each: { computerProblem?: true }) => each.computerProblem,
@@ -349,6 +349,10 @@ describe('computers', () => {
     expect((await owner.get(`/api/assistants/${main}/computer`)).json.state).toBe('ready');
     const service = yana.app.get(ComputersService);
     expect(await service.takeNotice(main)).toBe('rebuilt');
+    // A computer that was never made: no notice.
+    const { helper } = await space('Fresh');
+    await owner.post(`/api/assistants/${helper}/computer/rebuild`);
+    expect(await service.takeNotice(helper)).toBeNull();
     expect(await service.takeNotice(main)).toBeNull();
     // A start on a newer image: updated.
     await owner.post(`/api/assistants/${main}/computer/stop`);

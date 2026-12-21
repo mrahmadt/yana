@@ -55,7 +55,7 @@ export default interface Resources {
         "sizeTooBig": "{{size}} (does not fit this server)",
         "start": "Start",
         "stateText": {
-          "alwaysOn": "It is Always on: it does not go to sleep.",
+          "alwaysOn": "It is Always on: it does not go to sleep. Turn off Always on to stop it.",
           "asleep": "Its files are kept. It wakes in a few seconds.",
           "disabled": "Turn on Own computer to start it.",
           "none": "It is made the first time {{name}} needs it, or when you start it.",
@@ -72,6 +72,7 @@ export default interface Resources {
           "starting": "Starting…"
         },
         "stop": "Stop",
+        "stopAlwaysOn": "Turn off Always on to stop it",
         "switch": "Own computer",
         "switchText": "{{name}} gets a computer of its own on this server, made the first time it is needed. Turning it off stops the computer; its home folder is kept.",
         "title": "Computer"

@@ -552,7 +552,7 @@ export type ComputerView = {
 
 export type ComputerSizeChoices = {
   default: ComputerSize;
-  // Each size's CPUs and memory; custom only when the admin set it.
+  // Small, Standard and Large, with their CPUs and memory.
   sizes: { size: ComputerSize; cpus: number; memoryGb: number; fits: boolean }[];
 };
 

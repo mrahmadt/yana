@@ -109,17 +109,17 @@ export class ServerSettingsService {
     await this.settings.update({ computers: { ...input, custom: input.size === 'custom' ? input.custom : null } });
   }
 
-  // The sizes an assistant's computer may have: the server's default, and each size with what fits this server.
+  // The sizes an assistant's computer may have: the server's default, and each named size with what fits this server.
+  // The admin's Custom size is offered only as the default.
   async computerSizes(): Promise<ComputerSizeChoices> {
     const settings = await this.computers();
     const named = (Object.keys(COMPUTER_SIZES) as (keyof typeof COMPUTER_SIZES)[]).map((size) => ({
       size: size as ComputerSize,
       ...COMPUTER_SIZES[size],
     }));
-    const all = settings.custom ? [...named, { size: 'custom' as const, ...settings.custom }] : named;
     return {
       default: settings.size === 'custom' && !settings.custom ? 'standard' : settings.size,
-      sizes: all.map((each) => ({
+      sizes: named.map((each) => ({
         ...each,
         fits: each.cpus <= settings.machine.cpus && each.memoryGb <= settings.machine.memoryGb,
       })),
