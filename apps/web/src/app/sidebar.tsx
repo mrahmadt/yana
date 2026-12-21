@@ -11,11 +11,14 @@ import {
   KeyRound,
   LogOut,
   MessagesSquare,
+  Monitor,
   MonitorX,
+  Moon,
   Pause,
   Plus,
   Server,
   Settings,
+  Sun,
   UserRound,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -26,6 +29,7 @@ import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { MenuButton } from '../components/overlay';
 import { Logo } from '../components/ui';
+import { chooseTheme, savedTheme, type Theme } from '../theme';
 import { activityState } from './activity';
 import { spaceTone, useAssistants } from './data';
 import { NewSpaceDialog } from './new-space';
@@ -47,10 +51,17 @@ export function PersonMark({ name, photo, large }: { name: string; photo?: strin
   );
 }
 
-// The person who is signed in, with the way to their settings and to sign out.
+const themes = [
+  { theme: 'light', Icon: Sun },
+  { theme: 'dark', Icon: Moon },
+  { theme: 'auto', Icon: Monitor },
+] as const;
+
+// The person who is signed in, with the way to their settings, the theme and signing out.
 export function AccountMenu({ me }: { me: Me }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [theme, setTheme] = useState<Theme>(savedTheme);
   const signOut = async () => {
     await authClient.signOut();
     navigate('/sign-in', { replace: true });
@@ -81,6 +92,26 @@ export function AccountMenu({ me }: { me: Me }) {
               {t('sidebar.serverSettings')}
             </Link>
           )}
+          <hr className="menu-separator" />
+          <p className="menu-label">{t('sidebar.theme.title')}</p>
+          {themes.map(({ theme: item, Icon }) => (
+            <button
+              key={item}
+              type="button"
+              role="menuitemradio"
+              aria-checked={item === theme}
+              className="menu-item"
+              onClick={() => {
+                chooseTheme(item);
+                setTheme(item);
+                close();
+              }}
+            >
+              <Icon size={16} aria-hidden="true" />
+              <span className="nav-name">{t(`sidebar.theme.${item}`)}</span>
+              {item === theme && <Check size={16} aria-hidden="true" />}
+            </button>
+          ))}
           <hr className="menu-separator" />
           <button type="button" role="menuitem" className="menu-item" onClick={signOut}>
             <LogOut size={16} aria-hidden="true" />
