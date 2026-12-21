@@ -3,6 +3,7 @@ import {
   type AssistantDraft,
   type AssistantUpdate,
   CHAT_SEARCH_MODES,
+  type ComputerSize,
   type ComputerView,
   EFFORT_LEVELS,
   type EffortLevel,
@@ -620,7 +621,8 @@ export function DescribeFiles({ assistant }: { assistant: AssistantDetail }) {
 
 const STATE_TONE = { ready: 'passed', starting: 'muted', asleep: 'muted', none: 'muted', problem: 'failed' } as const;
 
-// Computer: whether the assistant has a computer of its own, its state, and Start and Stop.
+// Computer: whether the assistant has a computer of its own, Always on, its size, its state with Start, Stop and
+// Restart, and Rebuild computer.
 export const AssistantComputerPage = withAssistant(function ComputerPage({ assistant }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -632,9 +634,11 @@ export const AssistantComputerPage = withAssistant(function ComputerPage({ assis
     refetchInterval: (query) => (query.state.data?.state === 'starting' ? 2000 : 15_000),
     refetchOnWindowFocus: true,
   });
-  const [busy, setBusy] = useState<'switch' | 'start' | 'stop' | null>(null);
+  type Action = 'switch' | 'always' | 'size' | 'start' | 'stop' | 'restart' | 'rebuild';
+  const [busy, setBusy] = useState<Action | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const act = async (kind: 'switch' | 'start' | 'stop', work: () => Promise<unknown>) => {
+  const [confirming, setConfirming] = useState(false);
+  const act = async (kind: Action, work: () => Promise<unknown>) => {
     setBusy(kind);
     setError(null);
     let failure: string | null = null;
@@ -649,19 +653,68 @@ export const AssistantComputerPage = withAssistant(function ComputerPage({ assis
     if (queryClient.getQueryData<ComputerView>(['computer', assistant.id])?.problem !== failure) setError(failure);
     setBusy(null);
   };
+  const change = (kind: Action, update: AssistantUpdate) =>
+    void act(kind, () => api('PATCH', `/api/assistants/${assistant.id}`, update));
   const view = computer.data;
-  const state = busy === 'start' ? 'starting' : view?.state;
+  const state = busy === 'start' || busy === 'restart' || busy === 'rebuild' ? 'starting' : view?.state;
+  const sizes = view?.sizes;
+  const sizeName = (size: ComputerSize) => t(`settings.computers.sizes.${size}`);
+  const shown = assistant.computerSize
+    ? sizes?.sizes.find((each) => each.size === assistant.computerSize)
+    : sizes?.defaultSpec;
+  const working = busy !== null;
   return (
     <Page assistant={assistant} title={t('assistantSettings.computer.title')}>
-      <section className="stack-8">
+      <section className="stack">
         <Switch
           label={t('assistantSettings.computer.switch')}
           description={t('assistantSettings.computer.switchText', { name: assistant.name })}
           checked={assistant.computer}
           busy={busy === 'switch'}
-          onChange={(on) => void act('switch', () => api('PATCH', `/api/assistants/${assistant.id}`, { computer: on }))}
+          onChange={(on) => change('switch', { computer: on })}
+        />
+        <Switch
+          label={t('assistantSettings.computer.alwaysOn')}
+          description={t('assistantSettings.computer.alwaysOnText')}
+          checked={assistant.alwaysOn}
+          busy={busy === 'always'}
+          onChange={(on) => change('always', { alwaysOn: on })}
         />
       </section>
+      {sizes && (
+        <section className="stack-8">
+          <Field
+            label={t('assistantSettings.computer.size')}
+            hint={
+              shown &&
+              `${t('settings.computers.spec', { count: shown.cpus, memory: shown.memoryGb })}. ${t('assistantSettings.computer.sizeText')}`
+            }
+          >
+            {(props) => (
+              <select
+                {...props}
+                className="select"
+                value={assistant.computerSize ?? ''}
+                disabled={working}
+                onChange={(event) =>
+                  change('size', { computerSize: (event.target.value || null) as ComputerSize | null })
+                }
+              >
+                <option value="">
+                  {t('assistantSettings.computer.sizeDefault', { size: sizeName(sizes.default) })}
+                </option>
+                {sizes.sizes.map((each) => (
+                  <option key={each.size} value={each.size} disabled={!each.fits}>
+                    {each.fits
+                      ? sizeName(each.size)
+                      : t('assistantSettings.computer.sizeTooBig', { size: sizeName(each.size) })}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        </section>
+      )}
       <section className="stack-8" aria-labelledby="computer-state">
         <h2 id="computer-state">{t('assistantSettings.computer.stateTitle')}</h2>
         {!view || !state ? (
@@ -679,31 +732,92 @@ export const AssistantComputerPage = withAssistant(function ComputerPage({ assis
             </div>
             <p className="supporting">
               {state === 'problem'
-                ? view.problem
+                ? t('assistantSettings.computer.problemText', {
+                    problem: (view.problem ?? '').replace(/\.$/, ''),
+                    name: assistant.name,
+                  })
                 : !assistant.computer && state !== 'ready'
                   ? t('assistantSettings.computer.stateText.disabled')
-                  : t(`assistantSettings.computer.stateText.${state}`, { name: assistant.name })}
+                  : state === 'ready' && assistant.alwaysOn
+                    ? t('assistantSettings.computer.stateText.alwaysOn')
+                    : t(`assistantSettings.computer.stateText.${state}`, { name: assistant.name })}
             </p>
             <div className="row">
-              <Button
-                busy={busy === 'start'}
-                disabled={!assistant.computer || state === 'ready' || state === 'starting' || busy !== null}
-                onClick={() => void act('start', () => api('POST', `${path}/start`))}
-              >
-                {t('assistantSettings.computer.start')}
-              </Button>
-              <Button
-                busy={busy === 'stop'}
-                disabled={(state !== 'ready' && state !== 'problem') || busy !== null}
-                onClick={() => void act('stop', () => api('POST', `${path}/stop`))}
-              >
-                {t('assistantSettings.computer.stop')}
-              </Button>
+              {state === 'problem' ? (
+                <>
+                  <Button
+                    busy={busy === 'restart'}
+                    disabled={!assistant.computer || working}
+                    onClick={() => void act('restart', () => api('POST', `${path}/restart`))}
+                  >
+                    {t('assistantSettings.computer.restart')}
+                  </Button>
+                  <Button
+                    variant="danger-outline"
+                    disabled={!assistant.computer || working}
+                    onClick={() => setConfirming(true)}
+                  >
+                    {t('assistantSettings.computer.rebuild')}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    busy={busy === 'start'}
+                    disabled={!assistant.computer || state === 'ready' || state === 'starting' || working}
+                    onClick={() => void act('start', () => api('POST', `${path}/start`))}
+                  >
+                    {t('assistantSettings.computer.start')}
+                  </Button>
+                  <Button
+                    busy={busy === 'stop'}
+                    disabled={state !== 'ready' || assistant.alwaysOn || working}
+                    title={assistant.alwaysOn ? t('assistantSettings.computer.stopAlwaysOn') : undefined}
+                    onClick={() => void act('stop', () => api('POST', `${path}/stop`))}
+                  >
+                    {t('assistantSettings.computer.stop')}
+                  </Button>
+                  <Button
+                    busy={busy === 'restart'}
+                    disabled={!assistant.computer || state !== 'ready' || working}
+                    onClick={() => void act('restart', () => api('POST', `${path}/restart`))}
+                  >
+                    {t('assistantSettings.computer.restart')}
+                  </Button>
+                </>
+              )}
             </div>
           </>
         )}
         {error && <Notice tone="error">{error}</Notice>}
       </section>
+      {view && view.state !== 'off' && view.state !== 'problem' && (
+        <section className="stack-8" aria-labelledby="computer-rebuild">
+          <h2 id="computer-rebuild">{t('assistantSettings.computer.rebuildTitle')}</h2>
+          <p className="supporting">{t('assistantSettings.computer.rebuildText', { name: assistant.name })}</p>
+          <div className="row">
+            <Button
+              variant="danger-outline"
+              busy={busy === 'rebuild'}
+              disabled={!assistant.computer || working}
+              onClick={() => setConfirming(true)}
+            >
+              {t('assistantSettings.computer.rebuild')}
+            </Button>
+          </div>
+        </section>
+      )}
+      <ConfirmDialog
+        open={confirming}
+        title={t('assistantSettings.computer.rebuildConfirmTitle', { name: assistant.name })}
+        body={<p>{t('assistantSettings.computer.rebuildConfirm')}</p>}
+        confirmLabel={t('assistantSettings.computer.rebuild')}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          void act('rebuild', () => api('POST', `${path}/rebuild`));
+        }}
+      />
     </Page>
   );
 });

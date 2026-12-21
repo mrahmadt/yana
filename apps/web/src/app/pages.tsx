@@ -1,9 +1,9 @@
 import { type AiDefaultsView, type AssistantView, type SpaceView, stateOf, teamLabels } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, FolderOpen, Settings } from 'lucide-react';
+import { Bookmark, FolderOpen, MonitorX, Settings } from 'lucide-react';
 import { useMemo, useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
+import { Link, Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api } from '../api';
 import { ChatView } from '../chat/chat-view';
 import type { Mentionable } from '../chat/mention-menu';
@@ -113,6 +113,17 @@ function AssistantChat({
           </div>
         </div>
         {view.isMain && <span className="badge">{t('pages.main')}</span>}
+        {view.computerProblem && (
+          <Link
+            to={`/settings/assistant/${view.id}/computer`}
+            className="computer-problem"
+            aria-label={t('assistantSettings.computer.problemMark')}
+            title={t('assistantSettings.computer.problemMark')}
+          >
+            <MonitorX size={16} aria-hidden="true" />
+            <span className="computer-problem-words">{t('assistantSettings.computer.problemMark')}</span>
+          </Link>
+        )}
         {words && <span className="supporting">{words}</span>}
         <span className="grow" />
         <RowMenu
