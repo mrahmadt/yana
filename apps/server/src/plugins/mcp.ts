@@ -241,3 +241,37 @@ export function slugFor(name: string, taken: string[]): string {
   if (!taken.includes(base)) return base;
   for (let n = 2; ; n++) if (!taken.includes(`${base}${n}`)) return `${base}${n}`;
 }
+
+// What reading a server again found against its saved tools (by name): new ones, changed ones (another definition)
+// and gone ones; and `seen`, which names exactly what was read, so that Accept saves what the person saw.
+// A tool that stops (or starts) saying it only reads counts as changed: that decides whether it asks again.
+export function toolChanges(
+  saved: { name: string; description: string; hash: string; readOnly?: boolean }[],
+  read: ServerTool[],
+) {
+  const changes: { name: string; change: 'new' | 'changed' | 'gone'; description: string; leftOut: string | null }[] =
+    [];
+  for (const tool of read) {
+    const before = saved.find((each) => each.name === tool.name);
+    if (!before || before.hash !== tool.hash || (before.readOnly ?? tool.readOnly) !== tool.readOnly)
+      changes.push({
+        name: tool.name,
+        change: before ? 'changed' : 'new',
+        description: tool.description,
+        leftOut: tool.leftOut,
+      });
+  }
+  for (const tool of saved)
+    if (!read.some((each) => each.name === tool.name))
+      changes.push({ name: tool.name, change: 'gone', description: tool.description, leftOut: null });
+  changes.sort((a, b) => a.name.localeCompare(b.name));
+  const seen = createHash('sha256')
+    .update(
+      read
+        .map((tool) => `${tool.name}\n${tool.hash}\n${tool.readOnly}`)
+        .sort()
+        .join('\n'),
+    )
+    .digest('hex');
+  return { changes, seen };
+}

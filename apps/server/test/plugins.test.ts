@@ -346,13 +346,17 @@ describe('skills in the chat', () => {
 // An MCP server on this machine: `add_note` keeps what it is given, `bad` has an input a provider may refuse. With
 // `key`, requests without `x-api-key: <key>` are refused.
 async function startMcp(key?: string) {
-  const state = { notes: [] as string[], down: false };
+  // `changed`: add_note says more, read_notes is gone and count_notes is new.
+  const state = { notes: [] as string[], down: false, changed: false };
   const handler = toNodeHandler(
     createMcpHandler(() => {
       const server = new McpServer({ name: 'Notes Service', version: '1.0.0' });
       server.registerTool(
         'add_note',
-        { description: 'Adds a note', inputSchema: z.object({ text: z.string() }) },
+        {
+          description: state.changed ? 'Adds a note to the list' : 'Adds a note',
+          inputSchema: z.object({ text: z.string() }),
+        },
         async ({ text }) => {
           state.notes.push(text);
           return {
@@ -360,11 +364,20 @@ async function startMcp(key?: string) {
           };
         },
       );
-      server.registerTool(
-        'read_notes',
-        { description: 'Reads the notes', inputSchema: z.object({}), annotations: { readOnlyHint: true } },
-        async () => ({ content: [{ type: 'text', text: state.notes.join('\n') || 'No notes' }] }),
-      );
+      if (!state.changed)
+        server.registerTool(
+          'read_notes',
+          { description: 'Reads the notes', inputSchema: z.object({}), annotations: { readOnlyHint: true } },
+          async () => ({ content: [{ type: 'text', text: state.notes.join('\n') || 'No notes' }] }),
+        );
+      else
+        server.registerTool(
+          'count_notes',
+          { description: 'Counts the notes', inputSchema: z.object({}) },
+          async () => ({
+            content: [{ type: 'text', text: String(state.notes.length) }],
+          }),
+        );
       return server;
     }),
   );
@@ -510,6 +523,126 @@ describe('servers by address', () => {
       expect(shown.server.lastError).toBeTruthy();
     } finally {
       notes.down = false;
+    }
+  });
+});
+
+describe('rules of server tools', () => {
+  let notes: Awaited<ReturnType<typeof startMcp>>;
+  beforeAll(async () => {
+    notes = await startMcp();
+  });
+  afterAll(() => notes?.close());
+
+  // The cards of the reply's calls, waiting or answered.
+  const cardsOf = async (assistantId: string) => {
+    const chat = (await admin.get(`/api/assistants/${assistantId}/chat`)).json;
+    return [chat.activeReply, ...chat.messages]
+      .flatMap((message) => message?.tools ?? [])
+      .filter((tool: { approval?: unknown }) => tool.approval);
+  };
+  const waitingCard = (assistantId: string) =>
+    vi.waitFor(
+      async () => {
+        const card = (await cardsOf(assistantId)).find((tool: { status: string }) => tool.status === 'waiting');
+        if (!card) throw new Error('No card yet');
+        return card;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const setRule = (plugin: PluginView, name: string, rule: string) =>
+    admin.put(`/api/plugins/${plugin.id}/tools/${plugin.tools?.find((tool) => tool.name === name)?.id}`, { rule });
+  async function serverAssistant() {
+    const plugin = (await admin.post('/api/plugins/servers', { address: notes.url })).json as PluginView;
+    const assistantId = await newAssistant();
+    await admin.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {});
+    const chat = await chatOf(assistantId);
+    ai.script.push({ text: 'Hello.' });
+    await chat.say('Hi');
+    const add = toolsOf().find((name) => name.endsWith('__add_note')) as string;
+    return { plugin, assistantId, chat, add, read: add.replace('add_note', 'read_notes') };
+  }
+
+  it('Always allow: runs the call, sets the tool to Allow, and the next reply does not ask', async () => {
+    notes.notes.length = 0;
+    const { plugin, assistantId, chat, add } = await serverAssistant();
+    ai.script.push({ calls: [{ name: add, args: { text: 'one' } }] }, { text: 'Saved.' });
+    const first = await chat.send('Note one');
+    const card = await waitingCard(assistantId);
+    expect(card.approval.always).toBe(true);
+    expect((await admin.post(`/api/approvals/${card.approval.id}`, { decision: 'always' })).status).toBe(204);
+    await chat.ended(first);
+    expect(notes.notes).toEqual(['one']);
+    expect((await cardsOf(assistantId)).at(-1).approval.decision).toBe('always');
+    const saved = (await admin.get('/api/plugins')).json.find((each: PluginView) => each.id === plugin.id);
+    expect(saved.tools.find((tool: { name: string }) => tool.name === 'add_note').rule).toBe('allow');
+
+    const cards = (await cardsOf(assistantId)).length;
+    ai.script.push({ calls: [{ name: add, args: { text: 'two' } }] }, { text: 'Saved.' });
+    await chat.say('Note two');
+    expect(notes.notes).toEqual(['one', 'two']);
+    expect((await cardsOf(assistantId)).length).toBe(cards);
+  });
+
+  it('an allowed tool asks again after outside material, unless it says it only reads; Block takes it away', async () => {
+    notes.notes.length = 0;
+    const { plugin, assistantId, chat, add, read } = await serverAssistant();
+    expect((await setRule(plugin, 'add_note', 'allow')).status).toBe(204);
+    expect((await setRule(plugin, 'read_notes', 'allow')).status).toBe(204);
+    // Another person cannot change it.
+    expect((await sara.put(`/api/plugins/${plugin.id}/tools/${plugin.tools?.[0]?.id}`, { rule: 'block' })).status).toBe(
+      404,
+    );
+    // Step 1 runs without a card; its result is outside material, so step 2's call asks again, and step 3's
+    // read-only call does not.
+    ai.script.push(
+      { calls: [{ name: add, args: { text: 'a' } }] },
+      { calls: [{ name: add, args: { text: 'b' } }] },
+      { calls: [{ name: read, args: {} }] },
+      { text: 'Done.' },
+    );
+    const id = await chat.send('Note a and b, then read them');
+    const card = await waitingCard(assistantId);
+    expect(notes.notes).toEqual(['a']);
+    expect(card.approval).toMatchObject({ again: true });
+    expect(card.approval.always).toBeUndefined();
+    await admin.post(`/api/approvals/${card.approval.id}`, { decision: 'allow' });
+    const done = await chat.ended(id);
+    expect(notes.notes).toEqual(['a', 'b']);
+    expect(done.tools?.filter((tool) => tool.name === read && tool.status === 'done')).toHaveLength(1);
+    expect((await cardsOf(assistantId)).length).toBe(1);
+
+    expect((await setRule(plugin, 'add_note', 'block')).status).toBe(204);
+    ai.script.push({ text: 'Hello.' });
+    await chat.say('Hi again');
+    expect(toolsOf()).not.toContain(add);
+    expect(toolsOf()).toContain(read);
+  });
+
+  it('checks the server again, and accepts its changes: new and changed tools ask again', async () => {
+    const { plugin } = await serverAssistant();
+    await setRule(plugin, 'add_note', 'allow');
+    expect((await admin.post(`/api/plugins/${plugin.id}/check`, {})).json.changes).toEqual([]);
+    notes.changed = true;
+    try {
+      const check = await admin.post(`/api/plugins/${plugin.id}/check`, {});
+      expect(check.status).toBe(200);
+      expect(check.json.changes.map((each: { name: string; change: string }) => [each.name, each.change])).toEqual([
+        ['add_note', 'changed'],
+        ['count_notes', 'new'],
+        ['read_notes', 'gone'],
+      ]);
+      expect((await sara.post(`/api/plugins/${plugin.id}/check`, {})).status).toBe(404);
+      expect((await admin.post(`/api/plugins/${plugin.id}/accept`, { seen: 'a'.repeat(64) })).status).toBe(409);
+      const accepted = await admin.post(`/api/plugins/${plugin.id}/accept`, { seen: check.json.seen });
+      expect(accepted.status).toBe(201);
+      expect(accepted.json.tools.map((tool: { name: string; rule: string }) => [tool.name, tool.rule])).toEqual([
+        ['add_note', 'ask'],
+        ['count_notes', 'ask'],
+      ]);
+      expect((await admin.post(`/api/plugins/${plugin.id}/check`, {})).json.changes).toEqual([]);
+    } finally {
+      notes.changed = false;
     }
   });
 });

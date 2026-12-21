@@ -421,6 +421,13 @@
       "when": 1797880481298,
       "tag": "0059_plugin_servers",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797883157293,
+      "tag": "0060_plugin_tool_rules",
+      "breakpoints": true
     }
   ]
 }
