@@ -1,0 +1,10 @@
+{
+  "$schema": "https://swc.rs/schema.json",
+  "jsc": {
+    "parser": { "syntax": "typescript" },
+    "target": "es2024",
+    // baseUrl turns on swc's import resolver, which adds .js to relative imports for Node's ESM loader.
+    "baseUrl": "."
+  },
+  "module": { "type": "es6", "resolveFully": true }
+}
