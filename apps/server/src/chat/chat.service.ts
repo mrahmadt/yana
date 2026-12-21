@@ -179,6 +179,8 @@ type Run = {
   outcomes: Map<string, ToolOutcome & { name: string }>;
   // The tools that are running, which the end of the reply waits for.
   running: Set<Promise<unknown>>;
+  // The asks that run, which Answer now leaves out.
+  asking: Set<() => void>;
   controller: AbortController;
   ended: Promise<ChatMessage | null> | null;
   // With Advanced memory: what learning after the reply needs.
@@ -1010,6 +1012,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return this.suggestions.markMessage(userId, view(ended.row));
   }
 
+  // Answer now: the reply stops waiting for the assistants it asked, and answers with what it has. Nothing happens when
+  // that try is not being written here or asks no one.
+  async answerNow(userId: string, chatId: string, messageId: string, attempt: number): Promise<void> {
+    const chat = await this.own(userId, chatId);
+    const run = this.runs.get(messageId);
+    if (run?.chatId !== chat.id || run.attempt !== attempt) return;
+    for (const leave of [...run.asking]) leave();
+  }
+
   // Keep going: the newest reply, stopped at its effort limit, goes on from its text and steps, in the same message.
   // Only the try that the person saw, and only one request wins.
   async keepGoing(userId: string, chatId: string, messageId: string, attempt: number): Promise<ChatMessage> {
@@ -1600,6 +1611,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       tools: [],
       outcomes: new Map(),
       running: new Set(),
+      asking: new Set(),
       controller: new AbortController(),
       ended: null,
       toolStarted: false,
@@ -2518,6 +2530,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       team: roster,
       // A page that the asked assistant reads: only what the person wrote in this chat, or what its own search found.
       ...(this.config.WEB_ADDRESS_RULE !== 'off' && { allowed: (url: string) => this.allowedAddress(run, url) }),
+      waiting: (leave: () => void) => {
+        run.asking.add(leave);
+        return () => run.asking.delete(leave);
+      },
     };
     const askTool = team && askContext && this.asks.tool(askContext);
     // "@Name" at the start of the person's newest message, without files: Yana asks that assistant itself, before the
