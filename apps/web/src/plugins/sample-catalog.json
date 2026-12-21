@@ -326,7 +326,6 @@
               "consoleUrl": "https://api.slack.com/apps"
             }
           ],
-          "previewFails": "Slack answered: token_revoked. Sign in again.",
           "tools": [
             {
               "name": "list_channels",
@@ -809,81 +808,5 @@
       "servers": [],
       "unused": ["commands", "hooks"]
     }
-  ],
-  "fromGitHub": {
-    "summary": "Added from GitHub.",
-    "description": "This is what the preview shows for any GitHub address. A real preview lists what the repository holds.",
-    "version": "0.1.0",
-    "license": "MIT",
-    "commit": "3f2a91c",
-    "skills": [
-      {
-        "name": "Example skill",
-        "description": "A skill found in the repository."
-      },
-      {
-        "name": "Example skill with scripts",
-        "description": "A skill whose scripts run in the computer.",
-        "needsComputer": true
-      }
-    ],
-    "servers": [
-      {
-        "id": "server",
-        "name": "Example server",
-        "runs": "remote",
-        "signIn": [
-          {
-            "kind": "oauth",
-            "client": "self"
-          }
-        ],
-        "tools": [
-          {
-            "name": "example_read",
-            "description": "A tool that only reads.",
-            "writes": false
-          },
-          {
-            "name": "example_write",
-            "description": "A tool that changes something.",
-            "writes": true
-          }
-        ]
-      }
-    ],
-    "unused": ["hooks"]
-  },
-  "byAddress": {
-    "summary": "A server you added by its address.",
-    "description": "This is what the preview shows for any server address. A real server lists its own tools after it is connected.",
-    "signIn": [
-      {
-        "kind": "oauth",
-        "client": "self"
-      },
-      {
-        "kind": "key",
-        "fields": [
-          {
-            "name": "token",
-            "label": "Token or API key",
-            "secret": true
-          }
-        ]
-      }
-    ],
-    "tools": [
-      {
-        "name": "example_read",
-        "description": "A tool that only reads.",
-        "writes": false
-      },
-      {
-        "name": "example_write",
-        "description": "A tool that changes something.",
-        "writes": true
-      }
-    ]
-  }
+  ]
 }
