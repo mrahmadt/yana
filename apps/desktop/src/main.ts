@@ -84,6 +84,8 @@ function answer(permission: string, requesting: string): boolean {
 // gives up, a minute or more; after this long the app says it cannot reach it.
 const LOAD_LIMIT_MS = 15_000;
 let loadTimer: NodeJS.Timeout | undefined;
+// Set while the window goes from the app's page to the server, so the history is cleared then and not on a reload.
+let leavingAppPage = false;
 
 function stopWaiting(): void {
   clearTimeout(loadTimer);
@@ -102,8 +104,12 @@ function showConnect(start: ConnectStart): void {
 }
 
 function showServer(): void {
-  if (!server) return showConnect({ mode: 'enter' });
+  if (!server) {
+    showConnect({ mode: 'enter' });
+    return;
+  }
   const waiting = server;
+  leavingAppPage = true;
   stopWaiting();
   loadTimer = setTimeout(() => {
     mainWindow?.webContents.stop();
@@ -125,7 +131,8 @@ function openWindow(): void {
   mainWindow.webContents.on('did-navigate', (_event, address) => {
     if (!server || serverOrigin(address) !== server) return;
     stopWaiting();
-    mainWindow?.webContents.navigationHistory.clear();
+    if (leavingAppPage) mainWindow?.webContents.navigationHistory.clear();
+    leavingAppPage = false;
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
