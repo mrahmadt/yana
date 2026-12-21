@@ -1,5 +1,5 @@
 {
-  "id": "3949e4b7-3cec-45ea-929e-7e0d74514273",
+  "id": "e4db6da4-da3b-4c02-b8eb-252c3614e769",
   "prevId": "cb418806-9ad0-4eef-8fef-7e02efaa7286",
   "version": "7",
   "dialect": "postgresql",
@@ -975,6 +975,19 @@
           "notNull": true,
           "default": true
         },
+        "computer_size": {
+          "name": "computer_size",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "always_on": {
+          "name": "always_on",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -1378,6 +1391,12 @@
         },
         "problem_code": {
           "name": "problem_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notice": {
+          "name": "notice",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -2692,112 +2711,6 @@
         "open_work_user_id_user_id_fk": {
           "name": "open_work_user_id_user_id_fk",
           "tableFrom": "open_work",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.places": {
-      "name": "places",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "lat": {
-          "name": "lat",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "lng": {
-          "name": "lng",
-          "type": "double precision",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "radius_m": {
-          "name": "radius_m",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "address": {
-          "name": "address",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "places_user_name_idx": {
-          "name": "places_user_name_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lower(\"name\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "places_user_id_user_id_fk": {
-          "name": "places_user_id_user_id_fk",
-          "tableFrom": "places",
           "tableTo": "user",
           "columnsFrom": [
             "user_id"

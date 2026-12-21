@@ -9,8 +9,10 @@ type Request = { op: string; cwd: string } & Record<string, unknown>;
 function setup(answers: Record<string, unknown>[]) {
   const sent: Request[] = [];
   const order: string[] = [];
+  const notices: ('rebuilt' | 'updated')[] = [];
   const computers = {
     firstSend: async () => true,
+    takeNotice: async () => notices.shift() ?? null,
     async run(_assistant: string, spec: { command: string; cwd: string }) {
       order.push(`run ${spec.command}`);
       return { code: 0, output: '', outputBytes: 0, cwd: '/home/yana/project', ended: 'done' as const };
@@ -36,7 +38,7 @@ function setup(answers: Record<string, unknown>[]) {
     tool.completed?.(outcome);
     return outcome;
   };
-  return { tools, call, sent, order };
+  return { tools, call, sent, order, notices };
 }
 
 describe('the file tools', () => {
@@ -179,6 +181,18 @@ describe('the file tools', () => {
     const output = (await call('computer_read', { path: 'one.json' })).output as { lines: string; note: string };
     expect(output.lines.length).toBeLessThanOrEqual(30_000);
     expect(output.note).toContain('Line 1 is 40000 characters long');
+  });
+
+  it('tells the model and the page once that the computer was rebuilt', async () => {
+    const { call, notices } = setup([
+      { ok: true, path: '/home/yana', entries: [], more: false },
+      { ok: true, path: '/home/yana', entries: [], more: false },
+    ]);
+    notices.push('rebuilt');
+    const first = await call('computer_list', { path: '~' });
+    expect(first.computerNote).toBe('rebuilt');
+    expect((first.output as { computer: string }).computer).toContain('programs installed with sudo are gone');
+    expect((await call('computer_list', { path: '~' }, 'l2')).computerNote).toBeUndefined();
   });
 
   it('runs file calls and commands made together in the order they were called', async () => {

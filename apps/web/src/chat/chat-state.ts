@@ -252,7 +252,13 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
     case 'event': {
       const { event } = action;
       // The stream carries every chat of the person.
-      if (event.type === 'ping' || event.type === 'read' || event.type === 'notices' || event.chatId !== state.chatId)
+      if (
+        event.type === 'ping' ||
+        event.type === 'read' ||
+        event.type === 'notices' ||
+        event.type === 'computer' ||
+        event.chatId !== state.chatId
+      )
         return state;
       if (event.type === 'reset') return afterReset(state, event.deletedThrough, event.keep);
       if (event.type === 'message') return reduceChat(state, { type: 'merge', messages: [event.message] });

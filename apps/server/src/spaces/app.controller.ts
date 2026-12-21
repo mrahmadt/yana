@@ -106,6 +106,8 @@ const assistantDetail = (row: AssistantRow, view: AssistantView): AssistantDetai
   chatSearch: row.chatSearch,
   describeFiles: row.describeFiles,
   computer: row.computer,
+  computerSize: row.computerSize,
+  alwaysOn: row.alwaysOn,
 });
 
 const EFFORT_NAMES = { quick: 'Quick', balanced: 'Balanced', thorough: 'Thorough' } as const;
@@ -386,9 +388,15 @@ export class AppController {
       .from(assistants)
       .where(eq(assistants.spaceId, space.id))
       .orderBy(asc(assistants.createdAt));
-    const activity = await this.activity(rows.map((row) => row.id));
+    const [activity, problems] = await Promise.all([
+      this.activity(rows.map((row) => row.id)),
+      this.computers.problems(rows.map((row) => row.id)),
+    ]);
     // The main assistant heads the list.
-    const views = rows.map((row) => assistantView(row, space.mainAssistantId, activity.get(row.id)));
+    const views = rows.map((row) => ({
+      ...assistantView(row, space.mainAssistantId, activity.get(row.id)),
+      ...(problems.has(row.id) && { computerProblem: true as const }),
+    }));
     return [...views.filter((item) => item.isMain), ...views.filter((item) => !item.isMain)];
   }
 
@@ -432,6 +440,11 @@ export class AppController {
     if (input.voice) await this.ai.requireVoice(input.voice);
     if (input.chatSearch === 'semantic' && !(await this.search.embeddingModel()))
       throw new BadRequestException('Semantic search needs an embedding model.');
+    if (input.computerSize) {
+      const choice = (await this.serverSettings.computerSizes()).sizes.find((each) => each.size === input.computerSize);
+      if (!choice) throw new BadRequestException('This size is not offered on this server');
+      if (!choice.fits) throw new BadRequestException('This size does not fit this server');
+    }
     if (input.effortLevel) {
       const { highestLevel } = await this.serverSettings.effort();
       if (EFFORT_LEVELS.indexOf(input.effortLevel) > EFFORT_LEVELS.indexOf(highestLevel))
