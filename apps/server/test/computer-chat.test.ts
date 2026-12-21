@@ -429,5 +429,11 @@ describe('the screen', () => {
       false,
     );
     expect(fake.browsers.at(-1)).toEqual({ tool: 'act', steps });
+    // A read after a hand-back is the fresh look: the act after it is done.
+    computers.takeControl(chat.assistantId)();
+    expect((await computers.browser(chat.assistantId, { tool: 'read' }, signal, () => {})).handedBack).toBe(false);
+    const after = await computers.browser(chat.assistantId, { tool: 'act', steps }, signal, () => {});
+    expect(after.handedBack).toBe(false);
+    expect(fake.browsers.at(-1)).toEqual({ tool: 'act', steps });
   });
 });

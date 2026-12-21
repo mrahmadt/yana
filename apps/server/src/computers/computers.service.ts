@@ -344,12 +344,14 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     state: (now: WorkState) => void,
   ): Promise<{ answer: BrowserAnswer; handedBack: boolean }> {
     return this.screenTurn(assistantId, signal, state, async () => {
-      const handedBack = request.tool === 'act' && this.handedBack.delete(assistantId);
+      // Any browser call is the fresh look; an act's steps are then not done.
+      const looked = this.handedBack.delete(assistantId);
+      const handedBack = looked && request.tool === 'act';
       try {
         const answer = await this.need().browser(assistantId, handedBack ? { tool: 'read' } : request);
         return { answer, handedBack };
       } catch (error) {
-        if (handedBack) this.handedBack.add(assistantId);
+        if (looked) this.handedBack.add(assistantId);
         throw error;
       }
     });

@@ -37,9 +37,13 @@ def answering():
 def front():
     started = False
     if not answering():
-        subprocess.Popen(["yana-browser-start"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
-        started = True
+        # A Chrome that is still starting (the computer just woke) is waited for, not started twice.
+        running = subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "chrome|chromium"],
+                                 capture_output=True).returncode == 0
+        if not running:
+            subprocess.Popen(["yana-browser-start"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+            started = True
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline and not answering():
             time.sleep(0.2)
