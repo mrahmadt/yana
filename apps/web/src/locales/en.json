@@ -1181,7 +1181,7 @@
     },
     "askedCount_one": "Asked {{count}} assistant",
     "askedCount_other": "Asked {{count}} assistants",
-    "answeringNow": "Leaving it out…",
+    "answeringNow": "Answering now…",
     "mention": {
       "title": "Assistants to ask",
       "choose": "Use the arrow keys to choose an assistant. Press Enter to put its name in your message."
