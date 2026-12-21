@@ -3,7 +3,7 @@ import { type Client, ProtocolError } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import { cutOutput } from '../chat/computer-tools';
 import type { RunTool, ToolOutcome } from '../chat/tools';
-import { connect, type Headers, MCP_TIMEOUT_MS, offeredName, problemOf, resultOf } from './mcp';
+import { type Access, connect, MCP_TIMEOUT_MS, offeredName, problemOf, resultOf } from './mcp';
 
 // An account a reply may use a tool on, with the tool's rule there when the reply began.
 export type ChoiceAccount = { id: string; label: string; rule: ToolRule };
@@ -104,17 +104,17 @@ const shownInput = (input: unknown) => {
 export function serverRunTools(options: {
   choices: ServerChoice[];
   definitions: Map<string, { description: string; schema: Record<string, unknown>; hash?: string }>;
-  account: (pluginId: string, accountId: string | null) => Promise<{ address: string; headers: Headers } | null>;
+  account: (pluginId: string, accountId: string | null) => Promise<{ address: string; access: Access } | null>;
   noted: (pluginId: string, error: string | null, of?: string) => Promise<void>;
   allowLoopback: boolean;
   maxChars: () => number;
   used: (text: string) => void;
 }): { tools: Record<string, RunTool>; close: () => Promise<void> } {
   const connections = new Map<string, Promise<Client>>();
-  const connection = (key: string, address: string, headers: Headers, signal: AbortSignal) => {
+  const connection = (key: string, address: string, access: Access, signal: AbortSignal) => {
     let open = connections.get(key);
     if (!open) {
-      open = connect(address, headers, options.allowLoopback, signal);
+      open = connect(address, access, options.allowLoopback, signal);
       connections.set(key, open);
       open.catch(() => connections.delete(key));
     }
@@ -184,7 +184,7 @@ export function serverRunTools(options: {
         const opened = account.id ?? choice.pluginId;
         let answer: { text: string; failed: boolean };
         try {
-          const client = await connection(opened, server.address, server.headers, signal);
+          const client = await connection(opened, server.address, server.access, signal);
           answer = resultOf(
             await client.callTool({ name: choice.tool, arguments: args }, { timeout: MCP_TIMEOUT_MS, signal }),
           );
@@ -200,13 +200,18 @@ export function serverRunTools(options: {
           const broken = connections.get(opened);
           connections.delete(opened);
           void broken?.then((client) => client.close()).catch(() => {});
-          const problem = problemOf(error, server.address);
+          const problem = problemOf(error, server.address, Boolean(server.access.auth));
           const message = problem.message.replace(
             /^\S+/,
             several ? `${choice.plugin} (${account.label})` : choice.plugin,
           );
           await options.noted(choice.pluginId, message).catch(() => {});
-          return failed(`${message} Tell the person; it may work later.`, `Couldn’t use ${shown}`);
+          return failed(
+            problem.kind === 'signIn'
+              ? `${message} Tell the person.`
+              : `${message} Tell the person; it may work later.`,
+            `Couldn’t use ${shown}`,
+          );
         }
         await options
           .noted(choice.pluginId, null, several ? `${choice.plugin} (${account.label})` : undefined)
