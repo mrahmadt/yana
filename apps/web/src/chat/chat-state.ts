@@ -261,7 +261,8 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
       )
         return state;
       if (event.type === 'reset') return afterReset(state, event.deletedThrough, event.keep);
-      if (event.type === 'message') return reduceChat(state, { type: 'merge', messages: [event.message] });
+      if (event.type === 'message' || event.type === 'group-message')
+        return reduceChat(state, { type: 'merge', messages: [event.message] });
       if (event.type === 'summary') {
         if ((event.deletedThrough ?? 0) < state.deletedThrough) return state;
         return { ...state, summary: laterSummary(state.summary, event.summary) };

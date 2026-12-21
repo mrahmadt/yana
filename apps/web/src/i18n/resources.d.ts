@@ -495,6 +495,45 @@ export default interface Resources {
       "viewNamed": "View {{name}}",
       "writtenBy": "Written by {{name}}"
     },
+    "groups": {
+      "cancelReply": "Cancel reply",
+      "chatOf": "Chat of the group {{name}}",
+      "delete": {
+        "action": "Delete group",
+        "body": "The group’s messages are deleted. Its assistants stay, with their memory and their own chats.",
+        "title": "Delete {{name}}?"
+      },
+      "emptyHint": "Type @ to name who answers. With no name, {{name}} answers.",
+      "formerMember": "An assistant that left the group",
+      "gone": "This group no longer exists.",
+      "listOf": "Groups of {{name}}",
+      "loading": "Loading groups…",
+      "message": "Message the group {{name}}",
+      "new": {
+        "assistants": "Assistants",
+        "assistantsHint": "Choose {{min}} to {{max}}.",
+        "create": "Create group",
+        "intro": "A group is one chat with several of your assistants. Each answers as itself.",
+        "name": "Name",
+        "namePlaceholder": "Istanbul trip",
+        "newAssistant": "Make another assistant",
+        "title": "New group",
+        "tooFew": "A group needs at least two assistants, and this space has one."
+      },
+      "noCommands": "A group’s chat has no commands yet.",
+      "placeholder": "Message the group. Type @ to name who answers.",
+      "quoteOf": "{{name}}:",
+      "rename": {
+        "action": "Rename",
+        "title": "Rename group"
+      },
+      "replyTo": "Reply to {{name}}",
+      "replyToFormer": "Reply to an assistant that left the group",
+      "replyingTo": "Replying to {{name}}:",
+      "replyingToFormer": "Replying to an assistant that left the group:",
+      "secret": "The assistants in this group would see it, and it would stay in this chat.",
+      "title": "Groups"
+    },
     "kite": {
       "automatic": "Automatic kite",
       "colours": {
@@ -531,10 +570,6 @@ export default interface Resources {
       "computers": {
         "text": "Your personal computer, your spaces' computers and assistants' own computers, with their size and files.",
         "title": "Computers"
-      },
-      "groups": {
-        "text": "Chat with several of your assistants at once. Each works as in its own chat, and they can ask each other for help.",
-        "title": "Groups"
       },
       "notifications": {
         "text": "What reaches your phone and when.",
@@ -623,7 +658,6 @@ export default interface Resources {
       "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
       "createAssistant": "Create assistant",
       "gettingReady": "Getting ready…",
-      "later": "This comes in a later step.",
       "main": "Main",
       "newAssistant": "New assistant",
       "newAssistantIntro": "A new assistant in {{space}}. Your main assistant can hand it work that fits what it does.",

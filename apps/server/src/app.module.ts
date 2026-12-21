@@ -13,6 +13,7 @@ import { ChatService } from './chat/chat.service';
 import { ChatSearch } from './chat/chat-search';
 import { ChatCommands } from './chat/commands';
 import { ChatEvents } from './chat/events';
+import { GroupsController } from './chat/groups.controller';
 import { SummaryService } from './chat/summary';
 import { ComputersController } from './computers/computers.controller';
 import { ComputersService } from './computers/computers.service';
@@ -81,6 +82,7 @@ export class AppModule {
         SnoozeController,
         AboutYouSuggestionsController,
         ChatController,
+        GroupsController,
         MemoryController,
         OpenWorkController,
         PluginsController,
