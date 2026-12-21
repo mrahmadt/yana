@@ -44,6 +44,7 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  ScrollText,
   Search,
   SendHorizontal,
   Square,
@@ -1373,6 +1374,9 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   computer_run: SquareTerminal,
   screen_look: Eye,
   screen_act: MousePointerClick,
+  browser_open: Globe,
+  browser_read: ScrollText,
+  browser_act: MousePointerClick,
   computer_needs_you: Monitor,
   computer_read: FileText,
   computer_write: FilePen,
@@ -1513,6 +1517,8 @@ function WithCode({ text }: { text: string }) {
 // One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page and shows
 // its pictures (`pictures`: shown, waiting to be asked for, or under another read of the page); a search opens to
 // what it found.
+const PAGE_TOOLS = new Set(['web_fetch', 'browser_open', 'browser_read', 'browser_act']);
+
 export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string }) {
   const approvals = useContext(Approvals);
   // A call that waits for the person's approval is a card where its line would be.
@@ -1624,7 +1630,8 @@ function CallLine({
   const openWork = call.name.startsWith('open_work_') && call.status === 'done' && chatAssistant !== null;
   // A file read opens its preview, as a page read links its page; a deleted file is only named.
   const readFile = call.name === 'file_read' && call.status === 'done' && call.file?.id ? call.file : undefined;
-  const page = call.name === 'web_fetch' && links.length === 1 ? links[0] : undefined;
+  // A page read, or a page the assistant opened or read in its computer's browser, links to its page.
+  const page = PAGE_TOOLS.has(call.name) && links.length === 1 ? links[0] : undefined;
   const found = !page && links.length > 0;
   const pictures = picturesShown === 'none' ? [] : pagePicturesOf(call);
   // A search whose line shows only the start of its query opens to all of it, also when it found nothing.
