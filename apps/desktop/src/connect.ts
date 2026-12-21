@@ -1,27 +1,26 @@
-import { addressFromInput, isYanaStatus } from './rules';
+import { addressFromInput, isYanaStatus, serverOrigin } from './rules';
 
 // The same shapes as apps/web/src/desktop/bridge.ts, which the connection page uses.
 export type ConnectProblem = 'invalid' | 'unreachable' | 'not-yana';
 export type ConnectStart = { mode: 'enter' } | { mode: 'unreachable'; server: string };
 export type ServerCheck = { ok: true; server: string } | { ok: false; problem: ConnectProblem };
 
-const TIMEOUT_MS = 10_000;
+// Reads an address, following redirects. `url` is where they ended; `body` is null when the answer was not 2xx or not
+// JSON. Throws when nothing answered.
+export type Fetcher = (url: string) => Promise<{ url: string; body: unknown }>;
 
-// fetch, or Electron's net.fetch, which uses the system's network settings.
-export type Fetcher = (url: string, init: { signal: AbortSignal }) => Promise<Response>;
-
-// Asks the address whether it is a Yana server. Redirects are followed (a proxy sending http to https, for example),
-// and the server is where they end.
+// Asks the address whether it is a Yana server. The server is where redirects end (a proxy sending http to https, for
+// example).
 export async function checkServer(text: string, fetcher: Fetcher): Promise<ServerCheck> {
   const origin = addressFromInput(text);
   if (!origin) return { ok: false, problem: 'invalid' };
-  let response: Response;
+  let answer: Awaited<ReturnType<Fetcher>>;
   try {
-    response = await fetcher(`${origin}/api/setup/status`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    answer = await fetcher(`${origin}/api/setup/status`);
   } catch {
     return { ok: false, problem: 'unreachable' };
   }
-  const body: unknown = response.ok ? await response.json().catch(() => null) : null;
-  if (!isYanaStatus(body)) return { ok: false, problem: 'not-yana' };
-  return { ok: true, server: new URL(response.url || origin).origin };
+  const server = serverOrigin(answer.url);
+  if (!server || !isYanaStatus(answer.body)) return { ok: false, problem: 'not-yana' };
+  return { ok: true, server };
 }
