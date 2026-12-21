@@ -73,7 +73,7 @@ test('sizes and opacity', () => {
     'android/ic_launcher_background.png',
   ];
   const pngSpecs = ICON_SPECS.filter((s) => s.file.endsWith('.png'));
-  assert.equal(pngSpecs.length, 10);
+  assert.equal(pngSpecs.length, 13);
   for (const spec of pngSpecs) {
     const info = pngInfo(file(spec.file));
     assert.equal(info.width, spec.size, `${spec.file} width`);
@@ -101,5 +101,21 @@ test('small-size sheet has no blank strip', async () => {
   const expected = [1, 3, 5].map((i) => Number.parseInt(INTERFACE.dark.canvas.slice(i, i + 2), 16));
   for (const [i, channel] of corner.entries()) {
     assert.ok(Math.abs(channel - expected[i]) <= 2, `bottom-left pixel is ${corner}`);
+  }
+});
+
+test('desktop tray icons: the micro kite, one colour for the macOS menu bar', () => {
+  const tray = ICON_SPECS.filter((s) => s.file.startsWith('desktop/'));
+  assert.deepEqual(
+    tray.map((s) => [s.file, s.size, s.detail]),
+    [
+      ['desktop/trayTemplate.png', 16, 'micro'],
+      ['desktop/trayTemplate@2x.png', 32, 'micro'],
+      ['desktop/tray.png', 32, 'micro'],
+    ],
+  );
+  // macOS reads a file named …Template as a shape to colour itself; it must have transparency.
+  for (const rel of ['desktop/trayTemplate.png', 'desktop/trayTemplate@2x.png', 'desktop/tray.png']) {
+    assert.equal(pngInfo(file(rel)).colorType, 6, `${rel} has an alpha channel`);
   }
 });
