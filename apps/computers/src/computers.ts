@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { type BrowserAnswer, type BrowserStep, pageBrowser } from './browser';
 import { type Docker, DockerError } from './docker';
 import { bridgeName, computerName, freeSubnet, homeVolume, IMAGE, LABEL, networkName, sharedVolume } from './names';
 
@@ -355,6 +356,46 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
     }
   }
 
+  // The assistant's browser tools on the computer's Chrome (yana-page in the image, as yana): open an address, read the
+  // page, or act on it. agent-browser's commands go on standard input.
+  async function browser(
+    assistantId: string,
+    request: { tool: 'open'; url: string } | { tool: 'read'; query?: string } | { tool: 'act'; steps: BrowserStep[] },
+  ): Promise<BrowserAnswer> {
+    if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    const container = computerName(assistantId);
+    const page = pageBrowser({
+      front: async () => {
+        const answer = await docker.exec(container, ['yana-page', 'front'], { user: 'yana', timeoutMs: 30_000 });
+        try {
+          return JSON.parse(answer.output);
+        } catch {
+          throw new ComputerError('docker', `The browser gave no answer: ${answer.output.slice(0, 300)}`);
+        }
+      },
+      batch: async (commands, options) => {
+        const output = await docker.pipe(
+          container,
+          ['yana-page', 'batch', ...(options?.bail ? ['--bail'] : [])],
+          JSON.stringify(commands),
+          { timeoutMs: 90_000 },
+        );
+        let answer: unknown;
+        try {
+          answer = JSON.parse(output);
+        } catch {
+          throw new Error(`The browser gave no answer: ${output.slice(0, 300)}`);
+        }
+        if (!Array.isArray(answer))
+          throw new Error(String((answer as { error?: string })?.error ?? 'The browser gave no answer'));
+        return answer;
+      },
+    });
+    if (request.tool === 'open') return page.open(request.url);
+    if (request.tool === 'read') return page.read(request.query);
+    return page.act(request.steps);
+  }
+
   // The person's view of the screen: a byte stream to the computer's VNC server.
   async function screen(assistantId: string) {
     if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
@@ -376,7 +417,21 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
     return { exists: Boolean(found), running: Boolean(found?.State.Running) };
   }
 
-  return { status, list, one, ensure, stop, remove, removeSpace, run, file, screen, screenAct, screenPasswords };
+  return {
+    status,
+    list,
+    one,
+    ensure,
+    stop,
+    remove,
+    removeSpace,
+    run,
+    file,
+    screen,
+    screenAct,
+    screenPasswords,
+    browser,
+  };
 }
 
 export type Computers = ReturnType<typeof computers>;

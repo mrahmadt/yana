@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
+import type { BrowserStep } from './browser';
 import { ComputerError, type Computers, computers, type FileRequest, type RunSpec, type Spec } from './computers';
 import { docker } from './docker';
 import { installationOf, isId } from './names';
@@ -76,6 +77,25 @@ export function handler(service: Computers, secret: string) {
           status: 200,
           body: await service.screenAct(id, { actions: request.actions, settleMs: request.settleMs }),
         };
+      }
+      if (method === 'POST' && action === 'browser') {
+        const request = (body ?? {}) as { tool?: unknown; url?: unknown; query?: unknown; steps?: unknown };
+        if (request.tool === 'open' && typeof request.url === 'string' && request.url.length <= 4_000)
+          return { status: 200, body: await service.browser(id, { tool: 'open', url: request.url }) };
+        if (request.tool === 'read' && (request.query === undefined || typeof request.query === 'string'))
+          return {
+            status: 200,
+            body: await service.browser(id, {
+              tool: 'read',
+              ...(typeof request.query === 'string' && { query: request.query.slice(0, 200) }),
+            }),
+          };
+        if (request.tool === 'act' && Array.isArray(request.steps) && Buffer.byteLength(JSON.stringify(body)) < 200_000)
+          return {
+            status: 200,
+            body: await service.browser(id, { tool: 'act', steps: request.steps as BrowserStep[] }),
+          };
+        return { status: 400, body: { error: 'bad-request', message: 'Send tool: open, read or act, and its fields' } };
       }
       if (method === 'GET' && action === 'screen-passwords')
         return { status: 200, body: await service.screenPasswords(id) };

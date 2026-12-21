@@ -26,6 +26,8 @@ import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
 import {
+  type BrowserAnswer,
+  type BrowserRequest,
   type ComputerClient,
   ComputerServiceError,
   computerClient,
@@ -309,15 +311,58 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     return this.need().screen(assistantId);
   }
 
-  // The assistant's screen tools: its actions on the screen, then a picture of it. One screen call at a time on each
-  // computer: another waits for its turn, two minutes at most. After the person used the screen, the actions are not
-  // done (`handedBack`): the screen is shown as it is now.
+  // The assistant's screen tools: its actions on the screen, then a picture of it. After the person used the screen,
+  // the actions are not done (`handedBack`): the screen is shown as it is now.
   async screenAct(
     assistantId: string,
     actions: ScreenAction[],
     signal: AbortSignal,
     state: (now: WorkState) => void,
   ): Promise<{ answer: ScreenAnswer; handedBack: boolean }> {
+    return this.screenTurn(assistantId, signal, state, async (started) => {
+      const handedBack = this.handedBack.delete(assistantId) && actions.length > 0;
+      try {
+        const answer = await this.need().screenAct(assistantId, {
+          actions: handedBack ? [] : actions,
+          ...(started && { settleMs: 4000 }),
+        });
+        return { answer, handedBack };
+      } catch (error) {
+        // Not looked at after all: the next call looks first.
+        if (handedBack) this.handedBack.add(assistantId);
+        throw error;
+      }
+    });
+  }
+
+  // The assistant's browser tools on the computer's Chrome. After the person used the screen, steps are not done
+  // (`handedBack`): the page is read as it is now.
+  async browser(
+    assistantId: string,
+    request: BrowserRequest,
+    signal: AbortSignal,
+    state: (now: WorkState) => void,
+  ): Promise<{ answer: BrowserAnswer; handedBack: boolean }> {
+    return this.screenTurn(assistantId, signal, state, async () => {
+      const handedBack = request.tool === 'act' && this.handedBack.delete(assistantId);
+      try {
+        const answer = await this.need().browser(assistantId, handedBack ? { tool: 'read' } : request);
+        return { answer, handedBack };
+      } catch (error) {
+        if (handedBack) this.handedBack.add(assistantId);
+        throw error;
+      }
+    });
+  }
+
+  // One screen or browser call at a time on each computer: another waits for its turn, two minutes at most. `work` is
+  // told whether this call started the computer (its desktop draws for a few seconds).
+  private async screenTurn<T>(
+    assistantId: string,
+    signal: AbortSignal,
+    state: (now: WorkState) => void,
+    work: (started: boolean) => Promise<T>,
+  ): Promise<T> {
     const before = this.screenTurns.get(assistantId);
     let end = () => {};
     const mine = new Promise<void>((resolve) => {
@@ -346,7 +391,6 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         if (turn === 'stopped') throw new ComputerServiceError('stopped', 'Stopped');
         if (turn === 'late') throw new ComputerServiceError('busy', 'The screen is busy with other work');
       }
-      // A computer that this call starts draws its desktop for a few seconds: the picture waits for it.
       let started = false;
       return await this.use(
         assistantId,
@@ -354,20 +398,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
           if (now === 'starting') started = true;
           state(now);
         },
-        async () => {
-          const handedBack = this.handedBack.delete(assistantId) && actions.length > 0;
-          try {
-            const answer = await this.need().screenAct(assistantId, {
-              actions: handedBack ? [] : actions,
-              ...(started && { settleMs: 4000 }),
-            });
-            return { answer, handedBack };
-          } catch (error) {
-            // Not looked at after all: the next call looks first.
-            if (handedBack) this.handedBack.add(assistantId);
-            throw error;
-          }
-        },
+        () => work(started),
         signal,
       );
     } finally {
