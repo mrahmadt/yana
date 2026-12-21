@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   type AbResult,
   BAD_URL,
+  DIALOG_HINT,
   DISABLED,
   INTERNAL,
   NOT_KEPT,
+  NOT_LOADED,
   NOT_STARTED,
   type Page,
   pageBrowser,
@@ -277,6 +279,12 @@ describe('browser_open', () => {
     expect(answer).toMatchObject({ ok: true, page: expect.stringContaining('ref=e2') });
   });
 
+  it('says when the page did not load, as the browser shows its own error page', async () => {
+    expect(
+      await fake({ tree: FORM, url: 'chrome-error://chromewebdata/' }).browser.open('https://nowhere.example/'),
+    ).toEqual({ ok: false, error: NOT_LOADED });
+  });
+
   it('says when the browser was started again', async () => {
     expect(await fake({ tree: FORM, started: true }).browser.open('https://example.com/')).toMatchObject({
       ok: true,
@@ -421,6 +429,35 @@ describe('browser_act', () => {
     expect(answer).toMatchObject({ ok: false, completed: 1, uncertain: true, error: 'Target closed' });
   });
 
+  it('a field that formats the text it was given has kept it; one left empty did certainly not', async () => {
+    const formatted = fake({ tree: FORM, values: { e2: '050-123 4567' } });
+    expect(await formatted.browser.act([{ kind: 'fill', ref: 'e2', text: '0501234567' }])).toMatchObject({ ok: true });
+    const empty = fake({ tree: FORM, values: { e2: '' } });
+    expect(await empty.browser.act([{ kind: 'fill', ref: 'e2', text: 'Ali' }])).toMatchObject({
+      ok: false,
+      completed: 0,
+      uncertain: false,
+      error: NOT_KEPT,
+    });
+  });
+
+  it('a page that does not answer may be showing a dialog: the result says how to go on', async () => {
+    const stuck = fake({
+      tree: FORM,
+      fail: (command) => (command[0] === 'snapshot' ? 'Timed out after 15000ms' : null),
+    });
+    expect(await stuck.browser.read()).toEqual({ ok: false, error: `Timed out after 15000ms ${DIALOG_HINT}` });
+    const clicked = fake({
+      tree: FORM,
+      fail: (command) => (command[0] === 'click' ? 'Timed out after 15000ms' : null),
+    });
+    expect(await clicked.browser.act([{ kind: 'click', ref: 'e8' }])).toMatchObject({
+      ok: false,
+      uncertain: true,
+      error: expect.stringContaining('computer_needs_you'),
+    });
+  });
+
   it('a fill the field did not keep is a failure, not done', async () => {
     const { browser } = fake({ tree: FORM, values: { e2: 'Al' } });
     expect(await browser.act([{ kind: 'fill', ref: 'e2', text: 'Ali' }])).toMatchObject({
@@ -441,7 +478,7 @@ describe('browser_act', () => {
     const lost = fake({ tree: FORM, values: { e2: '' } });
     expect(await lost.browser.act([{ kind: 'type', ref: 'e2', text: 'louvre' }])).toMatchObject({
       ok: false,
-      completed: 1,
+      completed: 0,
       uncertain: false,
       error: NOT_KEPT,
     });

@@ -124,7 +124,14 @@ export function computerClient(url: string, secret: string) {
     screenAct: (assistantId: string, request: { actions: ScreenAction[]; settleMs?: number }) =>
       call<ScreenAnswer>('POST', `/computers/${assistantId}/screen-act`, request, 120_000),
     browser: (assistantId: string, request: BrowserRequest) =>
-      call<BrowserAnswer>('POST', `/computers/${assistantId}/browser`, request, 180_000),
+      call<BrowserAnswer>(
+        'POST',
+        `/computers/${assistantId}/browser`,
+        request,
+        180_000,
+        undefined,
+        request.tool === 'act',
+      ),
     screenPasswords: (assistantId: string) =>
       call<{ control: string; watch: string }>('GET', `/computers/${assistantId}/screen-passwords`),
     // A byte stream to the computer's VNC server, for the person's screen view.

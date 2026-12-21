@@ -490,17 +490,20 @@ export function computerTools(options: {
   type Target = { role: string; name: string; secret?: true } | null | undefined;
   const named = (target: Target, step: Step) =>
     target?.name ? quote(target.name) : target ? `the ${target.role}` : (step.ref ?? 'the element');
+  // A step's text shows only when its element is known and is not a password box.
   const stepLine = (step: Step, target?: Target) => {
-    const text = target?.secret ? '“••••”' : quote(step.text ?? '');
+    const text = target && !target.secret ? quote(step.text ?? '') : null;
     switch (step.kind) {
       case 'click':
         return `clicked ${named(target, step)}`;
       case 'fill':
         return target?.role === 'combobox'
           ? `chose ${text} in ${named(target, step)}`
-          : `filled ${named(target, step)} with ${text}`;
+          : text
+            ? `filled ${named(target, step)} with ${text}`
+            : `filled ${named(target, step)}`;
       case 'type':
-        return `typed ${text} in ${named(target, step)}`;
+        return text ? `typed ${text} in ${named(target, step)}` : `typed in ${named(target, step)}`;
       default:
         return `pressed ${keyLine(step.key ?? '')}`;
     }
@@ -510,8 +513,9 @@ export function computerTools(options: {
     const shown = lines.length > 5 ? [...lines.slice(0, 4), `and ${lines.length - 4} more`] : lines;
     return capital(shown.join(' · '));
   };
-  const UNCERTAIN_NOTE =
-    'This step may have been done. Look at the page below (or the screen) before going on. Do not repeat steps that may have been done.';
+  const UNCERTAIN_NOTE = `This step may have been done. Look at the page below${options.screen ? ' (or the screen)' : ''} before going on. Do not repeat steps that may have been done.`;
+  const LOST =
+    'The answer did not come back, so which steps were done is unknown. Read the page before going on, and do not repeat steps that may have been done.';
 
   async function browserOne(
     request: BrowserRequest,
@@ -551,6 +555,7 @@ export function computerTools(options: {
     } catch (error) {
       const code = error instanceof ComputerServiceError ? error.code : '';
       if (context.signal.aborted || code === 'stopped') return failed('The reply was stopped.');
+      if (code === 'lost' && request.tool === 'act') return failed(LOST, `${lines.failed}: result unknown`);
       return failed(error instanceof Error ? error.message : String(error));
     }
     return done(result.answer, result.handedBack);
@@ -563,8 +568,11 @@ export function computerTools(options: {
     ...(answer.started && { browser: 'The browser was not running, so it was started again.' }),
     page: fitted(answer.page ?? ''),
   });
+  // The page's link, for an http or https address that holds no vault value.
   const pageLink = (answer: BrowserAnswer) =>
-    answer.url ? [{ title: clean(options.hide(answer.title || where(answer.url))), url: answer.url }] : [];
+    answer.url && /^https?:\/\//.test(answer.url) && options.hide(answer.url) === answer.url
+      ? [{ title: clean(options.hide(answer.title || where(answer.url))), url: answer.url }]
+      : [];
 
   const browserTools: Record<string, RunTool> = {
     browser_open: {

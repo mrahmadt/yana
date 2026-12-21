@@ -65,6 +65,14 @@ export const INTERNAL =
 export const NO_TAB = 'No browser tab is open. Open a site with browser_open.';
 export const NOT_STARTED = 'The browser on the computer did not start. Try again, or restart the computer.';
 export const BAD_URL = 'Only http and https addresses without a user name or password can be opened.';
+export const NOT_LOADED =
+  'The page did not load: the browser shows its own error page. Check the address, or try again.';
+export const OUT_OF_TIME = 'The steps took too long, so the rest were not done. Read the page before going on.';
+// Added when the page did not answer: a dialog of the page stops its scripts.
+export const DIALOG_HINT =
+  'The page may be showing a dialog (an alert or a question). Close it with the screen tools, or call computer_needs_you.';
+// An act stops starting new steps after this long, so that its answer comes back in time.
+const ACT_LIMIT_MS = 150_000;
 
 // agent-browser's refusals made before anything reached the page: the step is certainly not done.
 const SETTLED = [
@@ -125,6 +133,12 @@ export function wrongSteps(steps: unknown): string | null {
   }
   return null;
 }
+
+// Letters and digits of a text, for comparing what a field kept.
+const letters = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+
+const withHint = (message: string) =>
+  /time(d)? ?out|did not answer|timeout/i.test(message) ? `${message} ${DIALOG_HINT}` : message;
 
 // --- The snapshot as a tree ---------------------------------------------------------------------------------------
 
@@ -551,13 +565,15 @@ export function pageBrowser(page: Page) {
     const attached = await attach();
     if (typeof attached === 'string') return { ok: false, error: attached, completed: 0, uncertain: false };
     if (internal(attached.url)) return { ok: false, error: INTERNAL, completed: 0, uncertain: false };
-    const started = attached.started ? { started: true as const } : {};
+    const restarted = attached.started ? { started: true as const } : {};
     const targets: (StepTarget | null)[] = [];
     let completed = 0;
     let uncertain = false;
     let typed = false;
     try {
+      const started = Date.now();
       for (const step of steps) {
+        if (Date.now() - started > ACT_LIMIT_MS) throw new Settled(OUT_OF_TIME);
         if (step.kind === 'press') {
           targets.push(null);
           uncertain = true;
@@ -575,16 +591,17 @@ export function pageBrowser(page: Page) {
               ['get', 'value', `@${step.ref}`],
             ]);
             const value = kept?.result?.value;
-            if (typeof value === 'string' && value && value !== step.text) throw new Error(NOT_KEPT);
+            // A field that formats its text (spaces, dashes) has kept it when its letters and digits are the same.
+            if (typeof value === 'string' && step.text.trim() && letters(value) !== letters(step.text)) {
+              if (value === '') throw new NotKept(NOT_KEPT);
+              throw new Error(NOT_KEPT);
+            }
           } else {
             const [, kept] = await batch([
               ['type', `@${step.ref}`, '--clear', '--', step.text],
               ['get', 'value', `@${step.ref}`],
             ]);
-            if (kept?.result?.value === '' && step.text.trim()) {
-              completed++;
-              throw new NotKept(NOT_KEPT);
-            }
+            if (kept?.result?.value === '' && step.text.trim()) throw new NotKept(NOT_KEPT);
           }
           typed = step.kind !== 'click' && !select;
         }
@@ -593,9 +610,9 @@ export function pageBrowser(page: Page) {
       }
       const busy = !(await settle(ACT_SETTLE_MS, typed ? TYPING_PAUSE_MS : 0));
       const after = await read(undefined, 0);
-      return { ...after, ...(busy && { loading: true as const }), completed, uncertain: false, targets, ...started };
+      return { ...after, ...(busy && { loading: true as const }), completed, uncertain: false, targets, ...restarted };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = withHint(error instanceof Error ? error.message : String(error));
       const certain = error instanceof Settled || error instanceof NotKept;
       // The page as it is goes with the reason.
       const after = await read(undefined, certain ? 0 : ACT_SETTLE_MS).catch(() => ({}) as BrowserAnswer);
@@ -606,7 +623,7 @@ export function pageBrowser(page: Page) {
         completed,
         uncertain: certain ? false : uncertain,
         targets,
-        ...started,
+        ...restarted,
       };
     }
   }
@@ -624,6 +641,7 @@ export function pageBrowser(page: Page) {
       await page.batch([['open', url]], { bail: false });
     }
     const answer = await read();
+    if (answer.url?.startsWith('chrome-error:')) return { ok: false, error: NOT_LOADED, ...started };
     return { ...answer, ...started };
   }
 
@@ -635,5 +653,16 @@ export function pageBrowser(page: Page) {
     return { ...answer, ...(attached.started && { started: true as const }) };
   }
 
-  return { open, read: readPage, act };
+  // A failure that the page's answer did not come back from names the way on.
+  const failing =
+    <A extends unknown[]>(work: (...args: A) => Promise<BrowserAnswer>) =>
+    async (...args: A): Promise<BrowserAnswer> => {
+      try {
+        return await work(...args);
+      } catch (error) {
+        return { ok: false, error: withHint(error instanceof Error ? error.message : String(error)) };
+      }
+    };
+
+  return { open: failing(open), read: failing(readPage), act: failing(act) };
 }

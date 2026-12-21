@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { BrowserAnswer, BrowserRequest } from '../computers/client';
+import { type BrowserAnswer, type BrowserRequest, ComputerServiceError } from '../computers/client';
 import type { ComputersService, WorkState } from '../computers/computers.service';
 import { computerGuide, computerTools } from './computer-tools';
 
@@ -112,7 +112,7 @@ describe('browser tools', () => {
     expect(sent).toEqual([{ tool: 'act', steps }]);
     expect(outcome.status).toBe('done');
     expect(outcome.summary).toBe(
-      'Filled “Email” with “ali@example.com” · Typed “••••” in “Password” · Chose “Oman” in “Country” · Pressed Enter',
+      'Filled “Email” with “ali@example.com” · Typed in “Password” · Chose “Oman” in “Country” · Pressed Enter',
     );
     expect(outcome.summary).not.toContain('hunter2');
     expect(outcome.output).toMatchObject({ completed: 4, title: 'Shop' });
@@ -178,6 +178,60 @@ describe('browser tools', () => {
     expect(outcome.status).toBe('done');
     expect(outcome.summary).toBe('Read the page after you used the computer');
     expect(outcome.output).toMatchObject({ note: expect.stringContaining('were not done') });
+  });
+
+  it('never shows a step’s text when its element is not known, as when the call failed before it', async () => {
+    const { call } = setup([
+      {
+        answer: page({
+          ok: false,
+          error: 'The page changed since you read it.',
+          completed: 0,
+          uncertain: false,
+          targets: [],
+        }),
+      },
+    ]);
+    const outcome = await call('browser_act', {
+      steps: [
+        { kind: 'fill', ref: 'e7', text: 'hunter2' },
+        { kind: 'type', ref: 'e8', text: 'x' },
+      ],
+    });
+    expect(outcome.summary).toBe('Filled e7: step 1 failed: the page changed since you read it');
+    expect(JSON.stringify(outcome)).not.toContain('hunter2');
+  });
+
+  it('an act whose answer did not come back is unknown: the model is told to read before going on', async () => {
+    const tools = computerTools({
+      computers: {
+        takeNotice: async () => null,
+        firstSend: async () => true,
+        browser: async () => {
+          throw new ComputerServiceError('lost', 'Its result did not come back');
+        },
+      } as unknown as ComputersService,
+      assistantId: 'a',
+      workflowId: 'w',
+      maxChars: () => 50_000,
+      used: () => {},
+      hide: (text) => text,
+    });
+    const outcome = await tools.browser_act?.run(
+      { steps: [{ kind: 'fill', ref: 'e7', text: 'hunter2' }] },
+      { signal: new AbortController().signal, callId: 'c1' },
+    );
+    expect(outcome?.summary).toBe('Filled e7: result unknown');
+    expect(outcome?.output).toMatchObject({ error: expect.stringContaining('do not repeat') });
+  });
+
+  it('links only to an http or https page whose address holds no vault value', async () => {
+    const { call } = setup([
+      { answer: page({ url: 'chrome-error://chromewebdata/' }) },
+      { answer: page({ url: 'https://example.com/?token=s3cret' }) },
+    ]);
+    expect((await call('browser_read', {})).links).toEqual([]);
+    expect((await call('browser_read', {})).links).toEqual([]);
   });
 
   it('steps cut off by a restart are not sent again', async () => {
