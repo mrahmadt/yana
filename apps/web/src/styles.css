@@ -4138,9 +4138,21 @@ a.file-row-name:hover {
   cursor: not-allowed;
 }
 
+.segment:not(:has(input:checked, input:disabled)):active {
+  background: var(--button-tonal-pressed-fill);
+  color: var(--button-tonal-pressed-ink);
+}
+
 @media (forced-colors: active) {
   .segment:has(input:checked) {
+    forced-color-adjust: none;
     border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .segment:has(input:disabled) {
+    color: GrayText;
   }
 }
 
