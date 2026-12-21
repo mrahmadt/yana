@@ -5,7 +5,7 @@
 export type ConnectProblem = 'invalid' | 'unreachable' | 'not-yana';
 
 // What the connection page shows first: the address form, or the server that did not load.
-export type ConnectStart = { mode: 'enter' } | { mode: 'unreachable'; server: string };
+export type ConnectStart = { mode: 'enter'; server?: string } | { mode: 'unreachable'; server: string };
 
 export interface DesktopBridge {
   // The operating system, as Node names it: darwin, win32 or linux.
