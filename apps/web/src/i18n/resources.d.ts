@@ -374,6 +374,9 @@ export default interface Resources {
         "unreachable": "Nothing answered at this address. Check the address, and check that the server is on and that this computer can reach it."
       },
       "localNetwork": "Also check System Settings › Privacy & Security › Local Network, and turn on Yana.",
+      "menu": {
+        "changeServer": "Change server…"
+      },
       "unreachable": {
         "change": "Change server",
         "retry": "Try again",

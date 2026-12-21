@@ -7,12 +7,15 @@ import {
   ipcMain,
   net,
   protocol,
+  screen,
   session,
   shell,
   type WebPreferences,
 } from 'electron';
 import { type ConnectStart, checkServer } from './connect';
 import { electronFetcher } from './fetcher';
+import { setMenu } from './menu';
+import { MIN_HEIGHT, MIN_WIDTH, placeWindow } from './place';
 import { allowPermission, linkTarget, pageFile, serverOrigin } from './rules';
 import { readSettings, writeSettings } from './settings';
 
@@ -28,8 +31,12 @@ const SETTINGS = join(app.getPath('userData'), 'settings.json');
 
 protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true } }]);
 
-// The server the window shows, and what the connection page shows when it opens.
-let server = readSettings(SETTINGS).server;
+// One copy of the app runs; starting it again brings its window forward.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+
+// What is remembered between starts, the server the window shows, and what the connection page shows when it opens.
+const settings = readSettings(SETTINGS);
+let server = settings.server;
 let connectStart: ConnectStart = { mode: 'enter' };
 let mainWindow: BrowserWindow | null = null;
 
@@ -118,8 +125,39 @@ function showServer(): void {
   load(server);
 }
 
+function remember(): void {
+  try {
+    writeSettings(SETTINGS, { ...settings, server });
+  } catch (error) {
+    console.warn('Could not save the settings', error);
+  }
+}
+
+// Opens the app's page to enter another server, with the current one filled in.
+function changeServer(): void {
+  if (!mainWindow) openWindow();
+  showConnect({ mode: 'enter', server: server ?? undefined });
+}
+
 function openWindow(): void {
-  mainWindow = new BrowserWindow({ width: 1280, height: 860, title: 'Yana', webPreferences: SECURE });
+  const place = placeWindow(
+    settings.window,
+    screen.getAllDisplays().map((display) => display.workArea),
+  );
+  mainWindow = new BrowserWindow({
+    ...(place ? { x: place.x, y: place.y, width: place.width, height: place.height } : { width: 1280, height: 860 }),
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
+    title: 'Yana',
+    webPreferences: SECURE,
+  });
+  if (place?.maximized) mainWindow.maximize();
+  // Where the window is when it closes is where it opens next time.
+  mainWindow.on('close', () => {
+    if (!mainWindow) return;
+    settings.window = { ...mainWindow.getNormalBounds(), maximized: mainWindow.isMaximized() };
+    remember();
+  });
   // The server did not load (off, another network, a wrong certificate): the app's page says so and offers Retry.
   mainWindow.webContents.on('did-fail-load', (_event, code, _description, address, isMainFrame) => {
     const aborted = code === -3;
@@ -151,7 +189,7 @@ ipcMain.handle('connect:connect', async (event, address: unknown) => {
   const checked = await checkServer(address, electronFetcher);
   if (!checked.ok) return checked;
   server = checked.server;
-  writeSettings(SETTINGS, { server });
+  remember();
   showServer();
   return { ok: true };
 });
@@ -175,7 +213,16 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((_contents, permission, requesting) =>
     answer(permission, requesting),
   );
+  setMenu(changeServer);
   openWindow();
+  app.on('second-instance', () => {
+    if (!mainWindow) {
+      openWindow();
+      return;
+    }
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) openWindow();
   });

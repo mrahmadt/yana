@@ -16,12 +16,13 @@ export function ConnectPage({ bridge }: { bridge: DesktopBridge }) {
   if (start.mode === 'unreachable' && !changing) {
     return <Unreachable bridge={bridge} server={start.server} onChange={() => setChanging(true)} />;
   }
-  return <EnterAddress bridge={bridge} initial={start.mode === 'unreachable' ? start.server : ''} />;
+  // Changing the server (from the menu or from Can't reach): the old one is filled in, and Cancel goes back to it.
+  return <EnterAddress bridge={bridge} current={start.server ?? null} />;
 }
 
-function EnterAddress({ bridge, initial }: { bridge: DesktopBridge; initial: string }) {
+function EnterAddress({ bridge, current }: { bridge: DesktopBridge; current: string | null }) {
   const { t } = useTranslation();
-  const [address, setAddress] = useState(initial);
+  const [address, setAddress] = useState(current ?? '');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<ConnectProblem | null>(null);
 
@@ -35,6 +36,12 @@ function EnterAddress({ bridge, initial }: { bridge: DesktopBridge; initial: str
     setBusy(false);
     setProblem(result.problem);
   };
+
+  const submit = (
+    <Button type="submit" variant="primary" busy={busy} disabled={!address.trim()}>
+      {t('desktop.connect.submit')}
+    </Button>
+  );
 
   return (
     <main className="auth-frame">
@@ -70,9 +77,16 @@ function EnterAddress({ bridge, initial }: { bridge: DesktopBridge; initial: str
             />
           )}
         </Field>
-        <Button type="submit" variant="primary" busy={busy} disabled={!address.trim()}>
-          {t('desktop.connect.submit')}
-        </Button>
+        {current ? (
+          <div className="row">
+            {submit}
+            <Button variant="quiet" disabled={busy} onClick={() => void bridge.retry()}>
+              {t('common.cancel')}
+            </Button>
+          </div>
+        ) : (
+          submit
+        )}
       </form>
     </main>
   );
