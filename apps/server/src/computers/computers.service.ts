@@ -18,6 +18,7 @@ import {
   computerRemovals,
   computers,
   messages,
+  screenPictures,
   spaces,
   user,
 } from '../db/schema';
@@ -43,6 +44,7 @@ const LASTING = new Set(['image', 'docker', 'not-ready', 'not-ours']);
 export type WorkState = 'starting' | 'waiting' | 'queued' | 'running';
 // How long a screen call waits for another one on the same computer.
 const SCREEN_TURN_MS = 120_000;
+const PICTURES_KEPT_MS = 30 * 24 * 3_600_000;
 
 type RemovalTargets = { assistantIds?: string[]; spaceIds?: string[] };
 
@@ -354,11 +356,17 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         },
         async () => {
           const handedBack = this.handedBack.delete(assistantId) && actions.length > 0;
-          const answer = await this.need().screenAct(assistantId, {
-            actions: handedBack ? [] : actions,
-            ...(started && { settleMs: 4000 }),
-          });
-          return { answer, handedBack };
+          try {
+            const answer = await this.need().screenAct(assistantId, {
+              actions: handedBack ? [] : actions,
+              ...(started && { settleMs: 4000 }),
+            });
+            return { answer, handedBack };
+          } catch (error) {
+            // Not looked at after all: the next call looks first.
+            if (handedBack) this.handedBack.add(assistantId);
+            throw error;
+          }
         },
         signal,
       );
@@ -560,6 +568,11 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     const { sleepAfterMinutes } = await this.serverSettings.computers();
     const idleBefore = Date.now() - sleepAfterMinutes * MINUTE_MS;
     const ids = listed.map((each) => each.assistantId);
+    // Pictures of the screens are kept for 30 days.
+    await this.db
+      .delete(screenPictures)
+      .where(lt(screenPictures.createdAt, new Date(Date.now() - PICTURES_KEPT_MS)))
+      .catch((error) => this.logger.warn(`Old screen pictures: ${(error as Error).message}`));
     const [known, waiting, rows, needed] = await Promise.all([
       this.db
         .select({ id: assistants.id, enabled: assistants.computer, alwaysOn: assistants.alwaysOn })

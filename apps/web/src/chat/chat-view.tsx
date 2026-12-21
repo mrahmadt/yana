@@ -1419,10 +1419,21 @@ export function pagePicturesOf(call: ToolCall): PagePicture[] {
 // A picture of the assistant's screen that a screen tool took; it opens whole in a new tab.
 function ScreenShot({ id }: { id: string }) {
   const { t } = useTranslation();
+  const [gone, setGone] = useState(false);
   const url = `/api/screen-pictures/${id}`;
+  // Pictures are kept for 30 days: an older one is left out.
+  if (gone) return null;
   return (
     <a href={url} target="_blank" rel="noreferrer" className="screen-shot">
-      <img src={url} alt={t('chat.screenPicture')} loading="lazy" decoding="async" width={1280} height={800} />
+      <img
+        src={url}
+        alt={t('chat.screenPicture')}
+        loading="lazy"
+        decoding="async"
+        width={1280}
+        height={800}
+        onError={() => setGone(true)}
+      />
     </a>
   );
 }
