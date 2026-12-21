@@ -270,8 +270,9 @@ app.whenReady().then(() => {
   openWindow(undefined, startedAtLogin() && server !== null);
   app.on('second-instance', () => showWindow());
   // The Dock icon, or opening Yana again from Finder, shows the window.
-  app.on('activate', (_event, hasVisibleWindows) => {
-    if (!hasVisibleWindows) showWindow();
+  // A PDF window open beside a hidden main window still counts as visible, so the main window is asked.
+  app.on('activate', () => {
+    if (!mainWindow?.isVisible()) showWindow();
   });
 });
 
