@@ -1889,16 +1889,9 @@ a {
   overflow-wrap: anywhere;
 }
 
-/* A command in its line: one line, cut at the end, at the line's size, leaving room for the words around it. */
+/* A command in its line: at the line's size; the server cuts it to 80 characters. */
 .tool-line-code {
-  display: inline-block;
-  max-inline-size: 60%;
-  overflow: hidden;
-  font-size: var(--text-supporting-size);
-  line-height: inherit;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: top;
+  font-size: inherit;
 }
 
 /* A command and the end of its output, as the computer printed them. */
