@@ -56,10 +56,20 @@ export function linkTarget(address: string, origin: string): LinkTarget {
   return OUTSIDE.has(url.protocol) ? 'outside' : 'refuse';
 }
 
-// The browser permissions the server's pages may have: the clipboard (copy buttons, the computer's screen), full
-// screen and notifications (a reply finished while the person was elsewhere). Nothing for any other origin.
-const ALLOWED = new Set(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'notifications']);
+// The browser permissions the server's pages may have: the clipboard (copy buttons, the computer's screen) and full
+// screen. Nothing for any other origin. Notifications are shown by the app itself (see noteOf).
+const ALLOWED = new Set(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen']);
 
 export function allowPermission(permission: string, requesting: string, origin: string): boolean {
   return serverOrigin(requesting) === origin && ALLOWED.has(permission);
+}
+
+// A notification the server's page asks the app to show, or null when it is not one. Texts are cut to what a
+// notification shows.
+export type Note = { title: string; body: string; tag: string; silent: boolean };
+export function noteOf(value: unknown): Note | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { title, body, tag, silent } = value as Record<string, unknown>;
+  if (typeof title !== 'string' || !title.trim() || typeof body !== 'string' || typeof tag !== 'string') return null;
+  return { title: title.slice(0, 200), body: body.slice(0, 500), tag: tag.slice(0, 100), silent: silent === true };
 }

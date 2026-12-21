@@ -36,6 +36,8 @@ export function activityState(activity: AssistantState): string | null {
 // answer that left the server before an event arrived does not take the event back.
 type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'routineSeq' | 'deletedThrough'>;
 const known = new Map<string, Activity>();
+// The name and space of every assistant a list showed, for notifications once that list has left the cache.
+const named = new Map<string, { name: string; spaceId: string }>();
 
 function mergeActivity(current: Activity, next: Partial<Activity>): Activity {
   const deletedThrough = Math.max(current.deletedThrough ?? 0, next.deletedThrough ?? 0);
@@ -69,6 +71,7 @@ export function withEvents(list: AssistantView[], before: ReadonlyMap<string, Ac
         ? { ...assistant, ...mergeActivity(seen, assistant) }
         : withKnown(assistant);
     learn(merged.id, merged);
+    named.set(merged.id, { name: merged.name, spaceId: merged.spaceId });
     return merged;
   });
 }
@@ -167,7 +170,7 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
 
 // A system notification in Yana Desktop, with the assistant's name and where its chat is.
 function tellAbout(queryClient: QueryClient, assistantId: string, news: News, text?: string) {
-  const assistant = listed(queryClient, assistantId);
+  const assistant = listed(queryClient, assistantId) ?? named.get(assistantId);
   tellNews({ assistantId, spaceId: assistant?.spaceId ?? null, name: assistant?.name ?? null, news, text });
 }
 
