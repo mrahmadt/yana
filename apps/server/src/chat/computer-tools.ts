@@ -502,7 +502,7 @@ export function computerTools(options: {
     }
   };
   const stepsLine = (steps: Step[], targets: Target[]) => {
-    const lines = steps.map((step, index) => stepLine(step, targets[index]));
+    const lines = steps.map((step, index) => capital(stepLine(step, targets[index])));
     const shown = lines.length > 5 ? [...lines.slice(0, 4), `and ${lines.length - 4} more`] : lines;
     return capital(shown.join(' · '));
   };
@@ -651,13 +651,14 @@ export function computerTools(options: {
                   status: 'done',
                   summary: stepsLine(steps, targets),
                 };
-              const done = completed ? `${stepsLine(steps.slice(0, completed), targets)}; ` : '';
-              const failing = steps[completed];
-              const reason = clean(options.hide(answer.error ?? ''));
-              const at = failing ? `${stepLine(failing, targets[completed])}: ` : '';
-              const summary = answer.uncertain
-                ? `${capital(`${done}${at}`)}may have been done: ${reason}`
-                : `${capital(`${done}${at}`)}not done: ${reason}`;
+              // The steps done and the one that failed, then what happened to it, in the first sentence of the reason.
+              const reached = steps.slice(0, Math.min(completed + 1, steps.length));
+              const first =
+                clean(options.hide(answer.error ?? ''))
+                  .split(/(?<=\.) /)[0]
+                  ?.replace(/\.$/, '') ?? '';
+              const reason = first.charAt(0).toLowerCase() + first.slice(1);
+              const summary = `${stepsLine(reached, targets)}: step ${completed + 1} ${answer.uncertain ? 'may have been done' : 'failed'}: ${reason}`;
               return {
                 output: {
                   error: answer.error,
