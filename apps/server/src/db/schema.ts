@@ -675,7 +675,7 @@ export const aiUsage = pgTable(
     routineId: uuid('routine_id'),
     routineRunId: uuid('routine_run_id'),
     kind: text('kind', {
-      enum: ['reply', 'routine', 'learn', 'memory-save', 'summary', 'embed', 'draft', 'about-you', 'describe'],
+      enum: ['reply', 'routine', 'learn', 'memory-save', 'summary', 'embed', 'draft', 'about-you', 'describe', 'ask'],
     }).notNull(),
     connectionId: uuid('connection_id').references(() => aiConnections.id, { onDelete: 'set null' }),
     model: text('model').notNull(),

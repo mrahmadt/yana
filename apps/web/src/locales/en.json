@@ -1165,6 +1165,10 @@
     "commandStopped": "Stopped",
     "commandTooLarge": "Ended for printing too much",
     "commandUnknown": "Its result did not come back",
+    "answer": "Answer",
+    "openChatOf": "Open <name>{{name}}</name>’s chat",
+    "asked": "<name>{{name}}</name> asked",
+    "wholeTask": "Whole task",
     "showPictures_one": "Show {{count}} picture",
     "showPictures_other": "Show {{count}} pictures",
     "copyCode": "Copy code",
@@ -1839,7 +1843,8 @@
       "embed": "Indexing and searching memories and chats",
       "draft": "Assistant drafts",
       "about-you": "Help writing About you",
-      "describe": "File descriptions"
+      "describe": "File descriptions",
+      "ask": "Asks from the main assistant"
     },
     "route": {
       "chatgpt": "ChatGPT · OpenAI API rates",
