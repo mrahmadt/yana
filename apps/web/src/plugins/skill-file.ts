@@ -7,7 +7,8 @@ export function readSkillFile(text: string): { name?: string; description?: stri
   if (!match) return { instructions: normal.trim() };
   const field = (key: string) => {
     const line = new RegExp(`^${key}:[ \\t]*(.*)$`, 'm').exec(match[1] ?? '')?.[1]?.trim();
-    if (!line) return undefined;
+    // A block value (`>` or `|`) spans lines this reader does not take.
+    if (!line || /^[>|][+-]?$/.test(line)) return undefined;
     const quoted = /^(["'])(.*)\1$/.exec(line);
     return (quoted ? (quoted[2] ?? '') : line).trim() || undefined;
   };

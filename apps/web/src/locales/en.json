@@ -2371,6 +2371,7 @@
     "toolCount_other": "{{count}} tools",
     "tabs": {
       "yours": "Yours · {{count}}",
+      "yoursPlain": "Yours",
       "browse": "Browse"
     },
     "tier": {
@@ -2394,7 +2395,7 @@
     "yours": {
       "none": "You have no plugin yet. Write a skill: steps or rules that your assistants follow when a task matches it.",
       "usedBy": "Used by <names>{{names}}</names>",
-      "unused": "Not used by an assistant"
+      "unused": "Not used by an assistant of this space"
     },
     "remove": {
       "action": "Remove",
@@ -2448,7 +2449,8 @@
       "whenHint": "One line. The assistant reads it to decide when this skill applies.",
       "instructions": "Instructions",
       "file": "Or take it from a file",
-      "fileHint": "A SKILL.md, Markdown or text file.",
+      "fileHint": "A SKILL.md, Markdown or text file. It replaces what is in the fields.",
+      "fileTooLong": "This file is longer than a skill may be ({{count}} characters of instructions). Shorten it first.",
       "required": "Fill this in."
     },
     "ofAssistant": {

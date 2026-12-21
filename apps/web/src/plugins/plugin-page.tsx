@@ -36,6 +36,8 @@ export function PluginPage() {
   if (sample) return <SamplePage plugin={sample} back={back} />;
   if (plugins.isPending) return null;
   const own = plugins.data?.find((item) => item.id === pluginId);
+  // Removed here a moment ago: the page is leaving.
+  if (!own && plugins.isFetching) return null;
   if (!own)
     return (
       <div className="page stack">
@@ -158,6 +160,11 @@ export function Assistants({ plugin, spaceId, spaceName }: { plugin: PluginView;
         <h2>{t('plugins.assistants.title')}</h2>
         <p className="supporting">{t('plugins.assistants.text', { space: spaceName })}</p>
       </div>
+      {assistants.isError && (
+        <Notice tone="error">
+          <p>{errorText(assistants.error)}</p>
+        </Notice>
+      )}
       <div className="stack-8">
         {assistants.data?.map((assistant) => (
           <UseSwitch key={assistant.id} plugin={plugin} assistantId={assistant.id} label={assistant.name} />

@@ -1,11 +1,13 @@
 import {
+  PLUGIN_NAME_MAX,
   type PluginView,
   SKILL_DESCRIPTION_MAX,
   SKILL_INSTRUCTIONS_MAX,
   SKILL_NAME,
+  SKILL_NAME_MAX,
   skillNameOf,
 } from '@app/contracts';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { Dialog } from '../components/overlay';
@@ -35,19 +37,31 @@ export function SkillDialog({
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const [fileProblem, setFileProblem] = useState<string | null>(null);
+  const form = useRef<HTMLFormElement>(null);
   const shownSkillName = ownSkillName ? skillName : skillNameOf(name);
   const missing = (value: string) => (checked && !value.trim() ? t('plugins.skill.required') : null);
   const nameProblem = !checked
     ? null
     : !shownSkillName
       ? t('plugins.skill.required')
-      : SKILL_NAME.test(shownSkillName)
+      : SKILL_NAME.test(shownSkillName) && shownSkillName.length <= SKILL_NAME_MAX
         ? null
         : t('plugins.skill.skillNameWrong');
 
   const submit = async () => {
     setChecked(true);
-    if (!name.trim() || !description.trim() || !instructions.trim() || !SKILL_NAME.test(shownSkillName)) return;
+    if (
+      !name.trim() ||
+      !description.trim() ||
+      !instructions.trim() ||
+      !SKILL_NAME.test(shownSkillName) ||
+      shownSkillName.length > SKILL_NAME_MAX
+    ) {
+      // The first field with a problem, once its error shows.
+      requestAnimationFrame(() => form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+      return;
+    }
     setBusy(true);
     setFailed(null);
     const input = {
@@ -65,6 +79,7 @@ export function SkillDialog({
   return (
     <Dialog open busy={busy} title={t(plugin ? 'plugins.skill.editTitle' : 'plugins.skill.title')} onClose={onClose}>
       <form
+        ref={form}
         className="stack"
         onSubmit={(event) => {
           event.preventDefault();
@@ -125,7 +140,7 @@ export function SkillDialog({
             />
           )}
         </Field>
-        <Field label={t('plugins.skill.file')} hint={t('plugins.skill.fileHint')}>
+        <Field label={t('plugins.skill.file')} hint={t('plugins.skill.fileHint')} error={fileProblem}>
           {(props) => (
             <input
               {...props}
@@ -135,13 +150,25 @@ export function SkillDialog({
                 const file = event.target.files?.[0];
                 if (!file) return;
                 const read = readSkillFile(await file.text());
-                setInstructions(read.instructions.slice(0, SKILL_INSTRUCTIONS_MAX));
-                if (read.description) setDescription(read.description.slice(0, SKILL_DESCRIPTION_MAX));
+                // A file longer than a skill may be changes nothing: half a skill would be saved without a word.
+                if (
+                  read.instructions.length > SKILL_INSTRUCTIONS_MAX ||
+                  (read.description?.length ?? 0) > SKILL_DESCRIPTION_MAX
+                ) {
+                  setFileProblem(t('plugins.skill.fileTooLong', { count: SKILL_INSTRUCTIONS_MAX }));
+                  return;
+                }
+                setFileProblem(null);
+                setInstructions(read.instructions);
+                if (read.description) setDescription(read.description);
                 const fileName = file.name.replace(/\.[^.]+$/, '');
-                if (!name.trim()) setName(read.name ?? (fileName.toUpperCase() === 'SKILL' ? '' : fileName));
+                if (!name.trim())
+                  setName(
+                    (read.name ?? (fileName.toUpperCase() === 'SKILL' ? '' : fileName)).slice(0, PLUGIN_NAME_MAX),
+                  );
                 if (read.name) {
                   setOwnSkillName(true);
-                  setSkillName(read.name);
+                  setSkillName(read.name.slice(0, SKILL_NAME_MAX));
                 }
               }}
             />
