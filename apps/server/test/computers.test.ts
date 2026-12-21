@@ -11,7 +11,14 @@ const SECRET = 'a-computers-secret-that-is-long-enough';
 function startFakeComputers() {
   const computers = new Map<string, { spaceId: string; running: boolean; memoryGb: number }>();
   const calls: string[] = [];
-  const state = { up: true, noRoom: false, noImage: false, failRemove: false, lastSpec: null as unknown };
+  const state = {
+    up: true,
+    noRoom: false,
+    noImage: false,
+    failRemove: false,
+    newImage: false,
+    lastSpec: null as unknown,
+  };
   const server: Server = createServer((request, response) => {
     let text = '';
     request.on('data', (part) => {
@@ -43,7 +50,7 @@ function startFakeComputers() {
           if (state.noImage) return send(503, { error: 'image', message: 'The computer image is missing.' });
           state.lastSpec = body;
           computers.set(id, { spaceId: body.spaceId, running: true, memoryGb: body.memoryGb });
-          return send(200, { result: found ? 'started' : 'made' });
+          return send(200, { result: !found ? 'made' : state.newImage ? 'replaced' : 'started' });
         }
         if (action === 'stop') {
           if (found) found.running = false;
@@ -125,7 +132,16 @@ describe('computers', () => {
     const { main } = await space('Home');
     const path = `/api/assistants/${main}/computer`;
     expect((await owner.get(`/api/assistants/${main}`)).json.computer).toBe(true);
-    expect((await owner.get(path)).json).toEqual({ enabled: true, state: 'none', problem: null, off: null });
+    expect((await owner.get(path)).json).toMatchObject({ enabled: true, state: 'none', problem: null, off: null });
+    expect((await owner.get(path)).json.sizes).toEqual({
+      default: 'standard',
+      defaultSpec: { cpus: 2, memoryGb: 4 },
+      sizes: [
+        { size: 'small', cpus: 1, memoryGb: 2, fits: expect.any(Boolean) },
+        { size: 'standard', cpus: 2, memoryGb: 4, fits: expect.any(Boolean) },
+        { size: 'large', cpus: 4, memoryGb: 8, fits: expect.any(Boolean) },
+      ],
+    });
     expect((await owner.post(`${path}/start`)).status).toBe(204);
     expect(fake.state.lastSpec).toEqual({ spaceId: expect.any(String), cpus: 2, memoryGb: 4, timeZone: 'Asia/Riyadh' });
     expect((await owner.get(path)).json.state).toBe('ready');
@@ -261,6 +277,92 @@ describe('computers', () => {
     expect(fake.calls).toContain(`DELETE /computers/${stranger} keepHome`);
   });
 
+  it('starts with the assistant’s own size, and refuses a size that is not offered', async () => {
+    const { main } = await space('Sizes');
+    expect((await owner.patch(`/api/assistants/${main}`, { computerSize: 'small' })).status).toBe(200);
+    expect((await owner.get(`/api/assistants/${main}`)).json).toMatchObject({ computerSize: 'small', alwaysOn: false });
+    await owner.post(`/api/assistants/${main}/computer/start`);
+    expect(fake.state.lastSpec).toMatchObject({ cpus: 1, memoryGb: 2 });
+    expect((await owner.patch(`/api/assistants/${main}`, { computerSize: 'custom' })).status).toBe(400);
+    await owner.patch(`/api/assistants/${main}`, { computerSize: null });
+    await owner.post(`/api/assistants/${main}/computer/restart`);
+    expect(fake.state.lastSpec).toMatchObject({ cpus: 2, memoryGb: 4 });
+  });
+
+  it('keeps an Always on computer awake, and starts it when it is not running', async () => {
+    const { main } = await space('Always');
+    await owner.patch(`/api/assistants/${main}`, { alwaysOn: true });
+    await owner.post(`/api/assistants/${main}/computer/start`);
+    await yana.db.pool.query(
+      `update computers set last_used_at = now() - interval '30 minutes' where assistant_id = $1`,
+      [main],
+    );
+    await tick();
+    expect(fake.computers.get(main)?.running).toBe(true);
+    await owner.post(`/api/assistants/${main}/computer/stop`);
+    await tick();
+    expect(fake.computers.get(main)?.running).toBe(true);
+    await owner.patch(`/api/assistants/${main}`, { alwaysOn: false });
+  });
+
+  it('starts again a computer that stopped on its own; a start that fails twice is a Problem, shown in the list', async () => {
+    const work = await space('Crash');
+    await owner.post(`/api/assistants/${work.helper}/computer/start`);
+    const crash = () => {
+      const found = fake.computers.get(work.helper);
+      if (found) found.running = false;
+    };
+    crash();
+    await tick();
+    expect(fake.computers.get(work.helper)?.running).toBe(true);
+    crash();
+    fake.state.noImage = true;
+    fake.calls.length = 0;
+    await tick();
+    fake.state.noImage = false;
+    expect(fake.calls.filter((call) => call === `POST /computers/${work.helper}/ensure`)).toHaveLength(2);
+    expect((await owner.get(`/api/assistants/${work.helper}/computer`)).json.state).toBe('problem');
+    const listed = (await owner.get(`/api/spaces/${work.id}/assistants`)).json as {
+      id: string;
+      computerProblem?: true;
+    }[];
+    expect(listed.find((each) => each.id === work.helper)?.computerProblem).toBe(true);
+    expect(listed.find((each) => each.id === work.main)?.computerProblem).toBeUndefined();
+    // In Problem it is not started again by itself; Rebuild clears it.
+    await tick();
+    expect(fake.computers.get(work.helper)?.running).toBe(false);
+    expect((await owner.post(`/api/assistants/${work.helper}/computer/rebuild`)).status).toBe(204);
+    expect(
+      (await owner.get(`/api/spaces/${work.id}/assistants`)).json.some(
+        (each: { computerProblem?: true }) => each.computerProblem,
+      ),
+    ).toBe(false);
+  });
+
+  it('rebuilds: the container goes, the home stays, a new one starts, and the next call is told once', async () => {
+    const { main } = await space('Rebuild');
+    await owner.post(`/api/assistants/${main}/computer/start`);
+    fake.calls.length = 0;
+    expect((await owner.post(`/api/assistants/${main}/computer/rebuild`)).status).toBe(204);
+    expect(fake.calls).toEqual(
+      expect.arrayContaining([`DELETE /computers/${main} keepHome`, `POST /computers/${main}/ensure`]),
+    );
+    expect((await owner.get(`/api/assistants/${main}/computer`)).json.state).toBe('ready');
+    const service = yana.app.get(ComputersService);
+    expect(await service.takeNotice(main)).toBe('rebuilt');
+    // A computer that was never made: no notice.
+    const { helper } = await space('Fresh');
+    await owner.post(`/api/assistants/${helper}/computer/rebuild`);
+    expect(await service.takeNotice(helper)).toBeNull();
+    expect(await service.takeNotice(main)).toBeNull();
+    // A start on a newer image: updated.
+    await owner.post(`/api/assistants/${main}/computer/stop`);
+    fake.state.newImage = true;
+    await owner.post(`/api/assistants/${main}/computer/start`);
+    fake.state.newImage = false;
+    expect(await service.takeNotice(main)).toBe('updated');
+  });
+
   it('says why computers are off when the service is away', async () => {
     const { main } = await space('Away');
     fake.state.up = false;
@@ -287,7 +389,12 @@ describe('a server without the computer service', () => {
       );
       const { json } = await browser.post('/api/spaces', { name: 'Home', assistantName: 'Nora' });
       const path = `/api/assistants/${json.mainAssistantId}/computer`;
-      expect((await browser.get(path)).json).toEqual({ enabled: true, state: 'off', problem: null, off: 'not-set-up' });
+      expect((await browser.get(path)).json).toMatchObject({
+        enabled: true,
+        state: 'off',
+        problem: null,
+        off: 'not-set-up',
+      });
       expect((await browser.post(`${path}/start`)).status).toBe(503);
       const second = (await browser.post('/api/spaces', { name: 'Work', assistantName: 'Omar' })).json;
       expect((await browser.request('DELETE', `/api/spaces/${second.id}`)).status).toBe(204);

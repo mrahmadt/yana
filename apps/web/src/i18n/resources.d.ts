@@ -32,6 +32,8 @@ export default interface Resources {
         "unavailable": "Semantic search needs an embedding model. The admin can set one up in This server › Memory."
       },
       "computer": {
+        "alwaysOn": "Always on",
+        "alwaysOnText": "The computer does not go to sleep when it is not used, so long jobs and servers keep running. It keeps its memory all the time.",
         "loading": "Loading the computer…",
         "off": {
           "docker": "Computers are off on this server: Docker is not running.",
@@ -39,8 +41,21 @@ export default interface Resources {
           "not-set-up": "Computers are off on this server. Run ./install.sh on the server to turn them on.",
           "unreachable": "Computers are off on this server: the computer service does not answer."
         },
+        "problemMark": "Computer problem",
+        "problemText": "{{problem}}. {{name}} keeps working without its computer.",
+        "rebuild": "Rebuild computer",
+        "rebuildConfirm": "It gets a new system. Files in its home and the shared folder stay. Programs installed with sudo are gone, and a command that is running stops.",
+        "rebuildConfirmTitle": "Rebuild {{name}}’s computer?",
+        "rebuildText": "Gives {{name}} a new system, as after an update of Yana. Files in its home and the shared folder stay. Programs installed with sudo are gone.",
+        "rebuildTitle": "Rebuild computer",
+        "restart": "Restart",
+        "size": "Size",
+        "sizeDefault": "Default ({{size}})",
+        "sizeText": "A new size applies the next time the computer starts.",
+        "sizeTooBig": "{{size}} (does not fit this server)",
         "start": "Start",
         "stateText": {
+          "alwaysOn": "It is Always on: it does not go to sleep. Turn off Always on to stop it.",
           "asleep": "Its files are kept. It wakes in a few seconds.",
           "disabled": "Turn on Own computer to start it.",
           "none": "It is made the first time {{name}} needs it, or when you start it.",
@@ -57,6 +72,7 @@ export default interface Resources {
           "starting": "Starting…"
         },
         "stop": "Stop",
+        "stopAlwaysOn": "Turn off Always on to stop it",
         "switch": "Own computer",
         "switchText": "{{name}} gets a computer of its own on this server, made the first time it is needed. Turning it off stops the computer; its home folder is kept.",
         "title": "Computer"
@@ -155,6 +171,14 @@ export default interface Resources {
       "askedCount_one": "Asked {{count}} assistant",
       "askedCount_other": "Asked {{count}} assistants",
       "askedDirect": "You asked in <name>{{name}}</name>’s chat",
+      "background": {
+        "failed": "{{name}} couldn’t finish: {{task}}",
+        "finished": "{{name}} finished: {{task}}",
+        "stop": "Stop",
+        "stopLabel": "Stop asking {{name}}",
+        "stopped": "Stopped",
+        "stopping": "Stopping…"
+      },
       "chatWith": "Chat with {{name}}",
       "code": "Code",
       "commandDetails": "Details",
@@ -255,6 +279,8 @@ export default interface Resources {
         "yesterday": "Yesterday",
         "you": "You"
       },
+      "computerRebuilt": "The computer was rebuilt: programs installed with sudo are gone.",
+      "computerUpdated": "The computer was updated: programs installed with sudo are gone.",
       "copied": "Copied",
       "copyCode": "Copy code",
       "copyReply": "Copy reply",
@@ -1143,7 +1169,8 @@ export default interface Resources {
         "memory": "Memory (GB)",
         "memoryHint": "2 to {{max}}, in steps of 0.5",
         "save": "Save settings",
-        "sizeTitle": "Size of new computers",
+        "sizeIntro": "Each assistant uses this size unless its Computer settings choose another.",
+        "sizeTitle": "Default size",
         "sizes": {
           "custom": "Custom",
           "large": "Large",
