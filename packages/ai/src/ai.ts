@@ -29,7 +29,14 @@ import {
   listOpenAiStyleModels,
   type ModelKind,
 } from './list-models';
-import { withAnthropicCache, withCleanErrors, withOwnCallIds, withParams, withProviderOptions } from './middleware';
+import {
+  withAnthropicCache,
+  withCleanErrors,
+  withOwnCallIds,
+  withOwnReads,
+  withParams,
+  withProviderOptions,
+} from './middleware';
 import { KEY_PROVIDERS, type KeyProvider } from './providers';
 import type { AiOptions, ChatGptCredential, CopilotCredential, Credential, KeyCredential, ListedModel } from './types';
 
@@ -728,9 +735,11 @@ export type ChatTool = {
     | Promise<{ text: string; images: ImageRef[]; documents?: PdfRef[] } | null>;
   // Called before each call of the tool runs, outside the call's saved step (also when a recovered reply replays it):
   // it may wait, as for the person's approval. A call that is not allowed never runs, and the model gets `result`.
+  // `ownRead`: the model's own tools (web search) or its sources gave it outside material in this or an earlier step,
+  // before this call came.
   approve?: (
     input: unknown,
-    call: { id: string; step: number },
+    call: { id: string; step: number; ownRead: boolean },
   ) => Promise<{ allowed: true } | { allowed: false; result: unknown }>;
 };
 
@@ -910,7 +919,12 @@ function sdkTools(tools: Record<string, ChatTool>, step: () => number, load?: Im
 
 // The tools with a check before each call: an `execute` around the (durable) one, outside its saved step, asks
 // `approve` (which may wait for the person); the call runs only when allowed. A call that is not allowed saves no step.
-function checked(tools: Record<string, unknown>, chatTools: Record<string, ChatTool>, step: () => number) {
+function checked(
+  tools: Record<string, unknown>,
+  chatTools: Record<string, ChatTool>,
+  step: () => number,
+  ownRead: () => boolean,
+) {
   return Object.fromEntries(
     Object.entries(tools).map(([name, definition]) => {
       const approve = chatTools[name]?.approve;
@@ -923,7 +937,7 @@ function checked(tools: Record<string, unknown>, chatTools: Record<string, ChatT
           ...inner,
           execute: async (input: unknown, options: { toolCallId: string }) => {
             const answer = approve
-              ? await approve(input, { id: options.toolCallId, step: step() })
+              ? await approve(input, { id: options.toolCallId, step: step(), ownRead: ownRead() })
               : { allowed: true as const };
             return answer.allowed ? execute(input, options) : answer.result;
           },
@@ -1005,9 +1019,14 @@ export async function* streamReply(
       );
       const durable = request.durable ? request.durable.model(plain) : plain;
       // Each call with an id of its own in the reply, also after Keep going (`callIds`: the ids that it has already).
+      // Whether the model's own tools gave it outside material yet, for the checks before Yana's tools run.
+      let ownRead = false;
+      const reading = withOwnReads(durable as Parameters<typeof withOwnReads>[0], () => {
+        ownRead = true;
+      });
       const model = request.callIds
-        ? withOwnCallIds(durable as Parameters<typeof withOwnCallIds>[0], new Set(request.callIds))
-        : durable;
+        ? withOwnCallIds(reading as Parameters<typeof withOwnCallIds>[0], new Set(request.callIds))
+        : reading;
       let current = 0;
       let lastTurn = false;
       let handoff = false;
@@ -1021,7 +1040,13 @@ export async function* streamReply(
       const offered: ToolSet | undefined =
         local || ownSearch
           ? ({
-              ...(local && checked(request.durable ? request.durable.tools(local) : local, kept ?? {}, () => current)),
+              ...(local &&
+                checked(
+                  request.durable ? request.durable.tools(local) : local,
+                  kept ?? {},
+                  () => current,
+                  () => ownRead,
+                )),
               ...ownSearch?.tools,
             } as ToolSet)
           : undefined;

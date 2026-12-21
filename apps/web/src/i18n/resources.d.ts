@@ -162,7 +162,10 @@ export default interface Resources {
       "answerNow": "Answer now",
       "answeringNow": "Answering now…",
       "approval": {
+        "again": "You allowed this tool. It asks again because this reply has read outside material, such as a web page or another tool’s answer, which could try to steer the assistant.",
         "allow": "Allow once",
+        "always": "Always allow",
+        "alwaysText": "Always allow lets the assistant use this tool from now on without asking, whatever it sends. You can change this in Plugins.",
         "deny": "Deny",
         "messageCounts": "Sending a message counts as Deny.",
         "title": "<name>{{name}}</name> wants to {{action}}"
@@ -746,9 +749,17 @@ export default interface Resources {
       "sample": "A sample of the catalog that comes later. It cannot be installed yet.",
       "samples": "The catalog comes later. These sample plugins show what it will hold; they cannot be installed yet. Write your own skills under Yours.",
       "server": {
+        "accept": "Accept the changes",
         "address": "Address",
         "addressHint": "The address of a remote MCP server, starting with https://. Its tools are read before you add it.",
-        "asks": "Each use of a tool asks you first. An assistant is offered at most {{count}} server tools in a reply.",
+        "change": {
+          "changed": "Changed",
+          "gone": "Gone",
+          "new": "New"
+        },
+        "check": "Check the server again",
+        "checkText": "Assistants use the tools as they were when you added the server. Check the server to see what changed; nothing changes until you accept.",
+        "checkTitle": "Changes on the server",
         "headerHint": "Only if the server asks for a key: the header that carries it, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
         "headerName": "Key header (optional)",
         "headerValue": "Key",
@@ -758,10 +769,19 @@ export default interface Resources {
         "lastError": "Last problem, {{when}}:",
         "leftOut": "Not offered to assistants:",
         "more": "The server has more tools than Yana reads; the first {{count}} are listed.",
+        "noChanges": "No changes. The tools are as you added them.",
         "noTools": "This server has no tools.",
-        "notReviewed": "Yana has not reviewed this server. Each time an assistant wants to use one of its tools, it asks you first.",
+        "notReviewed": "Yana has not reviewed this server. Its tools ask you first each time, until you allow them.",
         "readOnly": "Says it only reads.",
+        "rule": {
+          "allow": "Allow",
+          "ask": "Ask first",
+          "block": "Block"
+        },
+        "ruleLabel": "What {{name}} does",
+        "rules": "Choose what each tool does: Ask first, Allow or Block. An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. An assistant is offered at most {{count}} server tools in a reply.",
         "title": "Server by address",
+        "tooMany": "More than {{count}} tools are offered. Assistants get only the first {{count}} in a reply; block the ones you don’t need.",
         "tools": "Tools"
       },
       "skill": {
@@ -799,7 +819,7 @@ export default interface Resources {
         "community": "Reviewed for the Yana catalog. Not published by the service itself.",
         "github": "Added from GitHub. Yana has not reviewed it: read what it does before you give it to an assistant.",
         "own": "You wrote this plugin. It is not in the Yana catalog.",
-        "server": "A server you added by its address. Yana has not reviewed it: each use of its tools asks you first.",
+        "server": "A server you added by its address. Yana has not reviewed it: its tools ask you first until you allow them.",
         "verified": "Published by the service itself and reviewed for the Yana catalog."
       },
       "title": "Plugins",

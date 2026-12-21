@@ -122,6 +122,26 @@ describe('the approval card', () => {
     expect(html).toContain('<p class="field-error" role="alert">This request was already answered.</p>');
   });
 
+  it('offers Always allow on a plugin tool’s card, and says why an allowed tool asks again', () => {
+    const plain = card();
+    expect(plain).not.toContain('Always allow');
+    const always = card({ call: { ...waiting, approval: { ...approval, always: true } } });
+    expect(always).toMatch(/>Always allow<\/button>/);
+    expect(always).toContain('without asking, whatever it sends');
+    const again = card({ call: { ...waiting, approval: { ...approval, again: true } } });
+    expect(again).not.toContain('>Always allow<');
+    expect(again).toContain('It asks again because this reply has read outside material');
+  });
+
+  it('shows an Always allowed call as allowed, not refused', () => {
+    const html = inChat(
+      createElement(ToolLine, {
+        call: { ...waiting, status: 'done', summary: 'Used add_note', approval: { ...approval, decision: 'always' } },
+      }),
+    );
+    expect(html).not.toContain('refused');
+  });
+
   it('names an Arabic assistant in its own direction', () => {
     expect(card({ name: 'نورة' })).toContain('<bdi>نورة</bdi> wants to run a practice action');
   });

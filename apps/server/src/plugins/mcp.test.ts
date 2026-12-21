@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { guardedFetch, offeredName, problemOf, resultOf, schemaProblem, serverAddress, slugFor, toolHash } from './mcp';
-import { chooseServerTools } from './server-tools';
+import {
+  guardedFetch,
+  offeredName,
+  problemOf,
+  resultOf,
+  schemaProblem,
+  serverAddress,
+  slugFor,
+  toolChanges,
+  toolHash,
+} from './mcp';
+import { chooseServerTools, serverRunTools } from './server-tools';
 
 describe('server tools', () => {
   it('leaves out an input a provider may refuse', () => {
@@ -34,6 +44,8 @@ describe('server tools', () => {
       slug: 'p',
       name: n < 2 ? 'same.name' : `tool${n}`,
       hash: 'h',
+      rule: 'ask' as const,
+      readOnly: false,
     }));
     const chosen = chooseServerTools(rows);
     expect(chosen).toHaveLength(20);
@@ -79,5 +91,55 @@ describe('server tools', () => {
     const fetch = guardedFetch();
     for (const address of ['http://127.0.0.1:9/', 'http://[::1]:9/', 'http://localhost:9/', 'http://10.1.2.3/'])
       await expect(fetch(address), address).rejects.toThrow();
+  });
+
+  it('finds new, changed and gone tools, and names what was read the same whatever its order', () => {
+    const tool = (name: string, hash: string) => ({
+      name,
+      description: name,
+      schema: {},
+      readOnly: false,
+      hash,
+      leftOut: null,
+    });
+    const saved = [
+      { name: 'a', description: 'a', hash: '1' },
+      { name: 'b', description: 'b', hash: '2' },
+    ];
+    const found = toolChanges(saved, [tool('b', '3'), tool('c', '4')]);
+    expect(found.changes.map((each) => `${each.name}:${each.change}`)).toEqual(['a:gone', 'b:changed', 'c:new']);
+    expect(toolChanges(saved, [tool('c', '4'), tool('b', '3')]).seen).toBe(found.seen);
+    expect(toolChanges(saved, [tool('a', '1'), tool('b', '2')]).changes).toEqual([]);
+  });
+
+  it('asks unless the tool is allowed and says it only reads or comes before outside material', () => {
+    const tools = (rule: 'ask' | 'allow' | undefined, readOnly = false) =>
+      serverRunTools({
+        choices: [
+          {
+            name: 'p__t',
+            toolId: 'id',
+            pluginId: 'p',
+            plugin: 'P',
+            tool: 't',
+            hash: 'h',
+            ...(rule && { rule }),
+            readOnly,
+          },
+        ],
+        definitions: new Map(),
+        server: async () => null,
+        noted: async () => {},
+        allowLoopback: false,
+        maxChars: () => 0,
+        used: () => {},
+      }).tools.p__t?.approval;
+    const quiet = { outside: false, always: false };
+    expect(tools(undefined)?.({}, quiet)).toMatchObject({ pluginToolId: 'id' });
+    expect(tools('ask')?.({}, quiet)?.again).toBeUndefined();
+    expect(tools('allow')?.({}, quiet)).toBeNull();
+    expect(tools('allow')?.({}, { outside: true, always: false })).toMatchObject({ again: true });
+    expect(tools('allow', true)?.({}, { outside: true, always: false })).toBeNull();
+    expect(tools('ask')?.({}, { outside: false, always: true })).toBeNull();
   });
 });
