@@ -65,6 +65,8 @@ export class BackgroundAsks implements OnModuleDestroy {
     const [existing] = await this.db.select().from(backgroundAsks).where(eq(backgroundAsks.id, ids.id));
     if (existing) {
       handoff?.controller.abort();
+      // A replayed start may find its row without its open work item yet.
+      await this.track(ids.id, context, member.name, task);
       return 'started';
     }
     if (handoff) this.handed.set(ids.id, handoff);

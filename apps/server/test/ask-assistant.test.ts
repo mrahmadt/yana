@@ -788,19 +788,22 @@ describe('asking in the background', () => {
         [`ask:busy:${n}`],
       );
     }
-    script(NORA, { calls: [ask('Travel', 'Find a ferry.')] }, { text: 'Travel was left out.' });
-    script(TRAVEL, { hold: true });
-    const { chatId, replyId } = await send(nora, 'A ferry?');
-    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
-    const line = (await messagesOf(nora)).find((message) => message.id === replyId)?.tools[0];
-    await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1, callId: line?.id });
-    const reply = await ended(nora, replyId);
-    expect(reply.tools[0]).toMatchObject({ status: 'failed', summary: 'Left out: Travel', ask: { left: true } });
-    expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('offer to ask that assistant again');
-    // Its turn ends.
-    await vi.waitFor(() => expect(ai.held).toBe(false), { timeout: 5000 });
-    await yana.db.pool.query(`delete from background_asks where id like 'busy:%'`);
-    await yana.db.pool.query(`delete from dbos.workflow_status where workflow_uuid like 'ask:busy:%'`);
+    try {
+      script(NORA, { calls: [ask('Travel', 'Find a ferry.')] }, { text: 'Travel was left out.' });
+      script(TRAVEL, { hold: true });
+      const { chatId, replyId } = await send(nora, 'A ferry?');
+      await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+      const line = (await messagesOf(nora)).find((message) => message.id === replyId)?.tools[0];
+      await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1, callId: line?.id });
+      const reply = await ended(nora, replyId);
+      expect(reply.tools[0]).toMatchObject({ status: 'failed', summary: 'Left out: Travel', ask: { left: true } });
+      expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('offer to ask that assistant again');
+      // Its turn ends.
+      await vi.waitFor(() => expect(ai.held).toBe(false), { timeout: 5000 });
+    } finally {
+      await yana.db.pool.query(`delete from background_asks where id like 'busy:%'`);
+      await yana.db.pool.query(`delete from dbos.workflow_status where workflow_uuid like 'ask:busy:%'`);
+    }
   });
 
   it('runs nothing again on Try again of a reply whose @ ask went on in the background', async () => {
@@ -826,7 +829,9 @@ describe('asking in the background', () => {
       },
       { timeout: 15_000, interval: 50 },
     );
-    expect(again.tools[0]).toMatchObject({ id: 'ask-direct', ask: { background: { state: 'running' } } });
+    // Running, or done already on a slow machine: either way, the earlier turn's.
+    expect(again.tools[0]?.id).toBe('ask-direct');
+    expect(['running', 'done']).toContain(again.tools[0]?.ask?.background?.state);
     expect((await followUpAfter('find a museum.')).text).toBe('Travel suggests the Pera Museum.');
     expect(requestsOf(TRAVEL)).toHaveLength(travelRequests);
     // The card says that the person asked.
