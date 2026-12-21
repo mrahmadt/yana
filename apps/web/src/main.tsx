@@ -33,6 +33,9 @@ import { AppShell } from './app/shell';
 import { ServerUsagePage, SpaceUsagePage } from './app/usage-page';
 import { VaultRoute } from './app/vault-page';
 import { SignInPage } from './pages/sign-in';
+import { AssistantPluginsPage } from './plugins/assistant-plugins';
+import { PluginPage } from './plugins/plugin-page';
+import { PluginsPage } from './plugins/plugins-page';
 import { SetupPage } from './setup/setup-page';
 import './styles.css';
 import { startI18n } from './i18n';
@@ -65,10 +68,8 @@ function App() {
                 path="groups"
                 element={<ComingLater title={t('later.groups.title')} text={t('later.groups.text')} />}
               />
-              <Route
-                path="plugins"
-                element={<ComingLater title={t('later.plugins.title')} text={t('later.plugins.text')} />}
-              />
+              <Route path="plugins" element={<PluginsPage />} />
+              <Route path="plugins/:pluginId" element={<PluginPage />} />
             </Route>
             <Route path="settings">
               <Route index element={<Navigate to="account/profile" replace />} />
@@ -78,6 +79,7 @@ function App() {
                 <Route path="instructions" element={<AssistantInstructionsPage />} />
                 <Route path="model" element={<AssistantModelPage />} />
                 <Route path="computer" element={<AssistantComputerPage />} />
+                <Route path="plugins" element={<AssistantPluginsPage />} />
                 <Route path="memory" element={<MemoryPage />} />
                 <Route path="open-work" element={<OpenWorkPage />} />
                 <Route path="routines" element={<RoutinesPage />} />
