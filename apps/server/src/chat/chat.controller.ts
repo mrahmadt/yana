@@ -1,4 +1,5 @@
 import {
+  AnswerNowSchema,
   ApprovalAnswerSchema,
   type ChatAbout,
   type ChatEvent,
@@ -172,8 +173,8 @@ export class ChatController {
     @Param('messageId', ParseUUIDPipe) messageId: string,
     @Body() body: unknown,
   ): Promise<void> {
-    const { attempt } = parseBody(ReplyAttemptSchema, body);
-    await this.chat.answerNow(userId(request), id, messageId, attempt);
+    const { attempt, callId } = parseBody(AnswerNowSchema, body);
+    await this.chat.answerNow(userId(request), id, messageId, attempt, callId);
   }
 
   // Keep going: the newest reply, stopped at its effort limit, goes on.

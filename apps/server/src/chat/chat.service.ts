@@ -179,8 +179,10 @@ type Run = {
   outcomes: Map<string, ToolOutcome & { name: string }>;
   // The tools that are running, which the end of the reply waits for.
   running: Set<Promise<unknown>>;
-  // The asks that run, which Answer now leaves out.
-  asking: Set<() => void>;
+  // The asks that run, by the id of their line, which Answer now leaves out; and the lines whose ask Answer now left
+  // out before it began (a call that waits for the one before it).
+  asking: Map<string, () => void>;
+  leaving: Set<string>;
   controller: AbortController;
   ended: Promise<ChatMessage | null> | null;
   // With Advanced memory: what learning after the reply needs.
@@ -1012,13 +1014,21 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return this.suggestions.markMessage(userId, view(ended.row));
   }
 
-  // Answer now: the reply stops waiting for the assistants it asked, and answers with what it has. Nothing happens when
-  // that try is not being written here or asks no one.
-  async answerNow(userId: string, chatId: string, messageId: string, attempt: number): Promise<void> {
+  // Answer now: the reply stops waiting for the assistant that its line (`callId`) asks, and answers with what it has.
+  // An ask that waits for the one before it is left out as it begins.
+  async answerNow(userId: string, chatId: string, messageId: string, attempt: number, callId: string): Promise<void> {
     const chat = await this.own(userId, chatId);
     const run = this.runs.get(messageId);
-    if (run?.chatId !== chat.id || run.attempt !== attempt) return;
-    for (const leave of [...run.asking]) leave();
+    const line = run?.tools.find((call) => call.id === callId);
+    if (
+      run?.chatId !== chat.id ||
+      run.attempt !== attempt ||
+      line?.name !== 'ask_assistant' ||
+      line.status !== 'running'
+    )
+      throw new ConflictException('This reply is no longer waiting for that assistant.');
+    run.leaving.add(callId);
+    run.asking.get(callId)?.();
   }
 
   // Keep going: the newest reply, stopped at its effort limit, goes on from its text and steps, in the same message.
@@ -1611,7 +1621,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       tools: [],
       outcomes: new Map(),
       running: new Set(),
-      asking: new Set(),
+      asking: new Map(),
+      leaving: new Set(),
       controller: new AbortController(),
       ended: null,
       toolStarted: false,
@@ -1927,7 +1938,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       });
     // Named by the reply, so that Try again and Keep going get the answer back from its card.
     const work = savedOnce('ask-direct', () =>
-      this.asks.direct(context, mention.label, mention.task, run.controller.signal, `${run.id}:direct`),
+      this.asks.direct(context, mention, run.controller.signal, { askId: `${run.id}:direct`, lineId: DIRECT_CALL }),
     );
     run.running.add(work);
     try {
@@ -2530,9 +2541,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       team: roster,
       // A page that the asked assistant reads: only what the person wrote in this chat, or what its own search found.
       ...(this.config.WEB_ADDRESS_RULE !== 'off' && { allowed: (url: string) => this.allowedAddress(run, url) }),
-      waiting: (leave: () => void) => {
-        run.asking.add(leave);
-        return () => run.asking.delete(leave);
+      waiting: (lineId: string, leave: () => void) => {
+        run.asking.set(lineId, leave);
+        if (run.leaving.has(lineId)) leave();
+        return () => run.asking.delete(lineId);
       },
     };
     const askTool = team && askContext && this.asks.tool(askContext);
