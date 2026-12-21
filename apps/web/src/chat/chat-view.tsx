@@ -6,6 +6,7 @@ import {
   MESSAGE_IMAGES_MAX,
   type MessageFile,
   type ReadMark,
+  type ReplyCost,
   type SavedReplyMark,
   SNOOZE_CHOICES,
   type SnoozeChoice,
@@ -13,7 +14,7 @@ import {
   speakable,
   type ToolCall,
 } from '@app/contracts';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDown,
   Ban,
@@ -61,6 +62,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText, warmUp } from '../api';
 import { sawReply } from '../app/activity';
+import { RunUsage } from '../app/routine-runs';
 import { removeSavedReply, type SavedScope, saveReply } from '../app/saved-replies';
 import type { ShellContext } from '../app/shell';
 import { AssistantMark } from '../components/kite';
@@ -575,6 +577,9 @@ export function ChatView({
                                     busy={chat.busy}
                                     onSnooze={(choice) => chat.snooze(message, choice)}
                                   />
+                                  {message.status !== 'streaming' &&
+                                    message.tools.some((call) => call.name === 'ask_assistant') &&
+                                    chat.chatId && <AskCost chatId={chat.chatId} message={message} />}
                                   <ReplyActions
                                     message={message}
                                     scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
@@ -1080,6 +1085,26 @@ const siteOf = (url: string) => {
     return url;
   }
 };
+
+// Under a reply that asked other assistants: how many made a model call for it, and what the reply took in all, as a
+// routine run says it. Nothing when no count or price is known.
+export function AskCost({ chatId, message }: { chatId: string; message: ChatMessage }) {
+  const { t } = useTranslation();
+  const cost = useQuery({
+    queryKey: ['reply-cost', message.id, message.attempt, message.status],
+    queryFn: () => api<ReplyCost>('GET', `/api/chats/${chatId}/messages/${message.id}/cost`),
+    // Prices that the catalog sets later show on a later visit.
+    staleTime: 5 * 60_000,
+  });
+  const usage = cost.data;
+  if (!usage?.asked || (usage.usd === null && usage.input === null && usage.output === null)) return null;
+  return (
+    <p className="ask-cost">
+      <span>{t('chat.askedCount', { count: usage.asked })}</span>
+      <RunUsage usage={usage} />
+    </p>
+  );
+}
 
 // What the main assistant asked, folded to three lines when long.
 function AskTask({ task }: { task: string }) {

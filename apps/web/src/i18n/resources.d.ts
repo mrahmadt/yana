@@ -152,6 +152,8 @@ export default interface Resources {
         "title": "<name>{{name}}</name> wants to {{action}}"
       },
       "asked": "<name>{{name}}</name> asked",
+      "askedCount_one": "Asked {{count}} assistant",
+      "askedCount_other": "Asked {{count}} assistants",
       "askedDirect": "You asked in <name>{{name}}</name>’s chat",
       "chatWith": "Chat with {{name}}",
       "code": "Code",

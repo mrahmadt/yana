@@ -59,6 +59,8 @@ type AskContext = {
   mainId: string;
   mainName: string;
   workflowId: string;
+  // The main assistant's reply: what its asks cost is counted with it.
+  replyId: string;
   team: TeamMember[];
   // Whether a page that the person wrote in the main assistant's chat may be read; without it, any address may.
   allowed?: (url: string) => Promise<string | null>;
@@ -262,7 +264,7 @@ export class AskWork {
         context.userId,
         context.spaceId,
         member.id,
-        { by: context.mainName, ...(direct && { direct: true }) },
+        { by: context.mainName, replyId: context.replyId, ...(direct && { direct: true }) },
         task,
         AbortSignal.any([signal, limit, left.signal]),
         context.allowed,
@@ -311,7 +313,7 @@ export class AskWork {
     userId: string,
     spaceId: string,
     assistantId: string,
-    { by, direct }: { by: string; direct?: boolean },
+    { by, direct, replyId }: { by: string; direct?: boolean; replyId?: string },
     task: string,
     signal: AbortSignal,
     allowed?: (url: string) => Promise<string | null>,
@@ -473,7 +475,14 @@ export class AskWork {
         },
       },
       signal,
-      { kind: 'ask', userId, assistantId: assistant.id, chatId: chat?.id ?? null, estimate },
+      {
+        kind: 'ask',
+        userId,
+        assistantId: assistant.id,
+        chatId: chat?.id ?? null,
+        messageId: replyId ?? null,
+        estimate,
+      },
     );
     // Only the text of the last model call is the answer: a sentence before a tool is not.
     let text = '';
