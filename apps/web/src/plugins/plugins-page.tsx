@@ -1,6 +1,6 @@
 import { Check, FileText, FolderGit2, Link2, Plus, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { useAssistants } from '../app/data';
 import type { ShellContext } from '../app/shell';
@@ -25,7 +25,7 @@ export function PluginsPage() {
   if (!space) return null;
   const base = `/s/${space.id}/plugins`;
   const tab = params.get('tab') === 'installed' ? 'installed' : 'browse';
-  const count = Object.keys(library.installed).length;
+  const count = allPlugins(library).filter((plugin) => library.installed[plugin.id]).length;
   const added = (plugin: CatalogPlugin) => {
     setAdding(null);
     navigate(`${base}/${plugin.id}`);
@@ -92,7 +92,7 @@ export function PluginsPage() {
           />
         )}
       </Tabs>
-      {count > 0 && (
+      {(count > 0 || Object.keys(library.apps).length > 0) && (
         <div>
           <Button variant="tonal" onClick={() => update(() => emptyLibrary)}>
             {t('plugins.reset')}
@@ -149,10 +149,11 @@ function Browse({ library, base }: { library: Library; base: string }) {
           </select>
         </div>
       </div>
+      <p className="visually-hidden" role="status">
+        {words.trim() || category ? t('plugins.browse.found', { count: found.length }) : ''}
+      </p>
       {found.length === 0 ? (
-        <p className="supporting" role="status">
-          {t('plugins.browse.none')}
-        </p>
+        <p className="supporting">{t('plugins.browse.none')}</p>
       ) : (
         <ul className="list-plain plugin-grid">
           {found.map((plugin) => (
@@ -220,11 +221,7 @@ function InstalledList({
           const names = (assistants.data ?? [])
             .filter((assistant) => installed?.assistants[assistant.id])
             .map((assistant) => assistant.name);
-          const details = [
-            (installed?.accounts.length ?? 0) > 0 &&
-              t('plugins.accountCount', { count: installed?.accounts.length ?? 0 }),
-            names.length > 0 && t('plugins.installed.usedBy', { names: names.join(t('sidebar.listSeparator')) }),
-          ].filter(Boolean);
+          const accounts = installed?.accounts.length ?? 0;
           return (
             <li key={plugin.id}>
               <Link className="plugin-row" to={`${base}/${plugin.id}`}>
@@ -236,9 +233,17 @@ function InstalledList({
                     </span>
                     {plugin.tier === 'own' && <TierBadge tier="own" />}
                   </span>
-                  {details.length > 0 && (
+                  {(accounts > 0 || names.length > 0) && (
                     <span className="supporting">
-                      <bdi>{details.join(' · ')}</bdi>
+                      {accounts > 0 && t('plugins.accountCount', { count: accounts })}
+                      {accounts > 0 && names.length > 0 && ' · '}
+                      {names.length > 0 && (
+                        <Trans
+                          i18nKey="plugins.installed.usedBy"
+                          values={{ names: names.join(t('sidebar.listSeparator')) }}
+                          components={{ names: <bdi /> }}
+                        />
+                      )}
                     </span>
                   )}
                   <StateMark state={stateOf(plugin, installed)} />

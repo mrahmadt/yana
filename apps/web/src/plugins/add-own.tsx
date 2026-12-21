@@ -94,23 +94,25 @@ export function GitHubDialog({ update, onClose, onAdded }: Props) {
             />
           )}
         </Field>
-        {found && (
-          <div className="stack-8">
-            <h3 className="label">{t('plugins.add.found', { name: found.name })}</h3>
-            <p className="supporting">
-              <Contents plugin={found} />
-            </p>
-            {found.unused && (
+        <div role="status">
+          {found && (
+            <div className="stack-8">
+              <h3 className="label">{t('plugins.add.found', { name: found.name })}</h3>
               <p className="supporting">
-                {t('plugins.includes.unused', {
-                  parts: found.unused.map((part) => t(`plugins.parts.${part}`)).join(t('sidebar.listSeparator')),
-                })}
+                <Contents plugin={found} />
               </p>
-            )}
-            <p className="supporting">{t('plugins.add.pinned', { commit: found.commit ?? '' })}</p>
-            <Notice tone="warning">{t('plugins.tierText.own')}</Notice>
-          </div>
-        )}
+              {found.unused && (
+                <p className="supporting">
+                  {t('plugins.includes.unused', {
+                    parts: found.unused.map((part) => t(`plugins.parts.${part}`)).join(t('sidebar.listSeparator')),
+                  })}
+                </p>
+              )}
+              <p className="supporting">{t('plugins.add.pinned', { commit: found.commit ?? '' })}</p>
+              <Notice tone="warning">{t('plugins.tierText.own')}</Notice>
+            </div>
+          )}
+        </div>
         <Actions submitLabel={found ? t('plugins.add.add') : t('plugins.add.preview')} onClose={onClose} />
       </form>
     </Dialog>

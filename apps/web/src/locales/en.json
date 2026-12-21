@@ -2316,7 +2316,7 @@
     "reset": "Reset the preview",
     "back": "Back to Plugins",
     "notFound": "This plugin is not in your library or in the catalog.",
-    "by": "By {{publisher}}",
+    "by": "By <name>{{publisher}}</name>",
     "install": "Install",
     "more": "More actions for {{name}}",
     "skillCount_one": "{{count}} skill",
@@ -2354,13 +2354,15 @@
       "search": "Search plugins",
       "category": "Category",
       "all": "All categories",
+      "found_one": "{{count}} plugin found",
+      "found_other": "{{count}} plugins found",
       "none": "No plugin matches. Try other words or another category."
     },
     "installed": {
       "mark": "Installed",
       "none": "You have not installed a plugin yet.",
       "browse": "Browse plugins",
-      "usedBy": "Used by {{names}}"
+      "usedBy": "Used by <names>{{names}}</names>"
     },
     "remove": {
       "action": "Remove",
@@ -2460,7 +2462,8 @@
       "updated": "Updated",
       "commit": "Pinned to commit",
       "source": "Source",
-      "license": "Licence"
+      "license": "Licence",
+      "sourceLink": "<address>{{address}}</address> ↗"
     },
     "add": {
       "menu": "Add your own",

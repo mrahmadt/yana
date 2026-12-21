@@ -12,8 +12,12 @@ export function useLibrary(userId: string) {
   const current = useRef(library);
   const update = (edit: (library: Library) => Library) => {
     current.current = edit(current.current);
-    save(userId, current.current);
     setLibrary(current.current);
+    try {
+      save(userId, current.current);
+    } catch {
+      // Full or blocked storage: the change holds until the page is reloaded.
+    }
   };
   return [library, update] as const;
 }
@@ -77,8 +81,7 @@ export function StateMark({ state }: { state: PluginState }) {
   );
 }
 
-// Which accounts of a plugin one assistant may use. Shown when there is a choice to make: more than one account, or
-// an account the assistant does not have.
+// Which accounts of a plugin one assistant may use, once the plugin has an account.
 export function AccountUses({
   plugin,
   installed,
@@ -93,8 +96,7 @@ export function AccountUses({
   update: Update;
 }) {
   const uses = installed.assistants[assistantId];
-  if (!uses) return null;
-  if (installed.accounts.length < 2 && uses.length === installed.accounts.length) return null;
+  if (!uses || installed.accounts.length === 0) return null;
   const manyServers = plugin.servers.length > 1;
   return (
     <fieldset className="plain-fieldset stack-8 plugin-uses">
