@@ -26,8 +26,18 @@ export class PluginsService {
       .orderBy(asc(plugins.createdAt));
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
+    // The names of the files only: their text stays in the database until a skill is loaded.
     const skills = await db
-      .select()
+      .select({
+        id: pluginSkills.id,
+        pluginId: pluginSkills.pluginId,
+        name: pluginSkills.name,
+        description: pluginSkills.description,
+        instructions: pluginSkills.instructions,
+        files: sql<
+          string[]
+        >`coalesce((select array_agg(k order by k) from jsonb_object_keys(${pluginSkills.files}) k), '{}')`,
+      })
       .from(pluginSkills)
       .where(inArray(pluginSkills.pluginId, ids))
       .orderBy(asc(pluginSkills.name));
@@ -40,7 +50,7 @@ export class PluginsService {
       commit: row.commit,
       skills: skills
         .filter((skill) => skill.pluginId === row.id)
-        .map(({ id, name, description, instructions }) => ({ id, name, description, instructions })),
+        .map(({ id, name, description, instructions, files }) => ({ id, name, description, instructions, files })),
       assistants: uses.filter((use) => use.pluginId === row.id).map((use) => use.assistantId),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
@@ -51,8 +61,13 @@ export class PluginsService {
     return (await this.list(userId, db, id))[0] ?? null;
   }
 
-  // A plugin the person wrote. Under the person's row lock, so that the limit holds when two are added at once.
-  async create(userId: string, input: OwnPluginInput): Promise<PluginResult> {
+  // A plugin the person writes, or (`from`) one read from GitHub at a commit. Under the person's row lock, so that the
+  // limit holds when two are added at once.
+  async create(
+    userId: string,
+    input: { name: string; skills: (OwnPluginInput['skills'][number] & { files?: Record<string, string> })[] },
+    from?: { source: string; commit: string },
+  ): Promise<PluginResult> {
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`select 1 from "user" where id = ${userId} for no key update`);
       const [count] = await tx
@@ -60,9 +75,14 @@ export class PluginsService {
         .from(plugins)
         .where(eq(plugins.userId, userId));
       if ((count?.n ?? 0) >= PLUGINS_MAX) return { error: 'full' as const };
-      const [row] = await tx.insert(plugins).values({ userId, kind: 'own', name: input.name }).returning();
+      const [row] = await tx
+        .insert(plugins)
+        .values({ userId, kind: from ? 'github' : 'own', name: input.name, ...from })
+        .returning();
       if (!row) throw new Error('The plugin was not saved');
-      await tx.insert(pluginSkills).values(input.skills.map((skill) => ({ ...skill, pluginId: row.id })));
+      await tx
+        .insert(pluginSkills)
+        .values(input.skills.map((skill) => ({ ...skill, files: skill.files ?? {}, pluginId: row.id })));
       return { plugin: (await this.one(userId, row.id, tx)) as PluginView };
     });
   }
@@ -163,6 +183,8 @@ export class PluginsService {
   async skillFor(userId: string, assistantId: string, skillId: string) {
     const [row] = await this.db
       .select({
+        id: pluginSkills.id,
+        commit: plugins.commit,
         name: pluginSkills.name,
         instructions: pluginSkills.instructions,
         files: pluginSkills.files,
@@ -174,7 +196,8 @@ export class PluginsService {
         and(eq(assistantPlugins.pluginId, plugins.id), eq(assistantPlugins.assistantId, assistantId)),
       )
       .where(and(eq(pluginSkills.id, skillId), eq(plugins.userId, userId)));
-    return row ?? null;
+    // The version of its files: a skill's files change only with a new commit, which comes as a new plugin.
+    return row ? { ...row, version: `${row.id}@${row.commit ?? ''}` } : null;
   }
 
   // A skill of another plugin of the assistant with one of these names.

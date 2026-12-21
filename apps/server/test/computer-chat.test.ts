@@ -85,6 +85,7 @@ async function startFakeComputers() {
     calls: [] as string[],
     runs: [] as Record<string, unknown>[],
     files: [] as Record<string, unknown>[],
+    screens: [] as unknown[][],
     dropped: 0,
     holding: false,
   };
@@ -117,6 +118,16 @@ async function startFakeComputers() {
     if (action === 'file') {
       state.files.push(body);
       return send(200, { ok: true, path: body.path, created: true, bytes: 5, version: 'v1' });
+    }
+    if (action === 'screen-act') {
+      state.screens.push(body.actions);
+      return send(200, {
+        ok: true,
+        picture: Buffer.from('png').toString('base64'),
+        width: 1280,
+        height: 800,
+        title: 'Desk',
+      });
     }
     if (action === 'run') {
       if (!found?.running) return send(409, { error: 'asleep', message: 'The computer is not running' });
@@ -300,5 +311,95 @@ describe('computer_run', () => {
     await vi.waitFor(() => expect(fake.dropped).toBe(1), { timeout: 15_000, interval: 50 });
     const reply = await chat.ended(id);
     expect(reply.tools[0]).toMatchObject({ name: 'computer_run', status: 'failed' });
+  });
+});
+
+describe('computer_needs_you', () => {
+  const waitingCard = (chat: Awaited<ReturnType<typeof newChat>>, id: string) =>
+    vi.waitFor(
+      async () => {
+        const call = (await chat.replyOf(id))?.tools.find((each) => each.approval?.needsYou);
+        if (call?.status !== 'waiting' || !call.approval) throw new Error('No card yet');
+        return call.approval;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const ask = {
+    calls: [{ name: 'computer_needs_you', args: { reason: 'Please solve the CAPTCHA on the sign-in page.' } }],
+  };
+
+  it('waits on a card, keeps the computer awake, and goes on after I’m done', async () => {
+    const chat = await newChat('Hala');
+    ai.script.push({ calls: [{ name: 'computer_run', args: { command: 'echo hi' } }] }, ask);
+    const id = await chat.send('Sign me in.');
+    const card = await waitingCard(chat, id);
+    expect(card).toMatchObject({ detail: 'Please solve the CAPTCHA on the sign-in page.', needsYou: true });
+    expect((await chat.replyOf(id))?.tools.at(-1)?.summary).toBe('Waiting for you on the computer');
+    // Idle by the clock, but a Needs you waits: the minute's check leaves it running.
+    await yana.db.pool.query(`update computers set last_used_at = now() - interval '1 hour' where assistant_id = $1`, [
+      chat.assistantId,
+    ]);
+    await yana.app.get(ComputersService).tick();
+    expect(fake.computers.get(chat.assistantId)?.running).toBe(true);
+    expect((await owner.post(`/api/approvals/${card.id}`, { decision: 'allow' })).status).toBe(204);
+    const reply = await chat.ended(id);
+    expect(reply.tools.at(-1)).toMatchObject({
+      name: 'computer_needs_you',
+      status: 'done',
+      summary: 'You helped on the computer: Please solve the CAPTCHA on the sign-in page.',
+    });
+    const told = ai.requests.at(-1)?.messages.filter((message) => message.role === 'tool') ?? [];
+    expect(told.at(-1)?.content).toContain('The person says they are done.');
+  });
+
+  it('Skip tells the model the person did not do it', async () => {
+    const chat = await newChat('Imad');
+    ai.script.push(ask);
+    const id = await chat.send('Sign me in.');
+    const card = await waitingCard(chat, id);
+    expect((await owner.post(`/api/approvals/${card.id}`, { decision: 'deny' })).status).toBe(204);
+    const reply = await chat.ended(id);
+    expect(reply.tools.at(-1)).toMatchObject({
+      status: 'failed',
+      summary: 'Skipped: Please solve the CAPTCHA on the sign-in page.',
+    });
+    const told = ai.requests.at(-1)?.messages.filter((message) => message.role === 'tool') ?? [];
+    expect(told.at(-1)?.content).toContain('The person did not do this step');
+  });
+
+  it('a new message counts as Skip', async () => {
+    const chat = await newChat('Jana');
+    ai.script.push(ask);
+    const id = await chat.send('Sign me in.');
+    await waitingCard(chat, id);
+    await chat.send('Never mind.');
+    const reply = await chat.ended(id);
+    expect(reply.tools.at(-1)).toMatchObject({ status: 'failed', summary: 'Skipped: you wrote instead' });
+  });
+});
+
+describe('the screen', () => {
+  it('takes one call at a time, waits while the person has control, and looks first after it', async () => {
+    const chat = await newChat('Kamal');
+    const computers = yana.app.get(ComputersService);
+    const signal = new AbortController().signal;
+    const states: string[] = [];
+    // The first call wakes the computer; a call that starts it waits for the desktop to draw.
+    await computers.screenAct(chat.assistantId, [], signal, () => {});
+    const release = computers.takeControl(chat.assistantId);
+    const first = computers.screenAct(chat.assistantId, [{ action: 'key', key: 'Return' }], signal, (now) =>
+      states.push(`first ${now}`),
+    );
+    const second = computers.screenAct(chat.assistantId, [{ action: 'key', key: 'Tab' }], signal, (now) =>
+      states.push(`second ${now}`),
+    );
+    await vi.waitFor(() => expect(states).toEqual(expect.arrayContaining(['first waiting', 'second queued'])));
+    const before = fake.screens.length;
+    release();
+    const [one, two] = await Promise.all([first, second]);
+    // The person used the screen: the first call's actions were not done; the second's were.
+    expect(one.handedBack).toBe(true);
+    expect(two.handedBack).toBe(false);
+    expect(fake.screens.slice(before)).toEqual([[], [{ action: 'key', key: 'Tab' }]]);
   });
 });

@@ -765,6 +765,23 @@ export const aiUsage = pgTable(
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 
+// The pictures of an assistant's screen that its screen tools took in a reply: the PNG, for the model and the page.
+// Deleted with the reply.
+export const screenPictures = pgTable(
+  'screen_pictures',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    data: bytea('data').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('screen_pictures_message_idx').on(table.messageId)],
+);
+
 // What Read aloud made of a piece of a reply, kept for a day so that reading it again calls no voice. `key` is a hash
 // of the connection and the words of the piece: a reply tried again, or another voice, is made again.
 export const speechCache = pgTable(

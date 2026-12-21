@@ -51,12 +51,20 @@ const failed = (error: string, summary: string): ToolOutcome => ({ output: { err
 // `maxChars`, `room`, `used`: the reply's room for outside material, in characters. The instructions are never cut
 // (half a skill is worse than none): they count against the room, and when they do not fit in what is left the skill
 // is not loaded. A file is cut to the room, as any read.
+// `copy`: puts a skill's files on the assistant's computer, for its scripts; missing when the assistant has none.
 export function loadSkillTool(options: {
   lines: SkillLine[];
-  load: (id: string) => Promise<{ instructions: string; files: Record<string, string> } | null>;
+  load: (id: string) => Promise<{ instructions: string; files: Record<string, string>; version: string } | null>;
   maxChars: () => number;
   room: () => number;
   used: (text: string) => void;
+  copy?: (
+    name: string,
+    version: string,
+    files: Record<string, string>,
+    signal: AbortSignal,
+    show?: (line: string) => void,
+  ) => Promise<{ folder: string; skipped: string[] } | { error: string }>;
 }): RunTool {
   const nameOf = (input: unknown) => {
     const parsed = Input.safeParse(input);
@@ -67,7 +75,7 @@ export function loadSkillTool(options: {
       'Load one of your skills, listed in <skills>: it gives the skill’s instructions, which you then follow, and the names of its files. With file, it gives that file instead.',
     input: Input,
     pending: (input) => `Loading skill ${nameOf(input)}…`,
-    run: async (raw) => {
+    run: async (raw, context) => {
       const input = Input.parse(raw);
       const name = input.name.trim();
       const line = options.lines.find((each) => each.name === name);
@@ -90,8 +98,28 @@ export function loadSkillTool(options: {
             `No room to load skill ${name}`,
           );
         options.used(skill.instructions);
+        // The files on the computer, where the instructions' commands find them.
+        let computer: Record<string, string> = {};
+        if (files.length > 0) {
+          if (!options.copy)
+            computer = {
+              computer:
+                'You have no computer here, so this skill’s scripts cannot run. Read its files with load_skill and file.',
+            };
+          else {
+            const copied = await options.copy(name, skill.version, skill.files, context.signal, context.show);
+            computer =
+              'folder' in copied
+                ? {
+                    folder: `The files are in ${copied.folder} on your computer. Run its commands from there with computer_run.${copied.skipped.length ? ` These could not be put there; read them with load_skill and file: ${copied.skipped.join(', ')}.` : ''}`,
+                  }
+                : {
+                    computer: `The files could not be put on your computer (${copied.error}). Read them with load_skill and file.`,
+                  };
+          }
+        }
         return {
-          output: { name, instructions: skill.instructions, ...(files.length > 0 && { files }) },
+          output: { name, instructions: skill.instructions, ...(files.length > 0 && { files }), ...computer },
           status: 'done',
           summary: `Loaded skill ${name}`,
         };

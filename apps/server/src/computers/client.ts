@@ -25,6 +25,11 @@ export type RunResult = {
   ended: 'done' | 'timedout' | 'stopped' | 'toolarge';
 };
 
+export type ScreenAction = { action: string } & Record<string, unknown>;
+export type ScreenAnswer =
+  | { ok: true; picture: string; width: number; height: number; title: string }
+  | { ok: false; error: string; message: string; done: number };
+
 // Whether a failed request never reached the service (so it did nothing).
 const notReached = (error: unknown) =>
   ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH'].includes(
@@ -93,6 +98,9 @@ export function computerClient(url: string, secret: string) {
     // One of the file tools; at most 25 seconds in the computer.
     file: (assistantId: string, request: { op: string; cwd: string; timeZone: string } & Record<string, unknown>) =>
       call<Record<string, unknown>>('POST', `/computers/${assistantId}/file`, request, 70_000),
+    // The assistant's mouse and keyboard: its actions, then a picture of the screen (PNG, base64).
+    screenAct: (assistantId: string, request: { actions: ScreenAction[]; settleMs?: number }) =>
+      call<ScreenAnswer>('POST', `/computers/${assistantId}/screen-act`, request, 120_000),
     screenPasswords: (assistantId: string) =>
       call<{ control: string; watch: string }>('GET', `/computers/${assistantId}/screen-passwords`),
     // A byte stream to the computer's VNC server, for the person's screen view.

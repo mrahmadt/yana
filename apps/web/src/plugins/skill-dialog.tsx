@@ -1,6 +1,7 @@
 import {
   PLUGIN_NAME_MAX,
   type PluginView,
+  readSkillFile,
   SKILL_DESCRIPTION_MAX,
   SKILL_INSTRUCTIONS_MAX,
   SKILL_NAME,
@@ -13,7 +14,6 @@ import { errorText } from '../api';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { usePluginActions } from './data';
-import { readSkillFile } from './skill-file';
 
 // Writes a new skill, or changes one: a plugin of the person's own with one skill. `plugin`: the one to change.
 export function SkillDialog({

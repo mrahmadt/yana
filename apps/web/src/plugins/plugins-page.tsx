@@ -1,5 +1,5 @@
 import type { PluginView } from '@app/contracts';
-import { Plus, Trash2 } from 'lucide-react';
+import { GitBranch, Plus, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
@@ -11,6 +11,7 @@ import { Tabs } from '../components/tabs';
 import { Button, Notice } from '../components/ui';
 import { catalog, matches } from './catalog';
 import { usePluginActions, usePlugins } from './data';
+import { GitHubDialog } from './github-dialog';
 import { Contents, PluginIcon, TierBadge } from './parts';
 import { SkillDialog } from './skill-dialog';
 
@@ -20,6 +21,7 @@ export function PluginsPage() {
   const { space } = useOutletContext<ShellContext>();
   const [params, setParams] = useSearchParams();
   const [writing, setWriting] = useState(false);
+  const [fromGitHub, setFromGitHub] = useState(false);
   const navigate = useNavigate();
   const plugins = usePlugins();
   if (!space) return null;
@@ -29,10 +31,16 @@ export function PluginsPage() {
     <div className="plugins-page stack-24">
       <div className="row spread">
         <h1>{t('plugins.title')}</h1>
-        <Button onClick={() => setWriting(true)}>
-          <Plus size={16} aria-hidden="true" />
-          {t('plugins.skill.title')}
-        </Button>
+        <div className="row">
+          <Button onClick={() => setFromGitHub(true)}>
+            <GitBranch size={16} aria-hidden="true" />
+            {t('plugins.github.title')}
+          </Button>
+          <Button onClick={() => setWriting(true)}>
+            <Plus size={16} aria-hidden="true" />
+            {t('plugins.skill.title')}
+          </Button>
+        </div>
       </div>
       <Tabs
         label={t('plugins.title')}
@@ -56,6 +64,9 @@ export function PluginsPage() {
       </Tabs>
       {writing && (
         <SkillDialog onClose={() => setWriting(false)} onSaved={(plugin) => navigate(`${base}/${plugin.id}`)} />
+      )}
+      {fromGitHub && (
+        <GitHubDialog onClose={() => setFromGitHub(false)} onAdded={(plugin) => navigate(`${base}/${plugin.id}`)} />
       )}
     </div>
   );

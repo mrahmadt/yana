@@ -233,6 +233,30 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     }
   });
 
+  it('pictures the screen, and types on it, Arabic too', async () => {
+    await service.ensure(a, spec);
+    const look = await service.screenAct(a, { actions: [] });
+    expect(look).toMatchObject({ ok: true, width: 1280, height: 800 });
+    expect(Buffer.from(String(look.picture), 'base64').subarray(1, 4).toString()).toBe('PNG');
+    // A terminal opened by a command shows on the screen; what is typed in it runs.
+    const run = (command: string) =>
+      service.run(a, { runId: randomUUID(), command, cwd: '/home/yana', timeoutSeconds: 30, timeZone: 'UTC' });
+    await run('(setsid xterm -geometry 80x10+0+0 >/dev/null 2>&1 &); sleep 2');
+    const typed = await service.screenAct(a, {
+      actions: [
+        { action: 'click', x: 100, y: 60 },
+        { action: 'type', text: 'echo مرحبا hello > ~/typed.txt' },
+        { action: 'key', key: 'Return' },
+      ],
+    });
+    expect(typed).toMatchObject({ ok: true });
+    expect((await run('sleep 1; cat ~/typed.txt')).output).toBe('مرحبا hello\n');
+    expect(await service.screenAct(a, { actions: [{ action: 'shout' }] })).toMatchObject({
+      ok: false,
+      message: 'Unknown action: shout',
+    });
+  });
+
   it('removes everything of an assistant, then the space folder', async () => {
     await service.remove(a);
     await service.remove(b);

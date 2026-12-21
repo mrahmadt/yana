@@ -223,6 +223,21 @@ export class ChatController {
     return { mimeType: spoken.mimeType, data: Buffer.from(spoken.audio).toString('base64'), pieces: spoken.pieces };
   }
 
+  // A picture of the assistant's screen that a reply's screen tool took.
+  @Get('screen-pictures/:id')
+  async screenPicture(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() reply: FastifyReply,
+  ) {
+    const data = await this.chat.screenPicture(userId(request), id);
+    return reply
+      .header('content-type', 'image/png')
+      .header('x-content-type-options', 'nosniff')
+      .header('cache-control', 'private, max-age=86400, immutable')
+      .send(data);
+  }
+
   @Post('chats/:id/messages/:messageId/retry')
   async retry(
     @Req() request: AuthedRequest,

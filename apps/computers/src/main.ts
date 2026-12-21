@@ -64,6 +64,19 @@ export function handler(service: Computers, secret: string) {
           return { status: 400, body: { error: 'bad-request', message: 'Send op, cwd, timeZone and the fields' } };
         return { status: 200, body: await service.file(id, request) };
       }
+      if (method === 'POST' && action === 'screen-act') {
+        const request = (body ?? {}) as { actions?: unknown; settleMs?: unknown };
+        if (
+          !Array.isArray(request.actions) ||
+          request.actions.length > 10 ||
+          Buffer.byteLength(JSON.stringify(body)) > 120_000
+        )
+          return { status: 400, body: { error: 'bad-request', message: 'Send actions: a list of at most ten' } };
+        return {
+          status: 200,
+          body: await service.screenAct(id, { actions: request.actions, settleMs: request.settleMs }),
+        };
+      }
       if (method === 'GET' && action === 'screen-passwords')
         return { status: 200, body: await service.screenPasswords(id) };
       if (method === 'POST' && action === 'stop') {
