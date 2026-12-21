@@ -929,6 +929,39 @@ export const openWork = pgTable(
   (table) => [index('open_work_assistant_status_idx').on(table.assistantId, table.status)],
 );
 
+// An ask of the space's main assistant that runs in the background: it ends with a notice in the main assistant's
+// chat, which its follow-up answers. `id` names the ask once (the main assistant's reply workflow and its call).
+export const backgroundAsks = pgTable(
+  'background_asks',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    mainId: uuid('main_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    task: text('task').notNull(),
+    // The main assistant's reply that started it, and the call's line in it.
+    replyId: uuid('reply_id').notNull(),
+    callId: text('call_id').notNull(),
+    // The item that Yana added to the main assistant's open work for it, if the list had room.
+    openWorkId: uuid('open_work_id'),
+    status: text('status', { enum: ['running', 'done', 'failed', 'stopped'] })
+      .notNull()
+      .default('running'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (table) => [index('background_asks_space_status_idx').on(table.spaceId, table.status)],
+);
+
 // An item of a space's vault. `sealed` holds the value sealed with SECRETS_KEY together with the item's id, so that a
 // sealed value copied to another row does not open. `details` holds only what is not secret (how a key is sent, the
 // fixed headers); `hint` the last four characters. No route returns `sealed` or the value.

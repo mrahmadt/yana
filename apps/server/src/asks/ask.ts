@@ -48,6 +48,11 @@ const LAST_LINE =
 const MISSING = 'Answer the person with what you have, and say what is missing.';
 const LEFT_OUT =
   'Answer the person now with what you have, say what is missing, and offer to ask that assistant again.';
+// What the main assistant's model is told when an ask starts in the background.
+const BACKGROUND_NOTE =
+  'It works in the background. Tell the person in one sentence that you asked it and will tell them when it is done. Do not guess its answer and do not ask it again for the same.';
+// At most this many asks of a space run in the background at once.
+export const BACKGROUND_MAX = 3;
 // What the main assistant's model is told with an answer that the person asked for with "@Name".
 const DIRECT_NOTE =
   'The person asked this assistant directly, and its whole answer is shown to them above your reply. Do not repeat it and do not ask it again for the same. Add only what helps, in a few sentences: what it means for them, something to check (you or another assistant may check it), or what to do next. When nothing needs adding, say so in one short sentence.';
@@ -67,6 +72,8 @@ type AskContext = {
   // While an ask runs, by the id of its line: Answer now ends it (`leave`); the returned function is called when it
   // ends.
   waiting?: (lineId: string, leave: () => void) => () => void;
+  // Starts an ask in the background, once for each call (`id`): 'busy' when too many run in the space.
+  background?: (member: TeamMember, task: string, ids: { id: string; callId: string }) => Promise<'started' | 'busy'>;
 };
 
 // The names that the model chooses from: a name that two assistants share gets its place, as "Travel (2)".
@@ -112,7 +119,7 @@ const short = (text: string) => {
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 };
 
-class AskFailure extends Error {}
+export class AskFailure extends Error {}
 
 @Injectable()
 export class AskWork {
@@ -155,6 +162,14 @@ export class AskWork {
         .describe(
           'The whole task, complete in itself: it does not see this chat. Every fact, date, place, amount and preference it needs, and what to give back.',
         ),
+      ...(context.background && {
+        background: z
+          .boolean()
+          .optional()
+          .describe(
+            'true for work the person does not need in this reply: they said "tell me when it\'s done" or "no rush", or it will clearly take long. You answer now, and its answer comes back to you later.',
+          ),
+      }),
     });
     // Calls of one reply run one after another, and each one that ended (also one that a recovered reply replays)
     // is counted before the next runs.
@@ -195,6 +210,31 @@ export class AskWork {
             status: 'failed',
             summary: `Not asked again: ${member.name}`,
           };
+        if ('background' in input && input.background && context.background && callId) {
+          const started = await context.background(member, input.task, {
+            id: `${context.workflowId}:${callId}`,
+            callId,
+          });
+          if (started === 'busy')
+            return {
+              output: {
+                error: `${BACKGROUND_MAX} asks already run in the background; this one did not start.`,
+                note: 'Tell the person, and offer to ask again once one has ended.',
+              },
+              status: 'failed',
+              summary: `Not asked: ${member.name} (${BACKGROUND_MAX} asks already run)`,
+            };
+          return {
+            output: { started: true, note: BACKGROUND_NOTE },
+            status: 'done',
+            summary: `Asked ${member.name} in the background: ${short(input.task)}`,
+            ask: {
+              assistantId: member.id,
+              name: member.name,
+              background: { id: `${context.workflowId}:${callId}`, state: 'running' },
+            },
+          };
+        }
         return this.ask(context, member, input.task, {
           signal,
           askId: callId ? `${context.workflowId}:${callId}` : '',
@@ -291,7 +331,7 @@ export class AskWork {
   }
 
   // The answer of an ask that was delivered already, from its card; null when there is none.
-  private async answered(userId: string, assistantId: string, askId: string): Promise<string | null> {
+  async answered(userId: string, assistantId: string, askId: string): Promise<string | null> {
     const [row] = await this.db
       .select({ text: messages.text })
       .from(messages)
@@ -507,7 +547,12 @@ export class AskWork {
 
   // The card in the asked assistant's chat, under the chat's lock as a routine's delivery; it does not mark the chat as
   // new. Told to the person's open pages.
-  private async deliver(
+  async mainName(mainId: string): Promise<string> {
+    const [row] = await this.db.select({ name: assistants.name }).from(assistants).where(eq(assistants.id, mainId));
+    return row?.name ?? 'The main assistant';
+  }
+
+  async deliver(
     context: { userId: string; mainId: string; mainName: string },
     assistantId: string,
     askId: string,

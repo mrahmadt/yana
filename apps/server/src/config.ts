@@ -69,6 +69,7 @@ export type Config = z.output<typeof ConfigSchema> & {
   WEB_ALLOW_LOOPBACK?: boolean;
   APPROVAL_WAIT_MS?: number;
   ASK_WAIT_MS?: number;
+  BACKGROUND_ASK_MS?: number;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {

@@ -12,6 +12,7 @@ import {
 import type {
   AboutYouDecision,
   ApprovalDecision,
+  BackgroundState,
   ChatMessage,
   ChatView,
   EffortLevel,
@@ -43,6 +44,7 @@ import type pg from 'pg';
 import { LATER as ABOUT_YOU_LATER, AboutYouSuggestions, withDecisions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
 import { AskWork, directText, mentionOf, type TeamMember, teamLabels } from '../asks/ask';
+import { BackgroundAsks, type BackgroundEnd, type BackgroundRow } from '../asks/background';
 import { ComputersService } from '../computers/computers.service';
 import type { Config } from '../config';
 import { type Db, schema } from '../db';
@@ -50,6 +52,7 @@ import {
   aiUsage,
   approvals,
   assistants,
+  backgroundAsks,
   chatSummaries,
   chats,
   fileReads,
@@ -515,7 +518,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(RoutinesService) private readonly routines: RoutinesService,
     @Inject(VaultTools) private readonly vault: VaultTools,
     @Inject(AskWork) private readonly asks: AskWork,
+    @Inject(BackgroundAsks) private readonly background: BackgroundAsks,
   ) {
+    background.ended = (row, end) => this.backgroundEnded(row, end);
     setReplyRunner(
       (messageId, workflowId) => this.runWorkflow(messageId, workflowId),
       (messageId, workflowId) => this.workflowFailed(messageId, workflowId),
@@ -1017,40 +1022,58 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return this.suggestions.markMessage(userId, view(ended.row));
   }
 
-  // A background ask of the chat's assistant has ended: its notice, and the assistant's follow-up that answers it when
-  // the chat is not busy (otherwise the reply being written starts it as it ends, or the person's next reply answers
-  // it). One transaction under the chat's lock, as a reply's end.
-  async backgroundAnswered(
-    userId: string,
-    assistantId: string,
-    notice: Extract<RoutineMessage, { kind: 'answered' }>,
-    answer: string,
-  ): Promise<void> {
+  // A background ask has ended, in one transaction under the main assistant's chat lock (as a reply's end): its row,
+  // its line, the notice in the chat, and the follow-up that answers it when the chat is not busy (otherwise the reply
+  // being written starts it as it ends, or the person's next reply answers it). False when it had stopped already.
+  async backgroundEnded(row: BackgroundRow, end: BackgroundEnd): Promise<boolean> {
     const client = await this.pool.connect();
     let rows: MessageRow[] = [];
     let chat: ChatRow | undefined;
     try {
       await client.query('begin');
       const tx = drizzle(client, { schema });
-      await tx.insert(chats).values({ userId, assistantId }).onConflictDoNothing();
       [chat] = await tx
         .select()
         .from(chats)
-        .where(and(eq(chats.assistantId, assistantId), eq(chats.userId, userId)))
+        .where(and(eq(chats.assistantId, row.mainId), eq(chats.userId, row.userId)))
         .for('update');
-      if (!chat) throw new Error('No chat for this assistant');
-      const [row] = await tx
+      const state = 'answer' in end ? 'done' : 'failed';
+      const [ended] = chat
+        ? await tx
+            .update(backgroundAsks)
+            .set({ status: state, endedAt: new Date() })
+            .where(and(eq(backgroundAsks.id, row.id), eq(backgroundAsks.status, 'running')))
+            .returning()
+        : [];
+      if (!chat || !ended) {
+        await client.query('rollback');
+        return false;
+      }
+      const [asked] = await tx
+        .select({ name: assistants.name })
+        .from(assistants)
+        .where(eq(assistants.id, row.assistantId));
+      const notice: RoutineMessage = {
+        kind: 'answered',
+        askId: row.id,
+        assistantId: row.assistantId,
+        name: asked?.name ?? 'The assistant',
+        task: row.task,
+        ...('failed' in end && { failed: end.failed }),
+      };
+      const line = await this.markBackground(tx, row, state);
+      const [added] = await tx
         .insert(messages)
         .values({
           chatId: chat.id,
           role: 'assistant',
-          text: answer,
+          text: 'answer' in end ? end.answer : '',
           routine: notice,
           createdAt: sql`clock_timestamp()`,
         })
         .returning();
-      if (!row) throw new Error('The notice could not be saved');
-      rows = [row];
+      if (!added) throw new Error('The notice could not be saved');
+      rows = [...line, added];
       const [busy] = await tx
         .select({ id: messages.id })
         .from(messages)
@@ -1075,7 +1098,54 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     } finally {
       client.release();
     }
-    for (const row of rows) if (chat) this.publish(chat, row);
+    for (const each of rows) if (chat) this.publish(chat, each);
+    return true;
+  }
+
+  // Stop on a background ask's line: it ends without a notice, and its item leaves the open work.
+  async stopBackground(userId: string, askId: string): Promise<void> {
+    const stopped = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(backgroundAsks)
+        .where(and(eq(backgroundAsks.id, askId), eq(backgroundAsks.userId, userId)));
+      if (!row) throw new NotFoundException('No such ask');
+      await tx
+        .select({ id: chats.id })
+        .from(chats)
+        .where(and(eq(chats.assistantId, row.mainId), eq(chats.userId, userId)))
+        .for('update');
+      const [ended] = await tx
+        .update(backgroundAsks)
+        .set({ status: 'stopped', endedAt: new Date() })
+        .where(and(eq(backgroundAsks.id, askId), eq(backgroundAsks.status, 'running')))
+        .returning();
+      if (!ended) throw new ConflictException('This ask has already ended.');
+      return { row: ended, line: await this.markBackground(tx, ended, 'stopped') };
+    });
+    await this.background.stopped(stopped.row);
+    for (const each of stopped.line)
+      this.events.publish(userId, {
+        type: 'message',
+        chatId: each.chatId,
+        assistantId: stopped.row.mainId,
+        message: view(each),
+      });
+  }
+
+  // The state on a background ask's line in the reply that started it. A reply still being written writes its lines
+  // as it ends, and takes the state from the ask's row then.
+  private async markBackground(tx: Pick<Db, 'execute' | 'select'>, row: BackgroundRow, state: BackgroundState) {
+    const result = await tx.execute(sql`
+      update messages set tools = (
+        select jsonb_agg(
+          case when call->>'id' = ${row.callId} and call->'ask'->'background' is not null
+            then jsonb_set(call, '{ask,background,state}', to_jsonb(${state}::text)) else call end
+          order by position)
+        from jsonb_array_elements(tools) with ordinality as each(call, position))
+      where id = ${row.replyId} and status <> 'streaming' and jsonb_array_length(tools) > 0
+      returning id`);
+    return result.rows.length > 0 ? tx.select().from(messages).where(eq(messages.id, row.replyId)) : [];
   }
 
   // Answer now: the reply stops waiting for the assistant that its line (`callId`) asks, and answers with what it has.
@@ -1346,9 +1416,24 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       await client.query('begin');
       const tx = drizzle(client, { schema });
       await tx.execute(sql`select id from chats where id = ${run.chatId} for update`);
+      // Its background asks that ended while it was written: their lines say so.
+      const ended = end.tools
+        ? await tx
+            .select({ callId: backgroundAsks.callId, status: backgroundAsks.status })
+            .from(backgroundAsks)
+            .where(and(eq(backgroundAsks.replyId, run.id), ne(backgroundAsks.status, 'running')))
+        : [];
+      const tools = ended.length
+        ? (end.tools as ToolCall[]).map((call) => {
+            const state = ended.find((each) => each.callId === call.id)?.status;
+            return state && call.ask?.background
+              ? { ...call, ask: { ...call.ask, background: { ...call.ask.background, state } } }
+              : call;
+          })
+        : end.tools;
       const [row] = await tx
         .update(messages)
-        .set({ ...end, endedAt: new Date() })
+        .set({ ...end, tools, endedAt: new Date() })
         .where(this.mine(run))
         .returning({ id: messages.id });
       if (!row) {
@@ -2586,7 +2671,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         space.mainAssistantId === assistant.id ? await this.asks.team(person.id, space.id, assistant.id) : undefined,
     }));
     // "@Name" reaches the other assistants on any model; the list and the tool only with a window where they fit.
-    const roster = run.choices.team?.length ? run.choices.team : undefined;
+    // A follow-up answers a background ask's notice, with no message of the person's: it asks no one, also not by an
+    // earlier "@Name".
+    const followUp = !before.some((row) => row.role === 'user' && row.seq > answered);
+    const roster = run.choices.team?.length && !followUp ? run.choices.team : undefined;
     const team = roster && run.model.window >= OPEN_WORK_MIN_WINDOW ? roster : undefined;
     // Advanced memory: the facts recalled when the reply started. A reply begun on an older build recalls them for each
     // request and sends them in that request only, as it did.
@@ -2629,6 +2717,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       team: roster,
       // A page that the asked assistant reads: only what the person wrote in this chat, or what its own search found.
       ...(this.config.WEB_ADDRESS_RULE !== 'off' && { allowed: (url: string) => this.allowedAddress(run, url) }),
+      background: (member: TeamMember, task: string, ids: { id: string; callId: string }) =>
+        this.background.start(
+          { userId: person.id, spaceId: space.id, mainId: assistant.id, replyId: run.id },
+          member,
+          task,
+          ids,
+        ),
       waiting: (lineId: string, leave: () => void) => {
         run.asking.set(lineId, leave);
         if (run.leaving.has(lineId)) leave();
