@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowPermission, linkTarget, pageFile, serverOrigin } from './rules';
+import { allowPermission, linkTarget, noteOf, pageFile, serverOrigin } from './rules';
 
 const ORIGIN = 'http://192.168.1.73:3000';
 
@@ -45,6 +45,7 @@ describe('allowPermission', () => {
     expect(allowPermission('clipboard-read', ORIGIN, ORIGIN)).toBe(true);
     expect(allowPermission('fullscreen', ORIGIN, ORIGIN)).toBe(true);
     expect(allowPermission('fullscreen', `${ORIGIN}/`, ORIGIN)).toBe(true);
+    expect(allowPermission('notifications', ORIGIN, ORIGIN)).toBe(false);
   });
   it('gives nothing else, and nothing to another origin', () => {
     expect(allowPermission('media', ORIGIN, ORIGIN)).toBe(false);
@@ -69,5 +70,28 @@ describe('pageFile', () => {
     expect(pageFile('connect', '/assets/..%5c..%5cx')).toBeNull();
     expect(pageFile('connect', '/C:%5cWindows')).toBeNull();
     expect(pageFile('connect', '/%E0%A4%A')).toBeNull();
+  });
+});
+
+describe('noteOf', () => {
+  it('takes a notification of the page, cut to size', () => {
+    expect(noteOf({ title: 'Nora replied', body: 'Done.', tag: 'yana-1', silent: true })).toEqual({
+      title: 'Nora replied',
+      body: 'Done.',
+      tag: 'yana-1',
+      silent: true,
+    });
+    expect(noteOf({ title: 'x', body: 'b'.repeat(900), tag: 't', silent: 'yes' })).toEqual({
+      title: 'x',
+      body: 'b'.repeat(500),
+      tag: 't',
+      silent: false,
+    });
+  });
+  it('refuses anything else', () => {
+    expect(noteOf(null)).toBeNull();
+    expect(noteOf('Nora replied')).toBeNull();
+    expect(noteOf({ title: ' ', body: '', tag: 't' })).toBeNull();
+    expect(noteOf({ title: 'x', body: 1, tag: 't' })).toBeNull();
   });
 });
