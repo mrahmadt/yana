@@ -5315,3 +5315,17 @@ a.file-row-name:hover {
     padding: var(--space-12);
   }
 }
+
+/* A picture of the assistant's screen on a screen tool's line: small, whole, opens large in a new tab. */
+.screen-shot {
+  display: block;
+  inline-size: min(22rem, 100%);
+}
+
+.screen-shot img {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-control);
+}

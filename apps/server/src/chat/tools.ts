@@ -41,7 +41,7 @@ export type RunTool = {
   // Whether this call needs the person's approval, and what the card says. Null: it runs without asking. Written by code
   // from the call's input, never by the model, so the card shows what will really run. `action` completes
   // "{{name}} wants to …" and "Not allowed: …".
-  approval?: (input: unknown) => { action: string; detail?: string; keyAsk?: VaultKeyAsk } | null;
+  approval?: (input: unknown) => { action: string; detail?: string; keyAsk?: VaultKeyAsk; needsYou?: true } | null;
   completed?: (outcome: ToolOutcome) => void;
   // `signal`: aborts when the reply is stopped; `callId`: identifies a call across steps of the reply.
   // `show`: changes the line of a call that runs, as "Asking Travel…" once the call's input is known.
