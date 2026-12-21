@@ -85,7 +85,8 @@ export type ReplySpeech = { mimeType: string; data: string; pieces: number };
 
 // A tool call of a reply, as the page shows it: never what the tool was given or gave back, which can hold what the
 // person asked not to keep, only a line written for them. `offset`: the length of the reply's text when it was made.
-export type ApprovalDecision = 'allowed' | 'denied' | 'stopped' | 'replaced' | 'expired';
+// `always`: allowed, and the person chose to allow every use of the tool from now on.
+export type ApprovalDecision = 'allowed' | 'always' | 'denied' | 'stopped' | 'replaced' | 'expired';
 
 export type ToolCall = {
   id: string;
@@ -108,6 +109,10 @@ export type ToolCall = {
     decision?: ApprovalDecision;
     keyAsk?: VaultKeyAsk;
     needsYou?: true;
+    // A plugin tool's card: `always`, it may also be allowed for every use; `again`, the tool is allowed, and asks
+    // again because the reply has read outside material.
+    always?: true;
+    again?: true;
   };
   // Pages the call found or read, for the page to link: http and https only. A page read's link holds the page's
   // first pictures, as Yana's page reader found them: the only pictures that the page loads.
@@ -475,7 +480,8 @@ export const needsYouOf = (message: Pick<ChatMessage, 'status' | 'tools'>) =>
   message.status === 'streaming' && message.tools.some((call) => call.status === 'waiting');
 
 // An answer to a request for approval (`POST /api/approvals/:id`).
-export const ApprovalAnswerSchema = z.object({ decision: z.enum(['allow', 'deny']) });
+// `always`: only on a card that offers it, which also sets the tool's rule to Allow.
+export const ApprovalAnswerSchema = z.object({ decision: z.enum(['allow', 'always', 'deny']) });
 
 export function activityOf(newest: ReplyMark | null): AssistantActivity {
   if (newest?.status === 'streaming') return 'working';

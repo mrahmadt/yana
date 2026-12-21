@@ -1,4 +1,4 @@
-import { type OwnPluginInput, PLUGINS_MAX, type PluginView } from '@app/contracts';
+import { type OwnPluginInput, PLUGINS_MAX, type PluginView, type ToolRule } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../db';
@@ -50,11 +50,13 @@ export class PluginsService {
     const servers = await db.select().from(pluginServers).where(inArray(pluginServers.pluginId, ids));
     const tools = await db
       .select({
+        id: pluginTools.id,
         pluginId: pluginTools.pluginId,
         name: pluginTools.name,
         description: pluginTools.description,
         readOnly: pluginTools.readOnly,
         leftOut: pluginTools.leftOut,
+        rule: pluginTools.rule,
       })
       .from(pluginTools)
       .where(inArray(pluginTools.pluginId, ids))
@@ -73,7 +75,14 @@ export class PluginsService {
           },
           tools: tools
             .filter((tool) => tool.pluginId === row.id)
-            .map(({ name, description, readOnly, leftOut }) => ({ name, description, readOnly, leftOut })),
+            .map(({ id, name, description, readOnly, leftOut, rule }) => ({
+              id,
+              name,
+              description,
+              readOnly,
+              leftOut,
+              rule,
+            })),
         }),
       };
     });
@@ -146,7 +155,7 @@ export class PluginsService {
     });
   }
 
-  // The server tools an assistant may be offered, by plugin slug then tool name: only the usable ones.
+  // The server tools an assistant may be offered, by plugin slug then tool name: only the usable ones, not blocked.
   async serverTools(assistantId: string, db: Pick<Db, 'select'> = this.db) {
     return db
       .select({
@@ -155,25 +164,39 @@ export class PluginsService {
         plugin: plugins.name,
         slug: plugins.slug,
         name: pluginTools.name,
-        description: pluginTools.description,
-        schema: pluginTools.schema,
         hash: pluginTools.hash,
+        rule: pluginTools.rule,
+        readOnly: pluginTools.readOnly,
       })
       .from(pluginTools)
       .innerJoin(plugins, eq(plugins.id, pluginTools.pluginId))
       .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, plugins.id))
-      .where(and(eq(assistantPlugins.assistantId, assistantId), sql`${pluginTools.leftOut} is null`))
+      .where(
+        and(
+          eq(assistantPlugins.assistantId, assistantId),
+          sql`${pluginTools.leftOut} is null`,
+          ne(pluginTools.rule, 'block'),
+        ),
+      )
       .orderBy(asc(plugins.slug), asc(pluginTools.name));
   }
 
   // The saved description and schema of server tools, by id.
   async toolDefinitions(ids: string[], db: Pick<Db, 'select'> = this.db) {
-    if (ids.length === 0) return new Map<string, { description: string; schema: Record<string, unknown> }>();
+    type Definition = { description: string; schema: Record<string, unknown>; hash: string };
+    if (ids.length === 0) return new Map<string, Definition>();
     const rows = await db
-      .select({ id: pluginTools.id, description: pluginTools.description, schema: pluginTools.schema })
+      .select({
+        id: pluginTools.id,
+        description: pluginTools.description,
+        schema: pluginTools.schema,
+        hash: pluginTools.hash,
+      })
       .from(pluginTools)
       .where(inArray(pluginTools.id, ids));
-    return new Map(rows.map((row) => [row.id, { description: row.description, schema: row.schema }]));
+    return new Map<string, Definition>(
+      rows.map((row) => [row.id, { description: row.description, schema: row.schema, hash: row.hash }]),
+    );
   }
 
   // A server as a call reaches it: only while it is the person's and the assistant uses it. Null otherwise.
@@ -209,6 +232,82 @@ export class PluginsService {
         return [];
       }
     });
+  }
+
+  // A server of the person's, to read again: its address and key header. Null when it is not theirs.
+  async ownServer(userId: string, pluginId: string) {
+    const [row] = await this.db
+      .select({ address: pluginServers.address, headers: pluginServers.headers })
+      .from(pluginServers)
+      .innerJoin(plugins, eq(plugins.id, pluginServers.pluginId))
+      .where(and(eq(pluginServers.pluginId, pluginId), eq(plugins.userId, userId)));
+    if (!row) return null;
+    return { address: row.address, headers: row.headers ? this.box.openJson<Headers>(row.headers) : {} };
+  }
+
+  // A server's saved tools, to compare with what it holds now.
+  savedTools(pluginId: string) {
+    return this.db
+      .select({
+        name: pluginTools.name,
+        description: pluginTools.description,
+        hash: pluginTools.hash,
+        readOnly: pluginTools.readOnly,
+      })
+      .from(pluginTools)
+      .where(eq(pluginTools.pluginId, pluginId));
+  }
+
+  // Saves a server's tools as they are now: new and changed ones ask again (their rule goes back to Ask), gone ones
+  // are removed, the rest keep their rule. A reply that began before and is rebuilt finds a changed tool gone.
+  async acceptTools(userId: string, pluginId: string, read: { name: string; tools: ServerTool[] }) {
+    return this.db.transaction(async (tx) => {
+      const [owned] = await tx
+        .select({ id: plugins.id })
+        .from(plugins)
+        .where(and(eq(plugins.id, pluginId), eq(plugins.userId, userId)))
+        .for('update');
+      if (!owned) return null;
+      const saved = await tx
+        .select({ id: pluginTools.id, name: pluginTools.name, hash: pluginTools.hash, readOnly: pluginTools.readOnly })
+        .from(pluginTools)
+        .where(eq(pluginTools.pluginId, pluginId));
+      const gone = saved.filter((tool) => !read.tools.some((each) => each.name === tool.name)).map((tool) => tool.id);
+      if (gone.length > 0) await tx.delete(pluginTools).where(inArray(pluginTools.id, gone));
+      for (const tool of read.tools) {
+        const before = saved.find((each) => each.name === tool.name);
+        if (before?.hash === tool.hash && before.readOnly === tool.readOnly) continue;
+        const values = {
+          description: tool.description,
+          schema: tool.schema,
+          readOnly: tool.readOnly,
+          hash: tool.hash,
+          leftOut: tool.leftOut,
+          rule: 'ask' as const,
+        };
+        if (before) await tx.update(pluginTools).set(values).where(eq(pluginTools.id, before.id));
+        else await tx.insert(pluginTools).values({ ...values, pluginId, name: tool.name });
+      }
+      await tx.update(pluginServers).set({ serverName: read.name }).where(eq(pluginServers.pluginId, pluginId));
+      await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
+      return (await this.one(userId, pluginId, tx)) as PluginView;
+    });
+  }
+
+  // Sets what a call of one of the person's server tools does. False when the tool is not theirs.
+  async setRule(userId: string, pluginId: string, toolId: string, rule: ToolRule): Promise<boolean> {
+    const changed = await this.db
+      .update(pluginTools)
+      .set({ rule })
+      .where(
+        and(
+          eq(pluginTools.id, toolId),
+          eq(pluginTools.pluginId, pluginId),
+          sql`${pluginTools.pluginId} in (select id from ${plugins} where user_id = ${userId})`,
+        ),
+      )
+      .returning({ id: pluginTools.id });
+    return changed.length > 0;
   }
 
   // The last error a call to a server met, or null once a call worked again.
