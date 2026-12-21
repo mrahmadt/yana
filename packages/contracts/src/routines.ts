@@ -289,5 +289,7 @@ export type RoutineRun = {
   // Requests to the routine's address that this run handled.
   events: number;
   status: 'running' | 'complete' | 'stopped' | 'failed' | 'quiet' | 'skipped';
+  // Skipped because the phone's report of an arrival or departure came too late.
+  late?: boolean;
   usage?: UsageTotals;
 };

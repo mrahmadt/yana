@@ -492,6 +492,7 @@
       "byYou": "Started by you",
       "late": "Due {{at}}; started late",
       "skippedWhy": "The previous run was still working.",
+      "skippedLate": "The phone’s report of the arrival or departure came more than 10 minutes late.",
       "seconds": "{{amount}} s",
       "minutes": "{{amount}} min",
       "nowWaiting": "Waiting for the AI service",

@@ -16,5 +16,6 @@ export const runView = (run: typeof routineRuns.$inferSelect, usage?: RoutineRun
   manual: run.manual,
   events: run.events,
   status: run.status,
+  ...(run.late && { late: true }),
   usage,
 });
