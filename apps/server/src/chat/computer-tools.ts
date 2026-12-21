@@ -120,6 +120,12 @@ export function computerTools(options: {
       const code = error instanceof ComputerServiceError ? error.code : '';
       if (signal.aborted || code === 'stopped')
         return failed('The reply was stopped, so the command was ended.', `\`${line}\` stopped`, 'stopped');
+      if (code === 'ended')
+        return failed(
+          'Your computer was stopped, restarted or rebuilt from its settings, so the command was ended.',
+          `\`${line}\` stopped`,
+          'stopped',
+        );
       if (code === 'lost')
         return failed(
           'The command was sent, but its result did not come back. Check what it did before running it again.',

@@ -663,7 +663,7 @@ export const AssistantComputerPage = withAssistant(function ComputerPage({ assis
   const working = busy !== null;
   return (
     <Page assistant={assistant} title={t('assistantSettings.computer.title')}>
-      <section className="stack-16">
+      <section className="stack">
         <Switch
           label={t('assistantSettings.computer.switch')}
           description={t('assistantSettings.computer.switchText', { name: assistant.name })}
@@ -730,7 +730,10 @@ export const AssistantComputerPage = withAssistant(function ComputerPage({ assis
             </div>
             <p className="supporting">
               {state === 'problem'
-                ? t('assistantSettings.computer.problemText', { problem: view.problem ?? '', name: assistant.name })
+                ? t('assistantSettings.computer.problemText', {
+                    problem: (view.problem ?? '').replace(/\.$/, ''),
+                    name: assistant.name,
+                  })
                 : !assistant.computer && state !== 'ready'
                   ? t('assistantSettings.computer.stateText.disabled')
                   : state === 'ready' && assistant.alwaysOn
@@ -766,7 +769,8 @@ export const AssistantComputerPage = withAssistant(function ComputerPage({ assis
                   </Button>
                   <Button
                     busy={busy === 'stop'}
-                    disabled={state !== 'ready' || working}
+                    disabled={state !== 'ready' || assistant.alwaysOn || working}
+                    title={assistant.alwaysOn ? t('assistantSettings.computer.stopAlwaysOn') : undefined}
                     onClick={() => void act('stop', () => api('POST', `${path}/stop`))}
                   >
                     {t('assistantSettings.computer.stop')}
