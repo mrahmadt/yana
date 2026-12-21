@@ -175,10 +175,19 @@ export function computerTools(options: {
     return posix.normalize(home.startsWith('/') ? home : `${cwd}/${home}`).replace(/(.)\/+$/, '$1');
   };
   const versionOf = (path: string) => versions.get(at(path));
-  const inQueue = <T>(work: () => Promise<T>): Promise<T> => {
-    const turn = queue.then(work);
+  const inQueue = (work: () => Promise<ToolOutcome>): Promise<ToolOutcome> => {
+    const turn = queue.then(work).then(withNotice);
     queue = turn.catch(() => {});
     return turn;
+  };
+  // After a rebuild or an update, the next call says once that programs installed with sudo are gone: to the model, and
+  // on a line above the call.
+  const withNotice = async (outcome: ToolOutcome): Promise<ToolOutcome> => {
+    const notice = await options.computers.takeNotice(options.assistantId).catch(() => null);
+    if (!notice) return outcome;
+    const said = `Your computer was ${notice} since you last used it: it has a new system. Files in your home and /shared are kept; programs installed with sudo are gone, so install them again if you need them.`;
+    const output = outcome.output && typeof outcome.output === 'object' ? outcome.output : { result: outcome.output };
+    return { ...outcome, output: { computer: said, ...output }, computerNote: notice };
   };
 
   // A file tool: the request to the computer, then what the model and the page get from its answer.

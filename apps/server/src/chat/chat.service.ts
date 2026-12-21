@@ -438,6 +438,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.aboutYou && { aboutYou: outcome.aboutYou }),
   ...(outcome.computer && { computer: outcome.computer }),
   ...(outcome.computerFile && { computerFile: outcome.computerFile }),
+  ...(outcome.computerNote && { computerNote: outcome.computerNote }),
   ...(outcome.ask && { ask: outcome.ask }),
 });
 

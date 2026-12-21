@@ -101,6 +101,22 @@ export function sawReply(queryClient: QueryClient, assistantId: string, read: Re
 
 // Exported for tests.
 export function heard(queryClient: QueryClient, event: ChatEvent) {
+  if (event.type === 'computer') {
+    // The computer's Problem mark: in the lists, and on its Computer page.
+    for (const [key, list] of queryClient.getQueriesData<AssistantView[]>({ queryKey: ['assistants'] })) {
+      if (!list?.some((assistant) => assistant.id === event.assistantId)) continue;
+      queryClient.setQueryData<AssistantView[]>(
+        key,
+        list.map(({ computerProblem: _was, ...assistant }) =>
+          assistant.id !== event.assistantId
+            ? { ...assistant, ...(_was && { computerProblem: _was }) }
+            : { ...assistant, ...(event.problem && { computerProblem: true as const }) },
+        ),
+      );
+    }
+    void queryClient.invalidateQueries({ queryKey: ['computer', event.assistantId] });
+    return;
+  }
   if (event.type === 'read' || event.type === 'reset') {
     learn(event.assistantId, event);
     // A reset can leave a saved reply open in another tab as the only copy.

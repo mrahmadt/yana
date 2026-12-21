@@ -11,6 +11,7 @@ import {
   KeyRound,
   LogOut,
   MessagesSquare,
+  MonitorX,
   Pause,
   Plus,
   Server,
@@ -179,6 +180,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
             assistant.name,
             main && t('sidebar.state.main'),
             activityState(activity),
+            assistant.computerProblem && t('assistantSettings.computer.problemMark'),
             unread && t('sidebar.state.newReply'),
           ].filter(Boolean);
           return (
@@ -187,6 +189,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
               <span className="nav-name">{assistant.name}</span>
               {(main ||
                 unread ||
+                assistant.computerProblem ||
                 activity === 'couldnt-finish' ||
                 activity === 'paused' ||
                 activity === 'needs-you') && (
@@ -194,6 +197,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
                   {activity === 'needs-you' && <Hand size={16} className="nav-needs" />}
                   {activity === 'couldnt-finish' && <CircleAlert size={16} className="nav-alert" />}
                   {activity === 'paused' && <Pause size={16} />}
+                  {assistant.computerProblem && <MonitorX size={16} className="nav-alert" />}
                   {unread && <span className="unread-dot" />}
                   {main && <House size={16} />}
                 </span>

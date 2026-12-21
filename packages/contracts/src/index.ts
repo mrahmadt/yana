@@ -328,6 +328,8 @@ export type AssistantView = {
   // A reminder can arrive while an earlier reply is still streaming. Reading one does not read the other.
   routineSeq?: number;
   read: ReadMark;
+  // Its computer is in Problem.
+  computerProblem?: true;
 };
 export type Me = {
   user: {
@@ -464,6 +466,10 @@ export const AssistantUpdateSchema = FirstAssistantSchema.omit({ photo: true })
     describeFiles: z.boolean(),
     // Whether it has a computer of its own.
     computer: z.boolean(),
+    // Its computer's size; null: the server's default.
+    computerSize: z.enum(['small', 'standard', 'large', 'custom']).nullable(),
+    // Whether its computer stays awake.
+    alwaysOn: z.boolean(),
   })
   .partial();
 export type AssistantUpdate = z.output<typeof AssistantUpdateSchema>;
@@ -479,6 +485,10 @@ export type AssistantDetail = AssistantView & {
   describeFiles?: boolean;
   // Whether it has a computer of its own.
   computer: boolean;
+  // Its computer's size; null: the server's default.
+  computerSize: ComputerSize | null;
+  // Whether its computer stays awake when it is not used.
+  alwaysOn: boolean;
 };
 
 // What a person can choose for an assistant: the connections' models, without the connections' details, and what
@@ -536,6 +546,14 @@ export type ComputerView = {
   state: ComputerState;
   problem: string | null;
   off: ComputerOffReason | null;
+  // The sizes this assistant may choose, with the server's default, and what fits this server.
+  sizes?: ComputerSizeChoices;
+};
+
+export type ComputerSizeChoices = {
+  default: ComputerSize;
+  // Each size's CPUs and memory; custom only when the admin set it.
+  sizes: { size: ComputerSize; cpus: number; memoryGb: number; fits: boolean }[];
 };
 
 // Help me write About you: up to ten questions, then a draft.
