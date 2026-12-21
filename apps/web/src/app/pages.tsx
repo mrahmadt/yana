@@ -1,7 +1,7 @@
 import { type AiDefaultsView, type AssistantView, type SpaceView, stateOf, teamLabels } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, FolderOpen, MonitorX, Settings } from 'lucide-react';
-import { useMemo, useRef } from 'react';
+import { Bookmark, FolderOpen, Monitor, MonitorX, Settings } from 'lucide-react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api } from '../api';
@@ -18,6 +18,9 @@ import { useAssistants } from './data';
 import { useSavedMarks } from './saved-replies';
 import type { ShellContext } from './shell';
 import { FirstSpace } from './shell';
+
+// The screen view and noVNC load when the screen is first opened.
+const ScreenPanel = lazy(() => import('../chat/screen-panel').then((module) => ({ default: module.ScreenPanel })));
 
 // A space's address opens its main assistant.
 export function SpaceHome() {
@@ -82,6 +85,7 @@ function AssistantChat({
   const navigate = useNavigate();
   // Load both on the same visit, but show messages only once the assistant matches the space.
   const chat = useChat(assistantId, space.id);
+  const [screenOpen, setScreenOpen] = useState(false);
   const assistant = useQuery({
     queryKey: ['assistant', assistantId],
     queryFn: () => api<AssistantView>('GET', `/api/assistants/${assistantId}`),
@@ -126,6 +130,17 @@ function AssistantChat({
         )}
         {words && <span className="supporting">{words}</span>}
         <span className="grow" />
+        {view.computerOn && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t('screen.open')}
+            title={t('screen.open')}
+            onClick={() => setScreenOpen(true)}
+          >
+            <Monitor size={18} aria-hidden="true" />
+          </button>
+        )}
         <RowMenu
           label={t('pages.optionsFor', { name: view.name })}
           items={[
@@ -151,6 +166,11 @@ function AssistantChat({
           ]}
         />
       </header>
+      {view.computerOn && screenOpen && (
+        <Suspense fallback={null}>
+          <ScreenPanel assistant={view} open onClose={() => setScreenOpen(false)} />
+        </Suspense>
+      )}
       {saved.isError && !saved.data && (
         <Notice tone="error">
           <p>{t('savedReplies.loadFailed')}</p>
