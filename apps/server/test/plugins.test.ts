@@ -776,7 +776,7 @@ describe('accounts of a server', () => {
     ai.script.push({ text: 'Hello.' });
     await chat.say('Again');
     const now = (ai.requests.at(-1)?.tools as Offered[] | undefined)?.find((tool) => tool.function.name === name);
-    expect(JSON.stringify(now?.function.parameters)).toContain('"enum":["Work"]');
+    expect(JSON.stringify(now?.function.parameters)).toContain('"const":"Work"');
     expect(now?.function.description).toContain('Accounts: Work.');
   });
 });
