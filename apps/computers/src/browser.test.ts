@@ -52,6 +52,10 @@ type Fake = {
   files?: Record<string, number>;
   contentType?: string;
   restarted?: boolean;
+  // How many file fields the page has, and the selector the page gives for its hidden one.
+  fileFields?: number;
+  fileField?: string;
+  downloadsSeen?: { files?: Map<string, number> };
 };
 
 function fake(options: Fake) {
@@ -114,6 +118,7 @@ function fake(options: Fake) {
     }
     if (name === 'upload') return ok({ uploaded: command.length - 2 });
     if (name === 'eval' && a === 'document.contentType') return ok({ result: options.contentType ?? 'text/html' });
+    if (name === 'eval' && a?.includes('CSS.escape')) return ok({ result: options.fileField ?? '' });
     if (name === 'eval' && a?.includes('link.download')) {
       downloads = [...downloads, { name: 'invoice.pdf', size: 2048, mtime: 99 }];
       return ok({ result: true });
@@ -128,6 +133,7 @@ function fake(options: Fake) {
           text: options.text ?? 'Hello page',
           masked: options.masked ?? [],
           type: options.contentType ?? 'text/html',
+          files: options.fileFields ?? 0,
         },
       });
     if (name === 'snapshot') {
@@ -165,6 +171,7 @@ function fake(options: Fake) {
       }),
     }),
     saved: new Map(),
+    ...(options.downloadsSeen && { downloadsSeen: options.downloadsSeen }),
     batch: async (commands, batchOptions) => {
       const results: AbResult[] = [];
       for (const command of commands) {
@@ -679,6 +686,21 @@ describe('uploads', () => {
     expect(sent).toContainEqual(['upload', '@e3', '/home/yana/photo.jpg']);
   });
 
+  it('a site’s own button for a hidden file field, or no number for the page’s only one, attaches to it', async () => {
+    const button = fake({ tree, fileField: '#f', files: { '/home/yana/photo.jpg': 1 }, fileFields: 1 });
+    expect(await button.browser.act([{ kind: 'upload', ref: 'e3', paths: ['~/photo.jpg'] }])).toMatchObject({
+      ok: true,
+      targets: [{ role: 'button', name: 'Attach' }],
+    });
+    expect(button.sent).toContainEqual(['upload', '#f', '/home/yana/photo.jpg']);
+    const bare = fake({ tree, fileField: 'input[type=file]', files: { '/home/yana/photo.jpg': 1 }, fileFields: 1 });
+    expect(await bare.browser.act([{ kind: 'upload', paths: ['~/photo.jpg'] }])).toMatchObject({ ok: true });
+    expect(bare.sent).toContainEqual(['upload', 'input[type=file]', '/home/yana/photo.jpg']);
+    expect((await bare.browser.read()).page).toContain(
+      '[file fields on this page: 1. Attach files with an upload step; its ref may be left out.]',
+    );
+  });
+
   it('a missing file, a big file or an element that takes no files: nothing attached', async () => {
     const missing = fake({ tree, attrs: { e3: { type: 'file' } } });
     expect(await missing.browser.act([{ kind: 'upload', ref: 'e3', paths: ['~/gone.jpg'] }])).toMatchObject({
@@ -718,6 +740,43 @@ describe('downloads and PDFs', () => {
     vi.useRealTimers();
   });
 
+  it('a download that was going before the call is neither waited for nor listed again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const started = Date.now();
+    const { browser } = fake({
+      tree: FORM,
+      downloads: [{ name: 'movie.mp4.crdownload', size: 1, mtime: 1 }],
+      downloadsAfter: { 'click @e8': [{ name: 'movie.mp4.crdownload', size: 2, mtime: 2 }] },
+    });
+    expect((await browser.act([{ kind: 'click', ref: 'e8' }])).downloads).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(5_000);
+    vi.useRealTimers();
+  });
+
+  it('a download that arrived after a call is named by the next call', async () => {
+    const seen = { files: undefined };
+    const first = fake({ tree: FORM, downloadsSeen: seen, downloads: [{ name: 'old.txt', size: 1, mtime: 1 }] });
+    expect((await first.browser.act([{ kind: 'click', ref: 'e8' }])).downloads).toBeUndefined();
+    const next = fake({
+      tree: FORM,
+      downloadsSeen: seen,
+      downloads: [
+        { name: 'old.txt', size: 1, mtime: 1 },
+        { name: 'export.csv', size: 9, mtime: 2 },
+      ],
+    });
+    expect((await next.browser.act([{ kind: 'press', key: 'Tab' }])).downloads).toEqual([
+      { name: 'export.csv', path: '~/Downloads/export.csv', size: 9, done: true },
+    ]);
+  });
+
+  it('a PDF a click opened is named as its saved copy, not again as a download', async () => {
+    const { browser } = fake({ tree: FORM, contentType: 'application/pdf', url: 'https://x.example/inv.pdf' });
+    const answer = await browser.act([{ kind: 'click', ref: 'e8' }]);
+    expect(answer).toMatchObject({ saved: { path: '~/Downloads/invoice.pdf' } });
+    expect(answer.downloads).toBeUndefined();
+  });
+
   it('a PDF in front is saved once for reading, and named again when read again', async () => {
     const { browser, sent } = fake({ tree: FORM, contentType: 'application/pdf', url: 'https://x.example/inv.pdf' });
     const first = await browser.read();
@@ -748,15 +807,27 @@ describe('tabs', () => {
     ]);
   });
 
-  it('switches to a tab and reads it; closes one, never the last; an unknown id lists the tabs', async () => {
-    const { browser, sent, tabs } = fake({ tree: FORM });
-    const switched = await browser.tabs('switch', 't2'.toUpperCase().replace('T', 'T'));
-    expect(switched).toMatchObject({ ok: true, tab: { id: 'T2', front: true } });
+  it('switches to a tab and reads it; closes one, never the last; a short or unknown id lists the tabs', async () => {
+    const one = 'AAAA1111BBBB';
+    const two = 'CCCC2222DDDD';
+    const { browser, sent, tabs } = fake({
+      tree: FORM,
+      tabs: [
+        { tabId: 't1', targetId: one },
+        { tabId: 't2', targetId: two },
+      ],
+      front: { id: one, url: 'https://example.com/', title: 'Example' },
+      activeTab: one,
+    });
+    expect(await browser.tabs('switch', 'cccc2222')).toMatchObject({ ok: true, tab: { id: 'CCCC2222', front: true } });
     expect(sent).toContainEqual(['tab', 't2']);
-    expect(await browser.tabs('close', 'T1')).toMatchObject({ ok: true, tab: { id: 'T1' } });
-    expect(tabs().map((tab) => tab.targetId)).toEqual(['T2']);
-    expect(await browser.tabs('close', 'T2')).toMatchObject({ ok: false, error: LAST_TAB });
-    expect(await browser.tabs('switch', 'ZZ')).toMatchObject({ ok: false, tabs: [{ id: 'T2' }] });
+    expect(await browser.tabs('close', 'C')).toMatchObject({
+      ok: false,
+      tabs: [{ id: 'AAAA1111' }, { id: 'CCCC2222' }],
+    });
+    expect(await browser.tabs('close', 'AAAA1111')).toMatchObject({ ok: true, tab: { id: 'AAAA1111' } });
+    expect(tabs().map((tab) => tab.targetId)).toEqual([two]);
+    expect(await browser.tabs('close', 'CCCC2222')).toMatchObject({ ok: false, error: LAST_TAB });
   });
 
   it('a tab a step opened is said, and read as the tab in front', async () => {

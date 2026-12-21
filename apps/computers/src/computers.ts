@@ -358,6 +358,8 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
 
   // PDFs each computer's browser saved, by address, so that reading one again names its copy.
   const savedPdfs = new Map<string, Map<string, SavedPdf>>();
+  // ~/Downloads of each computer as its last browser call left it.
+  const seenDownloads = new Map<string, { files?: Map<string, number> }>();
 
   // The assistant's browser tools on the computer's Chrome (yana-page in the image, as yana): open an address, read the
   // page, act on it, or work with its tabs. agent-browser's commands go on standard input.
@@ -384,8 +386,11 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
     };
     const saved = savedPdfs.get(assistantId) ?? new Map<string, SavedPdf>();
     savedPdfs.set(assistantId, saved);
+    const downloadsSeen = seenDownloads.get(assistantId) ?? {};
+    seenDownloads.set(assistantId, downloadsSeen);
     const page = pageBrowser({
       saved,
+      downloadsSeen,
       front: () => json('front', 45_000),
       restart: () => json('restart', 45_000),
       files: (paths) => json('files', 15_000, JSON.stringify(paths ?? [])),

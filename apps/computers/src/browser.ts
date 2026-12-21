@@ -30,6 +30,8 @@ export type Page = {
   files(paths?: string[]): Promise<Files>;
   // PDFs already saved on this computer, by address.
   saved?: Map<string, SavedPdf>;
+  // ~/Downloads as the last call left it, so that a download that arrived after a call is named by the next one.
+  downloadsSeen?: { files?: Map<string, number> };
   sleep?(ms: number): Promise<void>;
 };
 
@@ -38,7 +40,7 @@ export type BrowserStep =
   | { kind: 'fill'; ref: string; text: string }
   | { kind: 'type'; ref: string; text: string }
   | { kind: 'press'; key: string }
-  | { kind: 'upload'; ref: string; paths: string[] }
+  | { kind: 'upload'; ref?: string; paths: string[] }
   | { kind: 'answer'; choice: 'ok' | 'cancel'; text?: string };
 
 // A file that arrived in ~/Downloads during a call; `done` false while Chrome still downloads it.
@@ -108,7 +110,8 @@ export const NOT_LOADED =
   'The page did not load: the browser shows its own error page. Check the address, or try again.';
 export const OUT_OF_TIME = 'The steps took too long, so the rest were not done. Read the page before going on.';
 export const NO_QUESTION = 'The page is not asking a question, so there is nothing to answer.';
-export const NOT_FILE_FIELD = 'That element does not take files, so nothing was attached. Use the file field’s number.';
+export const NOT_FILE_FIELD =
+  'That element does not take files, and the page has no single file field it could mean, so nothing was attached. Use the file field’s number.';
 export const LAST_TAB = 'This is the last tab, so it was not closed.';
 export const RESTARTED = 'The browser did not answer, so it was restarted; its tabs were opened again.';
 export const questionText = (question: Question) =>
@@ -120,7 +123,7 @@ const MAX_DOWNLOADS = 10;
 // How long a call waits for downloads it started, and for a PDF's copy.
 const DOWNLOAD_WAIT_MS = 15_000;
 // An act stops starting new steps after this long, so that its answer comes back in time.
-const ACT_LIMIT_MS = 150_000;
+const ACT_LIMIT_MS = 120_000;
 
 // agent-browser's refusals made before anything reached the page: the step is certainly not done.
 const SETTLED = [
@@ -177,7 +180,8 @@ export function wrongSteps(steps: unknown): string | null {
       continue;
     }
     if (kind === 'upload') {
-      if (typeof ref !== 'string' || !/^e\d+$/.test(ref)) return `${at}: upload needs ref, the file field’s number.`;
+      if (ref !== undefined && (typeof ref !== 'string' || !/^e\d+$/.test(ref)))
+        return `${at}: upload's ref is an element number, as e12, or left out for the page's only file field.`;
       if (!Array.isArray(paths) || !paths.length || paths.length > MAX_UPLOADS)
         return `${at}: upload needs paths, one to ${MAX_UPLOADS} files on your computer.`;
       if (paths.some((path) => typeof path !== 'string' || !path.trim() || path.length > 1_000))
@@ -447,6 +451,7 @@ const PAGE_STATE = `(() => ({
   title: (document.title || '').slice(0, 200),
   ready: document.readyState,
   type: document.contentType,
+  files: document.querySelectorAll('input[type=file]').length,
   text: (document.body?.innerText || '').slice(0, ${PAGE_TEXT_MAX}),
   masked: [...document.querySelectorAll('input, textarea')]
     .filter((el) => el.value && (el.type === 'password' || getComputedStyle(el).webkitTextSecurity !== 'none'))
@@ -467,7 +472,23 @@ const SETTLE = (ms: number, pause: number) => `(async () => {
   return false;
 })()`;
 
-type PageState = { url?: string; title?: string; ready?: string; type?: string; text?: string; masked?: string[] };
+type PageState = {
+  url?: string;
+  title?: string;
+  ready?: string;
+  type?: string;
+  files?: number;
+  text?: string;
+  masked?: string[];
+};
+// A CSS selector for the file field with this id, or for the page's only file field; '' when there is none.
+const FILE_FIELD = (id: string) => `(() => {
+  const id = ${JSON.stringify(id)};
+  const named = id && document.getElementById(id);
+  if (named && named.matches('input[type=file]')) return '#' + CSS.escape(id);
+  const all = document.querySelectorAll('input[type=file]');
+  return all.length === 1 ? 'input[type=file]' : '';
+})()`;
 type AbTab = { active?: boolean; tabId?: string; targetId?: string; title?: string; url?: string };
 
 // Asks Chrome to save the page in front (a PDF it shows) to ~/Downloads, with the page's own sign-in.
@@ -638,6 +659,9 @@ export function pageBrowser(page: Page) {
       shown.length < controls.length
         ? `[controls: showing ${shown.length} of ${controls.length}. Read with a query to find the rest.]\n`
         : '';
+    const fields = Number(state.files ?? 0);
+    if (fields > 0)
+      notices += `[file fields on this page: ${fields}. Attach files with an upload step${fields === 1 ? '; its ref may be left out' : ''}.]\n`;
     const text = String(state.text ?? '');
     const room = Math.max(MIN_TEXT, TREE_BUDGET - sent(listing) - sent(notices) - 200);
     let cut = text.length;
@@ -688,8 +712,19 @@ export function pageBrowser(page: Page) {
     return { node, secret: kind === 'password', type: kind };
   }
 
-  // The files in ~/Downloads now, by name, to find what a call downloaded.
-  async function downloadsNow(): Promise<Map<string, number>> {
+  // The file field a site hides behind its own button or label: the one the label names, or the page's only one.
+  async function fileField(ref: string): Promise<string | null> {
+    const [named] = ref ? await page.batch([['get', 'attr', `@${ref}`, 'for']], { bail: false }) : [];
+    const id = typeof named?.result?.value === 'string' ? named.result.value : '';
+    const [found] = await page.batch([['eval', FILE_FIELD(id)]], { bail: false });
+    const selector = found?.result?.result;
+    return typeof selector === 'string' && selector ? selector : null;
+  }
+
+  // The files in ~/Downloads before a call, by name, to find what it downloaded: as the last call left them.
+  async function downloadsNow(fresh = false): Promise<Map<string, number>> {
+    const seen = page.downloadsSeen?.files;
+    if (seen && !fresh) return new Map(seen);
     try {
       return new Map((await page.files()).downloads.map((file) => [file.name, file.mtime]));
     } catch {
@@ -707,10 +742,15 @@ export function pageBrowser(page: Page) {
       } catch {
         return [];
       }
-      const fresh = files.filter((file) => before.get(file.name) !== file.mtime);
+      // A partial file of a download that was going before the call is not this call's: Chrome finishes it.
+      const partial = (name: string) => PARTIAL.test(name) || name.startsWith('.');
+      const fresh = files.filter(
+        (file) => before.get(file.name) !== file.mtime && !(partial(file.name) && before.has(file.name)),
+      );
       // Chrome writes a hidden file first (.com.google.Chrome.…), then names it: still going, never listed.
-      const going = fresh.some((file) => PARTIAL.test(file.name) || file.name.startsWith('.'));
-      if (!going || Date.now() >= end)
+      const going = fresh.some((file) => partial(file.name));
+      if (!going || Date.now() >= end) {
+        if (page.downloadsSeen) page.downloadsSeen.files = new Map(files.map((file) => [file.name, file.mtime]));
         return fresh
           .filter((file) => !file.name.startsWith('.'))
           .sort((a, b) => a.mtime - b.mtime)
@@ -721,12 +761,15 @@ export function pageBrowser(page: Page) {
             size: file.size,
             done: !PARTIAL.test(file.name),
           }));
+      }
       await sleep(500);
     }
   }
 
   // Notes for the tabs a call's steps opened; more than three are closed as pop-ups.
   async function openedTabs(before: AbTab[]) {
+    // Tabs a started browser is still restoring are not the page's.
+    if (said.started || said.restarted) return;
     const known = new Set(before.map((tab) => tab.targetId));
     const fresh = (await tabsNow()).filter((tab) => tab.targetId && !known.has(tab.targetId));
     if (!fresh.length) return;
@@ -806,7 +849,7 @@ export function pageBrowser(page: Page) {
     // The page as it is now, with what arrived and what the call met. With a question open, the page cannot be read.
     const after = async (answer: BrowserAnswer, settleMs: number): Promise<BrowserAnswer> => {
       await openedTabs(attached.tabs).catch(() => {});
-      const downloads = await downloaded(downloadsBefore);
+      const restartedBefore = said.restarted;
       let now: BrowserAnswer;
       try {
         const front = await attach();
@@ -819,6 +862,12 @@ export function pageBrowser(page: Page) {
       } catch {
         now = {} as BrowserAnswer;
       }
+      if (said.restarted && !restartedBefore)
+        said.notes.push(
+          'The browser stopped answering after your steps and was restarted, so the page may not show their result. Do not repeat them: read the page to check.',
+        );
+      // Listed after the read, so that a download the site prepared first is found; a PDF's copy is named once.
+      const downloads = (await downloaded(downloadsBefore)).filter((file) => file.path !== now.saved?.path);
       const asking = now.question;
       return {
         ...now,
@@ -862,44 +911,51 @@ export function pageBrowser(page: Page) {
           targets.push(null);
           uncertain = true;
           await batch([['press', step.key]]);
-        } else {
-          const { node, secret, type } = await control(step.ref, step.kind !== 'click');
-          targets.push({ role: node.role, name: node.name, ...(secret && { secret: true as const }) });
-          if (step.kind === 'upload') {
-            if (type !== 'file') throw new Settled(NOT_FILE_FIELD);
-            const { paths } = await page.files(step.paths);
-            const missing = paths.find((file) => file.missing);
-            if (missing)
-              throw new Settled(`There is no file ${missing.path} on your computer, so nothing was attached.`);
-            const big = paths.find((file) => !file.missing && file.size > UPLOAD_MAX_BYTES);
-            if (big) throw new Settled(`${big.path} is larger than 100 MB, so nothing was attached.`);
-            uncertain = true;
-            await batch([['upload', `@${step.ref}`, ...paths.map((file) => file.path)]]);
+        } else if (step.kind === 'upload') {
+          // The file field by its number, through the button or label a site shows for it, or the page's only one.
+          let field: string | null;
+          if (step.ref) {
+            const { node, type } = await control(step.ref, true);
+            targets.push({ role: node.role, name: node.name });
+            field = type === 'file' ? `@${step.ref}` : await fileField(step.ref);
           } else {
-            const select = nativeOptions(node).length > 0;
-            uncertain = true;
-            if (step.kind === 'click') await batch([[select ? 'focus' : 'click', `@${step.ref}`]]);
-            else if (step.kind === 'fill' && select) await batch([['select', `@${step.ref}`, step.text]]);
-            else {
-              // What the field holds: its value, or the text of a rich-text box, which has none.
-              const [, value, text] = await batch(
-                [
-                  step.kind === 'fill'
-                    ? ['fill', `@${step.ref}`, step.text]
-                    : ['type', `@${step.ref}`, '--clear', '--', step.text],
-                  ['get', 'value', `@${step.ref}`],
-                  ['get', 'text', `@${step.ref}`],
-                ],
-                true,
-              );
-              const held = String(value?.result?.value || text?.result?.text || '');
-              if (step.text.trim() && !held) throw new NotKept(NOT_KEPT);
-              // A field that formats its text (spaces, dashes) has kept it when its letters and digits are the same.
-              if (step.kind === 'fill' && step.text.trim() && letters(held) !== letters(step.text))
-                throw new Error(NOT_KEPT);
-            }
-            typed = step.kind !== 'click' && !select;
+            targets.push(null);
+            field = await fileField('');
           }
+          if (!field) throw new Settled(NOT_FILE_FIELD);
+          const { paths } = await page.files(step.paths);
+          const missing = paths.find((file) => file.missing);
+          if (missing) throw new Settled(`There is no file ${missing.path} on your computer, so nothing was attached.`);
+          const big = paths.find((file) => !file.missing && file.size > UPLOAD_MAX_BYTES);
+          if (big) throw new Settled(`${big.path} is larger than 100 MB, so nothing was attached.`);
+          uncertain = true;
+          await batch([['upload', field, ...paths.map((file) => file.path)]]);
+        } else {
+          const { node, secret } = await control(step.ref, step.kind !== 'click');
+          targets.push({ role: node.role, name: node.name, ...(secret && { secret: true as const }) });
+          const select = nativeOptions(node).length > 0;
+          uncertain = true;
+          if (step.kind === 'click') await batch([[select ? 'focus' : 'click', `@${step.ref}`]]);
+          else if (step.kind === 'fill' && select) await batch([['select', `@${step.ref}`, step.text]]);
+          else {
+            // What the field holds: its value, or the text of a rich-text box, which has none.
+            const [, value, text] = await batch(
+              [
+                step.kind === 'fill'
+                  ? ['fill', `@${step.ref}`, step.text]
+                  : ['type', `@${step.ref}`, '--clear', '--', step.text],
+                ['get', 'value', `@${step.ref}`],
+                ['get', 'text', `@${step.ref}`],
+              ],
+              true,
+            );
+            const held = String(value?.result?.value || text?.result?.text || '');
+            if (step.text.trim() && !held) throw new NotKept(NOT_KEPT);
+            // A field that formats its text (spaces, dashes) has kept it when its letters and digits are the same.
+            if (step.kind === 'fill' && step.text.trim() && letters(held) !== letters(step.text))
+              throw new Error(NOT_KEPT);
+          }
+          typed = step.kind !== 'click' && !select;
         }
         completed++;
         uncertain = false;
@@ -964,7 +1020,12 @@ export function pageBrowser(page: Page) {
       return { ...(await readFront(query?.trim() || undefined)), ...extra() };
     } catch (error) {
       // A page that does not answer: Chrome is restarted once and the page read again.
-      if (said.restarted || !timedOut(error instanceof Error ? error.message : String(error))) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      if (said.restarted && timedOut(message))
+        throw new Error(
+          `${message.trim().replace(/([^.!?])$/, '$1.')} The page does not answer even after a restart: open another address with browser_open, or close its tab with browser_tabs.`,
+        );
+      if (said.restarted || !timedOut(message)) throw error;
       noteFront(await page.restart());
       said.restarted = true;
       return readPage(query);
@@ -990,13 +1051,14 @@ export function pageBrowser(page: Page) {
     const wanted = String(id ?? '')
       .trim()
       .toUpperCase();
-    const tab = wanted
-      ? attached.tabs.find((each) =>
-          String(each.targetId ?? '')
-            .toUpperCase()
-            .startsWith(wanted),
-        )
-      : undefined;
+    const tab =
+      wanted.length >= 8
+        ? attached.tabs.find((each) =>
+            String(each.targetId ?? '')
+              .toUpperCase()
+              .startsWith(wanted),
+          )
+        : undefined;
     if (!tab?.tabId)
       return {
         ok: false,

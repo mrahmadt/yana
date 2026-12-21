@@ -322,6 +322,13 @@ describe('browser tools', () => {
         { file: '~/Downloads/big.zip.crdownload', note: expect.stringContaining('Still downloading') },
       ],
     });
+    expect(
+      (
+        await setup([{ answer: page({ completed: 1, targets: [null] }) }]).call('browser_act', {
+          steps: [{ kind: 'upload', paths: ['~/a.pdf', '~/b.pdf', '~/c.pdf'] }],
+        })
+      ).summary,
+    ).toBe('Uploaded 3 files to the file field');
     const read = await call('browser_read', {});
     expect(read.summary).toBe('Read the page: inv.pdf · The browser was restarted · Saved a copy (2.0 KB)');
     expect(read.output).toMatchObject({ browser: expect.stringContaining('restarted') });
