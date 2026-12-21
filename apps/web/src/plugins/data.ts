@@ -1,4 +1,4 @@
-import type { GitHubPreview, OwnPluginInput, PluginView } from '@app/contracts';
+import type { GitHubPreview, OwnPluginInput, PluginView, ServerAddInput, ServerPreview } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 
@@ -20,6 +20,9 @@ export function usePluginActions() {
     previewGitHub: (address: string) => api<GitHubPreview>('POST', '/api/plugins/github/preview', { address }),
     addGitHub: (input: { address: string; commit: string; folder: string }) =>
       after(api<PluginView>('POST', '/api/plugins/github', input)),
+    // Reads what a server holds; changes nothing.
+    previewServer: (input: ServerAddInput) => api<ServerPreview>('POST', '/api/plugins/servers/preview', input),
+    addServer: (input: ServerAddInput) => after(api<PluginView>('POST', '/api/plugins/servers', input)),
     remove: (id: string) => after(api('DELETE', `/api/plugins/${id}`)),
     assign: (id: string, assistantId: string, on: boolean) =>
       after(api(on ? 'PUT' : 'DELETE', `/api/plugins/${id}/assistants/${assistantId}`, on ? {} : undefined)),
