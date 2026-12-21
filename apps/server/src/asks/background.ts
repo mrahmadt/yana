@@ -11,7 +11,7 @@ import { OpenWorkService } from '../open-work/open-work.service';
 import { kindOf } from '../quiet-errors';
 import { runTransaction } from '../routines/run-transaction';
 import { CONFIG, DB } from '../tokens';
-import { AskFailure, AskWork, BACKGROUND_MAX, type TeamMember } from './ask';
+import { AskFailure, AskWork, BACKGROUND_MAX, type Handoff, type TeamMember } from './ask';
 
 // How long a background ask may take, unless the server says less (the tests).
 const BACKGROUND_ASK_MS = 30 * 60_000;
@@ -31,6 +31,9 @@ DBOS.registerWorkflow(async (askId: string) => runner.execute(askId), { name: AS
 @Injectable()
 export class BackgroundAsks implements OnModuleDestroy {
   private readonly live = new Map<string, AbortController>();
+  // The turns that replies stopped waiting for, which their workflows take on in this process (after a restart, the
+  // turn starts again).
+  private readonly handed = new Map<string, Handoff>();
   private readonly logger = new Logger('Background asks');
   // Set when the server is closing: an ask in progress writes nothing more, and DBOS starts it again at the next start.
   private closing = false;
@@ -56,7 +59,17 @@ export class BackgroundAsks implements OnModuleDestroy {
     member: TeamMember,
     task: string,
     ids: { id: string; callId: string },
+    handoff?: Handoff,
   ): Promise<'started' | 'busy'> {
+    // One that exists already runs its own turn: a second one is not kept.
+    const [existing] = await this.db.select().from(backgroundAsks).where(eq(backgroundAsks.id, ids.id));
+    if (existing) {
+      handoff?.controller.abort();
+      // A replayed start may find its row without its open work item yet.
+      await this.track(ids.id, context, member.name, task);
+      return 'started';
+    }
+    if (handoff) this.handed.set(ids.id, handoff);
     const started = await runTransaction(this.db, async (tx, client) => {
       const [existing] = await tx.select().from(backgroundAsks).where(eq(backgroundAsks.id, ids.id));
       if (existing) return 'started' as const;
@@ -77,8 +90,12 @@ export class BackgroundAsks implements OnModuleDestroy {
       });
       await enqueueAsk(client, ids.id);
       return 'started' as const;
+    }).catch((error) => {
+      this.handed.delete(ids.id);
+      throw error;
     });
     if (started === 'started') await this.track(ids.id, context, member.name, task);
+    else this.handed.delete(ids.id);
     return started;
   }
 
@@ -108,24 +125,30 @@ export class BackgroundAsks implements OnModuleDestroy {
   }
 
   private async perform(row: BackgroundRow): Promise<BackgroundEnd | null> {
-    const controller = new AbortController();
+    const handoff = this.handed.get(row.id);
+    this.handed.delete(row.id);
+    const controller = handoff?.controller ?? new AbortController();
     this.live.set(row.id, controller);
     const limit = AbortSignal.timeout(this.config.BACKGROUND_ASK_MS ?? BACKGROUND_ASK_MS);
+    // The limit ends a turn that was handed on, too.
+    limit.addEventListener('abort', () => controller.abort(), { once: true });
     try {
       // Answered already, before a restart: the same answer, and nothing runs again.
       const saved = await this.asks.answered(row.userId, row.assistantId, row.id);
       if (saved !== null) return { answer: saved };
       const main = await this.asks.mainName(row.mainId);
-      const allowed = this.config.WEB_ADDRESS_RULE !== 'off' ? await this.addresses?.(row.replyId) : null;
-      const answer = await this.asks.perform(
-        row.userId,
-        row.spaceId,
-        row.assistantId,
-        { by: main, replyId: row.replyId },
-        row.task,
-        AbortSignal.any([controller.signal, limit]),
-        allowed ? async (url) => allowed.find(url) : undefined,
-      );
+      const allowed = handoff || this.config.WEB_ADDRESS_RULE === 'off' ? null : await this.addresses?.(row.replyId);
+      const answer = handoff
+        ? await handoff.working
+        : await this.asks.perform(
+            row.userId,
+            row.spaceId,
+            row.assistantId,
+            { by: main, replyId: row.replyId },
+            row.task,
+            AbortSignal.any([controller.signal, limit]),
+            allowed ? async (url) => allowed.find(url) : undefined,
+          );
       if (this.closing) return new Promise<never>(() => {});
       await this.asks.deliver(
         { userId: row.userId, mainId: row.mainId, mainName: main },
@@ -133,18 +156,21 @@ export class BackgroundAsks implements OnModuleDestroy {
         row.id,
         row.task,
         answer,
+        handoff?.direct,
       );
       return { answer };
     } catch (error) {
       if (this.closing) return new Promise<never>(() => {});
-      if (controller.signal.aborted) return null;
       if (limit.aborted) return { failed: 'It did not finish within 30 minutes.' };
+      if (controller.signal.aborted) return null;
       if (error instanceof AskFailure || error instanceof AiError)
         return { failed: `It could not answer: ${error.message}` };
       this.logger.error(`A background ask failed: ${kindOf(error)}`);
       return { failed: 'It could not answer.' };
     } finally {
       this.live.delete(row.id);
+      // A turn handed on that this did not wait to the end of stops too.
+      controller.abort();
     }
   }
 
@@ -179,6 +205,8 @@ export class BackgroundAsks implements OnModuleDestroy {
   // Stop, by the person: the ask ends here, and its item leaves the main assistant's open work.
   async stopped(row: BackgroundRow): Promise<void> {
     this.live.get(row.id)?.abort();
+    this.handed.get(row.id)?.controller.abort();
+    this.handed.delete(row.id);
     if (row.openWorkId) await this.openWork.remove(row.mainId, row.openWorkId);
   }
 }
