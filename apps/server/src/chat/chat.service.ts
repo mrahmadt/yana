@@ -42,6 +42,7 @@ import type pg from 'pg';
 import { LATER as ABOUT_YOU_LATER, AboutYouSuggestions, withDecisions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
 import { AskWork, directText, mentionOf, type TeamMember, teamLabels } from '../asks/ask';
+import { ComputersService } from '../computers/computers.service';
 import type { Config } from '../config';
 import { type Db, schema } from '../db';
 import {
@@ -99,6 +100,7 @@ import {
   withFile,
 } from './attachments';
 import { ChatSearch, type SearchScope } from './chat-search';
+import { computerTools } from './computer-tools';
 import {
   cancelReply,
   durableReply,
@@ -150,7 +152,7 @@ import {
   windowFor,
 } from './size';
 import { type SummaryJob, SummaryService } from './summary';
-import { addSource, modelTools, type RunTool, type ToolOutcome, toolFailed, toolsTextOf } from './tools';
+import { addSource, modelTools, pendingLine, type RunTool, type ToolOutcome, toolFailed, toolsTextOf } from './tools';
 import { AllowedAddresses, addressesIn } from './web-addresses';
 import { searchLine, webTools } from './web-tools';
 
@@ -212,6 +214,8 @@ type Run = {
     aboutYou?: boolean;
     // The vault's tools and rules: as About you, only with a window where they fit beside the rest.
     vault?: boolean;
+    // The assistant's computer (computer_run): with Computer on, a server with computers, and the same window.
+    computer?: boolean;
     // The open items as the reply read them when it started, saved so that a recovered reply sends the same instructions.
     // Missing on a reply whose model's window is below OPEN_WORK_MIN_WINDOW, or that began on a build without open work:
     // it has neither the list nor the tools.
@@ -428,6 +432,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.reminder && { reminder: outcome.reminder }),
   ...(outcome.proposal && { proposal: outcome.proposal }),
   ...(outcome.aboutYou && { aboutYou: outcome.aboutYou }),
+  ...(outcome.computer && { computer: outcome.computer }),
   ...(outcome.ask && { ask: outcome.ask }),
 });
 
@@ -491,6 +496,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(MemoryService) private readonly memory: MemoryService,
     @Inject(OpenWorkService) private readonly openWork: OpenWorkService,
+    @Inject(ComputersService) private readonly computers: ComputersService,
     @Inject(AboutYouSuggestions) private readonly suggestions: AboutYouSuggestions,
     @Inject(FactsService) private readonly facts: FactsService,
     @Inject(SummaryService) private readonly summaries: SummaryService,
@@ -1852,7 +1858,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           name: part.name,
           offset: run.text.length,
           status: 'running',
-          summary: part.own ? 'Checking the web…' : (tool?.pending ?? 'Working…'),
+          summary: part.own ? 'Checking the web…' : (pendingLine(tool, part.input) ?? 'Working…'),
           // A provider can report a query and then stop without giving a result.
           ...(part.own && part.queries && { queries: part.queries }),
         });
@@ -2072,7 +2078,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         name,
         offset: run.tools.find((each) => each.id === call.id)?.offset ?? run.text.length,
         status: waiting ? 'waiting' : 'running',
-        summary: waiting ? `Waiting: ${ask.action}` : tool.pending,
+        summary: waiting ? `Waiting: ${ask.action}` : (pendingLine(tool, input) ?? 'Working…'),
         approval: waiting ? approval : { ...approval, decision: decisionOf(row) },
       });
     };
@@ -2442,6 +2448,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       tools: await this.ai.toolImages(run.model.ref),
     };
     const pdfRoute = await this.ai.takesPdf(run.model.ref);
+    const computer = assistant.computer && this.computers.on && run.model.window >= OPEN_WORK_MIN_WINDOW;
     run.choices ??= await savedOnce('choices', async () => ({
       fileTools: hasFiles,
       reminderAt: asked?.createdAt.toISOString(),
@@ -2449,7 +2456,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       images: sight,
       pdf: pdfRoute,
       effort: {
-        turns: limits.turns,
+        // A reply with the computer may take more turns: work on it takes many small commands.
+        turns: computer ? limits.computerTurns : limits.turns,
         callsPerTurn: limits.callsPerTurn,
         stuckRepeats: limits.stuckRepeats,
         stuckFailedTurns: limits.stuckFailedTurns,
@@ -2460,6 +2468,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // As open work: only with a window of at least OPEN_WORK_MIN_WINDOW, where the guide and the tool fit.
       aboutYou: run.model.window >= OPEN_WORK_MIN_WINDOW,
       vault: run.model.window >= OPEN_WORK_MIN_WINDOW,
+      computer,
       // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
       openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
       recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
@@ -2574,6 +2583,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
           replyId: run.id,
         }))),
+      ...(run.choices.computer &&
+        computerTools({
+          computers: this.computers,
+          assistantId: assistant.id,
+          workflowId: run.workflowId,
+          maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
+          used: (text) => {
+            pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
+          },
+          hide,
+        })),
       ...(run.choices.fileTools &&
         fileTools({
           userId: person.id,
@@ -2656,6 +2676,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         web: withTools,
         vault: withTools && Boolean(run.choices?.vault),
         files: withTools && Boolean(run.choices?.fileTools),
+        computer: withTools && Boolean(run.choices?.computer),
         routines: withTools && Boolean(run.choices?.reminderAt),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
         ...(team &&
@@ -2988,6 +3009,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ...run.effort,
         lastLine: LAST_LINE,
         failed: toolFailed,
+        repeatsByResult: ['computer_run'],
       },
       maxOutputTokens: outputShare(effective, run.model.maxOutput),
       // Each later call of the reply is fitted again with what the tools gave back.

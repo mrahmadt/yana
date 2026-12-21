@@ -88,7 +88,9 @@ function fakeDocker(options: { memGb?: number; image?: string | null } = {}) {
       throw new Error(`unexpected ${method} ${path}`);
     },
     // The ready mark exists once a container runs.
-    async exec(container) {
+    async exec(container, cmd) {
+      calls.push(`exec ${cmd.slice(0, 2).join(' ')}`);
+      if (cmd[0] === 'yana-run') return { code: 0, output: '2\ndone\n3\n/tmp\nhi\n' };
       return { code: boxes.get(container)?.running ? 0 : 1, output: '' };
     },
   };
@@ -193,5 +195,23 @@ describe('the HTTP handler', () => {
     const made = await request('POST', `/computers/${A}/ensure`, { ...spec, memoryGb: 1 });
     expect(await made.json()).toEqual({ result: 'made' });
     expect(await (await request('GET', `/computers/${A}`)).json()).toEqual({ exists: true, running: true });
+
+    const run = { runId: B, command: 'echo hi', cwd: '/tmp', timeoutSeconds: 120, timeZone: 'UTC' };
+    expect(await (await request('POST', `/computers/${A}/run`, run)).json()).toEqual({
+      code: 2,
+      output: 'hi\n',
+      outputBytes: 3,
+      cwd: '/tmp',
+      ended: 'done',
+    });
+    for (const bad of [
+      { runId: 'x' },
+      { cwd: 'tmp' },
+      { timeoutSeconds: 601 },
+      { timeoutSeconds: 1.5 },
+      { command: '' },
+    ])
+      expect((await request('POST', `/computers/${A}/run`, { ...run, ...bad })).status).toBe(400);
+    expect((await request('POST', `/computers/${B}/run`, run)).status).toBe(409);
   });
 });

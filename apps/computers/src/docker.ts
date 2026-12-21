@@ -14,11 +14,16 @@ export class DockerError extends Error {
 export type Docker = {
   call<T = unknown>(method: string, path: string, body?: unknown): Promise<T>;
   // Runs a command in a running container and returns its exit code and output (stdout and stderr together).
-  exec(container: string, cmd: string[], options?: { user?: string }): Promise<{ code: number; output: string }>;
+  // `timeoutMs`: how long it may stay silent (60 seconds unless given).
+  exec(
+    container: string,
+    cmd: string[],
+    options?: { user?: string; env?: string[]; timeoutMs?: number },
+  ): Promise<{ code: number; output: string }>;
 };
 
 export function docker(socketPath: string, timeoutMs = 60_000): Docker {
-  const request = (method: string, path: string, body?: unknown) =>
+  const request = (method: string, path: string, body?: unknown, timeout = timeoutMs) =>
     new Promise<{ status: number; body: Buffer }>((resolve, reject) => {
       const data = body === undefined ? undefined : JSON.stringify(body);
       const req = http.request(
@@ -26,7 +31,7 @@ export function docker(socketPath: string, timeoutMs = 60_000): Docker {
           socketPath,
           method,
           path,
-          timeout: timeoutMs,
+          timeout,
           headers: data
             ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) }
             : { 'content-length': 0 },
@@ -60,11 +65,12 @@ export function docker(socketPath: string, timeoutMs = 60_000): Docker {
     const created = await call<{ Id: string }>('POST', `/containers/${container}/exec`, {
       Cmd: cmd,
       User: options.user ?? 'root',
+      ...(options.env && { Env: options.env }),
       AttachStdout: true,
       AttachStderr: true,
       Tty: false,
     });
-    const answer = await request('POST', `/exec/${created.Id}/start`, { Detach: false, Tty: false });
+    const answer = await request('POST', `/exec/${created.Id}/start`, { Detach: false, Tty: false }, options.timeoutMs);
     if (answer.status >= 400) throw new DockerError(answer.status, answer.body.toString().trim());
     const { ExitCode } = await call<{ ExitCode: number | null }>('GET', `/exec/${created.Id}/json`);
     return { code: ExitCode ?? -1, output: demux(answer.body) };

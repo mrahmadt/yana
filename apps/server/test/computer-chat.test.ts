@@ -1,0 +1,273 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { ChatMessage } from '@app/contracts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ComputersService } from '../src/computers/computers.service';
+import { createSetupLink } from '../src/setup/links';
+import { PUBLIC_URL, startYana, type Yana } from './harness';
+
+// The assistant runs commands on its computer: the tool is offered, wakes the computer, gives the model the output,
+// and Stop ends the command.
+
+const SECRET = 'a-computers-secret-that-is-long-enough';
+const INSTRUCTIONS = 'Help me with my computer.';
+
+const listen = <T extends object>(server: Server, state: T) =>
+  new Promise<T & { url: string; close(): void }>((resolve) =>
+    server.listen(0, '127.0.0.1', () =>
+      resolve(
+        Object.assign(state, {
+          url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+          close: () => {
+            server.closeAllConnections();
+            server.close();
+          },
+        }),
+      ),
+    ),
+  );
+
+const bodyOf = async (request: IncomingMessage) => {
+  let text = '';
+  for await (const part of request) text += part;
+  return text ? JSON.parse(text) : null;
+};
+
+// A model server that speaks the OpenAI chat API. A reply's requests take the next answer of `script`; when it is
+// empty, "Done.". Every other request gets "ok".
+async function startFakeAi() {
+  const state = {
+    script: [] as ({ calls: { name: string; args: Record<string, unknown> }[] } | { text: string })[],
+    requests: [] as {
+      messages: { role: string; content: string }[];
+      tools?: { function: { name: string } }[];
+    }[],
+  };
+  const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
+    response.write(
+      `data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 0, model: 'test-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`,
+    );
+  const server = createServer(async (request, response) => {
+    if (request.url === '/v1/models') {
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify({ data: [{ id: 'test-model' }] }));
+      return;
+    }
+    const parsed = await bodyOf(request);
+    response.setHeader('content-type', 'text/event-stream');
+    const reply = String(parsed.messages?.[0]?.content ?? '').includes(INSTRUCTIONS);
+    if (reply) state.requests.push(parsed);
+    const next = reply ? state.script.shift() : undefined;
+    if (next && 'calls' in next && parsed.tool_choice !== 'none') {
+      send(response, {
+        role: 'assistant',
+        tool_calls: next.calls.map((call, index) => ({
+          index,
+          id: `call_${state.requests.length}_${index}`,
+          type: 'function',
+          function: { name: call.name, arguments: JSON.stringify(call.args) },
+        })),
+      });
+      send(response, {}, 'tool_calls');
+    } else {
+      send(response, { role: 'assistant', content: next && 'text' in next ? next.text : reply ? 'Done.' : 'ok' });
+      send(response, {}, 'stop');
+    }
+    response.end('data: [DONE]\n\n');
+  });
+  return listen(server, state);
+}
+
+// A computer service in memory. A command `hold` waits until the request is dropped, as a long command until Stop.
+async function startFakeComputers() {
+  const computers = new Map<string, { spaceId: string; running: boolean }>();
+  const state = { calls: [] as string[], runs: [] as Record<string, unknown>[], dropped: 0, holding: false };
+  const server = createServer(async (request, response) => {
+    const send = (status: number, body?: unknown) => {
+      response.writeHead(status, body === undefined ? {} : { 'content-type': 'application/json' });
+      response.end(body === undefined ? undefined : JSON.stringify(body));
+    };
+    if (request.headers.authorization !== `Bearer ${SECRET}`) return send(401);
+    const body = await bodyOf(request);
+    const [, kind, id, action] = (request.url ?? '').split('/');
+    state.calls.push(`${request.method} ${request.url}`);
+    if (request.url === '/status') return send(200, { docker: true, image: true, machine: { cpus: 8, memoryGb: 16 } });
+    if (request.url === '/computers')
+      return send(
+        200,
+        [...computers].map(([assistantId, each]) => ({ assistantId, ...each })),
+      );
+    if (kind !== 'computers' || !id) return send(404);
+    const found = computers.get(id);
+    if (request.method === 'GET') return send(200, { exists: Boolean(found), running: Boolean(found?.running) });
+    if (action === 'ensure') {
+      computers.set(id, { spaceId: body.spaceId, running: true });
+      return send(200, { result: found ? 'started' : 'made' });
+    }
+    if (action === 'stop') {
+      if (found) found.running = false;
+      return send(204);
+    }
+    if (action === 'run') {
+      if (!found?.running) return send(409, { error: 'asleep', message: 'The computer is not running' });
+      state.runs.push(body);
+      if (body.command === 'hold') {
+        state.holding = true;
+        response.on('close', () => {
+          state.dropped++;
+          state.holding = false;
+        });
+        return;
+      }
+      return send(200, {
+        code: 0,
+        output: `Debian GNU/Linux 13\n`,
+        outputBytes: 20,
+        cwd: '/home/yana/project',
+        timedOut: false,
+        stopped: false,
+      });
+    }
+    send(404);
+  });
+  return listen(server, Object.assign(state, { computers }));
+}
+
+let yana: Yana;
+let ai: Awaited<ReturnType<typeof startFakeAi>>;
+let fake: Awaited<ReturnType<typeof startFakeComputers>>;
+let owner: ReturnType<Yana['browser']>;
+let spaceId: string;
+
+beforeAll(async () => {
+  ai = await startFakeAi();
+  fake = await startFakeComputers();
+  yana = await startYana({ COMPUTERS_URL: fake.url, COMPUTERS_SECRET: SECRET });
+  const link = await createSetupLink(yana.db.db, PUBLIC_URL);
+  const token = new URL(link ?? '').searchParams.get('token') ?? '';
+  owner = yana.browser();
+  await owner.post(
+    '/api/auth/sign-up/email',
+    { name: 'Omar Haddad', email: 'omar@example.com', password: 'correct horse 1' },
+    { 'x-setup-token': token },
+  );
+  await owner.put('/api/setup/server', { name: 'Home', timeZone: 'Asia/Riyadh' });
+  spaceId = (await owner.post('/api/spaces', { name: 'Work', assistantName: 'Main' })).json.id;
+  const connection = await owner.post('/api/ai/connections', {
+    provider: 'openai-compatible',
+    baseUrl: `${ai.url}/v1`,
+  });
+  await owner.put('/api/ai/defaults', {
+    assistantModel: { connectionId: connection.json.id, model: 'test-model' },
+    backgroundModel: null,
+    judgeModel: null,
+    dictation: { kind: 'device' },
+    readAloud: { kind: 'automatic' },
+  });
+}, 180_000);
+
+afterAll(async () => {
+  await yana?.close();
+  ai?.close();
+  fake?.close();
+});
+
+async function newChat(name: string) {
+  const assistant = await owner.post(`/api/spaces/${spaceId}/assistants`, {
+    name,
+    personality: 'calm',
+    kite: null,
+    instructions: INSTRUCTIONS,
+    about: '',
+  });
+  const assistantId: string = assistant.json.id;
+  const chatId: string = (await owner.get(`/api/assistants/${assistantId}/chat`)).json.chatId;
+  const replyOf = async (id: string) =>
+    ((await owner.get(`/api/assistants/${assistantId}/chat`)).json.messages as ChatMessage[]).find(
+      (message) => message.id === id,
+    );
+  return {
+    assistantId,
+    chatId,
+    replyOf,
+    async send(text: string): Promise<string> {
+      const sent = await owner.post(`/api/chats/${chatId}/messages`, { text });
+      expect(sent.status).toBe(201);
+      return sent.json.reply?.id;
+    },
+    ended: (id: string) =>
+      vi.waitFor(
+        async () => {
+          const reply = await replyOf(id);
+          if (!reply || reply.status === 'streaming') throw new Error('Still streaming');
+          return reply;
+        },
+        { timeout: 15_000, interval: 50 },
+      ),
+  };
+}
+
+const offered = () => ai.requests.at(-1)?.tools?.map((tool) => tool.function.name) ?? [];
+
+describe('computer_run', () => {
+  it('wakes the computer, runs the command and gives the model its output', async () => {
+    const chat = await newChat('Dana');
+    ai.script.push({ calls: [{ name: 'computer_run', args: { command: 'cat /etc/os-release' } }] });
+    const reply = await chat.ended(await chat.send('What Linux do you run?'));
+    expect(ai.requests[0]?.messages[0]?.content).toContain('Your computer:');
+    expect(ai.requests[0]?.tools?.map((tool) => tool.function.name)).toContain('computer_run');
+    // Woken first, then the command from the home, with the space's time zone.
+    const own = fake.calls.filter((call) => call.includes(chat.assistantId));
+    expect(own.findIndex((call) => call.endsWith('/ensure'))).toBeLessThan(
+      own.findIndex((call) => call.endsWith('/run')),
+    );
+    expect(fake.runs.at(-1)).toMatchObject({
+      command: 'cat /etc/os-release',
+      cwd: '/home/yana',
+      timeoutSeconds: 120,
+      timeZone: 'Asia/Riyadh',
+    });
+    const told = ai.requests.at(-1)?.messages.filter((message) => message.role === 'tool') ?? [];
+    expect(told.map((message) => message.content).join('')).toContain('Debian GNU/Linux 13');
+    expect(reply.tools[0]).toMatchObject({
+      name: 'computer_run',
+      status: 'done',
+      summary: 'Ran `cat /etc/os-release`',
+      computer: { command: 'cat /etc/os-release', exitCode: 0, output: 'Debian GNU/Linux 13\n' },
+    });
+    // The next command of the reply starts where this one ended.
+    ai.script.push(
+      { calls: [{ name: 'computer_run', args: { command: 'cd project' } }] },
+      { calls: [{ name: 'computer_run', args: { command: 'ls' } }] },
+    );
+    await chat.ended(await chat.send('Look in project.'));
+    expect(fake.runs.at(-1)).toMatchObject({ command: 'ls', cwd: '/home/yana/project' });
+  });
+
+  it('is not offered with Computer off', async () => {
+    const chat = await newChat('Eli');
+    expect((await owner.patch(`/api/assistants/${chat.assistantId}`, { computer: false })).status).toBe(200);
+    await chat.ended(await chat.send('Hello'));
+    expect(offered()).not.toContain('computer_run');
+    expect(ai.requests.at(-1)?.messages[0]?.content).toContain('use apps or a computer');
+  });
+
+  it('Stop ends a running command, and the computer stays awake while it runs', async () => {
+    const chat = await newChat('Faris');
+    ai.script.push({ calls: [{ name: 'computer_run', args: { command: 'hold' } }] });
+    const id = await chat.send('Run the long job.');
+    await vi.waitFor(() => expect(fake.holding).toBe(true), { timeout: 15_000, interval: 50 });
+    // Idle by the clock, but busy: the minute's check leaves it running.
+    await yana.db.pool.query(`update computers set last_used_at = now() - interval '1 hour' where assistant_id = $1`, [
+      chat.assistantId,
+    ]);
+    await yana.app.get(ComputersService).tick();
+    expect(fake.computers.get(chat.assistantId)?.running).toBe(true);
+    expect((await owner.post(`/api/chats/${chat.chatId}/messages/${id}/stop`, { attempt: 1 })).status).toBeLessThan(
+      300,
+    );
+    await vi.waitFor(() => expect(fake.dropped).toBe(1), { timeout: 15_000, interval: 50 });
+    const reply = await chat.ended(id);
+    expect(reply.tools[0]).toMatchObject({ name: 'computer_run', status: 'failed' });
+  });
+});

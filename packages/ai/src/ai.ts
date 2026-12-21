@@ -728,7 +728,7 @@ export type ReplyPart =
   | { type: 'text'; text: string }
   | { type: 'usage'; step: number; usage: Usage; incomplete?: true }
   // The provider ran it (`own`) and may say what it looked for with the call or with its result.
-  | { type: 'tool-call'; id: string; name: string; own?: true; queries?: string[] }
+  | { type: 'tool-call'; id: string; name: string; input?: unknown; own?: true; queries?: string[] }
   | {
       type: 'tool-result';
       id: string;
@@ -776,25 +776,32 @@ export type Effort = {
   stuckFailedTurns: number;
   lastLine: string;
   failed: (output: unknown) => boolean;
+  // Tools whose same call counts as a repeat only with the same result too, as a command that checks on progress.
+  repeatsByResult?: string[];
 };
 
 type StepView = {
-  toolCalls: { toolName: string; input: unknown; providerExecuted?: boolean }[];
-  content: { type: string; output?: unknown }[];
+  toolCalls: { toolName: string; input: unknown; providerExecuted?: boolean; toolCallId?: string }[];
+  content: { type: string; output?: unknown; toolCallId?: string }[];
 };
 
 // Whether the steps so far show the reply stuck: the same call made `stuckRepeats` times, or `stuckFailedTurns` steps
 // in a row whose calls all failed. Worked out from the steps alone, so it comes out the same when they are replayed.
 export function isStuck(
   steps: StepView[],
-  effort: Pick<Effort, 'stuckRepeats' | 'stuckFailedTurns' | 'failed'>,
+  effort: Pick<Effort, 'stuckRepeats' | 'stuckFailedTurns' | 'failed' | 'repeatsByResult'>,
 ): boolean {
   const seen = new Map<string, number>();
   for (const step of steps)
     for (const call of step.toolCalls) {
       // The provider's own search gives no query to tell its calls apart.
       if (call.providerExecuted) continue;
-      const key = `${call.toolName}:${JSON.stringify(call.input ?? null)}`;
+      const result = effort.repeatsByResult?.includes(call.toolName)
+        ? step.content.find((part) => part.type === 'tool-result' && part.toolCallId === call.toolCallId)?.output
+        : undefined;
+      const key = `${call.toolName}:${JSON.stringify(call.input ?? null)}${
+        result === undefined ? '' : `:${JSON.stringify(result)}`
+      }`;
       const count = (seen.get(key) ?? 0) + 1;
       if (count >= effort.stuckRepeats) return true;
       seen.set(key, count);
@@ -1105,6 +1112,7 @@ export async function* streamReply(
             type: 'tool-call',
             id: part.toolCallId,
             name: part.toolName,
+            ...(!part.providerExecuted && { input: part.input }),
             ...(part.providerExecuted && { own: true as const, ...(queries.length && { queries }) }),
           };
         }

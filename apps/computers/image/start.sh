@@ -3,6 +3,8 @@
 # yana, and writes /tmp/.yana-ready when the desktop is up. On stop it closes the browser first, so that the browser
 # saves its profile (sign-ins) before the desktop goes.
 rm -f /tmp/.yana-ready
+# What commands left when the computer was stopped under them.
+rm -rf /tmp/.yana-runs
 chown 1000:1000 /home/yana
 # The space's shared folder: group yana, and new files stay editable by the group, also those made with sudo.
 chgrp 1000 /shared && chmod 2770 /shared && setfacl -d -m g::rwx,o::--- /shared && setfacl -m g::rwx /shared

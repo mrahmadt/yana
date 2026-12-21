@@ -5,7 +5,7 @@ import { bridgeName, computerName, freeSubnet, homeVolume, IMAGE, LABEL, network
 // A failure the main server shows to people: `code` says which.
 export class ComputerError extends Error {
   constructor(
-    readonly code: 'no-room' | 'image' | 'docker' | 'not-ready' | 'not-ours' | 'busy',
+    readonly code: 'no-room' | 'image' | 'docker' | 'not-ready' | 'not-ours' | 'busy' | 'asleep' | 'lost',
     message: string,
   ) {
     super(message);
@@ -16,6 +16,14 @@ export type Spec = { spaceId: string; cpus: number; memoryGb: number; timeZone: 
 export type ComputerState = { assistantId: string; spaceId: string; running: boolean };
 // What a start did: already running, started, made new, or made again from a newer image (sudo installs gone).
 export type EnsureResult = 'running' | 'started' | 'made' | 'replaced';
+// One of the assistant's commands. `runId` names it, so that Stop can end it.
+export type RunSpec = { runId: string; command: string; cwd: string; timeoutSeconds: number; timeZone: string };
+// What it did: its exit code, its output (stdout and stderr together; the middle of a long one left out, with
+// `outputBytes` saying how long it was), the folder it ended in (null when it left with `exit`), and what ended it: itself,
+// its time limit, Stop, or more than 50 MB of output.
+export type RunEnd = 'done' | 'timedout' | 'stopped' | 'toolarge';
+export type RunResult = { code: number; output: string; outputBytes: number; cwd: string | null; ended: RunEnd };
+const ENDS = new Set<string>(['done', 'timedout', 'stopped', 'toolarge']);
 
 const GIB = 1024 ** 3;
 // Memory kept back for Yana itself and the system.
@@ -264,15 +272,81 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
     });
   }
 
+  // Runs a command on a running computer and waits for it. When `signal` aborts (Stop in the chat), the command and
+  // everything it started are ended, and what it printed so far comes back.
+  async function run(assistantId: string, spec: RunSpec, signal?: AbortSignal): Promise<RunResult> {
+    const name = computerName(assistantId);
+    const stop = () => void docker.exec(name, ['yana-run-stop', spec.runId]).catch(() => {});
+    signal?.addEventListener('abort', stop, { once: true });
+    try {
+      if (!(await inspect(assistantId))?.State.Running)
+        throw new ComputerError('asleep', 'The computer is not running');
+      // Stopped before it began: the runner ends it as it starts.
+      if (signal?.aborted) stop();
+      // From here the command may have run: a failure says that its result is unknown, not that it did not run.
+      let answer: { code: number; output: string };
+      try {
+        answer = await docker.exec(
+          name,
+          ['yana-run', spec.runId, spec.cwd, String(spec.timeoutSeconds), spec.command],
+          {
+            user: 'yana',
+            env: [
+              'HOME=/home/yana',
+              'USER=yana',
+              'LANG=C.UTF-8',
+              'TERM=dumb',
+              // Programs installed for yana (pip --user, uv tool, pipx) are found too.
+              'PATH=/home/yana/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games',
+              `TZ=${spec.timeZone}`,
+            ],
+            // The runner is silent until the command ends; a minute more for the end of a stopped one.
+            timeoutMs: (spec.timeoutSeconds + 60) * 1000,
+          },
+        );
+        return parseRun(answer.output);
+      } catch (error) {
+        throw new ComputerError(
+          'lost',
+          `Its result did not come back: ${error instanceof Error ? error.message : error}`,
+        );
+      }
+    } finally {
+      signal?.removeEventListener('abort', stop);
+    }
+  }
+
   async function one(assistantId: string): Promise<{ exists: boolean; running: boolean }> {
     const found = await inspect(assistantId);
     return { exists: Boolean(found), running: Boolean(found?.State.Running) };
   }
 
-  return { status, list, one, ensure, stop, remove, removeSpace };
+  return { status, list, one, ensure, stop, remove, removeSpace, run };
 }
 
 export type Computers = ReturnType<typeof computers>;
+
+// The runner's answer: four lines, then the output (whole, or its first and last 200,000 bytes).
+export function parseRun(text: string): RunResult {
+  const lines = text.split('\n');
+  const [code, ended, size, cwd] = lines.slice(0, 4);
+  if (lines.length < 5 || !/^\d+$/.test(code ?? '') || !ENDS.has(ended ?? ''))
+    throw new Error('The computer gave no result for the command');
+  const outputBytes = Number(size);
+  let output = lines.slice(4).join('\n');
+  if (outputBytes > 400_000) {
+    const bytes = Buffer.from(output);
+    const left = outputBytes - 400_000;
+    output = `${bytes.subarray(0, 200_000).toString()}\n[… ${left} bytes left out …]\n${bytes.subarray(200_000).toString()}`;
+  }
+  return {
+    code: Number(code),
+    output,
+    outputBytes,
+    cwd: cwd || null,
+    ended: ended as RunEnd,
+  };
+}
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
