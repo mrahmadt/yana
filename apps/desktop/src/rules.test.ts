@@ -45,6 +45,8 @@ describe('allowPermission', () => {
     expect(allowPermission('clipboard-read', ORIGIN, ORIGIN)).toBe(true);
     expect(allowPermission('fullscreen', ORIGIN, ORIGIN)).toBe(true);
     expect(allowPermission('fullscreen', `${ORIGIN}/`, ORIGIN)).toBe(true);
+    expect(allowPermission('notifications', ORIGIN, ORIGIN)).toBe(true);
+    expect(allowPermission('notifications', 'https://example.com', ORIGIN)).toBe(false);
   });
   it('gives nothing else, and nothing to another origin', () => {
     expect(allowPermission('media', ORIGIN, ORIGIN)).toBe(false);

@@ -56,9 +56,9 @@ export function linkTarget(address: string, origin: string): LinkTarget {
   return OUTSIDE.has(url.protocol) ? 'outside' : 'refuse';
 }
 
-// The browser permissions the server's pages may have: the clipboard (copy buttons, the computer's screen) and full
-// screen. Nothing for any other origin.
-const ALLOWED = new Set(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen']);
+// The browser permissions the server's pages may have: the clipboard (copy buttons, the computer's screen), full
+// screen and notifications (a reply finished while the person was elsewhere). Nothing for any other origin.
+const ALLOWED = new Set(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'notifications']);
 
 export function allowPermission(permission: string, requesting: string, origin: string): boolean {
   return serverOrigin(requesting) === origin && ALLOWED.has(permission);

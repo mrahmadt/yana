@@ -223,6 +223,14 @@ function fromConnectPage(event: IpcMainInvokeEvent): boolean {
   return event.senderFrame?.url.startsWith(`${SCHEME}://connect/`) === true;
 }
 
+// A notification of the server's page was clicked: the window comes forward. Only from the main window's own page.
+ipcMain.on('shell:show', (event) => {
+  const from = event.senderFrame;
+  if (!mainWindow || event.sender !== mainWindow.webContents || !from || from !== event.sender.mainFrame) return;
+  if (!server || serverOrigin(from.url) !== server) return;
+  showWindow();
+});
+
 ipcMain.handle('connect:start', (event) => (fromConnectPage(event) ? connectStart : null));
 ipcMain.handle('connect:connect', async (event, address: unknown) => {
   if (!fromConnectPage(event) || typeof address !== 'string') return { ok: false, problem: 'invalid' };

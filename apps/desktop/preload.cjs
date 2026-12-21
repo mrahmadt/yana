@@ -1,12 +1,17 @@
-// The bridge to the main process, for the app's own connection page only. A server's page loaded in the same window
-// gets nothing: the page's address is checked here, and the main process checks the sender again.
+// What the pages in Yana's window get from the app. Every page is checked by its address here, and the main process
+// checks the sender again.
+// - The app's own connection page: the bridge to choose and open a server.
+// - The server's pages: one thing only, to bring the window forward when a notification is clicked. No data passes.
 const { contextBridge, ipcRenderer } = require('electron');
 
-if (window.location.protocol === 'yana-app:' && window.location.host === 'connect') {
+const { protocol, host } = window.location;
+if (protocol === 'yana-app:' && host === 'connect') {
   contextBridge.exposeInMainWorld('yanaDesktop', {
     platform: process.platform,
     start: () => ipcRenderer.invoke('connect:start'),
     connect: (address) => ipcRenderer.invoke('connect:connect', String(address)),
     retry: () => ipcRenderer.invoke('connect:retry'),
   });
+} else if (protocol === 'http:' || protocol === 'https:') {
+  contextBridge.exposeInMainWorld('yanaShell', { show: () => ipcRenderer.send('shell:show') });
 }

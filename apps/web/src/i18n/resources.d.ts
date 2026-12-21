@@ -377,6 +377,14 @@ export default interface Resources {
       "menu": {
         "changeServer": "Change server…"
       },
+      "news": {
+        "couldntFinish": "{{name}} couldn’t finish",
+        "couldntFinishText": "Open the chat to see what happened.",
+        "needsYou": "{{name}} needs you",
+        "needsYouText": "Open the chat to answer.",
+        "replied": "{{name}} replied",
+        "someone": "Your assistant"
+      },
       "tray": {
         "open": "Open Yana",
         "quit": "Quit Yana",
