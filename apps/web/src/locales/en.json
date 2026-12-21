@@ -192,7 +192,8 @@
       "check": "The assistant couldn’t verify a result. Check the instructions and try again.",
       "sensitive": "Remove passwords and codes from the task before running it again.",
       "interrupted": "The run was interrupted. Use Run now to try again.",
-      "provider": "The AI service couldn’t finish the task. Check the reply model and try again."
+      "provider": "The AI service couldn’t finish the task. Check the reply model and try again.",
+      "place_deleted": "Its place was deleted. Choose another place to turn it back on."
     },
     "run": "Run now",
     "onDemand": "Assistant task",
@@ -492,6 +493,7 @@
       "byYou": "Started by you",
       "late": "Due {{at}}; started late",
       "skippedWhy": "The previous run was still working.",
+      "skippedLate": "The phone’s report of the arrival or departure came more than 10 minutes late.",
       "seconds": "{{amount}} s",
       "minutes": "{{amount}} min",
       "nowWaiting": "Waiting for the AI service",

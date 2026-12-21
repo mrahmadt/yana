@@ -54,5 +54,35 @@ export type PlacesSettingsView = { googleKeySaved: boolean };
 // `googleKey`: a new key; null removes the saved one.
 export const PlacesSettingsSchema = z.object({ googleKey: z.string().trim().min(1).max(500).nullable() });
 
+// Arrive and leave routines. A phone's report of what it saw: `eventId` is made on the phone, so a report sent again
+// starts nothing twice; `observedAt` is when the phone saw it.
+export const PLACE_EVENTS = ['arrive', 'leave'] as const;
+export type PlaceEvent = (typeof PLACE_EVENTS)[number];
+// A report that reaches the server later than this after the phone saw it starts nothing.
+export const PLACE_LATE_MINUTES = 10;
+export const PlaceEventSchema = z.strictObject({
+  eventId: z.uuid(),
+  placeId: z.uuid(),
+  event: z.enum(PLACE_EVENTS),
+  observedAt: z.iso.datetime({ offset: true }),
+});
+export type PlaceEventReport = z.output<typeof PlaceEventSchema>;
+// What a report did, routine by routine.
+export type PlaceEventResult = { started: number; late: number; repeated: number };
+// A reminder or a task that starts on arrival or departure. Hidden in the apps until the phone can report.
+export const PlaceRoutineInputSchema = z.strictObject({
+  kind: z.enum(['reminder', 'work']),
+  name: z
+    .string()
+    .trim()
+    .max(200)
+    .nullish()
+    .transform((value) => value || null),
+  message: z.string().trim().min(1).max(20_000),
+  placeId: z.uuid(),
+  event: z.enum(PLACE_EVENTS),
+  once: z.boolean().default(false),
+});
+
 export const mapsUrlOf = (lat: number, lng: number) =>
   `https://www.google.com/maps/search/?api=1&query=${lat}%2C${lng}`;

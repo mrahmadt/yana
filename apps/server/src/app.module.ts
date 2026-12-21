@@ -28,8 +28,9 @@ import { MemoryController } from './memory/memory.controller';
 import { MemoryService } from './memory/memory.service';
 import { OpenWorkController } from './open-work/open-work.controller';
 import { OpenWorkService } from './open-work/open-work.service';
-import { PlacesController, PlacesSettingsController } from './places/places.controller';
+import { PlaceRoutinesController, PlacesController, PlacesSettingsController } from './places/places.controller';
 import { PlacesService } from './places/places.service';
+import { PlaceTriggers } from './places/triggers';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
 import { RoutineActivityController } from './routines/activity.controller';
@@ -84,6 +85,7 @@ export class AppModule {
         ComputersController,
         PlacesController,
         PlacesSettingsController,
+        PlaceRoutinesController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -131,6 +133,7 @@ export class AppModule {
         MemoryService,
         OpenWorkService,
         PlacesService,
+        PlaceTriggers,
         AboutYouSuggestions,
         FactsService,
         SessionGuard,

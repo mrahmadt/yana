@@ -77,7 +77,9 @@ const fields = {
 };
 export const mine = ({ userId, assistantId }: RoutineOwner) =>
   and(eq(routines.userId, userId), eq(routines.assistantId, assistantId));
-const remindersOf = (owner: RoutineOwner) => and(mine(owner), eq(routines.kind, 'reminder'));
+// Arrive and leave routines stay out of the lists, the editor and the chat tool until the phone app can report them.
+const timed = isNull(routines.placeEvent);
+const remindersOf = (owner: RoutineOwner) => and(mine(owner), eq(routines.kind, 'reminder'), timed);
 export const missing = () => new NotFoundException('This routine no longer exists.');
 const stale = () => new ConflictException('This routine has already run or changed. Check Routines.');
 const match = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -400,7 +402,7 @@ export class RoutinesService {
           sql`(select id from ${routineRuns} latest where latest.routine_id=${routines.id} order by (latest.status='running') desc,latest.fired_at desc limit 1)`,
         ),
       )
-      .where(and(mine(owner), eq(routines.kind, 'work'), id ? eq(routines.id, id) : undefined));
+      .where(and(mine(owner), eq(routines.kind, 'work'), timed, id ? eq(routines.id, id) : undefined));
     return tasks.map(({ task, runId, retryAt, runFailure, lastStatus, lastFired, lastFinished }) => {
       const { id, name, message, onlyWhenNeeded, endAfterReport, occurrenceId } = task;
       const when = timing(task);
@@ -670,7 +672,7 @@ export class RoutinesService {
     const rows = await this.db
       .select()
       .from(routines)
-      .where(and(mine(call), eq(routines.kind, 'work')))
+      .where(and(mine(call), eq(routines.kind, 'work'), timed))
       .orderBy(routines.id);
     const visible = rows.filter((row) => !sensitive(row)).slice(offset);
     let budget = Math.min(3200, call.listBudget?.() ?? 3200);
@@ -712,7 +714,7 @@ export class RoutinesService {
       ? await this.db
           .select()
           .from(routines)
-          .where(and(mine(call), eq(routines.kind, 'work'), eq(routines.id, input.id)))
+          .where(and(mine(call), eq(routines.kind, 'work'), timed, eq(routines.id, input.id)))
       : [];
     if (input.id && (!row || sensitive(row))) throw missing();
     const previous = row ? timing(row) : null;
