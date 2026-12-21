@@ -56,7 +56,9 @@ def end():
     """Ends Chrome and agent-browser's daemon (which held the old Chrome); five seconds at most."""
     uid = str(os.getuid())
     subprocess.run(["pkill", "-KILL", "-u", uid, "-x", "chrome|chromium"], capture_output=True)
-    subprocess.run(["pkill", "-KILL", "-u", uid, "-f", "agent-browser"], capture_output=True)
+    # agent-browser's own program only, not a command of the assistant that names it.
+    subprocess.run(["pkill", "-KILL", "-u", uid, "-f", "^/usr/local/lib/node_modules/agent-browser/bin/"],
+                   capture_output=True)
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline and running():
         time.sleep(0.2)

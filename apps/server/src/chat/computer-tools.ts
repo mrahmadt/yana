@@ -482,7 +482,9 @@ export function computerTools(options: {
     ref: z
       .string()
       .optional()
-      .describe('The element’s number from the page, as e12. For click, fill, type and upload.'),
+      .describe(
+        'The element’s number from the page, as e12. For click, fill and type; for upload, the file field or the button or label the site shows for it, or left out when the page has one file field.',
+      ),
     text: z.string().optional().describe('For fill and type; for answer, the text a question asks for.'),
     key: z.string().optional().describe('For press.'),
     paths: z.array(z.string()).optional().describe('For upload: one to 10 files on your computer, as ~/photo.jpg.'),
@@ -513,7 +515,7 @@ export function computerTools(options: {
         const files = (step.paths ?? []).map((path) => path.split('/').pop() ?? path);
         const shown =
           files.length > 2 ? `${files.length} files` : files.map((file) => clean(options.hide(file))).join(', ');
-        return `uploaded ${shown || 'files'} to ${named(target, step)}`;
+        return `uploaded ${shown || 'files'} to ${target || step.ref ? named(target, step) : 'the file field'}`;
       }
       case 'answer': {
         const given =
@@ -809,6 +811,13 @@ export function computerTools(options: {
           (answer) => {
             const title = (shown?: { title: string; url: string }) =>
               quote(shown?.title || (shown?.url ? where(shown.url) : 'the tab'));
+            // A switch that happened, to a tab whose page asks a question.
+            if (action === 'switch' && answer.tab?.front && answer.question)
+              return {
+                output: pageOutput(answer),
+                status: 'done',
+                summary: `Switched to ${title(answer.tab)}${lineEnd(answer)}`,
+              };
             if (!answer.ok)
               return {
                 output: {
