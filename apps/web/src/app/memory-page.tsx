@@ -193,7 +193,7 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
   return (
     <div className="stack-24">
       <form className="stack" onSubmit={add} noValidate>
-        <Field label={t('memory.addFact')} hint={t('memory.addFactHint', { name, used: length, max: FACT_MAX })}>
+        <Field label={t('memory.addFact')} hint={t('memory.characters', { used: length, max: FACT_MAX })}>
           {(props) => (
             <input
               {...props}
@@ -206,10 +206,25 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
             />
           )}
         </Field>
-        <label className="check">
-          <input type="checkbox" checked={preference} onChange={(event) => setPreference(event.target.checked)} />
-          {t('memory.preference', { name })}
-        </label>
+        <fieldset className="plain-fieldset stack-8">
+          <legend className="label">{t('memory.kind')}</legend>
+          {(['fact', 'preference'] as const).map((kind) => (
+            <label key={kind} className="choice">
+              <input
+                type="radio"
+                name="memory-kind"
+                checked={preference === (kind === 'preference')}
+                onChange={() => setPreference(kind === 'preference')}
+              />
+              <span className="tight">
+                <span className="label">{t(kind === 'fact' ? 'memory.kindFact' : 'memory.kindPreference')}</span>
+                <span className="supporting">
+                  {t(kind === 'fact' ? 'memory.kindFactHint' : 'memory.kindPreferenceHint', { name })}
+                </span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
         <div className="row">
           <Button type="submit" variant="primary" busy={busy} disabled={length === 0 || length > FACT_MAX}>
             {t('common.add')}
@@ -217,37 +232,48 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
         </div>
       </form>
       {error && <Notice tone="error">{error}</Notice>}
-      <section className="stack" aria-labelledby="facts-title">
-        <h2 id="facts-title">{t('memory.facts', { count: facts.length })}</h2>
-        {facts.length === 0 ? (
-          <p className="supporting">{t('memory.noFacts', { name })}</p>
-        ) : (
-          <ul className="list">
-            {facts.map((fact) => (
-              <li key={fact.id}>
-                <div className="stack-8 grow">
-                  <span dir="auto">{fact.content}</span>
-                  <span className="supporting">
-                    {t(fact.kind === 'preference' ? 'memory.preferenceDetails' : 'memory.factDetails', {
-                      source: t(`memory.source.${fact.source}`),
-                      date: dateOf(fact.updatedAt),
-                    })}
-                  </span>
-                </div>
-                <RowMenu
-                  label={t('memory.moreActions', { fact: fact.content })}
-                  items={[{ label: t('common.delete'), danger: true, onSelect: () => setDeleting(fact) }]}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {facts.length === 0 ? (
+        <p className="supporting">{t('memory.noFacts', { name })}</p>
+      ) : (
+        (['preference', 'fact'] as const).map((kind) => {
+          const shown = facts.filter((fact) => fact.kind === kind);
+          if (shown.length === 0) return null;
+          return (
+            <section key={kind} className="stack" aria-labelledby={`memory-${kind}-title`}>
+              <div className="tight">
+                <h2 id={`memory-${kind}-title`}>
+                  {t(kind === 'preference' ? 'memory.preferences' : 'memory.facts', { count: shown.length })}
+                </h2>
+                <p className="supporting">{t(kind === 'preference' ? 'memory.preferencesHint' : 'memory.factsHint')}</p>
+              </div>
+              <ul className="list">
+                {shown.map((fact) => (
+                  <li key={fact.id}>
+                    <div className="stack-8 grow">
+                      <span dir="auto">{fact.content}</span>
+                      <span className="supporting">
+                        {t('memory.factDetails', {
+                          source: t(`memory.source.${fact.source}`),
+                          date: dateOf(fact.updatedAt),
+                        })}
+                      </span>
+                    </div>
+                    <RowMenu
+                      label={t('memory.moreActions', { fact: fact.content })}
+                      items={[{ label: t('common.delete'), danger: true, onSelect: () => setDeleting(fact) }]}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })
+      )}
       <ConfirmDialog
         open={deleting !== null}
-        title={t('memory.deleteTitle')}
+        title={t(deleting?.kind === 'preference' ? 'memory.deletePreferenceTitle' : 'memory.deleteTitle')}
         body={<p>{t('memory.deleteBody', { name, fact: deleting?.content ?? '' })}</p>}
-        confirmLabel={t('memory.deleteConfirm')}
+        confirmLabel={t(deleting?.kind === 'preference' ? 'memory.deletePreferenceConfirm' : 'memory.deleteConfirm')}
         onClose={() => setDeleting(null)}
         onConfirm={() => deleting && void remove(deleting)}
       />
