@@ -462,4 +462,86 @@ describe('asking another assistant', () => {
     expect(requestsOf(NORA)).toHaveLength(noraRequests);
     expect(await cards(travel)).toHaveLength(before);
   });
+
+  it('stops waiting with Answer now: the ask is left out, and Nora answers with what she has', async () => {
+    const before = (await cards(travel)).length;
+    script(NORA, { calls: [ask('Travel', 'Find hotels in Istanbul.')] }, { text: 'Travel was left out.' });
+    script(TRAVEL, { hold: true });
+    const { chatId, replyId } = await send(nora, 'Hotels in Istanbul?');
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    const line = (await messagesOf(nora)).find((message) => message.id === replyId)?.tools[0];
+    expect(line?.status).toBe('running');
+    // Only the try being written, and only a line that waits.
+    expect(
+      (await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 2, callId: line?.id }))
+        .status,
+    ).toBe(409);
+    expect(
+      (await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1, callId: 'other' })).status,
+    ).toBe(409);
+    const now = await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, {
+      attempt: 1,
+      callId: line?.id,
+    });
+    expect(now.status).toBe(204);
+    const reply = await ended(nora, replyId);
+    ai.drop();
+    expect(reply.status).toBe('complete');
+    expect(reply.text).toBe('Travel was left out.');
+    expect(reply.tools[0]).toMatchObject({
+      status: 'failed',
+      summary: 'Left out: Travel',
+      ask: { assistantId: travel, name: 'Travel', left: true },
+    });
+    expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('offer to ask that assistant again');
+    expect(await cards(travel)).toHaveLength(before);
+    // Once the reply has ended, there is nothing to stop waiting for.
+    expect(
+      (await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1, callId: line?.id }))
+        .status,
+    ).toBe(409);
+  });
+
+  it('leaves out an @ ask with Answer now too', async () => {
+    script(TRAVEL, { hold: true });
+    script(NORA, { text: 'Travel was left out.' });
+    const { chatId, replyId } = await send(nora, '@Travel find hotels.');
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1, callId: 'ask-direct' });
+    const reply = await ended(nora, replyId);
+    ai.drop();
+    expect(reply.tools[0]).toMatchObject({ id: 'ask-direct', status: 'failed', summary: 'Left out: Travel' });
+    expect(String(requestsOf(NORA).at(-1)?.messages.at(-1)?.content)).toContain('offer to ask that assistant again');
+  });
+
+  it('leaves out only the ask whose line is chosen, also one that waits for the ask before it, and asks it no more', async () => {
+    script(
+      NORA,
+      { calls: [ask('Travel', 'Flights?'), ask('Money', 'Budget?')] },
+      { calls: [ask('Money', 'Budget, again?')] },
+    );
+    script(NORA, { text: 'Travel answered; Money was left out.' });
+    script(TRAVEL, { hold: true });
+    const { chatId, replyId } = await send(nora, 'Flights and budget?');
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    const lines = (await messagesOf(nora)).find((message) => message.id === replyId)?.tools ?? [];
+    expect(lines.map((each) => each.status)).toEqual(['running', 'running']);
+    // Money's ask waits for Travel's: the person leaves it out before it begins.
+    const now = await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, {
+      attempt: 1,
+      callId: lines[1]?.id,
+    });
+    expect(now.status).toBe(204);
+    const moneyRequests = requestsOf(MONEY).length;
+    ai.scripts.get(TRAVEL)?.splice(0);
+    ai.drop();
+    const reply = await ended(nora, replyId);
+    // Travel's ask ends as its connection does, not left out; the two after it are what the person chose.
+    expect(reply.tools[0]?.summary).not.toBe('Left out: Travel');
+    expect(reply.tools.slice(1).map((each) => [each.status, each.summary])).toEqual([
+      ['failed', 'Left out: Money'],
+      ['failed', 'Not asked again: Money'],
+    ]);
+    expect(requestsOf(MONEY)).toHaveLength(moneyRequests);
+  });
 });

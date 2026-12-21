@@ -143,6 +143,8 @@ export default interface Resources {
       "announceJoined": "Your message was added to the current task",
       "announceWaiting": "Your message waits for the current reply",
       "answer": "Answer",
+      "answerNow": "Answer now",
+      "answeringNow": "Leaving it out…",
       "approval": {
         "allow": "Allow once",
         "deny": "Deny",

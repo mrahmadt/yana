@@ -3378,6 +3378,17 @@ button.file-card:hover {
   cursor: pointer;
 }
 
+.link-button:disabled {
+  color: var(--button-disabled-ink);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* Why the action on a tool's line did not go through. */
+.tool-line-error {
+  color: var(--color-danger);
+}
+
 /* Files, step 3: several files on a message, a refused upload, folder chips and the notices of Files */
 
 .message-files {

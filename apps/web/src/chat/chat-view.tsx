@@ -389,6 +389,20 @@ export function ChatView({
   );
 
   const mentionMenu = useMentionMenu(box, draft, setDraft, team ?? []);
+  const writingId = writing?.id;
+  const writingAttempt = writing?.attempt;
+  const answerNow = useMemo(
+    () =>
+      writingId && writingAttempt
+        ? async (callId: string) => {
+            await api('POST', `/api/chats/${chat.chatId}/messages/${writingId}/answer-now`, {
+              attempt: writingAttempt,
+              callId,
+            });
+          }
+        : null,
+    [chat.chatId, writingId, writingAttempt],
+  );
   // Reply to another assistant's answer: its name goes at the start of the message, in place of another.
   const replyTo = useMemo(
     () =>
@@ -523,72 +537,74 @@ export function ChatView({
               <Approvals.Provider value={approvals}>
                 <ChatAssistant.Provider value={assistant.id}>
                   <ReplyTo.Provider value={replyTo}>
-                    <PictureAddresses.Provider value={pictures}>
-                      <ol ref={followList} className="chat-messages">
-                        {chat.messages.flatMap((message) => [
-                          <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
-                            {message.role === 'user' ? (
-                              <>
-                                {message.files && <MessageFiles files={message.files} onOpen={setPreviewing} />}
-                                {message.text !== '' && (
-                                  <div className="bubble">
-                                    <p dir={dirOf(message.text)}>{message.text}</p>
-                                  </div>
-                                )}
-                                {message.delivery && (
-                                  <p className="message-note">
-                                    {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
-                                  </p>
-                                )}
-                              </>
-                            ) : (
-                              <>
-                                <Reply
-                                  message={message}
-                                  name={assistant.name}
-                                  current={message === newest && !onItsWay}
-                                  onRetry={
-                                    message === newest && !chat.busy ? () => void chat.retry(message) : undefined
-                                  }
-                                  onKeepGoing={
-                                    message === newest && message.continuable
-                                      ? () => void chat.keepGoing(message)
-                                      : undefined
-                                  }
-                                  busy={chat.busy}
-                                  onSnooze={(choice) => chat.snooze(message, choice)}
-                                />
-                                <ReplyActions
-                                  message={message}
-                                  scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
-                                  savedId={saved ? (saved.get(message.id) ?? null) : undefined}
-                                  timeZone={me.user.timeZone ?? undefined}
-                                  readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
-                                  announce={setAnnounce}
-                                />
-                              </>
-                            )}
-                          </li>,
-                          ...(chat.summary?.throughSeq === message.seq
-                            ? [
-                                <li key="summary" className="chat-divider">
-                                  {t('chat.summarized', { name: assistant.name })}
-                                </li>,
-                              ]
-                            : []),
-                        ])}
-                        {onItsWay && (
-                          <li className="message user">
-                            <MessageFiles files={onItsWay.files} />
-                            {onItsWay.text !== '' && (
-                              <div className="bubble">
-                                <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
-                              </div>
-                            )}
-                          </li>
-                        )}
-                      </ol>
-                    </PictureAddresses.Provider>
+                    <AnswerNow.Provider value={answerNow}>
+                      <PictureAddresses.Provider value={pictures}>
+                        <ol ref={followList} className="chat-messages">
+                          {chat.messages.flatMap((message) => [
+                            <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
+                              {message.role === 'user' ? (
+                                <>
+                                  {message.files && <MessageFiles files={message.files} onOpen={setPreviewing} />}
+                                  {message.text !== '' && (
+                                    <div className="bubble">
+                                      <p dir={dirOf(message.text)}>{message.text}</p>
+                                    </div>
+                                  )}
+                                  {message.delivery && (
+                                    <p className="message-note">
+                                      {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
+                                    </p>
+                                  )}
+                                </>
+                              ) : (
+                                <>
+                                  <Reply
+                                    message={message}
+                                    name={assistant.name}
+                                    current={message === newest && !onItsWay}
+                                    onRetry={
+                                      message === newest && !chat.busy ? () => void chat.retry(message) : undefined
+                                    }
+                                    onKeepGoing={
+                                      message === newest && message.continuable
+                                        ? () => void chat.keepGoing(message)
+                                        : undefined
+                                    }
+                                    busy={chat.busy}
+                                    onSnooze={(choice) => chat.snooze(message, choice)}
+                                  />
+                                  <ReplyActions
+                                    message={message}
+                                    scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
+                                    savedId={saved ? (saved.get(message.id) ?? null) : undefined}
+                                    timeZone={me.user.timeZone ?? undefined}
+                                    readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
+                                    announce={setAnnounce}
+                                  />
+                                </>
+                              )}
+                            </li>,
+                            ...(chat.summary?.throughSeq === message.seq
+                              ? [
+                                  <li key="summary" className="chat-divider">
+                                    {t('chat.summarized', { name: assistant.name })}
+                                  </li>,
+                                ]
+                              : []),
+                          ])}
+                          {onItsWay && (
+                            <li className="message user">
+                              <MessageFiles files={onItsWay.files} />
+                              {onItsWay.text !== '' && (
+                                <div className="bubble">
+                                  <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
+                                </div>
+                              )}
+                            </li>
+                          )}
+                        </ol>
+                      </PictureAddresses.Provider>
+                    </AnswerNow.Provider>
                   </ReplyTo.Provider>
                 </ChatAssistant.Provider>
               </Approvals.Provider>
@@ -1284,6 +1300,10 @@ const TOOL_ICONS: Record<string, typeof Check> = {
 // The assistant whose chat this is, for the links of its calls (Open work).
 export const ChatAssistant = createContext<string | null>(null);
 // In the main assistant's chat: starts a message to another assistant, by its name.
+// The reply being written: stops waiting for the assistants it asked (Answer now).
+export const AnswerNow = createContext<((callId: string) => Promise<void>) | null>(null);
+// After this long, a line that waits for another assistant offers Answer now.
+const ANSWER_NOW_AFTER_MS = 20_000;
 export const ReplyTo = createContext<{ can: (id: string) => boolean; reply: (id: string) => void } | null>(null);
 
 type PagePicture = { url: string; alt: string };
@@ -1455,7 +1475,8 @@ function CallLine({
 }) {
   const { t } = useTranslation();
   // A call that was not allowed (denied, stopped, replaced by a message, expired) is not an error: a muted sign says so.
-  const refused = Boolean(call.approval?.decision && call.approval.decision !== 'allowed');
+  // So is an assistant that the person chose not to wait for.
+  const refused = Boolean((call.approval?.decision && call.approval.decision !== 'allowed') || call.ask?.left);
   // A command that ran but did not succeed is marked as a failure, though the reply goes on.
   const command = call.status === 'running' ? undefined : call.computer;
   const commandFailed = Boolean(command && (command.exitCode !== 0 || command.ended));
@@ -1485,6 +1506,34 @@ function CallLine({
   const answer = call.name === 'ask_assistant' && call.status === 'done' ? call.ask?.answer : undefined;
   const { spaceId } = useParams();
   const replyTo = useContext(ReplyTo);
+  const answerNow = useContext(AnswerNow);
+  // A wait for another assistant: after a while, the person can choose not to wait any longer.
+  const waits = call.name === 'ask_assistant' && call.status === 'running' && answerNow !== null;
+  const [waitedLong, setWaitedLong] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [leaveProblem, setLeaveProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (!waits) {
+      // A line that waits again (Keep going) starts its own wait.
+      setWaitedLong(false);
+      setLeaving(false);
+      setLeaveProblem(null);
+      return;
+    }
+    const timer = setTimeout(() => setWaitedLong(true), ANSWER_NOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [waits]);
+  async function leave() {
+    if (!answerNow) return;
+    setLeaving(true);
+    setLeaveProblem(null);
+    try {
+      await answerNow(call.id);
+    } catch (cause) {
+      setLeaving(false);
+      setLeaveProblem(errorText(cause));
+    }
+  }
   const more = found || queries.length > 0 || Boolean(answer) || Boolean(command);
   // What the person asked with "@Name" is open until they fold it.
   const [chosen, setOpen] = useState<boolean | null>(null);
@@ -1515,7 +1564,21 @@ function CallLine({
             <span dir="auto">{call.name === 'computer_run' ? <WithCode text={call.summary} /> : call.summary}</span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}
-          {call.ask && spaceId && (
+          {waits && waitedLong && (
+            <>
+              {' · '}
+              <button type="button" className="link-button" disabled={leaving} onClick={() => void leave()}>
+                {leaving ? t('chat.answeringNow') : t('chat.answerNow')}
+              </button>
+              {leaveProblem && (
+                <span role="alert" className="tool-line-error">
+                  {' '}
+                  {leaveProblem}
+                </span>
+              )}
+            </>
+          )}
+          {call.ask && !call.ask.left && spaceId && (
             <>
               {' · '}
               <Link to={`/s/${spaceId}/a/${call.ask.assistantId}`}>
