@@ -18,15 +18,22 @@ const origin: string = found;
 const SECURE: WebPreferences = { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true };
 
 function openOutside(address: string): void {
-  if (linkTarget(address, origin) === 'outside') void shell.openExternal(address);
+  // Fails when no app takes the address (no mail app, for example); nothing more to do then.
+  if (linkTarget(address, origin) === 'outside') shell.openExternal(address).catch(() => {});
 }
 
 app.on('web-contents-created', (_event, contents) => {
   // The window stays on the server; a link elsewhere opens in the person's browser.
-  contents.on('will-navigate', (event, address) => {
-    if (linkTarget(address, origin) === 'yana') return;
+  contents.on('will-navigate', (event) => {
+    if (linkTarget(event.url, origin) === 'yana') return;
     event.preventDefault();
-    openOutside(address);
+    openOutside(event.url);
+  });
+  // The same for a redirect, such as a proxy in front of the server sending a page elsewhere.
+  contents.on('will-redirect', (event) => {
+    if (!event.isMainFrame || linkTarget(event.url, origin) === 'yana') return;
+    event.preventDefault();
+    openOutside(event.url);
   });
   // A new tab of the server's own (a PDF, for example) opens as a Yana window, which has the sign-in; any other opens
   // in the browser.
@@ -40,6 +47,13 @@ app.on('web-contents-created', (_event, contents) => {
   contents.on('will-attach-webview', (event) => event.preventDefault());
 });
 
+// A permission is answered by the rule; a refusal is written to the log, to find what a page needed.
+function answer(permission: string, requesting: string): boolean {
+  const allowed = allowPermission(permission, requesting, origin);
+  if (!allowed) console.warn(`Refused ${permission} for ${requesting || 'an unknown page'}`);
+  return allowed;
+}
+
 function openWindow(): void {
   const window = new BrowserWindow({ width: 1280, height: 860, title: 'Yana', webPreferences: SECURE });
   void window.loadURL(origin);
@@ -47,10 +61,10 @@ function openWindow(): void {
 
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) =>
-    callback(allowPermission(permission, details.requestingUrl, origin)),
+    callback(answer(permission, details.requestingUrl)),
   );
   session.defaultSession.setPermissionCheckHandler((_contents, permission, requesting) =>
-    allowPermission(permission, requesting, origin),
+    answer(permission, requesting),
   );
   openWindow();
   app.on('activate', () => {
@@ -58,4 +72,7 @@ app.whenReady().then(() => {
   });
 });
 
-app.on('window-all-closed', () => app.quit());
+// On macOS the app stays open without a window, as Mac apps do; the Dock icon opens a new one.
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
