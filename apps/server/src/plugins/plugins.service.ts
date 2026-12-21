@@ -17,8 +17,13 @@ export type PluginResult = { plugin: PluginView } | { error: 'full' } | { error:
 export class PluginsService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
-  async list(userId: string, db: Reader = this.db): Promise<PluginView[]> {
-    const rows = await db.select().from(plugins).where(eq(plugins.userId, userId)).orderBy(asc(plugins.createdAt));
+  // `id`: only that plugin.
+  async list(userId: string, db: Reader = this.db, id?: string): Promise<PluginView[]> {
+    const rows = await db
+      .select()
+      .from(plugins)
+      .where(and(eq(plugins.userId, userId), id ? eq(plugins.id, id) : undefined))
+      .orderBy(asc(plugins.createdAt));
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
     const skills = await db
@@ -43,13 +48,13 @@ export class PluginsService {
   }
 
   async one(userId: string, id: string, db: Reader = this.db): Promise<PluginView | null> {
-    return (await this.list(userId, db)).find((plugin) => plugin.id === id) ?? null;
+    return (await this.list(userId, db, id))[0] ?? null;
   }
 
   // A plugin the person wrote. Under the person's row lock, so that the limit holds when two are added at once.
   async create(userId: string, input: OwnPluginInput): Promise<PluginResult> {
     return this.db.transaction(async (tx) => {
-      await tx.execute(sql`select 1 from "user" where id = ${userId} for update`);
+      await tx.execute(sql`select 1 from "user" where id = ${userId} for no key update`);
       const [count] = await tx
         .select({ n: sql<number>`count(*)::int` })
         .from(plugins)
@@ -76,16 +81,11 @@ export class PluginsService {
         .select({ id: assistantPlugins.assistantId })
         .from(assistantPlugins)
         .where(eq(assistantPlugins.pluginId, id));
+      const names = input.skills.map((skill) => skill.name);
       for (const assistant of users) {
-        const clash = await this.clash(
-          tx,
-          assistant.id,
-          id,
-          input.skills.map((skill) => skill.name),
-        );
+        const clash = await this.clash(tx, assistant.id, id, names);
         if (clash) return { error: 'clash' as const, clash };
       }
-      const names = input.skills.map((skill) => skill.name);
       await tx.delete(pluginSkills).where(and(eq(pluginSkills.pluginId, id), notInArray(pluginSkills.name, names)));
       for (const skill of input.skills)
         await tx

@@ -48,12 +48,14 @@ const failed = (error: string, summary: string): ToolOutcome => ({ output: { err
 
 // load_skill: a listed skill's instructions, whole, or one of its files. Read-only, so it asks no approval.
 // `load`: the skill as it is now, or null when it was removed or taken from the assistant during the reply.
-// `maxChars`, `used`: the reply's room for outside material. The instructions are never cut (half a skill is worse
-// than none) but count against the room; a file is cut to the room, as any read.
+// `maxChars`, `room`, `used`: the reply's room for outside material, in characters. The instructions are never cut
+// (half a skill is worse than none): they count against the room, and when they do not fit in what is left the skill
+// is not loaded. A file is cut to the room, as any read.
 export function loadSkillTool(options: {
   lines: SkillLine[];
   load: (id: string) => Promise<{ instructions: string; files: Record<string, string> } | null>;
   maxChars: () => number;
+  room: () => number;
   used: (text: string) => void;
 }): RunTool {
   const nameOf = (input: unknown) => {
@@ -82,6 +84,11 @@ export function loadSkillTool(options: {
         );
       const files = Object.keys(skill.files).sort();
       if (input.file === undefined) {
+        if (skill.instructions.length > options.room())
+          return failed(
+            'This skill is too long for the room left in this reply. Tell the person that you could not use it here, and that a new chat or a model with a larger context window would have room for it.',
+            `No room to load skill ${name}`,
+          );
         options.used(skill.instructions);
         return {
           output: { name, instructions: skill.instructions, ...(files.length > 0 && { files }) },
@@ -90,7 +97,7 @@ export function loadSkillTool(options: {
         };
       }
       const path = input.file.trim().replace(/^\.\//, '');
-      const text = skill.files[path];
+      const text = Object.hasOwn(skill.files, path) ? skill.files[path] : undefined;
       if (text === undefined)
         return failed(
           `Skill ${name} has no file "${path}".${files.length ? ` Its files: ${files.join(', ')}.` : ' It has no files.'}`,

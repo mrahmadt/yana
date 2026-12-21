@@ -978,18 +978,25 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     );
   }
 
-  // The skills an assistant lists, within their share of the window. Undefined with none.
-  private async skillList(assistantId: string, window: number, cost: (text: string) => number, db?: Reader) {
+  // The skills an assistant lists, within their share of the window. Counted without the chat's multiplier, which
+  // changes between replies: the same skills give the same list, for the cache. Undefined with none.
+  private async skillList(assistantId: string, window: number, db?: Reader) {
     const lines = await this.plugins.skillLines(assistantId, db);
-    return lines.length > 0 ? skillsThatFit(lines, window, cost) : undefined;
+    return lines.length > 0 ? skillsThatFit(lines, window, rawTokens) : undefined;
   }
 
   // What skills add to a reply's request, as open work's: the list and load_skill.
   private async skillsCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number, db: Reader) {
     if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
-    const list = await this.skillList(chat.assistantId, model.window, tokensOf, db);
+    const list = await this.skillList(chat.assistantId, model.window, db);
     if (!list) return 0;
-    const tool = loadSkillTool({ lines: list.lines, load: async () => null, maxChars: () => 0, used: () => {} });
+    const tool = loadSkillTool({
+      lines: list.lines,
+      load: async () => null,
+      maxChars: () => 0,
+      room: () => 0,
+      used: () => {},
+    });
     return tokensOf(`${skillsBlock(list)}\n\n${toolsTextOf({ load_skill: tool })}`);
   }
 
@@ -2737,9 +2744,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       team:
         space.mainAssistantId === assistant.id ? await this.asks.team(person.id, space.id, assistant.id) : undefined,
       skills:
-        run.model.window >= OPEN_WORK_MIN_WINDOW
-          ? await this.skillList(assistant.id, run.model.window, cost)
-          : undefined,
+        run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.skillList(assistant.id, run.model.window) : undefined,
     }));
     // "@Name" reaches the other assistants on any model; the list and the tool only with a window where they fit.
     const roster = run.choices.team?.length && !followUp ? run.choices.team : undefined;
@@ -2843,6 +2848,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           lines: run.choices.skills.lines,
           load: (id) => this.plugins.skillFor(person.id, assistant.id, id),
           maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
+          room: () => pageRoom,
           used: (text) => {
             pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
           },
