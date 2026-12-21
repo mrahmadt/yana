@@ -126,20 +126,33 @@ function showServer(): void {
 }
 
 function remember(): void {
+  settings.server = server;
   try {
-    writeSettings(SETTINGS, { ...settings, server });
+    writeSettings(SETTINGS, settings);
   } catch (error) {
     console.warn('Could not save the settings', error);
   }
 }
 
-// Opens the app's page to enter another server, with the current one filled in.
-function changeServer(): void {
-  if (!mainWindow) openWindow();
-  showConnect({ mode: 'enter', server: server ?? undefined });
+// Brings the window forward, or opens it when there is none.
+function showWindow(first?: ConnectStart): void {
+  if (!mainWindow) {
+    openWindow(first);
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (first) showConnect(first);
 }
 
-function openWindow(): void {
+// Opens the app's page to enter another server, with the current one filled in.
+function changeServer(): void {
+  showWindow({ mode: 'enter', server: server ?? undefined });
+}
+
+// The window, with the server, or with the app's page when `first` is given.
+function openWindow(first?: ConnectStart): void {
   const place = placeWindow(
     settings.window,
     screen.getAllDisplays().map((display) => display.workArea),
@@ -175,7 +188,8 @@ function openWindow(): void {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
-  showServer();
+  if (first) showConnect(first);
+  else showServer();
 }
 
 // Only the app's own page may use the bridge.
@@ -215,14 +229,7 @@ app.whenReady().then(() => {
   );
   setMenu(changeServer);
   openWindow();
-  app.on('second-instance', () => {
-    if (!mainWindow) {
-      openWindow();
-      return;
-    }
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
-  });
+  app.on('second-instance', () => showWindow());
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) openWindow();
   });
