@@ -6,9 +6,10 @@ import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { usePluginActions } from './data';
 import { ToolList } from './parts';
+import { SignInPanel } from './sign-in';
 
-// Adds a remote MCP server by its address, with one header for a key when it needs one. The server is read first;
-// Add reads it again and keeps its tools as they are then.
+// Adds a remote MCP server by its address, with one header for a key when it needs one, or a sign-in when it asks for
+// one. The server is read first; Add reads it again and keeps its tools as they are then.
 export function ServerDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (plugin: PluginView) => void }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
@@ -16,6 +17,8 @@ export function ServerDialog({ onClose, onAdded }: { onClose: () => void; onAdde
   const [headerName, setHeaderName] = useState('');
   const [headerValue, setHeaderValue] = useState('');
   const [preview, setPreview] = useState<ServerPreview | null>(null);
+  // A finished sign-in, once the server asked for one.
+  const [signIn, setSignIn] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -23,8 +26,10 @@ export function ServerDialog({ onClose, onAdded }: { onClose: () => void; onAdde
   const keyMissing = checked && keyed && (!headerName.trim() || !headerValue.trim());
   const changed = () => {
     setPreview(null);
+    setSignIn(null);
     setFailed(null);
   };
+  const needsSignIn = Boolean(preview?.signIn) && !signIn;
 
   const submit = async () => {
     setChecked(true);
@@ -34,10 +39,11 @@ export function ServerDialog({ onClose, onAdded }: { onClose: () => void; onAdde
     const input = {
       address: address.trim(),
       ...(keyed && { header: { name: headerName.trim(), value: headerValue.trim() } }),
+      ...(signIn && { signIn }),
     };
     try {
       if (!preview) setPreview(await actions.previewServer(input));
-      else onAdded(await actions.addServer(input));
+      else if (!needsSignIn) onAdded(await actions.addServer(input));
     } catch (error) {
       setFailed(errorText(error));
     } finally {
@@ -77,51 +83,70 @@ export function ServerDialog({ onClose, onAdded }: { onClose: () => void; onAdde
             />
           )}
         </Field>
-        <Field
-          label={t('plugins.server.headerName')}
-          hint={t('plugins.server.headerHint')}
-          error={keyMissing && !headerName.trim() ? t('plugins.skill.required') : null}
-        >
-          {(props) => (
-            <input
-              {...props}
-              className="input"
-              dir="ltr"
-              spellCheck={false}
-              autoCapitalize="none"
-              maxLength={100}
-              disabled={busy}
-              value={headerName}
-              onChange={(event) => {
-                setHeaderName(event.target.value);
-                changed();
-              }}
-            />
-          )}
-        </Field>
-        <Field
-          label={t('plugins.server.headerValue')}
-          error={keyMissing && !headerValue.trim() ? t('plugins.skill.required') : null}
-        >
-          {(props) => (
-            <input
-              {...props}
-              className="input"
-              dir="ltr"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              maxLength={4000}
-              disabled={busy}
-              value={headerValue}
-              onChange={(event) => {
-                setHeaderValue(event.target.value);
-                changed();
-              }}
-            />
-          )}
-        </Field>
-        {preview && (
+        {!preview?.signIn && !signIn && (
+          <>
+            <Field
+              label={t('plugins.server.headerName')}
+              hint={t('plugins.server.headerHint')}
+              error={keyMissing && !headerName.trim() ? t('plugins.skill.required') : null}
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  className="input"
+                  dir="ltr"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  maxLength={100}
+                  disabled={busy}
+                  value={headerName}
+                  onChange={(event) => {
+                    setHeaderName(event.target.value);
+                    changed();
+                  }}
+                />
+              )}
+            </Field>
+            <Field
+              label={t('plugins.server.headerValue')}
+              error={keyMissing && !headerValue.trim() ? t('plugins.skill.required') : null}
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  className="input"
+                  dir="ltr"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={4000}
+                  disabled={busy}
+                  value={headerValue}
+                  onChange={(event) => {
+                    setHeaderValue(event.target.value);
+                    changed();
+                  }}
+                />
+              )}
+            </Field>
+          </>
+        )}
+        {preview?.signIn && !signIn && (
+          <SignInPanel
+            address={preview.address}
+            selfRegister={preview.signIn.selfRegister}
+            onSignedIn={(finished) => {
+              // Its tools are read now, with the sign-in.
+              setSignIn(finished);
+              setBusy(true);
+              actions
+                .previewServer({ address: address.trim(), signIn: finished })
+                .then(setPreview, (error) => setFailed(errorText(error)))
+                .finally(() => setBusy(false));
+            }}
+          />
+        )}
+        {preview && !preview.signIn && (
           <section className="stack-8">
             <h3>
               <bdi>{preview.name}</bdi>
@@ -142,9 +167,11 @@ export function ServerDialog({ onClose, onAdded }: { onClose: () => void; onAdde
           <Button variant="quiet" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button variant="primary" type="submit" busy={busy}>
-            {t(preview ? 'plugins.github.add' : 'plugins.github.read')}
-          </Button>
+          {!needsSignIn && (
+            <Button variant="primary" type="submit" busy={busy}>
+              {t(preview ? 'plugins.github.add' : 'plugins.github.read')}
+            </Button>
+          )}
         </div>
       </form>
     </Dialog>
