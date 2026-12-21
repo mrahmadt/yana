@@ -17,7 +17,8 @@ export function mentionOptions(draft: string, team: Mentionable[]): Mentionable[
 }
 
 // In a group's chat: the name being written, which ends at the caret. Where its "@" is, and the members it may go on
-// to name; null when the caret is not in a name, as after an address ("me@…") or once a name is followed by more.
+// to name; null when the caret is not in a name, as after an address ("me@…") or once a name is followed by more,
+// and when the name is written in full and can be no other: Enter then sends the message.
 export function mentionAt(
   draft: string,
   caret: number,
@@ -28,7 +29,8 @@ export function mentionAt(
   if (at === -1 || /[\p{L}\p{N}_.+-]/u.test(before.charAt(at - 1))) return null;
   const typed = before.slice(at + 1).toLowerCase();
   const options = typed.includes('\n') ? [] : team.filter((member) => member.label.toLowerCase().startsWith(typed));
-  return options.length > 0 ? { at, options } : null;
+  if (options.length === 0 || (options.length === 1 && options[0]?.label.toLowerCase() === typed)) return null;
+  return { at, options };
 }
 
 // `anywhere`: a group's chat, where a name may stand anywhere in the message.
@@ -68,9 +70,12 @@ export function useMentionMenu(
     if (near) {
       // The name takes the place of what was written of it; the rest of the message stays.
       const after = near.at + member.label.length + 2;
-      place.current = after;
+      const next = `${draft.slice(0, near.at)}@${member.label} ${draft.slice(end).replace(/^ /, '')}`;
       setCaret(after);
-      setDraft(`${draft.slice(0, near.at)}@${member.label} ${draft.slice(end).replace(/^ /, '')}`);
+      // The same text draws nothing again: the caret moves now.
+      if (next === draft) box.current?.setSelectionRange(after, after);
+      else place.current = after;
+      setDraft(next);
       return;
     }
     const text = `@${member.label} `;

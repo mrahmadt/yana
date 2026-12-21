@@ -241,6 +241,9 @@ describe('asking another assistant', () => {
     expect(near('@Money check it, and @tr')).toEqual({ at: 21, labels: ['Travel', 'Travel Plus'] });
     // The name at the caret, not one further on.
     expect(near('@mo and @Travel', 3)).toEqual({ at: 0, labels: ['Money'] });
+    // A name written in full that can be no other is done: Enter sends. One that may go on is still offered.
+    expect(near('Is that right @money')).toBeNull();
+    expect(near('Is that right @Travel')).toEqual({ at: 14, labels: ['Travel', 'Travel Plus'] });
     // Not once the message goes on after the name, on a new line, in an address or without "@".
     expect(near('@Travel find a flight')).toBeNull();
     expect(near('@\nTravel')).toBeNull();

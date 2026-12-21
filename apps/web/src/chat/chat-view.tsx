@@ -181,8 +181,17 @@ export function ChatView({
       about: member.about.trim().split('\n')[0] ?? '',
     }));
   }, [group]);
-  const writerName = (id: string | null | undefined) =>
-    members?.find((member) => member.id === id)?.label ?? t('groups.formerMember');
+  const labelOf = (id: string | null | undefined) => members?.find((member) => member.id === id)?.label;
+  const writerName = (id: string | null | undefined) => labelOf(id) ?? t('groups.formerMember');
+  // A sentence about a reply's writer, or the one for a writer that is no longer in the group.
+  const replyToLabel = (id: string | null | undefined) => {
+    const name = labelOf(id);
+    return name ? t('groups.replyTo', { name }) : t('groups.replyToFormer');
+  };
+  const replyingToLabel = (id: string | null | undefined) => {
+    const name = labelOf(id);
+    return name ? t('groups.replyingTo', { name }) : t('groups.replyingToFormer');
+  };
   // In a group's chat: the reply that the next message answers.
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const saved = useMemo(() => marks && new Map(marks.map((mark) => [mark.messageId, mark.id])), [marks]);
@@ -695,7 +704,7 @@ export function ChatView({
                                       announce={setAnnounce}
                                       reply={
                                         group && {
-                                          name: writerName(message.assistantId),
+                                          label: replyToLabel(message.assistantId),
                                           start: () => {
                                             setReplyingTo(message);
                                             box.current?.focus();
@@ -804,10 +813,7 @@ export function ChatView({
       <form className={`composer ${attached.length > 0 || replyingTo ? 'with-file' : ''}`} onSubmit={submit}>
         {replyingTo && (
           <div className="composer-file composer-reply">
-            <Quote
-              label={t('groups.replyingTo', { name: writerName(replyingTo.assistantId) })}
-              text={quoteOf(replyingTo).text}
-            />
+            <Quote label={replyingToLabel(replyingTo.assistantId)} text={quoteOf(replyingTo).text} />
             <button
               type="button"
               className="icon-button"
@@ -1350,8 +1356,8 @@ function ReplyActions({
   // null: replies cannot be read aloud here.
   readAloud: ReadAloud | null;
   announce: (text: string) => void;
-  // In a group's chat: the next message answers this reply, of the assistant with this name.
-  reply?: { name: string; start: () => void } | false;
+  // In a group's chat: the next message answers this reply. `label`: the button's name, with the reply's writer.
+  reply?: { label: string; start: () => void } | false;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -1409,8 +1415,8 @@ function ReplyActions({
         <button
           type="button"
           className="icon-button"
-          aria-label={t('groups.replyTo', { name: reply.name })}
-          title={t('groups.replyTo', { name: reply.name })}
+          aria-label={reply.label}
+          title={reply.label}
           onClick={reply.start}
         >
           <ReplyIcon size={18} aria-hidden="true" />
