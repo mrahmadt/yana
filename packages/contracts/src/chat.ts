@@ -23,6 +23,8 @@ export const SendMessageSchema = z
       .max(10, 'Attach at most 10 files to one message')
       .refine((ids) => new Set(ids).size === ids.length, 'Each file once')
       .optional(),
+    // In a group's chat: the member that answers.
+    to: z.uuid().optional(),
   })
   .refine((body) => body.text !== '' || (body.files?.length ?? 0) > 0, { message: 'Write a message', path: ['text'] });
 

@@ -539,17 +539,18 @@ export class AppController {
       ]),
     );
     for (const row of rows)
-      found.set(row.assistantId, {
-        chatId: row.chatId,
-        ...(row.deletedThrough > 0 && { deletedThrough: row.deletedThrough }),
-        newest: byChat.get(row.chatId) ?? null,
-        ...(row.routineSeq > row.deletedThrough && { routineSeq: row.routineSeq }),
-        read: {
-          seq: row.readSeq,
-          attempt: row.readAttempt,
-          ...(row.readRoutineSeq && { routineSeq: row.readRoutineSeq }),
-        },
-      });
+      if (row.assistantId)
+        found.set(row.assistantId, {
+          chatId: row.chatId,
+          ...(row.deletedThrough > 0 && { deletedThrough: row.deletedThrough }),
+          newest: byChat.get(row.chatId) ?? null,
+          ...(row.routineSeq > row.deletedThrough && { routineSeq: row.routineSeq }),
+          read: {
+            seq: row.readSeq,
+            attempt: row.readAttempt,
+            ...(row.readRoutineSeq && { routineSeq: row.readRoutineSeq }),
+          },
+        });
     return found;
   }
 

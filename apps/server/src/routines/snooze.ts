@@ -59,7 +59,9 @@ export class ReminderSnooze {
         .from(chats)
         .where(and(eq(chats.id, chatId), eq(chats.userId, userId)))
         .for('update');
-      if (!chat) throw missing();
+      // A reminder is in an assistant's own chat.
+      const assistantId = chat?.assistantId;
+      if (!chat || !assistantId) throw missing();
       const [message] = await tx
         .select()
         .from(messages)
@@ -75,12 +77,11 @@ export class ReminderSnooze {
         .for('update');
       if (!message) throw missing();
       const routine = message.routine as Reminder;
-      const { assistantId } = chat;
       if (!choice && !message.snoozeAt) return { row: message, changed: false, assistantId };
       let until: Date | null = null;
       let zone = routine.snoozeZone;
       if (choice) {
-        const clock = await this.routines.clock(tx, { userId, assistantId: chat.assistantId });
+        const clock = await this.routines.clock(tx, { userId, assistantId });
         until = snoozeUntil(choice, clock.now, clock.timeZone);
         zone = clock.timeZone;
       }
@@ -124,12 +125,13 @@ export class ReminderSnooze {
 
   private async send(id: string, chatId: string) {
     const sent = await this.db.transaction(async (tx) => {
-      const [chat] = await tx
+      const [found] = await tx
         .select({ userId: chats.userId, assistantId: chats.assistantId, deletedThrough: chats.deletedThrough })
         .from(chats)
         .where(eq(chats.id, chatId))
         .for('update', { skipLocked: true });
-      if (!chat) return;
+      if (!found?.assistantId) return;
+      const chat = { ...found, assistantId: found.assistantId };
       const [message] = await tx
         .select()
         .from(messages)
