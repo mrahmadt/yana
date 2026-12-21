@@ -135,6 +135,7 @@ describe('computers', () => {
     expect((await owner.get(path)).json).toMatchObject({ enabled: true, state: 'none', problem: null, off: null });
     expect((await owner.get(path)).json.sizes).toEqual({
       default: 'standard',
+      defaultSpec: { cpus: 2, memoryGb: 4 },
       sizes: [
         { size: 'small', cpus: 1, memoryGb: 2, fits: expect.any(Boolean) },
         { size: 'standard', cpus: 2, memoryGb: 4, fits: expect.any(Boolean) },

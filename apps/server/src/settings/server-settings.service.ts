@@ -119,6 +119,7 @@ export class ServerSettingsService {
     }));
     return {
       default: settings.size === 'custom' && !settings.custom ? 'standard' : settings.size,
+      defaultSpec: sizeOf(settings),
       sizes: named.map((each) => ({
         ...each,
         fits: each.cpus <= settings.machine.cpus && each.memoryGb <= settings.machine.memoryGb,

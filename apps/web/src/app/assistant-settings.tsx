@@ -659,7 +659,9 @@ export const AssistantComputerPage = withAssistant(function ComputerPage({ assis
   const state = busy === 'start' || busy === 'restart' || busy === 'rebuild' ? 'starting' : view?.state;
   const sizes = view?.sizes;
   const sizeName = (size: ComputerSize) => t(`settings.computers.sizes.${size}`);
-  const shown = sizes?.sizes.find((each) => each.size === (assistant.computerSize ?? sizes.default));
+  const shown = assistant.computerSize
+    ? sizes?.sizes.find((each) => each.size === assistant.computerSize)
+    : sizes?.defaultSpec;
   const working = busy !== null;
   return (
     <Page assistant={assistant} title={t('assistantSettings.computer.title')}>
