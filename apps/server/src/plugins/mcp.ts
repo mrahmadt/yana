@@ -10,7 +10,7 @@ import {
   StreamableHTTPClientTransport,
   UnauthorizedError,
 } from '@modelcontextprotocol/client';
-import { Agent, fetch as undiciFetch } from 'undici';
+import { Agent, buildConnector, fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
 
 // Remote MCP servers, through the official SDK. Every request the SDK makes (and each step of a redirect it follows
@@ -49,27 +49,54 @@ export class ServerProblem extends Error {
 
 const blocked = () => Object.assign(new Error('blocked address'), { code: 'EBLOCKED' });
 
-// A fetch that connects only to public addresses: the lookup keeps public ones, and an address written as numbers
-// (which skips the lookup) is checked first. `allowLoopback`: the tests' servers on this machine.
-export function guardedFetch(allowLoopback = false): typeof fetch {
+// A fetch that connects only to public addresses: the lookup keeps public ones, and every connection to an address
+// written as numbers (which skips the lookup), redirects too, is checked. `allowLoopback`: the tests' servers on this
+// machine. `timeoutMs`: a whole request ends after it.
+export function guardedFetch(allowLoopback = false, timeoutMs?: number): typeof fetch {
   const allowed = (address: string) => isPublicAddress(address) || (allowLoopback && /^(127\.|::1$)/.test(address));
+  const connector = buildConnector({
+    lookup: (hostname, options, callback) =>
+      dnsLookup(hostname, { ...options, all: true }, (error, found) => {
+        if (error) return callback(error, '', 4);
+        const kept = (found as LookupAddress[]).filter((entry) => allowed(entry.address));
+        if (kept.length === 0) return callback(blocked(), '', 4);
+        if (options.all) return (callback as unknown as (e: null, a: LookupAddress[]) => void)(null, kept);
+        callback(null, kept[0]?.address ?? '', kept[0]?.family ?? 4);
+      }),
+  });
+  const numbersOk = (hostname: string) => {
+    const host = hostname.replace(/^\[|\]$/g, '');
+    return !isIP(host) || allowed(host);
+  };
   const agent = new Agent({
-    connect: {
-      lookup: (hostname, options, callback) =>
-        dnsLookup(hostname, { ...options, all: true }, (error, found) => {
-          if (error) return callback(error, '', 4);
-          const kept = (found as LookupAddress[]).filter((entry) => allowed(entry.address));
-          if (kept.length === 0) return callback(blocked(), '', 4);
-          if (options.all) return (callback as unknown as (e: null, a: LookupAddress[]) => void)(null, kept);
-          callback(null, kept[0]?.address ?? '', kept[0]?.family ?? 4);
-        }),
+    connect: (options, callback) => {
+      if (!numbersOk(options.hostname)) return callback(blocked(), null);
+      connector(options, callback);
     },
   });
   return ((input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
-    const host = url.hostname.replace(/^\[|\]$/g, '');
-    if (isIP(host) && !allowed(host)) return Promise.reject(blocked());
-    return undiciFetch(input as never, { ...(init as object), dispatcher: agent } as never);
+    if (!numbersOk(url.hostname)) return Promise.reject(blocked());
+    const signal = timeoutMs
+      ? init?.signal
+        ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs)
+      : init?.signal;
+    return undiciFetch(
+      input as never,
+      { ...(init as object), ...(signal && { signal }), dispatcher: agent } as never,
+    ).then(
+      // As the platform's own Response: the SDK reads OAuth errors only from one that is `instanceof Response`.
+      (response) => {
+        const own = new Response(response.body as ConstructorParameters<typeof Response>[0], {
+          status: response.status,
+          statusText: response.statusText,
+          headers: [...response.headers],
+        });
+        Object.defineProperty(own, 'url', { value: response.url });
+        return own;
+      },
+    );
   }) as typeof fetch;
 }
 
@@ -117,6 +144,13 @@ export class SignInNeeded extends Error {
   }
 }
 
+// A signed-in account whose token the server refused before it was due, now refreshed: the call may be tried again.
+export class SignInRenewed extends Error {
+  constructor() {
+    super('The sign-in was renewed');
+  }
+}
+
 // Why a request to a server failed, in words for the person and the model. `signedIn`: the account signed in rather
 // than giving a key.
 export function problemOf(error: unknown, address: string, signedIn = false): ServerProblem {
@@ -125,6 +159,8 @@ export function problemOf(error: unknown, address: string, signedIn = false): Se
   const cause = (error as { cause?: unknown })?.cause;
   if (error instanceof SignInNeeded || cause instanceof SignInNeeded)
     return new ServerProblem('signIn', `${host} needs you to sign in again in Plugins.`);
+  if (error instanceof SignInRenewed || cause instanceof SignInRenewed)
+    return new ServerProblem('server', `${host} refused the sign-in, so Yana renewed it. Try again.`);
   const text =
     error instanceof Error
       ? `${error.message} ${String((error as { cause?: { code?: string } }).cause?.code ?? '')}`

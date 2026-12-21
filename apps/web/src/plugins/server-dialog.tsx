@@ -141,7 +141,10 @@ export function ServerDialog({ onClose, onAdded }: { onClose: () => void; onAdde
               setBusy(true);
               actions
                 .previewServer({ address: address.trim(), signIn: finished })
-                .then(setPreview, (error) => setFailed(errorText(error)))
+                .then(setPreview, (error) => {
+                  setSignIn(null);
+                  setFailed(errorText(error));
+                })
                 .finally(() => setBusy(false));
             }}
           />
