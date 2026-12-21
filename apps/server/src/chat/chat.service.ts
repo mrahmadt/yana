@@ -43,7 +43,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { LATER as ABOUT_YOU_LATER, AboutYouSuggestions, withDecisions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
-import { AskWork, directText, mentionOf, type TeamMember, teamLabels } from '../asks/ask';
+import { AskWork, directText, type Handoff, mentionOf, type TeamMember, teamLabels } from '../asks/ask';
 import { BackgroundAsks, type BackgroundEnd, type BackgroundRow } from '../asks/background';
 import { ComputersService } from '../computers/computers.service';
 import type { Config } from '../config';
@@ -2760,12 +2760,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       team: roster,
       // A page that the asked assistant reads: only what the person wrote in this chat, or what its own search found.
       ...(this.config.WEB_ADDRESS_RULE !== 'off' && { allowed: (url: string) => this.allowedAddress(run, url) }),
-      background: (member: TeamMember, task: string, ids: { id: string; callId: string }) =>
+      background: (member: TeamMember, task: string, ids: { id: string; callId: string }, handoff?: Handoff) =>
         this.background.start(
           { userId: person.id, spaceId: space.id, mainId: assistant.id, replyId: run.id },
           member,
           task,
           ids,
+          handoff,
         ),
       waiting: (lineId: string, leave: () => void) => {
         run.asking.set(lineId, leave);

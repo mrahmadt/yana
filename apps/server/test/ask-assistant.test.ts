@@ -13,7 +13,10 @@ const NORA = 'Rules of Nora: help me with my week.';
 const TRAVEL = 'Rules of Travel: plan my trips.';
 const MONEY = 'Rules of Money: watch my budget.';
 
-type Step = { calls: { name: string; args: Record<string, unknown> }[] } | { text: string } | { hold: true };
+type Step =
+  | { calls: { name: string; args: Record<string, unknown> }[] }
+  | { text: string; after?: number }
+  | { hold: true };
 type Request = {
   messages: { role: string; content: string }[];
   tools?: { function: { name: string; parameters?: unknown } }[];
@@ -63,6 +66,8 @@ async function startFakeAi() {
       state.before = null;
       await hook?.();
       const next = who ? state.scripts.get(who)?.shift() : undefined;
+      // An answer that comes late.
+      if (next && 'after' in next) await new Promise((resolve) => setTimeout(resolve, next.after));
       response.setHeader('content-type', 'text/event-stream');
       if (next && 'hold' in next) {
         state.held = true;
@@ -293,22 +298,6 @@ describe('asking another assistant', () => {
     });
   });
 
-  it('ends an ask that takes too long, without a card, and Nora answers with what she has', async () => {
-    const before = (await cards(travel)).length;
-    script(NORA, { calls: [ask('Travel', 'Find hotels.')] }, { text: 'Travel did not finish.' });
-    script(TRAVEL, { hold: true });
-    const { replyId } = await send(nora, 'Hotels?');
-    const reply = await ended(nora, replyId);
-    ai.drop();
-    expect(reply.status).toBe('complete');
-    expect(reply.tools.find((each) => each.name === 'ask_assistant')).toMatchObject({
-      status: 'failed',
-      summary: 'Travel didn’t finish in time',
-    });
-    expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('Answer the person with what you have');
-    expect(await cards(travel)).toHaveLength(before);
-  });
-
   it('stops the ask when the person stops the reply', async () => {
     const before = (await cards(travel)).length;
     script(NORA, { calls: [ask('Travel', 'Find trains.')] });
@@ -430,23 +419,6 @@ describe('asking another assistant', () => {
     expect(added[0]?.routine).toMatchObject({ kind: 'ask', fromName: 'Nora', direct: true });
   });
 
-  it('tells Nora when an @ ask did not finish, and she still answers', async () => {
-    script(TRAVEL, { hold: true });
-    script(NORA, { text: 'Travel did not answer in time.' });
-    const { replyId } = await send(nora, '@Travel find hotels.');
-    const reply = await ended(nora, replyId);
-    ai.drop();
-    expect(reply.status).toBe('complete');
-    expect(reply.tools[0]).toMatchObject({
-      id: 'ask-direct',
-      status: 'failed',
-      summary: 'Travel didn’t finish in time',
-    });
-    const last = String(requestsOf(NORA).at(-1)?.messages.at(-1)?.content);
-    expect(last).toContain('Travel did not finish within 5 minutes.');
-    expect(last).toContain('Answer the person with what you have');
-  });
-
   it('leaves a message to Nora when its @ names no other assistant, or asks nothing', async () => {
     const travelRequests = requestsOf(TRAVEL).length;
     for (const text of ['@Trav find a flight', '@Travel', 'Tell @Travel hello']) {
@@ -483,88 +455,6 @@ describe('asking another assistant', () => {
     expect(reply.status).toBe('stopped');
     expect(requestsOf(NORA)).toHaveLength(noraRequests);
     expect(await cards(travel)).toHaveLength(before);
-  });
-
-  it('stops waiting with Answer now: the ask is left out, and Nora answers with what she has', async () => {
-    const before = (await cards(travel)).length;
-    script(NORA, { calls: [ask('Travel', 'Find hotels in Istanbul.')] }, { text: 'Travel was left out.' });
-    script(TRAVEL, { hold: true });
-    const { chatId, replyId } = await send(nora, 'Hotels in Istanbul?');
-    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
-    const line = (await messagesOf(nora)).find((message) => message.id === replyId)?.tools[0];
-    expect(line?.status).toBe('running');
-    // Only the try being written, and only a line that waits.
-    expect(
-      (await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 2, callId: line?.id }))
-        .status,
-    ).toBe(409);
-    expect(
-      (await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1, callId: 'other' })).status,
-    ).toBe(409);
-    const now = await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, {
-      attempt: 1,
-      callId: line?.id,
-    });
-    expect(now.status).toBe(204);
-    const reply = await ended(nora, replyId);
-    ai.drop();
-    expect(reply.status).toBe('complete');
-    expect(reply.text).toBe('Travel was left out.');
-    expect(reply.tools[0]).toMatchObject({
-      status: 'failed',
-      summary: 'Left out: Travel',
-      ask: { assistantId: travel, name: 'Travel', left: true },
-    });
-    expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('offer to ask that assistant again');
-    expect(await cards(travel)).toHaveLength(before);
-    // Once the reply has ended, there is nothing to stop waiting for.
-    expect(
-      (await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1, callId: line?.id }))
-        .status,
-    ).toBe(409);
-  });
-
-  it('leaves out an @ ask with Answer now too', async () => {
-    script(TRAVEL, { hold: true });
-    script(NORA, { text: 'Travel was left out.' });
-    const { chatId, replyId } = await send(nora, '@Travel find hotels.');
-    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
-    await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1, callId: 'ask-direct' });
-    const reply = await ended(nora, replyId);
-    ai.drop();
-    expect(reply.tools[0]).toMatchObject({ id: 'ask-direct', status: 'failed', summary: 'Left out: Travel' });
-    expect(String(requestsOf(NORA).at(-1)?.messages.at(-1)?.content)).toContain('offer to ask that assistant again');
-  });
-
-  it('leaves out only the ask whose line is chosen, also one that waits for the ask before it, and asks it no more', async () => {
-    script(
-      NORA,
-      { calls: [ask('Travel', 'Flights?'), ask('Money', 'Budget?')] },
-      { calls: [ask('Money', 'Budget, again?')] },
-    );
-    script(NORA, { text: 'Travel answered; Money was left out.' });
-    script(TRAVEL, { hold: true });
-    const { chatId, replyId } = await send(nora, 'Flights and budget?');
-    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
-    const lines = (await messagesOf(nora)).find((message) => message.id === replyId)?.tools ?? [];
-    expect(lines.map((each) => each.status)).toEqual(['running', 'running']);
-    // Money's ask waits for Travel's: the person leaves it out before it begins.
-    const now = await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, {
-      attempt: 1,
-      callId: lines[1]?.id,
-    });
-    expect(now.status).toBe(204);
-    const moneyRequests = requestsOf(MONEY).length;
-    ai.scripts.get(TRAVEL)?.splice(0);
-    ai.drop();
-    const reply = await ended(nora, replyId);
-    // Travel's ask ends as its connection does, not left out; the two after it are what the person chose.
-    expect(reply.tools[0]?.summary).not.toBe('Left out: Travel');
-    expect(reply.tools.slice(1).map((each) => [each.status, each.summary])).toEqual([
-      ['failed', 'Left out: Money'],
-      ['failed', 'Not asked again: Money'],
-    ]);
-    expect(requestsOf(MONEY)).toHaveLength(moneyRequests);
   });
 });
 
@@ -766,5 +656,116 @@ describe('asking in the background', () => {
       'failed',
     );
     expect((await followUpAfter('Visa rules')).text).toBe('Travel could not check the visa rules.');
+  });
+
+  it('keeps an ask that takes too long working: Nora answers now, and follows up when it ends', async () => {
+    script(
+      NORA,
+      { calls: [ask('Travel', 'Find hotels.')] },
+      { text: 'Travel is still on it.' },
+      { text: 'Travel found two.' },
+    );
+    script(TRAVEL, { text: 'Two hotels.', after: 4500 });
+    const { replyId } = await send(nora, 'Hotels?');
+    const reply = await ended(nora, replyId);
+    expect(reply.text).toBe('Travel is still on it.');
+    expect(reply.tools[0]).toMatchObject({
+      status: 'done',
+      summary: 'Travel is still working: Find hotels.',
+      ask: { background: { state: 'running' } },
+    });
+    expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('It is still working');
+    // The same turn answers later: Travel is not asked twice.
+    const travelRequests = requestsOf(TRAVEL).length;
+    expect((await followUpAfter('Find hotels.')).text).toBe('Travel found two.');
+    expect(requestsOf(TRAVEL)).toHaveLength(travelRequests);
+    expect((await cards(travel)).at(-1)?.text).toBe('Two hotels.');
+    await vi.waitFor(async () => expect((await lineOf(replyId))?.ask?.background?.state).toBe('done'));
+  });
+
+  it('stops waiting with Answer now: Nora answers with what she has, and the ask goes on', async () => {
+    script(NORA, { calls: [ask('Travel', 'Find hotels in Istanbul.')] }, { text: 'Travel is still looking.' });
+    script(TRAVEL, { hold: true });
+    const { chatId, replyId } = await send(nora, 'Hotels in Istanbul?');
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    const line = (await messagesOf(nora)).find((message) => message.id === replyId)?.tools[0];
+    expect(line?.status).toBe('running');
+    // Only the try being written, and only a line that waits.
+    expect(
+      (await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 2, callId: line?.id }))
+        .status,
+    ).toBe(409);
+    expect(
+      (await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1, callId: 'other' })).status,
+    ).toBe(409);
+    const now = await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, {
+      attempt: 1,
+      callId: line?.id,
+    });
+    expect(now.status).toBe(204);
+    const reply = await ended(nora, replyId);
+    expect(reply.text).toBe('Travel is still looking.');
+    expect(reply.tools[0]).toMatchObject({
+      status: 'done',
+      summary: 'Travel is still working: Find hotels in Istanbul.',
+      ask: { background: { state: 'running' } },
+    });
+    // Once the reply has ended, there is nothing to stop waiting for; the ask's own Stop ends it.
+    expect(
+      (await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1, callId: line?.id }))
+        .status,
+    ).toBe(409);
+    expect((await owner.post(`/api/background-asks/${reply.tools[0]?.ask?.background?.id}/stop`)).status).toBe(204);
+    ai.drop();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await noticeOf('Find hotels in Istanbul.')).toBeUndefined();
+  });
+
+  it('keeps an @ ask working with Answer now too', async () => {
+    script(TRAVEL, { hold: true });
+    script(NORA, { text: 'Travel is still on it.' }, { text: 'Travel could not finish.' });
+    const { chatId, replyId } = await send(nora, '@Travel find hotels.');
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1, callId: 'ask-direct' });
+    const reply = await ended(nora, replyId);
+    expect(reply.tools[0]).toMatchObject({
+      id: 'ask-direct',
+      status: 'done',
+      summary: 'Travel is still working: find hotels.',
+      ask: { direct: true, background: { state: 'running' } },
+    });
+    expect(String(requestsOf(NORA).at(-1)?.messages.at(-1)?.content)).toContain('It is still working');
+    ai.drop();
+    expect((await followUpAfter('find hotels.')).text).toBe('Travel could not finish.');
+  });
+
+  it('does not wait for the line chosen, also one that waits for the ask before it, and asks it no more', async () => {
+    script(
+      NORA,
+      { calls: [ask('Travel', 'Flights?'), ask('Money', 'Budget?')] },
+      { calls: [ask('Money', 'Budget, again?')] },
+      { text: 'Travel answered; Money is still working.' },
+    );
+    script(TRAVEL, { hold: true });
+    script(MONEY, { text: 'Within budget.' });
+    script(NORA, { text: 'Money says it is within budget.' });
+    const { chatId, replyId } = await send(nora, 'Flights and budget?');
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    const lines = (await messagesOf(nora)).find((message) => message.id === replyId)?.tools ?? [];
+    expect(lines.map((each) => each.status)).toEqual(['running', 'running']);
+    // Money's ask waits for Travel's: the person chooses not to wait for it before it begins.
+    const now = await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, {
+      attempt: 1,
+      callId: lines[1]?.id,
+    });
+    expect(now.status).toBe(204);
+    ai.scripts.get(TRAVEL)?.splice(0);
+    ai.drop();
+    const reply = await ended(nora, replyId);
+    expect(reply.tools.slice(1).map((each) => [each.status, each.summary])).toEqual([
+      ['done', 'Money is still working: Budget?'],
+      ['failed', 'Not asked again: Money'],
+    ]);
+    expect((await followUpAfter('Budget?')).text).toBe('Money says it is within budget.');
   });
 });
