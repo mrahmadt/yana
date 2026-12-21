@@ -63,8 +63,13 @@ const ConfigSchema = z.object({
 });
 
 // `WEB_ALLOW_LOOPBACK`: the tests' fake web on this machine may be read; `APPROVAL_WAIT_MS`: how long a request for
-// approval waits (7 days unless a test says less). Never set from the environment.
-export type Config = z.output<typeof ConfigSchema> & { WEB_ALLOW_LOOPBACK?: boolean; APPROVAL_WAIT_MS?: number };
+// approval waits (7 days unless a test says less); `ASK_WAIT_MS`: how long one ask of another assistant may take (5
+// minutes unless a test says less). Never set from the environment.
+export type Config = z.output<typeof ConfigSchema> & {
+  WEB_ALLOW_LOOPBACK?: boolean;
+  APPROVAL_WAIT_MS?: number;
+  ASK_WAIT_MS?: number;
+};
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = ConfigSchema.safeParse(env);

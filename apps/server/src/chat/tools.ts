@@ -21,6 +21,7 @@ export type ToolOutcome = {
   proposal?: ToolCall['proposal'];
   aboutYou?: ToolCall['aboutYou'];
   computer?: ToolCall['computer'];
+  ask?: ToolCall['ask'];
   // A picture that the call gives the model beside `output`: read when the request is sent, never kept as bytes. And
   // pictures of a PDF's pages, and a PDF as itself, the same way.
   image?: ImageRef;
@@ -39,11 +40,11 @@ export type RunTool = {
   // "{{name}} wants to …" and "Not allowed: …".
   approval?: (input: unknown) => { action: string; detail?: string; keyAsk?: VaultKeyAsk } | null;
   completed?: (outcome: ToolOutcome) => void;
-  // `signal`: aborts when the reply is stopped; `callId`: identifies a call across steps of the reply; `progress`: puts
-  // another line on the running call, as "Starting the computer…".
+  // `signal`: aborts when the reply is stopped; `callId`: identifies a call across steps of the reply.
+  // `show`: changes the line of a call that runs, as "Asking Travel…" once the call's input is known.
   run(
     input: unknown,
-    context: { signal: AbortSignal; callId?: string; step?: number; progress?: (summary: string) => void },
+    context: { signal: AbortSignal; callId?: string; step?: number; show?: (summary: string) => void },
   ): Promise<ToolOutcome>;
 };
 
@@ -88,7 +89,8 @@ export function modelTools(
       call: { id: string; step: number },
     ) => Promise<{ allowed: true } | { allowed: false; result: ToolOutcome }>;
     started?: (name: string) => void;
-    progress?: (callId: string, summary: string) => void;
+    // The line of a call that runs, changed by its tool.
+    show?: (callId: string, summary: string) => void;
     running?: Set<Promise<unknown>>;
     outcomes?: Map<string, ToolOutcome & { name: string }>;
     forModelContent?: ChatTool['forModelContent'];
@@ -147,12 +149,8 @@ export function modelTools(
         if (options.signal.aborted)
           return { output: { error: 'The reply was stopped, so this did not run.' }, status: 'failed', summary: '' };
         options.started?.(name);
-        const pending = tool.run(input, {
-          signal: options.signal,
-          callId,
-          step,
-          progress: (summary) => options.progress?.(callId, summary),
-        });
+        const show = options.show && ((summary: string) => options.show?.(callId, summary));
+        const pending = tool.run(input, { signal: options.signal, callId, step, ...(show && { show }) });
         options.running?.add(pending);
         try {
           const outcome = await pending;

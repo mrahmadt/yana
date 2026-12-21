@@ -4,7 +4,7 @@
 export const clarity = {
   "colors": {
     "light": {
-      "canvas": "#ffffff",
+      "canvas": "#fcfcfc",
       "panel": "#ffffff",
       "subtle": "#f4f6f8",
       "ink": "#15324c",

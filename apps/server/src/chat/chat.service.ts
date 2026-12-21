@@ -41,6 +41,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { LATER as ABOUT_YOU_LATER, AboutYouSuggestions, withDecisions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
+import { AskWork, type TeamMember, teamLabels } from '../asks/ask';
 import { ComputersService } from '../computers/computers.service';
 import type { Config } from '../config';
 import { type Db, schema } from '../db';
@@ -220,6 +221,9 @@ type Run = {
     // With Advanced memory: the facts recalled for the person's newest words when the reply started; learning after the
     // reply gets them all. Missing in Basic or Off, or on a reply begun on a build that sent them in one request only.
     recalled?: Fact[];
+    // The space's other assistants that the main assistant can ask, as the reply read them when it started. Missing for
+    // any other assistant, a space of one, a window below OPEN_WORK_MIN_WINDOW, or a reply begun on a build without it.
+    team?: TeamMember[];
   };
   // Requests for approval made so far, in order (the same order when a recovered reply makes them again); the tools
   // the person did not allow, refused by code for the rest of the reply; and whether the reply ends after this step,
@@ -424,6 +428,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.proposal && { proposal: outcome.proposal }),
   ...(outcome.aboutYou && { aboutYou: outcome.aboutYou }),
   ...(outcome.computer && { computer: outcome.computer }),
+  ...(outcome.ask && { ask: outcome.ask }),
 });
 
 // What a request for approval waits, unless the server says less (the tests); and what the model and the card say of a
@@ -497,6 +502,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(DescribeService) private readonly describer: DescribeService,
     @Inject(RoutinesService) private readonly routines: RoutinesService,
     @Inject(VaultTools) private readonly vault: VaultTools,
+    @Inject(AskWork) private readonly asks: AskWork,
   ) {
     setReplyRunner(
       (messageId, workflowId) => this.runWorkflow(messageId, workflowId),
@@ -1933,7 +1939,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         run.toolStarted = true;
         if (outsideCall(name)) run.outsideRead = true;
       },
-      progress: (id, summary) => {
+      show: (id, summary) => {
         const call = run.tools.find((each) => each.id === id);
         if (call?.status === 'running') this.setCall(run, { ...call, summary });
       },
@@ -2419,7 +2425,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
       openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
       recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
+      team:
+        space.mainAssistantId === assistant.id && run.model.window >= OPEN_WORK_MIN_WINDOW
+          ? await this.asks.team(person.id, space.id, assistant.id)
+          : undefined,
     }));
+    const team = run.choices.team?.length ? run.choices.team : undefined;
     // Advanced memory: the facts recalled when the reply started. A reply begun on an older build recalls them for each
     // request and sends them in that request only, as it did.
     const advanced = memory?.kind === 'advanced';
@@ -2453,6 +2464,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const hide = await this.vault.hider(space.id);
     const runTools: Record<string, RunTool> = {
       ...(run.choices.practice && practiceTools()),
+      ...(team && {
+        ask_assistant: this.asks.tool({
+          userId: person.id,
+          spaceId: space.id,
+          mainId: assistant.id,
+          mainName: assistant.name,
+          workflowId: run.workflowId,
+          team,
+          // A page that the asked assistant reads: only what the person wrote in this chat, or what its own search found.
+          ...(this.config.WEB_ADDRESS_RULE !== 'off' && { allowed: (url: string) => this.allowedAddress(run, url) }),
+        }),
+      }),
       ...(run.choices.aboutYou && {
         about_you_suggest: this.suggestions.tool({
           userId: person.id,
@@ -2602,6 +2625,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         computer: withTools && Boolean(run.choices?.computer),
         routines: withTools && Boolean(run.choices?.reminderAt),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
+        ...(team &&
+          withTools && {
+            team: teamLabels(team).map((name, index) => ({ name, about: team[index]?.about ?? '' })),
+          }),
         ...(run.choices?.openWork && { openWork: { canChange: withTools, items: run.choices.openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         ...(summary &&

@@ -67,7 +67,7 @@ export function computerTools(options: {
   const lineOf = (command: string) => short(options.hide(command));
 
   async function runOne(value: unknown, context: Parameters<RunTool['run']>[1]): Promise<ToolOutcome> {
-    const { signal, callId, progress } = context;
+    const { signal, callId, show } = context;
     const { command, timeoutSeconds = 120 } = input.parse(value);
     const line = lineOf(command);
     const shown = { command: clean(options.hide(command)), exitCode: null, output: '' };
@@ -96,7 +96,7 @@ export function computerTools(options: {
         options.assistantId,
         { runId: randomUUID(), command, cwd, timeoutSeconds },
         signal,
-        (state) => progress?.(state === 'starting' ? 'Starting the computer…' : `Running \`${line}\`…`),
+        (state) => show?.(state === 'starting' ? 'Starting the computer…' : `Running \`${line}\`…`),
       );
     } catch (error) {
       const code = error instanceof ComputerServiceError ? error.code : '';

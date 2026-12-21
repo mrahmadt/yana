@@ -37,7 +37,7 @@ function setup(results: (RunResult | Error)[], options: { sent?: boolean; asleep
     const outcome = await tool.run(input, {
       signal: new AbortController().signal,
       callId,
-      progress: (line) => lines.push(line),
+      show: (line) => lines.push(line),
     });
     tool.completed?.(outcome);
     return outcome;

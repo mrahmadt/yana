@@ -105,6 +105,8 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     learn(event.assistantId, event);
     // A reset can leave a saved reply open in another tab as the only copy.
     if (event.type === 'reset') void queryClient.invalidateQueries({ queryKey: ['saved-replies'] });
+  } else if (event.type === 'message' && event.message.routine?.kind === 'ask') {
+    // Another assistant's answer to the main assistant: kept in its chat, never news.
   } else if (event.type === 'message' && event.message.routine) {
     learn(event.assistantId, { chatId: event.chatId, routineSeq: event.message.seq });
     void queryClient.invalidateQueries({ queryKey: ['routines'] });
