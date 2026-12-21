@@ -96,7 +96,7 @@ export class PlacesService {
       await tx
         .update(routines)
         .set({ enabled: false, autoPaused: true, causes: ['place_deleted'] })
-        .where(and(eq(routines.placeId, id), eq(routines.userId, userId)));
+        .where(and(eq(routines.placeId, id), eq(routines.userId, userId), eq(routines.done, false)));
       const [removed] = await tx
         .delete(places)
         .where(and(eq(places.id, id), eq(places.userId, userId)))
