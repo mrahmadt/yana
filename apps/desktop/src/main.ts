@@ -10,6 +10,7 @@ import {
   screen,
   session,
   shell,
+  type Tray,
   type WebPreferences,
 } from 'electron';
 import { type ConnectStart, checkServer } from './connect';
@@ -45,6 +46,7 @@ let mainWindow: BrowserWindow | null = null;
 // desktops show no tray, closing the window quits.
 const KEEP_RUNNING = process.platform !== 'linux';
 let quitting = false;
+let tray: Tray | null = null;
 
 // Every page is a web page: no Node.js, no Electron, Chromium's sandbox on. The preload gives the app's own page its
 // bridge and nothing to any other page.
@@ -245,7 +247,10 @@ app.whenReady().then(() => {
     answer(permission, requesting),
   );
   setMenu(changeServer);
-  createTray({ open: () => showWindow(), changeServer });
+  // Kept, or the icon would go when the tray is garbage-collected.
+  tray = createTray({ open: () => showWindow(), changeServer });
+  // For checks by hand through the inspector of a development copy.
+  if (!app.isPackaged) Object.assign(globalThis, { yanaDesktop: { tray } });
   openWindow(undefined, startedAtLogin());
   app.on('second-instance', () => showWindow());
   // The Dock icon, or opening Yana again from Finder, shows the window.
