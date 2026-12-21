@@ -4073,10 +4073,6 @@ a.file-row-name:hover {
 }
 
 /* Segmented choice: a radio group drawn as segments that share the row and wrap when they do not fit. */
-.segmented-choice {
-  min-inline-size: 0;
-}
-
 .segmented {
   display: flex;
   flex-wrap: wrap;
@@ -4149,10 +4145,12 @@ a.file-row-name:hover {
     border-color: Highlight;
     background: Highlight;
     color: HighlightText;
+    outline-color: CanvasText;
   }
 
-  .segment:has(input:disabled) {
+  .segment:has(input:disabled:not(:checked)) {
     color: GrayText;
+    opacity: 1;
   }
 }
 

@@ -119,9 +119,9 @@ export function SegmentedChoice<T extends string>({
 }) {
   const id = useId();
   return (
-    <fieldset
+    <div
       role="radiogroup"
-      className="plain-fieldset field segmented-choice"
+      className="field"
       aria-labelledby={`${id}-label`}
       aria-describedby={hint ? `${id}-hint` : undefined}
     >
@@ -148,7 +148,7 @@ export function SegmentedChoice<T extends string>({
           {hint}
         </p>
       )}
-    </fieldset>
+    </div>
   );
 }
 
