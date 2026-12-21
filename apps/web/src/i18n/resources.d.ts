@@ -144,6 +144,7 @@ export default interface Resources {
       "announceWaiting": "Your message waits for the current reply",
       "answer": "Answer",
       "answerNow": "Answer now",
+      "answeringNow": "Leaving it out…",
       "approval": {
         "allow": "Allow once",
         "deny": "Deny",

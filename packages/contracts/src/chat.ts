@@ -69,6 +69,8 @@ export type ChatMatches = {
 
 // Stop and Try again name the try of the reply that the person saw, so that a late request cannot act on a later one.
 export const ReplyAttemptSchema = z.object({ attempt: z.number().int().min(1) });
+// Answer now: the line of the ask that the reply stops waiting for.
+export const AnswerNowSchema = ReplyAttemptSchema.extend({ callId: z.string().min(1).max(200) });
 // One piece of a reply read aloud: a long reply is read in pieces, from 0.
 export const ReplySpeechSchema = z.object({ piece: z.number().int().min(0).max(1000) });
 // The piece's sound as base64, and how many pieces the reply has.

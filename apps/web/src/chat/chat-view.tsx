@@ -394,10 +394,11 @@ export function ChatView({
   const answerNow = useMemo(
     () =>
       writingId && writingAttempt
-        ? async () => {
+        ? async (callId: string) => {
             await api('POST', `/api/chats/${chat.chatId}/messages/${writingId}/answer-now`, {
               attempt: writingAttempt,
-            }).catch(() => {});
+              callId,
+            });
           }
         : null,
     [chat.chatId, writingId, writingAttempt],
@@ -1300,7 +1301,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
 export const ChatAssistant = createContext<string | null>(null);
 // In the main assistant's chat: starts a message to another assistant, by its name.
 // The reply being written: stops waiting for the assistants it asked (Answer now).
-export const AnswerNow = createContext<(() => Promise<void>) | null>(null);
+export const AnswerNow = createContext<((callId: string) => Promise<void>) | null>(null);
 // After this long, a line that waits for another assistant offers Answer now.
 const ANSWER_NOW_AFTER_MS = 20_000;
 export const ReplyTo = createContext<{ can: (id: string) => boolean; reply: (id: string) => void } | null>(null);
@@ -1510,11 +1511,29 @@ function CallLine({
   const waits = call.name === 'ask_assistant' && call.status === 'running' && answerNow !== null;
   const [waitedLong, setWaitedLong] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [leaveProblem, setLeaveProblem] = useState<string | null>(null);
   useEffect(() => {
-    if (!waits) return;
+    if (!waits) {
+      // A line that waits again (Keep going) starts its own wait.
+      setWaitedLong(false);
+      setLeaving(false);
+      setLeaveProblem(null);
+      return;
+    }
     const timer = setTimeout(() => setWaitedLong(true), ANSWER_NOW_AFTER_MS);
     return () => clearTimeout(timer);
   }, [waits]);
+  async function leave() {
+    if (!answerNow) return;
+    setLeaving(true);
+    setLeaveProblem(null);
+    try {
+      await answerNow(call.id);
+    } catch (cause) {
+      setLeaving(false);
+      setLeaveProblem(errorText(cause));
+    }
+  }
   const more = found || queries.length > 0 || Boolean(answer) || Boolean(command);
   // What the person asked with "@Name" is open until they fold it.
   const [chosen, setOpen] = useState<boolean | null>(null);
@@ -1545,20 +1564,18 @@ function CallLine({
             <span dir="auto">{call.name === 'computer_run' ? <WithCode text={call.summary} /> : call.summary}</span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}
-          {waits && waitedLong && answerNow && (
+          {waits && waitedLong && (
             <>
               {' · '}
-              <button
-                type="button"
-                className="link-button"
-                disabled={leaving}
-                onClick={() => {
-                  setLeaving(true);
-                  void answerNow();
-                }}
-              >
-                {t('chat.answerNow')}
+              <button type="button" className="link-button" disabled={leaving} onClick={() => void leave()}>
+                {leaving ? t('chat.answeringNow') : t('chat.answerNow')}
               </button>
+              {leaveProblem && (
+                <span role="alert" className="tool-line-error">
+                  {' '}
+                  {leaveProblem}
+                </span>
+              )}
             </>
           )}
           {call.ask && !call.ask.left && spaceId && (
