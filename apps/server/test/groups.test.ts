@@ -421,6 +421,14 @@ describe('a turn in a group’s chat', () => {
     // What an assistant's own chat has, with the group's chat: not found.
     expect((await owner.get(`/api/chats/${chatId}/about`)).status).toBe(404);
     expect((await owner.get(`/api/chats/${chatId}/reset-messages`)).status).toBe(404);
+    const reply = (await rowsOf()).findLast((row) => row.role === 'assistant')?.id;
+    expect((await owner.post(`/api/chats/${chatId}/read`, { messageId: reply, attempt: 1 })).status).toBe(404);
+    for (const [action, body] of [
+      ['retry', { attempt: 1 }],
+      ['continue', { attempt: 1 }],
+      ['speech', { piece: 0 }],
+    ] as const)
+      expect((await owner.post(`/api/chats/${chatId}/messages/${reply}/${action}`, body)).status).toBe(404);
     expect((await say('@Travel read this', chatId, { files: ['00000000-0000-4000-8000-000000000000'] })).status).toBe(
       400,
     );
@@ -511,18 +519,24 @@ describe('who answers a message to a group', () => {
     expect(requestsOf(MONEY).at(-1)?.messages[0]?.content).toContain('When a message names several assistants');
     flight = (await rowsOf(trio.chatId)).at(-2)?.id ?? '';
 
-    // The pages are told by the group, each reply with its writer; no assistant's own chat is.
-    const told = page.events.filter((event) => 'chatId' in event && event.chatId === trio.chatId);
-    const messagesTold = told.flatMap((event) => (event.type === 'group-message' ? [event] : []));
-    expect(messagesTold.every((event) => event.groupId === trio.id)).toBe(true);
-    expect(told.some((event) => event.type === 'message')).toBe(false);
-    const last = (writer: string) => messagesTold.findLast((event) => event.message.assistantId === writer)?.message;
-    expect(last(travel)).toMatchObject({ status: 'complete', text: 'Fly on the 13th.' });
-    expect(last(money)).toMatchObject({ status: 'complete', text: 'That fits.' });
-    expect(messagesTold.find((event) => event.message.role === 'user')?.message).not.toHaveProperty('assistantId');
+    // The pages are told by the group, each reply with its writer; no assistant's own chat is. The stream may bring
+    // the last of it a moment after the replies have ended.
+    await vi.waitFor(() => {
+      const told = page.events.filter((event) => 'chatId' in event && event.chatId === trio.chatId);
+      const messagesTold = told.flatMap((event) => (event.type === 'group-message' ? [event] : []));
+      expect(messagesTold.every((event) => event.groupId === trio.id)).toBe(true);
+      expect(told.some((event) => event.type === 'message')).toBe(false);
+      const last = (writer: string) => messagesTold.findLast((event) => event.message.assistantId === writer)?.message;
+      expect(last(travel)).toMatchObject({ status: 'complete', text: 'Fly on the 13th.' });
+      expect(last(money)).toMatchObject({ status: 'complete', text: 'That fits.' });
+      expect(messagesTold.find((event) => event.message.role === 'user')?.message).not.toHaveProperty('assistantId');
+    });
     // And the chat reads the same when it is opened.
     const shown: ChatMessage[] = (await owner.get(`/api/groups/${trio.id}/chat`)).json.messages;
     expect(shown.map((message) => message.assistantId)).toEqual([undefined, travel, money]);
+    // And the messages before one of them, as Show earlier messages asks for them.
+    const earlier = (await owner.get(`/api/groups/${trio.id}/chat?before=${shown[2]?.seq}`)).json;
+    expect(earlier.messages.map((message: ChatMessage) => message.assistantId)).toEqual([undefined, travel]);
   });
 
   it('is the writer of the reply it answers with Reply, unless it names others', async () => {

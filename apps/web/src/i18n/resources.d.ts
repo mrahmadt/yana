@@ -498,7 +498,9 @@ export default interface Resources {
         "title": "Rename group"
       },
       "replyTo": "Reply to {{name}}",
+      "replyToFormer": "Reply to an assistant that left the group",
       "replyingTo": "Replying to {{name}}:",
+      "replyingToFormer": "Replying to an assistant that left the group:",
       "secret": "The assistants in this group would see it, and it would stay in this chat.",
       "title": "Groups"
     },
