@@ -751,7 +751,8 @@ export type ReplyPart =
     }
   // Google can report its searches at the end of a step without a tool call.
   | { type: 'search-queries'; step: number; queries: string[] }
-  | { type: 'tool-error'; id: string }
+  // `error`: why, for the server's log (the model was told the tool failed).
+  | { type: 'tool-error'; id: string; error?: string }
   // A page the AI's own search found.
   | { type: 'source'; url: string; title: string }
   // The AI's own search was refused: the reply went on without it.
@@ -1143,7 +1144,12 @@ export async function* streamReply(
             ...(queries.length && { queries }),
           };
         }
-        if (part.type === 'tool-error') yield { type: 'tool-error', id: part.toolCallId };
+        if (part.type === 'tool-error')
+          yield {
+            type: 'tool-error',
+            id: part.toolCallId,
+            error: part.error instanceof Error ? part.error.message : String(part.error),
+          };
         if (part.type === 'source' && part.sourceType === 'url')
           yield { type: 'source', url: part.url, title: part.title ?? '' };
         // The provider's answer broke off: what came is not the whole reply.
