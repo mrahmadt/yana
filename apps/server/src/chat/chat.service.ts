@@ -3104,7 +3104,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         choices: run.choices.servers,
         definitions: await this.plugins.toolDefinitions(run.choices.servers.map((each) => each.toolId)),
         account: (pluginId, accountId) => this.plugins.accountFor(person.id, assistant.id, pluginId, accountId),
-        noted: (pluginId, error) => this.plugins.noteServer(pluginId, error && hide(error)),
+        noted: (pluginId, error, of) => this.plugins.noteServer(pluginId, error && hide(error), of),
         allowLoopback: this.config.WEB_ALLOW_LOOPBACK === true,
         maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
         used: (text) => {

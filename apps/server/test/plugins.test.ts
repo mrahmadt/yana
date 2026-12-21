@@ -771,12 +771,12 @@ describe('accounts of a server', () => {
       [home?.id as string]: 'ask',
     });
 
-    // Blocked on Home: Home is no longer offered for it.
+    // Blocked on Home: the tool still names its account, now only Work, so a call never goes to Work unasked for.
     await admin.put(`/api/plugins/${plugin.id}/tools/${addNote}`, { rule: 'block', accountId: home?.id });
     ai.script.push({ text: 'Hello.' });
     await chat.say('Again');
     const now = (ai.requests.at(-1)?.tools as Offered[] | undefined)?.find((tool) => tool.function.name === name);
-    expect(JSON.stringify(now?.function.parameters)).not.toContain('"account"');
-    expect(now?.function.description).not.toContain('Accounts:');
+    expect(JSON.stringify(now?.function.parameters)).toContain('"enum":["Work"]');
+    expect(now?.function.description).toContain('Accounts: Work.');
   });
 });

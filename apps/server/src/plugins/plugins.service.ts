@@ -238,7 +238,8 @@ export class PluginsService {
           rule: rules.find((rule) => rule.toolId === tool.id && rule.accountId === account.id)?.rule ?? 'ask',
         }))
         .filter((account) => account.rule !== 'block');
-      return usable.length > 0 ? [{ ...tool, accounts: usable }] : [];
+      const all = accounts.filter((account) => account.pluginId === tool.pluginId).length;
+      return usable.length > 0 ? [{ ...tool, accounts: usable, several: all > 1 }] : [];
     });
   }
 
@@ -370,6 +371,7 @@ export class PluginsService {
       if (accounts.some((account) => account.id !== accountId && account.label.toLowerCase() === label.toLowerCase()))
         return { error: 'taken' as const };
       await tx.update(pluginAccounts).set({ label }).where(eq(pluginAccounts.id, accountId));
+      await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
       return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
     });
   }
@@ -381,6 +383,7 @@ export class PluginsService {
       if (!accounts?.some((account) => account.id === accountId)) return { error: 'gone' as const };
       if (accounts.length === 1) return { error: 'last' as const };
       await tx.delete(pluginAccounts).where(eq(pluginAccounts.id, accountId));
+      await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
       return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
     });
   }
@@ -452,12 +455,17 @@ export class PluginsService {
   }
 
   // The last error a call to a server met, or null once a call worked again.
-  async noteServer(pluginId: string, error: string | null): Promise<void> {
+  // `of`: with several accounts, a call that worked clears only an error that begins with these words (its account's).
+  async noteServer(pluginId: string, error: string | null, of?: string): Promise<void> {
     await this.db
       .update(pluginServers)
       .set({ lastError: error, lastErrorAt: error ? new Date() : null })
       .where(
-        and(eq(pluginServers.pluginId, pluginId), error ? undefined : sql`${pluginServers.lastError} is not null`),
+        and(
+          eq(pluginServers.pluginId, pluginId),
+          error ? undefined : sql`${pluginServers.lastError} is not null`,
+          !error && of ? sql`starts_with(${pluginServers.lastError}, ${of})` : undefined,
+        ),
       );
   }
 

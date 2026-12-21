@@ -21,6 +21,8 @@ export type ServerChoice = {
   rule?: ToolRule;
   readOnly?: boolean;
   accounts?: ChoiceAccount[];
+  // The server has two accounts or more: a call names one, also when the tool is blocked on all but one.
+  several?: boolean;
 };
 
 // The tools a reply offers, from the assistant's usable server tools (by slug, then name): at most
@@ -35,6 +37,7 @@ export function chooseServerTools(
     hash: string;
     readOnly: boolean;
     accounts: ChoiceAccount[];
+    several: boolean;
   }[],
 ): ServerChoice[] {
   const chosen: ServerChoice[] = [];
@@ -52,6 +55,7 @@ export function chooseServerTools(
       hash: row.hash,
       readOnly: row.readOnly,
       accounts: row.accounts,
+      ...(row.several && { several: true }),
     });
   }
   return chosen;
@@ -101,7 +105,7 @@ export function serverRunTools(options: {
   choices: ServerChoice[];
   definitions: Map<string, { description: string; schema: Record<string, unknown>; hash?: string }>;
   account: (pluginId: string, accountId: string | null) => Promise<{ address: string; headers: Headers } | null>;
-  noted: (pluginId: string, error: string | null) => Promise<void>;
+  noted: (pluginId: string, error: string | null, of?: string) => Promise<void>;
   allowLoopback: boolean;
   maxChars: () => number;
   used: (text: string) => void;
@@ -124,7 +128,7 @@ export function serverRunTools(options: {
     const accounts: (ChoiceAccount | { id: null; label: string; rule: ToolRule })[] = choice.accounts ?? [
       { id: null, label: '', rule: choice.rule ?? 'ask' },
     ];
-    const several = accounts.length > 1;
+    const several = accounts.length > 1 || choice.several === true;
     const key = accountArgument(definition?.schema);
     const labels = accounts.map((account) => account.label);
     let input: z.ZodType = z.object({});
@@ -204,7 +208,9 @@ export function serverRunTools(options: {
           await options.noted(choice.pluginId, message).catch(() => {});
           return failed(`${message} Tell the person; it may work later.`, `Couldn’t use ${shown}`);
         }
-        await options.noted(choice.pluginId, null).catch(() => {});
+        await options
+          .noted(choice.pluginId, null, several ? `${choice.plugin} (${account.label})` : undefined)
+          .catch(() => {});
         const text = cutOutput(answer.text, Math.max(1_000, options.maxChars()));
         options.used(text);
         return answer.failed
