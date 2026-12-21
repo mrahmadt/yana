@@ -250,6 +250,14 @@ describe('asking another assistant', () => {
       );
       expect(rows[0].n).toBe(1);
     });
+    // The cost line: Nora's two calls and Travel's one, one assistant asked.
+    const noraChat: string = (await owner.get(`/api/assistants/${nora}/chat`)).json.chatId;
+    await vi.waitFor(async () => {
+      const cost = await owner.get(`/api/chats/${noraChat}/messages/${replyId}/cost`);
+      expect(cost.json).toMatchObject({ asked: 1, calls: 3 });
+    });
+    // Another person's chat, or a reply of another chat: not found.
+    expect((await owner.get(`/api/chats/${noraChat}/messages/${card?.id}/cost`)).status).toBe(404);
     // Later, Travel's own chat reads the exchange as quoted data.
     const later = await send(travel, 'What did you find?');
     await ended(travel, later.replyId);
@@ -350,6 +358,7 @@ describe('asking another assistant', () => {
       mainId: nora,
       mainName: 'Nora',
       workflowId: 'reply:w:1',
+      replyId: '00000000-0000-0000-0000-000000000000',
       team: [{ id: travel, name: 'Travel', about: '' }],
     });
     const outcome = await tool.run(

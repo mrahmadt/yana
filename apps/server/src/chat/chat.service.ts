@@ -2538,6 +2538,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       mainId: assistant.id,
       mainName: assistant.name,
       workflowId: run.workflowId,
+      replyId: run.id,
       team: roster,
       // A page that the asked assistant reads: only what the person wrote in this chat, or what its own search found.
       ...(this.config.WEB_ADDRESS_RULE !== 'off' && { allowed: (url: string) => this.allowedAddress(run, url) }),

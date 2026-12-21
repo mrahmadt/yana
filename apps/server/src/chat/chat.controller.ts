@@ -12,6 +12,7 @@ import {
   FindMessagesSchema,
   type ReadMark,
   ReplyAttemptSchema,
+  type ReplyCost,
   ReplyReferenceSchema,
   type ReplySpeech,
   ReplySpeechSchema,
@@ -96,6 +97,15 @@ export class ChatController {
   @Get('chats/:id/usage')
   usage(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<ChatUsage> {
     return this.commands.usage(userId(request), id);
+  }
+
+  @Get('chats/:id/messages/:messageId/cost')
+  replyCost(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+  ): Promise<ReplyCost> {
+    return this.commands.replyCost(userId(request), id, messageId);
   }
 
   @Post('chats/:id/compact')
