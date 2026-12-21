@@ -5,7 +5,7 @@ import type { Note } from './rules';
 // no longer answers a click. One per tag: a newer one replaces the older.
 const shown = new Map<string, { notification: Notification; done: (clicked: boolean) => void }>();
 
-// Shows the notification; true when it is clicked (after `onClick`), false when it goes away or cannot be shown.
+// Shows the notification; true when it is clicked (then `onClick` runs), false when it goes away or cannot be shown.
 export function showNote(note: Note, onClick: () => void): Promise<boolean> {
   if (!Notification.isSupported()) return Promise.resolve(false);
   forget(note.tag);
@@ -16,9 +16,10 @@ export function showNote(note: Note, onClick: () => void): Promise<boolean> {
       resolve(clicked);
     };
     shown.set(note.tag, { notification, done });
+    // Answered before the window comes forward: its focus closes Yana's notifications, which would answer false.
     notification.on('click', () => {
-      onClick();
       done(true);
+      onClick();
     });
     notification.on('close', () => done(false));
     notification.on('failed', () => done(false));
