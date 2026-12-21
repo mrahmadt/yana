@@ -4,5 +4,6 @@
   "AutofillCreditCardEnabled": false,
   "DefaultBrowserSettingEnabled": false,
   "BrowserSignin": 0,
-  "PromotionsEnabled": false
+  "PromotionsEnabled": false,
+  "RestoreOnStartup": 1
 }

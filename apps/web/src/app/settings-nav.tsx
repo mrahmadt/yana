@@ -106,7 +106,7 @@ function Pages({ base, pages, label }: { base: string; pages: Page[]; label: str
   );
 }
 
-// A group's head: its mark, name and what it applies to. With `menu`, the head is a button that opens a menu to show
+// A group's head: its mark, name and, when given, a caption. With `menu`, the head is a button that opens a menu to show
 // another assistant's or space's settings.
 function GroupHead({
   mark,
@@ -116,7 +116,7 @@ function GroupHead({
 }: {
   mark: ReactNode;
   name: string;
-  caption: string;
+  caption?: string;
   menu?: { label: string; items: (close: () => void) => ReactNode };
 }) {
   const head = (
@@ -124,7 +124,7 @@ function GroupHead({
       {mark}
       <span className="tight grow">
         <span className="label">{name}</span>
-        <span className="supporting">{caption}</span>
+        {caption && <span className="supporting">{caption}</span>}
       </span>
     </>
   );
@@ -190,7 +190,6 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
               <GroupHead
                 mark={<AssistantMark key={assistant.id} assistant={assistant} size="small" />}
                 name={assistant.name}
-                caption={groupCaption('assistant')}
                 menu={
                   space && assistants && assistants.length > 1
                     ? {

@@ -257,6 +257,56 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     });
   });
 
+  it('opens, reads and acts on a page in the computer’s Chrome, and starts Chrome again when it was closed', async () => {
+    await service.ensure(a, spec);
+    const run = (command: string) =>
+      service.run(a, { runId: randomUUID(), command, cwd: '/home/yana', timeoutSeconds: 30, timeZone: 'UTC' });
+    const form = `<meta charset="utf-8"><title>Order</title><h1>Pizza</h1><p>Choose your pizza.</p><form action="/done.html">
+      <label>Name <input name=name></label><label>Password <input type=password name=pw></label>
+      <select name=size><option>Small<option selected>Medium</select><label><input type=checkbox name=bacon> Bacon</label>
+      <button>Send</button></form>`;
+    await run(
+      `mkdir -p ~/site && cat > ~/site/index.html <<'EOF'\n${form}\nEOF\necho '<title>Done</title>Thanks' > ~/site/done.html; (setsid python3 -m http.server 8765 -d ~/site >/dev/null 2>&1 &); sleep 1`,
+    );
+    const opened = await service.browser(a, { tool: 'open', url: 'http://127.0.0.1:8765/' });
+    expect(opened).toMatchObject({ ok: true, url: 'http://127.0.0.1:8765/', title: 'Order' });
+    expect(opened.page).toContain('Choose your pizza.');
+    const ref = (name: string) => new RegExp(`"${name}"[^\\n]*ref=(e\\d+)`).exec(opened.page ?? '')?.[1] ?? 'e0';
+    const size = /combobox[^\n]*ref=(e\d+)/.exec(opened.page ?? '')?.[1] ?? 'e0';
+    const filled = await service.browser(a, {
+      tool: 'act',
+      steps: [
+        { kind: 'fill', ref: ref('Name'), text: 'علي Ali' },
+        { kind: 'fill', ref: ref('Password'), text: 'hunter2' },
+        { kind: 'fill', ref: size, text: 'Small' },
+        { kind: 'click', ref: ref('Bacon') },
+      ],
+    });
+    expect(filled).toMatchObject({ ok: true, completed: 4 });
+    expect(filled.targets?.[1]).toEqual({ role: 'textbox', name: 'Password', secret: true });
+    expect(filled.page).toContain('علي Ali');
+    expect(filled.page).not.toContain('hunter2');
+    expect(filled.page).toContain('(selected)');
+    const sent = await service.browser(a, { tool: 'act', steps: [{ kind: 'click', ref: ref('Send') }] });
+    expect(sent).toMatchObject({ ok: true, title: 'Done' });
+    expect(sent.url).toContain('name=%D8%B9%D9%84%D9%8A+Ali');
+    expect(sent.url).toContain('size=Small');
+    expect(sent.url).toContain('bacon=on');
+    // The old page's numbers are refused, with nothing done.
+    expect(await service.browser(a, { tool: 'act', steps: [{ kind: 'click', ref: ref('Send') }] })).toMatchObject({
+      ok: false,
+      completed: 0,
+      uncertain: false,
+    });
+    expect(await service.browser(a, { tool: 'open', url: 'file:///etc/passwd' })).toMatchObject({ ok: false });
+    await run('pkill -x chrome || pkill -x chromium; sleep 2');
+    expect(await service.browser(a, { tool: 'open', url: 'http://127.0.0.1:8765/done.html' })).toMatchObject({
+      ok: true,
+      started: true,
+      title: 'Done',
+    });
+  });
+
   it('removes everything of an assistant, then the space folder', async () => {
     await service.remove(a);
     await service.remove(b);

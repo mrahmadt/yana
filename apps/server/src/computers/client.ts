@@ -26,6 +26,28 @@ export type RunResult = {
 };
 
 export type ScreenAction = { action: string } & Record<string, unknown>;
+// The browser tools' requests and answers (the computer service's browser.ts).
+export type BrowserStep =
+  | { kind: 'click'; ref: string }
+  | { kind: 'fill'; ref: string; text: string }
+  | { kind: 'type'; ref: string; text: string }
+  | { kind: 'press'; key: string };
+export type BrowserRequest =
+  | { tool: 'open'; url: string }
+  | { tool: 'read'; query?: string }
+  | { tool: 'act'; steps: BrowserStep[] };
+export type BrowserAnswer = {
+  ok: boolean;
+  url?: string;
+  title?: string;
+  page?: string;
+  loading?: true;
+  error?: string;
+  completed?: number;
+  uncertain?: boolean;
+  targets?: ({ role: string; name: string; secret?: true } | null)[];
+  started?: true;
+};
 export type ScreenAnswer =
   | { ok: true; picture: string; width: number; height: number; title: string }
   | { ok: false; error: string; message: string; done: number };
@@ -101,6 +123,15 @@ export function computerClient(url: string, secret: string) {
     // The assistant's mouse and keyboard: its actions, then a picture of the screen (PNG, base64).
     screenAct: (assistantId: string, request: { actions: ScreenAction[]; settleMs?: number }) =>
       call<ScreenAnswer>('POST', `/computers/${assistantId}/screen-act`, request, 120_000),
+    browser: (assistantId: string, request: BrowserRequest) =>
+      call<BrowserAnswer>(
+        'POST',
+        `/computers/${assistantId}/browser`,
+        request,
+        180_000,
+        undefined,
+        request.tool === 'act',
+      ),
     screenPasswords: (assistantId: string) =>
       call<{ control: string; watch: string }>('GET', `/computers/${assistantId}/screen-passwords`),
     // A byte stream to the computer's VNC server, for the person's screen view.

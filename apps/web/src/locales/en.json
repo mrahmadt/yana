@@ -1339,7 +1339,7 @@
     },
     "captions": {
       "assistant": "Applies to this assistant",
-      "space": "Applies in this space",
+      "space": "Space",
       "account": "Applies in every space",
       "server": "Applies to everyone"
     },
@@ -2539,10 +2539,7 @@
       "leftOut": "Not offered to assistants:",
       "tools": "Tools",
       "lastError": "Last problem, {{when}}:",
-      "key": "Key",
-      "keySaved": "Saved, never shown again",
-      "keyNone": "None",
-      "rules": "Choose what each tool does: Ask first, Allow or Block. An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. An assistant is offered at most {{count}} server tools in a reply.",
+      "rules": "Choose what each tool does: Ask first, Allow or Block. With several accounts, choose for each account. An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. An assistant is offered at most {{count}} server tools in a reply.",
       "tooMany": "This server offers more than {{count}} tools. Assistants get at most {{count}} server tools in a reply; block the ones you don’t need.",
       "ruleLabel": "What {{name}} does",
       "rule": {
@@ -2559,7 +2556,29 @@
         "changed": "Changed",
         "gone": "Gone"
       },
-      "accept": "Accept the changes"
+      "accept": "Accept the changes",
+      "ruleOnLabel": "What {{name}} does on {{account}}"
+    },
+    "accounts": {
+      "title": "Accounts",
+      "text": "Each account has its own key. With two or more, the assistant names the account to use by its label, and every assistant with this server can use all of them.",
+      "unlabelled": "Your account",
+      "keySaved": "Key saved, never shown again",
+      "keyNone": "No key",
+      "more": "More for {{name}}",
+      "rename": "Rename",
+      "remove": "Remove account",
+      "add": "Add another account",
+      "addTitle": "Add another account",
+      "renameTitle": "Rename the account",
+      "firstLabel": "Label for your first account",
+      "firstHint": "With two accounts, each needs a label, such as Work or Personal.",
+      "newLabel": "Label for the new account",
+      "label": "Label",
+      "labelHint": "What you and the assistant call this account. Each account of a server needs its own.",
+      "addAction": "Add account",
+      "removeTitle": "Remove {{name}}?",
+      "removeText": "Its key and its rules are deleted. Assistants can no longer use this account."
     }
   },
   "screen": {

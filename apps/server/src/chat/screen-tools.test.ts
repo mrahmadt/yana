@@ -64,7 +64,7 @@ describe('screen tools', () => {
     expect(without).not.toContain('screen_look');
     expect(without).toContain('computer_needs_you');
     expect(computerGuide(true)).toContain('screen_look');
-    expect(computerGuide(false)).toContain('no screen for you yet');
+    expect(computerGuide(false)).toContain('You cannot see its screen');
   });
 
   it('looks: the picture is kept with the reply and given to the model by reference', async () => {

@@ -86,6 +86,7 @@ async function startFakeComputers() {
     runs: [] as Record<string, unknown>[],
     files: [] as Record<string, unknown>[],
     screens: [] as unknown[][],
+    browsers: [] as Record<string, unknown>[],
     dropped: 0,
     holding: false,
   };
@@ -128,6 +129,10 @@ async function startFakeComputers() {
         height: 800,
         title: 'Desk',
       });
+    }
+    if (action === 'browser') {
+      state.browsers.push(body);
+      return send(200, { ok: true, url: 'https://example.com/', title: 'Example', page: 'Hello', completed: 0 });
     }
     if (action === 'run') {
       if (!found?.running) return send(409, { error: 'asleep', message: 'The computer is not running' });
@@ -401,5 +406,34 @@ describe('the screen', () => {
     expect(one.handedBack).toBe(true);
     expect(two.handedBack).toBe(false);
     expect(fake.screens.slice(before)).toEqual([[], [{ action: 'key', key: 'Tab' }]]);
+  });
+
+  it('browser calls take the screen’s turn; after the person used the computer, the next act only reads', async () => {
+    const chat = await newChat('Kamal');
+    const computers = yana.app.get(ComputersService);
+    const signal = new AbortController().signal;
+    const states: string[] = [];
+    await computers.browser(chat.assistantId, { tool: 'read' }, signal, () => {});
+    const release = computers.takeControl(chat.assistantId);
+    const steps = [{ kind: 'click' as const, ref: 'e1' }];
+    const act = computers.browser(chat.assistantId, { tool: 'act', steps }, signal, (now) => states.push(`act ${now}`));
+    const screen = computers.screenAct(chat.assistantId, [], signal, (now) => states.push(`screen ${now}`));
+    await vi.waitFor(() => expect(states).toEqual(expect.arrayContaining(['act waiting', 'screen queued'])));
+    const before = fake.browsers.length;
+    release();
+    const [acted] = await Promise.all([act, screen]);
+    expect(acted.handedBack).toBe(true);
+    expect(fake.browsers.slice(before)).toEqual([{ tool: 'read' }]);
+    // Once read, the next act is done.
+    expect((await computers.browser(chat.assistantId, { tool: 'act', steps }, signal, () => {})).handedBack).toBe(
+      false,
+    );
+    expect(fake.browsers.at(-1)).toEqual({ tool: 'act', steps });
+    // A read after a hand-back is the fresh look: the act after it is done.
+    computers.takeControl(chat.assistantId)();
+    expect((await computers.browser(chat.assistantId, { tool: 'read' }, signal, () => {})).handedBack).toBe(false);
+    const after = await computers.browser(chat.assistantId, { tool: 'act', steps }, signal, () => {});
+    expect(after.handedBack).toBe(false);
+    expect(fake.browsers.at(-1)).toEqual({ tool: 'act', steps });
   });
 });

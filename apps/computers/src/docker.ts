@@ -24,6 +24,13 @@ export type Docker = {
   // Starts a command in a running container and gives its stdin and stdout as one stream of bytes (stderr dropped);
   // the command ends when the stream is destroyed.
   tunnel(container: string, cmd: string[], options?: { user?: string }): Promise<Duplex>;
+  // Runs a command with `input` on its stdin and returns its stdout (stderr dropped); fails after `timeoutMs`.
+  pipe(
+    container: string,
+    cmd: string[],
+    input: string,
+    options?: { user?: string; timeoutMs?: number },
+  ): Promise<string>;
 };
 
 export function docker(socketPath: string, timeoutMs = 60_000): Docker {
@@ -142,7 +149,28 @@ export function docker(socketPath: string, timeoutMs = 60_000): Docker {
     return stream;
   };
 
-  return { call, exec, tunnel };
+  const pipe: Docker['pipe'] = async (container, cmd, input, options = {}) => {
+    const stream = await tunnel(container, cmd, { user: options.user ?? 'yana' });
+    return new Promise<string>((resolve, reject) => {
+      const parts: Buffer[] = [];
+      const timer = setTimeout(() => {
+        stream.destroy();
+        reject(new Error(`The computer did not answer ${cmd[0]} in time`));
+      }, options.timeoutMs ?? timeoutMs);
+      stream.on('data', (part: Buffer) => parts.push(part));
+      stream.on('end', () => {
+        clearTimeout(timer);
+        resolve(Buffer.concat(parts).toString());
+      });
+      stream.on('error', (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      stream.end(input);
+    });
+  };
+
+  return { call, exec, tunnel, pipe };
 }
 
 // Docker's stream frames: one byte for the stream, three zero bytes, four bytes of length, then the bytes.
