@@ -22,7 +22,8 @@ type Inspect = Exclude<Command, 'files' | 'settings' | 'stop'>;
 // Run actions on submission, never from a suggestion, a render or a saved draft.
 export function useCommandResults(
   chatId: string | null,
-  assistant: AssistantView,
+  // Missing in a group's chat, which has no commands.
+  assistant: AssistantView | undefined,
   deletedThrough: number,
   reset: (preview: ResetPreview) => Promise<void>,
   me: Me,
@@ -102,7 +103,7 @@ export function useCommandResults(
 
   const preview = shown?.kind === 'reset' ? shown.data : null;
   const all = preview?.keep === 0;
-  const name = assistant.name;
+  const name = assistant?.name ?? '';
   const details = shown?.kind === 'about' || shown?.kind === 'usage' ? shown.kind : null;
   const search = shown?.kind === 'find' ? shown : null;
   const waiting =
@@ -121,7 +122,7 @@ export function useCommandResults(
     feedback:
       busy || deleting ? (
         <div className="composer-problem">
-          <Waiting label={deleting ? t('chat.commands.reset.deleting') : waiting} kite={assistant.kite} />
+          <Waiting label={deleting ? t('chat.commands.reset.deleting') : waiting} kite={assistant?.kite} />
         </div>
       ) : shown?.kind === 'notice' || shown?.kind === 'error' ? (
         <div className="composer-problem">
@@ -134,7 +135,7 @@ export function useCommandResults(
           open={shown?.kind === 'help' || !!details || !!search}
           className={details ? 'chat-details' : search ? 'chat-search' : undefined}
           title={
-            details ? (
+            details && assistant ? (
               <ChatDetailsTitle assistant={assistant} />
             ) : search ? (
               <ChatSearchTitle query={search.query} data={search.data} />
@@ -158,7 +159,7 @@ export function useCommandResults(
             </>
           )}
           {details && chatId && <ChatDetails chatId={chatId} initial={details} />}
-          {search && chatId && (
+          {search && chatId && assistant && (
             <ChatSearch
               assistant={assistant}
               data={search.data}

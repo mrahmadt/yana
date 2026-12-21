@@ -17,6 +17,7 @@ import {
   Server,
   Settings,
   UserRound,
+  UsersRound,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,7 +28,7 @@ import { Loading } from '../components/loading';
 import { MenuButton } from '../components/overlay';
 import { Logo } from '../components/ui';
 import { activityState } from './activity';
-import { spaceTone, useAssistants } from './data';
+import { spaceTone, useAssistants, useGroups } from './data';
 import { NewSpaceDialog } from './new-space';
 import { useSavedMarks } from './saved-replies';
 
@@ -159,6 +160,7 @@ function SpaceSwitcher({ me, space }: { me: Me; space: SpaceView }) {
 export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
   const { t } = useTranslation();
   const assistants = useAssistants(space.id);
+  const groups = useGroups(space.id);
   const saved = useSavedMarks({ userId: me.user.id, spaceId: space.id });
   const { pathname } = useLocation();
   const base = `/s/${space.id}`;
@@ -206,6 +208,17 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
           );
         })}
       </nav>
+      {Boolean(groups.data?.length) && (
+        <nav className="stack-8" aria-label={t('groups.listOf', { name: space.name })}>
+          <p className="nav-section">{t('groups.title')}</p>
+          {groups.data?.map((group) => (
+            <NavLink key={group.id} to={`${base}/g/${group.id}`} className="nav-row">
+              <UsersRound size={16} aria-hidden="true" />
+              <span className="nav-name">{group.name}</span>
+            </NavLink>
+          ))}
+        </nav>
+      )}
       <div className="grow" />
       <hr className="nav-rule" />
       <nav className="stack-8" aria-label={t('sidebar.navigation', { name: space.name })}>
@@ -213,7 +226,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
           <Plus size={16} aria-hidden="true" />
           {t('sidebar.newAssistant')}
         </NavLink>
-        <NavLink to={`${base}/groups`} className="nav-row">
+        <NavLink to={`${base}/groups/new`} className="nav-row">
           <MessagesSquare size={16} aria-hidden="true" />
           {t('sidebar.newGroup')}
         </NavLink>

@@ -215,16 +215,3 @@ export function NewAssistantPage() {
     </div>
   );
 }
-
-export function ComingLater({ title, text }: { title: string; text: string }) {
-  const { t } = useTranslation();
-  return (
-    <div className="page stack">
-      <h1>{title}</h1>
-      <p className="supporting">{text}</p>
-      <Notice>
-        <p>{t('pages.later')}</p>
-      </Notice>
-    </div>
-  );
-}

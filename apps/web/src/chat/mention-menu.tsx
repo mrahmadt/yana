@@ -1,9 +1,10 @@
-import { type KeyboardEvent, type RefObject, useId, useRef, useState } from 'react';
+import { type KeyboardEvent, type RefObject, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMenuInView } from './command-menu';
 
 // In the main assistant's chat, "@" at the start of a message names one of the space's other assistants: the server
-// asks it with the rest of the message. While the name is being written, a list offers the names that fit.
+// asks it with the rest of the message. In a group's chat, "@" anywhere in the message names a member, which answers.
+// While the name is being written, a list offers the names that fit.
 
 export type Mentionable = { id: string; label: string; about: string };
 
@@ -15,27 +16,64 @@ export function mentionOptions(draft: string, team: Mentionable[]): Mentionable[
   return team.filter((member) => member.label.toLowerCase().startsWith(typed));
 }
 
+// In a group's chat: the name being written, which ends at the caret. Where its "@" is, and the members it may go on
+// to name; null when the caret is not in a name, as after an address ("me@…") or once a name is followed by more.
+export function mentionAt(
+  draft: string,
+  caret: number,
+  team: Mentionable[],
+): { at: number; options: Mentionable[] } | null {
+  const before = draft.slice(0, caret);
+  const at = before.lastIndexOf('@');
+  if (at === -1 || /[\p{L}\p{N}_.+-]/u.test(before.charAt(at - 1))) return null;
+  const typed = before.slice(at + 1).toLowerCase();
+  const options = typed.includes('\n') ? [] : team.filter((member) => member.label.toLowerCase().startsWith(typed));
+  return options.length > 0 ? { at, options } : null;
+}
+
+// `anywhere`: a group's chat, where a name may stand anywhere in the message.
 export function useMentionMenu(
   box: RefObject<HTMLTextAreaElement | null>,
   draft: string,
   setDraft: (text: string) => void,
   team: Mentionable[],
+  anywhere = false,
 ) {
   const { t } = useTranslation();
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(-1);
-  const options = mentionOptions(draft, team);
+  // Where the caret was when the text last changed.
+  const [caret, setCaret] = useState(0);
+  const end = Math.min(caret, draft.length);
+  const near = anywhere ? mentionAt(draft, end, team) : null;
+  const options = anywhere ? (near?.options ?? []) : mentionOptions(draft, team);
   const visible = open && options.length > 0;
   const selected = visible ? options[index] : undefined;
   useMenuInView(list, visible, selected);
+  // Where the caret goes after a name went in, once the box has the new text.
+  const place = useRef<number | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the text changes.
+  useLayoutEffect(() => {
+    if (place.current === null) return;
+    box.current?.setSelectionRange(place.current, place.current);
+    place.current = null;
+  }, [draft]);
 
   function insert(member: Mentionable) {
-    const text = `@${member.label} `;
     box.current?.focus();
     setIndex(-1);
     setOpen(false);
+    if (near) {
+      // The name takes the place of what was written of it; the rest of the message stays.
+      const after = near.at + member.label.length + 2;
+      place.current = after;
+      setCaret(after);
+      setDraft(`${draft.slice(0, near.at)}@${member.label} ${draft.slice(end).replace(/^ /, '')}`);
+      return;
+    }
+    const text = `@${member.label} `;
     setDraft(text);
     box.current?.setSelectionRange(text.length, text.length);
   }
@@ -63,6 +101,7 @@ export function useMentionMenu(
     change() {
       setIndex(-1);
       setOpen(true);
+      setCaret(box.current?.selectionStart ?? Number.MAX_SAFE_INTEGER);
     },
     input: {
       onFocus: () => setOpen(true),
