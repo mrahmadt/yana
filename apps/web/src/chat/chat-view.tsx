@@ -46,6 +46,7 @@ import {
   MessagesSquare,
   Monitor,
   MousePointerClick,
+  PanelsTopLeft,
   Paperclip,
   Play,
   Reply as ReplyIcon,
@@ -1577,6 +1578,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   browser_open: Globe,
   browser_read: ScrollText,
   browser_act: MousePointerClick,
+  browser_tabs: PanelsTopLeft,
   computer_needs_you: Monitor,
   computer_read: FileText,
   computer_write: FilePen,
@@ -1717,7 +1719,7 @@ function WithCode({ text }: { text: string }) {
 // One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page and shows
 // its pictures (`pictures`: shown, waiting to be asked for, or under another read of the page); a search opens to
 // what it found.
-const PAGE_TOOLS = new Set(['web_fetch', 'browser_open', 'browser_read', 'browser_act']);
+const PAGE_TOOLS = new Set(['web_fetch', 'browser_open', 'browser_read', 'browser_act', 'browser_tabs']);
 
 export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string }) {
   const approvals = useContext(Approvals);

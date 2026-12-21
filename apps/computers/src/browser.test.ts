@@ -1,16 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   type AbResult,
   BAD_URL,
-  DIALOG_HINT,
   DISABLED,
   INTERNAL,
+  LAST_TAB,
+  NO_QUESTION,
+  NOT_FILE_FIELD,
   NOT_KEPT,
   NOT_LOADED,
   NOT_STARTED,
   type Page,
   pageBrowser,
   parseLine,
+  questionText,
   STALE,
   sent,
   wrongSteps,
@@ -36,10 +39,44 @@ type Fake = {
   boxes?: Record<string, { y: number; height: number }>;
   fail?: (command: string[]) => string | null;
   settled?: boolean;
+  // The page's dialogs, first open first; a step named in `asks` opens its dialog.
+  dialogs?: { type: string; message: string }[];
+  asks?: Record<string, { type: string; message: string }>;
+  // The tabs; after a step named in `opens`, these tabs are added.
+  tabs?: { tabId: string; targetId: string; title?: string; url?: string }[];
+  opens?: Record<string, { tabId: string; targetId: string; title?: string; url?: string }[]>;
+  // The files of ~/Downloads, and what a step adds to them.
+  downloads?: { name: string; size: number; mtime: number }[];
+  downloadsAfter?: Record<string, { name: string; size: number; mtime: number }[]>;
+  // Files on the computer, for uploads.
+  files?: Record<string, number>;
+  contentType?: string;
+  restarted?: boolean;
 };
 
 function fake(options: Fake) {
   const sentCommands: string[][] = [];
+  const dialogs = [...(options.dialogs ?? [])];
+  let tabs = options.tabs ?? [
+    { tabId: 't1', targetId: 'T1' },
+    { tabId: 't2', targetId: 'T2' },
+  ];
+  let active = options.activeTab ?? 'T1';
+  let downloads = [...(options.downloads ?? [])];
+  let frontId = (options.front === undefined ? 'T1' : options.front?.id) ?? null;
+  const restarts: number[] = [];
+  const stepDone = (command: string[]) => {
+    const key = command.join(' ');
+    const asked = options.asks?.[key];
+    if (asked) dialogs.push(asked);
+    const opened = options.opens?.[key];
+    if (opened) {
+      tabs = [...tabs, ...opened];
+      frontId = (opened.at(-1) as { targetId: string }).targetId;
+    }
+    const arrived = options.downloadsAfter?.[key];
+    if (arrived) downloads = [...downloads, ...arrived];
+  };
   const refsOf = (tree: string) =>
     Object.fromEntries([...tree.matchAll(/ref=(e\d+)/g)].map((match) => [match[1], { role: 'x', name: 'y' }]));
   const answer = (command: string[]): AbResult => {
@@ -47,13 +84,40 @@ function fake(options: Fake) {
     if (failure) return { success: false, error: failure, result: null };
     const [name, a, b, c] = command;
     const ok = (result: Record<string, unknown>) => ({ success: true, error: null, result });
+    if (name === 'dialog' && a === 'status')
+      return ok(dialogs[0] ? { hasDialog: true, ...dialogs[0] } : { hasDialog: false });
+    if (name === 'dialog') {
+      if (!dialogs.length) return { success: false, error: 'No dialog is showing', result: null };
+      dialogs.shift();
+      return ok({ handled: true });
+    }
+    if (dialogs.length && ['snapshot', 'eval', 'get', 'click', 'fill', 'type'].includes(String(name)))
+      return { success: false, error: 'A JavaScript confirm dialog is blocking the page', result: null };
     if (name === 'tab' && a === 'list')
       return ok({
-        tabs: [
-          { active: (options.activeTab ?? 'T1') === 'T1', tabId: 't1', targetId: 'T1' },
-          { active: options.activeTab === 'T2', tabId: 't2', targetId: 'T2' },
-        ],
+        tabs: tabs.map((tab) => ({
+          title: 'Tab',
+          url: 'https://example.com/',
+          ...tab,
+          active: tab.targetId === active,
+        })),
       });
+    if (name === 'tab' && a === 'close') {
+      tabs = tabs.filter((tab) => tab.tabId !== b);
+      if (!tabs.some((tab) => tab.targetId === frontId)) frontId = tabs[0]?.targetId ?? null;
+      return ok({ closed: true });
+    }
+    if (name === 'tab' && a && /^t\d+$/.test(a)) {
+      const tab = tabs.find((each) => each.tabId === a);
+      if (tab) active = frontId = tab.targetId;
+      return ok({});
+    }
+    if (name === 'upload') return ok({ uploaded: command.length - 2 });
+    if (name === 'eval' && a === 'document.contentType') return ok({ result: options.contentType ?? 'text/html' });
+    if (name === 'eval' && a?.includes('link.download')) {
+      downloads = [...downloads, { name: 'invoice.pdf', size: 2048, mtime: 99 }];
+      return ok({ result: true });
+    }
     if (name === 'eval' && a?.includes('performance.getEntriesByType')) return ok({ result: options.settled ?? true });
     if (name === 'eval')
       return ok({
@@ -63,6 +127,7 @@ function fake(options: Fake) {
           ready: 'complete',
           text: options.text ?? 'Hello page',
           masked: options.masked ?? [],
+          type: options.contentType ?? 'text/html',
         },
       });
     if (name === 'snapshot') {
@@ -76,26 +141,45 @@ function fake(options: Fake) {
     if (name === 'get' && a === 'box') return ok(options.boxes?.[String(b).slice(1)] ?? { y: 100, height: 20 });
     return ok({});
   };
+  const front = () => ({
+    started: options.started ?? false,
+    restarted: options.restarted ?? false,
+    answering: options.answering ?? true,
+    front:
+      options.front === null || frontId === null
+        ? null
+        : { id: frontId, url: options.url ?? 'https://example.com/', title: options.title ?? 'Example' },
+  });
   const page: Page = {
-    front: async () => ({
-      started: options.started ?? false,
-      answering: options.answering ?? true,
-      front:
-        options.front === undefined
-          ? { id: 'T1', url: options.url ?? 'https://example.com/', title: 'Example' }
-          : options.front,
+    front: async () => front(),
+    restart: async () => {
+      restarts.push(1);
+      return { ...front(), restarted: true };
+    },
+    files: async (paths) => ({
+      downloads,
+      paths: (paths ?? []).map((path) => {
+        const full = path.startsWith('/') ? path : `/home/yana/${path.replace(/^~\//, '')}`;
+        const size = options.files?.[full];
+        return size === undefined ? { path: full, missing: true as const } : { path: full, size };
+      }),
     }),
+    saved: new Map(),
     batch: async (commands, batchOptions) => {
       const results: AbResult[] = [];
       for (const command of commands) {
         sentCommands.push(command);
         const result = answer(command);
         results.push(result);
+        if (result.success) stepDone(command);
         if (!result.success && batchOptions?.bail) break;
       }
       return results;
     },
-    sleep: async () => {},
+    // Time moves on by the wait, when the clock is faked.
+    sleep: async (ms) => {
+      if (vi.isFakeTimers()) vi.setSystemTime(Date.now() + ms);
+    },
   };
   // The commands that act on the page, as `click @e1`.
   const actions = () =>
@@ -105,7 +189,7 @@ function fake(options: Fake) {
       )
       .filter((command) => !(command[0] === 'tab' && command[1] === 'list'))
       .map((command) => command.join(' '));
-  return { browser: pageBrowser(page), sent: sentCommands, actions };
+  return { browser: pageBrowser(page), page, sent: sentCommands, actions, restarts, tabs: () => tabs };
 }
 
 const FORM = [
@@ -443,12 +527,7 @@ describe('browser_act', () => {
     });
   });
 
-  it('a page that does not answer may be showing a dialog: the result says how to go on', async () => {
-    const stuck = fake({
-      tree: FORM,
-      fail: (command) => (command[0] === 'snapshot' ? 'Timed out after 15000ms' : null),
-    });
-    expect(await stuck.browser.read()).toEqual({ ok: false, error: `Timed out after 15000ms. ${DIALOG_HINT}` });
+  it('a step whose page did not answer may have been done: the model is told to read first', async () => {
     const clicked = fake({
       tree: FORM,
       fail: (command) => (command[0] === 'click' ? 'Timed out after 15000ms' : null),
@@ -456,7 +535,7 @@ describe('browser_act', () => {
     expect(await clicked.browser.act([{ kind: 'click', ref: 'e8' }])).toMatchObject({
       ok: false,
       uncertain: true,
-      error: expect.stringContaining('computer_needs_you'),
+      error: 'Timed out after 15000ms. The page did not answer in time; read it before going on.',
     });
   });
 
@@ -500,5 +579,222 @@ describe('browser_act', () => {
     const { browser, actions } = fake({ tree: FORM, url: 'chrome://settings/' });
     expect(await browser.act([{ kind: 'click', ref: 'e2' }])).toMatchObject({ ok: false, error: INTERNAL });
     expect(actions()).toEqual([]);
+  });
+});
+
+describe('page questions', () => {
+  const confirm = { type: 'confirm', message: 'Delete this item?' };
+
+  it('an alert a step opened is closed and its message told; the steps go on', async () => {
+    const { browser } = fake({ tree: FORM, asks: { 'click @e8': { type: 'alert', message: 'Saved.' } } });
+    expect(
+      await browser.act([
+        { kind: 'click', ref: 'e8' },
+        { kind: 'press', key: 'Enter' },
+      ]),
+    ).toMatchObject({ ok: true, completed: 2, notes: ['The page showed an alert, now closed: "Saved."'] });
+  });
+
+  it('a question a step opened stops the steps: the rest are not done, and the question is named', async () => {
+    const { browser, actions } = fake({ tree: FORM, asks: { 'click @e8': confirm } });
+    const answer = await browser.act([
+      { kind: 'click', ref: 'e8' },
+      { kind: 'press', key: 'Enter' },
+    ]);
+    expect(answer).toMatchObject({ ok: false, completed: 1, uncertain: false, question: confirm });
+    expect(answer.error).toBe(`${questionText(confirm)} The step after it was not done.`);
+    expect(answer.page).toBeUndefined();
+    expect(actions()).toEqual(['click @e8']);
+  });
+
+  it('a question as the last step is done; an answer step answers it and the page is read after', async () => {
+    const { browser, sent } = fake({ tree: FORM, asks: { 'click @e8': confirm } });
+    expect(await browser.act([{ kind: 'click', ref: 'e8' }])).toMatchObject({ ok: true, question: confirm });
+    const answered = await browser.act([{ kind: 'answer', choice: 'ok' }]);
+    expect(answered).toMatchObject({
+      ok: true,
+      completed: 1,
+      targets: [{ role: 'dialog', name: 'Delete this item?' }],
+    });
+    expect(answered.page).toContain('Controls:');
+    expect(sent).toContainEqual(['dialog', 'accept']);
+  });
+
+  it('a question that wants text is answered with it; cancel dismisses', async () => {
+    const prompt = { type: 'prompt', message: 'Your name?' };
+    const { browser, sent } = fake({ tree: FORM, dialogs: [prompt, confirm] });
+    expect(questionText(prompt)).toContain('text: your answer');
+    expect(
+      await browser.act([
+        { kind: 'answer', choice: 'ok', text: 'Ali' },
+        { kind: 'answer', choice: 'cancel' },
+      ]),
+    ).toMatchObject({ ok: true, completed: 2 });
+    expect(sent).toContainEqual(['dialog', 'accept', 'Ali']);
+    expect(sent).toContainEqual(['dialog', 'dismiss']);
+  });
+
+  it('with a question open, a read and other steps name it at once and do nothing', async () => {
+    const { browser, actions } = fake({ tree: FORM, dialogs: [confirm] });
+    expect(await browser.read()).toMatchObject({ ok: false, question: confirm, error: questionText(confirm) });
+    expect(await browser.act([{ kind: 'click', ref: 'e8' }])).toMatchObject({
+      ok: false,
+      completed: 0,
+      question: confirm,
+    });
+    expect(actions()).toEqual([]);
+  });
+
+  it('an answer with no question open is refused, nothing done', async () => {
+    const { browser } = fake({ tree: FORM });
+    expect(await browser.act([{ kind: 'answer', choice: 'ok' }])).toMatchObject({
+      ok: false,
+      completed: 0,
+      uncertain: false,
+      error: NO_QUESTION,
+    });
+  });
+
+  it('checks answer and upload steps before any runs', () => {
+    expect(wrongSteps([{ kind: 'answer' }])).toBe('Step 1: answer needs choice: ok or cancel.');
+    expect(wrongSteps([{ kind: 'upload', ref: 'e3' }])).toContain('upload needs paths');
+    expect(wrongSteps([{ kind: 'upload', ref: 'e3', paths: Array(11).fill('a') }])).toContain('one to 10 files');
+    expect(wrongSteps([{ kind: 'upload', ref: 'e3', paths: ['~/a.jpg'] }])).toBeNull();
+  });
+});
+
+describe('uploads', () => {
+  const tree = '- button "Attach" [ref=e3]\n- button "Send" [ref=e8]';
+
+  it('attaches files of the computer to a file field', async () => {
+    const { browser, sent } = fake({
+      tree,
+      attrs: { e3: { type: 'file' } },
+      files: { '/home/yana/photo.jpg': 1000 },
+    });
+    expect(await browser.act([{ kind: 'upload', ref: 'e3', paths: ['~/photo.jpg'] }])).toMatchObject({
+      ok: true,
+      targets: [{ role: 'button', name: 'Attach' }],
+    });
+    expect(sent).toContainEqual(['upload', '@e3', '/home/yana/photo.jpg']);
+  });
+
+  it('a missing file, a big file or an element that takes no files: nothing attached', async () => {
+    const missing = fake({ tree, attrs: { e3: { type: 'file' } } });
+    expect(await missing.browser.act([{ kind: 'upload', ref: 'e3', paths: ['~/gone.jpg'] }])).toMatchObject({
+      ok: false,
+      uncertain: false,
+      error: 'There is no file /home/yana/gone.jpg on your computer, so nothing was attached.',
+    });
+    const big = fake({ tree, attrs: { e3: { type: 'file' } }, files: { '/home/yana/big.mov': 200 * 1024 * 1024 } });
+    expect((await big.browser.act([{ kind: 'upload', ref: 'e3', paths: ['big.mov'] }])).error).toContain('100 MB');
+    const button = fake({ tree, files: { '/home/yana/photo.jpg': 1 } });
+    expect(await button.browser.act([{ kind: 'upload', ref: 'e8', paths: ['~/photo.jpg'] }])).toMatchObject({
+      ok: false,
+      error: NOT_FILE_FIELD,
+    });
+    for (const each of [missing, big, button]) expect(each.sent.some((command) => command[0] === 'upload')).toBe(false);
+  });
+});
+
+describe('downloads and PDFs', () => {
+  it('lists what a step downloaded; a download still going on is said so', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { browser } = fake({
+      tree: FORM,
+      downloads: [{ name: 'old.txt', size: 5, mtime: 1 }],
+      downloadsAfter: {
+        'click @e8': [
+          { name: 'invoice.pdf', size: 245_760, mtime: 2 },
+          { name: 'movie.mp4.crdownload', size: 12_000_000, mtime: 3 },
+          { name: '.com.google.Chrome.XPf9R4', size: 10, mtime: 4 },
+        ],
+      },
+    });
+    expect((await browser.act([{ kind: 'click', ref: 'e8' }])).downloads).toEqual([
+      { name: 'invoice.pdf', path: '~/Downloads/invoice.pdf', size: 245_760, done: true },
+      { name: 'movie.mp4', path: '~/Downloads/movie.mp4.crdownload', size: 12_000_000, done: false },
+    ]);
+    vi.useRealTimers();
+  });
+
+  it('a PDF in front is saved once for reading, and named again when read again', async () => {
+    const { browser, sent } = fake({ tree: FORM, contentType: 'application/pdf', url: 'https://x.example/inv.pdf' });
+    const first = await browser.read();
+    expect(first).toMatchObject({
+      ok: true,
+      saved: { name: 'invoice.pdf', path: '~/Downloads/invoice.pdf', size: 2048 },
+    });
+    expect(first.page).toContain('A copy is saved as ~/Downloads/invoice.pdf (2 KB): read it with computer_read.');
+    expect(await browser.read()).toMatchObject({ saved: { path: '~/Downloads/invoice.pdf' } });
+    expect(sent.filter((command) => command[0] === 'eval' && command[1]?.includes('link.download'))).toHaveLength(1);
+  });
+});
+
+describe('tabs', () => {
+  it('lists the tabs with ids and which is in front', async () => {
+    const { browser } = fake({
+      tree: FORM,
+      tabs: [
+        { tabId: 't1', targetId: 'AAAA1111BBBB', title: 'Inbox', url: 'https://mail.example/' },
+        { tabId: 't2', targetId: 'CCCC2222DDDD', title: 'Ad', url: 'https://ad.example/' },
+      ],
+      front: { id: 'AAAA1111BBBB', url: 'https://mail.example/', title: 'Inbox' },
+      activeTab: 'AAAA1111BBBB',
+    });
+    expect((await browser.tabs('list')).tabs).toEqual([
+      { id: 'AAAA1111', title: 'Inbox', url: 'https://mail.example/', front: true },
+      { id: 'CCCC2222', title: 'Ad', url: 'https://ad.example/', front: false },
+    ]);
+  });
+
+  it('switches to a tab and reads it; closes one, never the last; an unknown id lists the tabs', async () => {
+    const { browser, sent, tabs } = fake({ tree: FORM });
+    const switched = await browser.tabs('switch', 't2'.toUpperCase().replace('T', 'T'));
+    expect(switched).toMatchObject({ ok: true, tab: { id: 'T2', front: true } });
+    expect(sent).toContainEqual(['tab', 't2']);
+    expect(await browser.tabs('close', 'T1')).toMatchObject({ ok: true, tab: { id: 'T1' } });
+    expect(tabs().map((tab) => tab.targetId)).toEqual(['T2']);
+    expect(await browser.tabs('close', 'T2')).toMatchObject({ ok: false, error: LAST_TAB });
+    expect(await browser.tabs('switch', 'ZZ')).toMatchObject({ ok: false, tabs: [{ id: 'T2' }] });
+  });
+
+  it('a tab a step opened is said, and read as the tab in front', async () => {
+    const { browser } = fake({
+      tree: FORM,
+      opens: { 'click @e8': [{ tabId: 't3', targetId: 'T3', title: 'Invoice', url: 'https://x.example/i' }] },
+    });
+    const answer = await browser.act([{ kind: 'click', ref: 'e8' }]);
+    expect(answer.notes).toEqual([
+      'The page opened a new tab, now in front: "Invoice" at https://x.example/i. The tab before it is still open (browser_tabs lists the tabs).',
+    ]);
+  });
+
+  it('more than three tabs opened at once are closed as pop-ups', async () => {
+    const many = [3, 4, 5, 6].map((n) => ({ tabId: `t${n}`, targetId: `T${n}` }));
+    const { browser, tabs } = fake({ tree: FORM, opens: { 'click @e8': many } });
+    const answer = await browser.act([{ kind: 'click', ref: 'e8' }]);
+    expect(answer.notes).toEqual(['The page opened 4 tabs at once; they were closed as pop-ups.']);
+    expect(tabs().map((tab) => tab.targetId)).toEqual(['T1', 'T2']);
+  });
+});
+
+describe('a browser that does not answer', () => {
+  it('a read that times out restarts Chrome once and reads again, and says so', async () => {
+    let first = true;
+    const { browser, restarts } = fake({
+      tree: FORM,
+      fail: (command) => {
+        if (command[0] !== 'snapshot' || !first) return null;
+        first = false;
+        return 'Timed out after 15000ms';
+      },
+    });
+    expect(await browser.read()).toMatchObject({ ok: true, restarted: true });
+    expect(restarts).toHaveLength(1);
+  });
+
+  it('a Chrome restarted by yana-page is said so', async () => {
+    expect(await fake({ tree: FORM, restarted: true }).browser.read()).toMatchObject({ ok: true, restarted: true });
   });
 });

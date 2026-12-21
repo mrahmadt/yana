@@ -5,13 +5,31 @@
 
 // One answer of agent-browser's batch, in the order of the commands.
 export type AbResult = { success: boolean; error: string | null; result: Record<string, unknown> | null };
-// The tab in front of the computer's Chrome, and whether Chrome had to be started.
-export type Front = { started: boolean; answering: boolean; front: { id: string; url: string; title: string } | null };
+// The tab in front of the computer's Chrome, whether Chrome had to be started, and whether a Chrome that did not answer
+// was restarted.
+export type Front = {
+  started: boolean;
+  restarted?: boolean;
+  answering: boolean;
+  front: { id: string; url: string; title: string } | null;
+};
+// The files in ~/Downloads, and the files asked about (full paths).
+export type Files = {
+  downloads: { name: string; size: number; mtime: number }[];
+  paths: ({ path: string; size: number; missing?: undefined } | { path: string; missing: true })[];
+};
+// A PDF the browser showed and saved, by its address.
+export type SavedPdf = { name: string; path: string; size: number };
 
 export type Page = {
   front(): Promise<Front>;
+  // Ends Chrome and starts it again on the same profile.
+  restart(): Promise<Front>;
   // Runs agent-browser commands in order; with `bail`, stops at the first that fails.
   batch(commands: string[][], options?: { bail?: boolean }): Promise<AbResult[]>;
+  files(paths?: string[]): Promise<Files>;
+  // PDFs already saved on this computer, by address.
+  saved?: Map<string, SavedPdf>;
   sleep?(ms: number): Promise<void>;
 };
 
@@ -19,7 +37,15 @@ export type BrowserStep =
   | { kind: 'click'; ref: string }
   | { kind: 'fill'; ref: string; text: string }
   | { kind: 'type'; ref: string; text: string }
-  | { kind: 'press'; key: string };
+  | { kind: 'press'; key: string }
+  | { kind: 'upload'; ref: string; paths: string[] }
+  | { kind: 'answer'; choice: 'ok' | 'cancel'; text?: string };
+
+// A file that arrived in ~/Downloads during a call; `done` false while Chrome still downloads it.
+export type Download = { name: string; path: string; size: number; done: boolean };
+// A question a page asks in its own dialog (confirm, prompt, or "Leave site?").
+export type Question = { type: string; message: string };
+export type Tab = { id: string; title: string; url: string; front: boolean };
 
 // What a step acted on, for the chat's line: the element's role and name, and whether it is a password box.
 export type StepTarget = { role: string; name: string; secret?: true };
@@ -38,6 +64,19 @@ export type BrowserAnswer = {
   targets?: (StepTarget | null)[];
   // Chrome was not running and was started again.
   started?: true;
+  // Chrome did not answer and was restarted, its tabs opened again.
+  restarted?: true;
+  // What happened besides: alerts closed, tabs the page opened.
+  notes?: string[];
+  downloads?: Download[];
+  // An open question of the page: nothing else can be done there until it is answered.
+  question?: Question;
+  // A PDF the page shows, saved for reading.
+  saved?: SavedPdf;
+  // For browser_tabs.
+  tabs?: Tab[];
+  // The tab a switch or close acted on.
+  tab?: Tab;
 };
 
 export const MAX_STEPS = 24;
@@ -68,9 +107,18 @@ export const BAD_URL = 'Only http and https addresses without a user name or pas
 export const NOT_LOADED =
   'The page did not load: the browser shows its own error page. Check the address, or try again.';
 export const OUT_OF_TIME = 'The steps took too long, so the rest were not done. Read the page before going on.';
-// Added when the page did not answer: a dialog of the page stops its scripts.
-export const DIALOG_HINT =
-  'The page may be showing a dialog (an alert or a question). Close it with the screen tools, or call computer_needs_you.';
+export const NO_QUESTION = 'The page is not asking a question, so there is nothing to answer.';
+export const NOT_FILE_FIELD = 'That element does not take files, so nothing was attached. Use the file field’s number.';
+export const LAST_TAB = 'This is the last tab, so it was not closed.';
+export const RESTARTED = 'The browser did not answer, so it was restarted; its tabs were opened again.';
+export const questionText = (question: Question) =>
+  `The page asks: ${JSON.stringify(question.message.slice(0, 500))} (${question.type === 'prompt' ? 'it wants text; ' : ''}OK or Cancel). Nothing else can be done on the page until it is answered: answer it with a browser_act step {kind: "answer", choice: "ok" or "cancel"${question.type === 'prompt' ? ', text: your answer' : ''}}.`;
+const MAX_NEW_TABS = 3;
+const MAX_UPLOADS = 10;
+const UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
+const MAX_DOWNLOADS = 10;
+// How long a call waits for downloads it started, and for a PDF's copy.
+const DOWNLOAD_WAIT_MS = 15_000;
 // An act stops starting new steps after this long, so that its answer comes back in time.
 const ACT_LIMIT_MS = 150_000;
 
@@ -119,9 +167,23 @@ export function wrongSteps(steps: unknown): string | null {
   for (const [index, step] of steps.entries()) {
     const at = `Step ${index + 1}`;
     if (!step || typeof step !== 'object') return `${at} must be an object.`;
-    const { kind, ref, text, key } = step as Record<string, unknown>;
-    if (!['click', 'fill', 'type', 'press'].includes(String(kind)))
-      return `${at} needs kind: click, fill, type or press.`;
+    const { kind, ref, text, key, paths, choice } = step as Record<string, unknown>;
+    if (!['click', 'fill', 'type', 'press', 'upload', 'answer'].includes(String(kind)))
+      return `${at} needs kind: click, fill, type, press, upload or answer.`;
+    if (kind === 'answer') {
+      if (choice !== 'ok' && choice !== 'cancel') return `${at}: answer needs choice: ok or cancel.`;
+      if (text !== undefined && (typeof text !== 'string' || text.length > 5_000))
+        return `${at}: text takes at most 5,000 characters.`;
+      continue;
+    }
+    if (kind === 'upload') {
+      if (typeof ref !== 'string' || !/^e\d+$/.test(ref)) return `${at}: upload needs ref, the file field’s number.`;
+      if (!Array.isArray(paths) || !paths.length || paths.length > MAX_UPLOADS)
+        return `${at}: upload needs paths, one to ${MAX_UPLOADS} files on your computer.`;
+      if (paths.some((path) => typeof path !== 'string' || !path.trim() || path.length > 1_000))
+        return `${at}: each path is a file on your computer, as ~/photo.jpg.`;
+      continue;
+    }
     if (kind === 'press') {
       if (typeof key !== 'string' || !key.trim() || key.length > 40)
         return `${at}: press needs a key, as Enter or Control+a.`;
@@ -137,10 +199,16 @@ export function wrongSteps(steps: unknown): string | null {
 // Letters and digits of a text, for comparing what a field kept.
 const letters = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
 
-const withHint = (message: string) =>
-  /time(d)? ?out|did not answer|timeout/i.test(message)
-    ? `${message.trim().replace(/([^.!?])$/, '$1.')} ${DIALOG_HINT}`
-    : message;
+const timedOut = (message: string) => /time(d)? ?out|did not answer|timeout/i.test(message);
+const sizeOf = (bytes: number) =>
+  bytes < 1024
+    ? `${bytes} B`
+    : bytes < 1024 * 1024
+      ? `${Math.round(bytes / 1024)} KB`
+      : `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+const PARTIAL = /\.crdownload$/;
+const didNotAnswer = (message: string) =>
+  `${message.trim().replace(/([^.!?])$/, '$1.')} The page did not answer in time; read it before going on.`;
 
 // --- The snapshot as a tree ---------------------------------------------------------------------------------------
 
@@ -378,6 +446,7 @@ const PAGE_STATE = `(() => ({
   url: location.href,
   title: (document.title || '').slice(0, 200),
   ready: document.readyState,
+  type: document.contentType,
   text: (document.body?.innerText || '').slice(0, ${PAGE_TEXT_MAX}),
   masked: [...document.querySelectorAll('input, textarea')]
     .filter((el) => el.value && (el.type === 'password' || getComputedStyle(el).webkitTextSecurity !== 'none'))
@@ -398,7 +467,19 @@ const SETTLE = (ms: number, pause: number) => `(async () => {
   return false;
 })()`;
 
-type PageState = { url?: string; title?: string; ready?: string; text?: string; masked?: string[] };
+type PageState = { url?: string; title?: string; ready?: string; type?: string; text?: string; masked?: string[] };
+type AbTab = { active?: boolean; tabId?: string; targetId?: string; title?: string; url?: string };
+
+// Asks Chrome to save the page in front (a PDF it shows) to ~/Downloads, with the page's own sign-in.
+const SAVE_PAGE = `(() => {
+  const link = document.createElement('a');
+  link.href = location.href;
+  link.download = '';
+  document.documentElement.appendChild(link);
+  link.click();
+  link.remove();
+  return true;
+})()`;
 
 // A refusal or failure of a step.
 class Settled extends Error {}
@@ -419,19 +500,64 @@ export function pageBrowser(page: Page) {
     return results;
   }
 
-  // The tab in front, with agent-browser moved onto it. A started browser is said so.
-  async function attach(): Promise<{ url: string; started: boolean } | string> {
-    const front = await page.front();
+  // What a call says besides its page: a browser started or restarted, alerts closed, tabs opened.
+  const said: { started?: true; restarted?: true; notes: string[] } = { notes: [] };
+  const extra = () => ({
+    ...(said.started && { started: true as const }),
+    ...(said.restarted && { restarted: true as const }),
+    ...(said.notes.length > 0 && { notes: [...said.notes] }),
+  });
+  const noteFront = (front: Front) => {
+    if (front.started) said.started = true;
+    if (front.restarted) said.restarted = true;
+  };
+
+  async function tabsNow(): Promise<AbTab[]> {
+    const [list] = await page.batch([['tab', 'list']], { bail: false });
+    return (list?.result?.tabs ?? []) as AbTab[];
+  }
+
+  type Attached = { url: string; title: string; tabs: AbTab[]; question: Question | null };
+
+  // The tab in front, with agent-browser moved onto it; Chrome is restarted once when agent-browser cannot reach it.
+  // Alerts are closed (and noted); a question the page asks is returned.
+  async function attach(): Promise<Attached | string> {
+    let front = await page.front();
+    noteFront(front);
     if (!front.answering) return NOT_STARTED;
-    if (!front.front) return NO_TAB;
-    const [list] = await batch([['tab', 'list']]);
-    const tabs = (list?.result?.tabs ?? []) as { active?: boolean; tabId?: string; targetId?: string }[];
+    let tabs: AbTab[];
+    try {
+      const [list] = await batch([['tab', 'list']]);
+      tabs = (list?.result?.tabs ?? []) as AbTab[];
+    } catch (error) {
+      if (said.restarted || !timedOut(error instanceof Error ? error.message : String(error))) throw error;
+      front = await page.restart();
+      said.restarted = true;
+      if (!front.answering) return NOT_STARTED;
+      tabs = await tabsNow();
+    }
+    const shown = front.front;
+    if (!shown) return NO_TAB;
     const mine = tabs.find((tab) => tab.active);
-    if (mine?.targetId !== front.front.id) {
-      const wanted = tabs.find((tab) => tab.targetId === front.front?.id);
+    if (mine?.targetId !== shown.id) {
+      const wanted = tabs.find((tab) => tab.targetId === shown.id);
       if (wanted?.tabId) await batch([['tab', wanted.tabId]]);
     }
-    return { url: front.front.url, started: front.started };
+    return { url: shown.url, title: shown.title, tabs, question: await question() };
+  }
+
+  // The page's open question, after closing any alerts (each noted).
+  async function question(): Promise<Question | null> {
+    for (let tries = 0; tries < 5; tries++) {
+      const [status] = await page.batch([['dialog', 'status']], { bail: false });
+      const open = status?.result as { hasDialog?: boolean; type?: string; message?: string } | null | undefined;
+      if (!open?.hasDialog) return null;
+      const asked = { type: String(open.type ?? 'confirm'), message: String(open.message ?? '') };
+      if (asked.type !== 'alert') return asked;
+      await page.batch([['dialog', 'accept']], { bail: false });
+      said.notes.push(`The page showed an alert, now closed: ${JSON.stringify(asked.message.slice(0, 500))}`);
+    }
+    return null;
   }
 
   async function settle(ms: number, pause = 0): Promise<boolean> {
@@ -448,7 +574,7 @@ export function pageBrowser(page: Page) {
     return false;
   }
 
-  async function read(query?: string, settleMs = SETTLE_MS): Promise<BrowserAnswer> {
+  async function read(query?: string, settleMs = SETTLE_MS): Promise<BrowserAnswer & { type?: string }> {
     const settled = settleMs > 0 ? await settle(settleMs) : true;
     const [stateAnswer, snap] = await batch([['eval', PAGE_STATE], ['snapshot']]);
     const state = (stateAnswer?.result?.result ?? {}) as PageState;
@@ -489,7 +615,7 @@ export function pageBrowser(page: Page) {
     render(roots, 0, false);
     const url = String(state.url ?? snap?.result?.origin ?? '');
     const title = String(state.title ?? '');
-    const head = { ok: true, url, title, ...(!settled && { loading: true as const }) };
+    const head = { ok: true, url, title, type: state.type, ...(!settled && { loading: true as const }) };
     if (query) {
       const ranked = matching(controls, query);
       const shown = fit(ranked, TREE_BUDGET - 200);
@@ -544,7 +670,7 @@ export function pageBrowser(page: Page) {
   }
 
   // The element a number names in the page as it is now; a number that names nothing now is refused.
-  async function control(ref: string, checks: boolean): Promise<{ node: Node; secret: boolean }> {
+  async function control(ref: string, checks: boolean): Promise<{ node: Node; secret: boolean; type: string }> {
     const commands = [['snapshot', '-i']];
     if (checks)
       commands.push(
@@ -558,75 +684,242 @@ export function pageBrowser(page: Page) {
     if (!snap?.success || !node || !(ref in refs)) throw new Settled(STALE);
     if (checks && (enabled?.result?.enabled === false || String(aria?.result?.value).toLowerCase() === 'true'))
       throw new Settled(DISABLED);
-    return { node, secret: String(type?.result?.value).toLowerCase() === 'password' };
+    const kind = String(type?.result?.value ?? '').toLowerCase();
+    return { node, secret: kind === 'password', type: kind };
   }
+
+  // The files in ~/Downloads now, by name, to find what a call downloaded.
+  async function downloadsNow(): Promise<Map<string, number>> {
+    try {
+      return new Map((await page.files()).downloads.map((file) => [file.name, file.mtime]));
+    } catch {
+      return new Map();
+    }
+  }
+
+  // What arrived in ~/Downloads since `before`; a download still going on is waited for, 15 seconds at most.
+  async function downloaded(before: Map<string, number>, waitMs = DOWNLOAD_WAIT_MS): Promise<Download[]> {
+    const end = Date.now() + waitMs;
+    for (;;) {
+      let files: Files['downloads'];
+      try {
+        files = (await page.files()).downloads;
+      } catch {
+        return [];
+      }
+      const fresh = files.filter((file) => before.get(file.name) !== file.mtime);
+      // Chrome writes a hidden file first (.com.google.Chrome.…), then names it: still going, never listed.
+      const going = fresh.some((file) => PARTIAL.test(file.name) || file.name.startsWith('.'));
+      if (!going || Date.now() >= end)
+        return fresh
+          .filter((file) => !file.name.startsWith('.'))
+          .sort((a, b) => a.mtime - b.mtime)
+          .slice(0, MAX_DOWNLOADS)
+          .map((file) => ({
+            name: file.name.replace(PARTIAL, ''),
+            path: `~/Downloads/${file.name}`,
+            size: file.size,
+            done: !PARTIAL.test(file.name),
+          }));
+      await sleep(500);
+    }
+  }
+
+  // Notes for the tabs a call's steps opened; more than three are closed as pop-ups.
+  async function openedTabs(before: AbTab[]) {
+    const known = new Set(before.map((tab) => tab.targetId));
+    const fresh = (await tabsNow()).filter((tab) => tab.targetId && !known.has(tab.targetId));
+    if (!fresh.length) return;
+    if (fresh.length > MAX_NEW_TABS) {
+      for (const tab of fresh) if (tab.tabId) await page.batch([['tab', 'close', tab.tabId]], { bail: false });
+      said.notes.push(`The page opened ${fresh.length} tabs at once; they were closed as pop-ups.`);
+      return;
+    }
+    const front = (await page.front()).front?.id;
+    for (const tab of fresh) {
+      const shown = `${JSON.stringify(String(tab.title ?? '').slice(0, 100))} at ${String(tab.url ?? '').slice(0, 300)}`;
+      said.notes.push(
+        tab.targetId === front
+          ? `The page opened a new tab, now in front: ${shown}. The tab before it is still open (browser_tabs lists the tabs).`
+          : `The page opened a tab behind this one: ${shown}.`,
+      );
+    }
+  }
+
+  // The page in front as the model reads it; a PDF is saved for reading instead.
+  async function readFront(query?: string, settleMs = SETTLE_MS): Promise<BrowserAnswer> {
+    const answer = await read(query, settleMs);
+    const { type, ...rest } = answer;
+    if (type !== 'application/pdf' || !answer.url) return rest;
+    const saved = await savePdf(answer.url);
+    const note = saved
+      ? `This page is a PDF, shown in the browser. A copy is saved as ${saved.path} (${sizeOf(saved.size)}): read it with computer_read.`
+      : 'This page is a PDF, shown in the browser, and a copy could not be saved. Use the page’s own download button, or open its address again.';
+    return { ok: true, url: answer.url, title: answer.title, page: note, ...(saved && { saved }) };
+  }
+
+  async function savePdf(url: string): Promise<SavedPdf | null> {
+    const before = await downloadsNow();
+    const known = page.saved?.get(url);
+    if (known && before.has(known.path.slice('~/Downloads/'.length))) return known;
+    await page.batch([['eval', SAVE_PAGE]], { bail: false });
+    const end = Date.now() + DOWNLOAD_WAIT_MS;
+    while (Date.now() < end) {
+      const done = (await downloaded(before, 0)).find((file) => file.done);
+      if (done) {
+        const saved = { name: done.name, path: done.path, size: done.size };
+        page.saved?.set(url, saved);
+        return saved;
+      }
+      await sleep(300);
+    }
+    return null;
+  }
+
+  const notDone = (left: number) =>
+    left === 1 ? 'The step after it was not done.' : `The ${left} steps after it were not done.`;
 
   async function act(steps: BrowserStep[]): Promise<BrowserAnswer> {
     const wrong = wrongSteps(steps);
     if (wrong) return { ok: false, error: wrong, completed: 0, uncertain: false };
     const attached = await attach();
-    if (typeof attached === 'string') return { ok: false, error: attached, completed: 0, uncertain: false };
-    if (internal(attached.url)) return { ok: false, error: INTERNAL, completed: 0, uncertain: false };
-    const restarted = attached.started ? { started: true as const } : {};
+    if (typeof attached === 'string') return { ok: false, error: attached, completed: 0, uncertain: false, ...extra() };
+    if (internal(attached.url)) return { ok: false, error: INTERNAL, completed: 0, uncertain: false, ...extra() };
+    // An open question comes first: only an answer step can go on.
+    let asked = attached.question;
+    if (asked && steps[0]?.kind !== 'answer')
+      return {
+        ok: false,
+        url: attached.url,
+        title: attached.title,
+        error: questionText(asked),
+        question: asked,
+        completed: 0,
+        uncertain: false,
+        ...extra(),
+      };
+    const downloadsBefore = await downloadsNow();
     const targets: (StepTarget | null)[] = [];
     let completed = 0;
     let uncertain = false;
     let typed = false;
+    // The page as it is now, with what arrived and what the call met. With a question open, the page cannot be read.
+    const after = async (answer: BrowserAnswer, settleMs: number): Promise<BrowserAnswer> => {
+      await openedTabs(attached.tabs).catch(() => {});
+      const downloads = await downloaded(downloadsBefore);
+      let now: BrowserAnswer;
+      try {
+        const front = await attach();
+        if (typeof front === 'string') now = {} as BrowserAnswer;
+        else if (front.question) now = { ok: false, url: front.url, title: front.title, question: front.question };
+        else {
+          const calm = settleMs ? await settle(settleMs, typed ? TYPING_PAUSE_MS : 0) : true;
+          now = { ...(await readFront(undefined, 0)), ...(!calm && { loading: true as const }) };
+        }
+      } catch {
+        now = {} as BrowserAnswer;
+      }
+      const asking = now.question;
+      return {
+        ...now,
+        ...answer,
+        ...(asking && { question: asking }),
+        completed,
+        targets,
+        ...(downloads.length > 0 && { downloads }),
+        ...extra(),
+      };
+    };
+    // A question the steps made the page ask stops them: the rest are not done.
+    const stopped = async (now: Question): Promise<BrowserAnswer> => {
+      const left = steps.length - completed;
+      return after(
+        {
+          ok: left === 0,
+          uncertain: false,
+          question: now,
+          ...(left > 0 && { error: `${questionText(now)} ${notDone(left)}` }),
+        },
+        0,
+      );
+    };
     try {
       const started = Date.now();
       for (const step of steps) {
         if (Date.now() - started > ACT_LIMIT_MS) throw new Settled(OUT_OF_TIME);
-        if (step.kind === 'press') {
+        if (step.kind === 'answer') {
+          asked ??= await question();
+          if (!asked) throw new Settled(NO_QUESTION);
+          targets.push({ role: 'dialog', name: asked.message });
+          uncertain = true;
+          await batch([
+            step.choice === 'ok'
+              ? ['dialog', 'accept', ...(step.text !== undefined ? [step.text] : [])]
+              : ['dialog', 'dismiss'],
+          ]);
+          asked = null;
+        } else if (step.kind === 'press') {
           targets.push(null);
           uncertain = true;
           await batch([['press', step.key]]);
         } else {
-          const { node, secret } = await control(step.ref, step.kind !== 'click');
+          const { node, secret, type } = await control(step.ref, step.kind !== 'click');
           targets.push({ role: node.role, name: node.name, ...(secret && { secret: true as const }) });
-          const select = nativeOptions(node).length > 0;
-          uncertain = true;
-          if (step.kind === 'click') await batch([[select ? 'focus' : 'click', `@${step.ref}`]]);
-          else if (step.kind === 'fill' && select) await batch([['select', `@${step.ref}`, step.text]]);
-          else {
-            // What the field holds: its value, or the text of a rich-text box, which has none.
-            const [, value, text] = await batch(
-              [
-                step.kind === 'fill'
-                  ? ['fill', `@${step.ref}`, step.text]
-                  : ['type', `@${step.ref}`, '--clear', '--', step.text],
-                ['get', 'value', `@${step.ref}`],
-                ['get', 'text', `@${step.ref}`],
-              ],
-              true,
-            );
-            const held = String(value?.result?.value || text?.result?.text || '');
-            if (step.text.trim() && !held) throw new NotKept(NOT_KEPT);
-            // A field that formats its text (spaces, dashes) has kept it when its letters and digits are the same.
-            if (step.kind === 'fill' && step.text.trim() && letters(held) !== letters(step.text))
-              throw new Error(NOT_KEPT);
+          if (step.kind === 'upload') {
+            if (type !== 'file') throw new Settled(NOT_FILE_FIELD);
+            const { paths } = await page.files(step.paths);
+            const missing = paths.find((file) => file.missing);
+            if (missing)
+              throw new Settled(`There is no file ${missing.path} on your computer, so nothing was attached.`);
+            const big = paths.find((file) => !file.missing && file.size > UPLOAD_MAX_BYTES);
+            if (big) throw new Settled(`${big.path} is larger than 100 MB, so nothing was attached.`);
+            uncertain = true;
+            await batch([['upload', `@${step.ref}`, ...paths.map((file) => file.path)]]);
+          } else {
+            const select = nativeOptions(node).length > 0;
+            uncertain = true;
+            if (step.kind === 'click') await batch([[select ? 'focus' : 'click', `@${step.ref}`]]);
+            else if (step.kind === 'fill' && select) await batch([['select', `@${step.ref}`, step.text]]);
+            else {
+              // What the field holds: its value, or the text of a rich-text box, which has none.
+              const [, value, text] = await batch(
+                [
+                  step.kind === 'fill'
+                    ? ['fill', `@${step.ref}`, step.text]
+                    : ['type', `@${step.ref}`, '--clear', '--', step.text],
+                  ['get', 'value', `@${step.ref}`],
+                  ['get', 'text', `@${step.ref}`],
+                ],
+                true,
+              );
+              const held = String(value?.result?.value || text?.result?.text || '');
+              if (step.text.trim() && !held) throw new NotKept(NOT_KEPT);
+              // A field that formats its text (spaces, dashes) has kept it when its letters and digits are the same.
+              if (step.kind === 'fill' && step.text.trim() && letters(held) !== letters(step.text))
+                throw new Error(NOT_KEPT);
+            }
+            typed = step.kind !== 'click' && !select;
           }
-          typed = step.kind !== 'click' && !select;
         }
         completed++;
         uncertain = false;
+        // A question stops the steps, unless the next one answers it.
+        asked = await question();
+        if (asked && steps[completed]?.kind !== 'answer') return await stopped(asked);
       }
-      const busy = !(await settle(ACT_SETTLE_MS, typed ? TYPING_PAUSE_MS : 0));
-      const after = await read(undefined, 0);
-      return { ...after, ...(busy && { loading: true as const }), completed, uncertain: false, targets, ...restarted };
+      return await after({ ok: true, uncertain: false }, ACT_SETTLE_MS);
     } catch (error) {
-      const message = withHint(error instanceof Error ? error.message : String(error));
+      let message = error instanceof Error ? error.message : String(error);
+      // A step whose page asked a question while it ran was done; the question stops the rest.
+      const now = /dialog/i.test(message) ? await question().catch(() => null) : null;
+      if (now) {
+        completed++;
+        return stopped(now);
+      }
       const certain = error instanceof Settled || error instanceof NotKept;
+      if (!certain && timedOut(message)) message = didNotAnswer(message);
       // The page as it is goes with the reason.
-      const after = await read(undefined, certain ? 0 : ACT_SETTLE_MS).catch(() => ({}) as BrowserAnswer);
-      return {
-        ...after,
-        ok: false,
-        error: message,
-        completed,
-        uncertain: certain ? false : uncertain,
-        targets,
-        ...restarted,
-      };
+      return after({ ok: false, error: message, uncertain: certain ? false : uncertain }, certain ? 0 : ACT_SETTLE_MS);
     }
   }
 
@@ -634,37 +927,107 @@ export function pageBrowser(page: Page) {
     const wrong = checkUrl(url);
     if (wrong) return { ok: false, error: wrong };
     const front = await page.front();
-    if (!front.answering) return { ok: false, error: NOT_STARTED };
-    const started = front.started ? { started: true as const } : {};
+    noteFront(front);
+    if (!front.answering) return { ok: false, error: NOT_STARTED, ...extra() };
+    const downloadsBefore = await downloadsNow();
     if (!front.front) await batch([['tab', 'new', url]], false);
     else {
-      await attach();
+      const attached = await attach();
+      if (typeof attached !== 'string' && attached.question)
+        return { ok: false, error: questionText(attached.question), question: attached.question, ...extra() };
       // A page that does not finish loading in time is still read, as it is.
       await page.batch([['open', url]], { bail: false });
     }
-    const answer = await read();
-    if (answer.url?.startsWith('chrome-error:')) return { ok: false, error: NOT_LOADED, ...started };
-    return { ...answer, ...started };
+    // Leaving a page can make it ask ("Leave site?").
+    const asked = await question();
+    if (asked) return { ok: false, error: questionText(asked), question: asked, ...extra() };
+    const answer = await readFront();
+    if (answer.url?.startsWith('chrome-error:')) return { ok: false, error: NOT_LOADED, ...extra() };
+    const downloads = answer.saved ? [] : await downloaded(downloadsBefore);
+    return { ...answer, ...(downloads.length > 0 && { downloads }), ...extra() };
   }
 
   async function readPage(query?: string): Promise<BrowserAnswer> {
     const attached = await attach();
-    if (typeof attached === 'string') return { ok: false, error: attached };
-    if (internal(attached.url)) return { ok: false, error: INTERNAL };
-    const answer = await read(query?.trim() || undefined);
-    return { ...answer, ...(attached.started && { started: true as const }) };
+    if (typeof attached === 'string') return { ok: false, error: attached, ...extra() };
+    if (attached.question)
+      return {
+        ok: false,
+        url: attached.url,
+        title: attached.title,
+        error: questionText(attached.question),
+        question: attached.question,
+        ...extra(),
+      };
+    if (internal(attached.url)) return { ok: false, error: INTERNAL, ...extra() };
+    try {
+      return { ...(await readFront(query?.trim() || undefined)), ...extra() };
+    } catch (error) {
+      // A page that does not answer: Chrome is restarted once and the page read again.
+      if (said.restarted || !timedOut(error instanceof Error ? error.message : String(error))) throw error;
+      noteFront(await page.restart());
+      said.restarted = true;
+      return readPage(query);
+    }
   }
 
-  // A failure that the page's answer did not come back from names the way on.
+  // The tabs: list them, bring one to the front, or close one. A tab's id is the start of Chrome's own, which stays
+  // the same while the tab is open.
+  async function tabs(action: 'list' | 'switch' | 'close', id?: string): Promise<BrowserAnswer> {
+    const attached = await attach();
+    if (typeof attached === 'string') return { ok: false, error: attached, ...extra() };
+    const shown = (tab: AbTab, front?: string): Tab => ({
+      id: String(tab.targetId ?? '').slice(0, 8),
+      title: String(tab.title ?? '').slice(0, 200),
+      url: String(tab.url ?? '').slice(0, 500),
+      front: tab.targetId === front,
+    });
+    const listed = async () => {
+      const front = (await page.front()).front?.id;
+      return (await tabsNow()).map((tab) => shown(tab, front));
+    };
+    if (action === 'list') return { ok: true, tabs: await listed(), ...extra() };
+    const wanted = String(id ?? '')
+      .trim()
+      .toUpperCase();
+    const tab = wanted
+      ? attached.tabs.find((each) =>
+          String(each.targetId ?? '')
+            .toUpperCase()
+            .startsWith(wanted),
+        )
+      : undefined;
+    if (!tab?.tabId)
+      return {
+        ok: false,
+        error: `There is no tab ${JSON.stringify(id ?? '')}. The tabs are listed below.`,
+        tabs: await listed(),
+        ...extra(),
+      };
+    const which = shown(tab);
+    if (action === 'close') {
+      if (attached.tabs.length <= 1) return { ok: false, error: LAST_TAB, tab: which, ...extra() };
+      await batch([['tab', 'close', tab.tabId]]);
+      return { ok: true, tab: which, tabs: await listed(), ...extra() };
+    }
+    if (attached.question)
+      return { ok: false, error: questionText(attached.question), question: attached.question, ...extra() };
+    await batch([['tab', tab.tabId]]);
+    const answer = await readPage();
+    return { ...answer, tab: { ...which, front: true } };
+  }
+
+  // A failure that the page's answer did not come back from is an answer too.
   const failing =
     <A extends unknown[]>(work: (...args: A) => Promise<BrowserAnswer>) =>
     async (...args: A): Promise<BrowserAnswer> => {
       try {
         return await work(...args);
       } catch (error) {
-        return { ok: false, error: withHint(error instanceof Error ? error.message : String(error)) };
+        const message = error instanceof Error ? error.message : String(error);
+        return { ok: false, error: timedOut(message) ? didNotAnswer(message) : message, ...extra() };
       }
     };
 
-  return { open: failing(open), read: failing(readPage), act: failing(act) };
+  return { open: failing(open), read: failing(readPage), act: failing(act), tabs: failing(tabs) };
 }

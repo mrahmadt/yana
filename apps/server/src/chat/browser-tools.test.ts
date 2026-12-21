@@ -241,4 +241,115 @@ describe('browser tools', () => {
     expect(outcome.status).toBe('failed');
     expect(outcome.output).toMatchObject({ error: expect.stringContaining('Yana restarted') });
   });
+
+  it('page questions: the line names the question, the steps before it, and the answer step', async () => {
+    const asked = { type: 'confirm', message: 'Delete “Q3 notes” for good?' };
+    const { call } = setup([
+      {
+        answer: {
+          ok: false,
+          url: 'https://docs.example.com/',
+          title: 'Docs',
+          question: asked,
+          error: 'The page asks … The step after it was not done.',
+          completed: 1,
+          uncertain: false,
+          targets: [{ role: 'button', name: 'Delete' }],
+        },
+      },
+      {
+        answer: page({ completed: 1, targets: [{ role: 'dialog', name: asked.message }] }),
+      },
+      { answer: { ok: false, url: 'https://docs.example.com/', title: 'Docs', question: asked, error: 'x' } },
+    ]);
+    const stopped = await call('browser_act', {
+      steps: [
+        { kind: 'click', ref: 'e4' },
+        { kind: 'press', key: 'Enter' },
+      ],
+    });
+    expect(stopped.status).toBe('done');
+    expect(stopped.summary).toBe('Clicked “Delete” · The page asks “Delete “Q3 notes” for good?”');
+    expect(stopped.output).toMatchObject({
+      completed: 1,
+      notDone: 'The last 1 of your steps were not done.',
+      question: expect.stringContaining('{kind: "answer"'),
+    });
+    const answered = await call('browser_act', { steps: [{ kind: 'answer', choice: 'ok' }] });
+    expect(answered.summary).toBe('Answered OK to “Delete “Q3 notes” for good?”');
+    expect((await call('browser_read', {})).summary).toBe('The page asks “Delete “Q3 notes” for good?”');
+  });
+
+  it('uploads, downloads, alerts, a saved PDF and a restart end the line; the model gets each', async () => {
+    const { call } = setup([
+      {
+        answer: page({
+          completed: 2,
+          targets: [
+            { role: 'button', name: 'Attach a file' },
+            { role: 'button', name: 'Send' },
+          ],
+          notes: ['The page showed an alert, now closed: "Sent."'],
+          downloads: [
+            { name: 'invoice-1204.pdf', path: '~/Downloads/invoice-1204.pdf', size: 245_760, done: true },
+            { name: 'big.zip', path: '~/Downloads/big.zip.crdownload', size: 12_582_912, done: false },
+          ],
+        }),
+      },
+      {
+        answer: page({
+          url: 'https://x.example/inv.pdf',
+          title: 'inv.pdf',
+          page: 'This page is a PDF…',
+          saved: { name: 'inv.pdf', path: '~/Downloads/inv.pdf', size: 2048 },
+          restarted: true,
+        }),
+      },
+    ]);
+    const acted = await call('browser_act', {
+      steps: [
+        { kind: 'upload', ref: 'e3', paths: ['~/photos/photo.jpg'] },
+        { kind: 'click', ref: 'e8' },
+      ],
+    });
+    expect(acted.summary).toBe(
+      'Uploaded photo.jpg to “Attach a file” · Clicked “Send” · The page said “Sent.” · Downloaded invoice-1204.pdf (240.0 KB) · Downloading big.zip (12.0 MB so far)',
+    );
+    expect(acted.output).toMatchObject({
+      notes: ['The page showed an alert, now closed: "Sent."'],
+      downloads: [
+        { file: '~/Downloads/invoice-1204.pdf', size: '240.0 KB' },
+        { file: '~/Downloads/big.zip.crdownload', note: expect.stringContaining('Still downloading') },
+      ],
+    });
+    const read = await call('browser_read', {});
+    expect(read.summary).toBe('Read the page: inv.pdf · The browser was restarted · Saved a copy (2.0 KB)');
+    expect(read.output).toMatchObject({ browser: expect.stringContaining('restarted') });
+  });
+
+  it('browser_tabs lists, switches and closes tabs', async () => {
+    const tabs = [
+      { id: 'AAAA1111', title: 'Inbox', url: 'https://mail.example/', front: true },
+      { id: 'CCCC2222', title: 'Special offer', url: 'https://ad.example/', front: false },
+    ];
+    const { call, sent } = setup([
+      { answer: { ok: true, tabs } },
+      { answer: { ok: true, tab: tabs[1], tabs: [tabs[0] as (typeof tabs)[0]] } },
+      { answer: page({ tab: { ...(tabs[0] as (typeof tabs)[0]) } }) },
+    ]);
+    const listed = await call('browser_tabs', { action: 'list' });
+    expect(listed.summary).toBe('Listed 2 tabs');
+    expect(listed.output).toEqual({
+      tabs: ['AAAA1111 (in front) "Inbox" at https://mail.example/', 'CCCC2222 "Special offer" at https://ad.example/'],
+    });
+    expect((await call('browser_tabs', { action: 'close', tab: 'CCCC2222' })).summary).toBe('Closed “Special offer”');
+    const switched = await call('browser_tabs', { action: 'switch', tab: 'AAAA1111' });
+    expect(switched.summary).toBe('Switched to “Shop”');
+    expect(switched.links).toEqual([{ title: 'Shop', url: 'https://www.example.com/shop/' }]);
+    expect(sent).toEqual([
+      { tool: 'tabs', action: 'list' },
+      { tool: 'tabs', action: 'close', tab: 'CCCC2222' },
+      { tool: 'tabs', action: 'switch', tab: 'AAAA1111' },
+    ]);
+  });
 });
