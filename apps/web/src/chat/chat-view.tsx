@@ -1759,7 +1759,7 @@ function CallLine({
   // So is an assistant that the person chose not to wait for.
   const background = call.ask?.background;
   const refused = Boolean(
-    (call.approval?.decision && call.approval.decision !== 'allowed') ||
+    (call.approval?.decision && call.approval.decision !== 'allowed' && call.approval.decision !== 'always') ||
       call.ask?.left ||
       background?.state === 'stopped',
   );

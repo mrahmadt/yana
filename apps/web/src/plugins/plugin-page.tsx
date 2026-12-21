@@ -1,4 +1,4 @@
-import { type PluginView, SERVER_TOOLS_PER_REPLY } from '@app/contracts';
+import { type PluginView, SERVER_TOOLS_PER_REPLY, type ServerCheck } from '@app/contracts';
 import { ArrowLeft, LayoutDashboard, Monitor, Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -376,18 +376,32 @@ function GitHubAbout({ plugin }: { plugin: PluginView }) {
   );
 }
 
-// A server: its address, whether it is sent a key, the last error a call met, and its tools.
+// A server: its tools with their rules, its changes, the last error a call met, its address and whether it is sent a
+// key.
 function ServerAbout({ plugin }: { plugin: PluginView }) {
   const { t } = useTranslation();
+  const actions = usePluginActions();
   const server = plugin.server;
+  const offered = (plugin.tools ?? []).filter((tool) => !tool.leftOut && tool.rule !== 'block').length;
   if (!server) return null;
   return (
     <>
       <section className="stack">
         <h2>{t('plugins.server.tools')}</h2>
-        <p className="supporting">{t('plugins.server.asks', { count: SERVER_TOOLS_PER_REPLY })}</p>
-        <ToolList tools={plugin.tools ?? []} />
+        <p className="supporting">{t('plugins.server.rules', { count: SERVER_TOOLS_PER_REPLY })}</p>
+        {offered > SERVER_TOOLS_PER_REPLY && (
+          <Notice tone="warning">
+            <p>{t('plugins.server.tooMany', { count: SERVER_TOOLS_PER_REPLY })}</p>
+          </Notice>
+        )}
+        <ToolList
+          tools={plugin.tools ?? []}
+          onRule={async (tool, rule) => {
+            if (tool.id) await actions.setRule(plugin.id, tool.id, rule);
+          }}
+        />
       </section>
+      <CheckAgain plugin={plugin} />
       {server.lastError && (
         <Notice tone="warning">
           <p dir="auto">
@@ -412,5 +426,83 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
         </dl>
       </section>
     </>
+  );
+}
+
+// Reads the server again and lists what changed since its tools were saved; Accept saves them as the check showed
+// them, and new and changed tools ask first again.
+function CheckAgain({ plugin }: { plugin: PluginView }) {
+  const { t } = useTranslation();
+  const actions = usePluginActions();
+  const [check, setCheck] = useState<ServerCheck | null>(null);
+  const [busy, setBusy] = useState<'check' | 'accept' | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const run = async (what: 'check' | 'accept') => {
+    setBusy(what);
+    setFailed(null);
+    try {
+      if (what === 'check') setCheck(await actions.checkServer(plugin.id));
+      else if (check) {
+        await actions.acceptServer(plugin.id, check.seen);
+        setCheck(null);
+      }
+    } catch (error) {
+      setFailed(errorText(error));
+      if (what === 'accept') setCheck(null);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="stack" aria-live="polite">
+      <h2>{t('plugins.server.checkTitle')}</h2>
+      <p className="supporting">{t('plugins.server.checkText')}</p>
+      {check && check.changes.length === 0 && <p>{t('plugins.server.noChanges')}</p>}
+      {check && check.changes.length > 0 && (
+        <ul className="list">
+          {check.changes.map((change) => (
+            <li key={change.name}>
+              <span className="stack-4 grow">
+                <span>
+                  <code className="plugin-tool">{change.name}</code>{' '}
+                  <span className="supporting">{t(`plugins.server.change.${change.change}`)}</span>
+                </span>
+                {change.description && change.change !== 'gone' && (
+                  <span className="supporting" dir="auto">
+                    {change.description}
+                  </span>
+                )}
+                {change.leftOut && (
+                  <span className="supporting">
+                    {t('plugins.server.leftOut')} <span dir="auto">{change.leftOut}</span>
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {failed && (
+        <Notice tone="error">
+          <p>{failed}</p>
+        </Notice>
+      )}
+      <div className="row">
+        {check && check.changes.length > 0 ? (
+          <Button
+            variant="primary"
+            busy={busy === 'accept'}
+            disabled={busy !== null}
+            onClick={() => void run('accept')}
+          >
+            {t('plugins.server.accept')}
+          </Button>
+        ) : (
+          <Button busy={busy === 'check'} disabled={busy !== null} onClick={() => void run('check')}>
+            {t('plugins.server.check')}
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }
