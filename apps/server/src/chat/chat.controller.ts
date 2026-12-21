@@ -86,8 +86,8 @@ export class ChatController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ): Promise<{ message: ChatMessage; reply: ChatMessage | null }> {
-    const { text, files, to } = parseBody(SendMessageSchema, body);
-    return this.chat.send(userId(request), id, text, files, to);
+    const { text, files, replyTo } = parseBody(SendMessageSchema, body);
+    return this.chat.send(userId(request), id, text, files, replyTo);
   }
 
   @Get('chats/:id/about')

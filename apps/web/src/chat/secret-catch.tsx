@@ -8,7 +8,8 @@ import { Dialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 
 // Shown above the message box when the message looks like it holds a key or a password, before it is sent.
-export function SecretCaught({ name, onSave, onSend }: { name: string; onSave: () => void; onSend: () => void }) {
+// `onSave`: missing where what is saved in the vault cannot be used yet, as in a group's chat.
+export function SecretCaught({ name, onSave, onSend }: { name: string; onSave?: () => void; onSend: () => void }) {
   const { t } = useTranslation();
   return (
     <div className="composer-problem">
@@ -16,11 +17,13 @@ export function SecretCaught({ name, onSave, onSend }: { name: string; onSave: (
         <p>
           <strong>{t('chat.secret.title')}</strong>
         </p>
-        <p>{t('chat.secret.body', { name })}</p>
+        <p>{onSave ? t('chat.secret.body', { name }) : t('groups.secret')}</p>
         <div className="row">
-          <Button variant="primary" onClick={onSave}>
-            {t('chat.secret.save')}
-          </Button>
+          {onSave && (
+            <Button variant="primary" onClick={onSave}>
+              {t('chat.secret.save')}
+            </Button>
+          )}
           <Button onClick={onSend}>{t('chat.secret.send')}</Button>
         </div>
       </Notice>

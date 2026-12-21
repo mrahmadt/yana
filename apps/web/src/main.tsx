@@ -11,9 +11,10 @@ import {
   AssistantProfilePage,
 } from './app/assistant-settings';
 import { FilesPage } from './app/files-page';
+import { GroupPage, NewGroupPage } from './app/groups';
 import { MemoryPage } from './app/memory-page';
 import { OpenWorkPage } from './app/open-work-page';
-import { AssistantPage, ComingLater, NewAssistantPage, SpaceHome } from './app/pages';
+import { AssistantPage, NewAssistantPage, SpaceHome } from './app/pages';
 import { PlacesPage, ServerPlacesPage } from './app/places-page';
 import { RoutinesPage } from './app/routines-page';
 import { SavedRepliesPage } from './app/saved-replies-page';
@@ -67,10 +68,8 @@ function App() {
               <Route path="saved-replies" element={<SavedRepliesPage />} />
               <Route path="activity" element={<ActivityPage />} />
               <Route path="new-assistant" element={<NewAssistantPage />} />
-              <Route
-                path="groups"
-                element={<ComingLater title={t('later.groups.title')} text={t('later.groups.text')} />}
-              />
+              <Route path="groups/new" element={<NewGroupPage />} />
+              <Route path="g/:groupId" element={<GroupPage />} />
               <Route path="plugins" element={<PluginsPage />} />
               <Route path="plugins/:pluginId" element={<PluginPage />} />
             </Route>

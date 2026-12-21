@@ -181,6 +181,33 @@ describe('reduceChat', () => {
     expect(reduceChat(state, { type: 'event', event: piece(0, 'abc', 'c2') })).toBe(state);
   });
 
+  it('takes a group’s messages as they come, each with its writer, and leaves another group’s alone', () => {
+    const state = reduceChat(emptyChat, {
+      type: 'loaded',
+      view: { chatId: 'c1', messages: [reply({ assistantId: 'a1' })], hasEarlier: false, summary: null },
+    });
+    const told = (chatId: string, message: ChatMessage): ChatEvent => ({
+      type: 'group-message',
+      chatId,
+      groupId: 'g1',
+      message,
+    });
+    // The first member's reply ends, and the second one's begins.
+    const first = reduceChat(state, {
+      type: 'event',
+      event: told('c1', reply({ assistantId: 'a1', text: 'Fly on the 13th.', status: 'complete' })),
+    });
+    const second = reduceChat(first, {
+      type: 'event',
+      event: told('c1', reply({ id: 'r2', seq: 3, assistantId: 'a2' })),
+    });
+    expect(second.messages.map((message) => [message.assistantId, message.status, message.text])).toEqual([
+      ['a1', 'complete', 'Fly on the 13th.'],
+      ['a2', 'streaming', ''],
+    ]);
+    expect(reduceChat(second, { type: 'event', event: told('c2', reply({ id: 'r9', seq: 9 })) })).toBe(second);
+  });
+
   it('keeps the chat on screen when loading it again fails', () => {
     const state = reduceChat(emptyChat, {
       type: 'loaded',
