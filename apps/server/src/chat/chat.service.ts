@@ -18,6 +18,7 @@ import type {
   EffortLevel,
   MemorySettings,
   MessageFile,
+  MessageQuote,
   ModelRef,
   Personality,
   ReadMark,
@@ -25,7 +26,7 @@ import type {
   SummaryMark,
   ToolCall,
 } from '@app/contracts';
-import { teamLabels as labelsOf, MESSAGE_IMAGES_MAX } from '@app/contracts';
+import { teamLabels as labelsOf, MESSAGE_IMAGES_MAX, mentionsIn, QUOTE_MAX } from '@app/contracts';
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
@@ -147,6 +148,7 @@ import {
   type OpenWorkLine,
   openWorkBlock,
   openWorkGuide,
+  quotedInGroup,
   recallBlock,
   recallThatFits,
   saidInGroup,
@@ -173,10 +175,18 @@ import { searchLine, webTools } from './web-tools';
 // A chat as its replies read it: `assistantId` is the assistant whose turn it is, a private chat's own or, in a
 // group, the member that answers.
 type ChatRow = Omit<typeof chats.$inferSelect, 'assistantId'> & { assistantId: string };
-// A saved chat as that; null for a group's chat when no member is given.
-const turnOf = (chat: typeof chats.$inferSelect, member?: string | null): ChatRow | null => {
+// A chat as it is saved: a private chat has its assistant, a group's chat its group.
+type SavedChat = typeof chats.$inferSelect;
+// A saved chat as its replies read it; null for a group's chat when no member is given.
+const turnOf = (chat: SavedChat, member?: string | null): ChatRow | null => {
   const assistantId = chat.assistantId ?? member;
   return assistantId ? { ...chat, assistantId } : null;
+};
+const NO_MEMBERS = 'This group has no assistants any more. Delete it, and make a new one.';
+// How a reply began, for the message that answers it: one line.
+const excerpt = (text: string) => {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length > QUOTE_MAX ? `${line.slice(0, QUOTE_MAX - 1)}…` : line;
 };
 type MessageRow = typeof messages.$inferSelect;
 type FileRow = typeof files.$inferSelect;
@@ -609,8 +619,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .select()
       .from(chats)
       .where(and(eq(chats.assistantId, assistantId), eq(chats.userId, userId)));
-    const chat = found && turnOf(found);
-    if (!chat) throw new NotFoundException('This chat no longer exists');
+    if (!found) throw new NotFoundException('This chat no longer exists');
+    return this.page(found, before);
+  }
+
+  // A group's chat, made with its group, with its newest messages, or the messages before `before`.
+  async openGroup(userId: string, groupId: string, before?: number): Promise<ChatView> {
+    const [found] = await this.db
+      .select()
+      .from(chats)
+      .where(and(eq(chats.groupId, groupId), eq(chats.userId, userId)));
+    if (!found) throw new NotFoundException('This group no longer exists');
+    return this.page(found, before);
+  }
+
+  private async page(chat: SavedChat, before?: number): Promise<ChatView> {
+    const { userId, assistantId } = chat;
     const activeId = await this.settleOrphan(chat);
     // One more than is shown, to know whether there are earlier ones.
     const rows = await this.db
@@ -635,7 +659,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const tools = (active ? [...rows, active] : rows).flatMap((row) => row.tools as ToolCall[]);
     const named = tools.flatMap((call) => (call.file?.id ? [call.file.id] : []));
     const existing = await this.files.existing(named);
-    const undone = await this.routines.undone(userId, assistantId, tools);
+    const undone = assistantId ? await this.routines.undone(userId, assistantId, tools) : new Set<string>();
     const decided = await this.suggestions.decisions(userId, tools);
     const marked = (tools: ToolCall[]) =>
       withDecisions(tools, decided).map((call) =>
@@ -647,9 +671,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       );
     // Whether the chat's model sees pictures, for the notice above the message box (the first page only).
     const sight =
-      before === undefined
+      before === undefined && assistantId
         ? await (async () => {
-            const ref = (await this.ai.assistantModels(chat.assistantId)).reply;
+            const ref = (await this.ai.assistantModels(assistantId)).reply;
             return {
               seesImages: ref ? await this.ai.seesImages(ref) : false,
               imagesElsewhere: await this.ai.otherSeesImages(ref),
@@ -679,18 +703,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // Saves the person's message and starts the reply to it. While a reply is being written, the message waits for it
   // instead (`reply` is null): it joins that reply's task at its next step boundary, or is answered when it ends.
-  // `to`, in a group's chat: the member that answers. There, for now, a message brings no files and does not wait for
+  // In a group's chat the message says who answers (`turns`); `replyTo`: the reply it answers, sent with Reply.
+  // There, for now, a message brings no files and does not wait for
   // a reply that is being written.
   async send(
     userId: string,
     chatId: string,
     text: string,
     fileIds: string[] = [],
-    to?: string,
+    replyTo?: string,
   ): Promise<{ message: ChatMessage; reply: ChatMessage | null }> {
-    const chat = await this.own(userId, chatId, to);
-    if (to && !chat.groupId) throw new BadRequestException('Only a message to a group names who answers.');
-    if (chat.groupId && fileIds.length > 0) throw new BadRequestException('A group’s chat takes no files yet.');
+    const saved = await this.saved(userId, chatId);
+    if (replyTo && !saved.groupId) throw new BadRequestException('Only a message to a group answers a reply.');
+    if (saved.groupId && fileIds.length > 0) throw new BadRequestException('A group’s chat takes no files yet.');
+    // In a group: who answers, the first of them now and each of the others when the one before it ends.
+    const turns = saved.groupId ? await this.turns(saved.id, saved.groupId, text, replyTo) : null;
+    const chat = turnOf(saved, turns?.speakers[0]);
+    if (!chat) throw new BadRequestException(NO_MEMBERS);
     const model = await this.model(chat);
     const attached = await Promise.all(fileIds.map((id) => this.files.row(userId, id, chat.assistantId)));
     if (attached.filter((row) => row.kind === 'image').length > MESSAGE_IMAGES_MAX)
@@ -760,7 +789,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         const saved = await tx
           .insert(messages)
           .values([
-            { chatId: chat.id, role: 'user', text },
+            { chatId: chat.id, role: 'user', text, ...(turns && { speakers: turns.speakers, quote: turns.quote }) },
             {
               id: run.id,
               chatId: chat.id,
@@ -1065,8 +1094,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // Stops the try of a reply that the person saw, and keeps the text it has. Null when that try is not being written.
+  // In a group's chat, the members that were still to answer do not start.
   async stop(userId: string, chatId: string, messageId: string, attempt: number): Promise<ChatMessage | null> {
-    const chat = await this.own(userId, chatId);
+    const chat = await this.saved(userId, chatId);
     const run = this.runs.get(messageId);
     // A request that waits is answered as the reply ends, and its workflow wakes and ends.
     if (run?.chatId === chat.id && run.attempt === attempt) return this.finish(run, 'stopped');
@@ -1597,6 +1627,21 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           await enqueueReply(client, next, workflowId);
         }
       }
+      // In a group, the next of the members that the person's message asked answers now; Stop ends them all.
+      const speaker = run.groupId && end.status !== 'stopped' ? await this.nextSpeaker(tx, run) : null;
+      if (speaker) {
+        next = randomUUID();
+        const workflowId = replyWorkflowId(next, 1);
+        await tx.insert(messages).values({
+          id: next,
+          chatId: run.chatId,
+          role: 'assistant',
+          status: 'streaming',
+          workflowId,
+          assistantId: speaker,
+        });
+        await enqueueReply(client, next, workflowId);
+      }
       // A task that ended with an answer no longer needs what its earlier replies did.
       if (!next && end.status === 'complete' && !end.continuable && run.continues)
         await tx.execute(sql`
@@ -1643,7 +1688,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // The person's messages in a chat no longer wait, as when the reply they waited for broke off: they are answered with
   // the next message the person sends. The pages are told.
-  private async release(chat: ChatRow): Promise<void> {
+  private async release(chat: SavedChat | ChatRow): Promise<void> {
     const rows = await this.db
       .update(messages)
       .set({ delivery: null })
@@ -1835,22 +1880,106 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return { text: row.text, assistantId: chat.assistantId };
   }
 
-  // The person's chat. A group's chat is read as `member`'s, one of its members: without one it is not found.
-  async own(userId: string, chatId: string, member?: string): Promise<ChatRow> {
+  // The person's chat with an assistant. A group's chat is not found: what asks for it is not in a group yet.
+  async own(userId: string, chatId: string): Promise<ChatRow> {
+    const chat = turnOf(await this.saved(userId, chatId));
+    if (!chat) throw new NotFoundException('This chat no longer exists');
+    return chat;
+  }
+
+  // One of the person's chats as it is saved, a group's too.
+  private async saved(userId: string, chatId: string): Promise<SavedChat> {
     const [found] = await this.db
       .select()
       .from(chats)
       .where(and(eq(chats.id, chatId), eq(chats.userId, userId)));
-    const [seat] =
-      found?.groupId && member
+    if (!found) throw new NotFoundException('This chat no longer exists');
+    return found;
+  }
+
+  // A group's members, in their order.
+  private membersOf(groupId: string, db: Reader = this.db) {
+    return db
+      .select({ id: assistants.id, name: assistants.name })
+      .from(groupMembers)
+      .innerJoin(assistants, eq(assistants.id, groupMembers.assistantId))
+      .where(eq(groupMembers.groupId, groupId))
+      .orderBy(asc(groupMembers.position));
+  }
+
+  // Who answers a message to a group, in order: the members it names with "@"; else the writer of the reply it
+  // answers (Reply); else the member that answered last, or the first member where none has. `quote`: that reply.
+  private async turns(
+    chatId: string,
+    groupId: string,
+    text: string,
+    replyTo?: string,
+  ): Promise<{ speakers: string[]; quote: MessageQuote | null }> {
+    const members = await this.membersOf(groupId);
+    let quote: MessageQuote | null = null;
+    if (replyTo) {
+      const [row] = await this.db
+        .select({
+          assistantId: messages.assistantId,
+          text: messages.text,
+          role: messages.role,
+          status: messages.status,
+        })
+        .from(messages)
+        .where(and(eq(messages.id, replyTo), eq(messages.chatId, chatId), isNull(messages.routine)));
+      if (row?.role !== 'assistant' || row.status === 'streaming' || !row.text.trim())
+        throw new BadRequestException('The reply that this message answers is no longer in the chat.');
+      quote = { messageId: replyTo, assistantId: row.assistantId, text: excerpt(row.text) };
+    }
+    const named = mentionsIn(text, labelsOf(members.map((member) => member.name))).flatMap(
+      (at) => members[at]?.id ?? [],
+    );
+    if (named.length > 0) return { speakers: named, quote };
+    const writer = members.find((member) => member.id === quote?.assistantId);
+    if (writer) return { speakers: [writer.id], quote };
+    const [last] =
+      members.length > 0
         ? await this.db
-            .select({ id: groupMembers.assistantId })
-            .from(groupMembers)
-            .where(and(eq(groupMembers.groupId, found.groupId), eq(groupMembers.assistantId, member)))
+            .select({ id: messages.assistantId })
+            .from(messages)
+            .where(
+              and(
+                eq(messages.chatId, chatId),
+                eq(messages.role, 'assistant'),
+                inArray(
+                  messages.assistantId,
+                  members.map((member) => member.id),
+                ),
+              ),
+            )
+            .orderBy(desc(messages.seq))
+            .limit(1)
         : [];
-    const chat = found && turnOf(found, seat?.id);
-    if (!chat) throw new NotFoundException('This chat no longer exists');
-    return chat;
+    const speaker = last?.id ?? members[0]?.id;
+    return { speakers: speaker ? [speaker] : [], quote };
+  }
+
+  // In a group, the member that answers after this reply: the next of those that the person's message asked, that is
+  // still a member and has not answered it.
+  private async nextSpeaker(tx: Reader, run: Run): Promise<string | null> {
+    if (!run.groupId) return null;
+    const [asked] = await tx
+      .select({ seq: messages.seq, speakers: messages.speakers })
+      .from(messages)
+      .where(and(eq(messages.chatId, run.chatId), eq(messages.role, 'user'), lt(messages.seq, run.seq)))
+      .orderBy(desc(messages.seq))
+      .limit(1);
+    if (!asked?.speakers || asked.speakers.length < 2) return null;
+    const answered = await tx
+      .select({ id: messages.assistantId })
+      .from(messages)
+      .where(and(eq(messages.chatId, run.chatId), eq(messages.role, 'assistant'), gt(messages.seq, asked.seq)));
+    const members = await this.membersOf(run.groupId, tx);
+    return (
+      asked.speakers.find(
+        (id) => members.some((member) => member.id === id) && !answered.some((reply) => reply.id === id),
+      ) ?? null
+    );
   }
 
   // The model that writes the chat's replies, with its window: the assistant's reply model.
@@ -1868,17 +1997,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // Tells the person's pages that a message changed after it ended, as when learning added lines to a reply.
   private async tell({ chatId, messageId }: { chatId: string; messageId: string }): Promise<void> {
     const [found] = await this.db
-      .select({ message: messages, userId: chats.userId, assistantId: chats.assistantId })
+      .select({ message: messages, chat: chats })
       .from(messages)
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(messages.id, messageId), eq(messages.chatId, chatId)));
-    if (found?.assistantId)
-      this.events.publish(found.userId, {
-        type: 'message',
-        chatId,
-        assistantId: found.assistantId,
-        message: view(found.message),
-      });
+    if (found) this.say(found.chat.userId, found.chat, view(found.message));
   }
 
   // A reply whose card for About you was answered: as the page shows it now (the reply in progress as its run has it),
@@ -1902,15 +2025,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return message;
   }
 
-  // The pages are not told of a group's messages yet: no page shows a group.
-  private publish(chat: ChatRow, row: MessageRow, files?: MessageFile[]): void {
-    if (chat.groupId) return;
-    this.events.publish(chat.userId, {
-      type: 'message',
-      chatId: chat.id,
-      assistantId: chat.assistantId,
-      message: view(row, files),
-    });
+  private publish(chat: SavedChat | ChatRow, row: MessageRow, files?: MessageFile[]): void {
+    this.say(chat.userId, chat, view(row, files));
+  }
+
+  // A chat's message as the person's pages are told of it: a private chat's by its assistant, a group's by its group.
+  private say(
+    userId: string,
+    chat: { id: string; assistantId: string | null; groupId: string | null },
+    message: ChatMessage,
+  ): void {
+    if (chat.groupId)
+      this.events.publish(userId, { type: 'group-message', chatId: chat.id, groupId: chat.groupId, message });
+    else if (chat.assistantId)
+      this.events.publish(userId, { type: 'message', chatId: chat.id, assistantId: chat.assistantId, message });
   }
 
   private register(chat: ChatRow, id: string, model: Model, workflowId = ''): Run {
@@ -1977,7 +2105,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // Ends a reply that was cut off: by a restart, or because its ending could not be written. A chat has one
   // `streaming` row at most. Its run is in `runs` before the row is written, so a row that is read first and has no
   // run after that belongs to no one. Return the ID when the reply is still active.
-  private async settleOrphan(chat: ChatRow): Promise<string | undefined> {
+  private async settleOrphan(chat: SavedChat | ChatRow): Promise<string | undefined> {
     const [row] = await this.db
       .select({ id: messages.id, attempt: messages.attempt, tools: messages.tools, workflowId: messages.workflowId })
       .from(messages)
@@ -2711,12 +2839,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // A group's name, and its members' names as the others read them (a name that two share gets its place).
   private async groupOf(groupId: string) {
     const [group] = await this.db.select({ name: groups.name }).from(groups).where(eq(groups.id, groupId));
-    const members = await this.db
-      .select({ id: assistants.id, name: assistants.name })
-      .from(groupMembers)
-      .innerJoin(assistants, eq(assistants.id, groupMembers.assistantId))
-      .where(eq(groupMembers.groupId, groupId))
-      .orderBy(asc(groupMembers.position));
+    const members = await this.membersOf(groupId);
     const labels = labelsOf(members.map((member) => member.name));
     return {
       name: group?.name ?? '',
@@ -2753,18 +2876,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       (await this.memory.mode()) === 'advanced',
     );
     // In a group, only its own replies are the assistant's side of the conversation: what another member answered
-    // reads as a message to it, under that member's name (`said`).
+    // reads as a message to it, under that member's name (`said`). A message sent with Reply says which reply it
+    // answers.
+    const memberName = (id: string | null) => group?.names.get(id ?? '') ?? FORMER_MEMBER;
     const before: ((typeof read)[number] & { said?: true })[] = group
       ? read.flatMap((row) => {
+          if (row.role === 'user' && row.quote) {
+            const writer = row.quote.assistantId === run.assistantId ? null : memberName(row.quote.assistantId);
+            return [{ ...row, text: `${quotedInGroup(firstName, writer, row.quote.text)}\n${row.text}` }];
+          }
           if (row.role !== 'assistant' || row.routine || row.assistantId === run.assistantId) return [row];
           if ((row.status !== 'complete' && row.status !== 'stopped') || !row.text.trim()) return [];
-          const name = group.names.get(row.assistantId ?? '') ?? FORMER_MEMBER;
           return [
             {
               ...row,
               role: 'user' as const,
               said: true as const,
-              text: saidInGroup(name, row.text),
+              text: saidInGroup(memberName(row.assistantId), row.text),
               tools: [],
               sources: [],
               continuation: null,
@@ -4242,14 +4370,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         const row = byId.get(run.id);
         if (!row) return null;
         const tell = (each: MessageRow | undefined) =>
-          each &&
-          !run.groupId &&
-          this.events.publish(run.userId, {
-            type: 'message',
-            chatId: run.chatId,
-            assistantId: run.assistantId,
-            message: view(each),
-          });
+          each && this.say(run.userId, { ...run, id: run.chatId }, view(each));
         // The next reply first, so that a page never sees the chat done between the two.
         tell(ended.next ? byId.get(ended.next) : undefined);
         const message = await this.suggestions.markMessage(run.userId, view(row));

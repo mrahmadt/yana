@@ -1,0 +1,149 @@
+import { type ChatView, GroupCreateSchema, GroupNameSchema, type GroupView } from '@app/contracts';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
+import type { Db } from '../db';
+import { assistants, chats, groupMembers, groups, messages, spaces } from '../db/schema';
+import { type AuthedRequest, SignedInGuard } from '../guards';
+import { parseBody } from '../http';
+import { DB } from '../tokens';
+import { ChatService } from './chat.service';
+import { ChatSnapshot } from './events';
+
+const userId = (request: AuthedRequest) => request.user?.id ?? '';
+
+// The signed-in person's groups: several assistants of one space in one chat.
+@Controller('api')
+@UseGuards(SignedInGuard)
+export class GroupsController {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(ChatService) private readonly chat: ChatService,
+  ) {}
+
+  @Get('spaces/:id/groups')
+  list(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<GroupView[]> {
+    return this.views(and(eq(groups.userId, userId(request)), eq(groups.spaceId, id)));
+  }
+
+  @Post('spaces/:id/groups')
+  async create(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<GroupView> {
+    const { name, assistantIds } = parseBody(GroupCreateSchema, body);
+    const owner = userId(request);
+    const [space] = await this.db
+      .select({ id: spaces.id })
+      .from(spaces)
+      .where(and(eq(spaces.id, id), eq(spaces.userId, owner)));
+    if (!space) throw new NotFoundException('This space no longer exists');
+    // Its members are the person's assistants of this space.
+    const found = await this.db
+      .select({ id: assistants.id })
+      .from(assistants)
+      .where(and(inArray(assistants.id, assistantIds), eq(assistants.userId, owner), eq(assistants.spaceId, id)));
+    if (found.length !== assistantIds.length) throw new BadRequestException('Choose assistants of this space.');
+    const groupId = await this.db.transaction(async (tx) => {
+      const [group] = await tx.insert(groups).values({ userId: owner, spaceId: id, name }).returning({ id: groups.id });
+      if (!group) throw new Error('The group was not saved');
+      await tx
+        .insert(groupMembers)
+        .values(assistantIds.map((assistantId, position) => ({ groupId: group.id, assistantId, position })));
+      await tx.insert(chats).values({ userId: owner, groupId: group.id });
+      return group.id;
+    });
+    return this.one(owner, groupId);
+  }
+
+  @Patch('groups/:id')
+  async rename(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<GroupView> {
+    const { name } = parseBody(GroupNameSchema, body);
+    const owner = userId(request);
+    await this.db
+      .update(groups)
+      .set({ name })
+      .where(and(eq(groups.id, id), eq(groups.userId, owner)));
+    return this.one(owner, id);
+  }
+
+  // Its messages go with it. The assistants, their memory and their own chats stay.
+  @Delete('groups/:id')
+  @HttpCode(204)
+  async remove(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    const owner = userId(request);
+    const group = await this.one(owner, id);
+    // A reply that is being written stops first.
+    const [writing] = await this.db
+      .select({ id: messages.id, attempt: messages.attempt })
+      .from(messages)
+      .where(and(eq(messages.chatId, group.chatId), eq(messages.status, 'streaming')));
+    if (writing) await this.chat.stop(owner, group.chatId, writing.id, writing.attempt);
+    await this.db.delete(groups).where(and(eq(groups.id, id), eq(groups.userId, owner)));
+  }
+
+  // `before`: the messages before this seq, for Show earlier messages.
+  @Get('groups/:id/chat')
+  @UseInterceptors(ChatSnapshot)
+  open(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('before') before?: string,
+  ): Promise<ChatView> {
+    const seq = before === undefined ? undefined : Number.parseInt(before, 10);
+    if (seq !== undefined && !(seq > 0)) throw new BadRequestException('before is a message’s seq');
+    return this.chat.openGroup(userId(request), id, seq);
+  }
+
+  private async one(owner: string, id: string): Promise<GroupView> {
+    const [group] = await this.views(and(eq(groups.id, id), eq(groups.userId, owner)));
+    if (!group) throw new NotFoundException('This group no longer exists');
+    return group;
+  }
+
+  // Groups with their chat and their members in the order chosen, oldest group first.
+  private async views(where: SQL | undefined): Promise<GroupView[]> {
+    const rows = await this.db
+      .select({ id: groups.id, spaceId: groups.spaceId, name: groups.name, chatId: chats.id })
+      .from(groups)
+      .innerJoin(chats, eq(chats.groupId, groups.id))
+      .where(where)
+      .orderBy(asc(groups.createdAt), asc(groups.id));
+    if (rows.length === 0) return [];
+    const members = await this.db
+      .select()
+      .from(groupMembers)
+      .where(
+        inArray(
+          groupMembers.groupId,
+          rows.map((row) => row.id),
+        ),
+      )
+      .orderBy(asc(groupMembers.position));
+    return rows.map((row) => ({
+      ...row,
+      members: members.filter((member) => member.groupId === row.id).map((member) => member.assistantId),
+    }));
+  }
+}
