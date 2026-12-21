@@ -51,7 +51,9 @@ export class ChatCommands {
       .from(chats)
       .where(and(eq(chats.id, chatId), eq(chats.userId, userId)))
       .for('update');
-    if (!chat) throw new NotFoundException('This chat no longer exists');
+    // A private chat's: a group's chat has none of these yet.
+    const assistantId = chat?.assistantId;
+    if (!assistantId) throw new NotFoundException('This chat no longer exists');
     const [active] = await tx
       .select({ id: messages.id })
       .from(messages)
@@ -59,7 +61,7 @@ export class ChatCommands {
       .limit(1);
     if (active || this.chat.writing(chatId) || this.summaries.busy(chatId))
       throw new ConflictException('This chat is still being updated. Wait a moment and try again.');
-    return chat;
+    return { assistantId };
   }
 
   private async selection(tx: Pick<Db, 'select'>, chatId: string): Promise<ResetPreview> {

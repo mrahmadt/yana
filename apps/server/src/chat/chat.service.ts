@@ -25,7 +25,7 @@ import type {
   SummaryMark,
   ToolCall,
 } from '@app/contracts';
-import { MESSAGE_IMAGES_MAX } from '@app/contracts';
+import { teamLabels as labelsOf, MESSAGE_IMAGES_MAX } from '@app/contracts';
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
@@ -57,6 +57,8 @@ import {
   chats,
   fileReads,
   files,
+  groupMembers,
+  groups,
   messageFiles,
   messages,
   type StoredRecall,
@@ -137,6 +139,7 @@ import {
   answersNotice,
   conversationOf,
   dayOf,
+  FORMER_MEMBER,
   fitConversation,
   instructionsFor,
   MEMORY_GUIDE,
@@ -145,6 +148,7 @@ import {
   openWorkGuide,
   recallBlock,
   recallThatFits,
+  saidInGroup,
   stampOf,
   webReferences,
 } from './instructions';
@@ -165,7 +169,14 @@ import { addSource, modelTools, pendingLine, type RunTool, type ToolOutcome, too
 import { AllowedAddresses, addressesIn } from './web-addresses';
 import { searchLine, webTools } from './web-tools';
 
-type ChatRow = typeof chats.$inferSelect;
+// A chat as its replies read it: `assistantId` is the assistant whose turn it is, a private chat's own or, in a
+// group, the member that answers.
+type ChatRow = Omit<typeof chats.$inferSelect, 'assistantId'> & { assistantId: string };
+// A saved chat as that; null for a group's chat when no member is given.
+const turnOf = (chat: typeof chats.$inferSelect, member?: string | null): ChatRow | null => {
+  const assistantId = chat.assistantId ?? member;
+  return assistantId ? { ...chat, assistantId } : null;
+};
 type MessageRow = typeof messages.$inferSelect;
 type FileRow = typeof files.$inferSelect;
 type Model = { ref: ModelRef; window: number; maxOutput: number | null };
@@ -179,7 +190,9 @@ type Run = {
   seq: number;
   attempt: number;
   chatId: string;
+  // Whose reply it is; in a group's chat (`groupId`), the member that answers.
   assistantId: string;
+  groupId: string | null;
   userId: string;
   model: Model;
   text: string;
@@ -591,10 +604,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       );
     if (!assistant) throw new NotFoundException('This assistant no longer exists');
     await this.db.insert(chats).values({ userId, assistantId }).onConflictDoNothing();
-    const [chat] = await this.db
+    const [found] = await this.db
       .select()
       .from(chats)
       .where(and(eq(chats.assistantId, assistantId), eq(chats.userId, userId)));
+    const chat = found && turnOf(found);
     if (!chat) throw new NotFoundException('This chat no longer exists');
     const activeId = await this.settleOrphan(chat);
     // One more than is shown, to know whether there are earlier ones.
@@ -664,13 +678,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // Saves the person's message and starts the reply to it. While a reply is being written, the message waits for it
   // instead (`reply` is null): it joins that reply's task at its next step boundary, or is answered when it ends.
+  // `to`, in a group's chat: the member that answers. There, for now, a message brings no files and does not wait for
+  // a reply that is being written.
   async send(
     userId: string,
     chatId: string,
     text: string,
     fileIds: string[] = [],
+    to?: string,
   ): Promise<{ message: ChatMessage; reply: ChatMessage | null }> {
-    const chat = await this.own(userId, chatId);
+    const chat = await this.own(userId, chatId, to);
+    if (to && !chat.groupId) throw new BadRequestException('Only a message to a group names who answers.');
+    if (chat.groupId && fileIds.length > 0) throw new BadRequestException('A group’s chat takes no files yet.');
     const model = await this.model(chat);
     const attached = await Promise.all(fileIds.map((id) => this.files.row(userId, id, chat.assistantId)));
     if (attached.filter((row) => row.kind === 'image').length > MESSAGE_IMAGES_MAX)
@@ -708,6 +727,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .select({ id: messages.id, workflowId: messages.workflowId })
           .from(messages)
           .where(and(eq(messages.chatId, chat.id), eq(messages.status, 'streaming')));
+        if (writing && chat.groupId) throw new ConflictException(STILL_REPLYING);
         if (writing) {
           // A request of that reply that waits counts as Deny: the reply goes on, and takes on this message. Only its
           // own workflow's, in this transaction, so that a later reply's request is never answered by this message.
@@ -740,7 +760,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .insert(messages)
           .values([
             { chatId: chat.id, role: 'user', text },
-            { id: run.id, chatId: chat.id, role: 'assistant', status: 'streaming' },
+            {
+              id: run.id,
+              chatId: chat.id,
+              role: 'assistant',
+              status: 'streaming',
+              ...(chat.groupId && { assistantId: chat.assistantId }),
+            },
           ])
           .returning();
         const person = saved.find((row) => row.role === 'user');
@@ -1092,11 +1118,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     try {
       await client.query('begin');
       const tx = drizzle(client, { schema });
-      [chat] = await tx
+      const [found] = await tx
         .select()
         .from(chats)
         .where(and(eq(chats.assistantId, row.mainId), eq(chats.userId, row.userId)))
         .for('update');
+      chat = (found && turnOf(found)) ?? undefined;
       const state = 'answer' in end ? 'done' : 'failed';
       const [ended] = chat
         ? await tx
@@ -1639,6 +1666,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')));
     if (!found) return;
+    // In a group, the member whose reply it is; without it (deleted), the reply ends all the same.
+    const chat = turnOf(found.chat, found.row.assistantId);
     const run = this.runs.get(messageId);
     if (run?.workflowId === workflowId) {
       await this.finish(run, 'failed', UPDATED);
@@ -1656,9 +1685,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       })
       .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')))
       .returning();
-    if (ended) {
-      this.publish(found.chat, ended);
-      await this.release(found.chat);
+    if (ended && chat) {
+      this.publish(chat, ended);
+      await this.release(chat);
     }
   }
 
@@ -1681,10 +1710,27 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')));
     if (!found || this.runs.has(messageId)) return;
+    // In a group, the member whose reply it is. One that is gone (deleted) cannot write it: the reply ends, and the
+    // group's chat is free for the next.
+    const chat = turnOf(found.chat, found.row.assistantId);
+    if (!chat) {
+      await this.db
+        .update(messages)
+        .set({
+          status: 'failed',
+          endedAt: new Date(),
+          error: INTERRUPTED,
+          tools: withEnded(found.row.tools as ToolCall[]),
+          continuable: false,
+          continuation: null,
+        })
+        .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')));
+      return;
+    }
     const first = await isFirstRun(this.pool, workflowId);
     let model: Model;
     try {
-      const ref = await savedOnce('model', async () => (await this.model(found.chat)).ref);
+      const ref = await savedOnce('model', async () => (await this.model(chat)).ref);
       model = { ref, ...(await this.ai.windowOf(ref)) };
     } catch (error) {
       if (isDurableError(error)) throw error;
@@ -1708,8 +1754,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         )
         .returning();
       if (ended) {
-        this.publish(found.chat, ended);
-        await this.release(found.chat);
+        this.publish(chat, ended);
+        await this.release(chat);
       }
       return;
     }
@@ -1718,7 +1764,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     let claimed: MessageRow | null = null;
     if (first) {
       claimed = await this.db.transaction(async (tx) => {
-        await tx.execute(sql`select id from chats where id = ${found.chat.id} for update`);
+        await tx.execute(sql`select id from chats where id = ${chat.id} for update`);
         const [current] = await tx
           .select()
           .from(messages)
@@ -1731,12 +1777,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             ),
           );
         if (!current || this.runs.has(messageId)) return null;
-        this.register(found.chat, messageId, model, workflowId);
+        this.register(chat, messageId, model, workflowId);
         return current;
       });
       if (!claimed) return;
     }
-    const run = (claimed && this.runs.get(messageId)) || this.register(found.chat, messageId, model, workflowId);
+    const run = (claimed && this.runs.get(messageId)) || this.register(chat, messageId, model, workflowId);
     run.boundaries = await patched(JOIN_PATCH);
     run.fileStep = await patched(FILES_PATCH);
     run.checked = await patched(CALLS_PATCH);
@@ -1744,7 +1790,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (claimed) {
       run.seq = claimed.seq;
       run.attempt = claimed.attempt;
-      this.publish(found.chat, claimed);
+      this.publish(chat, claimed);
       return this.write(run);
     }
     // A reply that was going on (Keep going) starts again from what it went on from.
@@ -1772,7 +1818,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
     run.seq = row.seq;
     run.attempt = row.attempt;
-    this.publish(found.chat, row);
+    this.publish(chat, row);
     await this.write(run);
   }
 
@@ -1788,11 +1834,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return { text: row.text, assistantId: chat.assistantId };
   }
 
-  async own(userId: string, chatId: string): Promise<ChatRow> {
-    const [chat] = await this.db
+  // The person's chat. A group's chat is read as `member`'s, one of its members: without one it is not found.
+  async own(userId: string, chatId: string, member?: string): Promise<ChatRow> {
+    const [found] = await this.db
       .select()
       .from(chats)
       .where(and(eq(chats.id, chatId), eq(chats.userId, userId)));
+    const [seat] =
+      found?.groupId && member
+        ? await this.db
+            .select({ id: groupMembers.assistantId })
+            .from(groupMembers)
+            .where(and(eq(groupMembers.groupId, found.groupId), eq(groupMembers.assistantId, member)))
+        : [];
+    const chat = found && turnOf(found, seat?.id);
     if (!chat) throw new NotFoundException('This chat no longer exists');
     return chat;
   }
@@ -1816,7 +1871,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .from(messages)
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(messages.id, messageId), eq(messages.chatId, chatId)));
-    if (found)
+    if (found?.assistantId)
       this.events.publish(found.userId, {
         type: 'message',
         chatId,
@@ -1833,7 +1888,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .from(messages)
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(messages.id, replyId), eq(messages.chatId, chatId), eq(chats.userId, userId)));
-    if (!found) throw new NotFoundException('This message is no longer in the chat.');
+    const { assistantId } = found ?? {};
+    if (!found || !assistantId) throw new NotFoundException('This message is no longer in the chat.');
     const run = this.runs.get(replyId);
     const live = run && found.message.status === 'streaming' && run.attempt === found.message.attempt;
     const shown = view(found.message);
@@ -1841,11 +1897,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...shown,
       ...(live && { text: run.text, tools: run.tools }),
     });
-    this.events.publish(userId, { type: 'message', chatId, assistantId: found.assistantId, message });
+    this.events.publish(userId, { type: 'message', chatId, assistantId, message });
     return message;
   }
 
+  // The pages are not told of a group's messages yet: no page shows a group.
   private publish(chat: ChatRow, row: MessageRow, files?: MessageFile[]): void {
+    if (chat.groupId) return;
     this.events.publish(chat.userId, {
       type: 'message',
       chatId: chat.id,
@@ -1861,6 +1919,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       attempt: 0,
       chatId: chat.id,
       assistantId: chat.assistantId,
+      groupId: chat.groupId,
       userId: chat.userId,
       model,
       text: '',
@@ -2030,7 +2089,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     run.controller.abort();
     run.ended ??= (async () => {
       try {
-        const [chat] = await this.db.select().from(chats).where(eq(chats.id, run.chatId));
+        const [found] = await this.db.select().from(chats).where(eq(chats.id, run.chatId));
+        const chat = found && turnOf(found, run.assistantId);
         const [row] = await this.db
           .update(messages)
           .set({
@@ -2615,11 +2675,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // Shared by a reply and the commands that report or use the chat's settings.
-  async participants(chatId: string) {
+  // `member`, in a group's chat: the member whose turn it is.
+  async participants(chatId: string, member?: string) {
     const [found] = await this.db
       .select({ assistant: assistants, space: spaces, person: user, searchThrough: chats.searchThrough })
       .from(chats)
-      .innerJoin(assistants, eq(assistants.id, chats.assistantId))
+      .innerJoin(assistants, eq(assistants.id, sql`coalesce(${chats.assistantId}, ${member ?? null})`))
       .innerJoin(spaces, eq(spaces.id, assistants.spaceId))
       .innerJoin(user, eq(user.id, chats.userId))
       .where(eq(chats.id, chatId));
@@ -2646,9 +2707,31 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
   }
 
+  // A group's name, and its members' names as the others read them (a name that two share gets its place).
+  private async groupOf(groupId: string) {
+    const [group] = await this.db.select({ name: groups.name }).from(groups).where(eq(groups.id, groupId));
+    const members = await this.db
+      .select({ id: assistants.id, name: assistants.name })
+      .from(groupMembers)
+      .innerJoin(assistants, eq(assistants.id, groupMembers.assistantId))
+      .where(eq(groupMembers.groupId, groupId))
+      .orderBy(asc(groupMembers.position));
+    const labels = labelsOf(members.map((member) => member.name));
+    return {
+      name: group?.name ?? '',
+      names: new Map(members.map((member, index) => [member.id, labels[index] ?? ''])),
+    };
+  }
+
   // `replay`: rebuilt for a request that its workflow saved; nothing is refused or shortened for the room.
   private async request(run: Run, window: number, replay = false) {
-    const { assistant, space, person, zone, firstName, searchThrough } = await this.participants(run.chatId);
+    const { assistant, space, person, zone, firstName, searchThrough } = await this.participants(
+      run.chatId,
+      run.assistantId,
+    );
+    // In a group's chat, a turn has the assistant's own instructions and the web. Its memory, open work, routines,
+    // files, vault, computer, places, cards and asks are not there yet: each comes with its step.
+    const group = run.groupId ? await this.groupOf(run.groupId) : null;
     const multiplier = await this.multiplier(run.chatId, run.model.ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * multiplier);
     // A smaller window, as after a refusal, also asks for less output.
@@ -2661,13 +2744,33 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .orderBy(desc(chatSummaries.throughSeq))
       .limit(1);
     // The stored memory blocks are sent, and counted, only with Advanced memory.
-    const before = await this.readBack(
+    const read = await this.readBack(
       run,
       summary?.throughSeq ?? 0,
       room,
       cost,
       (await this.memory.mode()) === 'advanced',
     );
+    // In a group, only its own replies are the assistant's side of the conversation: what another member answered
+    // reads as a message to it, under that member's name (`said`).
+    const before: ((typeof read)[number] & { said?: true })[] = group
+      ? read.flatMap((row) => {
+          if (row.role !== 'assistant' || row.routine || row.assistantId === run.assistantId) return [row];
+          if ((row.status !== 'complete' && row.status !== 'stopped') || !row.text.trim()) return [];
+          const name = group.names.get(row.assistantId ?? '') ?? FORMER_MEMBER;
+          return [
+            {
+              ...row,
+              role: 'user' as const,
+              said: true as const,
+              text: saidInGroup(name, row.text),
+              tools: [],
+              sources: [],
+              continuation: null,
+            },
+          ];
+        })
+      : read;
     const undone = await this.routines.undone(run.userId, run.assistantId, [
       ...run.tools,
       ...before.flatMap((row) => row.tools),
@@ -2691,7 +2794,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .map((row) => row.text)
       .join('\n')
       .slice(-4000);
-    const memory = await this.memory.forReply(assistant.id, person.id, newest);
+    const memory = group ? null : await this.memory.forReply(assistant.id, person.id, newest);
     const { limits } = await this.effort(assistant.effortLevel);
     // The AI's own search, when the admin turned it on and the model's route offers it.
     const searchSettings = await this.serverSettings.searchSettings();
@@ -2701,14 +2804,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // What the reply chose is saved in its workflow once: after a restart it goes on with the same limits and the
     // same search, also when the settings changed or the route's refusal was forgotten.
     // The file tools, while the assistant has a file: decided with the other choices, so a recovered reply has the same.
-    const hasFiles = await this.files.any(person.id, assistant.id);
-    const asked = before.findLast((row) => row.role === 'user');
+    const hasFiles = !group && (await this.files.any(person.id, assistant.id));
+    const asked = before.findLast((row) => row.role === 'user' && !row.said);
     const task = new Set<string>();
     for (let at = run.continues; at && !task.has(at); ) {
       task.add(at);
       at = before.find((row) => row.id === at)?.continues ?? null;
     }
-    const answered = before.findLast((row) => row.role === 'assistant' && !row.routine && !task.has(row.id))?.seq ?? 0;
+    // What the reply answers comes after it. In a group: after the last reply, of any member, before the person's
+    // newest message, so that a member that has not spoken for long answers that message and what followed it.
+    const answered =
+      (group
+        ? read.findLast((row) => row.role === 'assistant' && !row.routine && row.seq < (asked?.seq ?? 0))
+        : before.findLast((row) => row.role === 'assistant' && !row.routine && !task.has(row.id))
+      )?.seq ?? 0;
     const outside = (call: { name: string }) => outsideCall(call.name);
     const earlierRead = before.some((row) => task.has(row.id) && (row.tools.some(outside) || row.sources.length > 0));
     let taskHasAttachment = false;
@@ -2719,14 +2828,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       tools: await this.ai.toolImages(run.model.ref),
     };
     const pdfRoute = await this.ai.takesPdf(run.model.ref);
-    const computer = assistant.computer && this.computers.on && run.model.window >= OPEN_WORK_MIN_WINDOW;
+    const computer = !group && assistant.computer && this.computers.on && run.model.window >= OPEN_WORK_MIN_WINDOW;
     // A follow-up answers a background ask's notice, with no message of the person's: it asks no one, also not by an
     // earlier "@Name", and its reminders count from the notice.
     const followUp = !before.some((row) => row.role === 'user' && row.seq > answered);
     const startedBy = followUp ? before.findLast((row) => answersNotice(row) && row.seq > answered) : asked;
     run.choices ??= await savedOnce('choices', async () => ({
       fileTools: hasFiles,
-      reminderAt: startedBy?.createdAt.toISOString(),
+      reminderAt: group ? undefined : startedBy?.createdAt.toISOString(),
       initialCallIds: run.tools.map((call) => call.id),
       images: sight,
       pdf: pdfRoute,
@@ -2739,19 +2848,24 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       },
       ownSearch: ownSearch !== null,
       // The practice action, while the server offers it: a recovered reply offers what the first try did.
-      practice: this.config.APPROVAL_PRACTICE === 'on',
+      practice: !group && this.config.APPROVAL_PRACTICE === 'on',
       // As open work: only with a window of at least OPEN_WORK_MIN_WINDOW, where the guide and the tool fit.
-      aboutYou: run.model.window >= OPEN_WORK_MIN_WINDOW,
-      vault: run.model.window >= OPEN_WORK_MIN_WINDOW,
+      aboutYou: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
+      vault: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
       computer,
-      places: run.model.window >= OPEN_WORK_MIN_WINDOW,
+      places: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
       // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
-      openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
+      openWork:
+        !group && run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
       recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
       team:
-        space.mainAssistantId === assistant.id ? await this.asks.team(person.id, space.id, assistant.id) : undefined,
+        !group && space.mainAssistantId === assistant.id
+          ? await this.asks.team(person.id, space.id, assistant.id)
+          : undefined,
       skills:
-        run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.skillList(assistant.id, run.model.window) : undefined,
+        !group && run.model.window >= OPEN_WORK_MIN_WINDOW
+          ? await this.skillList(assistant.id, run.model.window)
+          : undefined,
     }));
     // "@Name" reaches the other assistants on any model; the list and the tool only with a window where they fit.
     const roster = run.choices.team?.length && !followUp ? run.choices.team : undefined;
@@ -3001,6 +3115,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           }),
         ...(run.choices?.openWork && { openWork: { canChange: withTools, items: run.choices.openWork } }),
         ...(withTools && run.choices?.skills && { skills: run.choices.skills }),
+        ...(group && {
+          group: {
+            name: group.name,
+            others: [...group.names].filter(([id]) => id !== assistant.id).map(([, name]) => name),
+          },
+        }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         ...(summary &&
           summaryText && {
@@ -3202,7 +3322,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const mode = memory?.kind ?? 'off';
     let fitted = fit();
     let search: SearchScope | null = null;
-    if (assistant.chatSearch !== 'off' && (summary || fitted.throughSeq)) {
+    if (!group && assistant.chatSearch !== 'off' && (summary || fitted.throughSeq)) {
       const scope = {
         userId: person.id,
         assistantId: assistant.id,
@@ -3250,21 +3370,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       await this.db.update(chats).set({ searchThrough: fitted.throughSeq }).where(eq(chats.id, run.chatId));
     if (assistant.chatSearch === 'semantic' && mode === 'advanced' && (summary || fitted.throughSeq))
       this.search.schedule(assistant.id);
-    run.summary = {
-      chatId: run.chatId,
-      userId: person.id,
-      assistantId: assistant.id,
-      assistant: assistant.name,
-      person: firstName,
-      zone,
-      replyId: run.id,
-      replySeq: run.seq,
-      attempt: run.attempt,
-      room,
-      fixed: cost(system) + cost(toolsText),
-      multiplier,
-      memory: mode,
-    };
+    // A group's chat is not summarized yet.
+    if (!group)
+      run.summary = {
+        chatId: run.chatId,
+        userId: person.id,
+        assistantId: assistant.id,
+        assistant: assistant.name,
+        person: firstName,
+        zone,
+        replyId: run.id,
+        replySeq: run.seq,
+        attempt: run.attempt,
+        room,
+        fixed: cost(system) + cost(toolsText),
+        multiplier,
+        memory: mode,
+      };
     conversation.push(...going);
     // The page reads together may take half of what is left once the conversation is in, in characters at this count.
     const leftAfter = left + TOOL_ROOM - conversation.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
@@ -4116,6 +4238,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         if (!row) return null;
         const tell = (each: MessageRow | undefined) =>
           each &&
+          !run.groupId &&
           this.events.publish(run.userId, {
             type: 'message',
             chatId: run.chatId,
