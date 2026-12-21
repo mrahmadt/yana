@@ -573,13 +573,21 @@ a {
 }
 
 @media (prefers-color-scheme: dark) {
-  .logo-light {
+  :root:not([data-theme="light"]) .logo-light {
     display: none;
   }
 
-  .logo-dark {
+  :root:not([data-theme="light"]) .logo-dark {
     display: block;
   }
+}
+
+:root[data-theme="dark"] .logo-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .logo-dark {
+  display: block;
 }
 
 .app-header {
@@ -741,9 +749,13 @@ a {
 }
 
 @media (prefers-color-scheme: dark) {
-  .tabs {
+  :root:not([data-theme="light"]) .tabs {
     background: var(--color-canvas);
   }
+}
+
+:root[data-theme="dark"] .tabs {
+  background: var(--color-canvas);
 }
 
 .tabs [role="tab"] {
@@ -2178,11 +2190,17 @@ a {
 }
 
 @media (prefers-color-scheme: dark) {
-  .compact-confirm::backdrop,
-  .chat-search::backdrop,
-  .chat-details::backdrop {
+  :root:not([data-theme="light"]) .compact-confirm::backdrop,
+  :root:not([data-theme="light"]) .chat-search::backdrop,
+  :root:not([data-theme="light"]) .chat-details::backdrop {
     background: color-mix(in srgb, var(--color-canvas) 65%, transparent);
   }
+}
+
+:root[data-theme="dark"] .compact-confirm::backdrop,
+:root[data-theme="dark"] .chat-search::backdrop,
+:root[data-theme="dark"] .chat-details::backdrop {
+  background: color-mix(in srgb, var(--color-canvas) 65%, transparent);
 }
 
 .chat-details-title {

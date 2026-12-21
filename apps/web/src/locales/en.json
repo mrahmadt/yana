@@ -1736,6 +1736,12 @@
     "accountMenu": "Account menu for {{name}}",
     "serverSettings": "Server settings",
     "signOut": "Sign out",
+    "theme": {
+      "title": "Theme",
+      "light": "Light",
+      "dark": "Dark",
+      "auto": "Auto"
+    },
     "switchSpace": "Switch space, current: {{name}}",
     "yourSpaces": "Your spaces",
     "currentSpace": "Current space",
