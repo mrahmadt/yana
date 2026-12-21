@@ -147,7 +147,7 @@ export class ManualRuns implements OnModuleDestroy {
       if (!current || controller.signal.aborted) return;
       const { task } = current;
       const startedAt = run.startedAt;
-      const dueAt = run.manual || task.webhook ? undefined : run.dueAt;
+      const dueAt = run.manual || task.webhook || task.placeEvent ? undefined : run.dueAt;
       const result = await this.work.perform(
         task,
         runId,

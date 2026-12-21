@@ -119,7 +119,8 @@ export class PlaceTriggers {
           result.repeated++;
           continue;
         }
-        const { timeZone } = await this.routines.clock(tx, row);
+        // The run is due now: the phone's time is when it saw the place, not a schedule the run could be late for.
+        const { timeZone, now: dueAt } = await this.routines.clock(tx, row);
         const [running] =
           row.kind === 'work'
             ? await tx
@@ -133,7 +134,7 @@ export class PlaceTriggers {
           .values({
             id: randomUUID(),
             routineId: row.id,
-            dueAt: observedAt,
+            dueAt,
             firedAt: sql`clock_timestamp()`,
             timeZone,
             status,
@@ -146,18 +147,19 @@ export class PlaceTriggers {
           result.late++;
           continue;
         }
+        // A start skipped because the last run is still working leaves the routine as it was, also when it is once.
+        if (status === 'skipped') continue;
         await tx
           .update(routines)
           .set({ placeFiredAt: observedAt, ...(row.placeOnce && { enabled: false, done: true }) })
           .where(eq(routines.id, row.id));
-        if (status === 'skipped') continue;
         result.started++;
         if (row.kind === 'work') await enqueueWork(client, run.id);
         else
           messages.push(
             await deliver(tx, row, row.message, {
               kind: 'reminder',
-              dueAt: observedAt.toISOString(),
+              dueAt: dueAt.toISOString(),
               timeZone,
             }),
           );
