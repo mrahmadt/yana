@@ -10,7 +10,9 @@ export const HIDDEN_ARG = '--hidden';
 
 // The autostart file of the XDG standard, which GNOME, KDE and the other Linux desktops read.
 export function autostartEntry(exec: string): string {
-  const quoted = `"${exec.replace(/(["`$\\])/g, '\\$1')}"`;
+  // The spec quotes an argument with a backslash before " ` $ and \, and then, as for any value in the file, doubles
+  // each backslash; a % is written %%.
+  const quoted = `"${exec.replace(/(["`$\\])/g, '\\$1')}"`.replace(/\\/g, '\\\\').replace(/%/g, '%%');
   return [
     '[Desktop Entry]',
     'Type=Application',
@@ -28,7 +30,10 @@ function autostartFile(): string {
 
 export function startsAtLogin(): boolean {
   if (process.platform === 'linux') return existsSync(autostartFile());
-  return app.getLoginItemSettings({ args: [HIDDEN_ARG] }).openAtLogin;
+  const settings = app.getLoginItemSettings({ args: [HIDDEN_ARG] });
+  // On Windows, Task Manager can turn the start off while the entry stays.
+  if (process.platform === 'win32') return settings.openAtLogin && settings.executableWillLaunchAtLogin;
+  return settings.openAtLogin;
 }
 
 export function setStartAtLogin(on: boolean): void {

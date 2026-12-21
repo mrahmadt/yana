@@ -27,16 +27,22 @@ export function createTray(actions: { open: () => void; changeServer: () => void
         checked: startsAtLogin(),
         click: (item) => {
           setStartAtLogin(item.checked);
-          tray.setContextMenu(menu());
+          if (process.platform === 'linux') tray.setContextMenu(menu());
         },
       },
       { label: text('desktop.menu.changeServer'), click: actions.changeServer },
       { type: 'separator' },
       { label: text('desktop.tray.quit'), click: () => app.quit() },
     ]);
-  tray.setContextMenu(menu());
-  // On Windows a click on the icon opens Yana, as people expect there; the menu is on the right button. On macOS and
-  // Linux a click shows the menu.
-  if (process.platform === 'win32') tray.on('click', actions.open);
+  // The menu is made when it opens, so Start at login shows what the system has now (it can be changed in System
+  // Settings or Task Manager). Linux takes only a menu set beforehand.
+  if (process.platform === 'linux') {
+    tray.setContextMenu(menu());
+    return tray;
+  }
+  // On Windows a click on the icon opens Yana, as people expect there; the menu is on the right button. On macOS a
+  // click shows the menu.
+  tray.on('right-click', () => tray.popUpContextMenu(menu()));
+  tray.on('click', () => (process.platform === 'win32' ? actions.open() : tray.popUpContextMenu(menu())));
   return tray;
 }
