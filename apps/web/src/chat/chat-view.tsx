@@ -38,6 +38,7 @@ import {
   MessagesSquare,
   Paperclip,
   Play,
+  RotateCcw,
   RotateCw,
   Search,
   SendHorizontal,
@@ -1630,6 +1631,12 @@ function CallLine({
   const listId = useId();
   return (
     <li className={`tool-line ${refused ? 'refused' : call.status}`}>
+      {call.computerNote && (
+        <span className="tool-line-head">
+          <RotateCcw size={16} aria-hidden="true" />
+          <span>{t(call.computerNote === 'rebuilt' ? 'chat.computerRebuilt' : 'chat.computerUpdated')}</span>
+        </span>
+      )}
       <span className="tool-line-head">
         <Icon
           size={16}

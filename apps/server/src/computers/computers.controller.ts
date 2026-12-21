@@ -23,7 +23,7 @@ import { DB } from '../tokens';
 import { ComputerServiceError } from './client';
 import { ComputersService } from './computers.service';
 
-// An assistant's computer in its settings: its state, Start and Stop. Only the assistant's own person.
+// An assistant's computer in its settings: its state, Start, Stop, Restart and Rebuild computer. Only the assistant's own person.
 @Controller('api/assistants/:id/computer')
 @UseGuards(SignedInGuard)
 export class ComputersController {
@@ -50,6 +50,20 @@ export class ComputersController {
   async stop(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
     const row = await this.own(request, id);
     await this.computers.stop(row.id).catch(problem);
+  }
+
+  @Post('restart')
+  @HttpCode(204)
+  async restart(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    const row = await this.own(request, id);
+    await this.computers.restart(row.id).catch(problem);
+  }
+
+  @Post('rebuild')
+  @HttpCode(204)
+  async rebuild(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
+    const row = await this.own(request, id);
+    await this.computers.rebuild(row.id).catch(problem);
   }
 
   private async own(request: AuthedRequest, id: string) {

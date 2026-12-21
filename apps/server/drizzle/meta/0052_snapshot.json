@@ -1,5 +1,5 @@
 {
-  "id": "7580179e-8125-41f2-bf8d-8ff760820877",
+  "id": "e4db6da4-da3b-4c02-b8eb-252c3614e769",
   "prevId": "cb418806-9ad0-4eef-8fef-7e02efaa7286",
   "version": "7",
   "dialect": "postgresql",
@@ -975,6 +975,19 @@
           "notNull": true,
           "default": true
         },
+        "computer_size": {
+          "name": "computer_size",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "always_on": {
+          "name": "always_on",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -1020,168 +1033,6 @@
           "tableTo": "spaces",
           "columnsFrom": [
             "space_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.background_asks": {
-      "name": "background_asks",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "space_id": {
-          "name": "space_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "main_id": {
-          "name": "main_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "assistant_id": {
-          "name": "assistant_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "task": {
-          "name": "task",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reply_id": {
-          "name": "reply_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "call_id": {
-          "name": "call_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "open_work_id": {
-          "name": "open_work_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'running'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "ended_at": {
-          "name": "ended_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "background_asks_space_status_idx": {
-          "name": "background_asks_space_status_idx",
-          "columns": [
-            {
-              "expression": "space_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "background_asks_user_id_user_id_fk": {
-          "name": "background_asks_user_id_user_id_fk",
-          "tableFrom": "background_asks",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "background_asks_space_id_spaces_id_fk": {
-          "name": "background_asks_space_id_spaces_id_fk",
-          "tableFrom": "background_asks",
-          "tableTo": "spaces",
-          "columnsFrom": [
-            "space_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "background_asks_main_id_assistants_id_fk": {
-          "name": "background_asks_main_id_assistants_id_fk",
-          "tableFrom": "background_asks",
-          "tableTo": "assistants",
-          "columnsFrom": [
-            "main_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "background_asks_assistant_id_assistants_id_fk": {
-          "name": "background_asks_assistant_id_assistants_id_fk",
-          "tableFrom": "background_asks",
-          "tableTo": "assistants",
-          "columnsFrom": [
-            "assistant_id"
           ],
           "columnsTo": [
             "id"
@@ -1540,6 +1391,12 @@
         },
         "problem_code": {
           "name": "problem_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notice": {
+          "name": "notice",
           "type": "text",
           "primaryKey": false,
           "notNull": false
