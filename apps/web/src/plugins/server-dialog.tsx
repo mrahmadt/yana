@@ -127,7 +127,7 @@ export function ServerDialog({ onClose, onAdded }: { onClose: () => void; onAdde
               <bdi>{preview.name}</bdi>
             </h3>
             <ToolList tools={preview.tools} />
-            {preview.more && <p className="supporting">{t('plugins.server.more')}</p>}
+            {preview.more && <p className="supporting">{t('plugins.server.more', { count: preview.tools.length })}</p>}
             <Notice>
               <p>{t('plugins.server.notReviewed')}</p>
             </Notice>

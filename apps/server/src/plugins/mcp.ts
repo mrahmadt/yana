@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { isIP } from 'node:net';
+import { PLUGIN_NAME_MAX } from '@app/contracts';
 import { isPublicAddress } from '@app/search';
 import { Client, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
 import { Agent, fetch as undiciFetch } from 'undici';
@@ -17,6 +18,19 @@ export const SCHEMA_MAX = 8_000;
 export const SERVER_TOOLS_MAX = 200;
 // What a call's text may hold before the step saves it.
 export const RESULT_MAX = 200_000;
+// A tool's description, at most, as the model reads it.
+export const DESCRIPTION_MAX = 1_024;
+// A tool's name as a server may give it: what Yana shows and sends back.
+const TOOL_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+
+// A server's words on one line, without control characters, cut to `max`.
+const plain = (text: string, max: number) => {
+  const flat = text
+    .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+};
 
 export class ServerProblem extends Error {
   constructor(
@@ -65,7 +79,12 @@ export function serverAddress(text: string, allowLoopback = false): URL | null {
 export type Headers = Record<string, string>;
 
 // A connection to a server. `name`: who the server says it is.
-export async function connect(address: string, headers: Headers, allowLoopback = false): Promise<Client> {
+export async function connect(
+  address: string,
+  headers: Headers,
+  allowLoopback = false,
+  signal?: AbortSignal,
+): Promise<Client> {
   const client = new Client({ name: 'Yana', version: '1' });
   try {
     await client.connect(
@@ -73,7 +92,7 @@ export async function connect(address: string, headers: Headers, allowLoopback =
         fetch: guardedFetch(allowLoopback),
         requestInit: { headers },
       }),
-      { timeout: MCP_TIMEOUT_MS },
+      { timeout: MCP_TIMEOUT_MS, ...(signal && { signal }) },
     );
   } catch (error) {
     await client.close().catch(() => {});
@@ -91,12 +110,7 @@ export function problemOf(error: unknown, address: string): ServerProblem {
       ? `${error.message} ${String((error as { cause?: { code?: string } }).cause?.code ?? '')}`
       : String(error);
   const status = (error as { status?: unknown }).status;
-  if (
-    error instanceof UnauthorizedError ||
-    status === 401 ||
-    status === 403 ||
-    /\b(401|403)\b|unauthori[sz]ed|forbidden/i.test(text)
-  )
+  if (error instanceof UnauthorizedError || status === 401 || status === 403)
     return new ServerProblem('refused', `${host} refused the key: it may need a new one.`);
   if (/timed? ?out|timeout/i.test(text)) return new ServerProblem('timeout', `${host} took too long to answer.`);
   if (/EBLOCKED|blocked address/.test(text))
@@ -141,8 +155,10 @@ export function schemaProblem(schema: unknown): string | null {
   const text = JSON.stringify(schema);
   if (text.length > SCHEMA_MAX) return `Its input description is longer than ${SCHEMA_MAX} characters.`;
   if (text.includes('"$ref"')) return 'Its input description uses references, which some AI providers refuse.';
+  // As the providers will get it: what the conversion gives must still be an object.
   try {
-    z.fromJSONSchema(schema as never);
+    const sent = z.toJSONSchema(z.fromJSONSchema(schema as never)) as { type?: unknown };
+    if (sent.type !== 'object') return 'Its input is not a plain object, which some AI providers refuse.';
   } catch {
     return 'Its input description could not be read.';
   }
@@ -163,22 +179,24 @@ export async function readServer(
       const page = await client.listTools(cursor ? { cursor } : undefined, { timeout: MCP_TIMEOUT_MS });
       for (const tool of page.tools) {
         if (tools.length >= SERVER_TOOLS_MAX) break;
-        const description = (tool.description ?? tool.title ?? '').trim();
+        const description = plain(tool.description ?? tool.title ?? '', DESCRIPTION_MAX);
         const schema = (tool.inputSchema ?? {}) as Record<string, unknown>;
+        const named = TOOL_NAME.test(tool.name);
+        const name = named ? tool.name : plain(tool.name, 64);
         tools.push({
-          name: tool.name,
+          name,
           description,
           schema,
           readOnly: tool.annotations?.readOnlyHint === true,
-          hash: toolHash({ name: tool.name, description, schema }),
-          leftOut: schemaProblem(schema),
+          hash: toolHash({ name, description, schema }),
+          leftOut: named ? schemaProblem(schema) : 'Its name uses characters that Yana does not take.',
         });
       }
       cursor = tools.length < SERVER_TOOLS_MAX ? page.nextCursor : undefined;
     } while (cursor);
     const info = client.getServerVersion();
     return {
-      name: (info?.title ?? info?.name ?? '').trim() || (URL.parse(address)?.host ?? address),
+      name: plain(info?.title ?? info?.name ?? '', PLUGIN_NAME_MAX) || (URL.parse(address)?.host ?? address),
       tools: tools.sort((a, b) => a.name.localeCompare(b.name)),
       more: tools.length >= SERVER_TOOLS_MAX,
     };

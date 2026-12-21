@@ -1,4 +1,4 @@
-import type { PluginView } from '@app/contracts';
+import { type PluginView, SERVER_TOOLS_PER_REPLY } from '@app/contracts';
 import { ArrowLeft, LayoutDashboard, Monitor, Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -385,7 +385,7 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
     <>
       <section className="stack">
         <h2>{t('plugins.server.tools')}</h2>
-        <p className="supporting">{t('plugins.server.asks')}</p>
+        <p className="supporting">{t('plugins.server.asks', { count: SERVER_TOOLS_PER_REPLY })}</p>
         <ToolList tools={plugin.tools ?? []} />
       </section>
       {server.lastError && (
