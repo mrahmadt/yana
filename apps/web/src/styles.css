@@ -5198,10 +5198,6 @@ a.file-row-name:hover {
   min-inline-size: 0;
 }
 
-.plugin-card-installed {
-  margin-inline-start: auto;
-}
-
 .plugin-badge {
   display: inline-flex;
   align-items: center;
@@ -5241,18 +5237,9 @@ a.file-row-name:hover {
   border-block-end: 1px solid var(--color-separator);
 }
 
-.plugin-uses {
-  padding-inline-start: var(--space-16);
-}
-
 .plugin-tool {
   font-size: var(--text-label-size);
   overflow-wrap: anywhere;
-}
-
-.plugin-code {
-  font-size: var(--text-page-title-size);
-  font-weight: var(--text-page-title-weight);
 }
 
 .plugin-instructions {
