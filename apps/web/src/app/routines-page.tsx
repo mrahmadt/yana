@@ -248,7 +248,11 @@ function RunHistory({
                   {run.events > 0 && (
                     <span className="supporting">{t('routines.webhook.events', { count: run.events })}</span>
                   )}
-                  {outcome === 'skipped' && <span className="supporting">{t('routines.runs.skippedWhy')}</span>}
+                  {outcome === 'skipped' && (
+                    <span className="supporting">
+                      {t(run.late ? 'routines.runs.skippedLate' : 'routines.runs.skippedWhy')}
+                    </span>
+                  )}
                   {run.failure && <span className="supporting">{t(`routines.failure.${run.failure}`)}</span>}
                   {run.retried && <span className="supporting">{t('routines.retried')}</span>}
                   {late && <span className="supporting">{t('routines.runs.late', { at: at(run, run.dueAt) })}</span>}

@@ -96,7 +96,9 @@ export type RoutineFailure =
   | 'sensitive'
   | 'check'
   | 'provider'
-  | 'interrupted';
+  | 'interrupted'
+  // The saved place of an arrive or leave routine was deleted.
+  | 'place_deleted';
 export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   id: string;
   occurrenceId: string;
@@ -289,5 +291,7 @@ export type RoutineRun = {
   // Requests to the routine's address that this run handled.
   events: number;
   status: 'running' | 'complete' | 'stopped' | 'failed' | 'quiet' | 'skipped';
+  // Skipped because the phone's report of an arrival or departure came too late.
+  late?: boolean;
   usage?: UsageTotals;
 };

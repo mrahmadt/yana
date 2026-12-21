@@ -10,7 +10,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, desc, eq, gt, ilike, inArray, or, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, ilike, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { assistants, routineRuns, routines, spaces } from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
@@ -54,6 +54,8 @@ export class RoutineActivityController {
     const where: (SQL | undefined)[] = [
       eq(assistants.spaceId, spaceId),
       eq(routines.userId, userId),
+      // Arrive and leave routines stay hidden until the phone app can report them.
+      isNull(routines.placeEvent),
       gt(routineRuns.firedAt, sql`now() - make_interval(days => ${days})`),
     ];
     if (status !== 'all') where.push(inArray(routineRuns.status, STATUSES[status] ?? []));

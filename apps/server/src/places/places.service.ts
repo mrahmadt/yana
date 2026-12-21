@@ -10,7 +10,7 @@ import {
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, count, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { places } from '../db/schema';
+import { places, routines } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
@@ -90,13 +90,20 @@ export class PlacesService {
     }
   }
 
+  // Its arrive and leave routines are paused and left without a place, so that the person chooses a new one.
   async remove(userId: string, id: string): Promise<Place> {
-    const [removed] = await this.db
-      .delete(places)
-      .where(and(eq(places.id, id), eq(places.userId, userId)))
-      .returning();
-    if (!removed) throw new NotFoundException('This place no longer exists');
-    return placeView(removed);
+    return this.db.transaction(async (tx) => {
+      await tx
+        .update(routines)
+        .set({ enabled: false, autoPaused: true, causes: ['place_deleted'] })
+        .where(and(eq(routines.placeId, id), eq(routines.userId, userId), eq(routines.done, false)));
+      const [removed] = await tx
+        .delete(places)
+        .where(and(eq(places.id, id), eq(places.userId, userId)))
+        .returning();
+      if (!removed) throw new NotFoundException('This place no longer exists');
+      return placeView(removed);
+    });
   }
 
   async lookup(text: string): Promise<PlaceLookup> {
