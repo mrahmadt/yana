@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { startI18n } from '../i18n';
-import { pictureGalleries, Reply, ReplyTo, ToolLine } from './chat-view';
+import { AnswerNow, pictureGalleries, Reply, ReplyTo, ToolLine } from './chat-view';
 import { mentionOptions } from './mention-menu';
 
 beforeAll(() => startI18n(['en']));
@@ -224,5 +224,27 @@ describe('asking another assistant', () => {
     expect(labels('@Travel P')).toEqual(['Travel Plus']);
     expect(labels('@Travel find a flight')).toEqual([]);
     expect(labels('Hello @')).toEqual([]);
+  });
+
+  it('offers Answer now only after a wait, and shows a left-out assistant as the person’s choice', () => {
+    const running: ToolCall = { ...asked, status: 'running', summary: 'Asking Travel…', ask: undefined };
+    const waiting = inSpace(
+      createElement(AnswerNow.Provider, { value: async () => {} }, createElement(ToolLine, { call: running })),
+    );
+    expect(waiting).toContain('Asking Travel…');
+    expect(waiting).not.toContain('Answer now');
+    const left = inSpace(
+      createElement(ToolLine, {
+        call: {
+          ...asked,
+          status: 'failed',
+          summary: 'Left out: Travel',
+          ask: { assistantId: 'travel-1', name: 'Travel', left: true },
+        },
+      }),
+    );
+    expect(left).toContain('tool-line refused');
+    expect(left).toContain('lucide-ban');
+    expect(left).not.toContain('Open <bdi>Travel</bdi>');
   });
 });
