@@ -1,4 +1,5 @@
-import { BadgeCheck, GitBranch, Pencil, Users } from 'lucide-react';
+import type { PluginToolView } from '@app/contracts';
+import { BadgeCheck, GitBranch, Pencil, Server, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SpaceMark } from '../app/sidebar';
 import type { CatalogPlugin } from './catalog';
@@ -8,10 +9,10 @@ export function PluginIcon({ plugin, small }: { plugin: { id: string; name: stri
   return <SpaceMark space={{ id: plugin.id, name: plugin.name, photo: null }} large={!small} />;
 }
 
-const TIER_ICON = { verified: BadgeCheck, community: Users, own: Pencil, github: GitBranch } as const;
+const TIER_ICON = { verified: BadgeCheck, community: Users, own: Pencil, github: GitBranch, server: Server } as const;
 
 // Who stands behind a plugin: the catalog's two kinds, the person who wrote it, or GitHub, unreviewed.
-export function TierBadge({ tier }: { tier: CatalogPlugin['tier'] | 'own' | 'github' }) {
+export function TierBadge({ tier }: { tier: CatalogPlugin['tier'] | 'own' | 'github' | 'server' }) {
   const { t } = useTranslation();
   const Icon = TIER_ICON[tier];
   return (
@@ -31,4 +32,32 @@ export function Contents({ plugin }: { plugin: CatalogPlugin }) {
     tools > 0 && t('plugins.toolCount', { count: tools }),
   ].filter(Boolean);
   return <>{parts.join(' · ')}</>;
+}
+
+// A server's tools: each with what it does, whether it says it only reads, and why one is left out.
+export function ToolList({ tools }: { tools: PluginToolView[] }) {
+  const { t } = useTranslation();
+  if (tools.length === 0) return <p className="supporting">{t('plugins.server.noTools')}</p>;
+  return (
+    <ul className="list">
+      {tools.map((tool) => (
+        <li key={tool.name}>
+          <span className="stack-4 grow">
+            <code className="plugin-tool">{tool.name}</code>
+            {tool.description && (
+              <span className="supporting" dir="auto">
+                {tool.description}
+              </span>
+            )}
+            {tool.readOnly && <span className="supporting">{t('plugins.server.readOnly')}</span>}
+            {tool.leftOut && (
+              <span className="supporting">
+                {t('plugins.server.leftOut')} <span dir="auto">{tool.leftOut}</span>
+              </span>
+            )}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
 }

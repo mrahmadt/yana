@@ -1,4 +1,4 @@
-import type { PluginView } from '@app/contracts';
+import { type PluginView, SERVER_TOOLS_PER_REPLY } from '@app/contracts';
 import { ArrowLeft, LayoutDashboard, Monitor, Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -12,7 +12,7 @@ import { formatDate } from '../i18n/format';
 import { OutLink } from '../i18n/links';
 import { type CatalogPlugin, catalog } from './catalog';
 import { usePluginActions, usePlugins } from './data';
-import { PluginIcon, TierBadge } from './parts';
+import { PluginIcon, TierBadge, ToolList } from './parts';
 import { RemoveDialog } from './plugins-page';
 import { SkillDialog } from './skill-dialog';
 
@@ -124,38 +124,41 @@ function OwnPage({
         </Button>
       </div>
       <Assistants plugin={plugin} spaceId={spaceId} spaceName={spaceName} />
-      <section className="stack">
-        <h2>{t('plugins.includes.title')}</h2>
-        <ul className="list">
-          {plugin.skills.map((skill) => (
-            <li key={skill.id}>
-              <span className="stack-4 grow">
-                <code className="plugin-tool">{skill.name}</code>
-                <span className="supporting" dir="auto">
-                  {skill.description}
-                </span>
-                <Disclosure label={t('plugins.includes.instructions')}>
-                  <p className="plugin-instructions" dir="auto">
-                    {skill.instructions}
-                  </p>
-                </Disclosure>
-                {skill.files.length > 0 && (
-                  <Disclosure label={t('plugins.includes.files', { count: skill.files.length })}>
-                    <ul className="stack-4">
-                      {skill.files.map((file) => (
-                        <li key={file}>
-                          <code className="plugin-tool">{file}</code>
-                        </li>
-                      ))}
-                    </ul>
+      {plugin.skills.length > 0 && (
+        <section className="stack">
+          <h2>{t('plugins.includes.title')}</h2>
+          <ul className="list">
+            {plugin.skills.map((skill) => (
+              <li key={skill.id}>
+                <span className="stack-4 grow">
+                  <code className="plugin-tool">{skill.name}</code>
+                  <span className="supporting" dir="auto">
+                    {skill.description}
+                  </span>
+                  <Disclosure label={t('plugins.includes.instructions')}>
+                    <p className="plugin-instructions" dir="auto">
+                      {skill.instructions}
+                    </p>
                   </Disclosure>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
+                  {skill.files.length > 0 && (
+                    <Disclosure label={t('plugins.includes.files', { count: skill.files.length })}>
+                      <ul className="stack-4">
+                        {skill.files.map((file) => (
+                          <li key={file}>
+                            <code className="plugin-tool">{file}</code>
+                          </li>
+                        ))}
+                      </ul>
+                    </Disclosure>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {plugin.kind === 'github' && <GitHubAbout plugin={plugin} />}
+      {plugin.server && <ServerAbout plugin={plugin} />}
       {editing && <SkillDialog plugin={plugin} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} />}
       {removing && <RemoveDialog plugin={plugin} onClose={() => setRemoving(false)} onRemoved={() => navigate(base)} />}
     </div>
@@ -370,5 +373,44 @@ function GitHubAbout({ plugin }: { plugin: PluginView }) {
         <dd>{formatDate(plugin.createdAt, { dateStyle: 'medium' })}</dd>
       </dl>
     </section>
+  );
+}
+
+// A server: its address, whether it is sent a key, the last error a call met, and its tools.
+function ServerAbout({ plugin }: { plugin: PluginView }) {
+  const { t } = useTranslation();
+  const server = plugin.server;
+  if (!server) return null;
+  return (
+    <>
+      <section className="stack">
+        <h2>{t('plugins.server.tools')}</h2>
+        <p className="supporting">{t('plugins.server.asks', { count: SERVER_TOOLS_PER_REPLY })}</p>
+        <ToolList tools={plugin.tools ?? []} />
+      </section>
+      {server.lastError && (
+        <Notice tone="warning">
+          <p dir="auto">
+            {t('plugins.server.lastError', {
+              when: formatDate(server.lastErrorAt ?? plugin.updatedAt, { dateStyle: 'medium', timeStyle: 'short' }),
+            })}{' '}
+            {server.lastError}
+          </p>
+        </Notice>
+      )}
+      <section className="stack-8">
+        <h2>{t('plugins.about.title')}</h2>
+        <dl className="plugin-facts">
+          <dt>{t('plugins.server.address')}</dt>
+          <dd>
+            <code dir="ltr">{server.address}</code>
+          </dd>
+          <dt>{t('plugins.server.key')}</dt>
+          <dd>{t(server.hasKey ? 'plugins.server.keySaved' : 'plugins.server.keyNone')}</dd>
+          <dt>{t('plugins.about.added')}</dt>
+          <dd>{formatDate(plugin.createdAt, { dateStyle: 'medium' })}</dd>
+        </dl>
+      </section>
+    </>
   );
 }
