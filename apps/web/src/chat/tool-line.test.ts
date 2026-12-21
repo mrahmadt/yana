@@ -250,10 +250,10 @@ describe('asking another assistant', () => {
   });
 
   it('says under a reply that asked how many assistants it asked and what it took', () => {
-    const message = { id: 'r1', attempt: 1, status: 'complete' } as ChatMessage;
+    const message = { id: 'r1', attempt: 1, status: 'complete', tools: [] as ToolCall[] } as ChatMessage;
     const line = (cost: Record<string, unknown>) => {
       const client = new QueryClient();
-      client.setQueryData(['reply-cost', 'r1', 1, 'complete'], cost);
+      client.setQueryData(['reply-cost', 'r1', 1, 'complete', ''], cost);
       return renderToStaticMarkup(
         createElement(QueryClientProvider, { client }, createElement(AskCost, { chatId: 'c1', message })),
       );
@@ -268,5 +268,64 @@ describe('asking another assistant', () => {
     expect(line({ ...totals, asked: 1, usd: null })).toMatch(/Asked 1 assistant<.*9,400 tokens.*No price/);
     expect(line({ ...totals, asked: 2, usd: null, input: null, output: null })).toBe('');
     expect(line({ ...totals, asked: 0, usd: null })).toBe('');
+  });
+
+  it('shows a background ask working with Stop, then stopped as the person’s choice', () => {
+    const line = (state: 'running' | 'stopped' | 'done') =>
+      inSpace(
+        createElement(ToolLine, {
+          call: {
+            ...asked,
+            summary: 'Asked Travel in the background: Hotels near Taksim',
+            ask: { assistantId: 'travel-1', name: 'Travel', background: { id: 'w:1', state } },
+          },
+        }),
+      );
+    expect(line('running')).toContain('lucide-loader-2 spinner');
+    expect(line('running')).toContain('>Stop</button>');
+    expect(line('stopped')).toContain('tool-line refused');
+    expect(line('stopped')).toContain('Stopped');
+    expect(line('stopped')).not.toContain('>Stop</button>');
+    expect(line('done')).not.toContain('Stop');
+  });
+
+  it('shows a background ask’s end as its line, with the answer folded, not as text of its own', () => {
+    const message: ChatMessage = {
+      id: 'm3',
+      seq: 6,
+      role: 'assistant',
+      text: 'Hotel Lazziya, 780 SAR.',
+      routine: {
+        kind: 'answered',
+        askId: 'w:1',
+        assistantId: 'travel-1',
+        name: 'Travel',
+        task: 'Hotels near Taksim for 14–16 March',
+      },
+      status: 'complete',
+      attempt: 1,
+      error: null,
+      tools: [],
+      sources: [],
+      continuable: false,
+      delivery: null,
+      createdAt: '2026-12-21T09:00:00Z',
+    };
+    const html = inSpace(createElement(Reply, { message, name: 'Nora' }));
+    expect(html).toContain('Travel finished: Hotels near Taksim for 14–16 March');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html.match(/Hotel Lazziya/g)).toHaveLength(1);
+    const failed = inSpace(
+      createElement(Reply, {
+        message: {
+          ...message,
+          text: '',
+          routine: { ...message.routine, failed: 'Timed out' } as ChatMessage['routine'],
+        },
+        name: 'Nora',
+      }),
+    );
+    expect(failed).toContain('Travel couldn’t finish: Hotels near Taksim for 14–16 March');
+    expect(failed).not.toContain('>Answer<');
   });
 });

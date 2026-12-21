@@ -14,7 +14,7 @@ import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import { AboutYouSuggestions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
-import { aiUsage, assistants, chatSummaries, chats, messages } from '../db/schema';
+import { aiUsage, assistants, backgroundAsks, chatSummaries, chats, messages } from '../db/schema';
 import { MemoryService } from '../memory/memory.service';
 import { UsageService } from '../settings/usage.service';
 import { DB } from '../tokens';
@@ -232,13 +232,14 @@ export class ChatCommands {
       .innerJoin(assistants, eq(assistants.id, chats.assistantId))
       .where(and(eq(messages.id, messageId), eq(messages.chatId, chatId), eq(messages.role, 'assistant')));
     if (!reply?.endedAt) throw new NotFoundException('This reply has not ended');
-    // Its calls are made while it is written (Keep going moves its end); a minute more for rows written just after it.
-    return this.usageTotals.byReply(
-      reply.spaceId,
-      messageId,
-      reply.createdAt,
-      new Date(reply.endedAt.getTime() + 60_000),
-    );
+    // Its calls are made while it is written (Keep going moves its end), and its background asks' until they end; a
+    // minute more for rows written just after.
+    const [asks] = await this.db
+      .select({ last: sql<string | null>`max(coalesce(${backgroundAsks.endedAt}, now()))` })
+      .from(backgroundAsks)
+      .where(eq(backgroundAsks.replyId, messageId));
+    const end = Math.max(reply.endedAt.getTime(), asks?.last ? new Date(asks.last).getTime() : 0);
+    return this.usageTotals.byReply(reply.spaceId, messageId, reply.createdAt, new Date(end + 60_000));
   }
 
   async find(userId: string, chatId: string, { text, before }: FindMessages): Promise<ChatMatches> {

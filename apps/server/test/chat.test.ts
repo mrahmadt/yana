@@ -607,7 +607,9 @@ describe('chat', () => {
     await adminPage.ended(own.json.reply.id);
     const heard = (page: typeof adminPage) =>
       new Set(
-        page.events.flatMap((event) => (event.type === 'ping' || event.type === 'notices' ? [] : [event.chatId])),
+        page.events.flatMap((event) =>
+          event.type === 'ping' || event.type === 'notices' || event.type === 'computer' ? [] : [event.chatId],
+        ),
       );
     expect([...heard(adminPage)]).toEqual([chatId]);
     expect([...heard(saraPage)]).toEqual([saras.chatId]);

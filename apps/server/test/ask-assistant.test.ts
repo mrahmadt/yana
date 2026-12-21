@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { ChatMessage } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AskWork } from '../src/asks/ask';
+import { BackgroundAsks } from '../src/asks/background';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -153,7 +154,7 @@ const cards = async (assistantId: string) =>
   (await messagesOf(assistantId)).filter((message) => message.routine?.kind === 'ask');
 
 beforeAll(async () => {
-  yana = await startYana({ ASK_WAIT_MS: 3000 });
+  yana = await startYana({ ASK_WAIT_MS: 3000, BACKGROUND_ASK_MS: 4000 });
   ai = await startFakeAi();
   const link = await createSetupLink(yana.db.db, PUBLIC_URL);
   const token = new URL(link ?? '').searchParams.get('token') ?? '';
@@ -564,5 +565,206 @@ describe('asking another assistant', () => {
       ['failed', 'Not asked again: Money'],
     ]);
     expect(requestsOf(MONEY)).toHaveLength(moneyRequests);
+  });
+});
+
+describe('asking in the background', () => {
+  const bg = (assistant: string, task: string) => ({
+    name: 'ask_assistant',
+    args: { assistant, task, background: true },
+  });
+  const lastTurn = (request: Request | undefined) => {
+    const turns = (request?.messages ?? []) as { role: string; content: unknown }[];
+    return { role: turns.at(-1)?.role, text: JSON.stringify(turns.at(-1)?.content) };
+  };
+  const noticeOf = async (task: string) =>
+    (await messagesOf(nora)).find((message) => message.routine?.kind === 'answered' && message.routine.task === task);
+  const followUpAfter = (task: string) =>
+    vi.waitFor(
+      async () => {
+        const all = await messagesOf(nora);
+        const at = all.findIndex((message) => message.routine?.kind === 'answered' && message.routine.task === task);
+        const reply = all.slice(at + 1).find((message) => message.role === 'assistant' && !message.routine);
+        if (at < 0 || !reply || reply.status === 'streaming') throw new Error('No follow-up yet');
+        return reply;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const openWork = async () =>
+    (
+      await yana.db.pool.query(`select title, status from open_work where assistant_id = $1 order by created_at`, [
+        nora,
+      ])
+    ).rows as { title: string; status: string }[];
+  const lineOf = async (replyId: string) => (await messagesOf(nora)).find((each) => each.id === replyId)?.tools[0];
+
+  it('answers at once; the answer comes as a notice that the main assistant answers, and its open work item is done', async () => {
+    script(
+      NORA,
+      { calls: [bg('Travel', 'Hotels near Taksim, 14–16 March')] },
+      { text: 'I asked Travel; I will tell you when it is done.' },
+      { text: 'Travel found two hotels near Taksim.' },
+    );
+    script(TRAVEL, { text: 'Hotel Lazziya, 780 SAR; Point Hotel, 860 SAR.' });
+    const { replyId } = await send(nora, 'Hotels near Taksim, no rush, tell me when it is done.');
+    const reply = await ended(nora, replyId);
+    expect(reply.text).toBe('I asked Travel; I will tell you when it is done.');
+    expect(reply.tools[0]?.summary).toBe('Asked Travel in the background: Hotels near Taksim, 14–16 March');
+    const follow = await followUpAfter('Hotels near Taksim, 14–16 March');
+    expect(follow.text).toBe('Travel found two hotels near Taksim.');
+    const request = requestsOf(NORA).at(-1);
+    expect(lastTurn(request)).toMatchObject({ role: 'user' });
+    expect(lastTurn(request).text).toContain('Hotel Lazziya, 780 SAR');
+    // A follow-up asks no one.
+    expect(toolNames(request)).not.toContain('ask_assistant');
+    expect((await noticeOf('Hotels near Taksim, 14–16 March'))?.text).toBe(
+      'Hotel Lazziya, 780 SAR; Point Hotel, 860 SAR.',
+    );
+    await vi.waitFor(async () => expect((await lineOf(replyId))?.ask?.background?.state).toBe('done'));
+    await vi.waitFor(async () =>
+      expect(await openWork()).toContainEqual({
+        title: 'Waiting for Travel: Hotels near Taksim, 14–16 March',
+        status: 'done',
+      }),
+    );
+    // Travel's chat has the card, as for any ask.
+    expect((await cards(travel)).at(-1)?.text).toBe('Hotel Lazziya, 780 SAR; Point Hotel, 860 SAR.');
+    // The cost line counts the ask with the reply that started it: Nora's two calls and Travel's one.
+    const chatId: string = (await owner.get(`/api/assistants/${nora}/chat`)).json.chatId;
+    expect((await owner.get(`/api/chats/${chatId}/messages/${replyId}/cost`)).json).toMatchObject({
+      asked: 1,
+      calls: 3,
+    });
+  });
+
+  it('stops on Stop: no notice and no follow-up; its open work item goes; Stop again is refused', async () => {
+    script(NORA, { calls: [bg('Travel', 'Trains from Ankara')] }, { text: 'Asked Travel.' });
+    script(TRAVEL, { hold: true });
+    const { replyId } = await send(nora, 'Trains from Ankara, tell me later.');
+    await ended(nora, replyId);
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    const id = (await lineOf(replyId))?.ask?.background?.id;
+    expect(await openWork()).toContainEqual({ title: 'Waiting for Travel: Trains from Ankara', status: 'open' });
+    // Another person cannot stop it.
+    await owner.post('/api/people', { name: 'Lina', email: 'lina@example.com', password: 'lina password 1' });
+    const lina = yana.browser();
+    await lina.post('/api/auth/sign-in/email', { email: 'lina@example.com', password: 'lina password 1' });
+    expect((await lina.post(`/api/background-asks/${id}/stop`)).status).toBe(404);
+    expect((await owner.post(`/api/background-asks/${id}/stop`)).status).toBe(204);
+    expect((await lineOf(replyId))?.ask?.background?.state).toBe('stopped');
+    expect((await owner.post(`/api/background-asks/${id}/stop`)).status).toBe(409);
+    expect((await openWork()).map((item) => item.title)).not.toContain('Waiting for Travel: Trains from Ankara');
+    ai.drop();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await noticeOf('Trains from Ankara')).toBeUndefined();
+    // Later, Nora reads that the person stopped it.
+    script(NORA, { text: 'You stopped it.' });
+    const later = await send(nora, 'Any news on the trains?');
+    await ended(nora, later.replyId);
+    expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('the person stopped it; no answer will come');
+  });
+
+  it('says so when it fails, and the main assistant follows up', async () => {
+    script(
+      NORA,
+      { calls: [bg('Travel', 'Ferries to Bursa')] },
+      { text: 'Asked Travel.' },
+      { text: 'Travel could not finish.' },
+    );
+    script(TRAVEL, { hold: true });
+    const { replyId } = await send(nora, 'Ferries to Bursa, no rush.');
+    await ended(nora, replyId);
+    const follow = await followUpAfter('Ferries to Bursa');
+    expect(follow.text).toBe('Travel could not finish.');
+    const notice = await noticeOf('Ferries to Bursa');
+    expect(notice?.routine).toMatchObject({ failed: 'It did not finish within 30 minutes.' });
+    expect(lastTurn(requestsOf(NORA).at(-1)).text).toContain('could not finish');
+    expect((await lineOf(replyId))?.ask?.background?.state).toBe('failed');
+    ai.drop();
+  });
+
+  it('starts at most three in a space', async () => {
+    const userId = (await yana.db.pool.query(`select id from "user" where email = 'omar@example.com'`)).rows[0].id;
+    for (const n of [1, 2, 3])
+      await yana.db.pool.query(
+        `insert into background_asks (id, user_id, space_id, main_id, assistant_id, task, reply_id, call_id)
+         values ($1, $2, $3, $4, $5, 'x', gen_random_uuid(), 'c')`,
+        [`full:${n}`, userId, spaceId, nora, travel],
+      );
+    // They run as far as the sweep knows: each has a workflow that waits.
+    for (const n of [1, 2, 3])
+      await yana.db.pool.query(
+        `insert into dbos.workflow_status (workflow_uuid, status, name) values ($1, 'PENDING', 'background-ask-test')`,
+        [`ask:full:${n}`],
+      );
+    script(NORA, { calls: [bg('Travel', 'Museums in Istanbul')] }, { text: 'Three are running already.' });
+    const { replyId } = await send(nora, 'Museums, tell me later.');
+    const reply = await ended(nora, replyId);
+    expect(reply.tools[0]).toMatchObject({ status: 'failed', summary: 'Not asked: Travel (3 asks already run)' });
+    await yana.db.pool.query(`delete from background_asks where id like 'full:%'`);
+    await yana.db.pool.query(`delete from dbos.workflow_status where workflow_uuid like 'ask:full:%'`);
+  });
+
+  it('comes after the reply being written, and goes on after a restart', async () => {
+    script(NORA, { calls: [bg('Travel', 'Car hire at IST')] }, { text: 'Asked Travel.' });
+    script(TRAVEL, { hold: true });
+    const { replyId } = await send(nora, 'Car hire at the airport, tell me later.');
+    await ended(nora, replyId);
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    await yana.restart(async () => {
+      ai.drop();
+    });
+    // After the restart Travel's turn starts again; as it does, the person writes, and Nora is replying when it ends.
+    script(TRAVEL, { text: 'Two companies at IST from 35 EUR a day.' });
+    script(NORA, { text: 'Here is your week.' }, { text: 'Travel found car hire from 35 EUR a day.' });
+    let week = '';
+    ai.before = async () => {
+      week = (await send(nora, 'What is my week like?')).replyId;
+    };
+    await vi.waitFor(() => expect(week).not.toBe(''), { timeout: 15_000 });
+    expect((await ended(nora, week)).text).toBe('Here is your week.');
+    const follow = await followUpAfter('Car hire at IST');
+    expect(follow.text).toBe('Travel found car hire from 35 EUR a day.');
+    expect((await cards(travel)).filter((card) => card.text.startsWith('Two companies'))).toHaveLength(1);
+  });
+
+  it('keeps its line on Try again, and the new try does not ask again', async () => {
+    script(NORA, { calls: [bg('Travel', 'Tours of Cappadocia')] }, { hold: true });
+    script(TRAVEL, { text: 'Two balloon tours.' });
+    const { chatId, replyId } = await send(nora, 'Tours of Cappadocia, tell me later.');
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    ai.drop();
+    expect((await ended(nora, replyId)).status).toBe('failed');
+    script(NORA, { text: 'I asked Travel already.' }, { text: 'Travel found two balloon tours.' });
+    expect((await owner.post(`/api/chats/${chatId}/messages/${replyId}/retry`, { attempt: 1 })).status).toBe(201);
+    const again = await vi.waitFor(
+      async () => {
+        const reply = (await messagesOf(nora)).find((message) => message.id === replyId);
+        if (reply?.attempt !== 2 || reply.status === 'streaming') throw new Error('Still writing');
+        return reply;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+    expect(again.tools[0]?.ask?.background?.id).toContain(':call_');
+    const retried = requestsOf(NORA).find((request) =>
+      JSON.stringify(request.messages).includes('Asks from the earlier attempt (do not ask again)'),
+    );
+    expect(retried).toBeDefined();
+    await followUpAfter('Tours of Cappadocia');
+  });
+
+  it('ends an ask whose workflow ended without its end, when swept', async () => {
+    const userId = (await yana.db.pool.query(`select id from "user" where email = 'omar@example.com'`)).rows[0].id;
+    await yana.db.pool.query(
+      `insert into background_asks (id, user_id, space_id, main_id, assistant_id, task, reply_id, call_id)
+       values ('lost:1', $1, $2, $3, $4, 'Visa rules', gen_random_uuid(), 'c')`,
+      [userId, spaceId, nora, travel],
+    );
+    script(NORA, { text: 'Travel could not check the visa rules.' });
+    await yana.app.get(BackgroundAsks).sweep();
+    expect((await yana.db.pool.query(`select status from background_asks where id = 'lost:1'`)).rows[0].status).toBe(
+      'failed',
+    );
+    expect((await followUpAfter('Visa rules')).text).toBe('Travel could not check the visa rules.');
   });
 });
