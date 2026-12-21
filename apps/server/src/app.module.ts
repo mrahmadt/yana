@@ -31,6 +31,8 @@ import { OpenWorkService } from './open-work/open-work.service';
 import { PlaceRoutinesController, PlacesController, PlacesSettingsController } from './places/places.controller';
 import { PlacesService } from './places/places.service';
 import { PlaceTriggers } from './places/triggers';
+import { PluginsController } from './plugins/plugins.controller';
+import { PluginsService } from './plugins/plugins.service';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
 import { RoutineActivityController } from './routines/activity.controller';
@@ -81,6 +83,7 @@ export class AppModule {
         ChatController,
         MemoryController,
         OpenWorkController,
+        PluginsController,
         FilesController,
         ComputersController,
         PlacesController,
@@ -134,6 +137,7 @@ export class AppModule {
         OpenWorkService,
         PlacesService,
         PlaceTriggers,
+        PluginsService,
         AboutYouSuggestions,
         FactsService,
         SessionGuard,

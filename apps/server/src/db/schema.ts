@@ -1133,3 +1133,57 @@ export const places = pgTable(
   },
   (table) => [uniqueIndex('places_user_name_idx').on(table.userId, sql`lower(${table.name})`)],
 );
+
+// A person's plugins: in step 1, skill plugins they wrote. Every row belongs to one person; their assistants use a
+// plugin through `assistant_plugins`.
+export const plugins = pgTable(
+  'plugins',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: ['own', 'github'] }).notNull(),
+    name: text('name').notNull(),
+    // Where it came from (a GitHub address), and the commit it is pinned to. Empty and null for the person's own.
+    source: text('source').notNull().default(''),
+    commit: text('commit'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('plugins_user_idx').on(table.userId)],
+);
+
+// A skill of a plugin, as an Agent Skills `SKILL.md`: its name, when to use it, its instructions, and the text files
+// beside it (path → text).
+export const pluginSkills = pgTable(
+  'plugin_skills',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    pluginId: uuid('plugin_id')
+      .notNull()
+      .references(() => plugins.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').notNull(),
+    instructions: text('instructions').notNull(),
+    files: jsonb('files').$type<Record<string, string>>().notNull().default({}),
+  },
+  (table) => [uniqueIndex('plugin_skills_plugin_name_idx').on(table.pluginId, table.name)],
+);
+
+// The plugins an assistant uses.
+export const assistantPlugins = pgTable(
+  'assistant_plugins',
+  {
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    pluginId: uuid('plugin_id')
+      .notNull()
+      .references(() => plugins.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.assistantId, table.pluginId] }),
+    index('assistant_plugins_plugin_idx').on(table.pluginId),
+  ],
+);

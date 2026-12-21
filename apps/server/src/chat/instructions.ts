@@ -1,6 +1,7 @@
 import { type ChatTurn, type ImageRef, imageTokens, type PdfRef } from '@app/ai';
 import type { ChatMessage, Personality, RoutineMessage } from '@app/contracts';
 import { PERSONALITY_STYLES } from '../assistants/drafts';
+import { type SkillList, skillsBlock } from '../plugins/skills';
 import { ROUTINE_GUIDE } from '../routines/tool';
 import { VAULT_GUIDE, VAULT_WORK_GUIDE } from '../vault/tools';
 import { pdfResult, photoResult } from './attachments';
@@ -259,6 +260,8 @@ export function instructionsFor(input: {
   asked?: { by: string; direct?: boolean };
   // The space's other assistants, for its main assistant: with them, the guide to ask_assistant.
   team?: { name: string; about: string }[];
+  // The skills the reply lists, with load_skill.
+  skills?: SkillList;
   // A turn in a group's chat: the group's name and the names of its other members.
   group?: { name: string; others: string[] };
   addressRule?: boolean;
@@ -318,6 +321,7 @@ export function instructionsFor(input: {
     input.routines ? ROUTINE_GUIDE : '',
     input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,
     input.team?.length ? ASK_GUIDE : '',
+    input.skills ? skillsBlock(input.skills) : '',
     assistant.personality ? PERSONALITY_STYLES[assistant.personality] : '',
     own && `${INSTRUCTIONS_LEAD}\n${own}`,
     input.team?.length ? teamBlock(input.team) : '',
