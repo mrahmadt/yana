@@ -27,7 +27,7 @@ class Refused(Exception):
 
 
 def where(request, key="path"):
-    path = os.path.expanduser(os.path.expandvars(str(request.get(key) or ".")))
+    path = os.path.expanduser(str(request.get(key) or "."))
     return os.path.normpath(os.path.join(request.get("cwd") or os.path.expanduser("~"), path))
 
 
@@ -183,7 +183,7 @@ def edit(request):
     # Line endings as they are: a file with CRLF keeps them, and the text to find is matched in them.
     with open(path, encoding="utf-8", newline="") as handle:
         text = handle.read()
-    if "\r\n" in text and "\r\n" not in old:
+    if "\r\n" in text and "\r\n" not in old and old not in text:
         old, new = old.replace("\n", "\r\n"), new.replace("\n", "\r\n")
     count = text.count(old)
     if count == 0:
@@ -264,7 +264,7 @@ def search(request):
         raise Refused("bad-request", "Send pattern (text in files) or name (a file name pattern such as *.py)")
     found = subprocess.run(command, capture_output=True, text=True, timeout=25)
     # 2 is also unreadable files beside matches: a bad pattern only when nothing was found.
-    if found.returncode == 2 and pattern and not found.stdout.strip():
+    if found.returncode == 2 and pattern and not found.stdout.strip() and found.stderr.strip():
         raise Refused("bad-pattern", found.stderr.strip()[:500] or "The pattern could not be used")
     lines = [line for line in found.stdout.splitlines() if line]
     return {"path": path, "matches": lines[:MAX_MATCHES], "more": len(lines) > MAX_MATCHES}

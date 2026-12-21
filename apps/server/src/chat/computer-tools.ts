@@ -168,9 +168,13 @@ export function computerTools(options: {
 
   // A path's version as the reply last saw it, for the rule that a file is read before it is written over or edited.
   const versions = new Map<string, string>();
-  const at = (path: string) =>
-    path.startsWith('/') ? path : path === '~' || path.startsWith('~/') ? `${HOME}${path.slice(1)}` : `${cwd}/${path}`;
-  const versionOf = (path: string) => versions.get(posix.normalize(at(path)).replace(/(.)\/+$/, '$1'));
+  // A path as the computer resolves it: ~, $HOME and ${HOME} are the home, a relative path starts at the folder of the
+  // last command. Sent this way, so that the versions the reply keeps match.
+  const at = (path: string) => {
+    const home = path.replace(/^(~|\$HOME|\$\{HOME\})(?=\/|$)/, HOME);
+    return posix.normalize(home.startsWith('/') ? home : `${cwd}/${home}`).replace(/(.)\/+$/, '$1');
+  };
+  const versionOf = (path: string) => versions.get(at(path));
   const inQueue = <T>(work: () => Promise<T>): Promise<T> => {
     const turn = queue.then(work);
     queue = turn.catch(() => {});
@@ -258,7 +262,7 @@ export function computerTools(options: {
         inQueue(() => {
           const { path, offset, limit, pages } = readInput.parse(value);
           return fileOne(
-            { op: 'read', path, offset, limit, pages },
+            { op: 'read', path: at(path), offset, limit, pages },
             context,
             { pending: `Reading ${quoted(path)}…`, failed: `Couldn’t read ${quoted(path)}` },
             (answer) => {
@@ -291,12 +295,15 @@ export function computerTools(options: {
               // Whole lines from the start, as many as the room takes: the next read goes on from the last one.
               const room = Math.min(MAX_OUTPUT, Math.max(1_000, options.maxChars()));
               let kept = '';
+              let cutNote: string | null = null;
               let to = Number(answer.from) - 1;
               for (const line of String(answer.lines).split('\n')) {
                 if (!line) continue;
                 if (kept && kept.length + line.length + 1 > room) break;
-                kept = clean(kept ? `${kept}\n${line}` : line.slice(0, room));
                 to = Number(line.slice(0, line.indexOf('\t')));
+                if (!kept && line.length > room)
+                  cutNote = `Line ${to} is ${line.length - line.indexOf('\t') - 1} characters long; only its start is shown. Use computer_run (head -c, jq, cut) for the rest.`;
+                kept = clean(kept ? `${kept}\n${line}` : line.slice(0, room));
               }
               options.used(kept);
               const total = Number(answer.totalLines);
@@ -304,7 +311,7 @@ export function computerTools(options: {
                 output: {
                   path: answer.path,
                   lines: kept,
-                  ...(answer.note ? { note: answer.note } : {}),
+                  ...(answer.note || cutNote ? { note: answer.note ?? cutNote } : {}),
                   ...(to < total && {
                     more: `Lines ${to + 1} to ${total} are not shown; read them with offset ${to + 1}.`,
                   }),
@@ -336,7 +343,7 @@ export function computerTools(options: {
               summary: `Couldn’t write ${quoted(path)}: too long`,
             };
           return fileOne(
-            { op: 'write', path, content, expect: versionOf(path) },
+            { op: 'write', path: at(path), content, expect: versionOf(path) },
             context,
             { pending: `Writing ${quoted(path)}…`, failed: `Couldn’t write ${quoted(path)}` },
             (answer) => ({
@@ -364,7 +371,7 @@ export function computerTools(options: {
               summary: `Couldn’t edit ${quoted(path)}: too long`,
             };
           return fileOne(
-            { op: 'edit', path, old, new: next, all, expect: versionOf(path) },
+            { op: 'edit', path: at(path), old, new: next, all, expect: versionOf(path) },
             context,
             { pending: `Editing ${quoted(path)}…`, failed: `Couldn’t edit ${quoted(path)}` },
             (answer) => ({
@@ -388,7 +395,7 @@ export function computerTools(options: {
         inQueue(() => {
           const { path = '.', depth } = listInput.parse(value);
           return fileOne(
-            { op: 'list', path, depth },
+            { op: 'list', path: at(path), depth },
             context,
             { pending: `Listing ${quoted(path)}…`, failed: `Couldn’t list ${quoted(path)}` },
             (answer) => {
@@ -421,7 +428,7 @@ export function computerTools(options: {
           const { pattern, name, path = '~', caseSensitive } = searchInput.parse(value);
           const what = quoted(pattern ?? name ?? '');
           return fileOne(
-            { op: 'search', pattern, name, path, caseSensitive },
+            { op: 'search', pattern, name, path: at(path), caseSensitive },
             context,
             { pending: `Searching for ${what}…`, failed: `Couldn’t search for ${what}` },
             (answer) => {

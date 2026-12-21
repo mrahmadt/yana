@@ -150,6 +150,37 @@ describe('the file tools', () => {
     expect(output.more).toBe(`Lines ${last + 1} to 5000 are not shown; read them with offset ${last + 1}.`);
   });
 
+  it('resolves $HOME and ~ on the server, so a file read one way is written the other', async () => {
+    const { call, sent } = setup([
+      { ok: true, path: '/home/yana/x', kind: 'text', lines: '1\ta', from: 1, to: 1, totalLines: 1, version: 'v1' },
+      { ok: true, path: '/home/yana/x', created: false, bytes: 1, version: 'v2' },
+    ]);
+    await call('computer_read', { path: '$HOME/x' });
+    await call('computer_write', { path: '~/x', content: 'b' });
+    expect(sent.map((request) => [request.path, request.expect])).toEqual([
+      ['/home/yana/x', undefined],
+      ['/home/yana/x', 'v1'],
+    ]);
+  });
+
+  it('says when a line is longer than the room and only its start is shown', async () => {
+    const { call } = setup([
+      {
+        ok: true,
+        path: '/home/yana/one.json',
+        kind: 'text',
+        lines: `1\t${'x'.repeat(40_000)}`,
+        from: 1,
+        to: 1,
+        totalLines: 1,
+        version: 'v',
+      },
+    ]);
+    const output = (await call('computer_read', { path: 'one.json' })).output as { lines: string; note: string };
+    expect(output.lines.length).toBeLessThanOrEqual(30_000);
+    expect(output.note).toContain('Line 1 is 40000 characters long');
+  });
+
   it('runs file calls and commands made together in the order they were called', async () => {
     const { tools, order } = setup([
       { ok: true, path: '/home/yana/project/x', kind: 'text', lines: '', to: 0, totalLines: 0, version: 'v' },
