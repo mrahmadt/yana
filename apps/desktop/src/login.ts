@@ -45,6 +45,6 @@ export function setStartAtLogin(on: boolean): void {
 
 // Whether this start came from the login.
 export function startedAtLogin(): boolean {
-  if (process.platform === 'darwin') return app.getLoginItemSettings().wasOpenedAtLogin;
-  return process.argv.includes(HIDDEN_ARG);
+  if (process.argv.includes(HIDDEN_ARG)) return true;
+  return process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin;
 }
