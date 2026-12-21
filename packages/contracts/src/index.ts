@@ -585,6 +585,7 @@ export * from './chat';
 export * from './files';
 export * from './models';
 export * from './places';
+export * from './plugins';
 export * from './routines';
 export * from './secret-like';
 export * from './speech';
