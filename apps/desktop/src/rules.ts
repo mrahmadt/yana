@@ -1,0 +1,36 @@
+// What the shell lets the server's pages do. Kept apart from Electron so that it can be tested alone.
+
+// The origin of a Yana server's address, or null when it is not a web address.
+export function serverOrigin(address: string): string | null {
+  try {
+    const url = new URL(address);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+// Where a link goes: the server's own pages stay in Yana; web, mail and phone links open in the person's own apps;
+// anything else (files, other programs' links) goes nowhere.
+export type LinkTarget = 'yana' | 'outside' | 'refuse';
+
+const OUTSIDE = new Set(['http:', 'https:', 'mailto:', 'tel:']);
+
+export function linkTarget(address: string, origin: string): LinkTarget {
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return 'refuse';
+  }
+  if (url.origin === origin) return 'yana';
+  return OUTSIDE.has(url.protocol) ? 'outside' : 'refuse';
+}
+
+// The browser permissions the server's pages may have: the clipboard (copy buttons, the computer's screen) and full
+// screen. Nothing for any other origin.
+const ALLOWED = new Set(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen']);
+
+export function allowPermission(permission: string, requesting: string, origin: string): boolean {
+  return serverOrigin(requesting) === origin && ALLOWED.has(permission);
+}
