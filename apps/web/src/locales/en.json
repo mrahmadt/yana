@@ -2501,6 +2501,11 @@
     "localNetwork": "Also check System Settings › Privacy & Security › Local Network, and turn on Yana.",
     "menu": {
       "changeServer": "Change server…"
+    },
+    "tray": {
+      "open": "Open Yana",
+      "startAtLogin": "Start at login",
+      "quit": "Quit Yana"
     }
   }
 }
