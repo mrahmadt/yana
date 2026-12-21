@@ -116,7 +116,7 @@ async function startFakeComputers() {
     }
     if (action === 'file') {
       state.files.push(body);
-      return send(200, { ok: true, path: `/home/yana/${body.path}`, created: true, bytes: 5, version: 'v1' });
+      return send(200, { ok: true, path: body.path, created: true, bytes: 5, version: 'v1' });
     }
     if (action === 'run') {
       if (!found?.running) return send(409, { error: 'asleep', message: 'The computer is not running' });
@@ -263,7 +263,7 @@ describe('computer_run', () => {
     );
     expect(fake.files.at(-1)).toMatchObject({
       op: 'write',
-      path: 'notes.md',
+      path: '/home/yana/notes.md',
       cwd: '/home/yana',
       timeZone: 'Asia/Riyadh',
     });
