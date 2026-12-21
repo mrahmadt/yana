@@ -81,6 +81,28 @@ export class UsageService {
     return new Map(rows.map((row) => [row.runId, pick(row)]));
   }
 
+  // A reply of the main assistant with the asks it made (their calls name the reply as their message), between `from`
+  // and `to`: the reply's own window, read through the space's index.
+  async byReply(spaceId: string, replyId: string, from: Date, to: Date) {
+    const [row] = await this.db
+      .select({
+        asked: sql<number>`count(distinct ${aiUsage.assistantId}) filter (where ${aiUsage.kind} = 'ask')`.mapWith(
+          Number,
+        ),
+        ...totals,
+      })
+      .from(aiUsage)
+      .where(
+        and(
+          eq(aiUsage.spaceId, spaceId),
+          gte(aiUsage.createdAt, from),
+          lt(aiUsage.createdAt, to),
+          eq(aiUsage.messageId, replyId),
+        ),
+      );
+    return { asked: row?.asked ?? 0, ...pick(row ?? EMPTY) };
+  }
+
   async server(period: UsagePeriod): Promise<ServerUsage> {
     const timeZone = (await this.settings.get()).timeZone;
     return this.snapshot(async (tx) => {

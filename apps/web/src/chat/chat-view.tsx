@@ -6,14 +6,16 @@ import {
   MESSAGE_IMAGES_MAX,
   type MessageFile,
   type ReadMark,
+  type ReplyCost,
   type SavedReplyMark,
   SNOOZE_CHOICES,
   type SnoozeChoice,
   secretIn,
   speakable,
   type ToolCall,
+  usageTokens,
 } from '@app/contracts';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDown,
   Ban,
@@ -78,7 +80,7 @@ import {
   uploadFile,
 } from '../files/files';
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
-import { formatDate } from '../i18n/format';
+import { formatDate, formatNumber, formatUsd } from '../i18n/format';
 import { AboutYouCard } from './about-you-card';
 import { ApprovalCard, Approvals } from './approval-card';
 import { copyText } from './clipboard';
@@ -573,6 +575,9 @@ export function ChatView({
                                     busy={chat.busy}
                                     onSnooze={(choice) => chat.snooze(message, choice)}
                                   />
+                                  {message.status !== 'streaming' &&
+                                    message.tools.some((call) => call.ask) &&
+                                    chat.chatId && <AskCost chatId={chat.chatId} message={message} />}
                                   <ReplyActions
                                     message={message}
                                     scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
@@ -1078,6 +1083,32 @@ const siteOf = (url: string) => {
     return url;
   }
 };
+
+// Under a reply that asked other assistants: how many made a model call for it, and what the reply took in all.
+export function AskCost({ chatId, message }: { chatId: string; message: ChatMessage }) {
+  const { t } = useTranslation();
+  const cost = useQuery({
+    queryKey: ['reply-cost', message.id, message.attempt, message.status],
+    queryFn: () => api<ReplyCost>('GET', `/api/chats/${chatId}/messages/${message.id}/cost`),
+  });
+  if (!cost.data?.asked) return null;
+  const { usd, unpriced, input, output, asked } = cost.data;
+  const tokens = usageTokens(cost.data);
+  // No price and no counts from the provider: only who was asked.
+  const amount =
+    usd !== null
+      ? t(unpriced ? 'chat.askCost.partial' : 'chat.askCost.usd', { amount: formatUsd(usd) })
+      : input !== null || output !== null
+        ? t('chat.askCost.tokens', { count: tokens, amount: formatNumber(tokens) })
+        : null;
+  return (
+    <p className="message-note">
+      <span className="reminder-text">
+        {amount ? t('chat.askCost.line', { count: asked, amount }) : t('chat.askCost.asked', { count: asked })}
+      </span>
+    </p>
+  );
+}
 
 // What the main assistant asked, folded to three lines when long.
 function AskTask({ task }: { task: string }) {
