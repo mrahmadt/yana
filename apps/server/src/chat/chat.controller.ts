@@ -163,6 +163,19 @@ export class ChatController {
     return { message: await this.chat.stop(userId(request), id, messageId, attempt) };
   }
 
+  // Answer now: the reply stops waiting for the assistants it asked.
+  @Post('chats/:id/messages/:messageId/answer-now')
+  @HttpCode(204)
+  async answerNow(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    const { attempt } = parseBody(ReplyAttemptSchema, body);
+    await this.chat.answerNow(userId(request), id, messageId, attempt);
+  }
+
   // Keep going: the newest reply, stopped at its effort limit, goes on.
   @Post('chats/:id/messages/:messageId/continue')
   async keepGoing(

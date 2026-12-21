@@ -46,6 +46,8 @@ const cost = (text: string) => rawTokens(text) * UNCALIBRATED;
 const LAST_LINE =
   'This is your last step: give your finished answer now, and say plainly what you could not find or check.';
 const MISSING = 'Answer the person with what you have, and say what is missing.';
+const LEFT_OUT =
+  'Answer the person now with what you have, say what is missing, and offer to ask that assistant again.';
 // What the main assistant's model is told with an answer that the person asked for with "@Name".
 const DIRECT_NOTE =
   'The person asked this assistant directly, and its whole answer is shown to them above your reply. Do not repeat it and do not ask it again for the same. Add only what helps, in a few sentences: what it means for them, something to check (you or another assistant may check it), or what to do next. When nothing needs adding, say so in one short sentence.';
@@ -60,6 +62,8 @@ type AskContext = {
   team: TeamMember[];
   // Whether a page that the person wrote in the main assistant's chat may be read; without it, any address may.
   allowed?: (url: string) => Promise<string | null>;
+  // While an ask runs: Answer now ends it (`leave`); the returned function is called when it ends.
+  waiting?: (leave: () => void) => () => void;
 };
 
 // The names that the model chooses from: a name that two assistants share gets its place, as "Travel (2)".
@@ -88,10 +92,10 @@ export function mentionOf(text: string, team: TeamMember[]): { label: string; ta
 // What the main assistant's model reads, with the person's message, of what "@Name" asked: the answer quoted, at most
 // `max` characters (the person sees all of it), or why there is none; then what to do with it, as Yana's own words.
 export function directText(direct: { label: string; outcome: ToolOutcome }, person: string, max: number): string {
-  const output = direct.outcome.output as { answer?: string; error?: string };
+  const output = direct.outcome.output as { answer?: string; error?: string; note?: string };
   const head = `Yana asked ${direct.label} for ${person}, who started this message with @${direct.label}.`;
   if (direct.outcome.status !== 'done' || output.answer === undefined)
-    return `[${head} It did not answer: ${output.error ?? 'it could not answer.'}] ${MISSING}`;
+    return `[${head} It did not answer: ${output.error ?? 'it could not answer.'}] ${output.note ?? MISSING}`;
   const answer =
     output.answer.length > max
       ? `${output.answer.slice(0, max)}\n[Cut here; ${person} sees all of it.]`
@@ -220,6 +224,9 @@ export class AskWork {
       ask: { assistantId: member.id, name, answer: answer.slice(0, ANSWER_ON_LINE), ...(direct && { direct: true }) },
     });
     const limit = AbortSignal.timeout(this.config.ASK_WAIT_MS ?? ASK_WAIT_MS);
+    // Answer now: the person chose not to wait for this one.
+    const left = new AbortController();
+    const stopWaiting = context.waiting?.(() => left.abort());
     try {
       // Answered already, before a restart: the same answer, and nothing runs again.
       const saved = askId ? await this.answered(context.userId, member.id, askId) : null;
@@ -231,7 +238,7 @@ export class AskWork {
         member.id,
         { by: context.mainName, ...(direct && { direct: true }) },
         task,
-        AbortSignal.any([signal, limit]),
+        AbortSignal.any([signal, limit, left.signal]),
         context.allowed,
       );
       await this.deliver(context, member.id, askId, task, answer, direct);
@@ -239,10 +246,19 @@ export class AskWork {
     } catch (error) {
       if (signal.aborted) return failed('The reply was stopped, so the ask ended.', `Stopped asking ${name}`);
       if (limit.aborted) return failed(`${name} did not finish within 5 minutes.`, `${name} didn’t finish in time`);
+      if (left.signal.aborted)
+        return {
+          output: { error: `The person chose not to wait for ${name}, so it was left out.`, note: LEFT_OUT },
+          status: 'failed',
+          summary: `Left out: ${name}`,
+          ask: { assistantId: member.id, name, left: true, ...(direct && { direct: true }) },
+        };
       if (error instanceof AskFailure || error instanceof AiError)
         return failed(`${name} could not answer: ${error.message}`, `${name} couldn’t answer: ${error.message}`);
       this.logger.error(`An ask failed: ${kindOf(error)}`);
       return failed(`${name} could not answer.`, `${name} couldn’t answer`);
+    } finally {
+      stopWaiting?.();
     }
   }
 

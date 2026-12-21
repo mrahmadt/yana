@@ -109,8 +109,9 @@ export type ToolCall = {
   // answer's message. With no decision, the card waits. `replaces`: the piece of About you that `content` changes.
   aboutYou?: AboutYouCard;
   // A call of the main assistant that asked another assistant of its space: who, and its answer once it came.
-  // `direct`: the person asked it, with "@Name" at the start of their message.
-  ask?: { assistantId: string; name: string; answer?: string; direct?: true };
+  // `direct`: the person asked it, with "@Name" at the start of their message; `left`: the person chose not to wait
+  // for it (Answer now).
+  ask?: { assistantId: string; name: string; answer?: string; direct?: true; left?: true };
   // A command on the assistant's computer (`computer_run`): the whole command, how it ended and the end of its output,
   // with the space's vault values taken out.
   computer?: ComputerRun;

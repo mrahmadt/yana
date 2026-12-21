@@ -462,4 +462,39 @@ describe('asking another assistant', () => {
     expect(requestsOf(NORA)).toHaveLength(noraRequests);
     expect(await cards(travel)).toHaveLength(before);
   });
+
+  it('stops waiting with Answer now: the ask is left out, and Nora answers with what she has', async () => {
+    const before = (await cards(travel)).length;
+    script(NORA, { calls: [ask('Travel', 'Find hotels in Istanbul.')] }, { text: 'Travel was left out.' });
+    script(TRAVEL, { hold: true });
+    const { chatId, replyId } = await send(nora, 'Hotels in Istanbul?');
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    const now = await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1 });
+    expect(now.status).toBe(204);
+    const reply = await ended(nora, replyId);
+    ai.drop();
+    expect(reply.status).toBe('complete');
+    expect(reply.text).toBe('Travel was left out.');
+    expect(reply.tools[0]).toMatchObject({
+      status: 'failed',
+      summary: 'Left out: Travel',
+      ask: { assistantId: travel, name: 'Travel', left: true },
+    });
+    expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('offer to ask that assistant again');
+    expect(await cards(travel)).toHaveLength(before);
+    // With no reply that asks, nothing happens.
+    expect((await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1 })).status).toBe(204);
+  });
+
+  it('leaves out an @ ask with Answer now too', async () => {
+    script(TRAVEL, { hold: true });
+    script(NORA, { text: 'Travel was left out.' });
+    const { chatId, replyId } = await send(nora, '@Travel find hotels.');
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1 });
+    const reply = await ended(nora, replyId);
+    ai.drop();
+    expect(reply.tools[0]).toMatchObject({ id: 'ask-direct', status: 'failed', summary: 'Left out: Travel' });
+    expect(String(requestsOf(NORA).at(-1)?.messages.at(-1)?.content)).toContain('offer to ask that assistant again');
+  });
 });
