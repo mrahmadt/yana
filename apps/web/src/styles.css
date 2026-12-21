@@ -1379,6 +1379,20 @@ a {
   color: var(--color-danger);
 }
 
+/* An assistant's computer in Problem, in the chat header: a link to its Computer settings. */
+.computer-problem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--color-danger);
+}
+
+@media (max-width: 47.99rem) {
+  .computer-problem-words {
+    display: none;
+  }
+}
+
 .nav-name {
   min-inline-size: 0;
   overflow: hidden;

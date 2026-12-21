@@ -133,6 +133,8 @@ export type ToolCall = {
   // A file the assistant wrote (the start of its content) or edited (the replaced text and the new), on its computer,
   // with the space's vault values taken out.
   computerFile?: { path: string; preview?: string; old?: string; new?: string };
+  // The assistant's computer was rebuilt or updated (a new system) just before this call; shown once, above it.
+  computerNote?: 'rebuilt' | 'updated';
 };
 
 export type BackgroundState = 'running' | 'done' | 'failed' | 'stopped';
@@ -323,6 +325,8 @@ export type ChatEvent =
   // An assistant's notices of Files changed: the page reads them again; with `files`, its files changed too (a
   // description was written), and an open Files page reads its list again.
   | { type: 'notices'; assistantId: string; files?: true }
+  // An assistant's computer came into Problem or out of it: the sidebar's mark follows.
+  | { type: 'computer'; assistantId: string; problem: boolean }
   | ChatDelta
   | ChatToolEvent
   // On opt-in, the opening ping reports the state covered by this subscription.

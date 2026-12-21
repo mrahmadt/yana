@@ -228,6 +228,10 @@ export const assistants = pgTable(
     voice: jsonb('voice'),
     // Whether it has a computer of its own (the computer is made at its first use).
     computer: boolean('computer').notNull().default(true),
+    // Its computer's size (small, standard, large, custom); null: the server's default size.
+    computerSize: text('computer_size', { enum: ['small', 'standard', 'large', 'custom'] }),
+    // Whether its computer stays awake when it is not used, and starts when Yana starts.
+    alwaysOn: boolean('always_on').notNull().default(false),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [index('assistants_space_id_idx').on(table.spaceId)],
@@ -244,6 +248,9 @@ export const computers = pgTable('computers', {
   problem: text('problem'),
   // The computer service's code for it (image, docker, not-ready, not-ours), for a translated text later.
   problemCode: text('problem_code'),
+  // What the assistant's next computer call says once: its computer was rebuilt or updated, so programs installed with
+  // sudo are gone.
+  notice: text('notice', { enum: ['rebuilt', 'updated'] }),
   lastUsedAt: timestamp('last_used_at').defaultNow().notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
