@@ -344,12 +344,20 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         if (turn === 'stopped') throw new ComputerServiceError('stopped', 'Stopped');
         if (turn === 'late') throw new ComputerServiceError('busy', 'The screen is busy with other work');
       }
+      // A computer that this call starts draws its desktop for a few seconds: the picture waits for it.
+      let started = false;
       return await this.use(
         assistantId,
-        state,
+        (now) => {
+          if (now === 'starting') started = true;
+          state(now);
+        },
         async () => {
           const handedBack = this.handedBack.delete(assistantId) && actions.length > 0;
-          const answer = await this.need().screenAct(assistantId, { actions: handedBack ? [] : actions });
+          const answer = await this.need().screenAct(assistantId, {
+            actions: handedBack ? [] : actions,
+            ...(started && { settleMs: 4000 }),
+          });
           return { answer, handedBack };
         },
         signal,
