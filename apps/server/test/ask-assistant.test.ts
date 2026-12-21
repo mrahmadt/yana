@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { ChatMessage } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AskWork } from '../src/asks/ask';
+import { ChatService } from '../src/chat/chat.service';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -564,5 +565,63 @@ describe('asking another assistant', () => {
       ['failed', 'Not asked again: Money'],
     ]);
     expect(requestsOf(MONEY)).toHaveLength(moneyRequests);
+  });
+});
+
+describe('a background ask that ended', () => {
+  const notice = (task: string) => ({
+    kind: 'answered' as const,
+    askId: `bg:${task}`,
+    assistantId: travel,
+    name: 'Travel',
+    task,
+  });
+  const ownerId = async () =>
+    (await yana.db.pool.query(`select id from "user" where email = 'omar@example.com'`)).rows[0].id as string;
+  const lastTurn = (request: Request | undefined) => {
+    const turns = (request?.messages ?? []) as { role: string; content: unknown }[];
+    return { role: turns.at(-1)?.role, text: JSON.stringify(turns.at(-1)?.content) };
+  };
+  const followUpAfter = async (task: string) =>
+    vi.waitFor(
+      async () => {
+        const all = await messagesOf(nora);
+        const at = all.findIndex((message) => message.routine?.kind === 'answered' && message.routine.task === task);
+        const reply = all.slice(at + 1).find((message) => message.role === 'assistant' && !message.routine);
+        if (at < 0 || !reply || reply.status === 'streaming') throw new Error('No follow-up yet');
+        return reply;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+
+  it('in an idle chat: the notice, then the main assistant answers it', async () => {
+    const userId = await ownerId();
+    const before = requestsOf(NORA).length;
+    script(NORA, { text: 'Travel found SV263 for 1,830 SAR; it lands at 08:40.' });
+    await yana.app
+      .get(ChatService)
+      .backgroundAnswered(userId, nora, notice('Flights to Istanbul on 14 March'), 'SV263, 1,830 SAR, lands 08:40.');
+    const reply = await followUpAfter('Flights to Istanbul on 14 March');
+    expect(reply.text).toBe('Travel found SV263 for 1,830 SAR; it lands at 08:40.');
+    const request = requestsOf(NORA).at(-1);
+    expect(requestsOf(NORA)).toHaveLength(before + 1);
+    expect(lastTurn(request)).toMatchObject({ role: 'user' });
+    expect(lastTurn(request).text).toContain('has finished');
+    expect(lastTurn(request).text).toContain('SV263, 1,830 SAR');
+  });
+
+  it('while the main assistant replies: its follow-up comes after that reply', async () => {
+    const userId = await ownerId();
+    script(NORA, { text: 'Here is your week.' }, { text: 'Travel booked nothing yet; it found two hotels.' });
+    ai.before = () =>
+      yana.app.get(ChatService).backgroundAnswered(userId, nora, notice('Hotels near Taksim'), 'Two hotels.');
+    const { replyId } = await send(nora, 'What is my week like?');
+    expect((await ended(nora, replyId)).text).toBe('Here is your week.');
+    const reply = await followUpAfter('Hotels near Taksim');
+    expect(reply.text).toBe('Travel booked nothing yet; it found two hotels.');
+    const turns = (requestsOf(NORA).at(-1)?.messages ?? []) as { role: string; content: unknown }[];
+    // The person's message, the reply, then the notice as the turn it answers.
+    expect(turns.slice(-3).map((turn) => turn.role)).toEqual(['user', 'assistant', 'user']);
+    expect(lastTurn(requestsOf(NORA).at(-1)).text).toContain('Two hotels.');
   });
 });
