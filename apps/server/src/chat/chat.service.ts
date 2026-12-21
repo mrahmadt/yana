@@ -62,6 +62,8 @@ import {
   groups,
   messageFiles,
   messages,
+  plugins,
+  pluginTools,
   type StoredRecall,
   savedReplies,
   screenPictures,
@@ -229,6 +231,12 @@ type Run = {
   // What the person asked another assistant with "@Name", and what came back: asked once, before the model runs.
   direct?: { label: string; task: string; outcome: ToolOutcome };
   outsideRead?: boolean;
+  // For the checks before calls (see `beforeCall`), made again in the same order by a recovered reply: whether the
+  // task read outside material before this reply (an earlier reply of it, an attachment); the first step after an
+  // outside call ran; the tools the person chose "Always allow" for in this reply.
+  outsideBefore?: () => boolean;
+  outsideFrom?: number;
+  alwaysTools?: Set<string>;
   // The DBOS workflow that writes this try.
   workflowId: string;
   // The pages the AI's own search cited; whether the effort limits ended it, and the steps to go on from.
@@ -525,9 +533,11 @@ const skippedResult = (reason: string, wrote: boolean) => ({
     : 'The person did not do this step. Do not ask again in this reply: go on without it if you can, or say plainly what is still needed.',
 });
 // How an answered request was decided, for its card.
-const decisionOf = (row: { state: string; how: string | null } | undefined): ApprovalDecision =>
+const decisionOf = (row: { state: string; how: string | null; always?: boolean } | undefined): ApprovalDecision =>
   row?.state === 'allowed'
-    ? 'allowed'
+    ? row.always
+      ? 'always'
+      : 'allowed'
     : row?.how === 'person'
       ? 'denied'
       : row?.how === 'message'
@@ -2562,7 +2572,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     name: string,
     tool: RunTool,
     input: unknown,
-    call: { id: string; step: number },
+    call: { id: string; step: number; ownRead: boolean },
   ): Promise<{ allowed: true } | { allowed: false; result: ToolOutcome }> {
     const refuse = (outcome: ToolOutcome) => {
       run.outcomes.set(call.id, { ...outcome, name });
@@ -2574,8 +2584,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         status: 'failed',
         summary: CUT_SHORT,
       });
-    const ask = tool.approval?.(input) ?? null;
-    if (!ask) return { allowed: true };
+    // Outside material read before this call: the model's own search, an outside call of an earlier step, or the task's.
+    const outside =
+      call.ownRead || (run.outsideFrom ?? Number.POSITIVE_INFINITY) <= call.step || (run.outsideBefore?.() ?? false);
+    const ask = tool.approval?.(input, { outside, always: run.alwaysTools?.has(name) ?? false }) ?? null;
+    // An outside call that runs: what it gives counts from the next step.
+    const runs = () => {
+      if (outsideCall(name)) run.outsideFrom = Math.min(run.outsideFrom ?? Number.POSITIVE_INFINITY, call.step + 1);
+    };
+    if (!ask) {
+      runs();
+      return { allowed: true };
+    }
     const denied = (how: keyof typeof NOT_ALLOWED) => {
       run.deniedTools.add(name);
       if (ask.needsYou)
@@ -2605,9 +2625,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...(ask.detail && { detail: ask.detail }),
       ...(ask.keyAsk && { keyAsk: ask.keyAsk }),
       ...(ask.needsYou && { needsYou: true as const }),
+      ...(ask.pluginToolId && !ask.again && { always: true as const }),
+      ...(ask.again && { again: true as const }),
     };
     // The card: waiting, or answered with how it was decided (also when a recovered reply draws it again).
-    const show = (row: { state: string; how: string | null } | undefined) => {
+    const show = (row: { state: string; how: string | null; always: boolean } | undefined) => {
       const waiting = row?.state === 'waiting';
       this.setCall(run, {
         id: call.id,
@@ -2625,7 +2647,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const state = async () =>
       (
         await this.db
-          .select({ state: approvals.state, how: approvals.how })
+          .select({ state: approvals.state, how: approvals.how, always: approvals.always })
           .from(approvals)
           .where(eq(approvals.id, opened.id))
       )[0];
@@ -2646,6 +2668,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const after = await state();
     show(after);
     if (after?.state === 'allowed') {
+      if (after.always) run.alwaysTools = new Set([...(run.alwaysTools ?? []), name]);
+      runs();
       await this.checkpoint(run);
       return { allowed: true };
     }
@@ -2665,7 +2689,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     seq: number,
     callId: string,
     tool: string,
-    ask: { action: string; detail?: string },
+    ask: { action: string; detail?: string; pluginToolId?: string },
   ): Promise<{ id: string; expiresAt: number } | 'message' | 'ended'> {
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`select id from chats where id = ${run.chatId} for update`);
@@ -2691,6 +2715,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           tool,
           action: ask.action,
           detail: ask.detail ?? null,
+          pluginToolId: ask.pluginToolId ?? null,
           expiresAt: new Date(Date.now() + (this.config.APPROVAL_WAIT_MS ?? APPROVAL_WAIT_MS)),
         })
         .onConflictDoNothing();
@@ -2711,10 +2736,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     which: SQL | undefined,
     state: 'allowed' | 'denied',
     how: 'person' | 'stop' | 'message' | 'deleted',
+    always = false,
   ): Promise<number> {
     const closed = await drizzle(client, { schema })
       .update(approvals)
-      .set({ state, how, decidedAt: new Date() })
+      .set({ state, how, decidedAt: new Date(), ...(always && { always }) })
       .where(and(eq(approvals.state, 'waiting'), which))
       .returning({ id: approvals.id, workflowId: approvals.workflowId });
     for (const each of closed) {
@@ -2756,10 +2782,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   }
 
   // The person's answer to a request of their own chat's reply that still waits for it, within its deadline.
-  // `withKey`: a card that asks for a key is allowed only once the vault holds what the person gave.
-  async answerApproval(userId: string, approvalId: string, decision: 'allow' | 'deny', withKey = false): Promise<void> {
+  // `withKey`: a card that asks for a key is allowed only once the vault holds what the person gave. `always`: only on a
+  // plugin tool's card; it also sets the tool's rule to Allow, in the same transaction, for later replies.
+  async answerApproval(
+    userId: string,
+    approvalId: string,
+    decision: 'allow' | 'always' | 'deny',
+    withKey = false,
+  ): Promise<void> {
     const [found] = await this.db
-      .select({ id: approvals.id, tool: approvals.tool })
+      .select({ id: approvals.id, tool: approvals.tool, pluginToolId: approvals.pluginToolId })
       .from(approvals)
       .innerJoin(messages, eq(messages.id, approvals.messageId))
       .innerJoin(chats, eq(chats.id, messages.chatId))
@@ -2767,14 +2799,32 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (!found) throw new NotFoundException('This request no longer exists');
     if (decision === 'allow' && found.tool === 'vault_ask_key' && !withKey)
       throw new BadRequestException('Give the key on the card, or choose a saved one.');
-    const answered = await this.closeApprovals(
-      sql`${approvals.id} = ${approvalId} and ${approvals.expiresAt} > now() and exists (
-        select 1 from ${messages} m join ${chats} c on c.id = m.chat_id
-        where m.id = ${approvals.messageId} and m.status = 'streaming' and m.workflow_id = ${approvals.workflowId}
-          and c.user_id = ${userId})`,
-      decision === 'allow' ? 'allowed' : 'denied',
-      'person',
-    );
+    const always = decision === 'always';
+    const toolId = found.pluginToolId;
+    if (always && !toolId) throw new BadRequestException('This request can only be allowed once.');
+    const answered = await this.transact(async (tx, client) => {
+      const closed = await this.closeIn(
+        client,
+        sql`${approvals.id} = ${approvalId} and ${approvals.expiresAt} > now() and exists (
+          select 1 from ${messages} m join ${chats} c on c.id = m.chat_id
+          where m.id = ${approvals.messageId} and m.status = 'streaming' and m.workflow_id = ${approvals.workflowId}
+            and c.user_id = ${userId})`,
+        decision === 'deny' ? 'denied' : 'allowed',
+        'person',
+        always,
+      );
+      if (closed > 0 && always && toolId)
+        await tx
+          .update(pluginTools)
+          .set({ rule: 'allow' })
+          .where(
+            and(
+              eq(pluginTools.id, toolId),
+              sql`${pluginTools.pluginId} in (select id from ${plugins} where user_id = ${userId})`,
+            ),
+          );
+      return closed;
+    });
     if (answered > 0) return;
     // Read again: another answer may have come between the two.
     const [now] = await this.db.select({ state: approvals.state }).from(approvals).where(eq(approvals.id, approvalId));
@@ -3032,6 +3082,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const outside = (call: { name: string }) => outsideCall(call.name);
     const earlierRead = before.some((row) => task.has(row.id) && (row.tools.some(outside) || row.sources.length > 0));
     let taskHasAttachment = false;
+    // Also what the reply read before a pause that Keep going continues (saved with the reply).
+    const readBeforePause = Boolean(run.from && (run.from.tools.some(outside) || run.from.sources.length > 0));
+    run.outsideBefore = () => taskHasAttachment || earlierRead || readBeforePause;
     run.assistantName = assistant.name;
     // Whether the model sees pictures, chosen with the rest: a recovered reply sends the same request.
     const sight = {

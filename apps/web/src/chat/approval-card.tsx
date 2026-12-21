@@ -14,14 +14,16 @@ export const Approvals = createContext<{
 } | null>(null);
 
 // Answers a request for approval: 204, or the server's line ("This request was already answered.").
-export const answerApproval = (id: string, decision: 'allow' | 'deny', request: typeof api = api) =>
+type Decision = 'allow' | 'always' | 'deny';
+
+export const answerApproval = (id: string, decision: Decision, request: typeof api = api) =>
   request('POST', `/api/approvals/${id}`, { decision });
 
 // Answers, then reads the chat again whatever happened: the card turns into the call's line, or shows how the request
 // stands. Returns the line to show on the card when the answer was refused.
 export async function answerAndReload(
   id: string,
-  decision: 'allow' | 'deny',
+  decision: Decision,
   reload: () => void,
   request: typeof api = api,
 ): Promise<string | null> {
@@ -36,7 +38,8 @@ export async function answerAndReload(
 }
 
 // A call that waits for the person's approval, where its line would be in the reply: what the assistant wants to do,
-// written by Yana's code, and Allow once or Deny. Once answered, the call is an ordinary line again.
+// written by Yana's code, and Allow once or Deny; a plugin tool's card also offers Always allow, or says why an allowed
+// tool asks again. Once answered, the call is an ordinary line again.
 export function ApprovalCard({
   call,
   name,
@@ -47,13 +50,13 @@ export function ApprovalCard({
   name: string;
   reload: () => void;
   // For a test: the state while an answer is on its way, or after a refusal.
-  initial?: { busy?: 'allow' | 'deny' | null; error?: string | null };
+  initial?: { busy?: Decision | null; error?: string | null };
 }) {
   const { t } = useTranslation();
   const titleId = useId();
-  const [busy, setBusy] = useState<'allow' | 'deny' | null>(initial?.busy ?? null);
+  const [busy, setBusy] = useState<Decision | null>(initial?.busy ?? null);
   const [error, setError] = useState<string | null>(initial?.error ?? null);
-  const answer = async (decision: 'allow' | 'deny') => {
+  const answer = async (decision: Decision) => {
     setBusy(decision);
     setError(null);
     // Answered already, or no longer waiting: the line says so, and the chat shows how it stands. An answer that
@@ -78,6 +81,8 @@ export function ApprovalCard({
               />
             </p>
             {call.approval.detail && <p className="supporting">{call.approval.detail}</p>}
+            {call.approval.again && <p className="supporting">{t('chat.approval.again')}</p>}
+            {call.approval.always && <p className="supporting">{t('chat.approval.alwaysText')}</p>}
             <p className="supporting">{t('chat.approval.messageCounts')}</p>
           </div>
         </div>
@@ -95,6 +100,11 @@ export function ApprovalCard({
           >
             {t('chat.approval.allow')}
           </Button>
+          {call.approval.always && (
+            <Button busy={busy === 'always'} disabled={busy !== null} onClick={() => void answer('always')}>
+              {t('chat.approval.always')}
+            </Button>
+          )}
           <Button busy={busy === 'deny'} disabled={busy !== null} onClick={() => void answer('deny')}>
             {t('chat.approval.deny')}
           </Button>

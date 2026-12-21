@@ -1,6 +1,8 @@
-import type { PluginToolView } from '@app/contracts';
+import { type PluginToolView, TOOL_RULES, type ToolRule } from '@app/contracts';
 import { BadgeCheck, GitBranch, Pencil, Server, Users } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { errorText } from '../api';
 import { SpaceMark } from '../app/sidebar';
 import type { CatalogPlugin } from './catalog';
 
@@ -34,9 +36,17 @@ export function Contents({ plugin }: { plugin: CatalogPlugin }) {
   return <>{parts.join(' · ')}</>;
 }
 
-// A server's tools: each with what it does, whether it says it only reads, and why one is left out.
-export function ToolList({ tools }: { tools: PluginToolView[] }) {
+// A server's tools: each with what it does, whether it says it only reads, and why one is left out. With `onRule`, a
+// saved tool that is offered has its rule beside it: Ask first, Allow or Block.
+export function ToolList({
+  tools,
+  onRule,
+}: {
+  tools: PluginToolView[];
+  onRule?: (tool: PluginToolView, rule: ToolRule) => Promise<void>;
+}) {
   const { t } = useTranslation();
+  const [failed, setFailed] = useState<{ name: string; text: string } | null>(null);
   if (tools.length === 0) return <p className="supporting">{t('plugins.server.noTools')}</p>;
   return (
     <ul className="list">
@@ -55,7 +65,31 @@ export function ToolList({ tools }: { tools: PluginToolView[] }) {
                 {t('plugins.server.leftOut')} <span dir="auto">{tool.leftOut}</span>
               </span>
             )}
+            {failed?.name === tool.name && (
+              <span className="field-error" role="alert">
+                {failed.text}
+              </span>
+            )}
           </span>
+          {onRule && tool.rule && !tool.leftOut && (
+            <select
+              className="select plugin-rule"
+              aria-label={t('plugins.server.ruleLabel', { name: tool.name })}
+              value={tool.rule}
+              onChange={(event) => {
+                setFailed(null);
+                onRule(tool, event.target.value as ToolRule).catch((error) =>
+                  setFailed({ name: tool.name, text: errorText(error) }),
+                );
+              }}
+            >
+              {TOOL_RULES.map((rule) => (
+                <option key={rule} value={rule}>
+                  {t(`plugins.server.rule.${rule}`)}
+                </option>
+              ))}
+            </select>
+          )}
         </li>
       ))}
     </ul>

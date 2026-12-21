@@ -5325,6 +5325,12 @@ a.file-row-name:hover {
   overflow-wrap: anywhere;
 }
 
+/* A server tool's rule, beside it in its row. */
+.plugin-rule {
+  inline-size: auto;
+  flex: none;
+}
+
 .plugin-instructions {
   white-space: pre-wrap;
 }

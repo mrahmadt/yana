@@ -1,4 +1,12 @@
-import type { GitHubPreview, OwnPluginInput, PluginView, ServerAddInput, ServerPreview } from '@app/contracts';
+import type {
+  GitHubPreview,
+  OwnPluginInput,
+  PluginView,
+  ServerAddInput,
+  ServerCheck,
+  ServerPreview,
+  ToolRule,
+} from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 
@@ -23,6 +31,12 @@ export function usePluginActions() {
     // Reads what a server holds; changes nothing.
     previewServer: (input: ServerAddInput) => api<ServerPreview>('POST', '/api/plugins/servers/preview', input),
     addServer: (input: ServerAddInput) => after(api<PluginView>('POST', '/api/plugins/servers', input)),
+    // What a call of a server's tool does.
+    setRule: (id: string, toolId: string, rule: ToolRule) =>
+      after(api('PUT', `/api/plugins/${id}/tools/${toolId}`, { rule })),
+    // Reads a server again; changes nothing.
+    checkServer: (id: string) => api<ServerCheck>('POST', `/api/plugins/${id}/check`, {}),
+    acceptServer: (id: string, seen: string) => after(api<PluginView>('POST', `/api/plugins/${id}/accept`, { seen })),
     remove: (id: string) => after(api('DELETE', `/api/plugins/${id}`)),
     assign: (id: string, assistantId: string, on: boolean) =>
       after(api(on ? 'PUT' : 'DELETE', `/api/plugins/${id}/assistants/${assistantId}`, on ? {} : undefined)),

@@ -1,11 +1,12 @@
-import { SERVER_TOOLS_PER_REPLY } from '@app/contracts';
+import { SERVER_TOOLS_PER_REPLY, type ToolRule } from '@app/contracts';
 import { type Client, ProtocolError } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import { cutOutput } from '../chat/computer-tools';
 import type { RunTool, ToolOutcome } from '../chat/tools';
 import { connect, type Headers, MCP_TIMEOUT_MS, offeredName, problemOf, resultOf } from './mcp';
 
-// A server tool as a reply offers it, saved with the reply's choices so that a recovered reply offers the same tools.
+// A server tool as a reply offers it, saved with the reply's choices so that a recovered reply offers the same tools
+// and asks for the same calls: its rule is the one when the reply began (none in replies from before rules: Ask).
 export type ServerChoice = {
   name: string;
   toolId: string;
@@ -13,12 +14,23 @@ export type ServerChoice = {
   plugin: string;
   tool: string;
   hash: string;
+  rule?: ToolRule;
+  readOnly?: boolean;
 };
 
 // The tools a reply offers, from the assistant's usable server tools (by slug, then name): at most
 // SERVER_TOOLS_PER_REPLY, each under a name unique in the reply.
 export function chooseServerTools(
-  rows: { id: string; pluginId: string; plugin: string; slug: string; name: string; hash: string }[],
+  rows: {
+    id: string;
+    pluginId: string;
+    plugin: string;
+    slug: string;
+    name: string;
+    hash: string;
+    rule: ToolRule;
+    readOnly: boolean;
+  }[],
 ): ServerChoice[] {
   const chosen: ServerChoice[] = [];
   for (const row of rows) {
@@ -26,7 +38,16 @@ export function chooseServerTools(
     let name = offeredName(row.slug, row.name);
     for (let n = 2; chosen.some((each) => each.name === name); n++)
       name = `${offeredName(row.slug, row.name).slice(0, 60)}_${n}`;
-    chosen.push({ name, toolId: row.id, pluginId: row.pluginId, plugin: row.plugin, tool: row.name, hash: row.hash });
+    chosen.push({
+      name,
+      toolId: row.id,
+      pluginId: row.pluginId,
+      plugin: row.plugin,
+      tool: row.name,
+      hash: row.hash,
+      rule: row.rule,
+      readOnly: row.readOnly,
+    });
   }
   return chosen;
 }
@@ -42,10 +63,12 @@ const shownInput = (input: unknown) => {
 // The reply's tools for its chosen server tools. `definitions`: the saved description and schema of each tool by its
 // id (a tool removed since the reply began has none: it is still offered, so the list stays the same, and its call
 // says it is gone). `server`: the address and headers, only while the plugin is the person's and the assistant's.
-// Every call asks the person first. Connections are made when a call first needs one and closed after the reply.
+// A call asks the person first, unless its tool is allowed (by its rule, or "Always allow" earlier in the reply) and
+// either says it only reads or comes before any outside material: after that, an allowed tool asks again.
+// Connections are made when a call first needs one and closed after the reply.
 export function serverRunTools(options: {
   choices: ServerChoice[];
-  definitions: Map<string, { description: string; schema: Record<string, unknown> }>;
+  definitions: Map<string, { description: string; schema: Record<string, unknown>; hash?: string }>;
   server: (pluginId: string) => Promise<{ address: string; headers: Headers } | null>;
   noted: (pluginId: string, error: string | null) => Promise<void>;
   allowLoopback: boolean;
@@ -64,7 +87,9 @@ export function serverRunTools(options: {
   };
   const tools: Record<string, RunTool> = {};
   for (const choice of options.choices) {
-    const definition = options.definitions.get(choice.toolId);
+    // A definition accepted since the reply began is not the one it offered: the tool counts as gone.
+    const saved = options.definitions.get(choice.toolId);
+    const definition = saved && (!saved.hash || saved.hash === choice.hash) ? saved : undefined;
     let input: z.ZodType = z.object({});
     try {
       if (definition) input = z.fromJSONSchema(definition.schema as never);
@@ -74,7 +99,16 @@ export function serverRunTools(options: {
       description: `${choice.plugin}: ${definition?.description || choice.tool}`,
       input,
       pending: `Using ${label}…`,
-      approval: (raw) => ({ action: `use ${label}`, detail: shownInput(raw) }),
+      approval: (raw, call) => {
+        const allowed = choice.rule === 'allow' || call?.always === true;
+        if (allowed && (choice.readOnly || call?.outside === false)) return null;
+        return {
+          action: `use ${label}`,
+          detail: shownInput(raw),
+          pluginToolId: choice.toolId,
+          ...(allowed && { again: true as const }),
+        };
+      },
       run: async (raw, { signal }) => {
         if (!definition)
           return failed(`${label} was removed from your tools. Go on without it.`, `${label} is no longer available`);

@@ -131,3 +131,34 @@ export function withOwnCallIds(model: WrappableModel, taken: Set<string>): Langu
     },
   });
 }
+
+// Calls `read` when the model's own tools (its web search or page reads) give it something, or it cites a source, as
+// the stream comes and before any of Yana's tools of the same model call run: a recovered reply's replayed stream
+// calls it at the same points.
+export function withOwnReads(model: WrappableModel, read: () => void): LanguageModel {
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      wrapStream: async ({ doStream }) => {
+        const result = await doStream();
+        return {
+          ...result,
+          stream: result.stream.pipeThrough(
+            new TransformStream({
+              transform(part, controller) {
+                // A tool's result in a model's own stream is always of the provider's own tool.
+                if (
+                  part.type === 'source' ||
+                  part.type === 'tool-result' ||
+                  (part.type === 'tool-call' && part.providerExecuted)
+                )
+                  read();
+                controller.enqueue(part);
+              },
+            }),
+          ),
+        };
+      },
+    },
+  });
+}

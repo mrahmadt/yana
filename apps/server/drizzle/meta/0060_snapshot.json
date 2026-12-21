@@ -1,5 +1,5 @@
 {
-  "id": "c5508c3d-ddfb-449c-b556-98e7ce3eb1d9",
+  "id": "2cf95dd4-1dee-4a35-b6ca-13eed69d1bb9",
   "prevId": "e19b4b23-b309-418b-bb84-b87e321fb55d",
   "version": "7",
   "dialect": "postgresql",
@@ -782,6 +782,19 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "plugin_tool_id": {
+          "name": "plugin_tool_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "always": {
+          "name": "always",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -2779,18 +2792,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "speakers": {
-          "name": "speakers",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "quote": {
-          "name": "quote",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "text": {
           "name": "text",
           "type": "text",
@@ -3476,6 +3477,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "rule": {
+          "name": "rule",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ask'"
         }
       },
       "indexes": {
