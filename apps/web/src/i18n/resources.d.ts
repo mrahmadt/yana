@@ -646,6 +646,8 @@ export default interface Resources {
     },
     "plugins": {
       "about": {
+        "added": "Added",
+        "commit": "Commit",
         "license": "Licence",
         "source": "Source",
         "sourceLink": "<address>{{address}}</address> ↗",
@@ -667,8 +669,21 @@ export default interface Resources {
         "search": "Search plugins"
       },
       "by": "By <name>{{publisher}}</name>",
+      "github": {
+        "add": "Add",
+        "address": "Address",
+        "addressHint": "A public repository or a folder in it, as https://github.com/owner/repository. Each folder with a SKILL.md becomes a skill.",
+        "at": "By <name>{{publisher}}</name>, at commit <commit>{{commit}}</commit>",
+        "files_one": "{{count}} file beside it",
+        "files_other": "{{count}} files beside it",
+        "notReviewed": "Yana has not reviewed these skills. Read what they do before you give them to an assistant: their scripts can run on the assistant’s computer.",
+        "read": "Read",
+        "title": "From GitHub"
+      },
       "includes": {
         "account": "It needs an account at the service.",
+        "files_one": "{{count}} file",
+        "files_other": "{{count}} files",
         "inComputer": "Runs in the computer",
         "instructions": "Instructions",
         "reads": "Reads",
@@ -693,7 +708,8 @@ export default interface Resources {
         "agents": "agents",
         "commands": "commands",
         "hooks": "hooks",
-        "rules": "rules"
+        "rules": "rules",
+        "servers": "servers"
       },
       "remove": {
         "action": "Remove",
@@ -728,11 +744,13 @@ export default interface Resources {
       },
       "tier": {
         "community": "Community",
+        "github": "Not reviewed",
         "own": "Written by you",
         "verified": "Verified"
       },
       "tierText": {
         "community": "Reviewed for the Yana catalog. Not published by the service itself.",
+        "github": "Added from GitHub. Yana has not reviewed it: read what it does before you give it to an assistant.",
         "own": "You wrote this plugin. It is not in the Yana catalog.",
         "verified": "Published by the service itself and reviewed for the Yana catalog."
       },
@@ -740,7 +758,7 @@ export default interface Resources {
       "toolCount_one": "{{count}} tool",
       "toolCount_other": "{{count}} tools",
       "yours": {
-        "none": "You have no plugin yet. Write a skill: steps or rules that your assistants follow when a task matches it.",
+        "none": "You have no plugin yet. Write a skill, or add one from GitHub: steps or rules that your assistants follow when a task matches them.",
         "unused": "Not used by an assistant of this space",
         "usedBy": "Used by <names>{{names}}</names>"
       }

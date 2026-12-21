@@ -61,7 +61,12 @@ describe('load_skill', () => {
   it('gives the whole instructions and the names of the files, and charges them', async () => {
     const { call, charged, tool } = make(100);
     expect(await call({ name: 'pdf' })).toEqual({
-      output: { name: 'pdf', instructions: 'Step one.\nStep two.', files: ['forms.md', 'scripts/fill.py'] },
+      output: {
+        name: 'pdf',
+        instructions: 'Step one.\nStep two.',
+        files: ['forms.md', 'scripts/fill.py'],
+        computer: expect.stringContaining('You have no computer here'),
+      },
       status: 'done',
       summary: 'Loaded skill pdf',
     });

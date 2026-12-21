@@ -2377,12 +2377,14 @@
     "tier": {
       "verified": "Verified",
       "community": "Community",
-      "own": "Written by you"
+      "own": "Written by you",
+      "github": "Not reviewed"
     },
     "tierText": {
       "verified": "Published by the service itself and reviewed for the Yana catalog.",
       "community": "Reviewed for the Yana catalog. Not published by the service itself.",
-      "own": "You wrote this plugin. It is not in the Yana catalog."
+      "own": "You wrote this plugin. It is not in the Yana catalog.",
+      "github": "Added from GitHub. Yana has not reviewed it: read what it does before you give it to an assistant."
     },
     "browse": {
       "search": "Search plugins",
@@ -2393,7 +2395,7 @@
       "none": "No plugin matches. Try other words or another category."
     },
     "yours": {
-      "none": "You have no plugin yet. Write a skill: steps or rules that your assistants follow when a task matches it.",
+      "none": "You have no plugin yet. Write a skill, or add one from GitHub: steps or rules that your assistants follow when a task matches them.",
       "usedBy": "Used by <names>{{names}}</names>",
       "unused": "Not used by an assistant of this space"
     },
@@ -2420,13 +2422,16 @@
         "computer": "This server runs in the assistant’s computer."
       },
       "account": "It needs an account at the service.",
-      "unused": "Parts that Yana does not use: {{parts}}."
+      "unused": "Parts that Yana does not use: {{parts}}.",
+      "files_one": "{{count}} file",
+      "files_other": "{{count}} files"
     },
     "parts": {
       "commands": "commands",
       "hooks": "hooks",
       "agents": "agents",
-      "rules": "rules"
+      "rules": "rules",
+      "servers": "servers"
     },
     "about": {
       "title": "About",
@@ -2434,7 +2439,9 @@
       "updated": "Updated",
       "source": "Source",
       "license": "Licence",
-      "sourceLink": "<address>{{address}}</address> ↗"
+      "sourceLink": "<address>{{address}}</address> ↗",
+      "commit": "Commit",
+      "added": "Added"
     },
     "skill": {
       "title": "New skill",
@@ -2456,6 +2463,17 @@
     "ofAssistant": {
       "intro": "The plugins {{name}} uses.",
       "open": "Open Plugins"
+    },
+    "github": {
+      "title": "From GitHub",
+      "address": "Address",
+      "addressHint": "A public repository or a folder in it, as https://github.com/owner/repository. Each folder with a SKILL.md becomes a skill.",
+      "read": "Read",
+      "add": "Add",
+      "at": "By <name>{{publisher}}</name>, at commit <commit>{{commit}}</commit>",
+      "files_one": "{{count}} file beside it",
+      "files_other": "{{count}} files beside it",
+      "notReviewed": "Yana has not reviewed these skills. Read what they do before you give them to an assistant: their scripts can run on the assistant’s computer."
     }
   },
   "screen": {
