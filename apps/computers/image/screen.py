@@ -39,13 +39,16 @@ def key_name(combo):
     parts = [part.strip() for part in str(combo).replace(" ", "").split("+") if part.strip()]
     if not parts:
         raise Refused("No key given")
+    # A letter after a modifier is lower case: xdotool presses Shift for an upper-case name, so Ctrl+S would be
+    # Ctrl+Shift+S.
+    modified = len(parts) > 1 and not any(part.lower() == "shift" for part in parts)
     named = []
     for part in parts:
         lower = part.lower()
         if lower in KEYS:
             named.append(KEYS[lower])
         elif len(part) == 1:
-            named.append(part)
+            named.append(part.lower() if modified else part)
         elif lower.startswith("f") and lower[1:].isdigit():
             named.append(part.upper())
         else:
@@ -80,7 +83,8 @@ def act(action):
         xdotool("mousemove", *point(action), "click", "--repeat", str(amount), "--delay", "40", button)
     elif kind == "type":
         text = str(action.get("text") or "")
-        if text.isascii():
+        # Long text is pasted too: typing takes about 12 ms a letter.
+        if text.isascii() and len(text) <= 300:
             if text:
                 xdotool("type", "--clearmodifiers", "--delay", "12", "--", text)
         else:
