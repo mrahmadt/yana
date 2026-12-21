@@ -1,4 +1,5 @@
 import {
+  AnswerNowSchema,
   ApprovalAnswerSchema,
   type ChatAbout,
   type ChatEvent,
@@ -161,6 +162,19 @@ export class ChatController {
   ): Promise<{ message: ChatMessage | null }> {
     const { attempt } = parseBody(ReplyAttemptSchema, body);
     return { message: await this.chat.stop(userId(request), id, messageId, attempt) };
+  }
+
+  // Answer now: the reply stops waiting for the assistants it asked.
+  @Post('chats/:id/messages/:messageId/answer-now')
+  @HttpCode(204)
+  async answerNow(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('messageId', ParseUUIDPipe) messageId: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    const { attempt, callId } = parseBody(AnswerNowSchema, body);
+    await this.chat.answerNow(userId(request), id, messageId, attempt, callId);
   }
 
   // Keep going: the newest reply, stopped at its effort limit, goes on.
