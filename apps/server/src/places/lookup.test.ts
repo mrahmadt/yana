@@ -50,6 +50,25 @@ describe('Google Maps links', () => {
     });
   });
 
+  it('looks up the name and address of a shared place whose link holds no point', async () => {
+    const { send, sent } = fake({
+      'https://maps.app.goo.gl/named': answer(
+        302,
+        null,
+        'https://www.google.com/maps/place/Kronborg+Slot,+Kronborg+1B,+3000+Helsing%C3%B8r/data=!4m2!3m1!1s0x1:0x2',
+      ),
+      'https://nominatim.openstreetmap.org/': answer(
+        200,
+        JSON.stringify([{ lat: '56.04', lon: '12.62', display_name: 'Kronborg' }]),
+      ),
+    });
+    expect(await lookUp('https://maps.app.goo.gl/named', { googleKey: null, send, osmGapMs: 0 })).toEqual({
+      source: 'openstreetmap',
+      found: [{ lat: 56.04, lng: 12.62, address: 'Kronborg' }],
+    });
+    expect(sent[1]?.url).toContain(encodeURIComponent('Kronborg Slot, Kronborg 1B, 3000 Helsingør'));
+  });
+
   it('refuses a short link that leads elsewhere, and a link without a pin', async () => {
     const { send } = fake({ 'https://maps.app.goo.gl/bad': answer(302, null, 'https://evil.example/x') });
     await expect(lookUp('https://maps.app.goo.gl/bad', { googleKey: null, send })).rejects.toThrow(LookupError);
@@ -98,6 +117,19 @@ describe('address lookup', () => {
       ],
     });
     expect(osm.sent[0]?.headers['user-agent']).toMatch(/^Yana\//);
+    // One building listed twice, a few meters apart, is one match.
+    const twice = fake({
+      'https://nominatim.openstreetmap.org/': answer(
+        200,
+        JSON.stringify([
+          { lat: '24.71138', lon: '46.67435', display_name: 'Tower' },
+          { lat: '24.71135', lon: '46.67441', display_name: 'Tower entrance' },
+        ]),
+      ),
+    });
+    expect((await lookUp('Tower', { googleKey: null, send: twice.send, osmGapMs: 0 })).found).toEqual([
+      { lat: 24.71138, lng: 46.67435, address: 'Tower' },
+    ]);
     const none = fake({ 'https://nominatim.openstreetmap.org/': answer(200, '[]') });
     expect((await lookUp('nowhere', { googleKey: null, send: none.send, osmGapMs: 0 })).found).toEqual([]);
   });

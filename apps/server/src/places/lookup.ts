@@ -63,6 +63,18 @@ export function pinOfLink(raw: string): PlaceFound | null {
   return path ? coordinatesIn(path.replace(/\+/g, ' ')) : null;
 }
 
+// The name and address in a /maps/place/ link, for a shared place whose link holds no point.
+export function placeTextOfLink(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if (!isGoogle(url.hostname)) return null;
+    const text = /\/maps\/place\/([^/]+)/.exec(url.pathname)?.[1];
+    return text ? decodeURIComponent(text.replace(/\+/g, ' ')).trim() || null : null;
+  } catch {
+    return null;
+  }
+}
+
 // A shared short link (maps.app.goo.gl) leads to the long one: follow its redirects, at most three, to Google.
 async function longLink(raw: string, send: Send): Promise<string> {
   let url = raw;
@@ -138,6 +150,20 @@ async function openStreetMap(text: string, send: Send, gapMs: number): Promise<P
     .slice(0, MAX_FOUND);
 }
 
+// Meters between two points, near enough for telling apart matches a few meters from each other.
+const metersBetween = (a: PlaceFound, b: PlaceFound) => {
+  const rad = Math.PI / 180;
+  const x = (b.lng - a.lng) * rad * Math.cos(((a.lat + b.lat) / 2) * rad);
+  const y = (b.lat - a.lat) * rad;
+  return Math.sqrt(x * x + y * y) * 6_371_000;
+};
+// Matches within this of the first are one place, as one building listed twice: only the first is kept.
+const SAME_SPOT_M = 100;
+const oneSpot = (found: PlaceFound[]) => {
+  const [first, ...rest] = found;
+  return first && rest.every((one) => metersBetween(first, one) <= SAME_SPOT_M) ? [first] : found;
+};
+
 // Finds the point of what a person typed or pasted: coordinates, a Google Maps link (long or shared short link), or
 // an address, looked up with Google when the server has a key, else OpenStreetMap.
 export async function lookUp(
@@ -169,9 +195,15 @@ async function find(
     }
     const long = SHORT_HOSTS.has(url.hostname) ? await longLink(typed, send) : typed;
     const pin = pinOfLink(long);
-    if (!pin) throw new LookupError('That link has no exact pin. In Google Maps, drop a pin and share that link.');
-    return { source: 'link', found: [pin] };
+    if (pin) return { source: 'link', found: [pin] };
+    // A shared place may name itself without a point: look up its name and address.
+    const named = placeTextOfLink(long);
+    if (!named) throw new LookupError('That link has no exact pin. In Google Maps, drop a pin and share that link.');
+    return find(named, options);
   }
-  if (options.googleKey) return { source: 'google', found: await google(typed, options.googleKey, send) };
-  return { source: 'openstreetmap', found: await openStreetMap(typed, send, options.osmGapMs ?? OSM_GAP_MS) };
+  if (options.googleKey) return { source: 'google', found: oneSpot(await google(typed, options.googleKey, send)) };
+  return {
+    source: 'openstreetmap',
+    found: oneSpot(await openStreetMap(typed, send, options.osmGapMs ?? OSM_GAP_MS)),
+  };
 }
