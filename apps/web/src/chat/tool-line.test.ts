@@ -58,6 +58,23 @@ describe('ToolLine', () => {
   });
 });
 
+describe('the browser tools’ lines', () => {
+  it('a page opened or read on the computer links to it; an act is a plain line', () => {
+    const opened = render({
+      ...base,
+      name: 'browser_open',
+      summary: 'Opened example.com/shop',
+      links: [{ title: 'Shop', url: 'https://example.com/shop' }],
+    });
+    expect(opened).toContain('href="https://example.com/shop"');
+    expect(opened).toContain('Opened example.com/shop');
+    expect(opened).not.toContain('1 result');
+    const acted = render({ ...base, name: 'browser_act', summary: 'Clicked “Sign in” · Pressed Enter' });
+    expect(acted).toContain('Clicked “Sign in” · Pressed Enter');
+    expect(acted).not.toContain('href');
+  });
+});
+
 describe('the pictures of a page read', () => {
   const pictures = [
     { url: 'https://cdn.example/share.jpg', alt: 'كبسة على طبق' },
