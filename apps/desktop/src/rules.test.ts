@@ -25,6 +25,10 @@ describe('linkTarget', () => {
     expect(linkTarget('https://192.168.1.73:3000/', ORIGIN)).toBe('outside');
     expect(linkTarget('mailto:a@example.com', ORIGIN)).toBe('outside');
     expect(linkTarget('tel:+123', ORIGIN)).toBe('outside');
+    expect(linkTarget('http://192.168.1.73:3000@evil.com/', ORIGIN)).toBe('outside');
+  });
+  it("keeps the server's own blobs in Yana", () => {
+    expect(linkTarget(`blob:${ORIGIN}/x`, ORIGIN)).toBe('yana');
   });
   it('refuses files, other programs and nonsense', () => {
     expect(linkTarget('file:///Users/a/secret', ORIGIN)).toBe('refuse');
@@ -40,11 +44,15 @@ describe('allowPermission', () => {
     expect(allowPermission('clipboard-sanitized-write', `${ORIGIN}/chat`, ORIGIN)).toBe(true);
     expect(allowPermission('clipboard-read', ORIGIN, ORIGIN)).toBe(true);
     expect(allowPermission('fullscreen', ORIGIN, ORIGIN)).toBe(true);
+    expect(allowPermission('fullscreen', `${ORIGIN}/`, ORIGIN)).toBe(true);
   });
   it('gives nothing else, and nothing to another origin', () => {
     expect(allowPermission('media', ORIGIN, ORIGIN)).toBe(false);
     expect(allowPermission('geolocation', ORIGIN, ORIGIN)).toBe(false);
     expect(allowPermission('clipboard-read', 'https://example.com', ORIGIN)).toBe(false);
     expect(allowPermission('clipboard-read', '', ORIGIN)).toBe(false);
+    expect(allowPermission('clipboard-read', 'about:srcdoc', ORIGIN)).toBe(false);
+    // An iframe must not start other programs' links.
+    expect(allowPermission('openExternal', ORIGIN, ORIGIN)).toBe(false);
   });
 });
