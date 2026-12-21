@@ -869,6 +869,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       Math.min(FIXED_ALLOWANCE, Math.floor(room / 4)) -
       (await this.openWorkCost(chat, model, tokensOf, db)) -
       this.aboutYouCost(chat, model, tokensOf) -
+      this.placesCost(chat, model, tokensOf) -
       (mode === 'basic' ? await this.notesCost(chat, tokensOf, db) : 0) -
       tokensOf(others) -
       otherImages -
@@ -980,6 +981,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // What suggestions for About you add to a reply's request, as open work's: the guide and the tool, from the same
   // window.
+  // What the place tools add to a reply's request, as About you's: they come with the same window.
+  private placesCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number) {
+    if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
+    return tokensOf(toolsTextOf(placesTools(this.places, chat.userId, () => null)));
+  }
+
   private aboutYouCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number) {
     if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
     const tool = this.suggestions.tool({
