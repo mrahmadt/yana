@@ -5,6 +5,7 @@ import { AiController } from './ai/ai.controller';
 import { AiService } from './ai/ai.service';
 import { ModelCatalogService } from './ai/model-catalog';
 import { AskWork } from './asks/ask';
+import { BackgroundAsks } from './asks/background';
 import { AssistantsController } from './assistants/assistants.controller';
 import { createAuth } from './auth';
 import { ChatController } from './chat/chat.controller';
@@ -113,6 +114,7 @@ export class AppModule {
         ManualRuns,
         RoutineWork,
         AskWork,
+        BackgroundAsks,
         FilesService,
         DescribeService,
         ComputersService,

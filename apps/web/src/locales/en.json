@@ -1169,6 +1169,14 @@
     "askedDirect": "You asked in <name>{{name}}</name>’s chat",
     "replyTo": "Reply to <name>{{name}}</name>",
     "answerNow": "Answer now",
+    "background": {
+      "finished": "{{name}} finished: {{task}}",
+      "failed": "{{name}} couldn’t finish: {{task}}",
+      "stop": "Stop",
+      "stopLabel": "Stop asking {{name}}",
+      "stopping": "Stopping…",
+      "stopped": "Stopped"
+    },
     "askedCount_one": "Asked {{count}} assistant",
     "askedCount_other": "Asked {{count}} assistants",
     "answeringNow": "Leaving it out…",
@@ -1229,7 +1237,9 @@
       "apiKeyHint": "your assistants can use it, never see it",
       "noteHint": "only you can see it",
       "placeholder": "[saved in the vault as “{{title}}”]"
-    }
+    },
+    "computerRebuilt": "The computer was rebuilt: programs installed with sudo are gone.",
+    "computerUpdated": "The computer was updated: programs installed with sudo are gone."
   },
   "savedReplies": {
     "title": "Saved replies",
@@ -1491,7 +1501,7 @@
     "computers": {
       "loading": "Loading computer settings…",
       "intro": "These settings apply to every computer on this server. A computer that is awake takes a new size at its next start.",
-      "sizeTitle": "Size of new computers",
+      "sizeTitle": "Default size",
       "machine": "This server has {{cpus}} CPUs and {{memory}} GB of memory for computers.",
       "sizes": {
         "small": "Small",
@@ -1514,7 +1524,8 @@
       "machines": {
         "title": "Machines",
         "text": "Other servers that run computers for this one can be added once computers are built."
-      }
+      },
+      "sizeIntro": "Each assistant uses this size unless its Computer settings choose another."
     }
   },
   "assistantSettings": {
@@ -1608,7 +1619,8 @@
         "starting": "This takes a few seconds.",
         "ready": "It goes to sleep when it is not used for a while.",
         "asleep": "Its files are kept. It wakes in a few seconds.",
-        "disabled": "Turn on Own computer to start it."
+        "disabled": "Turn on Own computer to start it.",
+        "alwaysOn": "It is Always on: it does not go to sleep. Turn off Always on to stop it."
       },
       "off": {
         "not-set-up": "Computers are off on this server. Run ./install.sh on the server to turn them on.",
@@ -1618,7 +1630,22 @@
       },
       "start": "Start",
       "stop": "Stop",
-      "loading": "Loading the computer…"
+      "loading": "Loading the computer…",
+      "alwaysOn": "Always on",
+      "alwaysOnText": "The computer does not go to sleep when it is not used, so long jobs and servers keep running. It keeps its memory all the time.",
+      "size": "Size",
+      "sizeText": "A new size applies the next time the computer starts.",
+      "sizeDefault": "Default ({{size}})",
+      "sizeTooBig": "{{size}} (does not fit this server)",
+      "problemText": "{{problem}}. {{name}} keeps working without its computer.",
+      "restart": "Restart",
+      "rebuild": "Rebuild computer",
+      "rebuildTitle": "Rebuild computer",
+      "rebuildText": "Gives {{name}} a new system, as after an update of Yana. Files in its home and the shared folder stay. Programs installed with sudo are gone.",
+      "rebuildConfirmTitle": "Rebuild {{name}}’s computer?",
+      "rebuildConfirm": "It gets a new system. Files in its home and the shared folder stay. Programs installed with sudo are gone, and a command that is running stops.",
+      "problemMark": "Computer problem",
+      "stopAlwaysOn": "Turn off Always on to stop it"
     }
   },
   "newSpace": {
