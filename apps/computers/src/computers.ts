@@ -5,7 +5,7 @@ import { bridgeName, computerName, freeSubnet, homeVolume, IMAGE, LABEL, network
 // A failure the main server shows to people: `code` says which.
 export class ComputerError extends Error {
   constructor(
-    readonly code: 'no-room' | 'image' | 'docker' | 'not-ready' | 'not-ours' | 'busy' | 'asleep',
+    readonly code: 'no-room' | 'image' | 'docker' | 'not-ready' | 'not-ours' | 'busy' | 'asleep' | 'lost',
     message: string,
   ) {
     super(message);
@@ -283,25 +283,34 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
         throw new ComputerError('asleep', 'The computer is not running');
       // Stopped before it began: the runner ends it as it starts.
       if (signal?.aborted) stop();
-      const answer = await docker.exec(
-        name,
-        ['yana-run', spec.runId, spec.cwd, String(spec.timeoutSeconds), spec.command],
-        {
-          user: 'yana',
-          env: [
-            'HOME=/home/yana',
-            'USER=yana',
-            'LANG=C.UTF-8',
-            'TERM=dumb',
-            // Programs installed for yana (pip --user, uv tool, pipx) are found too.
-            'PATH=/home/yana/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-            `TZ=${spec.timeZone}`,
-          ],
-          // The runner is silent until the command ends; a minute more for the end of a stopped one.
-          timeoutMs: (spec.timeoutSeconds + 60) * 1000,
-        },
-      );
-      return parseRun(answer.output);
+      // From here the command may have run: a failure says that its result is unknown, not that it did not run.
+      let answer: { code: number; output: string };
+      try {
+        answer = await docker.exec(
+          name,
+          ['yana-run', spec.runId, spec.cwd, String(spec.timeoutSeconds), spec.command],
+          {
+            user: 'yana',
+            env: [
+              'HOME=/home/yana',
+              'USER=yana',
+              'LANG=C.UTF-8',
+              'TERM=dumb',
+              // Programs installed for yana (pip --user, uv tool, pipx) are found too.
+              'PATH=/home/yana/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games',
+              `TZ=${spec.timeZone}`,
+            ],
+            // The runner is silent until the command ends; a minute more for the end of a stopped one.
+            timeoutMs: (spec.timeoutSeconds + 60) * 1000,
+          },
+        );
+        return parseRun(answer.output);
+      } catch (error) {
+        throw new ComputerError(
+          'lost',
+          `Its result did not come back: ${error instanceof Error ? error.message : error}`,
+        );
+      }
     } finally {
       signal?.removeEventListener('abort', stop);
     }

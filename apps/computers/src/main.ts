@@ -12,6 +12,7 @@ const STATUS = {
   busy: 409,
   'not-ours': 409,
   asleep: 409,
+  lost: 502,
   image: 503,
   docker: 503,
   'not-ready': 504,
