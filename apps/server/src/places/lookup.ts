@@ -34,7 +34,7 @@ export function coordinatesIn(text: string): PlaceFound | null {
 }
 
 const SHORT_HOSTS = new Set(['maps.app.goo.gl', 'goo.gl']);
-const isGoogle = (host: string) => /(^|\.)google\.[a-z.]+$/.test(host);
+const isGoogle = (host: string) => /(^|\.)google\.(com|[a-z]{2,3}|com?\.[a-z]{2})$/.test(host);
 
 // The pin of a long Google Maps link: the place's own point (!3d…!4d…), or the query of a search or directions link,
 // or coordinates in /search/ or /place/. The @lat,lng of a link is where the map was centered, not the pin: not used.
@@ -46,7 +46,12 @@ export function pinOfLink(raw: string): PlaceFound | null {
     return null;
   }
   if (!isGoogle(url.hostname)) return null;
-  const all = decodeURIComponent(url.pathname + url.search);
+  let all: string;
+  try {
+    all = decodeURIComponent(url.pathname + url.search);
+  } catch {
+    return null;
+  }
   const data = [...all.matchAll(new RegExp(`!3d(${NUMBER})!4d(${NUMBER})`, 'g'))].at(-1);
   if (data) return pair(data[1], data[2]);
   for (const key of ['q', 'query', 'destination', 'daddr'])
@@ -54,7 +59,7 @@ export function pinOfLink(raw: string): PlaceFound | null {
       const found = coordinatesIn(value.replace(/^loc:/, ''));
       if (found) return found;
     }
-  const path = /\/maps\/(?:search|place)\/([^/]+)/.exec(decodeURIComponent(url.pathname))?.[1];
+  const path = /\/maps\/(?:search|place)\/([^/]+)/.exec(all.split('?')[0] ?? '')?.[1];
   return path ? coordinatesIn(path.replace(/\+/g, ' ')) : null;
 }
 
@@ -77,6 +82,7 @@ async function google(text: string, key: string, send: Send): Promise<PlaceFound
   const answer = await send(url, {});
   let body: {
     status?: string;
+    error_message?: string;
     results?: { formatted_address?: string; geometry?: { location?: { lat: number; lng: number } } }[];
   };
   try {
@@ -85,8 +91,11 @@ async function google(text: string, key: string, send: Send): Promise<PlaceFound
     throw new LookupError('Google gave an answer that could not be read. Try again later.');
   }
   if (body.status === 'ZERO_RESULTS') return [];
+  // Google's reason (billing off, API not enabled) helps the admin; it never holds the key.
   if (body.status === 'REQUEST_DENIED')
-    throw new LookupError('Google refused the key. An admin can check it under Server → Places.');
+    throw new LookupError(
+      `Google refused the key${body.error_message ? `: ${body.error_message.replaceAll(key, '…').slice(0, 300)}` : '.'} An admin can check it under Server → Places.`,
+    );
   if (body.status !== 'OK') throw new LookupError('Google could not look up the address now. Try again later.');
   return (body.results ?? [])
     .flatMap((row) => {

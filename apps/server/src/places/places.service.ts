@@ -11,6 +11,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, NotFoundExc
 import { and, asc, count, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { places } from '../db/schema';
+import { kindOf } from '../quiet-errors';
 import { SettingsStore } from '../settings/settings-store';
 import { DB } from '../tokens';
 import { LookupError, lookUp, type Send } from './lookup';
@@ -29,9 +30,7 @@ export const placeView = (row: Row): Place => ({
 });
 
 const taken = (name: string) => new ConflictException(`You already have a place named “${name}”. Choose another name.`);
-const isTaken = (error: unknown) =>
-  (error as { code?: string; cause?: { code?: string } })?.code === '23505' ||
-  (error as { cause?: { code?: string } })?.cause?.code === '23505';
+const isTaken = (error: unknown) => kindOf(error) === '23505';
 
 // A person's saved places, and the server's address lookup.
 @Injectable()
@@ -60,24 +59,20 @@ export class PlacesService {
   }
 
   async create(userId: string, input: PlaceInput): Promise<Place> {
-    return this.db.transaction(async (tx) => {
-      // One person's saves wait for each other here, so that two at once cannot pass the limit.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`places:${userId}`}))`);
-      const [row] = await tx.select({ n: count() }).from(places).where(eq(places.userId, userId));
-      if ((row?.n ?? 0) >= PLACES_MAX)
-        throw new BadRequestException(`You can save up to ${PLACES_MAX} places. Delete one first.`);
-      try {
-        const [saved] = await tx
-          .insert(places)
-          .values({ userId, ...input })
-          .returning();
-        if (!saved) throw new Error('The place was not saved');
-        return placeView(saved);
-      } catch (error) {
-        if (isTaken(error)) throw taken(input.name);
-        throw error;
-      }
-    });
+    const [row] = await this.db.select({ n: count() }).from(places).where(eq(places.userId, userId));
+    if ((row?.n ?? 0) >= PLACES_MAX)
+      throw new BadRequestException(`You can save up to ${PLACES_MAX} places. Delete one first.`);
+    try {
+      const [saved] = await this.db
+        .insert(places)
+        .values({ userId, ...input })
+        .returning();
+      if (!saved) throw new Error('The place was not saved');
+      return placeView(saved);
+    } catch (error) {
+      if (isTaken(error)) throw taken(input.name);
+      throw error;
+    }
   }
 
   async update(userId: string, id: string, change: PlaceUpdate): Promise<Place> {

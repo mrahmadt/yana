@@ -2580,7 +2580,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       }),
       ...memory?.tools,
       ...(run.choices.openWork && openWorkTools(this.openWork, assistant.id, person.id)),
-      ...(run.choices.places && placesTools(this.places, person.id)),
+      ...(run.choices.places &&
+        placesTools(
+          this.places,
+          person.id,
+          () =>
+            retry ??
+            (taskHasAttachment || earlierRead || run.outsideRead || run.sources.length || run.tools.some(outside)
+              ? 'Ask the person to request this change separately, without reading outside material.'
+              : null),
+        )),
       ...(run.choices.reminderAt && {
         routine: routineTool(
           this.routines,

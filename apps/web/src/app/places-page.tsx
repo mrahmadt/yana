@@ -1,5 +1,6 @@
 import {
   mapsUrlOf,
+  PLACE_NAME_MAX,
   PLACE_RADIUS_MAX,
   PLACE_RADIUS_MIN,
   type Place,
@@ -18,6 +19,19 @@ import { OutLink } from '../i18n/links';
 import { SettingsPage, useSaved } from './settings-pages';
 
 const pointText = (point: { lat: number; lng: number }) => `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
+// What a lookup gives the dialog: one point to save, several to choose from, or none. A typed address is kept as the
+// place's address when the service gave none; coordinates and links are not an address.
+export function lookupOutcome(
+  result: PlaceLookup,
+  typed: string,
+): { point: PlaceFound } | { matches: PlaceFound[] } | { none: true } {
+  const [first, ...rest] = result.found;
+  if (!first) return { none: true };
+  if (rest.length > 0) return { matches: result.found };
+  const kept = result.source === 'google' || result.source === 'openstreetmap' ? typed.trim() : null;
+  return { point: { ...first, address: first.address ?? kept } };
+}
+
 // The browser gives the device's location only on a secure page (HTTPS or this computer).
 const canLocate = () => typeof window !== 'undefined' && window.isSecureContext && 'geolocation' in navigator;
 
@@ -133,11 +147,13 @@ function PlaceDialog({
     setError(null);
     setMatches([]);
     try {
-      const result = await api<PlaceLookup>('POST', '/api/places/lookup', { text: where.trim() });
-      const [first, ...rest] = result.found;
-      if (!first) setError(t('places.dialog.noMatch'));
-      else if (rest.length > 0) setMatches(result.found);
-      else setPoint({ ...first, address: first.address ?? (result.source === 'link' ? null : where.trim()) });
+      const outcome = lookupOutcome(
+        await api<PlaceLookup>('POST', '/api/places/lookup', { text: where.trim() }),
+        where,
+      );
+      if ('none' in outcome) setError(t('places.dialog.noMatch'));
+      else if ('matches' in outcome) setMatches(outcome.matches);
+      else setPoint(outcome.point);
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -195,7 +211,7 @@ function PlaceDialog({
             <input
               {...props}
               className="input"
-              maxLength={60}
+              maxLength={PLACE_NAME_MAX}
               value={name}
               onChange={(event) => setName(event.target.value)}
             />
@@ -327,7 +343,9 @@ export function ServerPlacesPage() {
       title={t('settings.pages.server.places')}
       intro={t('places.server.intro')}
     >
-      {!saved.data ? (
+      {saved.isError ? (
+        <Notice tone="error">{errorText(saved.error)}</Notice>
+      ) : !saved.data ? (
         <Loading label={t('places.server.loading')} page />
       ) : (
         <form

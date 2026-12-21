@@ -47,7 +47,12 @@ beforeAll(async () => {
               { lat: '1', lon: '1', display_name: 'One' },
               { lat: '2', lon: '2', display_name: 'Two' },
             ]
-          : [{ lat: '3.5', lon: '4.5', display_name: 'OSM Street' }],
+          : url.includes('Same')
+            ? [
+                { lat: '7.00000', lon: '8.00000', display_name: 'Tower A' },
+                { lat: '7.00003', lon: '8.00004', display_name: 'Tower A entrance' },
+              ]
+            : [{ lat: '3.5', lon: '4.5', display_name: 'OSM Street' }],
       ),
     };
   };
@@ -108,7 +113,8 @@ describe('places', () => {
 
   it('gives the assistant tools that save from an address, ask between matches, rename and delete after approval', async () => {
     const [row] = (await yana.db.pool.query(`select id from "user" where email = 'sam@example.com'`)).rows;
-    const tools = placesTools(service, row.id);
+    let outside: string | null = null;
+    const tools = placesTools(service, row.id, () => outside);
     const run = (name: string, input: unknown) =>
       tools[name]?.run(input, { signal: new AbortController().signal }) ?? Promise.reject(new Error(name));
 
@@ -119,7 +125,26 @@ describe('places', () => {
     });
     const choice = await run('place_save', { name: 'Shop', where: 'Two matches' });
     expect(choice.output).toMatchObject({ saved: false, matches: [{ address: 'One' }, { address: 'Two' }] });
+    // Later replies see only the line: it holds the matches to choose from.
+    expect(choice.summary).toBe('Found 2 matches, none saved: 1. One (1.00000, 1.00000) · 2. Two (2.00000, 2.00000)');
+    const same = await run('place_save', { name: 'Tower', where: 'Same tower' });
+    expect(same).toMatchObject({
+      summary: 'Saved place: Tower (7.00000, 8.00000, 150 m)',
+      output: { saved: { address: 'Tower A' } },
+    });
+    expect((await run('place_delete', { name: 'Tower' })).status).toBe('done');
     expect((await admin.get('/api/places')).json.map((p: { name: string }) => p.name)).not.toContain('Shop');
+    const chosen = await run('place_save', { name: 'Shop', lat: 2, lng: 2, address: 'Two' });
+    expect(chosen.output).toMatchObject({ saved: { name: 'Shop', lat: 2, address: 'Two' } });
+    expect((await run('place_update', { name: 'Shop', lat: 9 })).status).toBe('failed');
+    // After reading outside material, a change waits for the person's own request.
+    outside = 'Ask the person to request this change separately, without reading outside material.';
+    const refused = await run('place_update', { name: 'Shop', newName: 'Moved' });
+    expect(refused).toMatchObject({ status: 'failed', output: { error: outside } });
+    expect((await run('place_save', { name: 'Elsewhere', lat: 1, lng: 1 })).status).toBe('failed');
+    expect((await run('places_list', {})).status).toBe('done');
+    outside = null;
+    expect((await run('place_delete', { name: 'Shop' })).status).toBe('done');
     const fromLink = await run('place_save', {
       name: 'Cafe',
       where: 'https://www.google.com/maps/place/C/data=!3d5.5!4d6.5',
@@ -135,5 +160,6 @@ describe('places', () => {
     expect((await run('place_delete', { name: 'Work' })).status).toBe('failed');
     const listed = await run('places_list', {});
     expect(listed.output).toMatchObject({ places: [{ name: 'Cafe' }, { name: 'Home' }] });
+    expect(listed.summary).toBe('Saved places: Cafe (5.50000, 6.50000, 150 m) · Home (24.70000, 46.60000, 150 m)');
   });
 });
