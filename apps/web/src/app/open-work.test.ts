@@ -37,6 +37,7 @@ type Props = {
   items?: { label: string; onSelect: () => void }[];
   checked?: boolean;
   label?: string;
+  action?: ReactNode;
 };
 let drawn: ReactNode = null;
 function Capture(props: Parameters<typeof OpenWorkList>[0]) {
@@ -50,6 +51,7 @@ function elements(onChange: (change: OpenWorkChange) => void): ReactElement<Prop
     if (Array.isArray(node)) return node.forEach(walk);
     if (!isValidElement<Props>(node)) return;
     found.push(node);
+    walk(node.props.action);
     walk(node.props.children);
   };
   walk(drawn);
@@ -80,6 +82,7 @@ describe('the Open work page', () => {
     expect(html).toContain('Open · 2');
     expect(html.indexOf('Compare the three laptops')).toBeLessThan(html.indexOf('Plan the Istanbul weekend'));
     expect(html).toContain('Waiting for Omar’s budget.');
+    expect(html).toContain('Added Tue, Dec 15');
     expect(html).toMatch(/<button type="button" class="button tonal disclosure" aria-expanded="false"[^>]*>Done · 1/);
     // The done group is there, hidden until opened, with its day, Clear done and the 30-day line.
     const folded = html.slice(html.indexOf('Done · 1'));
@@ -109,7 +112,7 @@ describe('the Open work page', () => {
     expect(html.split('Open work is full.')).toHaveLength(2);
     const cleared = draw({ failed: outcomeOf(items, { kind: 'clear' }, { ok: false, line: 'Try again.' }).failed });
     expect(cleared).toMatch(
-      /id="open-work-clear"[\s\S]*Clear done<\/button><\/div><p class="field-error" role="alert">Try again.<\/p>/,
+      /id="open-work-clear"[\s\S]*Clear done<\/button>[\s\S]*<p class="field-error" role="alert">Try again.<\/p><p class="supporting">Done items/,
     );
   });
 

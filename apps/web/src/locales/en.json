@@ -88,6 +88,7 @@
     "open_other": "Open · {{count}}",
     "done_one": "Done · {{count}}",
     "done_other": "Done · {{count}}",
+    "addedOn": "Added {{date}}",
     "doneOn": "Done {{date}}",
     "reminder": "Reminder: <when></when>",
     "empty": "Nothing open",
