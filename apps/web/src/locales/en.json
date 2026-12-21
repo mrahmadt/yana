@@ -1173,6 +1173,8 @@
     "askedDirect": "You asked in <name>{{name}}</name>’s chat",
     "replyTo": "Reply to <name>{{name}}</name>",
     "answerNow": "Answer now",
+    "askedCount_one": "Asked {{count}} assistant",
+    "askedCount_other": "Asked {{count}} assistants",
     "answeringNow": "Leaving it out…",
     "mention": {
       "title": "Assistants to ask",

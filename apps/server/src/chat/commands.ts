@@ -6,6 +6,7 @@ import type {
   ChatUsage,
   CompactResult,
   FindMessages,
+  ReplyCost,
   ResetPreview,
 } from '@app/contracts';
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
@@ -13,8 +14,9 @@ import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import { AboutYouSuggestions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
 import type { Db } from '../db';
-import { aiUsage, chatSummaries, chats, messages } from '../db/schema';
+import { aiUsage, assistants, chatSummaries, chats, messages } from '../db/schema';
 import { MemoryService } from '../memory/memory.service';
+import { UsageService } from '../settings/usage.service';
 import { DB } from '../tokens';
 import { ChatService } from './chat.service';
 import { messageContains } from './chat-search';
@@ -39,6 +41,7 @@ export class ChatCommands {
     @Inject(SummaryService) private readonly summaries: SummaryService,
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(AboutYouSuggestions) private readonly suggestions: AboutYouSuggestions,
+    @Inject(UsageService) private readonly usageTotals: UsageService,
   ) {}
 
   // Serialize changes to history with Send, Try again and Keep going. Summary work includes learning after a reply.
@@ -217,6 +220,25 @@ export class ChatCommands {
       return { input: row.input, output: row.output, cacheRead: row.cacheRead, cacheWrite: row.cacheWrite };
     };
     return { timeZone: zone, today: await totals(true), overall: await totals(false) };
+  }
+
+  // What a finished reply took with the asks it made (the cost line under it).
+  async replyCost(userId: string, chatId: string, messageId: string): Promise<ReplyCost> {
+    await this.chat.own(userId, chatId);
+    const [reply] = await this.db
+      .select({ createdAt: messages.createdAt, endedAt: messages.endedAt, spaceId: assistants.spaceId })
+      .from(messages)
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .innerJoin(assistants, eq(assistants.id, chats.assistantId))
+      .where(and(eq(messages.id, messageId), eq(messages.chatId, chatId), eq(messages.role, 'assistant')));
+    if (!reply?.endedAt) throw new NotFoundException('This reply has not ended');
+    // Its calls are made while it is written (Keep going moves its end); a minute more for rows written just after it.
+    return this.usageTotals.byReply(
+      reply.spaceId,
+      messageId,
+      reply.createdAt,
+      new Date(reply.endedAt.getTime() + 60_000),
+    );
   }
 
   async find(userId: string, chatId: string, { text, before }: FindMessages): Promise<ChatMatches> {

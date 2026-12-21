@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { MessageFile } from './files';
 import type { EffortLevel, MemorySettings } from './index';
 import type { RoutineFailure, RoutineProposal, RoutineSchedule } from './routines';
+import type { UsageTotals } from './usage';
 import type { VaultKeyAsk } from './vault';
 
 // The assistant chat: its messages, what a page is told while it is open, and how a page puts the two together.
@@ -43,6 +44,10 @@ export type ChatTokens = {
   cacheWrite: number | null;
 };
 export type ChatUsage = { timeZone: string; today: ChatTokens; overall: ChatTokens };
+
+// What a reply of the main assistant took with the asks it made: `asked`, how many other assistants made a model call
+// for it; the totals as on the Usage pages.
+export type ReplyCost = UsageTotals & { asked: number };
 
 export type CompactResult = { status: 'compacted' | 'nothing' | 'changed' | 'failed' };
 

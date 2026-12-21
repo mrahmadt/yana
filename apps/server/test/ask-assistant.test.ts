@@ -250,6 +250,26 @@ describe('asking another assistant', () => {
       );
       expect(rows[0].n).toBe(1);
     });
+    // The cost line: Nora's two calls and Travel's one, one assistant asked.
+    const noraChat: string = (await owner.get(`/api/assistants/${nora}/chat`)).json.chatId;
+    await vi.waitFor(async () => {
+      const cost = await owner.get(`/api/chats/${noraChat}/messages/${replyId}/cost`);
+      expect(cost.json).toMatchObject({ asked: 1, calls: 3 });
+    });
+    // Learning after the reply names it too, but is not what the reply took.
+    await yana.db.pool.query(
+      `insert into ai_usage (kind, assistant_id, space_id, user_id, chat_id, message_id, model, input, output, cost)
+       select 'learn', assistant_id, space_id, user_id, chat_id, message_id, model, 500, 50, cost
+       from ai_usage where message_id = $1 and kind = 'reply' limit 1`,
+      [replyId],
+    );
+    expect((await owner.get(`/api/chats/${noraChat}/messages/${replyId}/cost`)).json).toMatchObject({ calls: 3 });
+    // A reply of another chat, or another person: not found.
+    expect((await owner.get(`/api/chats/${noraChat}/messages/${card?.id}/cost`)).status).toBe(404);
+    await owner.post('/api/people', { name: 'Sara', email: 'sara@example.com', password: 'sara password 1' });
+    const sara = yana.browser();
+    await sara.post('/api/auth/sign-in/email', { email: 'sara@example.com', password: 'sara password 1' });
+    expect((await sara.get(`/api/chats/${noraChat}/messages/${replyId}/cost`)).status).toBe(404);
     // Later, Travel's own chat reads the exchange as quoted data.
     const later = await send(travel, 'What did you find?');
     await ended(travel, later.replyId);
@@ -350,6 +370,7 @@ describe('asking another assistant', () => {
       mainId: nora,
       mainName: 'Nora',
       workflowId: 'reply:w:1',
+      replyId: '00000000-0000-0000-0000-000000000000',
       team: [{ id: travel, name: 'Travel', about: '' }],
     });
     const outcome = await tool.run(

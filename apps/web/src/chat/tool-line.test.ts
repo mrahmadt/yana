@@ -1,10 +1,11 @@
 import type { ChatMessage, ToolCall } from '@app/contracts';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { startI18n } from '../i18n';
-import { AnswerNow, pictureGalleries, Reply, ReplyTo, ToolLine } from './chat-view';
+import { AnswerNow, AskCost, pictureGalleries, Reply, ReplyTo, ToolLine } from './chat-view';
 import { mentionOptions } from './mention-menu';
 
 beforeAll(() => startI18n(['en']));
@@ -246,5 +247,26 @@ describe('asking another assistant', () => {
     expect(left).toContain('tool-line refused');
     expect(left).toContain('lucide-ban');
     expect(left).not.toContain('Open <bdi>Travel</bdi>');
+  });
+
+  it('says under a reply that asked how many assistants it asked and what it took', () => {
+    const message = { id: 'r1', attempt: 1, status: 'complete' } as ChatMessage;
+    const line = (cost: Record<string, unknown>) => {
+      const client = new QueryClient();
+      client.setQueryData(['reply-cost', 'r1', 1, 'complete'], cost);
+      return renderToStaticMarkup(
+        createElement(QueryClientProvider, { client }, createElement(AskCost, { chatId: 'c1', message })),
+      );
+    };
+    const totals = { calls: 3, input: 9000, output: 400, cacheRead: null, cacheWrite: null, unpriced: 0 };
+    expect(line({ ...totals, asked: 2, usd: '0.04' })).toMatch(
+      /Asked 2 assistants.*9,400 tokens.*Estimated cost: \$0\.04/,
+    );
+    expect(line({ ...totals, asked: 1, usd: '0.004', unpriced: 1 })).toMatch(
+      /Asked 1 assistant<.*Partial estimate: Less than \$0\.01/,
+    );
+    expect(line({ ...totals, asked: 1, usd: null })).toMatch(/Asked 1 assistant<.*9,400 tokens.*No price/);
+    expect(line({ ...totals, asked: 2, usd: null, input: null, output: null })).toBe('');
+    expect(line({ ...totals, asked: 0, usd: null })).toBe('');
   });
 });
