@@ -5,7 +5,6 @@ packages:
 allowBuilds:
   "@swc/core": false
   cpu-features: false
-  electron: true
   esbuild: false
   protobufjs: false
   ssh2: false
