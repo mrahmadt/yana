@@ -44,6 +44,7 @@ export function AssistantPage() {
     const others = assistants.filter((item) => item.id !== listed.id).slice(0, 20);
     const labels = teamLabels(others.map((item) => item.name));
     return others.map((item, index) => ({
+      id: item.id,
       label: labels[index] ?? item.name,
       about: item.about.trim().split('\n')[0] ?? '',
     }));

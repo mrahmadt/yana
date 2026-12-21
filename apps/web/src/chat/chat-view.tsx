@@ -388,14 +388,22 @@ export function ChatView({
   );
 
   const mentionMenu = useMentionMenu(box, draft, setDraft, team ?? []);
-  // Reply to another assistant's answer: its name goes at the start of the message.
+  // Reply to another assistant's answer: its name goes at the start of the message, in place of another.
   const replyTo = useMemo(
     () =>
       team?.length
-        ? (name: string) => {
-            const text = `@${name} `;
-            setDraft((old) => (old.trimStart().startsWith('@') ? text : `${text}${old}`));
-            box.current?.focus();
+        ? {
+            can: (id: string) => team.some((member) => member.id === id),
+            reply: (id: string) => {
+              const member = team.find((each) => each.id === id);
+              if (!member) return;
+              setDraft((old) => {
+                const text = old.trimStart();
+                const named = team.find((each) => text.toLowerCase().startsWith(`@${each.label.toLowerCase()} `));
+                return `@${member.label} ${named ? text.slice(named.label.length + 2) : text}`;
+              });
+              box.current?.focus();
+            },
           }
         : null,
     [team],
@@ -1272,7 +1280,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
 // The assistant whose chat this is, for the links of its calls (Open work).
 export const ChatAssistant = createContext<string | null>(null);
 // In the main assistant's chat: starts a message to another assistant, by its name.
-export const ReplyTo = createContext<((name: string) => void) | null>(null);
+export const ReplyTo = createContext<{ can: (id: string) => boolean; reply: (id: string) => void } | null>(null);
 
 type PagePicture = { url: string; alt: string };
 
@@ -1524,9 +1532,13 @@ function CallLine({
           {answer && (
             <div className="ask-answer">
               <Markdown text={answer} />
-              {replyTo && call.ask && (
+              {replyTo && call.ask && replyTo.can(call.ask.assistantId) && (
                 <p>
-                  <button type="button" className="link-button" onClick={() => call.ask && replyTo(call.ask.name)}>
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() => call.ask && replyTo.reply(call.ask.assistantId)}
+                  >
                     <Trans i18nKey="chat.replyTo" values={{ name: call.ask.name }} components={{ name: <bdi /> }} />
                   </button>
                 </p>

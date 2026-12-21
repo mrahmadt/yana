@@ -180,7 +180,11 @@ describe('asking another assistant', () => {
       ask: { ...asked.ask, assistantId: 'travel-1', name: 'Travel', direct: true },
     };
     const html = inSpace(
-      createElement(ReplyTo.Provider, { value: () => {} }, createElement(ToolLine, { call: direct })),
+      createElement(
+        ReplyTo.Provider,
+        { value: { can: (id) => id === 'travel-1', reply: () => {} } },
+        createElement(ToolLine, { call: direct }),
+      ),
     );
     expect(html).toContain('aria-expanded="true"');
     expect(html).not.toMatch(/class="tool-line-more" hidden/);
@@ -210,9 +214,9 @@ describe('asking another assistant', () => {
 
   it('offers the assistants whose name fits what follows @, until the message goes on', () => {
     const team = [
-      { label: 'Travel', about: 'Trips' },
-      { label: 'Travel Plus', about: '' },
-      { label: 'Money', about: 'Budget' },
+      { id: '1', label: 'Travel', about: 'Trips' },
+      { id: '2', label: 'Travel Plus', about: '' },
+      { id: '3', label: 'Money', about: 'Budget' },
     ];
     const labels = (draft: string) => mentionOptions(draft, team).map((member) => member.label);
     expect(labels('@')).toEqual(['Travel', 'Travel Plus', 'Money']);
