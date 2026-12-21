@@ -21,7 +21,11 @@ export function showNote(note: Note, onClick: () => void): Promise<boolean> {
       done(true);
       onClick();
     });
-    notification.on('close', () => done(false));
+    // On Windows a banner that fades into the Action Center also says close; it can still be clicked there. Only the
+    // person dismissing it ends it.
+    notification.on('close', (event) => {
+      if (event.reason === 'userCanceled') done(false);
+    });
     notification.on('failed', () => done(false));
     notification.show();
   });

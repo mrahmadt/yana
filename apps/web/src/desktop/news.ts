@@ -37,7 +37,7 @@ export function preview(text: string, length = 140): string {
     .replace(/\|/g, ' ')
     // Emphasis and code marks; an underscore only at the edge of a word, so snake_case stays.
     .replace(/\*+|`+|~~/g, '')
-    .replace(/(^|\W)_+|_+(?=\W|$)/g, '$1')
+    .replace(/(^|[^\p{L}\p{N}_])_+|_+(?=[^\p{L}\p{N}_]|$)/gu, '$1')
     .replace(/\s+/g, ' ')
     .trim();
   const chars = Array.from(plain);
@@ -77,9 +77,13 @@ export function tellNews({ assistantId, spaceId, name, news, text }: Teller): vo
         ? i18n.t('desktop.news.needsYouText')
         : i18n.t('desktop.news.couldntFinishText');
   // One notification per assistant: a newer one replaces the older.
-  void shell.notify({ title, body, tag: `yana-${assistantId}`, silent: news === 'replied' }).then((clicked) => {
-    if (!clicked || !spaceId) return;
-    window.history.pushState(null, '', `/s/${spaceId}/a/${assistantId}`);
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  });
+  shell
+    .notify({ title, body, tag: `yana-${assistantId}`, silent: news === 'replied' })
+    .then((clicked) => {
+      if (!clicked || !spaceId) return;
+      window.history.pushState(null, '', `/s/${spaceId}/a/${assistantId}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    })
+    // A notification that could not be shown is not worth an error on the page.
+    .catch(() => {});
 }
