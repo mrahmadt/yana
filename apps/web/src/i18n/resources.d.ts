@@ -373,7 +373,7 @@ export default interface Resources {
         "title": "Connect to your Yana server",
         "unreachable": "Nothing answered at this address. Check the address, and check that the server is on and that this computer can reach it."
       },
-      "localNetwork": "On a Mac, also check System Settings › Privacy & Security › Local Network, and turn on Yana.",
+      "localNetwork": "Also check System Settings › Privacy & Security › Local Network, and turn on Yana.",
       "unreachable": {
         "change": "Change server",
         "retry": "Try again",

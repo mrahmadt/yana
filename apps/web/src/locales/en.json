@@ -2582,6 +2582,6 @@
       "retry": "Try again",
       "change": "Change server"
     },
-    "localNetwork": "On a Mac, also check System Settings › Privacy & Security › Local Network, and turn on Yana."
+    "localNetwork": "Also check System Settings › Privacy & Security › Local Network, and turn on Yana."
   }
 }

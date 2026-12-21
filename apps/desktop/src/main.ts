@@ -1,4 +1,4 @@
-import { join, normalize, sep } from 'node:path';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   app,
@@ -12,7 +12,8 @@ import {
   type WebPreferences,
 } from 'electron';
 import { type ConnectStart, checkServer } from './connect';
-import { allowPermission, linkTarget, serverOrigin } from './rules';
+import { electronFetcher } from './fetcher';
+import { allowPermission, linkTarget, pageFile, serverOrigin } from './rules';
 import { readSettings, writeSettings } from './settings';
 
 // Yana Desktop: the web screens of the person's own Yana server in a window of their own. The app's own pages (which
@@ -79,14 +80,36 @@ function answer(permission: string, requesting: string): boolean {
   return allowed;
 }
 
+// A server that does not answer at all (a home address away from home) would leave a blank window until the system
+// gives up, a minute or more; after this long the app says it cannot reach it.
+const LOAD_LIMIT_MS = 15_000;
+let loadTimer: NodeJS.Timeout | undefined;
+
+function stopWaiting(): void {
+  clearTimeout(loadTimer);
+  loadTimer = undefined;
+}
+
+// A load that fails or is stopped rejects; did-fail-load handles what matters.
+function load(address: string): void {
+  mainWindow?.loadURL(address).catch(() => {});
+}
+
 function showConnect(start: ConnectStart): void {
+  stopWaiting();
   connectStart = start;
-  void mainWindow?.loadURL(CONNECT_PAGE);
+  load(CONNECT_PAGE);
 }
 
 function showServer(): void {
-  if (server) void mainWindow?.loadURL(server);
-  else showConnect({ mode: 'enter' });
+  if (!server) return showConnect({ mode: 'enter' });
+  const waiting = server;
+  stopWaiting();
+  loadTimer = setTimeout(() => {
+    mainWindow?.webContents.stop();
+    showConnect({ mode: 'unreachable', server: waiting });
+  }, LOAD_LIMIT_MS);
+  load(server);
 }
 
 function openWindow(): void {
@@ -97,6 +120,12 @@ function openWindow(): void {
     if (isMainFrame && !aborted && server && serverOrigin(address) === server) {
       showConnect({ mode: 'unreachable', server });
     }
+  });
+  // The server's page arrived. The app's page leaves the window's history, so Back never returns to it.
+  mainWindow.webContents.on('did-navigate', (_event, address) => {
+    if (!server || serverOrigin(address) !== server) return;
+    stopWaiting();
+    mainWindow?.webContents.navigationHistory.clear();
   });
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -112,7 +141,7 @@ function fromConnectPage(event: IpcMainInvokeEvent): boolean {
 ipcMain.handle('connect:start', (event) => (fromConnectPage(event) ? connectStart : null));
 ipcMain.handle('connect:connect', async (event, address: unknown) => {
   if (!fromConnectPage(event) || typeof address !== 'string') return { ok: false, problem: 'invalid' };
-  const checked = await checkServer(address, net.fetch);
+  const checked = await checkServer(address, electronFetcher);
   if (!checked.ok) return checked;
   server = checked.server;
   writeSettings(SETTINGS, { server });
@@ -126,9 +155,9 @@ ipcMain.handle('connect:retry', (event) => {
 // The app's own page, from the files built into the app, and nothing outside them.
 function servePage(request: Request): Response | Promise<Response> {
   const url = new URL(request.url);
-  const file = normalize(join(RENDERER, decodeURIComponent(url.pathname)));
-  if (url.host !== 'connect' || !file.startsWith(RENDERER + sep)) return new Response(null, { status: 404 });
-  return net.fetch(pathToFileURL(file).toString());
+  const file = pageFile(url.host, url.pathname);
+  if (!file) return new Response(null, { status: 404 });
+  return net.fetch(pathToFileURL(join(RENDERER, file)).toString());
 }
 
 app.whenReady().then(() => {

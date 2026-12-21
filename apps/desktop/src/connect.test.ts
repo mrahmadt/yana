@@ -34,13 +34,9 @@ describe('isYanaStatus', () => {
   });
 });
 
-// A fetch that answers as the given server would, from the address it ends at after redirects.
-function answering(body: unknown, { status = 200, url = '' } = {}): Fetcher {
-  return async (input) => {
-    const response = new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
-    Object.defineProperty(response, 'url', { value: url || String(input) });
-    return response;
-  };
+// A Fetcher that answers as the given server would, from the address it ends at after redirects.
+function answering(body: unknown, endsAt = ''): Fetcher {
+  return async (url) => ({ url: endsAt || url, body });
 }
 
 describe('checkServer', () => {
@@ -48,31 +44,26 @@ describe('checkServer', () => {
 
   it('accepts a Yana server and keeps its origin', async () => {
     let asked = '';
-    const fetcher: Fetcher = async (input, init) => {
-      asked = String(input);
-      return answering(yana)(input, init);
+    const fetcher: Fetcher = async (url) => {
+      asked = url;
+      return answering(yana)(url);
     };
     expect(await checkServer('192.168.1.10:3000', fetcher)).toEqual({ ok: true, server: 'http://192.168.1.10:3000' });
     expect(asked).toBe('http://192.168.1.10:3000/api/setup/status');
   });
   it('takes the server from where redirects end', async () => {
-    const fetcher = answering(yana, { url: 'https://home.example.com/api/setup/status' });
+    const fetcher = answering(yana, 'https://home.example.com/api/setup/status');
     expect(await checkServer('home.example.com', fetcher)).toEqual({ ok: true, server: 'https://home.example.com' });
   });
   it('says what is wrong', async () => {
     const failing: Fetcher = async () => {
-      throw new TypeError('fetch failed');
+      throw new Error('net::ERR_CONNECTION_REFUSED');
     };
     expect(await checkServer('not an address', answering(yana))).toEqual({ ok: false, problem: 'invalid' });
     expect(await checkServer('192.168.1.10', failing)).toEqual({ ok: false, problem: 'unreachable' });
-    expect(await checkServer('192.168.1.1', answering('<html>Router</html>'))).toEqual({
-      ok: false,
-      problem: 'not-yana',
-    });
-    expect(await checkServer('192.168.1.1', answering(yana, { status: 404 }))).toEqual({
-      ok: false,
-      problem: 'not-yana',
-    });
+    expect(await checkServer('192.168.1.1', answering(null))).toEqual({ ok: false, problem: 'not-yana' });
+    // A redirect to something that is not a web address.
+    expect(await checkServer('192.168.1.1', answering(yana, 'file:///x'))).toEqual({ ok: false, problem: 'not-yana' });
   });
 });
 

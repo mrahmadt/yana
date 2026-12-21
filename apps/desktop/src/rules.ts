@@ -24,6 +24,21 @@ export function isYanaStatus(body: unknown): boolean {
   return typeof state === 'string' && typeof serverName === 'string';
 }
 
+// The relative path of a file of the app's own page for a yana-app:// address, or null when the address is of
+// another host or leaves the page's folder. The caller joins it to the folder.
+export function pageFile(host: string, pathname: string): string | null {
+  if (host !== 'connect') return null;
+  let path: string;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  const parts = path.split(/[/\\]+/).filter(Boolean);
+  if (parts.length === 0 || parts.some((part) => part === '..' || part === '.' || part.includes(':'))) return null;
+  return parts.join('/');
+}
+
 // Where a link goes: the server's own pages stay in Yana; web, mail and phone links open in the person's own apps;
 // anything else (files, other programs' links) goes nowhere.
 export type LinkTarget = 'yana' | 'outside' | 'refuse';
