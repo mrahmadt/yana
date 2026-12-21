@@ -4239,7 +4239,17 @@ a.file-row-name:hover {
   list-style: none;
   border: 1px solid var(--color-separator);
   border-radius: var(--radius-card);
-  overflow: hidden;
+}
+
+/* Rounded here rather than clipped on the list, so a row's menu can open past the card. */
+.routine-row:first-child {
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
+
+.routine-row:last-child {
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
 }
 
 .routine-row {

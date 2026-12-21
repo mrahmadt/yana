@@ -1398,7 +1398,7 @@ export default interface Resources {
         "account": "Applies in every space",
         "assistant": "Applies to this assistant",
         "server": "Applies to everyone",
-        "space": "Applies in this space"
+        "space": "Space"
       },
       "computers": {
         "cpus": "CPUs",
