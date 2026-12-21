@@ -5280,6 +5280,16 @@ a.file-row-name:hover {
   inline-size: min(75rem, calc(100vw - 2 * var(--gutter-compact)));
 }
 
+/* The header wraps on a phone: the title on its own line, the buttons under it. */
+.screen-dialog .dialog-header {
+  flex-wrap: wrap;
+}
+
+.screen-dialog .dialog-header h2 {
+  flex-basis: 14rem;
+  overflow-wrap: normal;
+}
+
 .screen-title {
   display: inline-flex;
   flex-wrap: wrap;
