@@ -56,6 +56,26 @@ describe('mergeMessages', () => {
     expect(mergeMessages([cancelled], [snoozed])[0]).toEqual(cancelled);
   });
 
+  it('keeps an ended background ask ended, whichever copy comes last', () => {
+    const line = (state: 'running' | 'stopped') =>
+      reply({
+        status: 'complete',
+        tools: [
+          {
+            id: 't1',
+            name: 'ask_assistant',
+            offset: 0,
+            status: 'done',
+            summary: 'Asked Travel in the background',
+            ask: { assistantId: 'a1', name: 'Travel', background: { id: 'w:t1', state } },
+          },
+        ],
+      });
+    const state = (messages: ChatMessage[]) => messages[0]?.tools[0]?.ask?.background?.state;
+    expect(state(mergeMessages([line('running')], [line('stopped')]))).toBe('stopped');
+    expect(state(mergeMessages([line('stopped')], [line('running')]))).toBe('stopped');
+  });
+
   it('adds new messages in the order of the chat', () => {
     expect(mergeMessages([reply()], [question]).map((message) => message.id)).toEqual(['q1', 'r1']);
   });
