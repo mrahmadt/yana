@@ -685,6 +685,27 @@ export default interface Resources {
         "updated": "Updated",
         "version": "Version"
       },
+      "accounts": {
+        "add": "Add another account",
+        "addAction": "Add account",
+        "addTitle": "Add another account",
+        "firstHint": "With two accounts, each needs a label, as Work or Personal.",
+        "firstLabel": "Label for your first account",
+        "keyNone": "No key",
+        "keySaved": "Key saved, never shown again",
+        "label": "Label",
+        "labelHint": "What you and the assistant call this account. Each account of a server needs its own.",
+        "more": "More for {{name}}",
+        "newLabel": "Label for the new account",
+        "remove": "Remove account",
+        "removeText": "Its key and its rules are deleted. Assistants can no longer use this account.",
+        "removeTitle": "Remove {{name}}?",
+        "rename": "Rename",
+        "renameTitle": "Rename the account",
+        "text": "Each account has its own key. With two or more, the assistant names the account to use by its label, and every assistant with this server can use all of them.",
+        "title": "Accounts",
+        "unlabelled": "Your account"
+      },
       "assistants": {
         "text": "Choose which assistants of {{space}} use this plugin.",
         "title": "Assistants"
@@ -763,9 +784,6 @@ export default interface Resources {
         "headerHint": "Only if the server asks for a key: the header that carries it, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
         "headerName": "Key header (optional)",
         "headerValue": "Key",
-        "key": "Key",
-        "keyNone": "None",
-        "keySaved": "Saved, never shown again",
         "lastError": "Last problem, {{when}}:",
         "leftOut": "Not offered to assistants:",
         "more": "The server has more tools than Yana reads; the first {{count}} are listed.",
@@ -779,7 +797,8 @@ export default interface Resources {
           "block": "Block"
         },
         "ruleLabel": "What {{name}} does",
-        "rules": "Choose what each tool does: Ask first, Allow or Block. An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. An assistant is offered at most {{count}} server tools in a reply.",
+        "ruleOnLabel": "What {{name}} does on {{account}}",
+        "rules": "Choose what each tool does: Ask first, Allow or Block. With several accounts, choose for each account. An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. An assistant is offered at most {{count}} server tools in a reply.",
         "title": "Server by address",
         "tooMany": "This server offers more than {{count}} tools. Assistants get at most {{count}} server tools in a reply; block the ones you don’t need.",
         "tools": "Tools"

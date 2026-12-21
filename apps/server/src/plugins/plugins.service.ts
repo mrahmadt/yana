@@ -2,7 +2,16 @@ import { type OwnPluginInput, PLUGINS_MAX, type PluginView, type ToolRule } from
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { assistantPlugins, assistants, pluginServers, pluginSkills, plugins, pluginTools } from '../db/schema';
+import {
+  assistantPlugins,
+  assistants,
+  pluginAccounts,
+  pluginServers,
+  pluginSkills,
+  plugins,
+  pluginToolRules,
+  pluginTools,
+} from '../db/schema';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { type Headers, type ServerTool, slugFor } from './mcp';
@@ -13,6 +22,10 @@ type Reader = Db | Tx;
 
 export type Clash = { skill: string; plugin: string };
 export type PluginResult = { plugin: PluginView } | { error: 'full' } | { error: 'clash'; clash: Clash };
+export type AccountResult = { plugin: PluginView } | { error: 'gone' | 'full' | 'firstLabel' | 'taken' | 'last' };
+
+// The accounts a server may have.
+const ACCOUNTS_MAX = 20;
 
 // A person's plugins and the assistants that use them. Every call names the person, and reaches only their rows.
 @Injectable()
@@ -56,11 +69,31 @@ export class PluginsService {
         description: pluginTools.description,
         readOnly: pluginTools.readOnly,
         leftOut: pluginTools.leftOut,
-        rule: pluginTools.rule,
       })
       .from(pluginTools)
       .where(inArray(pluginTools.pluginId, ids))
       .orderBy(asc(pluginTools.name));
+    const accounts = await db
+      .select({
+        id: pluginAccounts.id,
+        pluginId: pluginAccounts.pluginId,
+        label: pluginAccounts.label,
+        hasKey: sql<boolean>`${pluginAccounts.headers} is not null`,
+      })
+      .from(pluginAccounts)
+      .where(inArray(pluginAccounts.pluginId, ids))
+      .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id));
+    const rules = tools.length
+      ? await db
+          .select()
+          .from(pluginToolRules)
+          .where(
+            inArray(
+              pluginToolRules.toolId,
+              tools.map((tool) => tool.id),
+            ),
+          )
+      : [];
     return rows.map((row) => {
       const server = servers.find((each) => each.pluginId === row.id);
       return {
@@ -68,20 +101,29 @@ export class PluginsService {
         ...(server && {
           server: {
             address: server.address,
-            hasKey: server.headers !== null,
+            accounts: accounts
+              .filter((account) => account.pluginId === row.id)
+              .map(({ id, label, hasKey }) => ({ id, label, hasKey })),
             serverName: server.serverName,
             lastError: server.lastError,
             lastErrorAt: server.lastErrorAt?.toISOString() ?? null,
           },
           tools: tools
             .filter((tool) => tool.pluginId === row.id)
-            .map(({ id, name, description, readOnly, leftOut, rule }) => ({
+            .map(({ id, name, description, readOnly, leftOut }) => ({
               id,
               name,
               description,
               readOnly,
               leftOut,
-              rule,
+              rules: Object.fromEntries(
+                accounts
+                  .filter((account) => account.pluginId === row.id)
+                  .map((account) => [
+                    account.id,
+                    rules.find((rule) => rule.toolId === id && rule.accountId === account.id)?.rule ?? 'ask',
+                  ]),
+              ),
             })),
         }),
       };
@@ -133,12 +175,10 @@ export class PluginsService {
         .values({ userId, kind: 'server', name: input.name, source: input.address, slug })
         .returning();
       if (!row) throw new Error('The plugin was not saved');
-      await tx.insert(pluginServers).values({
-        pluginId: row.id,
-        address: input.address,
-        headers: input.headers ? this.box.sealJson(input.headers) : null,
-        serverName: input.name,
-      });
+      await tx.insert(pluginServers).values({ pluginId: row.id, address: input.address, serverName: input.name });
+      await tx
+        .insert(pluginAccounts)
+        .values({ pluginId: row.id, headers: input.headers ? this.box.sealJson(input.headers) : null });
       if (input.tools.length > 0)
         await tx.insert(pluginTools).values(
           input.tools.map((tool) => ({
@@ -155,9 +195,11 @@ export class PluginsService {
     });
   }
 
-  // The server tools an assistant may be offered, by plugin slug then tool name: only the usable ones, not blocked.
+  // The server tools an assistant may be offered, by plugin slug then tool name: only the usable ones, each with the
+  // server's accounts it is not blocked on (oldest first) and its rule there. A tool blocked on every account is left
+  // out.
   async serverTools(assistantId: string, db: Pick<Db, 'select'> = this.db) {
-    return db
+    const tools = await db
       .select({
         id: pluginTools.id,
         pluginId: plugins.id,
@@ -165,20 +207,39 @@ export class PluginsService {
         slug: plugins.slug,
         name: pluginTools.name,
         hash: pluginTools.hash,
-        rule: pluginTools.rule,
         readOnly: pluginTools.readOnly,
       })
       .from(pluginTools)
       .innerJoin(plugins, eq(plugins.id, pluginTools.pluginId))
       .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, plugins.id))
-      .where(
-        and(
-          eq(assistantPlugins.assistantId, assistantId),
-          sql`${pluginTools.leftOut} is null`,
-          ne(pluginTools.rule, 'block'),
-        ),
-      )
+      .where(and(eq(assistantPlugins.assistantId, assistantId), sql`${pluginTools.leftOut} is null`))
       .orderBy(asc(plugins.slug), asc(pluginTools.name));
+    if (tools.length === 0) return [];
+    const accounts = await db
+      .select({ id: pluginAccounts.id, pluginId: pluginAccounts.pluginId, label: pluginAccounts.label })
+      .from(pluginAccounts)
+      .where(inArray(pluginAccounts.pluginId, [...new Set(tools.map((tool) => tool.pluginId))]))
+      .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id));
+    const rules = await db
+      .select()
+      .from(pluginToolRules)
+      .where(
+        inArray(
+          pluginToolRules.toolId,
+          tools.map((tool) => tool.id),
+        ),
+      );
+    return tools.flatMap((tool) => {
+      const usable = accounts
+        .filter((account) => account.pluginId === tool.pluginId)
+        .map((account) => ({
+          id: account.id,
+          label: account.label,
+          rule: rules.find((rule) => rule.toolId === tool.id && rule.accountId === account.id)?.rule ?? 'ask',
+        }))
+        .filter((account) => account.rule !== 'block');
+      return usable.length > 0 ? [{ ...tool, accounts: usable }] : [];
+    });
   }
 
   // The saved description and schema of server tools, by id.
@@ -199,27 +260,37 @@ export class PluginsService {
     );
   }
 
-  // A server as a call reaches it: only while it is the person's and the assistant uses it. Null otherwise.
-  async serverFor(userId: string, assistantId: string, pluginId: string) {
+  // An account of a server as a call reaches it (no id: its oldest): only while the server is the person's and the
+  // assistant uses it. Null otherwise.
+  async accountFor(userId: string, assistantId: string, pluginId: string, accountId: string | null) {
     const [row] = await this.db
-      .select({ address: pluginServers.address, headers: pluginServers.headers })
-      .from(pluginServers)
-      .innerJoin(plugins, eq(plugins.id, pluginServers.pluginId))
+      .select({ address: pluginServers.address, headers: pluginAccounts.headers })
+      .from(pluginAccounts)
+      .innerJoin(pluginServers, eq(pluginServers.pluginId, pluginAccounts.pluginId))
+      .innerJoin(plugins, eq(plugins.id, pluginAccounts.pluginId))
       .innerJoin(
         assistantPlugins,
         and(eq(assistantPlugins.pluginId, plugins.id), eq(assistantPlugins.assistantId, assistantId)),
       )
-      .where(and(eq(pluginServers.pluginId, pluginId), eq(plugins.userId, userId)));
+      .where(
+        and(
+          accountId ? eq(pluginAccounts.id, accountId) : undefined,
+          eq(plugins.id, pluginId),
+          eq(plugins.userId, userId),
+        ),
+      )
+      .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id))
+      .limit(1);
     if (!row) return null;
     return { address: row.address, headers: row.headers ? this.box.openJson<Headers>(row.headers) : {} };
   }
 
-  // The header values of the servers an assistant uses, to take out of what tools give the model.
+  // The key values of the accounts of the servers an assistant uses, to take out of what tools give the model.
   async serverSecrets(assistantId: string): Promise<string[]> {
     const rows = await this.db
-      .select({ headers: pluginServers.headers })
-      .from(pluginServers)
-      .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, pluginServers.pluginId))
+      .select({ headers: pluginAccounts.headers })
+      .from(pluginAccounts)
+      .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, pluginAccounts.pluginId))
       .where(eq(assistantPlugins.assistantId, assistantId));
     return rows.flatMap((row) => {
       if (!row.headers) return [];
@@ -234,15 +305,84 @@ export class PluginsService {
     });
   }
 
-  // A server of the person's, to read again: its address and key header. Null when it is not theirs.
+  // A server of the person's, to read again: its address, and the key of its oldest account. Null when it is not
+  // theirs.
   async ownServer(userId: string, pluginId: string) {
     const [row] = await this.db
-      .select({ address: pluginServers.address, headers: pluginServers.headers })
+      .select({ address: pluginServers.address, headers: pluginAccounts.headers })
       .from(pluginServers)
       .innerJoin(plugins, eq(plugins.id, pluginServers.pluginId))
-      .where(and(eq(pluginServers.pluginId, pluginId), eq(plugins.userId, userId)));
+      .innerJoin(pluginAccounts, eq(pluginAccounts.pluginId, pluginServers.pluginId))
+      .where(and(eq(pluginServers.pluginId, pluginId), eq(plugins.userId, userId)))
+      .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id))
+      .limit(1);
     if (!row) return null;
     return { address: row.address, headers: row.headers ? this.box.openJson<Headers>(row.headers) : {} };
+  }
+
+  // A server's accounts, oldest first, under the plugin's row lock; null when it is not the person's.
+  private async accountsLocked(tx: Tx, userId: string, pluginId: string) {
+    const [owned] = await tx
+      .select({ id: plugins.id })
+      .from(plugins)
+      .where(and(eq(plugins.id, pluginId), eq(plugins.userId, userId), eq(plugins.kind, 'server')))
+      .for('update');
+    if (!owned) return null;
+    return tx
+      .select({ id: pluginAccounts.id, label: pluginAccounts.label })
+      .from(pluginAccounts)
+      .where(eq(pluginAccounts.pluginId, pluginId))
+      .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id));
+  }
+
+  // Adds an account of a server, with its key. With an unlabelled one so far, `firstLabel` labels it. Labels differ in
+  // more than their case.
+  async addAccount(
+    userId: string,
+    pluginId: string,
+    input: { label: string; headers: Headers | null; firstLabel?: string },
+  ): Promise<AccountResult> {
+    return this.db.transaction(async (tx) => {
+      const accounts = await this.accountsLocked(tx, userId, pluginId);
+      if (!accounts) return { error: 'gone' as const };
+      if (accounts.length >= ACCOUNTS_MAX) return { error: 'full' as const };
+      const unlabelled = accounts.find((account) => account.label === '');
+      if (unlabelled && !input.firstLabel) return { error: 'firstLabel' as const };
+      const labels = [...accounts.filter((account) => account.label).map((account) => account.label), input.label];
+      if (unlabelled && input.firstLabel) labels.push(input.firstLabel);
+      if (new Set(labels.map((label) => label.toLowerCase())).size < labels.length) return { error: 'taken' as const };
+      if (unlabelled && input.firstLabel)
+        await tx.update(pluginAccounts).set({ label: input.firstLabel }).where(eq(pluginAccounts.id, unlabelled.id));
+      await tx.insert(pluginAccounts).values({
+        pluginId,
+        label: input.label,
+        headers: input.headers ? this.box.sealJson(input.headers) : null,
+      });
+      await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
+      return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
+    });
+  }
+
+  async renameAccount(userId: string, pluginId: string, accountId: string, label: string): Promise<AccountResult> {
+    return this.db.transaction(async (tx) => {
+      const accounts = await this.accountsLocked(tx, userId, pluginId);
+      if (!accounts?.some((account) => account.id === accountId)) return { error: 'gone' as const };
+      if (accounts.some((account) => account.id !== accountId && account.label.toLowerCase() === label.toLowerCase()))
+        return { error: 'taken' as const };
+      await tx.update(pluginAccounts).set({ label }).where(eq(pluginAccounts.id, accountId));
+      return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
+    });
+  }
+
+  // Removes an account and its rules; a server keeps at least one.
+  async removeAccount(userId: string, pluginId: string, accountId: string): Promise<AccountResult> {
+    return this.db.transaction(async (tx) => {
+      const accounts = await this.accountsLocked(tx, userId, pluginId);
+      if (!accounts?.some((account) => account.id === accountId)) return { error: 'gone' as const };
+      if (accounts.length === 1) return { error: 'last' as const };
+      await tx.delete(pluginAccounts).where(eq(pluginAccounts.id, accountId));
+      return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
+    });
   }
 
   // A server's saved tools, to compare with what it holds now.
@@ -283,10 +423,11 @@ export class PluginsService {
           readOnly: tool.readOnly,
           hash: tool.hash,
           leftOut: tool.leftOut,
-          rule: 'ask' as const,
         };
-        if (before) await tx.update(pluginTools).set(values).where(eq(pluginTools.id, before.id));
-        else await tx.insert(pluginTools).values({ ...values, pluginId, name: tool.name });
+        if (before) {
+          await tx.update(pluginTools).set(values).where(eq(pluginTools.id, before.id));
+          await tx.delete(pluginToolRules).where(eq(pluginToolRules.toolId, before.id));
+        } else await tx.insert(pluginTools).values({ ...values, pluginId, name: tool.name });
       }
       await tx.update(pluginServers).set({ serverName: read.name }).where(eq(pluginServers.pluginId, pluginId));
       await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
@@ -294,20 +435,20 @@ export class PluginsService {
     });
   }
 
-  // Sets what a call of one of the person's server tools does. False when the tool is not theirs.
-  async setRule(userId: string, pluginId: string, toolId: string, rule: ToolRule): Promise<boolean> {
-    const changed = await this.db
-      .update(pluginTools)
-      .set({ rule })
-      .where(
-        and(
-          eq(pluginTools.id, toolId),
-          eq(pluginTools.pluginId, pluginId),
-          sql`${pluginTools.pluginId} in (select id from ${plugins} where user_id = ${userId})`,
-        ),
-      )
-      .returning({ id: pluginTools.id });
-    return changed.length > 0;
+  // Sets what a call of one of the person's server tools does on one of its accounts. False when either is not theirs.
+  async setRule(userId: string, pluginId: string, toolId: string, accountId: string, rule: ToolRule): Promise<boolean> {
+    const [both] = await this.db
+      .select({ id: pluginTools.id })
+      .from(pluginTools)
+      .innerJoin(plugins, eq(plugins.id, pluginTools.pluginId))
+      .innerJoin(pluginAccounts, and(eq(pluginAccounts.pluginId, plugins.id), eq(pluginAccounts.id, accountId)))
+      .where(and(eq(pluginTools.id, toolId), eq(plugins.id, pluginId), eq(plugins.userId, userId)));
+    if (!both) return false;
+    await this.db
+      .insert(pluginToolRules)
+      .values({ toolId, accountId, rule })
+      .onConflictDoUpdate({ target: [pluginToolRules.toolId, pluginToolRules.accountId], set: { rule } });
+    return true;
   }
 
   // The last error a call to a server met, or null once a call worked again.

@@ -971,6 +971,7 @@ export const approvals = pgTable(
     how: text('how', { enum: ['person', 'stop', 'message', 'deleted', 'expired'] }),
     // A plugin tool's card: the tool it asks for, and whether the person chose "Always allow" (which set its rule).
     pluginToolId: uuid('plugin_tool_id'),
+    pluginAccountId: uuid('plugin_account_id'),
     always: boolean('always').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
@@ -1201,7 +1202,6 @@ export const pluginServers = pgTable('plugin_servers', {
     .primaryKey()
     .references(() => plugins.id, { onDelete: 'cascade' }),
   address: text('address').notNull(),
-  headers: text('headers'),
   serverName: text('server_name').notNull().default(''),
   lastError: text('last_error'),
   lastErrorAt: timestamp('last_error_at', { withTimezone: true }),
@@ -1222,12 +1222,39 @@ export const pluginTools = pgTable(
     readOnly: boolean('read_only').notNull().default(false),
     hash: text('hash').notNull(),
     leftOut: text('left_out'),
-    // What a call of it does: asks on the card (the default), runs without asking, or the tool is not offered.
-    rule: text('rule', { enum: ['ask', 'allow', 'block'] })
-      .notNull()
-      .default('ask'),
   },
   (table) => [uniqueIndex('plugin_tools_plugin_name_idx').on(table.pluginId, table.name)],
+);
+
+// An account of a server: a label the person types (empty while it is the only one) and the key header sent with
+// its calls (sealed; null for a server without a key). A server has at least one.
+export const pluginAccounts = pgTable(
+  'plugin_accounts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    pluginId: uuid('plugin_id')
+      .notNull()
+      .references(() => plugins.id, { onDelete: 'cascade' }),
+    label: text('label').notNull().default(''),
+    headers: text('headers'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('plugin_accounts_plugin_label_idx').on(table.pluginId, table.label)],
+);
+
+// What a call of a tool on an account does: runs without asking, or is not allowed. Without a row: asks on the card.
+export const pluginToolRules = pgTable(
+  'plugin_tool_rules',
+  {
+    toolId: uuid('tool_id')
+      .notNull()
+      .references(() => pluginTools.id, { onDelete: 'cascade' }),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => pluginAccounts.id, { onDelete: 'cascade' }),
+    rule: text('rule', { enum: ['ask', 'allow', 'block'] }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.toolId, table.accountId] })],
 );
 
 // The plugins an assistant uses.
