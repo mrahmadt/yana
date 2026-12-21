@@ -138,7 +138,9 @@ export function wrongSteps(steps: unknown): string | null {
 const letters = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
 
 const withHint = (message: string) =>
-  /time(d)? ?out|did not answer|timeout/i.test(message) ? `${message} ${DIALOG_HINT}` : message;
+  /time(d)? ?out|did not answer|timeout/i.test(message)
+    ? `${message.trim().replace(/([^.!?])$/, '$1.')} ${DIALOG_HINT}`
+    : message;
 
 // --- The snapshot as a tree ---------------------------------------------------------------------------------------
 
@@ -585,23 +587,23 @@ export function pageBrowser(page: Page) {
           uncertain = true;
           if (step.kind === 'click') await batch([[select ? 'focus' : 'click', `@${step.ref}`]]);
           else if (step.kind === 'fill' && select) await batch([['select', `@${step.ref}`, step.text]]);
-          else if (step.kind === 'fill') {
-            const [, kept] = await batch([
-              ['fill', `@${step.ref}`, step.text],
-              ['get', 'value', `@${step.ref}`],
-            ]);
-            const value = kept?.result?.value;
+          else {
+            // What the field holds: its value, or the text of a rich-text box, which has none.
+            const [, value, text] = await batch(
+              [
+                step.kind === 'fill'
+                  ? ['fill', `@${step.ref}`, step.text]
+                  : ['type', `@${step.ref}`, '--clear', '--', step.text],
+                ['get', 'value', `@${step.ref}`],
+                ['get', 'text', `@${step.ref}`],
+              ],
+              true,
+            );
+            const held = String(value?.result?.value || text?.result?.text || '');
+            if (step.text.trim() && !held) throw new NotKept(NOT_KEPT);
             // A field that formats its text (spaces, dashes) has kept it when its letters and digits are the same.
-            if (typeof value === 'string' && step.text.trim() && letters(value) !== letters(step.text)) {
-              if (value === '') throw new NotKept(NOT_KEPT);
+            if (step.kind === 'fill' && step.text.trim() && letters(held) !== letters(step.text))
               throw new Error(NOT_KEPT);
-            }
-          } else {
-            const [, kept] = await batch([
-              ['type', `@${step.ref}`, '--clear', '--', step.text],
-              ['get', 'value', `@${step.ref}`],
-            ]);
-            if (kept?.result?.value === '' && step.text.trim()) throw new NotKept(NOT_KEPT);
           }
           typed = step.kind !== 'click' && !select;
         }
