@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """yana-page: the assistant's browser tools reach the computer's Chrome through agent-browser, run as yana.
 
-yana-page front     Starts Chrome when it is not running (and waits for it, 10 seconds at most), then prints one JSON
-                    object: `started` (whether it was started) and `front`, the tab in front (`id`, `url`, `title`), or
-                    null when no tab is open.
+yana-page front     Starts Chrome when it is not running (and waits for it, 10 seconds at most), and restarts a Chrome
+                    that runs but does not answer; then prints one JSON object: `started` (whether it was started),
+                    `restarted` (whether a Chrome that did not answer was restarted) and `front`, the tab in front
+                    (`id`, `url`, `title`), or null when no tab is open.
+yana-page restart   Ends Chrome and agent-browser and starts Chrome again on the same profile; prints as front does.
+yana-page files     Prints the files in ~/Downloads, and the files named on standard input (a JSON list of paths), as
+                    {"downloads": [{name, size, mtime}], "paths": [{path, size} or {path, missing: true}]}.
 yana-page batch     Runs the agent-browser commands given as a JSON list on standard input, attached to that Chrome,
                     and prints agent-browser's JSON answer. With --bail, stops at the first that fails.
 
@@ -34,19 +38,50 @@ def answering():
         return False
 
 
-def front():
-    started = False
-    if not answering():
-        # A Chrome that is still starting (the computer just woke) is waited for, not started twice.
-        running = subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "chrome|chromium"],
-                                 capture_output=True).returncode == 0
-        if not running:
-            subprocess.Popen(["yana-browser-start"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
+def running():
+    # A Chrome that ended stays as a zombie until its parent reaps it: it is not running.
+    return subprocess.run(["pgrep", "-u", str(os.getuid()), "-r", "R,S,D,T,I", "-x", "chrome|chromium"],
+                          capture_output=True).returncode == 0
+
+
+def start(wait):
+    subprocess.Popen(["yana-browser-start"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline and not answering():
+        time.sleep(0.2)
+
+
+def end():
+    """Ends Chrome and agent-browser's daemon (which held the old Chrome); five seconds at most."""
+    uid = str(os.getuid())
+    subprocess.run(["pkill", "-KILL", "-u", uid, "-x", "chrome|chromium"], capture_output=True)
+    subprocess.run(["pkill", "-KILL", "-u", uid, "-f", "agent-browser"], capture_output=True)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and running():
+        time.sleep(0.2)
+
+
+def front(restart=False):
+    started = restarted = False
+    if restart:
+        end()
+        start(15)
+        restarted = True
+    elif not answering():
+        # A Chrome that is still starting (the computer just woke) is waited for, not started twice; one that runs
+        # and still does not answer is restarted.
+        if not running():
+            start(10)
             started = True
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and not answering():
-            time.sleep(0.2)
+        else:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and not answering():
+                time.sleep(0.2)
+            if not answering():
+                end()
+                start(15)
+                restarted = True
     shown = None
     try:
         # Chrome lists its tabs by when they were last in front.
@@ -55,7 +90,34 @@ def front():
             shown = {"id": page.get("id", ""), "url": page.get("url", ""), "title": page.get("title", "")}
     except OSError:
         pass
-    print(json.dumps({"started": started, "answering": answering(), "front": shown}))
+    print(json.dumps({"started": started, "restarted": restarted, "answering": answering(), "front": shown}))
+
+
+def files():
+    home = os.path.expanduser("~")
+    folder = os.path.join(home, "Downloads")
+    downloads = []
+    try:
+        for entry in os.scandir(folder):
+            if entry.is_file(follow_symlinks=False):
+                info = entry.stat(follow_symlinks=False)
+                downloads.append({"name": entry.name, "size": info.st_size, "mtime": info.st_mtime})
+    except OSError:
+        pass
+    try:
+        asked = json.load(sys.stdin)
+    except ValueError:
+        asked = []
+    paths = []
+    for path in asked if isinstance(asked, list) else []:
+        text = str(path)
+        full = os.path.normpath(os.path.join(home, text[2:] if text.startswith("~/") else "" if text == "~" else text))
+        try:
+            info = os.stat(full)
+            paths.append({"path": full, "size": info.st_size} if os.path.isfile(full) else {"path": full, "missing": True})
+        except OSError:
+            paths.append({"path": full, "missing": True})
+    print(json.dumps({"downloads": downloads, "paths": paths}))
 
 
 def batch(bail):
@@ -88,7 +150,11 @@ def batch(bail):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["front"]:
         front()
+    elif sys.argv[1:2] == ["restart"]:
+        front(restart=True)
+    elif sys.argv[1:2] == ["files"]:
+        files()
     elif sys.argv[1:2] == ["batch"]:
         batch("--bail" in sys.argv[2:])
     else:
-        sys.exit("usage: yana-page front | yana-page batch [--bail]")
+        sys.exit("usage: yana-page front | restart | files | batch [--bail]")

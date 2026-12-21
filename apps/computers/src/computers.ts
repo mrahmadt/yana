@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { type BrowserAnswer, type BrowserStep, pageBrowser } from './browser';
+import { type BrowserAnswer, type BrowserStep, pageBrowser, type SavedPdf } from './browser';
 import { type Docker, DockerError } from './docker';
 import { bridgeName, computerName, freeSubnet, homeVolume, IMAGE, LABEL, networkName, sharedVolume } from './names';
 
@@ -356,23 +356,39 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
     }
   }
 
+  // PDFs each computer's browser saved, by address, so that reading one again names its copy.
+  const savedPdfs = new Map<string, Map<string, SavedPdf>>();
+
   // The assistant's browser tools on the computer's Chrome (yana-page in the image, as yana): open an address, read the
-  // page, or act on it. agent-browser's commands go on standard input.
+  // page, act on it, or work with its tabs. agent-browser's commands go on standard input.
   async function browser(
     assistantId: string,
-    request: { tool: 'open'; url: string } | { tool: 'read'; query?: string } | { tool: 'act'; steps: BrowserStep[] },
+    request:
+      | { tool: 'open'; url: string }
+      | { tool: 'read'; query?: string }
+      | { tool: 'act'; steps: BrowserStep[] }
+      | { tool: 'tabs'; action: 'list' | 'switch' | 'close'; tab?: string },
   ): Promise<BrowserAnswer> {
     if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
     const container = computerName(assistantId);
+    const json = async (command: string, timeoutMs: number, input?: string) => {
+      const output =
+        input === undefined
+          ? (await docker.exec(container, ['yana-page', command], { user: 'yana', timeoutMs })).output
+          : await docker.pipe(container, ['yana-page', command], input, { timeoutMs });
+      try {
+        return JSON.parse(output);
+      } catch {
+        throw new ComputerError('docker', `The browser gave no answer: ${output.slice(0, 300)}`);
+      }
+    };
+    const saved = savedPdfs.get(assistantId) ?? new Map<string, SavedPdf>();
+    savedPdfs.set(assistantId, saved);
     const page = pageBrowser({
-      front: async () => {
-        const answer = await docker.exec(container, ['yana-page', 'front'], { user: 'yana', timeoutMs: 30_000 });
-        try {
-          return JSON.parse(answer.output);
-        } catch {
-          throw new ComputerError('docker', `The browser gave no answer: ${answer.output.slice(0, 300)}`);
-        }
-      },
+      saved,
+      front: () => json('front', 45_000),
+      restart: () => json('restart', 45_000),
+      files: (paths) => json('files', 15_000, JSON.stringify(paths ?? [])),
       batch: async (commands, options) => {
         const output = await docker.pipe(
           container,
@@ -393,6 +409,7 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
     });
     if (request.tool === 'open') return page.open(request.url);
     if (request.tool === 'read') return page.read(request.query);
+    if (request.tool === 'tabs') return page.tabs(request.action, request.tab);
     return page.act(request.steps);
   }
 

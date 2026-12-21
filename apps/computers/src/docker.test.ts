@@ -307,6 +307,69 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     });
   });
 
+  it('answers page questions, uploads, downloads, saves a PDF, follows a new tab, and restarts a Chrome that froze', async () => {
+    const run = (command: string) =>
+      service.run(a, { runId: randomUUID(), command, cwd: '/home/yana', timeoutSeconds: 30, timeZone: 'UTC' });
+    const page = `<meta charset="utf-8"><title>T5</title>
+      <button onclick="alert('Saved.')">Alert</button>
+      <button onclick="document.title = confirm('Delete this item?') ? 'yes' : 'no'">Delete</button>
+      <input type=file aria-label="Attach a file" onchange="document.title = this.files[0].name">
+      <a href=data.csv download>CSV</a> <a href=paper.pdf>PDF</a> <a href="/index.html?tab" target=_blank>New tab</a>`;
+    await run(
+      `mkdir -p ~/site5 && cd ~/site5 && cat > index.html <<'EOF'\n${page}\nEOF\nprintf 'a,b\\n1,2\\n' > data.csv; echo hi > ~/up.txt; printf '%%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\\ntrailer<</Root 1 0 R>>\\n%%%%EOF\\n' > paper.pdf; (setsid python3 -m http.server 8766 -d ~/site5 >/dev/null 2>&1 &); sleep 1`,
+    );
+    let now = await service.browser(a, { tool: 'open', url: 'http://127.0.0.1:8766/' });
+    const ref = (name: string) => new RegExp(`"${name}"[^\\n]*ref=(e\\d+)`).exec(now.page ?? '')?.[1] ?? 'e0';
+    expect(await service.browser(a, { tool: 'act', steps: [{ kind: 'click', ref: ref('Alert') }] })).toMatchObject({
+      ok: true,
+      notes: ['The page showed an alert, now closed: "Saved."'],
+    });
+    const asked = await service.browser(a, {
+      tool: 'act',
+      steps: [
+        { kind: 'click', ref: ref('Delete') },
+        { kind: 'press', key: 'Tab' },
+      ],
+    });
+    expect(asked).toMatchObject({
+      ok: false,
+      completed: 1,
+      question: { type: 'confirm', message: 'Delete this item?' },
+    });
+    expect(await service.browser(a, { tool: 'read' })).toMatchObject({ ok: false, question: { type: 'confirm' } });
+    expect(await service.browser(a, { tool: 'act', steps: [{ kind: 'answer', choice: 'cancel' }] })).toMatchObject({
+      ok: true,
+      title: 'no',
+    });
+    now = await service.browser(a, { tool: 'read' });
+    expect(
+      await service.browser(a, {
+        tool: 'act',
+        steps: [{ kind: 'upload', ref: ref('Attach a file'), paths: ['~/up.txt'] }],
+      }),
+    ).toMatchObject({ ok: true, title: 'up.txt' });
+    expect(await service.browser(a, { tool: 'act', steps: [{ kind: 'click', ref: ref('CSV') }] })).toMatchObject({
+      ok: true,
+      downloads: [{ name: 'data.csv', path: '~/Downloads/data.csv', done: true }],
+    });
+    const tabbed = await service.browser(a, { tool: 'act', steps: [{ kind: 'click', ref: ref('New tab') }] });
+    expect(tabbed).toMatchObject({ ok: true, url: 'http://127.0.0.1:8766/index.html?tab' });
+    expect(tabbed.notes?.[0]).toContain('The page opened a new tab, now in front');
+    const tabs = await service.browser(a, { tool: 'tabs', action: 'list' });
+    const back = tabs.tabs?.find((tab) => !tab.front && tab.url === 'http://127.0.0.1:8766/');
+    expect(await service.browser(a, { tool: 'tabs', action: 'switch', tab: back?.id ?? '' })).toMatchObject({
+      ok: true,
+      url: 'http://127.0.0.1:8766/',
+    });
+    now = await service.browser(a, { tool: 'read' });
+    const pdf = await service.browser(a, { tool: 'act', steps: [{ kind: 'click', ref: ref('PDF') }] });
+    expect(pdf).toMatchObject({ ok: true, saved: { name: 'paper.pdf', path: '~/Downloads/paper.pdf' } });
+    expect((await run('ls ~/Downloads')).output).toContain('paper.pdf');
+    // A Chrome that does not answer is restarted, its tabs opened again.
+    await run('pkill -STOP -o -x chrome || pkill -STOP -o -x chromium');
+    expect(await service.browser(a, { tool: 'read' })).toMatchObject({ ok: true, restarted: true });
+  });
+
   it('removes everything of an assistant, then the space folder', async () => {
     await service.remove(a);
     await service.remove(b);
