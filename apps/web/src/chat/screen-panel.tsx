@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { api, errorText } from '../api';
 import { Dialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
+import { answerAndReload } from './approval-card';
 
 type Mode = 'watch' | 'control';
 type Status = 'connecting' | 'connected' | 'lost' | 'failed';
@@ -17,10 +18,13 @@ type Status = 'connecting' | 'connected' | 'lost' | 'failed';
 export function ScreenPanel({
   assistant,
   open,
+  needsYou,
   onClose,
 }: {
   assistant: { id: string; name: string };
   open: boolean;
+  // Opened from a Needs you card: in control, with I'm done (hand back and answer) as the main button.
+  needsYou?: { id: string; reason: string };
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -92,12 +96,26 @@ export function ScreenPanel({
 
   useEffect(() => {
     if (!open) return;
-    void connect('watch');
+    void connect(needsYou ? 'control' : 'watch');
     return () => {
       disconnect();
       setClipboard(false);
     };
-  }, [open, connect, disconnect]);
+  }, [open, connect, disconnect, needsYou]);
+
+  // I'm done: the screen is handed back, then the assistant is told.
+  const [finishing, setFinishing] = useState(false);
+  const [finishProblem, setFinishProblem] = useState<string | null>(null);
+  const finish = async () => {
+    if (!needsYou) return;
+    setFinishing(true);
+    setFinishProblem(null);
+    disconnect();
+    const refused = await answerAndReload(needsYou.id, 'allow', () => {});
+    setFinishing(false);
+    if (refused) setFinishProblem(refused);
+    else onClose();
+  };
 
   const control = mode === 'control' && status !== 'lost' && status !== 'failed';
   return (
@@ -124,14 +142,24 @@ export function ScreenPanel({
           <Button
             variant="primary"
             disabled={status === 'connecting'}
-            onClick={() => void connect(control ? 'watch' : 'control')}
+            busy={finishing}
+            onClick={() => void (control && needsYou ? finish() : connect(control ? 'watch' : 'control'))}
           >
-            {t(control ? 'screen.handBack' : 'screen.takeControl')}
+            {t(control ? (needsYou ? 'chat.needsYou.done' : 'screen.handBack') : 'screen.takeControl')}
           </Button>
         </>
       }
     >
-      <p className="supporting">{t(control ? 'screen.controlText' : 'screen.watchText', { name: assistant.name })}</p>
+      <p className="supporting" dir="auto">
+        {needsYou
+          ? t('screen.needsYouText', { name: assistant.name, reason: needsYou.reason })
+          : t(control ? 'screen.controlText' : 'screen.watchText', { name: assistant.name })}
+      </p>
+      {finishProblem && (
+        <p className="field-error" role="alert">
+          {finishProblem}
+        </p>
+      )}
       {status === 'connecting' && <p className="supporting">{t(starting ? 'screen.starting' : 'screen.connecting')}</p>}
       {(status === 'lost' || status === 'failed') && (
         <Notice tone={status === 'failed' ? 'error' : 'warning'}>

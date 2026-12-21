@@ -310,6 +310,14 @@ export default interface Resources {
       },
       "message": "Message {{name}}",
       "messagePlaceholder": "Message {{name}}…",
+      "needsYou": {
+        "done": "I’m done",
+        "messageCounts": "A new message counts as Skip.",
+        "picture": "{{name}}’s screen when it asked",
+        "skip": "Skip",
+        "takeControl": "Take control",
+        "title": "<name>{{name}}</name> needs you on the computer"
+      },
       "openChatOf": "Open <name>{{name}}</name>’s chat",
       "opening": "Opening {{name}}…",
       "readAloud": "Read aloud",
@@ -319,6 +327,8 @@ export default interface Resources {
       "replying": "{{name}} is replying",
       "results_one": "{{count}} result",
       "results_other": "{{count}} results",
+      "screenPicture": "The assistant’s screen",
+      "screenToggle": "Screen",
       "searches_one": "{{count}} search",
       "searches_other": "{{count}} searches",
       "secret": {
@@ -1260,6 +1270,7 @@ export default interface Resources {
       "failed": "The screen did not open.",
       "handBack": "Hand back",
       "lost": "The screen closed.",
+      "needsYouText": "{{name}} needs you: {{reason}} Press I’m done when you finish; {{name}} waits until then.",
       "open": "Computer",
       "pasteHint": "Send it, then press Ctrl+V in the computer.",
       "pasteLabel": "Paste into the computer",

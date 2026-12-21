@@ -10,7 +10,17 @@ import { and, asc, eq, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, computerCalls, computerRemovals, computers, spaces, user } from '../db/schema';
+import {
+  approvals,
+  assistants,
+  chats,
+  computerCalls,
+  computerRemovals,
+  computers,
+  messages,
+  spaces,
+  user,
+} from '../db/schema';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
@@ -542,7 +552,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     const { sleepAfterMinutes } = await this.serverSettings.computers();
     const idleBefore = Date.now() - sleepAfterMinutes * MINUTE_MS;
     const ids = listed.map((each) => each.assistantId);
-    const [known, waiting, rows] = await Promise.all([
+    const [known, waiting, rows, needed] = await Promise.all([
       this.db
         .select({ id: assistants.id, enabled: assistants.computer, alwaysOn: assistants.alwaysOn })
         .from(assistants)
@@ -552,7 +562,21 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         .from(computerRemovals)
         .where(and(eq(computerRemovals.kind, 'assistant'), inArray(computerRemovals.targetId, ids))),
       this.db.select().from(computers).where(inArray(computers.assistantId, ids)),
+      // A Needs you that waits for the person keeps its computer awake.
+      this.db
+        .selectDistinct({ id: chats.assistantId })
+        .from(approvals)
+        .innerJoin(messages, eq(messages.id, approvals.messageId))
+        .innerJoin(chats, eq(chats.id, messages.chatId))
+        .where(
+          and(
+            eq(approvals.tool, 'computer_needs_you'),
+            eq(approvals.state, 'waiting'),
+            inArray(chats.assistantId, ids),
+          ),
+        ),
     ]);
+    const needsYou = new Set(needed.map((row) => row.id));
     const assistantsById = new Map(known.map((row) => [row.id, row]));
     const removing = new Set(waiting.map((row) => row.id));
     const rowsById = new Map(rows.map((row) => [row.assistantId, row]));
@@ -566,7 +590,8 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
           if (!removing.has(each.assistantId)) await client.remove(each.assistantId, true);
           continue;
         }
-        if (!each.running || (assistant.enabled && this.busy.has(each.assistantId))) continue;
+        if (!each.running || (assistant.enabled && (this.busy.has(each.assistantId) || needsYou.has(each.assistantId))))
+          continue;
         const row = rowsById.get(each.assistantId);
         const idle = (row?.lastUsedAt.getTime() ?? 0) < idleBefore;
         if (!assistant.enabled || (idle && !assistant.alwaysOn && row?.state !== 'starting'))

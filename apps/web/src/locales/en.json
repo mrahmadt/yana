@@ -1241,7 +1241,17 @@
       "placeholder": "[saved in the vault as “{{title}}”]"
     },
     "computerRebuilt": "The computer was rebuilt: programs installed with sudo are gone.",
-    "computerUpdated": "The computer was updated: programs installed with sudo are gone."
+    "computerUpdated": "The computer was updated: programs installed with sudo are gone.",
+    "screenToggle": "Screen",
+    "screenPicture": "The assistant’s screen",
+    "needsYou": {
+      "title": "<name>{{name}}</name> needs you on the computer",
+      "picture": "{{name}}’s screen when it asked",
+      "messageCounts": "A new message counts as Skip.",
+      "takeControl": "Take control",
+      "done": "I’m done",
+      "skip": "Skip"
+    }
   },
   "savedReplies": {
     "title": "Saved replies",
@@ -2497,7 +2507,8 @@
     "send": "Send to the computer",
     "copiedLabel": "Copied in the computer",
     "copy": "Copy",
-    "starting": "Starting the computer…"
+    "starting": "Starting the computer…",
+    "needsYouText": "{{name}} needs you: {{reason}} Press I’m done when you finish; {{name}} waits until then."
   },
   "desktop": {
     "connect": {
