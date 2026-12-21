@@ -4,6 +4,7 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  check,
   customType,
   date,
   doublePrecision,
@@ -419,32 +420,67 @@ export const modelCatalog = pgTable('model_catalog', {
   fetchedAt: timestamp('fetched_at').notNull(),
 });
 
-// A conversation. The private chat of an assistant: one per assistant.
-export const chats = pgTable('chats', {
+// A group: several assistants of one space in one chat with the person.
+export const groups = pgTable('groups', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: text('user_id')
     .notNull()
     .references(() => user.id, { onDelete: 'cascade' }),
-  assistantId: uuid('assistant_id')
+  spaceId: uuid('space_id')
     .notNull()
-    .unique()
-    .references(() => assistants.id, { onDelete: 'cascade' }),
-  // The newest try of a reply that the person has seen: its seq and attempt, compared together, so that a reply that
-  // failed, was seen and then succeeded on Try again is news again.
-  readSeq: bigint('read_seq', { mode: 'number' }).notNull().default(0),
-  readAttempt: integer('read_attempt').notNull().default(0),
-  routineSeq: bigint('routine_seq', { mode: 'number' }).notNull().default(0),
-  readRoutineSeq: bigint('read_routine_seq', { mode: 'number' }).notNull().default(0),
-  // The last message removed by a reset, so reconnecting pages can discard older messages and summaries.
-  deletedThrough: bigint('deleted_through', { mode: 'number' }).notNull().default(0),
-  // The older part omitted for size, even when a summary has not been written yet.
-  searchThrough: bigint('search_through', { mode: 'number' }).notNull().default(0),
-  // A summary that could not be written after the reply with this seq: the next try waits until the chat has grown.
-  summaryFailedSeq: bigint('summary_failed_seq', { mode: 'number' }),
-  // Basic memory's save before a summary has read the messages up to this seq.
-  memorySavedSeq: bigint('memory_saved_seq', { mode: 'number' }).notNull().default(0),
+    .references(() => spaces.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const groupMembers = pgTable(
+  'group_members',
+  {
+    groupId: uuid('group_id')
+      .notNull()
+      .references(() => groups.id, { onDelete: 'cascade' }),
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    // The members' order, as the person chose them.
+    position: integer('position').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.groupId, table.assistantId] })],
+);
+
+// A conversation: the private chat of an assistant (one per assistant), or the chat of a group.
+export const chats = pgTable(
+  'chats',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    // Null in a group's chat.
+    assistantId: uuid('assistant_id')
+      .unique()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    groupId: uuid('group_id')
+      .unique()
+      .references(() => groups.id, { onDelete: 'cascade' }),
+    // The newest try of a reply that the person has seen: its seq and attempt, compared together, so that a reply that
+    // failed, was seen and then succeeded on Try again is news again.
+    readSeq: bigint('read_seq', { mode: 'number' }).notNull().default(0),
+    readAttempt: integer('read_attempt').notNull().default(0),
+    routineSeq: bigint('routine_seq', { mode: 'number' }).notNull().default(0),
+    readRoutineSeq: bigint('read_routine_seq', { mode: 'number' }).notNull().default(0),
+    // The last message removed by a reset, so reconnecting pages can discard older messages and summaries.
+    deletedThrough: bigint('deleted_through', { mode: 'number' }).notNull().default(0),
+    // The older part omitted for size, even when a summary has not been written yet.
+    searchThrough: bigint('search_through', { mode: 'number' }).notNull().default(0),
+    // A summary that could not be written after the reply with this seq: the next try waits until the chat has grown.
+    summaryFailedSeq: bigint('summary_failed_seq', { mode: 'number' }),
+    // Basic memory's save before a summary has read the messages up to this seq.
+    memorySavedSeq: bigint('memory_saved_seq', { mode: 'number' }).notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [check('chats_one_owner', sql`(${table.assistantId} is null) <> (${table.groupId} is null)`)],
+);
 
 export const messages = pgTable(
   'messages',
@@ -456,6 +492,8 @@ export const messages = pgTable(
       .notNull()
       .references(() => chats.id, { onDelete: 'cascade' }),
     role: text('role', { enum: ['user', 'assistant'] }).notNull(),
+    // In a group's chat: the member that writes a reply. Null in a private chat, and once that assistant is deleted.
+    assistantId: uuid('assistant_id').references(() => assistants.id, { onDelete: 'set null' }),
     text: text('text').notNull().default(''),
     routine: jsonb('routine').$type<RoutineMessage>(),
     // A reply is `streaming` while it is written. It ends as complete, stopped (by the person) or failed.
