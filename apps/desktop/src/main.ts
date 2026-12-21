@@ -10,14 +10,17 @@ import {
   screen,
   session,
   shell,
+  type Tray,
   type WebPreferences,
 } from 'electron';
 import { type ConnectStart, checkServer } from './connect';
 import { electronFetcher } from './fetcher';
+import { startedAtLogin } from './login';
 import { setMenu } from './menu';
 import { MIN_HEIGHT, MIN_WIDTH, placeWindow } from './place';
 import { allowPermission, linkTarget, pageFile, serverOrigin } from './rules';
 import { readSettings, writeSettings } from './settings';
+import { createTray } from './tray';
 
 // Yana Desktop: the web screens of the person's own Yana server in a window of their own. The app's own pages (which
 // server to open, and what to do when it does not load) are served from yana-app://connect.
@@ -39,6 +42,11 @@ const settings = readSettings(SETTINGS);
 let server = settings.server;
 let connectStart: ConnectStart = { mode: 'enter' };
 let mainWindow: BrowserWindow | null = null;
+// Closing the window hides it and Yana keeps running in the tray, until the person quits. On Linux, where some
+// desktops show no tray, closing the window quits.
+const KEEP_RUNNING = process.platform !== 'linux';
+let quitting = false;
+let tray: Tray | null = null;
 
 // Every page is a web page: no Node.js, no Electron, Chromium's sandbox on. The preload gives the app's own page its
 // bridge and nothing to any other page.
@@ -144,6 +152,9 @@ function showWindow(first?: ConnectStart): void {
   mainWindow.show();
   mainWindow.focus();
   if (first) showConnect(first);
+  // Hidden since the server could not be reached (a start at login before the network was up): try it again now.
+  else if (connectStart.mode === 'unreachable' && mainWindow.webContents.getURL().startsWith(CONNECT_PAGE))
+    showServer();
 }
 
 // Opens the app's page to enter another server, with the current one filled in.
@@ -151,8 +162,9 @@ function changeServer(): void {
   showWindow({ mode: 'enter', server: server ?? undefined });
 }
 
-// The window, with the server, or with the app's page when `first` is given.
-function openWindow(first?: ConnectStart): void {
+// The window, with the server, or with the app's page when `first` is given. `hidden`: loaded but not shown, for a
+// start at login.
+function openWindow(first?: ConnectStart, hidden = false): void {
   const place = placeWindow(
     settings.window,
     screen.getAllDisplays().map((display) => display.workArea),
@@ -162,14 +174,28 @@ function openWindow(first?: ConnectStart): void {
     minWidth: MIN_WIDTH,
     minHeight: MIN_HEIGHT,
     title: 'Yana',
+    show: !hidden,
     webPreferences: SECURE,
   });
-  if (place?.maximized) mainWindow.maximize();
-  // Where the window is when it closes is where it opens next time.
-  mainWindow.on('close', () => {
+  if (place?.maximized) {
+    // A hidden window is maximized when it is first shown.
+    if (hidden) mainWindow.once('show', () => mainWindow?.maximize());
+    else mainWindow.maximize();
+  }
+  // Where the window is when it closes is where it opens next time. Unless Yana is quitting, it only hides.
+  mainWindow.on('close', (event) => {
     if (!mainWindow) return;
-    settings.window = { ...mainWindow.getNormalBounds(), maximized: mainWindow.isMaximized() };
-    remember();
+    if (mainWindow.isVisible()) {
+      settings.window = { ...mainWindow.getNormalBounds(), maximized: mainWindow.isMaximized() };
+      remember();
+    }
+    if (KEEP_RUNNING && !quitting) {
+      event.preventDefault();
+      if (mainWindow.isFullScreen()) {
+        mainWindow.once('leave-full-screen', () => mainWindow?.hide());
+        mainWindow.setFullScreen(false);
+      } else mainWindow.hide();
+    }
   });
   // The server did not load (off, another network, a wrong certificate): the app's page says so and offers Retry.
   mainWindow.webContents.on('did-fail-load', (_event, code, _description, address, isMainFrame) => {
@@ -228,14 +254,24 @@ app.whenReady().then(() => {
     answer(permission, requesting),
   );
   setMenu(changeServer);
-  openWindow();
+  // Kept, or the icon would go when the tray is garbage-collected.
+  tray = createTray({ open: () => showWindow(), changeServer });
+  // For checks by hand through the inspector of a development copy.
+  if (!app.isPackaged) Object.assign(globalThis, { yanaDesktop: { tray } });
+  // Hidden at login only when there is a server to open; else the person is asked for one.
+  openWindow(undefined, startedAtLogin() && server !== null);
   app.on('second-instance', () => showWindow());
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) openWindow();
+  // The Dock icon, or opening Yana again from Finder, shows the window.
+  app.on('activate', (_event, hasVisibleWindows) => {
+    if (!hasVisibleWindows) showWindow();
   });
 });
 
-// On macOS the app stays open without a window, as Mac apps do; the Dock icon opens a new one.
+app.on('before-quit', () => {
+  quitting = true;
+});
+
+// Only on Linux can the last window close; Yana then quits. Elsewhere the window hides (see KEEP_RUNNING).
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
