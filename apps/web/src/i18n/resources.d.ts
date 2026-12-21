@@ -491,10 +491,6 @@ export default interface Resources {
         "text": "What reaches your phone and when.",
         "title": "Notifications"
       },
-      "plugins": {
-        "text": "Add skills and connections (MCP servers), then choose which assistants can use them.",
-        "title": "Plugins"
-      },
       "updates": {
         "text": "A daily check for a new version of Yana, and Install.",
         "title": "Updates"
@@ -628,6 +624,191 @@ export default interface Resources {
         "usingGoogle": "Addresses are looked up with Google.",
         "usingOsm": "Addresses are looked up with OpenStreetMap, which is free. Add a Google key for better results."
       }
+    },
+    "plugins": {
+      "about": {
+        "commit": "Pinned to commit",
+        "license": "Licence",
+        "source": "Source",
+        "sourceLink": "<address>{{address}}</address> ↗",
+        "title": "About",
+        "updated": "Updated",
+        "version": "Version"
+      },
+      "account": {
+        "assistants": "Assistants that may use this account",
+        "clientId": "Client ID",
+        "clientSecret": "Client secret",
+        "codeEntered": "I entered the code",
+        "connect": "Connect",
+        "device": "Open <page>{{address}} ↗</page> and enter this code:",
+        "how": "How to sign in",
+        "keyHelp": "<page>Where to find it ↗</page>",
+        "label": "Label",
+        "labelHint": "A name of your choice, such as Work or Personal. You use it to tell an assistant which account to use.",
+        "label_empty": "Type a label.",
+        "label_taken": "Another account already has this label. Choose a different one.",
+        "otherApp": "Use another app",
+        "ownApp": "{{app}} asks you to use an app of your own. <page>Create one in its console ↗</page>, add the return address below to it, then paste its client ID and secret.",
+        "required": "Fill this in.",
+        "returnAddress": "Return address to add to your app",
+        "returnAddressHint": "Copy it exactly. Sign-in comes back to Yana at this address.",
+        "savedApp": "Uses your {{app}} app (client ID {{clientId}}).",
+        "self": "A sign-in page of {{name}} opens. After you approve, you come back here.",
+        "signIn": "Sign in with {{name}}",
+        "simulated": "Preview: no real sign-in happens.",
+        "title": "Add a {{name}} account",
+        "ways": {
+          "device": {
+            "text": "You open a page of the service and enter a short code.",
+            "title": "Sign in with a code"
+          },
+          "key": {
+            "text": "You create a key or token at the service and paste it here.",
+            "title": "Paste a key"
+          },
+          "own": {
+            "text": "You create an app at the service and paste its client ID and secret.",
+            "title": "Sign in with your own app"
+          },
+          "self": {
+            "text": "A sign-in page of the service opens.",
+            "title": "Sign in with the service"
+          }
+        }
+      },
+      "accountCount_one": "{{count}} account",
+      "accountCount_other": "{{count}} accounts",
+      "accounts": {
+        "add": "Add account",
+        "addAnother": "Add another account",
+        "connected": "Connected",
+        "lastError": "{{error}} ({{when}})",
+        "more": "More actions for {{label}}",
+        "none": "No account yet.",
+        "problem": "Could not connect",
+        "remove": "Remove account",
+        "removeText": "Yana signs out of this account. Assistants can no longer use it with {{name}}.",
+        "removeTitle": "Remove the account {{label}}?",
+        "rename": "Rename",
+        "renameTitle": "Rename {{label}}",
+        "signInAgain": "Sign in again",
+        "text": "Connect as many accounts as you need and give each a label. Name the label in the chat to say which one an assistant should use.",
+        "title": "Accounts"
+      },
+      "add": {
+        "add": "Add",
+        "address": "Server by address",
+        "found": "Found in {{name}}",
+        "github": "From GitHub",
+        "githubAddress": "Address of the repository or folder",
+        "githubHint": "For example https://github.com/owner/repository. Yana reads its files and never runs its code on the server.",
+        "githubWrong": "Enter an address that starts with https://github.com/ and names a repository.",
+        "menu": "Add your own",
+        "name": "Name",
+        "pinned": "It will be pinned to commit {{commit}}, so it changes only when you update it.",
+        "preview": "Preview",
+        "serverAddress": "Address of the server",
+        "serverHint": "An address that starts with https://.",
+        "serverWrong": "Enter an address that starts with https://.",
+        "skill": "New skill",
+        "skillFile": "Or take the instructions from a file",
+        "skillFileHint": "A text or Markdown file.",
+        "skillInstructions": "Instructions",
+        "skillWhen": "When to use it",
+        "skillWhenHint": "One line. The assistant reads it to decide when this skill applies."
+      },
+      "assistants": {
+        "accounts": "Accounts {{name}} may use",
+        "computer": "A part of this plugin runs in the assistant’s computer. An assistant with no computer cannot use that part.",
+        "text": "Choose which assistants of {{space}} use this plugin.",
+        "title": "Assistants"
+      },
+      "back": "Back to Plugins",
+      "browse": {
+        "all": "All categories",
+        "category": "Category",
+        "found_one": "{{count}} plugin found",
+        "found_other": "{{count}} plugins found",
+        "none": "No plugin matches. Try other words or another category.",
+        "search": "Search plugins"
+      },
+      "by": "By <name>{{publisher}}</name>",
+      "includes": {
+        "inComputer": "Runs in the computer",
+        "instructions": "Instructions",
+        "reads": "Reads",
+        "runs": {
+          "computer": "This server runs in the assistant’s computer.",
+          "home": "This server is on your home network."
+        },
+        "title": "What it includes",
+        "toolsOf_one": "{{name}}: {{count}} tool",
+        "toolsOf_other": "{{name}}: {{count}} tools",
+        "unused": "Parts that Yana does not use: {{parts}}.",
+        "view": "Interactive view",
+        "writes": "Changes"
+      },
+      "install": "Install",
+      "installed": {
+        "browse": "Browse plugins",
+        "mark": "Installed",
+        "none": "You have not installed a plugin yet.",
+        "usedBy": "Used by <names>{{names}}</names>"
+      },
+      "more": "More actions for {{name}}",
+      "notFound": "This plugin is not in your library or in the catalog.",
+      "ofAssistant": {
+        "browse": "Browse plugins",
+        "intro": "The plugins {{name}} uses. Install more from Plugins.",
+        "noComputer": "{{name}} has no computer, so the parts of this plugin that run in a computer are off.",
+        "none": "You have not installed a plugin yet.",
+        "open": "Open the plugin"
+      },
+      "parts": {
+        "agents": "agents",
+        "commands": "commands",
+        "hooks": "hooks",
+        "rules": "rules"
+      },
+      "preview": "Preview: these are sample plugins. Nothing is connected yet, and sign-in is simulated. What you install here is kept in this browser only.",
+      "remove": {
+        "action": "Remove",
+        "ownText": "Yana signs out of its accounts, takes it away from every assistant and deletes it, because you added it yourself.",
+        "text": "Yana signs out of its accounts and takes it away from every assistant. You can install it again from the catalog.",
+        "title": "Remove {{name}}?"
+      },
+      "reset": "Reset the preview",
+      "skillCount_one": "{{count}} skill",
+      "skillCount_other": "{{count}} skills",
+      "state": {
+        "needs-sign-in": "Needs sign-in",
+        "problem": "Problem",
+        "ready": "Ready",
+        "unused": "Not used by any assistant"
+      },
+      "stateText": {
+        "needs-sign-in": "Add an account so assistants can use it.",
+        "problem": "An account could not connect. Sign in again.",
+        "unused": "Choose the assistants that use it."
+      },
+      "tabs": {
+        "browse": "Browse",
+        "installed": "Installed · {{count}}"
+      },
+      "tier": {
+        "community": "Community",
+        "own": "Not reviewed",
+        "verified": "Verified"
+      },
+      "tierText": {
+        "community": "Reviewed for the Yana catalog. Not published by the service itself.",
+        "own": "You added this yourself. Nobody reviewed it for the Yana catalog, so add only what you trust.",
+        "verified": "Published by the service itself and reviewed for the Yana catalog."
+      },
+      "title": "Plugins",
+      "toolCount_one": "{{count}} tool",
+      "toolCount_other": "{{count}} tools"
     },
     "routines": {
       "add": "Add routine",
@@ -1242,6 +1423,7 @@ export default interface Resources {
           "memory": "Memory",
           "model": "Model and effort",
           "openWork": "Open work",
+          "plugins": "Plugins",
           "profile": "Profile",
           "routines": "Routines"
         },
