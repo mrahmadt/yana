@@ -1,40 +1,28 @@
-import { ArrowLeft, CircleAlert, CircleCheck, KeyRound, LayoutDashboard, Monitor, Pencil, Trash2 } from 'lucide-react';
+import type { PluginView } from '@app/contracts';
+import { ArrowLeft, LayoutDashboard, Monitor, Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
+import { errorText } from '../api';
 import { useAssistants } from '../app/data';
 import type { ShellContext } from '../app/shell';
-import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
-import { Button, Field, Notice, Switch } from '../components/ui';
+import { Disclosure } from '../components/overlay';
+import { Button, Notice, Switch } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { OutLink } from '../i18n/links';
-import { AccountDialog } from './account-dialog';
-import type { CatalogPlugin, Server } from './catalog';
-import {
-  type Account,
-  allPlugins,
-  assign,
-  type Installed,
-  install,
-  labelProblem,
-  needsComputer,
-  removeAccount,
-  removePlugin,
-  renameAccount,
-  signInAgain,
-  stateOf,
-} from './library';
-import { AccountUses, PluginIcon, PreviewNotice, StateMark, TierBadge, type Update, useLibrary } from './parts';
+import { type CatalogPlugin, catalog } from './catalog';
+import { usePluginActions, usePlugins } from './data';
+import { PluginIcon, TierBadge } from './parts';
 import { RemoveDialog } from './plugins-page';
+import { SkillDialog } from './skill-dialog';
 
-// One plugin: what it is and holds and, once installed, its accounts and the assistants that use it.
+// One plugin: a sample of the catalog, which shows what it holds, or one of the person's own, which they change and
+// give to assistants.
 export function PluginPage() {
   const { t } = useTranslation();
   const { pluginId } = useParams();
-  const { me, space } = useOutletContext<ShellContext>();
-  const [library, update] = useLibrary(me.user.id);
-  const [removing, setRemoving] = useState(false);
-  const navigate = useNavigate();
+  const { space } = useOutletContext<ShellContext>();
+  const plugins = usePlugins();
   if (!space) return null;
   const base = `/s/${space.id}/plugins`;
   const back = (
@@ -44,16 +32,26 @@ export function PluginPage() {
       </Link>
     </div>
   );
-  const plugin = allPlugins(library).find((item) => item.id === pluginId);
-  if (!plugin)
+  const sample = catalog.plugins.find((item) => item.id === pluginId);
+  if (sample) return <SamplePage plugin={sample} back={back} />;
+  if (plugins.isPending) return null;
+  const own = plugins.data?.find((item) => item.id === pluginId);
+  // Removed here a moment ago: the page is leaving.
+  if (!own && plugins.isFetching) return null;
+  if (!own)
     return (
       <div className="page stack">
         {back}
-        <Notice tone="error">{t('plugins.notFound')}</Notice>
+        <Notice tone="error">
+          <p>{plugins.isError ? errorText(plugins.error) : t('plugins.notFound')}</p>
+        </Notice>
       </div>
     );
-  const installed = library.installed[plugin.id];
-  const state = stateOf(plugin, installed);
+  return <OwnPage plugin={own} back={back} base={base} spaceId={space.id} spaceName={space.name} />;
+}
+
+function SamplePage({ plugin, back }: { plugin: CatalogPlugin; back: React.ReactNode }) {
+  const { t } = useTranslation();
   return (
     <div className="page stack-24">
       {back}
@@ -72,231 +70,88 @@ export function PluginPage() {
         </div>
       </div>
       <p dir="auto">{plugin.description}</p>
-      {plugin.tier === 'own' && <Notice tone="warning">{t('plugins.tierText.own')}</Notice>}
-      {installed ? (
-        <div className="row spread">
-          <div className="stack-8">
-            <StateMark state={state} />
-            {state !== 'ready' && <span className="supporting">{t(`plugins.stateText.${state}`)}</span>}
-          </div>
-          <Button variant="danger-outline" onClick={() => setRemoving(true)}>
-            {t('plugins.remove.action')}
-          </Button>
-        </div>
-      ) : (
-        <div>
-          <Button variant="primary" onClick={() => update((now) => install(now, plugin.id))}>
-            {t('plugins.install')}
-          </Button>
-        </div>
-      )}
-      <PreviewNotice />
-      {installed && (
-        <Accounts plugin={plugin} installed={installed} spaceId={space.id} update={update} apps={library.apps} />
-      )}
-      {installed && (
-        <Assistants plugin={plugin} installed={installed} spaceId={space.id} update={update} spaceName={space.name} />
-      )}
+      <Notice>
+        <p>{t('plugins.sample')}</p>
+      </Notice>
       <Includes plugin={plugin} />
       <About plugin={plugin} />
-      {removing && (
-        <RemoveDialog
-          plugin={plugin}
-          onClose={() => setRemoving(false)}
-          onRemove={() => {
-            update((now) => removePlugin(now, plugin.id));
-            navigate(`${base}?tab=installed`);
-          }}
-        />
-      )}
     </div>
   );
 }
 
-type SectionProps = { plugin: CatalogPlugin; installed: Installed; spaceId: string; update: Update };
-
-function Accounts({ plugin, installed, spaceId, update, apps }: SectionProps & { apps: Record<string, string> }) {
-  const { t } = useTranslation();
-  const assistants = useAssistants(spaceId);
-  const [adding, setAdding] = useState<Server | null>(null);
-  const [renaming, setRenaming] = useState<Account | null>(null);
-  const [removing, setRemoving] = useState<Account | null>(null);
-  const servers = plugin.servers.filter((server) => server.signIn.length > 0);
-  if (servers.length === 0) return null;
-  return (
-    <section className="stack">
-      <div className="stack-8">
-        <h2>{t('plugins.accounts.title')}</h2>
-        <p className="supporting">{t('plugins.accounts.text')}</p>
-      </div>
-      {servers.map((server) => {
-        const accounts = installed.accounts.filter((account) => account.server === server.id);
-        return (
-          <div key={server.id} className="stack-8">
-            {servers.length > 1 && <h3 className="label">{server.name}</h3>}
-            {accounts.length === 0 ? (
-              <p className="supporting">{t('plugins.accounts.none')}</p>
-            ) : (
-              <ul className="list">
-                {accounts.map((account) => (
-                  <li key={account.id} className="plugin-account">
-                    <span className="stack-4 grow">
-                      <span className="label">
-                        <bdi>{account.label}</bdi>
-                      </span>
-                      {account.state === 'problem' ? (
-                        <>
-                          <span className="status failed">
-                            <CircleAlert size={16} aria-hidden="true" />
-                            {t('plugins.accounts.problem')}
-                          </span>
-                          <span className="supporting">
-                            {t('plugins.accounts.lastError', {
-                              error: account.error ?? '',
-                              when: account.at
-                                ? formatDate(account.at, { dateStyle: 'medium', timeStyle: 'short' })
-                                : '',
-                            })}
-                          </span>
-                        </>
-                      ) : (
-                        <span className="status passed">
-                          <CircleCheck size={16} aria-hidden="true" />
-                          {t('plugins.accounts.connected')}
-                        </span>
-                      )}
-                    </span>
-                    {account.state === 'problem' && (
-                      <Button onClick={() => update((now) => signInAgain(now, plugin.id, account.id))}>
-                        {t('plugins.accounts.signInAgain')}
-                      </Button>
-                    )}
-                    <RowMenu
-                      label={t('plugins.accounts.more', { label: account.label })}
-                      items={[
-                        {
-                          label: t('plugins.accounts.rename'),
-                          icon: <Pencil size={16} aria-hidden="true" />,
-                          onSelect: () => setRenaming(account),
-                        },
-                        {
-                          label: t('plugins.accounts.signInAgain'),
-                          icon: <KeyRound size={16} aria-hidden="true" />,
-                          onSelect: () => update((now) => signInAgain(now, plugin.id, account.id)),
-                        },
-                        {
-                          label: t('plugins.accounts.remove'),
-                          icon: <Trash2 size={16} aria-hidden="true" />,
-                          danger: true,
-                          onSelect: () => setRemoving(account),
-                        },
-                      ]}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div>
-              <Button onClick={() => setAdding(server)}>
-                {accounts.length === 0 ? t('plugins.accounts.add') : t('plugins.accounts.addAnother')}
-              </Button>
-            </div>
-          </div>
-        );
-      })}
-      {adding && (
-        <AccountDialog
-          plugin={plugin}
-          server={adding}
-          installed={installed}
-          apps={apps}
-          assistants={(assistants.data ?? []).filter((assistant) => installed.assistants[assistant.id])}
-          update={update}
-          onClose={() => setAdding(null)}
-        />
-      )}
-      {renaming && (
-        <RenameDialog
-          account={renaming}
-          installed={installed}
-          onClose={() => setRenaming(null)}
-          onSave={(label) => {
-            update((now) => renameAccount(now, plugin.id, renaming.id, label));
-            setRenaming(null);
-          }}
-        />
-      )}
-      {removing && (
-        <ConfirmDialog
-          open
-          title={t('plugins.accounts.removeTitle', { label: removing.label })}
-          body={<p>{t('plugins.accounts.removeText', { name: plugin.name })}</p>}
-          confirmLabel={t('plugins.accounts.remove')}
-          onClose={() => setRemoving(null)}
-          onConfirm={() => {
-            update((now) => removeAccount(now, plugin.id, removing.id));
-            setRemoving(null);
-          }}
-        />
-      )}
-    </section>
-  );
-}
-
-function RenameDialog({
-  account,
-  installed,
-  onClose,
-  onSave,
+function OwnPage({
+  plugin,
+  back,
+  base,
+  spaceId,
+  spaceName,
 }: {
-  account: Account;
-  installed: Installed;
-  onClose: () => void;
-  onSave: (label: string) => void;
+  plugin: PluginView;
+  back: React.ReactNode;
+  base: string;
+  spaceId: string;
+  spaceName: string;
 }) {
   const { t } = useTranslation();
-  const [label, setLabel] = useState(account.label);
-  const [checked, setChecked] = useState(false);
-  const problem = labelProblem(installed, account.server, label, account.id);
+  const navigate = useNavigate();
+  const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  // Changing is for a plugin of one skill, as New skill makes them.
+  const editable = plugin.kind === 'own' && plugin.skills.length === 1;
   return (
-    <Dialog open title={t('plugins.accounts.renameTitle', { label: account.label })} onClose={onClose}>
-      <form
-        className="stack"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setChecked(true);
-          if (!problem) onSave(label);
-        }}
-      >
-        <Field
-          label={t('plugins.account.label')}
-          error={checked && problem ? t(`plugins.account.label_${problem}`) : null}
-        >
-          {(props) => (
-            <input
-              {...props}
-              className="input"
-              dir="auto"
-              maxLength={40}
-              value={label}
-              onChange={(event) => setLabel(event.target.value)}
-            />
-          )}
-        </Field>
-        <div className="row spread">
-          <Button variant="quiet" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button variant="primary" type="submit">
-            {t('common.save')}
-          </Button>
+    <div className="page stack-24">
+      {back}
+      <div className="plugin-head">
+        <PluginIcon plugin={plugin} />
+        <div className="stack-8">
+          <h1>
+            <bdi>{plugin.name}</bdi>
+          </h1>
+          <div className="row">
+            <TierBadge tier="own" />
+          </div>
         </div>
-      </form>
-    </Dialog>
+      </div>
+      <div className="row">
+        {editable && (
+          <Button onClick={() => setEditing(true)}>
+            <Pencil size={16} aria-hidden="true" />
+            {t('plugins.skill.edit')}
+          </Button>
+        )}
+        <Button variant="danger-outline" onClick={() => setRemoving(true)}>
+          {t('plugins.remove.action')}
+        </Button>
+      </div>
+      <Assistants plugin={plugin} spaceId={spaceId} spaceName={spaceName} />
+      <section className="stack">
+        <h2>{t('plugins.includes.title')}</h2>
+        <ul className="list">
+          {plugin.skills.map((skill) => (
+            <li key={skill.id}>
+              <span className="stack-4 grow">
+                <code className="plugin-tool">{skill.name}</code>
+                <span className="supporting" dir="auto">
+                  {skill.description}
+                </span>
+                <Disclosure label={t('plugins.includes.instructions')}>
+                  <p className="plugin-instructions" dir="auto">
+                    {skill.instructions}
+                  </p>
+                </Disclosure>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {editing && <SkillDialog plugin={plugin} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} />}
+      {removing && <RemoveDialog plugin={plugin} onClose={() => setRemoving(false)} onRemoved={() => navigate(base)} />}
+    </div>
   );
 }
 
-function Assistants({ plugin, installed, spaceId, update, spaceName }: SectionProps & { spaceName: string }) {
+// Which assistants of this space use the plugin. A switch that the server refuses says why under it.
+export function Assistants({ plugin, spaceId, spaceName }: { plugin: PluginView; spaceId: string; spaceName: string }) {
   const { t } = useTranslation();
   const assistants = useAssistants(spaceId);
   return (
@@ -304,27 +159,62 @@ function Assistants({ plugin, installed, spaceId, update, spaceName }: SectionPr
       <div className="stack-8">
         <h2>{t('plugins.assistants.title')}</h2>
         <p className="supporting">{t('plugins.assistants.text', { space: spaceName })}</p>
-        {needsComputer(plugin) && <p className="supporting">{t('plugins.assistants.computer')}</p>}
       </div>
+      {assistants.isError && (
+        <Notice tone="error">
+          <p>{errorText(assistants.error)}</p>
+        </Notice>
+      )}
       <div className="stack-8">
         {assistants.data?.map((assistant) => (
-          <div key={assistant.id} className="stack-8">
-            <Switch
-              label={assistant.name}
-              checked={Boolean(installed.assistants[assistant.id])}
-              onChange={(on) => update((now) => assign(now, plugin.id, assistant.id, on))}
-            />
-            <AccountUses
-              plugin={plugin}
-              installed={installed}
-              assistantId={assistant.id}
-              legend={t('plugins.assistants.accounts', { name: assistant.name })}
-              update={update}
-            />
-          </div>
+          <UseSwitch key={assistant.id} plugin={plugin} assistantId={assistant.id} label={assistant.name} />
         ))}
       </div>
     </section>
+  );
+}
+
+// One assistant's use of one plugin, saved when switched.
+export function UseSwitch({
+  plugin,
+  assistantId,
+  label,
+  description,
+}: {
+  plugin: PluginView;
+  assistantId: string;
+  label: string;
+  description?: string;
+}) {
+  const actions = usePluginActions();
+  // The position asked for, shown until the server has answered and the list is read again.
+  const [asked, setAsked] = useState<boolean | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  return (
+    <div className="stack-8">
+      <Switch
+        label={label}
+        description={description}
+        checked={asked ?? plugin.assistants.includes(assistantId)}
+        busy={asked !== null}
+        onChange={async (on) => {
+          setAsked(on);
+          setFailed(null);
+          try {
+            await actions.assign(plugin.id, assistantId, on);
+          } catch (error) {
+            setFailed(errorText(error));
+          } finally {
+            setAsked(null);
+          }
+        }}
+      />
+      {failed && (
+        <p className="field-error" role="alert">
+          {failed}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -367,6 +257,7 @@ function Includes({ plugin }: { plugin: CatalogPlugin }) {
         <div key={server.id} className="stack-8">
           <h3 className="label">{t('plugins.includes.toolsOf', { count: server.tools.length, name: server.name })}</h3>
           {server.runs !== 'remote' && <p className="supporting">{t(`plugins.includes.runs.${server.runs}`)}</p>}
+          {server.signIn.length > 0 && <p className="supporting">{t('plugins.includes.account')}</p>}
           <ul className="list">
             {server.tools.map((tool) => (
               <li key={tool.name}>
@@ -413,14 +304,6 @@ function About({ plugin }: { plugin: CatalogPlugin }) {
         )}
         <dt>{t('plugins.about.updated')}</dt>
         <dd>{formatDate(plugin.updated, { dateStyle: 'medium', timeZone: 'UTC' })}</dd>
-        {plugin.commit && (
-          <>
-            <dt>{t('plugins.about.commit')}</dt>
-            <dd>
-              <code>{plugin.commit}</code>
-            </dd>
-          </>
-        )}
         {plugin.source && (
           <>
             <dt>{t('plugins.about.source')}</dt>
