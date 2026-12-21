@@ -1889,6 +1889,17 @@ a {
   overflow-wrap: anywhere;
 }
 
+/* A command in its line: one line, cut at the end, at the line's size. */
+.tool-line-code {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow: hidden;
+  font-size: var(--text-supporting-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
 /* A command and the end of its output, as the computer printed them. */
 .tool-line-command {
   margin: 0;
