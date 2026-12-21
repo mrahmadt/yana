@@ -43,16 +43,17 @@ export type RunTool = {
   // "{{name}} wants to …" and "Not allowed: …".
   // A plugin tool's card names its tool (`pluginToolId`), which "Always allow" sets to Allow; `again`: the tool is
   // allowed, and asks again after outside material. `call.outside`: whether the reply has read outside material before
-  // this call; `call.always`: the person chose "Always allow" for this tool earlier in the reply.
+  // this call; `call.always`: what the person chose "Always allow" for earlier in the reply, as `<tool>:<account id>`.
   approval?: (
     input: unknown,
-    call?: { outside: boolean; always: boolean },
+    call?: { outside: boolean; always: ReadonlySet<string> },
   ) => {
     action: string;
     detail?: string;
     keyAsk?: VaultKeyAsk;
     needsYou?: true;
     pluginToolId?: string;
+    pluginAccountId?: string;
     again?: true;
   } | null;
   completed?: (outcome: ToolOutcome) => void;

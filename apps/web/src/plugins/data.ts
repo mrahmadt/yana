@@ -1,4 +1,5 @@
 import type {
+  AccountAddInput,
   GitHubPreview,
   OwnPluginInput,
   PluginView,
@@ -32,8 +33,15 @@ export function usePluginActions() {
     previewServer: (input: ServerAddInput) => api<ServerPreview>('POST', '/api/plugins/servers/preview', input),
     addServer: (input: ServerAddInput) => after(api<PluginView>('POST', '/api/plugins/servers', input)),
     // What a call of a server's tool does.
-    setRule: (id: string, toolId: string, rule: ToolRule) =>
-      after(api('PUT', `/api/plugins/${id}/tools/${toolId}`, { rule })),
+    setRule: (id: string, toolId: string, accountId: string, rule: ToolRule) =>
+      after(api('PUT', `/api/plugins/${id}/tools/${toolId}`, { rule, accountId })),
+    // A server's accounts.
+    addAccount: (id: string, input: AccountAddInput) =>
+      after(api<PluginView>('POST', `/api/plugins/${id}/accounts`, input)),
+    renameAccount: (id: string, accountId: string, label: string) =>
+      after(api<PluginView>('PUT', `/api/plugins/${id}/accounts/${accountId}`, { label })),
+    removeAccount: (id: string, accountId: string) =>
+      after(api<PluginView>('DELETE', `/api/plugins/${id}/accounts/${accountId}`)),
     // Reads a server again; changes nothing.
     checkServer: (id: string) => api<ServerCheck>('POST', `/api/plugins/${id}/check`, {}),
     acceptServer: (id: string, seen: string) => after(api<PluginView>('POST', `/api/plugins/${id}/accept`, { seen })),
