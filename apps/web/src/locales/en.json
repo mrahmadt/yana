@@ -2389,13 +2389,15 @@
       "verified": "Verified",
       "community": "Community",
       "own": "Written by you",
-      "github": "Not reviewed"
+      "github": "Not reviewed",
+      "server": "Not reviewed"
     },
     "tierText": {
       "verified": "Published by the service itself and reviewed for the Yana catalog.",
       "community": "Reviewed for the Yana catalog. Not published by the service itself.",
       "own": "You wrote this plugin. It is not in the Yana catalog.",
-      "github": "Added from GitHub. Yana has not reviewed it: read what it does before you give it to an assistant."
+      "github": "Added from GitHub. Yana has not reviewed it: read what it does before you give it to an assistant.",
+      "server": "A server you added by its address. Yana has not reviewed it: each use of its tools asks you first."
     },
     "browse": {
       "search": "Search plugins",
@@ -2406,7 +2408,7 @@
       "none": "No plugin matches. Try other words or another category."
     },
     "yours": {
-      "none": "You have no plugin yet. Write a skill, or add one from GitHub: steps or rules that your assistants follow when a task matches them.",
+      "none": "You have no plugin yet. Write a skill, add one from GitHub, or add a server by its address.",
       "usedBy": "Used by <names>{{names}}</names>",
       "unused": "Not used by an assistant of this space"
     },
@@ -2485,6 +2487,25 @@
       "files_one": "{{count}} file beside it",
       "files_other": "{{count}} files beside it",
       "notReviewed": "Yana has not reviewed these skills. Read what they do before you give them to an assistant: their scripts can run on the assistant’s computer."
+    },
+    "server": {
+      "title": "Server by address",
+      "address": "Address",
+      "addressHint": "The address of a remote MCP server, starting with https://. Its tools are read before you add it.",
+      "headerName": "Key header (optional)",
+      "headerHint": "Only if the server asks for a key: the header that carries it, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
+      "headerValue": "Key",
+      "more": "The server has more tools than Yana reads; the first {{count}} are listed.",
+      "notReviewed": "Yana has not reviewed this server. Each time an assistant wants to use one of its tools, it asks you first.",
+      "noTools": "This server has no tools.",
+      "readOnly": "Says it only reads.",
+      "leftOut": "Not offered to assistants:",
+      "tools": "Tools",
+      "asks": "Each use of a tool asks you first. An assistant is offered at most {{count}} server tools in a reply.",
+      "lastError": "Last problem, {{when}}:",
+      "key": "Key",
+      "keySaved": "Saved, never shown again",
+      "keyNone": "None"
     }
   },
   "screen": {

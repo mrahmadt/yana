@@ -1,5 +1,5 @@
 import type { PluginView } from '@app/contracts';
-import { GitBranch, Plus, Trash2 } from 'lucide-react';
+import { GitBranch, Plus, Server, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
@@ -13,6 +13,7 @@ import { catalog, matches } from './catalog';
 import { usePluginActions, usePlugins } from './data';
 import { GitHubDialog } from './github-dialog';
 import { Contents, PluginIcon, TierBadge } from './parts';
+import { ServerDialog } from './server-dialog';
 import { SkillDialog } from './skill-dialog';
 
 // Plugins: the person's own plugins, and the sample catalog to browse.
@@ -22,6 +23,7 @@ export function PluginsPage() {
   const [params, setParams] = useSearchParams();
   const [writing, setWriting] = useState(false);
   const [fromGitHub, setFromGitHub] = useState(false);
+  const [byAddress, setByAddress] = useState(false);
   const navigate = useNavigate();
   const plugins = usePlugins();
   if (!space) return null;
@@ -32,6 +34,10 @@ export function PluginsPage() {
       <div className="row spread">
         <h1>{t('plugins.title')}</h1>
         <div className="row">
+          <Button onClick={() => setByAddress(true)}>
+            <Server size={16} aria-hidden="true" />
+            {t('plugins.server.title')}
+          </Button>
           <Button onClick={() => setFromGitHub(true)}>
             <GitBranch size={16} aria-hidden="true" />
             {t('plugins.github.title')}
@@ -64,6 +70,9 @@ export function PluginsPage() {
       </Tabs>
       {writing && (
         <SkillDialog onClose={() => setWriting(false)} onSaved={(plugin) => navigate(`${base}/${plugin.id}`)} />
+      )}
+      {byAddress && (
+        <ServerDialog onClose={() => setByAddress(false)} onAdded={(plugin) => navigate(`${base}/${plugin.id}`)} />
       )}
       {fromGitHub && (
         <GitHubDialog onClose={() => setFromGitHub(false)} onAdded={(plugin) => navigate(`${base}/${plugin.id}`)} />
@@ -185,7 +194,9 @@ function Yours({ base, spaceId, onWrite }: { base: string; spaceId: string; onWr
                     <bdi>{plugin.name}</bdi>
                   </span>
                   <span className="supporting">
-                    {t('plugins.skillCount', { count: plugin.skills.length })}
+                    {plugin.tools
+                      ? t('plugins.toolCount', { count: plugin.tools.filter((tool) => !tool.leftOut).length })
+                      : t('plugins.skillCount', { count: plugin.skills.length })}
                     {assistants.data && ' · '}
                     {assistants.data &&
                       (names.length > 0 ? (

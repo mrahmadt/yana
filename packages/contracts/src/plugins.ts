@@ -50,13 +50,26 @@ export type OwnPluginInput = z.output<typeof OwnPluginSchema>;
 // `files`: the paths of the files beside the skill (from GitHub).
 export type PluginSkillView = { id: string; name: string; description: string; instructions: string; files: string[] };
 
+// A tool of a server, as the person added it. `leftOut`: why it is not offered to assistants, or null.
+export type PluginToolView = { name: string; description: string; readOnly: boolean; leftOut: string | null };
+
 export type PluginView = {
   id: string;
-  kind: 'own' | 'github';
+  kind: 'own' | 'github' | 'server';
   name: string;
   source: string;
   commit: string | null;
   skills: PluginSkillView[];
+  // A server plugin's address, whether it is sent a key, the name the server gives itself and the last error a call
+  // met; its tools.
+  server?: {
+    address: string;
+    hasKey: boolean;
+    serverName: string;
+    lastError: string | null;
+    lastErrorAt: string | null;
+  };
+  tools?: PluginToolView[];
   // The person's assistants that use it.
   assistants: string[];
   createdAt: string;
@@ -82,3 +95,31 @@ export type GitHubPreview = {
   unused: string[];
   problems: string[];
 };
+
+// A server by address, with one header for a key when it needs one.
+export const ServerAddSchema = z.object({
+  address: z.string().trim().min(1).max(500),
+  header: z
+    .object({
+      name: z
+        .string()
+        .trim()
+        .regex(/^[A-Za-z0-9-]{1,100}$/, 'Use letters, digits and hyphens in the header name')
+        .refine(
+          (name) =>
+            !/^(host|content-length|content-type|connection|transfer-encoding|accept|mcp-session-id|mcp-protocol-version)$/i.test(
+              name,
+            ),
+          'This header is set by Yana itself',
+        ),
+      value: z.string().trim().min(1).max(4_000),
+    })
+    .optional(),
+});
+export type ServerAddInput = z.output<typeof ServerAddSchema>;
+
+// What a server holds, before it is added: its name and tools. `more`: it has more tools than Yana reads.
+export type ServerPreview = { name: string; address: string; tools: PluginToolView[]; more: boolean };
+
+// The server tools a reply offers, at most.
+export const SERVER_TOOLS_PER_REPLY = 20;
