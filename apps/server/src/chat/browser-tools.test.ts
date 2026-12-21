@@ -137,7 +137,7 @@ describe('browser tools', () => {
           error: 'The page changed since you read it, so this step was not done. Use a number from the page below.',
           completed: 1,
           uncertain: false,
-          targets: [{ role: 'button', name: 'Add to cart' }],
+          targets: [{ role: 'button', name: '\uf08b Add to cart' }],
         }),
       },
     ]);
