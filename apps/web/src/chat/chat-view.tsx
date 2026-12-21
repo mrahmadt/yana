@@ -26,6 +26,7 @@ import {
   CircleAlert,
   Clock,
   Copy,
+  Eye,
   FilePen,
   FileText,
   FolderOpen,
@@ -37,6 +38,8 @@ import {
   ListPlus,
   Loader2,
   MessagesSquare,
+  Monitor,
+  MousePointerClick,
   Paperclip,
   Play,
   RotateCcw,
@@ -108,6 +111,7 @@ import { listenToChats } from './events';
 import { KeyAskCard } from './key-ask-card';
 import { Markdown, PictureAddresses } from './markdown';
 import { type Mentionable, useMentionMenu } from './mention-menu';
+import { NeedsYouCard } from './needs-you-card';
 import { readPaste } from './paste';
 import { replyPieces } from './reply-pieces';
 import { replyTime } from './reply-time';
@@ -840,6 +844,13 @@ export function Reply({
   const answered = message.routine?.kind === 'answered' ? message.routine : null;
   const pieces = answered ? [] : replyPieces(message.text, message.tools);
   const { shownWith, folded } = pictureGalleries(message);
+  // For a Needs you card: the newest picture of the screen that the reply took before it.
+  const shots = new Map<string, string>();
+  let lastShot: string | undefined;
+  for (const call of message.tools) {
+    if (lastShot) shots.set(call.id, lastShot);
+    if (call.screenPicture) lastShot = call.screenPicture;
+  }
   // The files the assistant handed back, as cards under what it wrote.
   const shared = sharedFiles(message);
   const openFile = useContext(OpenFile);
@@ -1036,6 +1047,7 @@ export function Reply({
                 <ToolLine
                   key={call.id}
                   call={call}
+                  shot={shots.get(call.id)}
                   pictures={shownWith.has(call.id) ? (folded ? 'folded' : 'open') : 'none'}
                 />
               ),
@@ -1359,6 +1371,9 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   vault_keys: KeyRound,
   vault_request: KeyRound,
   computer_run: SquareTerminal,
+  screen_look: Eye,
+  screen_act: MousePointerClick,
+  computer_needs_you: Monitor,
   computer_read: FileText,
   computer_write: FilePen,
   computer_edit: FilePen,
@@ -1401,6 +1416,28 @@ export function pagePicturesOf(call: ToolCall): PagePicture[] {
 }
 
 // A picture from the web, loaded from its site with no referrer when it comes near the screen.
+// A picture of the assistant's screen that a screen tool took; it opens whole in a new tab.
+function ScreenShot({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const [gone, setGone] = useState(false);
+  const url = `/api/screen-pictures/${id}`;
+  // Pictures are kept for 30 days: an older one says so.
+  if (gone) return <p className="supporting">{t('chat.screenPictureGone')}</p>;
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="screen-shot">
+      <img
+        src={url}
+        alt={t('chat.screenPicture')}
+        loading="lazy"
+        decoding="async"
+        width={1280}
+        height={800}
+        onError={() => setGone(true)}
+      />
+    </a>
+  );
+}
+
 function WebPicture({ picture, onError }: { picture: PagePicture; onError: () => void }) {
   return (
     <figure className="web-picture">
@@ -1476,12 +1513,21 @@ function WithCode({ text }: { text: string }) {
 // One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page and shows
 // its pictures (`pictures`: shown, waiting to be asked for, or under another read of the page); a search opens to
 // what it found.
-export function ToolLine(props: Parameters<typeof CallLine>[0]) {
+export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string }) {
   const approvals = useContext(Approvals);
   // A call that waits for the person's approval is a card where its line would be.
   const { call } = props;
   if (call.status === 'waiting' && call.approval && approvals) {
     const { keyAsk } = call.approval;
+    if (call.approval.needsYou)
+      return (
+        <NeedsYouCard
+          call={{ ...call, approval: call.approval }}
+          name={approvals.name}
+          reload={approvals.reload}
+          shot={props.shot}
+        />
+      );
     if (keyAsk)
       return (
         <KeyAskCard
@@ -1558,6 +1604,10 @@ function CallLine({
   const commandFailed = Boolean(command && (command.exitCode !== 0 || command.ended));
   // A file the assistant wrote or edited on its computer opens to what changed.
   const changed = call.status === 'done' ? call.computerFile : undefined;
+  // A screen tool's picture: under the line for a look, behind Screen for actions.
+  const shot = call.status === 'done' ? call.screenPicture : undefined;
+  const lookShot = call.name === 'screen_look' ? shot : undefined;
+  const actShot = call.name === 'screen_look' ? undefined : shot;
   const Icon = refused
     ? Ban
     : call.status === 'running' || background?.state === 'running'
@@ -1626,7 +1676,8 @@ function CallLine({
       setStopping(false);
     }
   }
-  const more = found || queries.length > 0 || Boolean(answer) || Boolean(command) || Boolean(changed);
+  const more =
+    found || queries.length > 0 || Boolean(answer) || Boolean(command) || Boolean(changed) || Boolean(actShot);
   // What the person asked with "@Name" is open until they fold it.
   const [chosen, setOpen] = useState<boolean | null>(null);
   const open = chosen ?? Boolean(answer && call.ask?.direct);
@@ -1727,15 +1778,17 @@ function CallLine({
               {' · '}
               <TextToggle
                 label={
-                  command || changed
-                    ? t('chat.commandDetails')
-                    : answer
-                      ? t('chat.answer')
-                      : found
-                        ? t('chat.results', { count: links.length })
-                        : queries.length > 1
-                          ? t('chat.searches', { count: queries.length })
-                          : t('chat.wholeSearch')
+                  actShot
+                    ? t('chat.screenToggle')
+                    : command || changed
+                      ? t('chat.commandDetails')
+                      : answer
+                        ? t('chat.answer')
+                        : found
+                          ? t('chat.results', { count: links.length })
+                          : queries.length > 1
+                            ? t('chat.searches', { count: queries.length })
+                            : t('chat.wholeSearch')
                 }
                 expanded={open}
                 controls={listId}
@@ -1745,8 +1798,14 @@ function CallLine({
           )}
         </span>
       </span>
+      {lookShot && (
+        <div className="tool-line-pictures">
+          <ScreenShot id={lookShot} />
+        </div>
+      )}
       {more && (
         <div id={listId} hidden={!open} className="tool-line-more">
+          {actShot && open && <ScreenShot id={actShot} />}
           {answer && (
             <div className="ask-answer">
               <Markdown text={answer} />

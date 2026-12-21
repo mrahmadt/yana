@@ -1,4 +1,4 @@
-import type { OwnPluginInput, PluginView } from '@app/contracts';
+import type { GitHubPreview, OwnPluginInput, PluginView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 
@@ -16,6 +16,10 @@ export function usePluginActions() {
   return {
     create: (input: OwnPluginInput) => after(api<PluginView>('POST', '/api/plugins', input)),
     update: (id: string, input: OwnPluginInput) => after(api<PluginView>('PUT', `/api/plugins/${id}`, input)),
+    // Reads what a GitHub address holds; changes nothing.
+    previewGitHub: (address: string) => api<GitHubPreview>('POST', '/api/plugins/github/preview', { address }),
+    addGitHub: (input: { address: string; commit: string; folder: string }) =>
+      after(api<PluginView>('POST', '/api/plugins/github', input)),
     remove: (id: string) => after(api('DELETE', `/api/plugins/${id}`)),
     assign: (id: string, assistantId: string, on: boolean) =>
       after(api(on ? 'PUT' : 'DELETE', `/api/plugins/${id}/assistants/${assistantId}`, on ? {} : undefined)),

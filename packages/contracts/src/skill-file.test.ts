@@ -19,8 +19,12 @@ describe('a skill file', () => {
     expect(readSkillFile('---\nname: x\nno end')).toEqual({ instructions: '---\nname: x\nno end' });
   });
 
-  it('leaves out a value written as a block over several lines', () => {
-    expect(readSkillFile('---\nname: pdf\ndescription: >-\n  Fill forms.\n---\nBody').description).toBeUndefined();
+  it('reads a value written as a block over several lines', () => {
+    expect(
+      readSkillFile('---\nname: pdf\ndescription: >-\n  Fill forms\n  and read them.\nlicense: MIT\n---\nBody')
+        .description,
+    ).toBe('Fill forms and read them.');
+    expect(readSkillFile('---\ndescription: |\n  One.\n  Two.\n---\nBody').description).toBe('One.\nTwo.');
   });
 
   it('leaves out an empty field', () => {
