@@ -388,6 +388,11 @@ export default interface Resources {
       "menu": {
         "changeServer": "Change server…"
       },
+      "tray": {
+        "open": "Open Yana",
+        "quit": "Quit Yana",
+        "startAtLogin": "Start at login"
+      },
       "unreachable": {
         "change": "Change server",
         "retry": "Try again",
