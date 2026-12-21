@@ -40,9 +40,7 @@ sudo -u yana Xvnc :1 -geometry 1280x800 -depth 24 -rfbport 5900 -localhost -rfba
   -SecurityTypes VncAuth -AlwaysShared &
 for _ in $(seq 1 50); do [ -e /tmp/.X11-unix/X1 ] && break; sleep 0.1; done
 sudo -u yana -E openbox &
-sudo -u yana -E yana-browser --no-sandbox --no-first-run --no-default-browser-check --password-store=basic \
-  --disable-session-crashed-bubble --hide-crash-restore-bubble --test-type \
-  --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1 --user-data-dir="$PROFILE" \
-  --window-position=0,0 --window-size=1280,800 about:blank >/tmp/browser.log 2>&1 &
+: > /tmp/browser.log && chown yana:yana /tmp/browser.log
+sudo -u yana yana-browser-start &
 [ -e /tmp/.X11-unix/X1 ] && touch /tmp/.yana-ready
 while true; do sleep 3600 & wait $!; done

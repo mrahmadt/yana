@@ -10,6 +10,7 @@ import { Disclosure } from '../components/overlay';
 import { Button, Notice, Switch } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { OutLink } from '../i18n/links';
+import { Accounts } from './accounts';
 import { type CatalogPlugin, catalog } from './catalog';
 import { usePluginActions, usePlugins } from './data';
 import { PluginIcon, TierBadge, ToolList } from './parts';
@@ -382,7 +383,9 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
   const server = plugin.server;
-  const offered = (plugin.tools ?? []).filter((tool) => !tool.leftOut && tool.rule !== 'block').length;
+  const offered = (plugin.tools ?? []).filter(
+    (tool) => !tool.leftOut && Object.values(tool.rules ?? {}).some((rule) => rule !== 'block'),
+  ).length;
   if (!server) return null;
   return (
     <>
@@ -396,11 +399,13 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
         )}
         <ToolList
           tools={plugin.tools ?? []}
-          onRule={async (tool, rule) => {
-            if (tool.id) await actions.setRule(plugin.id, tool.id, rule);
+          accounts={server.accounts}
+          onRule={async (tool, accountId, rule) => {
+            if (tool.id) await actions.setRule(plugin.id, tool.id, accountId, rule);
           }}
         />
       </section>
+      <Accounts plugin={plugin} />
       <CheckAgain plugin={plugin} />
       {server.lastError && (
         <Notice tone="warning">
@@ -419,8 +424,6 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
           <dd>
             <code dir="ltr">{server.address}</code>
           </dd>
-          <dt>{t('plugins.server.key')}</dt>
-          <dd>{t(server.hasKey ? 'plugins.server.keySaved' : 'plugins.server.keyNone')}</dd>
           <dt>{t('plugins.about.added')}</dt>
           <dd>{formatDate(plugin.createdAt, { dateStyle: 'medium' })}</dd>
         </dl>

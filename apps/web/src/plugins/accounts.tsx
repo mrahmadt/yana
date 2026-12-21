@@ -1,0 +1,243 @@
+import { ACCOUNT_LABEL_MAX, type PluginView } from '@app/contracts';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { errorText } from '../api';
+import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
+import { Button, Field, Notice } from '../components/ui';
+import { usePluginActions } from './data';
+
+type Account = NonNullable<PluginView['server']>['accounts'][number];
+
+// A server's accounts: each with its label and whether a key is saved; another can be added with its own key, and each
+// renamed or removed (a server keeps one).
+export function Accounts({ plugin }: { plugin: PluginView }) {
+  const { t } = useTranslation();
+  const accounts = plugin.server?.accounts ?? [];
+  const [adding, setAdding] = useState(false);
+  const [renaming, setRenaming] = useState<Account | null>(null);
+  const [removing, setRemoving] = useState<Account | null>(null);
+  return (
+    <section className="stack">
+      <h2>{t('plugins.accounts.title')}</h2>
+      <p className="supporting">{t('plugins.accounts.text')}</p>
+      <ul className="list">
+        {accounts.map((account) => (
+          <li key={account.id}>
+            <span className="stack-4 grow">
+              <span dir="auto">{account.label || t('plugins.accounts.unlabelled')}</span>
+              <span className="supporting">
+                {t(account.hasKey ? 'plugins.accounts.keySaved' : 'plugins.accounts.keyNone')}
+              </span>
+            </span>
+            <RowMenu
+              label={t('plugins.accounts.more', { name: account.label || t('plugins.accounts.unlabelled') })}
+              items={[
+                {
+                  label: t('plugins.accounts.rename'),
+                  icon: <Pencil size={16} aria-hidden="true" />,
+                  onSelect: () => setRenaming(account),
+                },
+                ...(accounts.length > 1
+                  ? [
+                      {
+                        label: t('plugins.accounts.remove'),
+                        icon: <Trash2 size={16} aria-hidden="true" />,
+                        danger: true,
+                        onSelect: () => setRemoving(account),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          </li>
+        ))}
+      </ul>
+      <div className="row">
+        <Button onClick={() => setAdding(true)}>
+          <Plus size={16} aria-hidden="true" />
+          {t('plugins.accounts.add')}
+        </Button>
+      </div>
+      {adding && <AccountDialog plugin={plugin} onClose={() => setAdding(false)} />}
+      {renaming && <AccountDialog plugin={plugin} account={renaming} onClose={() => setRenaming(null)} />}
+      {removing && <RemoveAccount plugin={plugin} account={removing} onClose={() => setRemoving(null)} />}
+    </section>
+  );
+}
+
+// Adds an account (a label, the first account's label when it has none, and its key), or renames one.
+function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; account?: Account; onClose: () => void }) {
+  const { t } = useTranslation();
+  const actions = usePluginActions();
+  const first = plugin.server?.accounts.find((each) => each.label === '');
+  const needsFirst = !account && Boolean(first);
+  const [label, setLabel] = useState(account?.label ?? '');
+  const [firstLabel, setFirstLabel] = useState('');
+  const [headerName, setHeaderName] = useState('');
+  const [headerValue, setHeaderValue] = useState('');
+  const [checked, setChecked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const keyed = !account && (headerName.trim() !== '' || headerValue.trim() !== '');
+  const missing = (value: string) => (checked && !value.trim() ? t('plugins.skill.required') : null);
+  const submit = async () => {
+    setChecked(true);
+    if (!label.trim() || (needsFirst && !firstLabel.trim())) return;
+    if (keyed && (!headerName.trim() || !headerValue.trim())) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      if (account) await actions.renameAccount(plugin.id, account.id, label);
+      else
+        await actions.addAccount(plugin.id, {
+          label,
+          ...(needsFirst && { firstLabel }),
+          ...(keyed && { header: { name: headerName.trim(), value: headerValue.trim() } }),
+        });
+      onClose();
+    } catch (error) {
+      setFailed(errorText(error));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      busy={busy}
+      title={t(account ? 'plugins.accounts.renameTitle' : 'plugins.accounts.addTitle')}
+      onClose={onClose}
+    >
+      <form
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        {needsFirst && (
+          <Field
+            label={t('plugins.accounts.firstLabel')}
+            hint={t('plugins.accounts.firstHint')}
+            error={missing(firstLabel)}
+          >
+            {(props) => (
+              <input
+                {...props}
+                className="input"
+                dir="auto"
+                maxLength={ACCOUNT_LABEL_MAX}
+                disabled={busy}
+                value={firstLabel}
+                onChange={(event) => setFirstLabel(event.target.value)}
+              />
+            )}
+          </Field>
+        )}
+        <Field
+          label={t(account ? 'plugins.accounts.label' : 'plugins.accounts.newLabel')}
+          hint={t('plugins.accounts.labelHint')}
+          error={missing(label)}
+        >
+          {(props) => (
+            <input
+              {...props}
+              className="input"
+              dir="auto"
+              maxLength={ACCOUNT_LABEL_MAX}
+              disabled={busy}
+              value={label}
+              onChange={(event) => setLabel(event.target.value)}
+            />
+          )}
+        </Field>
+        {!account && (
+          <>
+            <Field
+              label={t('plugins.server.headerName')}
+              hint={t('plugins.server.headerHint')}
+              error={keyed ? missing(headerName) : null}
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  className="input"
+                  dir="ltr"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  maxLength={100}
+                  disabled={busy}
+                  value={headerName}
+                  onChange={(event) => setHeaderName(event.target.value)}
+                />
+              )}
+            </Field>
+            <Field label={t('plugins.server.headerValue')} error={keyed ? missing(headerValue) : null}>
+              {(props) => (
+                <input
+                  {...props}
+                  className="input"
+                  dir="ltr"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={4000}
+                  disabled={busy}
+                  value={headerValue}
+                  onChange={(event) => setHeaderValue(event.target.value)}
+                />
+              )}
+            </Field>
+          </>
+        )}
+        {failed && (
+          <Notice tone="error">
+            <p>{failed}</p>
+          </Notice>
+        )}
+        <div className="row spread">
+          <Button variant="quiet" onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="primary" type="submit" busy={busy}>
+            {t(account ? 'common.save' : 'plugins.accounts.addAction')}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function RemoveAccount({ plugin, account, onClose }: { plugin: PluginView; account: Account; onClose: () => void }) {
+  const { t } = useTranslation();
+  const actions = usePluginActions();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  return (
+    <ConfirmDialog
+      open
+      busy={busy}
+      title={t('plugins.accounts.removeTitle', { name: account.label || t('plugins.accounts.unlabelled') })}
+      body={
+        <>
+          <p>{t('plugins.accounts.removeText')}</p>
+          {failed && (
+            <Notice tone="error">
+              <p>{failed}</p>
+            </Notice>
+          )}
+        </>
+      }
+      confirmLabel={t('plugins.accounts.remove')}
+      onConfirm={() => {
+        setBusy(true);
+        setFailed(null);
+        actions.removeAccount(plugin.id, account.id).then(onClose, (error) => {
+          setFailed(errorText(error));
+          setBusy(false);
+        });
+      }}
+      onClose={onClose}
+    />
+  );
+}

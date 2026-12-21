@@ -1,5 +1,5 @@
 {
-  "id": "3d01ade0-d6e3-4440-a219-55f7fa7c3b21",
+  "id": "6f73a70a-7cc2-4ffc-a1af-5b4bd359d6a1",
   "prevId": "2cf95dd4-1dee-4a35-b6ca-13eed69d1bb9",
   "version": "7",
   "dialect": "postgresql",
@@ -785,6 +785,12 @@
         },
         "plugin_tool_id": {
           "name": "plugin_tool_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "plugin_account_id": {
+          "name": "plugin_account_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -2792,18 +2798,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "speakers": {
-          "name": "speakers",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "quote": {
-          "name": "quote",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "text": {
           "name": "text",
           "type": "text",
@@ -3285,6 +3279,88 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.plugin_accounts": {
+      "name": "plugin_accounts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "plugin_id": {
+          "name": "plugin_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "headers": {
+          "name": "headers",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "plugin_accounts_plugin_label_idx": {
+          "name": "plugin_accounts_plugin_label_idx",
+          "columns": [
+            {
+              "expression": "plugin_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "label",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "plugin_accounts_plugin_id_plugins_id_fk": {
+          "name": "plugin_accounts_plugin_id_plugins_id_fk",
+          "tableFrom": "plugin_accounts",
+          "tableTo": "plugins",
+          "columnsFrom": [
+            "plugin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.plugin_servers": {
       "name": "plugin_servers",
       "schema": "",
@@ -3300,12 +3376,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "headers": {
-          "name": "headers",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "server_name": {
           "name": "server_name",
@@ -3436,6 +3506,72 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.plugin_tool_rules": {
+      "name": "plugin_tool_rules",
+      "schema": "",
+      "columns": {
+        "tool_id": {
+          "name": "tool_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rule": {
+          "name": "rule",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "plugin_tool_rules_tool_id_plugin_tools_id_fk": {
+          "name": "plugin_tool_rules_tool_id_plugin_tools_id_fk",
+          "tableFrom": "plugin_tool_rules",
+          "tableTo": "plugin_tools",
+          "columnsFrom": [
+            "tool_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "plugin_tool_rules_account_id_plugin_accounts_id_fk": {
+          "name": "plugin_tool_rules_account_id_plugin_accounts_id_fk",
+          "tableFrom": "plugin_tool_rules",
+          "tableTo": "plugin_accounts",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "plugin_tool_rules_tool_id_account_id_pk": {
+          "name": "plugin_tool_rules_tool_id_account_id_pk",
+          "columns": [
+            "tool_id",
+            "account_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.plugin_tools": {
       "name": "plugin_tools",
       "schema": "",
@@ -3489,13 +3625,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "rule": {
-          "name": "rule",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'ask'"
         }
       },
       "indexes": {

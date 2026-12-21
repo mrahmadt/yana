@@ -4322,7 +4322,17 @@ a.file-row-name:hover {
   list-style: none;
   border: 1px solid var(--color-separator);
   border-radius: var(--radius-card);
-  overflow: hidden;
+}
+
+/* Rounded here rather than clipped on the list, so a row's menu can open past the card. */
+.routine-row:first-child {
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
+
+.routine-row:last-child {
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
 }
 
 .routine-row {
@@ -5323,6 +5333,20 @@ a.file-row-name:hover {
 .plugin-tool {
   font-size: var(--text-label-size);
   overflow-wrap: anywhere;
+}
+
+/* A server tool's rules on each of several accounts, under it: the account's label above its choice. */
+.plugin-rules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
+  padding-block-start: var(--space-4);
+}
+
+.plugin-rule-account {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
 /* A server tool's rule, beside it in its row. */

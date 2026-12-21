@@ -62,7 +62,9 @@ import {
   groups,
   messageFiles,
   messages,
+  pluginAccounts,
   plugins,
+  pluginToolRules,
   pluginTools,
   type StoredRecall,
   savedReplies,
@@ -1097,7 +1099,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         chosen.map((each) => each.toolId),
         db,
       ),
-      server: async () => null,
+      account: async () => null,
       noted: async () => {},
       allowLoopback: false,
       maxChars: () => 0,
@@ -2587,7 +2589,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // Outside material read before this call: the model's own search, an outside call of an earlier step, or the task's.
     const outside =
       call.ownRead || (run.outsideFrom ?? Number.POSITIVE_INFINITY) <= call.step || (run.outsideBefore?.() ?? false);
-    const ask = tool.approval?.(input, { outside, always: run.alwaysTools?.has(name) ?? false }) ?? null;
+    const ask = tool.approval?.(input, { outside, always: run.alwaysTools ?? new Set() }) ?? null;
     // An outside call that runs: what it gives counts from the next step.
     const runs = () => {
       if (outsideCall(name)) run.outsideFrom = Math.min(run.outsideFrom ?? Number.POSITIVE_INFINITY, call.step + 1);
@@ -2668,7 +2670,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const after = await state();
     show(after);
     if (after?.state === 'allowed') {
-      if (after.always) run.alwaysTools = new Set([...(run.alwaysTools ?? []), name]);
+      if (after.always) run.alwaysTools = new Set([...(run.alwaysTools ?? []), `${name}:${ask.pluginAccountId ?? ''}`]);
       runs();
       await this.checkpoint(run);
       return { allowed: true };
@@ -2689,7 +2691,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     seq: number,
     callId: string,
     tool: string,
-    ask: { action: string; detail?: string; pluginToolId?: string },
+    ask: { action: string; detail?: string; pluginToolId?: string; pluginAccountId?: string },
   ): Promise<{ id: string; expiresAt: number } | 'message' | 'ended'> {
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`select id from chats where id = ${run.chatId} for update`);
@@ -2716,6 +2718,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           action: ask.action,
           detail: ask.detail ?? null,
           pluginToolId: ask.pluginToolId ?? null,
+          pluginAccountId: ask.pluginAccountId ?? null,
           expiresAt: new Date(Date.now() + (this.config.APPROVAL_WAIT_MS ?? APPROVAL_WAIT_MS)),
         })
         .onConflictDoNothing();
@@ -2791,7 +2794,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     withKey = false,
   ): Promise<void> {
     const [found] = await this.db
-      .select({ id: approvals.id, tool: approvals.tool, pluginToolId: approvals.pluginToolId })
+      .select({
+        id: approvals.id,
+        tool: approvals.tool,
+        pluginToolId: approvals.pluginToolId,
+        pluginAccountId: approvals.pluginAccountId,
+      })
       .from(approvals)
       .innerJoin(messages, eq(messages.id, approvals.messageId))
       .innerJoin(chats, eq(chats.id, messages.chatId))
@@ -2813,16 +2821,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         'person',
         always,
       );
+      // Allow on the card's account (a card from before accounts: the server's oldest), of the person's own tool.
       if (closed > 0 && always && toolId)
-        await tx
-          .update(pluginTools)
-          .set({ rule: 'allow' })
-          .where(
-            and(
-              eq(pluginTools.id, toolId),
-              sql`${pluginTools.pluginId} in (select id from ${plugins} where user_id = ${userId})`,
-            ),
-          );
+        await tx.execute(sql`
+          insert into ${pluginToolRules} (tool_id, account_id, rule)
+          select t.id, a.id, 'allow' from ${pluginTools} t
+            join ${plugins} p on p.id = t.plugin_id and p.user_id = ${userId}
+            join ${pluginAccounts} a on a.plugin_id = p.id
+          where t.id = ${toolId} ${found.pluginAccountId ? sql`and a.id = ${found.pluginAccountId}` : sql``}
+          order by a.created_at, a.id limit 1
+          on conflict (tool_id, account_id) do update set rule = 'allow'`);
       return closed;
     });
     if (answered > 0) return;
@@ -3223,8 +3231,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       serverRunTools({
         choices: run.choices.servers,
         definitions: await this.plugins.toolDefinitions(run.choices.servers.map((each) => each.toolId)),
-        server: (pluginId) => this.plugins.serverFor(person.id, assistant.id, pluginId),
-        noted: (pluginId, error) => this.plugins.noteServer(pluginId, error && hide(error)),
+        account: (pluginId, accountId) => this.plugins.accountFor(person.id, assistant.id, pluginId, accountId),
+        noted: (pluginId, error, of) => this.plugins.noteServer(pluginId, error && hide(error), of),
         allowLoopback: this.config.WEB_ALLOW_LOOPBACK === true,
         maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
         used: (text) => {

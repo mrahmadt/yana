@@ -345,9 +345,11 @@ describe('skills in the chat', () => {
 
 // An MCP server on this machine: `add_note` keeps what it is given, `bad` has an input a provider may refuse. With
 // `key`, requests without `x-api-key: <key>` are refused.
-async function startMcp(key?: string) {
+// `key`: one key, or several (any of them is taken); `lastKey` is the key of the newest request.
+async function startMcp(key?: string | string[]) {
+  const keys = key === undefined ? null : [key].flat();
   // `changed`: add_note says more, read_notes is gone and count_notes is new.
-  const state = { notes: [] as string[], down: false, changed: false };
+  const state = { notes: [] as string[], down: false, changed: false, lastKey: '' };
   const handler = toNodeHandler(
     createMcpHandler(() => {
       const server = new McpServer({ name: 'Notes Service', version: '1.0.0' });
@@ -360,7 +362,9 @@ async function startMcp(key?: string) {
         async ({ text }) => {
           state.notes.push(text);
           return {
-            content: [{ type: 'text', text: `Saved note ${state.notes.length}: ${text} (key ${key ?? 'none'})` }],
+            content: [
+              { type: 'text', text: `Saved note ${state.notes.length}: ${text} (key ${state.lastKey || 'none'})` },
+            ],
           };
         },
       );
@@ -382,10 +386,12 @@ async function startMcp(key?: string) {
     }),
   );
   const http = createServer((request, response) => {
-    if (state.down || (key && request.headers['x-api-key'] !== key)) {
+    const given = String(request.headers['x-api-key'] ?? '');
+    if (state.down || (keys && !keys.includes(given))) {
       response.writeHead(state.down ? 503 : 401).end();
       return;
     }
+    state.lastKey = given;
     void handler(request, response);
   });
   await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
@@ -448,7 +454,7 @@ describe('servers by address', () => {
     expect(added.json).toMatchObject({
       kind: 'server',
       name: 'Notes Service',
-      server: { hasKey: true, lastError: null },
+      server: { accounts: [{ label: '', hasKey: true }], lastError: null },
     });
     expect(JSON.stringify(added.json)).not.toContain('secret-key-123');
     // Sara does not see it.
@@ -550,8 +556,11 @@ describe('rules of server tools', () => {
       },
       { timeout: 15_000, interval: 50 },
     );
-  const setRule = (plugin: PluginView, name: string, rule: string) =>
-    admin.put(`/api/plugins/${plugin.id}/tools/${plugin.tools?.find((tool) => tool.name === name)?.id}`, { rule });
+  const setRule = (plugin: PluginView, name: string, rule: string, accountId = plugin.server?.accounts[0]?.id) =>
+    admin.put(`/api/plugins/${plugin.id}/tools/${plugin.tools?.find((tool) => tool.name === name)?.id}`, {
+      rule,
+      accountId,
+    });
   async function serverAssistant() {
     const plugin = (await admin.post('/api/plugins/servers', { address: notes.url })).json as PluginView;
     const assistantId = await newAssistant();
@@ -575,7 +584,9 @@ describe('rules of server tools', () => {
     expect(notes.notes).toEqual(['one']);
     expect((await cardsOf(assistantId)).at(-1).approval.decision).toBe('always');
     const saved = (await admin.get('/api/plugins')).json.find((each: PluginView) => each.id === plugin.id);
-    expect(saved.tools.find((tool: { name: string }) => tool.name === 'add_note').rule).toBe('allow');
+    expect(Object.values(saved.tools.find((tool: { name: string }) => tool.name === 'add_note').rules)).toEqual([
+      'allow',
+    ]);
 
     const cards = (await cardsOf(assistantId)).length;
     ai.script.push({ calls: [{ name: add, args: { text: 'two' } }] }, { text: 'Saved.' });
@@ -590,9 +601,14 @@ describe('rules of server tools', () => {
     expect((await setRule(plugin, 'add_note', 'allow')).status).toBe(204);
     expect((await setRule(plugin, 'read_notes', 'allow')).status).toBe(204);
     // Another person cannot change it.
-    expect((await sara.put(`/api/plugins/${plugin.id}/tools/${plugin.tools?.[0]?.id}`, { rule: 'block' })).status).toBe(
-      404,
-    );
+    expect(
+      (
+        await sara.put(`/api/plugins/${plugin.id}/tools/${plugin.tools?.[0]?.id}`, {
+          rule: 'block',
+          accountId: plugin.server?.accounts[0]?.id,
+        })
+      ).status,
+    ).toBe(404);
     // Step 1 runs without a card; its result is outside material, so step 2's call asks again, and step 3's
     // read-only call does not.
     ai.script.push(
@@ -636,7 +652,12 @@ describe('rules of server tools', () => {
       expect((await admin.post(`/api/plugins/${plugin.id}/accept`, { seen: 'a'.repeat(64) })).status).toBe(409);
       const accepted = await admin.post(`/api/plugins/${plugin.id}/accept`, { seen: check.json.seen });
       expect(accepted.status).toBe(201);
-      expect(accepted.json.tools.map((tool: { name: string; rule: string }) => [tool.name, tool.rule])).toEqual([
+      expect(
+        accepted.json.tools.map((tool: PluginView['tools'] & object) => [
+          (tool as unknown as { name: string }).name,
+          ...Object.values((tool as unknown as { rules: Record<string, string> }).rules),
+        ]),
+      ).toEqual([
         ['add_note', 'ask'],
         ['count_notes', 'ask'],
       ]);
@@ -644,5 +665,118 @@ describe('rules of server tools', () => {
     } finally {
       notes.changed = false;
     }
+  });
+});
+
+describe('accounts of a server', () => {
+  let keyed: Awaited<ReturnType<typeof startMcp>>;
+  beforeAll(async () => {
+    keyed = await startMcp(['work-key-111', 'home-key-222']);
+  });
+  afterAll(() => keyed?.close());
+
+  const header = (value: string) => ({ name: 'x-api-key', value });
+  const waitingCard = (assistantId: string) =>
+    vi.waitFor(
+      async () => {
+        const chat = (await admin.get(`/api/assistants/${assistantId}/chat`)).json;
+        const card = [chat.activeReply, ...chat.messages]
+          .flatMap((message) => message?.tools ?? [])
+          .find((tool: { status: string }) => tool.status === 'waiting');
+        if (!card) throw new Error('No card yet');
+        return card;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+
+  it('adds, labels, renames and removes accounts; each key is tried first', async () => {
+    const plugin = (await admin.post('/api/plugins/servers', { address: keyed.url, header: header('work-key-111') }))
+      .json as PluginView;
+    const base = `/api/plugins/${plugin.id}/accounts`;
+    // The only account has no label: a second one needs a label for it too.
+    expect((await admin.post(base, { label: 'Home', header: header('home-key-222') })).status).toBe(400);
+    const wrong = await admin.post(base, { label: 'Home', firstLabel: 'Work', header: header('nope') });
+    expect(wrong.status).toBe(400);
+    expect(wrong.json.message).toMatch(/refused the key/);
+    expect((await admin.post(base, { label: 'work', firstLabel: 'Work', header: header('home-key-222') })).status).toBe(
+      409,
+    );
+    expect((await sara.post(base, { label: 'Home', firstLabel: 'Work', header: header('home-key-222') })).status).toBe(
+      404,
+    );
+    const added = await admin.post(base, { label: ' Home ', firstLabel: 'Work', header: header('home-key-222') });
+    expect(added.status).toBe(201);
+    const accounts = added.json.server.accounts as { id: string; label: string }[];
+    expect(accounts.map((account) => account.label)).toEqual(['Work', 'Home']);
+    expect(JSON.stringify(added.json)).not.toContain('home-key-222');
+    const [work, home] = accounts as { id: string }[];
+    expect((await admin.put(`${base}/${home?.id}`, { label: 'WORK' })).status).toBe(409);
+    expect((await admin.put(`${base}/${home?.id}`, { label: 'Family' })).json.server.accounts[1].label).toBe('Family');
+    expect((await admin.request('DELETE', `${base}/${home?.id}`)).status).toBe(200);
+    expect((await admin.request('DELETE', `${base}/${work?.id}`)).status).toBe(409);
+  });
+
+  it('the model names the account; each call goes with its key, and rules and Always allow are per account', async () => {
+    keyed.notes.length = 0;
+    let plugin = (await admin.post('/api/plugins/servers', { address: keyed.url, header: header('work-key-111') }))
+      .json as PluginView;
+    plugin = (
+      await admin.post(`/api/plugins/${plugin.id}/accounts`, {
+        label: 'Home',
+        firstLabel: 'Work',
+        header: header('home-key-222'),
+      })
+    ).json;
+    const [work, home] = plugin.server?.accounts ?? [];
+    const addNote = plugin.tools?.find((tool) => tool.name === 'add_note')?.id;
+    expect(
+      (await admin.put(`/api/plugins/${plugin.id}/tools/${addNote}`, { rule: 'allow', accountId: work?.id })).status,
+    ).toBe(204);
+    const assistantId = await newAssistant();
+    await admin.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {});
+    const chat = await chatOf(assistantId);
+    ai.script.push({ text: 'Hello.' });
+    await chat.say('Hi');
+    type Offered = { function: { name: string; description?: string; parameters?: unknown } };
+    const offered = (ai.requests.at(-1)?.tools as Offered[] | undefined)?.find((tool) =>
+      tool.function.name.endsWith('__add_note'),
+    );
+    const name = offered?.function.name as string;
+    expect(JSON.stringify(offered?.function.parameters)).toContain('"enum":["Work","Home"]');
+    expect(offered?.function.description).toContain('Accounts: Work, Home.');
+
+    // Work is allowed: no card, and the call carries Work's key, without the account argument.
+    ai.script.push({ calls: [{ name, args: { text: 'w', account: 'Work' } }] }, { text: 'Saved.' });
+    await chat.say('Note w at work');
+    expect(keyed.notes).toEqual(['w']);
+    expect(keyed.lastKey).toBe('work-key-111');
+
+    // Home asks, and Always allow covers Home only.
+    ai.script.push({ calls: [{ name, args: { text: 'h', account: 'Home' } }] }, { text: 'Saved.' });
+    const asked = await chat.send('Note h at home');
+    const card = await waitingCard(assistantId);
+    expect(card.approval.action).toBe('use add_note of Notes Service (Home)');
+    expect(card.approval.detail).toBe('{"text":"h"}');
+    await admin.post(`/api/approvals/${card.approval.id}`, { decision: 'always' });
+    await chat.ended(asked);
+    expect(keyed.notes).toEqual(['w', 'h']);
+    expect(keyed.lastKey).toBe('home-key-222');
+    const saved = (await admin.get('/api/plugins')).json.find((each: PluginView) => each.id === plugin.id);
+    expect(saved.tools.find((tool: { name: string }) => tool.name === 'add_note').rules).toEqual({
+      [work?.id as string]: 'allow',
+      [home?.id as string]: 'allow',
+    });
+    expect(saved.tools.find((tool: { name: string }) => tool.name === 'read_notes').rules).toEqual({
+      [work?.id as string]: 'ask',
+      [home?.id as string]: 'ask',
+    });
+
+    // Blocked on Home: the tool still names its account, now only Work, so a call never goes to Work unasked for.
+    await admin.put(`/api/plugins/${plugin.id}/tools/${addNote}`, { rule: 'block', accountId: home?.id });
+    ai.script.push({ text: 'Hello.' });
+    await chat.say('Again');
+    const now = (ai.requests.at(-1)?.tools as Offered[] | undefined)?.find((tool) => tool.function.name === name);
+    expect(JSON.stringify(now?.function.parameters)).toContain('"const":"Work"');
+    expect(now?.function.description).toContain('Accounts: Work.');
   });
 });
