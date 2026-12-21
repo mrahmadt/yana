@@ -68,7 +68,7 @@ const shownInput = (input: unknown) => {
 // Connections are made when a call first needs one and closed after the reply.
 export function serverRunTools(options: {
   choices: ServerChoice[];
-  definitions: Map<string, { description: string; schema: Record<string, unknown> }>;
+  definitions: Map<string, { description: string; schema: Record<string, unknown>; hash?: string }>;
   server: (pluginId: string) => Promise<{ address: string; headers: Headers } | null>;
   noted: (pluginId: string, error: string | null) => Promise<void>;
   allowLoopback: boolean;
@@ -87,7 +87,9 @@ export function serverRunTools(options: {
   };
   const tools: Record<string, RunTool> = {};
   for (const choice of options.choices) {
-    const definition = options.definitions.get(choice.toolId);
+    // A definition accepted since the reply began is not the one it offered: the tool counts as gone.
+    const saved = options.definitions.get(choice.toolId);
+    const definition = saved && (!saved.hash || saved.hash === choice.hash) ? saved : undefined;
     let input: z.ZodType = z.object({});
     try {
       if (definition) input = z.fromJSONSchema(definition.schema as never);

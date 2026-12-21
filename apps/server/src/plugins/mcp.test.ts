@@ -142,4 +142,18 @@ describe('server tools', () => {
     expect(tools('allow', true)?.({}, { outside: true, always: false })).toBeNull();
     expect(tools('ask')?.({}, { outside: false, always: true })).toBeNull();
   });
+
+  it('treats a tool accepted with another definition since the reply began as gone', async () => {
+    const { tools } = serverRunTools({
+      choices: [{ name: 'p__t', toolId: 'id', pluginId: 'p', plugin: 'P', tool: 't', hash: 'old' }],
+      definitions: new Map([['id', { description: 'd', schema: { type: 'object' }, hash: 'new' }]]),
+      server: async () => null,
+      noted: async () => {},
+      allowLoopback: false,
+      maxChars: () => 0,
+      used: () => {},
+    });
+    const outcome = await tools.p__t?.run({}, { signal: new AbortController().signal });
+    expect(outcome?.summary).toBe('t of P is no longer available');
+  });
 });
