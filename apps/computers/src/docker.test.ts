@@ -166,6 +166,11 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     expect((await file(a, { op: 'search', pattern: '^root:', path: '/etc' })).matches).toContainEqual(
       expect.stringMatching(/^\/etc\/passwd:1:root:/),
     );
+    expect(await file(a, { op: 'search', pattern: 'zzzz-none', path: '/etc' })).toMatchObject({
+      ok: true,
+      matches: [],
+    });
+    expect(await file(a, { op: 'search', pattern: '(' })).toMatchObject({ error: 'bad-pattern' });
     // A two-level listing shows the whole first level; dates carry the computer's offset.
     await api.exec(computerName(a), ['sh', '-c', 'mkdir -p big && cd big && seq 1 600 | xargs touch'], {
       user: 'yana',
