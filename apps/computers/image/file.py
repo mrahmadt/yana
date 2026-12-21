@@ -11,7 +11,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime
 
 MAX_TEXT = 200_000
 MAX_LINES = 2000
@@ -27,7 +27,7 @@ class Refused(Exception):
 
 
 def where(request, key="path"):
-    path = os.path.expanduser(str(request.get(key) or "."))
+    path = os.path.expanduser(os.path.expandvars(str(request.get(key) or ".")))
     return os.path.normpath(os.path.join(request.get("cwd") or os.path.expanduser("~"), path))
 
 
@@ -37,7 +37,8 @@ def version(path):
 
 
 def when(seconds):
-    return datetime.fromtimestamp(seconds, timezone.utc).isoformat(timespec="seconds")
+    # In the computer's time zone (TZ), with its offset.
+    return datetime.fromtimestamp(seconds).astimezone().isoformat(timespec="seconds")
 
 
 def missing(path):
@@ -67,29 +68,41 @@ def read(request):
             if size_px.returncode == 0:
                 found["dimensions"] = size_px.stdout.strip()
         return found
-    with open(path, encoding="utf-8", errors="replace") as handle:
-        lines = handle.read().split("\n")
-    if lines and lines[-1] == "":
-        lines.pop()
+    # Line by line, so that a large file is never held whole: only the lines asked for are kept, the rest counted.
     start = max(1, int(request.get("offset") or 1))
     limit = min(MAX_LINES, max(1, int(request.get("limit") or MAX_LINES)))
-    shown, chars, last = [], 0, start - 1
-    for number in range(start, min(len(lines), start + limit - 1) + 1):
-        line = f"{number}\t{lines[number - 1]}"
-        if chars + len(line) > MAX_TEXT:
-            break
-        shown.append(line)
-        chars += len(line) + 1
-        last = number
-    return {
+    shown, chars, last, total, full, note = [], 0, start - 1, 0, False, None
+    with open(path, encoding="utf-8", errors="replace", newline="") as handle:
+        for total, line in enumerate(handle, 1):
+            if total < start or full:
+                continue
+            line = line.rstrip("\r\n")
+            if total >= start + limit:
+                full = True
+                continue
+            if chars + len(line) > MAX_TEXT:
+                if not shown:
+                    # One line longer than all the room: its start, and how to see the rest.
+                    shown.append(f"{total}\t{line[:MAX_TEXT]}")
+                    last = total
+                    note = f"Line {total} is {len(line)} characters long; only its start is shown. Use computer_run (head -c, jq, cut) for the rest."
+                full = True
+                continue
+            shown.append(f"{total}\t{line}")
+            chars += len(line) + 1
+            last = total
+    found = {
         "path": path,
         "kind": "text",
         "lines": "\n".join(shown),
         "from": start,
         "to": last,
-        "totalLines": len(lines),
+        "totalLines": total,
         "version": version(path),
     }
+    if note:
+        found["note"] = note
+    return found
 
 
 def pages_of(text, count):
@@ -120,6 +133,8 @@ def read_pdf(request, path, size):
         ).stdout
         parts.append(f"--- Page {page} ---\n{text.strip()}")
     text = "\n\n".join(parts)
+    if not any(part.split("\n", 1)[1:] and part.split("\n", 1)[1].strip() for part in parts):
+        text += "\n\n(No text on these pages: the PDF may be scanned. Convert pages to pictures with computer_run, such as pdftoppm.)"
     return {
         "path": path,
         "kind": "pdf",
@@ -150,9 +165,10 @@ def write(request):
         raise Refused("is-folder", f"{path} is a folder")
     if not created:
         check_version(request, path)
+    data = content.encode("utf-8")
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(content)
+    with open(path, "wb") as handle:
+        handle.write(data)
     return {"path": path, "created": created, "bytes": len(content.encode()), "version": version(path)}
 
 
@@ -164,8 +180,11 @@ def edit(request):
     old, new = request.get("old"), request.get("new")
     if not isinstance(old, str) or not old or not isinstance(new, str):
         raise Refused("bad-request", "Send old (not empty) and new as text")
-    with open(path, encoding="utf-8") as handle:
+    # Line endings as they are: a file with CRLF keeps them, and the text to find is matched in them.
+    with open(path, encoding="utf-8", newline="") as handle:
         text = handle.read()
+    if "\r\n" in text and "\r\n" not in old:
+        old, new = old.replace("\n", "\r\n"), new.replace("\n", "\r\n")
     count = text.count(old)
     if count == 0:
         raise Refused("not-found", f"The text to replace is not in {path}; read the file again and copy it exactly")
@@ -173,14 +192,15 @@ def edit(request):
         raise Refused(
             "many", f"The text to replace is in {path} {count} times; give more of the text around it, or set all"
         )
+    first = text.find(old)
     text = text.replace(old, new) if request.get("all") else text.replace(old, new, 1)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text)
-    line = text.find(new)
+    data = text.encode("utf-8")
+    with open(path, "wb") as handle:
+        handle.write(data)
     return {
         "path": path,
         "replaced": count if request.get("all") else 1,
-        "line": text.count("\n", 0, line) + 1 if line >= 0 else None,
+        "line": text.count("\n", 0, first) + 1,
         "version": version(path),
     }
 
@@ -194,26 +214,34 @@ def list_folder(request):
     depth = min(2, max(1, int(request.get("depth") or 1)))
     entries, more = [], False
 
-    def walk(folder, level):
-        nonlocal more
+    def items_of(folder):
         try:
-            items = sorted(os.scandir(folder), key=lambda item: (not item.is_dir(follow_symlinks=False), item.name))
+            return sorted(os.scandir(folder), key=lambda item: (not item.is_dir(follow_symlinks=False), item.name))
         except PermissionError:
-            return
-        for item in items:
-            if len(entries) >= MAX_ENTRIES:
-                more = True
-                return
-            info = item.stat(follow_symlinks=False)
-            kind = "link" if item.is_symlink() else "folder" if item.is_dir() else "file"
-            entry = {"name": os.path.relpath(item.path, path), "kind": kind, "modified": when(info.st_mtime)}
-            if kind == "file":
-                entry["size"] = info.st_size
-            entries.append(entry)
-            if kind == "folder" and level < depth:
-                walk(item.path, level + 1)
+            return []
 
-    walk(path, 1)
+    def entry_of(item):
+        info = item.stat(follow_symlinks=False)
+        kind = "link" if item.is_symlink() else "folder" if item.is_dir() else "file"
+        entry = {"name": os.path.relpath(item.path, path), "kind": kind, "modified": when(info.st_mtime)}
+        if kind == "file":
+            entry["size"] = info.st_size
+        return entry
+
+    # The whole first level first; the second fills what is left, folder by folder, under each folder's entry.
+    first = [(item, entry_of(item)) for item in items_of(path)]
+    if len(first) > MAX_ENTRIES:
+        first, more = first[:MAX_ENTRIES], True
+    room = MAX_ENTRIES - len(first)
+    for item, entry in first:
+        entries.append(entry)
+        if depth == 2 and entry["kind"] == "folder":
+            for child in items_of(item.path):
+                if room == 0:
+                    more = True
+                    break
+                entries.append(entry_of(child))
+                room -= 1
     return {"path": path, "entries": entries, "more": more}
 
 
@@ -223,7 +251,7 @@ def search(request):
         missing(path)
     pattern, name = request.get("pattern"), request.get("name")
     if pattern:
-        command = ["rg", "--line-number", "--no-heading", "--color", "never", "--max-columns", "300",
+        command = ["rg", "--line-number", "--with-filename", "--no-heading", "--no-messages", "--color", "never", "--max-columns", "300",
                    "--max-columns-preview", "--max-count", "20"]
         if not request.get("caseSensitive"):
             command.append("--ignore-case")
@@ -235,7 +263,8 @@ def search(request):
     else:
         raise Refused("bad-request", "Send pattern (text in files) or name (a file name pattern such as *.py)")
     found = subprocess.run(command, capture_output=True, text=True, timeout=25)
-    if found.returncode == 2 and pattern:
+    # 2 is also unreadable files beside matches: a bad pattern only when nothing was found.
+    if found.returncode == 2 and pattern and not found.stdout.strip():
         raise Refused("bad-pattern", found.stderr.strip()[:500] or "The pattern could not be used")
     lines = [line for line in found.stdout.splitlines() if line]
     return {"path": path, "matches": lines[:MAX_MATCHES], "more": len(lines) > MAX_MATCHES}
@@ -261,7 +290,8 @@ def main():
         answer = {"ok": False, "error": "not-text", "message": "The file is not text; use computer_run to change it"}
     except (OSError, ValueError) as error:
         answer = {"ok": False, "error": "failed", "message": str(error)}
-    print(json.dumps(answer, ensure_ascii=False))
+    # ASCII, so that a file name that is not UTF-8 is still printed.
+    print(json.dumps(answer))
 
 
 if __name__ == "__main__":

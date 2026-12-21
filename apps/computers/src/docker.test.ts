@@ -148,6 +148,34 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     expect((await file(a, { op: 'search', pattern: 'INVOICE' })).matches).toEqual([
       '/home/yana/notes/plan.md:2:three invoice',
     ]);
+    // Windows line endings stay; one line longer than all the room gives its start; unreadable files beside matches.
+    await api.exec(
+      computerName(a),
+      ['sh', '-c', "printf 'a\\r\\nb\\r\\n' > crlf.txt; head -c 300000 /dev/zero | tr '\\0' x > long.txt"],
+      {
+        user: 'yana',
+      },
+    );
+    const crlf = await file(a, { op: 'read', path: 'crlf.txt' });
+    await file(a, { op: 'edit', path: 'crlf.txt', old: 'a\nb', new: 'A\nB', expect: crlf.version });
+    expect((await api.exec(computerName(a), ['od', '-c', '/home/yana/crlf.txt'])).output).toContain(
+      'A  \\r  \\n   B  \\r  \\n',
+    );
+    const long = await file(a, { op: 'read', path: 'long.txt' });
+    expect(long).toMatchObject({ to: 1, totalLines: 1, note: expect.stringContaining('300000 characters') });
+    expect((await file(a, { op: 'search', pattern: '^root:', path: '/etc' })).matches).toContainEqual(
+      expect.stringMatching(/^\/etc\/passwd:1:root:/),
+    );
+    // A two-level listing shows the whole first level; dates carry the computer's offset.
+    await api.exec(computerName(a), ['sh', '-c', 'mkdir -p big && cd big && seq 1 600 | xargs touch'], {
+      user: 'yana',
+    });
+    const listed = await file(a, { op: 'list', path: '~', depth: 2 });
+    expect(listed.entries).toContainEqual(expect.objectContaining({ name: 'notes', kind: 'folder' }));
+    expect(listed.entries).toContainEqual(expect.objectContaining({ name: 'long.txt' }));
+    expect(listed).toMatchObject({ more: true });
+    expect((listed.entries as { modified: string }[])[0]?.modified).toMatch(/\+00:00$/);
+
     // The space's shared folder: written by one computer, read and changed by the other.
     await file(a, { op: 'write', path: '/shared/plan.md', content: 'from a\n' });
     const seen = await file(b, { op: 'read', path: '/shared/plan.md' });

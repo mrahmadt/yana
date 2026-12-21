@@ -54,6 +54,11 @@ export function handler(service: Computers, secret: string) {
         return { status: 200, body: await service.run(id, spec, signal) };
       }
       if (method === 'POST' && action === 'file') {
+        if (Buffer.byteLength(JSON.stringify(body)) > 120_000)
+          return {
+            status: 400,
+            body: { error: 'too-long', message: 'It is too long: write or edit in smaller parts' },
+          };
         const request = parseFile(body);
         if (!request)
           return { status: 400, body: { error: 'bad-request', message: 'Send op, cwd, timeZone and the fields' } };
@@ -139,8 +144,6 @@ function parseFile(body: unknown): FileRequest | null {
   if (!value || typeof value !== 'object' || !FILE_OPS.has(String(value.op))) return null;
   if (typeof value.cwd !== 'string' || !value.cwd.startsWith('/') || value.cwd.length > 4096) return null;
   if (typeof value.timeZone !== 'string' || !ZONE.test(value.timeZone)) return null;
-  // One argument of the program: at most 128 KB, so a written file is at most 100,000 bytes with room for the rest.
-  if (Buffer.byteLength(JSON.stringify(value)) > 120_000) return null;
   return value as FileRequest;
 }
 

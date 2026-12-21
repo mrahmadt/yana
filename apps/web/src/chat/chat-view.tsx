@@ -1588,7 +1588,7 @@ function CallLine({
             </p>
           ))}
           {changed?.preview !== undefined && (
-            <pre className="tool-line-command" dir="ltr">
+            <pre className="tool-line-command" dir="auto">
               {changed.preview}
             </pre>
           )}
