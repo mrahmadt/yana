@@ -2557,6 +2557,14 @@
       "open": "Open Yana",
       "startAtLogin": "Start at login",
       "quit": "Quit Yana"
+    },
+    "news": {
+      "replied": "{{name}} replied",
+      "needsYou": "{{name}} needs you",
+      "needsYouText": "Open the chat to answer.",
+      "couldntFinish": "{{name}} couldn’t finish",
+      "couldntFinishText": "Open the chat to see what happened.",
+      "someone": "Your assistant"
     }
   }
 }

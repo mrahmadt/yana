@@ -42,6 +42,8 @@ export function createTray(actions: { open: () => void; changeServer: () => void
   }
   // On Windows a click on the icon opens Yana, as people expect there; the menu is on the right button. On macOS a
   // click shows the menu.
+  // A quick second click on macOS would come as a double click, and be lost.
+  if (process.platform === 'darwin') tray.setIgnoreDoubleClickEvents(true);
   tray.on('right-click', () => tray.popUpContextMenu(menu()));
   tray.on('click', () => (process.platform === 'win32' ? actions.open() : tray.popUpContextMenu(menu())));
   return tray;
