@@ -45,6 +45,8 @@ const cost = (text: string) => rawTokens(text) * UNCALIBRATED;
 const LAST_LINE =
   'This is your last step: give your finished answer now, and say plainly what you could not find or check.';
 const MISSING = 'Answer the person with what you have, and say what is missing.';
+const STILL_WORKING =
+  'It is still working, in the background, and its answer comes back to you by itself; Yana keeps it in your open work until then. Answer the person now with what you have, say that you will tell them when it answers, and do not ask it again for the same.';
 const LEFT_OUT =
   'Answer the person now with what you have, say what is missing, and offer to ask that assistant again.';
 // What the main assistant's model is told when an ask starts in the background.
@@ -57,6 +59,16 @@ const DIRECT_NOTE =
   'The person asked this assistant directly, and its whole answer is shown to them above your reply. Do not repeat it and do not ask it again for the same. Add only what helps, in a few sentences: what it means for them, something to check (you or another assistant may check it), or what to do next. When nothing needs adding, say so in one short sentence.';
 
 export type TeamMember = { id: string; name: string; about: string };
+// A turn of an asked assistant that goes on after the reply stopped waiting for it.
+export type Handoff = { working: Promise<string>; controller: AbortController };
+
+// Settles when one of the signals aborts.
+const abortedBy = (signals: AbortSignal[]) =>
+  new Promise<void>((resolve) => {
+    const any = AbortSignal.any(signals);
+    if (any.aborted) resolve();
+    else any.addEventListener('abort', () => resolve(), { once: true });
+  });
 type AskContext = {
   userId: string;
   spaceId: string;
@@ -72,7 +84,13 @@ type AskContext = {
   // ends.
   waiting?: (lineId: string, leave: () => void) => () => void;
   // Starts an ask in the background, once for each call (`id`): 'busy' when too many run in the space.
-  background?: (member: TeamMember, task: string, ids: { id: string; callId: string }) => Promise<'started' | 'busy'>;
+  // `handoff`: an ask that the reply waited for, whose turn goes on (Answer now, or the wait's limit).
+  background?: (
+    member: TeamMember,
+    task: string,
+    ids: { id: string; callId: string },
+    handoff?: Handoff,
+  ) => Promise<'started' | 'busy'>;
 };
 
 // The names that the model chooses from: a name that two assistants share gets its place, as "Travel (2)".
@@ -103,6 +121,8 @@ export function mentionOf(text: string, team: TeamMember[]): { label: string; ta
 export function directText(direct: { label: string; outcome: ToolOutcome }, person: string, max: number): string {
   const output = direct.outcome.output as { answer?: string; error?: string; note?: string };
   const head = `Yana asked ${direct.label} for ${person}, who started this message with @${direct.label}.`;
+  if ((output as { later?: boolean }).later)
+    return `[${head} It is still working: its answer comes to you later, and the person sees it then.] ${output.note ?? ''}`;
   if (direct.outcome.status !== 'done' || output.answer === undefined)
     return `[${head} It did not answer: ${output.error ?? 'it could not answer.'}] ${output.note ?? MISSING}`;
   const answer =
@@ -181,7 +201,9 @@ export class AskWork {
       pending: 'Asking an assistant…',
       completed: (outcome) => {
         asked += 1;
-        if (outcome?.ask?.left) leftOut.add(outcome.ask.assistantId);
+        // Left out, or still working on what the reply waited for: not asked again in this reply.
+        if (outcome?.ask?.left || (outcome?.output as { later?: boolean } | undefined)?.later)
+          leftOut.add(outcome?.ask?.assistantId ?? '');
       },
       run: async (raw, { signal, callId, show }): Promise<ToolOutcome> => {
         const input = Input.parse(raw);
@@ -291,32 +313,63 @@ export class AskWork {
     // Answer now: the person chose not to wait for this one.
     const left = new AbortController();
     const stopWaiting = context.waiting?.(options.lineId, () => left.abort());
+    // The asked assistant's turn has a signal of its own: when the wait ends, it may go on in the background.
+    const work = new AbortController();
     try {
       // Answered already, before a restart: the same answer, and nothing runs again.
       const saved = askId ? await this.answered(context.userId, member.id, askId) : null;
       if (saved !== null) return done(saved);
       options.show?.(`Asking ${name}…`);
-      const answer = await this.perform(
+      const working = this.perform(
         context.userId,
         context.spaceId,
         member.id,
         { by: context.mainName, replyId: context.replyId, ...(direct && { direct: true }) },
         task,
-        AbortSignal.any([signal, limit, left.signal]),
+        work.signal,
         context.allowed,
       );
-      await this.deliver(context, member.id, askId, task, answer, direct);
-      return done(answer);
-    } catch (error) {
-      if (signal.aborted) return failed('The reply was stopped, so the ask ended.', `Stopped asking ${name}`);
-      if (limit.aborted) return failed(`${name} did not finish within 5 minutes.`, `${name} didn’t finish in time`);
-      if (left.signal.aborted)
+      working.catch(() => {});
+      const waited = await Promise.race([
+        working.then((answer) => ({ answer })),
+        abortedBy([signal, limit, left.signal]).then(() => null),
+      ]);
+      if (waited) {
+        await this.deliver(context, member.id, askId, task, waited.answer, direct);
+        return done(waited.answer);
+      }
+      if (signal.aborted) {
+        work.abort();
+        return failed('The reply was stopped, so the ask ended.', `Stopped asking ${name}`);
+      }
+      // Answer now, or the wait's limit: it goes on in the background, and its answer comes back later.
+      const handed =
+        askId && context.background
+          ? await context.background(member, task, { id: askId, callId: options.lineId }, { working, controller: work })
+          : 'busy';
+      if (handed === 'started')
         return {
-          output: { error: `The person chose not to wait for ${name}, so it was left out.`, note: LEFT_OUT },
-          status: 'failed',
-          summary: `Left out: ${name}`,
-          ask: { assistantId: member.id, name, left: true, ...(direct && { direct: true }) },
+          output: { assistant: name, later: true, note: STILL_WORKING },
+          status: 'done',
+          summary: `${name} is still working: ${short(task)}`,
+          ask: {
+            assistantId: member.id,
+            name,
+            background: { id: askId, state: 'running' },
+            ...(direct && { direct: true }),
+          },
         };
+      work.abort();
+      if (limit.aborted) return failed(`${name} did not finish within 5 minutes.`, `${name} didn’t finish in time`);
+      return {
+        output: { error: `The person chose not to wait for ${name}, so it was left out.`, note: LEFT_OUT },
+        status: 'failed',
+        summary: `Left out: ${name}`,
+        ask: { assistantId: member.id, name, left: true, ...(direct && { direct: true }) },
+      };
+    } catch (error) {
+      work.abort();
+      if (signal.aborted) return failed('The reply was stopped, so the ask ended.', `Stopped asking ${name}`);
       if (error instanceof AskFailure || error instanceof AiError)
         return failed(`${name} could not answer: ${error.message}`, `${name} couldn’t answer: ${error.message}`);
       this.logger.error(`An ask failed: ${kindOf(error)}`);
