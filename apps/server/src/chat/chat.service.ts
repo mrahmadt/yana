@@ -41,7 +41,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { LATER as ABOUT_YOU_LATER, AboutYouSuggestions, withDecisions } from '../about-you/suggestions';
 import { AiService } from '../ai/ai.service';
-import { AskWork, type TeamMember, teamLabels } from '../asks/ask';
+import { AskWork, mentionOf, type TeamMember, teamLabels } from '../asks/ask';
 import type { Config } from '../config';
 import { type Db, schema } from '../db';
 import {
@@ -185,6 +185,8 @@ type Run = {
   endsUnsaved?: boolean;
   // Whether a tool has begun to run: after that, a refused request is not sent again.
   toolStarted: boolean;
+  // What the person asked another assistant with "@Name", and what came back: asked once, before the model runs.
+  direct?: { label: string; task: string; outcome: ToolOutcome };
   outsideRead?: boolean;
   // The DBOS workflow that writes this try.
   workflowId: string;
@@ -323,6 +325,8 @@ const keptSteps = (steps: SavedStep[]): SavedStep[] =>
     }),
   }));
 const KEEP_GOING = 'Go on with the task from where you stopped.';
+// The line of what the person asked another assistant with "@Name".
+const DIRECT_CALL = 'ask-direct';
 const WEB_ACTIONS = { search: 'Searched the web', openPage: 'Opened a page', findInPage: 'Searched within a page' };
 const LAST_LINE =
   'This is your last step for now: answer with what you have found, say what is left to do, and that the person can press Keep going.';
@@ -1676,7 +1680,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         // Refused as too long before anything was shown or done: once more, smaller, and the limit is kept.
         if (!(error instanceof AiError) || error.code !== 'context' || run.ended) throw error;
         if (error.limit) await this.ai.learnLimit(run.model.ref, error.limit);
-        if (run.text !== '' || run.tools.length > 0 || run.toolStarted)
+        // An ask with "@Name" ran before the request and is not asked again: the smaller one goes with it.
+        if (run.text !== '' || run.tools.some((call) => call.id !== DIRECT_CALL) || run.toolStarted)
           throw new AiError('context', tooLong(run.model.ref.model));
         // A window whose room is at most three quarters of what was refused, and within a limit the provider named.
         const smaller = Math.min(
@@ -1881,6 +1886,35 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         saved = Date.now();
         await this.checkpoint(run);
       }
+    }
+  }
+
+  // The ask that the person wrote with "@Name", as a saved step of the reply: after a restart its answer comes back
+  // from the step, or from the card that it left, and nothing is asked twice. Its line shows like a call's.
+  private async askDirect(
+    run: Run,
+    context: Parameters<AskWork['tool']>[0],
+    mention: { label: string; task: string },
+  ): Promise<ToolOutcome> {
+    const name = context.team[teamLabels(context.team).indexOf(mention.label)]?.name ?? mention.label;
+    this.setCall(run, {
+      id: DIRECT_CALL,
+      name: 'ask_assistant',
+      offset: 0,
+      status: 'running',
+      summary: `Asking ${name}…`,
+    });
+    const work = savedOnce('ask-direct', () =>
+      this.asks.direct(context, mention.label, mention.task, run.controller.signal, 'direct'),
+    );
+    run.running.add(work);
+    try {
+      const outcome = await work;
+      run.outcomes.set(DIRECT_CALL, { ...outcome, name: 'ask_assistant' });
+      this.settleCall(run, DIRECT_CALL);
+      return outcome;
+    } finally {
+      run.running.delete(work);
     }
   }
 
@@ -2453,20 +2487,27 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     let pageRoom = 32_000;
     // The space's vault values, taken out of whatever a tool gives the model.
     const hide = await this.vault.hider(space.id);
+    const askContext = team && {
+      userId: person.id,
+      spaceId: space.id,
+      mainId: assistant.id,
+      mainName: assistant.name,
+      workflowId: run.workflowId,
+      team,
+      // A page that the asked assistant reads: only what the person wrote in this chat, or what its own search found.
+      ...(this.config.WEB_ADDRESS_RULE !== 'off' && { allowed: (url: string) => this.allowedAddress(run, url) }),
+    };
+    const askTool = askContext && this.asks.tool(askContext);
+    // "@Name" at the start of the person's newest message: Yana asks that assistant itself, before the model runs, so
+    // that it reaches it on any model. One of the reply's asks.
+    const mention = askContext && !run.from && asked ? mentionOf(asked.text, askContext.team) : null;
+    if (mention && askContext && askTool) {
+      run.direct ??= { ...mention, outcome: await this.askDirect(run, askContext, mention) };
+      askTool.completed?.(run.direct.outcome);
+    }
     const runTools: Record<string, RunTool> = {
       ...(run.choices.practice && practiceTools()),
-      ...(team && {
-        ask_assistant: this.asks.tool({
-          userId: person.id,
-          spaceId: space.id,
-          mainId: assistant.id,
-          mainName: assistant.name,
-          workflowId: run.workflowId,
-          team,
-          // A page that the asked assistant reads: only what the person wrote in this chat, or what its own search found.
-          ...(this.config.WEB_ADDRESS_RULE !== 'off' && { allowed: (url: string) => this.allowedAddress(run, url) }),
-        }),
-      }),
+      ...(askTool && { ask_assistant: askTool }),
       ...(run.choices.aboutYou && {
         about_you_suggest: this.suggestions.tool({
           userId: person.id,
@@ -2764,6 +2805,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         });
       going.push({ role: 'user', content: KEEP_GOING });
     }
+    // The ask that the person wrote with "@Name", as the reply's first call, after their message and its memory block.
+    const direct: ChatTurn[] = run.direct
+      ? [
+          {
+            role: 'assistant',
+            content: '',
+            tools: [
+              {
+                name: 'ask_assistant',
+                input: { assistant: run.direct.label, task: run.direct.task },
+                result: JSON.stringify(run.direct.outcome.output),
+              },
+            ],
+          },
+        ]
+      : [];
+    const directCost = direct.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
     // First fit without chat_search: the tool should not itself push the first message out of view.
     const base = cost(instructions(true, ''));
     // The newest message's block takes at most the room left once what must be sent is in: the last facts give way
@@ -2786,7 +2844,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ? newestLines(summary.text, Math.min(summaryBudget(room), room - fixed - mandatory - TOOL_ROOM), cost)
         : '';
       const system = instructions(true, summaryText);
-      const left = room - cost(system) - cost(toolsText) - cost(block) - reserve - TOOL_ROOM;
+      const left = room - cost(system) - cost(toolsText) - cost(block) - reserve - TOOL_ROOM - directCost;
       const goingCost = () => going.reduce((sum, turn) => sum + turnCost(turn, cost), 0);
       for (const turn of going) {
         if (goingCost() <= left / 2) break;
@@ -2873,6 +2931,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     pageRoom = Math.max(400, Math.floor(leftAfter / 2 / multiplier) * 4);
     const last = conversation.at(-1);
     if (block && last?.role === 'user') last.content = `${last.content}\n\n${block}`;
+    conversation.push(...direct);
     // Yana's own count of the text sent, before any multiplier, for the usage row and the next multiplier; the pictures
     // apart (the newest IMAGES_IN_VIEW, as many as go), never multiplied nor calibrated.
     const raw =
