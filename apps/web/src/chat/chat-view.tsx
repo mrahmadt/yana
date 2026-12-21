@@ -21,6 +21,7 @@ import {
   Bell,
   Bookmark,
   BookmarkCheck,
+  BookOpen,
   Check,
   CircleAlert,
   Clock,
@@ -1364,6 +1365,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   computer_list: FolderOpen,
   computer_search: Search,
   ask_assistant: MessagesSquare,
+  load_skill: BookOpen,
 };
 
 // The assistant whose chat this is, for the links of its calls (Open work).

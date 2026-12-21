@@ -76,6 +76,8 @@ import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/ope
 import { openWorkTools } from '../open-work/tools';
 import { PlacesService } from '../places/places.service';
 import { placesTools } from '../places/tools';
+import { PluginsService } from '../plugins/plugins.service';
+import { loadSkillTool, type SkillList, skillsBlock, skillsThatFit } from '../plugins/skills';
 import { kindOf } from '../quiet-errors';
 import { RoutinesService } from '../routines/routines.service';
 import { pattern } from '../routines/schedule';
@@ -240,6 +242,9 @@ type Run = {
     // with any window, the list and the tool only with OPEN_WORK_MIN_WINDOW. Missing for any other assistant, a space
     // of one, or a reply begun on a build without it.
     team?: TeamMember[];
+    // The skills listed in the instructions, as the reply read them when it started (within their share of the window),
+    // with the window of OPEN_WORK_MIN_WINDOW. Missing with none, or on a reply begun on a build without skills.
+    skills?: SkillList;
   };
   // Requests for approval made so far, in order (the same order when a recovered reply makes them again); the tools
   // the person did not allow, refused by code for the rest of the reply; and whether the reply ends after this step,
@@ -533,6 +538,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(AskWork) private readonly asks: AskWork,
     @Inject(PlacesService) private readonly places: PlacesService,
     @Inject(BackgroundAsks) private readonly background: BackgroundAsks,
+    @Inject(PluginsService) private readonly plugins: PluginsService,
   ) {
     background.ended = (row, end) => this.backgroundEnded(row, end);
     // What the reply that started a background ask may open, as for an ask that it waits for: an address the person
@@ -868,7 +874,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       room -
       Math.min(FIXED_ALLOWANCE, Math.floor(room / 4)) -
       (await this.openWorkCost(chat, model, tokensOf, db)) -
+      (await this.skillsCost(chat, model, tokensOf, db)) -
       this.aboutYouCost(chat, model, tokensOf) -
+      this.placesCost(chat, model, tokensOf) -
       (mode === 'basic' ? await this.notesCost(chat, tokensOf, db) : 0) -
       tokensOf(others) -
       otherImages -
@@ -971,6 +979,28 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     );
   }
 
+  // The skills an assistant lists, within their share of the window. Counted without the chat's multiplier, which
+  // changes between replies: the same skills give the same list, for the cache. Undefined with none.
+  private async skillList(assistantId: string, window: number, db?: Reader) {
+    const lines = await this.plugins.skillLines(assistantId, db);
+    return lines.length > 0 ? skillsThatFit(lines, window, rawTokens) : undefined;
+  }
+
+  // What skills add to a reply's request, as open work's: the list and load_skill.
+  private async skillsCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number, db: Reader) {
+    if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
+    const list = await this.skillList(chat.assistantId, model.window, db);
+    if (!list) return 0;
+    const tool = loadSkillTool({
+      lines: list.lines,
+      load: async () => null,
+      maxChars: () => 0,
+      room: () => 0,
+      used: () => {},
+    });
+    return tokensOf(`${skillsBlock(list)}\n\n${toolsTextOf({ load_skill: tool })}`);
+  }
+
   // What Basic memory adds to a reply's request, as open work's: its guide, the notes and remember.
   private async notesCost(chat: ChatRow, tokensOf: (part: string) => number, db: Reader) {
     const notes = await this.memory.notes(chat.assistantId, db);
@@ -980,6 +1010,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // What suggestions for About you add to a reply's request, as open work's: the guide and the tool, from the same
   // window.
+  // What the place tools add to a reply's request, as About you's: they come with the same window.
+  private placesCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number) {
+    if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
+    return tokensOf(toolsTextOf(placesTools(this.places, chat.userId, () => null)));
+  }
+
   private aboutYouCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number) {
     if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
     const tool = this.suggestions.tool({
@@ -2714,6 +2750,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
       team:
         space.mainAssistantId === assistant.id ? await this.asks.team(person.id, space.id, assistant.id) : undefined,
+      skills:
+        run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.skillList(assistant.id, run.model.window) : undefined,
     }));
     // "@Name" reaches the other assistants on any model; the list and the tool only with a window where they fit.
     const roster = run.choices.team?.length && !followUp ? run.choices.team : undefined;
@@ -2812,6 +2850,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...memory?.tools,
       ...(run.choices.openWork && openWorkTools(this.openWork, assistant.id, person.id)),
       ...(run.choices.places && placesTools(this.places, person.id, changeRestriction)),
+      ...(run.choices.skills && {
+        load_skill: loadSkillTool({
+          lines: run.choices.skills.lines,
+          load: (id) => this.plugins.skillFor(person.id, assistant.id, id),
+          maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
+          room: () => pageRoom,
+          used: (text) => {
+            pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
+          },
+        }),
+      }),
       ...(run.choices.reminderAt && {
         routine: routineTool(
           this.routines,
@@ -2951,6 +3000,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             team: teamLabels(team).map((name, index) => ({ name, about: team[index]?.about ?? '' })),
           }),
         ...(run.choices?.openWork && { openWork: { canChange: withTools, items: run.choices.openWork } }),
+        ...(withTools && run.choices?.skills && { skills: run.choices.skills }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
         ...(summary &&
           summaryText && {
