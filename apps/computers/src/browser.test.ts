@@ -32,6 +32,7 @@ type Fake = {
   enabled?: Record<string, boolean>;
   attrs?: Record<string, Record<string, string>>;
   values?: Record<string, string>;
+  texts?: Record<string, string>;
   boxes?: Record<string, { y: number; height: number }>;
   fail?: (command: string[]) => string | null;
   settled?: boolean;
@@ -71,6 +72,7 @@ function fake(options: Fake) {
     if (name === 'is') return ok({ enabled: options.enabled?.[String(b).slice(1)] ?? true });
     if (name === 'get' && a === 'attr') return ok({ value: options.attrs?.[String(b).slice(1)]?.[String(c)] ?? null });
     if (name === 'get' && a === 'value') return ok({ value: options.values?.[String(b).slice(1)] ?? '' });
+    if (name === 'get' && a === 'text') return ok({ text: options.texts?.[String(b).slice(1)] ?? '' });
     if (name === 'get' && a === 'box') return ok(options.boxes?.[String(b).slice(1)] ?? { y: 100, height: 20 });
     return ok({});
   };
@@ -446,7 +448,7 @@ describe('browser_act', () => {
       tree: FORM,
       fail: (command) => (command[0] === 'snapshot' ? 'Timed out after 15000ms' : null),
     });
-    expect(await stuck.browser.read()).toEqual({ ok: false, error: `Timed out after 15000ms ${DIALOG_HINT}` });
+    expect(await stuck.browser.read()).toEqual({ ok: false, error: `Timed out after 15000ms. ${DIALOG_HINT}` });
     const clicked = fake({
       tree: FORM,
       fail: (command) => (command[0] === 'click' ? 'Timed out after 15000ms' : null),
@@ -456,6 +458,16 @@ describe('browser_act', () => {
       uncertain: true,
       error: expect.stringContaining('computer_needs_you'),
     });
+  });
+
+  it('a rich-text box, which has no value, has kept what its text shows', async () => {
+    const { browser } = fake({ tree: FORM, texts: { e2: 'Hello there' } });
+    expect(
+      await browser.act([
+        { kind: 'fill', ref: 'e2', text: 'Hello there' },
+        { kind: 'type', ref: 'e2', text: 'Hello there' },
+      ]),
+    ).toMatchObject({ ok: true, completed: 2 });
   });
 
   it('a fill the field did not keep is a failure, not done', async () => {
