@@ -1170,6 +1170,8 @@
     "asked": "<name>{{name}}</name> asked",
     "askedDirect": "You asked in <name>{{name}}</name>’s chat",
     "replyTo": "Reply to <name>{{name}}</name>",
+    "answerNow": "Answer now",
+    "answeringNow": "Leaving it out…",
     "mention": {
       "title": "Assistants to ask",
       "choose": "Use the arrow keys to choose an assistant. Press Enter to put its name in your message."
