@@ -399,7 +399,9 @@ export function ChatView({
               if (!member) return;
               setDraft((old) => {
                 const text = old.trimStart();
-                const named = team.find((each) => text.toLowerCase().startsWith(`@${each.label.toLowerCase()} `));
+                const named = [...team]
+                  .sort((a, b) => b.label.length - a.label.length)
+                  .find((each) => text.toLowerCase().startsWith(`@${each.label.toLowerCase()} `));
                 return `@${member.label} ${named ? text.slice(named.label.length + 2) : text}`;
               });
               box.current?.focus();

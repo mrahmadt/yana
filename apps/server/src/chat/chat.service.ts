@@ -1898,13 +1898,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     mention: { label: string; task: string },
   ): Promise<ToolOutcome> {
     const name = context.team[teamLabels(context.team).indexOf(mention.label)]?.name ?? mention.label;
-    this.setCall(run, {
-      id: DIRECT_CALL,
-      name: 'ask_assistant',
-      offset: 0,
-      status: 'running',
-      summary: `Asking ${name}…`,
-    });
+    // Keep going already shows the line that it answered.
+    if (!run.tools.some((call) => call.id === DIRECT_CALL && call.status === 'done'))
+      this.setCall(run, {
+        id: DIRECT_CALL,
+        name: 'ask_assistant',
+        offset: 0,
+        status: 'running',
+        summary: `Asking ${name}…`,
+      });
     // Named by the reply, so that Try again and Keep going get the answer back from its card.
     const work = savedOnce('ask-direct', () =>
       this.asks.direct(context, mention.label, mention.task, run.controller.signal, `${run.id}:direct`),
@@ -2741,7 +2743,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const saved = before.map((row) => {
       const steps = taskSteps.get(row.id);
       // What "@Name" asked goes with the person's message as words, which every model and provider reads.
-      const direct = run.direct && row.id === asked?.id ? `\n\n${directText(run.direct, firstName)}` : '';
+      // At most an eighth of the room, so that it never makes the message too long for a small model.
+      const direct =
+        run.direct && row.id === asked?.id
+          ? `\n\n${directText(run.direct, firstName, Math.max(500, Math.floor(room / 2)))}`
+          : '';
       const file = attached.texts.get(row.id);
       const reads = attached.reads.get(row.id);
       const images = attached.images.get(row.id);
