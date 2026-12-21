@@ -90,7 +90,7 @@ function fakeDocker(options: { memGb?: number; image?: string | null } = {}) {
     // The ready mark exists once a container runs.
     async exec(container, cmd) {
       calls.push(`exec ${cmd.slice(0, 2).join(' ')}`);
-      if (cmd[0] === 'yana-run') return { code: 0, output: '2\n0\n0\n3\n/tmp\nhi\n' };
+      if (cmd[0] === 'yana-run') return { code: 0, output: '2\ndone\n3\n/tmp\nhi\n' };
       return { code: boxes.get(container)?.running ? 0 : 1, output: '' };
     },
   };
@@ -202,8 +202,7 @@ describe('the HTTP handler', () => {
       output: 'hi\n',
       outputBytes: 3,
       cwd: '/tmp',
-      timedOut: false,
-      stopped: false,
+      ended: 'done',
     });
     for (const bad of [
       { runId: 'x' },

@@ -94,7 +94,7 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
         signal,
       );
     const first = await run('mkdir -p /tmp/w && cd /tmp/w && date +%Z && sudo id -un && echo oops >&2; exit 0');
-    expect(first).toMatchObject({ code: 0, output: '+03\nroot\noops\n', timedOut: false, stopped: false });
+    expect(first).toMatchObject({ code: 0, output: '+03\nroot\noops\n', ended: 'done' });
     expect(await run('cd /tmp/w; pwd; false')).toMatchObject({ code: 1, cwd: '/tmp/w' });
     // A program left running in the background does not hold the command open.
     const started = Date.now();
@@ -103,12 +103,23 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     await run('pkill -u yana -x sleep || true');
 
     const limited = await run('echo before; sudo sleep 301 & sleep 302', { timeoutSeconds: 2 });
-    expect(limited).toMatchObject({ timedOut: true, output: 'before\n' });
+    expect(limited).toMatchObject({ ended: 'timedout', output: 'before\n' });
     const stop = new AbortController();
     const stopping = run('echo go; sudo sleep 303; sleep 304', {}, stop.signal);
     await new Promise((resolve) => setTimeout(resolve, 1500));
     stop.abort();
-    expect(await stopping).toMatchObject({ stopped: true, output: 'go\n' });
+    expect(await stopping).toMatchObject({ ended: 'stopped', output: 'go\n' });
+    // Stop before the command began: it ends as it starts.
+    const early = new AbortController();
+    early.abort();
+    expect(await run('sleep 305', {}, early.signal)).toMatchObject({ ended: 'stopped' });
+    // Programs installed for yana are found; a shell killed outright still gives a result.
+    const mine =
+      'mkdir -p ~/.local/bin && printf "#!/bin/sh\\necho mine" > ~/.local/bin/mine && chmod +x ~/.local/bin/mine && mine';
+    expect((await run(mine)).output).toBe('mine\n');
+    expect(await run('kill -9 $$')).toMatchObject({ code: 137 });
+    const flood = await run('head -c 60000000 /dev/zero | tr "\\0" x; sleep 30', { timeoutSeconds: 20 });
+    expect(flood).toMatchObject({ ended: 'toolarge' });
     expect((await run('pgrep -c -f "sleep 30[1-4]" || true')).output.trim()).toBe('0');
 
     const long = await run('seq 1 300000');

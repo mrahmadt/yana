@@ -154,6 +154,8 @@ export default interface Resources {
       "commandNotRun": "It did not run",
       "commandStopped": "Stopped",
       "commandTimedOut": "Ended at its time limit",
+      "commandTooLarge": "Ended for printing too much",
+      "commandUnknown": "Its result did not come back",
       "commands": {
         "about": "About",
         "backgroundModel": "Background",

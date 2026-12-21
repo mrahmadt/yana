@@ -16,8 +16,9 @@ const STATUS = {
   docker: 503,
   'not-ready': 504,
 } as const;
-// A command may be long (a file written with a heredoc); the other requests are small.
-const MAX_BODY = 200_000;
+// A command may be long (a file written with a heredoc), up to 100,000 bytes, more once written as JSON; the other
+// requests are small.
+const MAX_BODY = 700_000;
 
 type Answer = { status: number; body?: unknown };
 
@@ -116,7 +117,7 @@ function parseRun(body: unknown): RunSpec | null {
   const value = body as Partial<RunSpec> | null;
   if (!value || !isId(value.runId)) return null;
   const { command, cwd, timeoutSeconds, timeZone } = value;
-  if (typeof command !== 'string' || command.length === 0 || command.length > 100_000 || command.includes('\0'))
+  if (typeof command !== 'string' || !command || Buffer.byteLength(command) > 100_000 || command.includes('\0'))
     return null;
   if (typeof cwd !== 'string' || !cwd.startsWith('/') || cwd.length > 4096 || /[\0\n]/.test(cwd)) return null;
   if (!Number.isInteger(timeoutSeconds) || !(Number(timeoutSeconds) >= 1 && Number(timeoutSeconds) <= 600)) return null;

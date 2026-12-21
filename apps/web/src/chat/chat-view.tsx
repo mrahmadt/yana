@@ -1291,6 +1291,22 @@ function PagePictures({ pictures, folded }: { pictures: PagePicture[]; folded: b
   );
 }
 
+// A command's line: the part between backticks as code.
+function WithCode({ text }: { text: string }) {
+  const start = text.indexOf('`');
+  const end = text.lastIndexOf('`');
+  if (start === -1 || end <= start) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, start)}
+      <code className="code" dir="ltr">
+        {text.slice(start + 1, end)}
+      </code>
+      {text.slice(end + 1)}
+    </>
+  );
+}
+
 // One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page and shows
 // its pictures (`pictures`: shown, waiting to be asked for, or under another read of the page); a search opens to
 // what it found.
@@ -1367,7 +1383,7 @@ function CallLine({
   const refused = Boolean(call.approval?.decision && call.approval.decision !== 'allowed');
   // A command that ran but did not succeed is marked as a failure, though the reply goes on.
   const command = call.status === 'running' ? undefined : call.computer;
-  const commandFailed = Boolean(command && (command.exitCode !== 0 || command.timedOut || command.stopped));
+  const commandFailed = Boolean(command && (command.exitCode !== 0 || command.ended));
   const Icon = refused
     ? Ban
     : call.status === 'running'
@@ -1415,7 +1431,7 @@ function CallLine({
           ) : (
             // A tool's line starts with the app's words and may end with the person's (a title, a query, a reminder):
             // the first letter sets the direction, so Arabic words follow the app's instead of turning the line around.
-            <span dir="auto">{call.summary}</span>
+            <span dir="auto">{call.name === 'computer_run' ? <WithCode text={call.summary} /> : call.summary}</span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}
           {openWork && (
@@ -1459,9 +1475,16 @@ function CallLine({
                 {command.command}
               </pre>
               <p className="tool-line-query supporting">
-                {command.exitCode === null ? t('chat.commandNotRun') : t('chat.exitCode', { code: command.exitCode })}
-                {command.timedOut && ` · ${t('chat.commandTimedOut')}`}
-                {command.stopped && ` · ${t('chat.commandStopped')}`}
+                {[
+                  command.exitCode !== null && t('chat.exitCode', { code: command.exitCode }),
+                  command.ended === 'timedout' && t('chat.commandTimedOut'),
+                  command.ended === 'stopped' && t('chat.commandStopped'),
+                  command.ended === 'toolarge' && t('chat.commandTooLarge'),
+                  command.ended === 'unknown' && t('chat.commandUnknown'),
+                  command.exitCode === null && !command.ended && t('chat.commandNotRun'),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
               {command.output && (
                 <pre className="tool-line-command" dir="ltr">

@@ -115,11 +115,12 @@ export type ToolCall = {
 
 export type ComputerRun = {
   command: string;
-  // Null when it did not get to run (the computer could not start, say).
+  // Null when it did not get to run (the computer could not start, say), or when how it ended is not known.
   exitCode: number | null;
   output: string;
-  timedOut?: boolean;
-  stopped?: boolean;
+  // What ended it, when not itself: its time limit, Stop, more than 50 MB of output, or nothing is known (it was sent,
+  // but its result did not come back).
+  ended?: 'timedout' | 'stopped' | 'toolarge' | 'unknown';
 };
 
 export type AboutYouCard = { id: string; content: string; replaces?: string; decision?: AboutYouDecision };
