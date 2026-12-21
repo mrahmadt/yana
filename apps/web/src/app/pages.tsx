@@ -7,6 +7,7 @@ import { Link, Navigate, useNavigate, useOutletContext, useParams } from 'react-
 import { api } from '../api';
 import { ChatView } from '../chat/chat-view';
 import type { Mentionable } from '../chat/mention-menu';
+import { OpenScreen } from '../chat/needs-you-card';
 import { useChat } from '../chat/use-chat';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
@@ -85,7 +86,8 @@ function AssistantChat({
   const navigate = useNavigate();
   // Load both on the same visit, but show messages only once the assistant matches the space.
   const chat = useChat(assistantId, space.id);
-  const [screenOpen, setScreenOpen] = useState(false);
+  // The screen panel: closed, open, or open for a Needs you (in control, with I'm done).
+  const [screen, setScreen] = useState<null | { needsYou?: { id: string; reason: string } }>(null);
   const assistant = useQuery({
     queryKey: ['assistant', assistantId],
     queryFn: () => api<AssistantView>('GET', `/api/assistants/${assistantId}`),
@@ -136,7 +138,7 @@ function AssistantChat({
             className="icon-button"
             aria-label={t('screen.open')}
             title={t('screen.open')}
-            onClick={() => setScreenOpen(true)}
+            onClick={() => setScreen({})}
           >
             <Monitor size={18} aria-hidden="true" />
           </button>
@@ -166,9 +168,15 @@ function AssistantChat({
           ]}
         />
       </header>
-      {view.computerOn && screenOpen && (
+      {view.computerOn && screen && (
         <Suspense fallback={null}>
-          <ScreenPanel assistant={view} open onClose={() => setScreenOpen(false)} />
+          <ScreenPanel
+            key={screen.needsYou?.id ?? 'screen'}
+            assistant={view}
+            open
+            needsYou={screen.needsYou}
+            onClose={() => setScreen(null)}
+          />
         </Suspense>
       )}
       {saved.isError && !saved.data && (
@@ -179,7 +187,9 @@ function AssistantChat({
           </Button>
         </Notice>
       )}
-      <ChatView assistant={view} marks={saved.data} chat={chat} team={team} />
+      <OpenScreen.Provider value={view.computerOn ? (needsYou) => setScreen({ needsYou }) : null}>
+        <ChatView assistant={view} marks={saved.data} chat={chat} team={team} />
+      </OpenScreen.Provider>
     </>
   );
 }

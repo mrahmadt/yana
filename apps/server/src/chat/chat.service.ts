@@ -64,6 +64,7 @@ import {
   messages,
   type StoredRecall,
   savedReplies,
+  screenPictures,
   serverSettings,
   spaces,
   user,
@@ -80,6 +81,7 @@ import { openWorkTools } from '../open-work/tools';
 import { PlacesService } from '../places/places.service';
 import { placesTools } from '../places/tools';
 import { PluginsService } from '../plugins/plugins.service';
+import { chooseServerTools, type ServerChoice, serverRunTools } from '../plugins/server-tools';
 import { copySkillFiles } from '../plugins/skill-copy';
 import { loadSkillTool, type SkillList, skillsBlock, skillsThatFit } from '../plugins/skills';
 import { kindOf } from '../quiet-errors';
@@ -89,7 +91,7 @@ import { outsideCall, routineTool } from '../routines/tool';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
-import { VaultTools } from '../vault/tools';
+import { hidden, VaultTools } from '../vault/tools';
 import {
   cutAtLeast,
   documentsSent,
@@ -269,7 +271,12 @@ type Run = {
     // The skills listed in the instructions, as the reply read them when it started (within their share of the window),
     // with the window of OPEN_WORK_MIN_WINDOW. Missing with none, or on a reply begun on a build without skills.
     skills?: SkillList;
+    // The server tools offered, as the reply chose them when it started (with the window of OPEN_WORK_MIN_WINDOW).
+    // Missing with none, or on a reply begun on a build without them.
+    servers?: ServerChoice[];
   };
+  // Closes the connections to servers that the reply's calls opened.
+  closeServers?: () => Promise<void>;
   // Requests for approval made so far, in order (the same order when a recovered reply makes them again); the tools
   // the person did not allow, refused by code for the rest of the reply; and whether the reply ends after this step,
   // with no other model call (Stop, or a request that no one answered).
@@ -329,6 +336,8 @@ type Continuation = {
   model?: ModelRef;
   pausedAt?: string;
 };
+// The newest pictures of the screen that a model call holds; older ones become a line.
+const SCREENS_IN_VIEW = 3;
 const KEEP_FOR = 7 * 24 * 3_600_000;
 const LEARN_WAIT_MS = 15_000;
 // What a continuation keeps: its newest steps, each call's result cut to a size, and no private search results.
@@ -477,6 +486,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.computer && { computer: outcome.computer }),
   ...(outcome.computerFile && { computerFile: outcome.computerFile }),
   ...(outcome.computerNote && { computerNote: outcome.computerNote }),
+  ...(outcome.screenPicture && { screenPicture: outcome.screenPicture }),
   ...(outcome.ask && { ask: outcome.ask }),
 });
 
@@ -497,6 +507,23 @@ const NOT_ALLOWED = {
     line: (action: string) => `Not allowed: ${action}`,
   },
 } as const;
+// The same for a Needs you that the person did not do: Skip, a new message, no answer, Stop.
+const SKIPPED = {
+  person: { reason: 'The person chose Skip.', line: (why: string) => `Skipped: ${why}` },
+  message: { reason: 'The person wrote a new message instead.', line: () => 'Skipped: you wrote instead' },
+  expired: { reason: 'No answer within 7 days.', line: () => 'Skipped: no answer within 7 days' },
+  stop: { reason: 'The reply was stopped.', line: () => 'Skipped: the reply was stopped' },
+  deleted: { reason: 'The reply was stopped.', line: () => 'Skipped: the reply was stopped' },
+  earlier: { reason: 'The person skipped this earlier in this reply.', line: () => 'Skipped earlier in this reply' },
+} as const;
+const cutLine = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const skippedResult = (reason: string, wrote: boolean) => ({
+  skipped: true,
+  reason,
+  note: wrote
+    ? 'The person did not do this step; they wrote a new message instead. Answer that message.'
+    : 'The person did not do this step. Do not ask again in this reply: go on without it if you can, or say plainly what is still needed.',
+});
 // How an answered request was decided, for its card.
 const decisionOf = (row: { state: string; how: string | null } | undefined): ApprovalDecision =>
   row?.state === 'allowed'
@@ -931,6 +958,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       Math.min(FIXED_ALLOWANCE, Math.floor(room / 4)) -
       (await this.openWorkCost(chat, model, tokensOf, db)) -
       (await this.skillsCost(chat, model, tokensOf, db)) -
+      (await this.serversCost(chat, model, tokensOf, db)) -
       this.aboutYouCost(chat, model, tokensOf) -
       this.placesCost(chat, model, tokensOf) -
       (mode === 'basic' ? await this.notesCost(chat, tokensOf, db) : 0) -
@@ -1040,6 +1068,32 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   private async skillList(assistantId: string, window: number, db?: Reader) {
     const lines = await this.plugins.skillLines(assistantId, db);
     return lines.length > 0 ? skillsThatFit(lines, window, rawTokens) : undefined;
+  }
+
+  // The server tools a reply offers; undefined with none.
+  private async serverChoices(assistantId: string, db?: Reader) {
+    const chosen = chooseServerTools(await this.plugins.serverTools(assistantId, db));
+    return chosen.length > 0 ? chosen : undefined;
+  }
+
+  // What server tools add to a reply's request, as skills': their definitions.
+  private async serversCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number, db: Reader) {
+    if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
+    const chosen = await this.serverChoices(chat.assistantId, db);
+    if (!chosen) return 0;
+    const { tools } = serverRunTools({
+      choices: chosen,
+      definitions: await this.plugins.toolDefinitions(
+        chosen.map((each) => each.toolId),
+        db,
+      ),
+      server: async () => null,
+      noted: async () => {},
+      allowLoopback: false,
+      maxChars: () => 0,
+      used: () => {},
+    });
+    return tokensOf(toolsTextOf(tools));
   }
 
   // What skills add to a reply's request, as open work's: the list and load_skill.
@@ -1880,6 +1934,18 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return { text: row.text, assistantId: chat.assistantId };
   }
 
+  // A picture of the assistant's screen that a reply of this person's chat took.
+  async screenPicture(userId: string, pictureId: string): Promise<Buffer> {
+    const [row] = await this.db
+      .select({ data: screenPictures.data })
+      .from(screenPictures)
+      .innerJoin(messages, eq(messages.id, screenPictures.messageId))
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .where(and(eq(screenPictures.id, pictureId), eq(chats.userId, userId)));
+    if (!row) throw new NotFoundException('This picture is no longer kept');
+    return row.data;
+  }
+
   // The person's chat with an assistant. A group's chat is not found: what asks for it is not in a group yet.
   async own(userId: string, chatId: string): Promise<ChatRow> {
     const chat = turnOf(await this.saved(userId, chatId));
@@ -2078,6 +2144,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   private forget(run: Run): void {
     if (this.runs.get(run.id) === run) this.runs.delete(run.id);
+    void run.closeServers?.();
   }
 
   private start(run: Run, chat: ChatRow, reply: MessageRow): void {
@@ -2324,6 +2391,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         // A tool's whole outcome comes with its result, also when DBOS replays a saved step without running it. The
         // provider may only say what it did with its result.
         const id = part.id;
+        if (part.type === 'tool-error' && !run.outcomes.has(id))
+          this.logger.warn(
+            `A ${run.tools.find((call) => call.id === id)?.name ?? 'tool'} call failed: ${String(part.error).slice(0, 300)}`,
+          );
         if (part.type === 'tool-result' && !run.outcomes.has(id)) {
           const outcome = part.output as (ToolOutcome & { name?: string }) | undefined;
           const call = run.tools.find((call) => call.id === id);
@@ -2507,6 +2578,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (!ask) return { allowed: true };
     const denied = (how: keyof typeof NOT_ALLOWED) => {
       run.deniedTools.add(name);
+      if (ask.needsYou)
+        return refuse({
+          output: skippedResult(SKIPPED[how].reason, how === 'message'),
+          status: 'failed',
+          summary: SKIPPED[how].line(cutLine(ask.detail ?? ask.action, 120)),
+        });
       return refuse({
         output: deniedResult(NOT_ALLOWED[how].reason, how === 'message'),
         status: 'failed',
@@ -2527,6 +2604,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       action: ask.action,
       ...(ask.detail && { detail: ask.detail }),
       ...(ask.keyAsk && { keyAsk: ask.keyAsk }),
+      ...(ask.needsYou && { needsYou: true as const }),
     };
     // The card: waiting, or answered with how it was decided (also when a recovered reply draws it again).
     const show = (row: { state: string; how: string | null } | undefined) => {
@@ -2536,7 +2614,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         name,
         offset: run.tools.find((each) => each.id === call.id)?.offset ?? run.text.length,
         status: waiting ? 'waiting' : 'running',
-        summary: waiting ? `Waiting: ${ask.action}` : (pendingLine(tool, input) ?? 'Working…'),
+        summary: waiting
+          ? ask.needsYou
+            ? 'Waiting for you on the computer'
+            : `Waiting: ${ask.action}`
+          : (pendingLine(tool, input) ?? 'Working…'),
         approval: waiting ? approval : { ...approval, decision: decisionOf(row) },
       });
     };
@@ -2995,6 +3077,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         !group && run.model.window >= OPEN_WORK_MIN_WINDOW
           ? await this.skillList(assistant.id, run.model.window)
           : undefined,
+      servers: !group && run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.serverChoices(assistant.id) : undefined,
     }));
     // "@Name" reaches the other assistants on any model; the list and the tool only with a window where they fit.
     const roster = run.choices.team?.length && !followUp ? run.choices.team : undefined;
@@ -3036,7 +3119,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // still free, so that many reads still leave room for the answer.
     let pageRoom = 32_000;
     // The space's vault values, taken out of whatever a tool gives the model.
-    const hide = await this.vault.hider(space.id);
+    const vaultHide = await this.vault.hider(space.id);
+    // And the keys of the servers this assistant uses.
+    const serverSecrets = run.choices.servers?.length ? await this.plugins.serverSecrets(assistant.id) : [];
+    const hide = serverSecrets.length ? (text: string) => hidden(vaultHide(text), serverSecrets) : vaultHide;
     const askContext = roster && {
       userId: person.id,
       spaceId: space.id,
@@ -3078,6 +3164,21 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       (taskHasAttachment || earlierRead || run.outsideRead || run.sources.length || run.tools.some(outside)
         ? 'Ask the person to request this change separately, without reading outside material.'
         : null);
+    await run.closeServers?.();
+    const servers =
+      run.choices.servers?.length &&
+      serverRunTools({
+        choices: run.choices.servers,
+        definitions: await this.plugins.toolDefinitions(run.choices.servers.map((each) => each.toolId)),
+        server: (pluginId) => this.plugins.serverFor(person.id, assistant.id, pluginId),
+        noted: (pluginId, error) => this.plugins.noteServer(pluginId, error && hide(error)),
+        allowLoopback: this.config.WEB_ALLOW_LOOPBACK === true,
+        maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
+        used: (text) => {
+          pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
+        },
+      });
+    if (servers) run.closeServers = servers.close;
     const runTools: Record<string, RunTool> = {
       ...(run.choices.practice && practiceTools()),
       ...(askTool && { ask_assistant: askTool }),
@@ -3098,8 +3199,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           lines: run.choices.skills.lines,
           load: (id) => this.plugins.skillFor(person.id, assistant.id, id),
           ...(run.choices.computer && {
-            copy: (name, files, signal, show) =>
-              copySkillFiles(this.computers, assistant.id, name, files, signal, show),
+            copy: (name, version, files, signal, show) =>
+              copySkillFiles(this.computers, assistant.id, name, version, files, signal, show),
           }),
           maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
           room: () => pageRoom,
@@ -3108,6 +3209,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           },
         }),
       }),
+      ...(servers && servers.tools),
       ...(run.choices.reminderAt && {
         routine: routineTool(
           this.routines,
@@ -3156,6 +3258,19 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
           },
           hide,
+          ...(run.images?.sees &&
+            run.images.tools && {
+              screen: {
+                save: async (png, width, height) => {
+                  const [row] = await this.db
+                    .insert(screenPictures)
+                    .values({ messageId: run.id, data: png, width, height })
+                    .returning({ id: screenPictures.id });
+                  if (!row) throw new Error('The picture of the screen was not kept');
+                  return row.id;
+                },
+              },
+            }),
         })),
       ...(run.choices.fileTools &&
         fileTools({
@@ -3239,7 +3354,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         web: withTools,
         vault: withTools && Boolean(run.choices?.vault),
         files: withTools && Boolean(run.choices?.fileTools),
-        computer: withTools && Boolean(run.choices?.computer),
+        computer:
+          withTools && Boolean(run.choices?.computer) && (run.images?.sees && run.images.tools ? 'screen' : true),
         routines: withTools && Boolean(run.choices?.reminderAt),
         aboutYouSuggest: Boolean(run.choices?.aboutYou) && withTools,
         ...(team &&
@@ -3565,8 +3681,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         max: IMAGES_IN_VIEW,
         pdfs: PDFS_IN_VIEW,
         pdfBytes: PDF_BYTES_IN_VIEW,
+        screens: SCREENS_IN_VIEW,
         reference: (file: { fileId: string; name: string; page?: number }) =>
-          file.page !== undefined ? pictureNotShown(file.name) : fileReference(file.name, false, file.fileId, true),
+          file.fileId.startsWith('screen:')
+            ? 'An earlier picture of the screen.'
+            : file.page !== undefined
+              ? pictureNotShown(file.name)
+              : fileReference(file.name, false, file.fileId, true),
       },
       // A request that ended the reply (Stop, no answer): no other model call.
       stopNow: () => run.stopNow,
@@ -4107,6 +4228,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // never kept beyond it. A file deleted meanwhile becomes its line; a page that could not be drawn says so.
   private async loadFile(run: Run, file: ImageRef | PdfRef) {
     run.imageBytes ??= new Map();
+    // A picture of the assistant's screen, kept with its reply.
+    if (file.fileId.startsWith('screen:')) {
+      const [row] = await this.db
+        .select({ data: screenPictures.data })
+        .from(screenPictures)
+        .where(eq(screenPictures.id, file.fileId.slice('screen:'.length)));
+      return row
+        ? { data: new Uint8Array(row.data), mediaType: 'image/png' }
+        : { text: '[A picture of the screen, no longer kept.]', gone: true };
+    }
     const page = 'page' in file ? file.page : undefined;
     const key = `${file.fileId}:${'cost' in file ? 'pdf' : (page ?? 'sized')}`;
     let found = run.imageBytes.get(key);

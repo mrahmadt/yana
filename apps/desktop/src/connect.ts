@@ -2,7 +2,7 @@ import { addressFromInput, isYanaStatus, serverOrigin } from './rules';
 
 // The same shapes as apps/web/src/desktop/bridge.ts, which the connection page uses.
 export type ConnectProblem = 'invalid' | 'unreachable' | 'not-yana';
-export type ConnectStart = { mode: 'enter' } | { mode: 'unreachable'; server: string };
+export type ConnectStart = { mode: 'enter'; server?: string } | { mode: 'unreachable'; server: string };
 export type ServerCheck = { ok: true; server: string } | { ok: false; problem: ConnectProblem };
 
 // Reads an address, following redirects. `url` is where they ended; `body` is null when the answer was not 2xx or not

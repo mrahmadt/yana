@@ -22,6 +22,9 @@ const KINDS = {
   // Browser tabs: the micro kite alone on transparency. A dark tile reads as too dark on a dark tab bar, and Safari
   // then puts a white plate behind it.
   favicon: { box: { small: 1 }, detail: 'micro' },
+  // The macOS menu bar: the micro kite in one colour on transparency. macOS reads only its shape (a template image)
+  // and colours it for a light or dark menu bar.
+  'tray-template': { box: { small: 1 }, detail: 'micro', variant: 'mono-black' },
 };
 
 export function appIconSvg({ kind, size, detail }) {
@@ -79,4 +82,8 @@ export const ICON_SPECS = [
   spec('android/ic_launcher_monochrome.png', 'android-monochrome', 432),
   spec('android/play-store-512.png', 'full-bleed', 512),
   spec('ios/AppIcon-1024.png', 'full-bleed', 1024),
+  // Yana Desktop's icon in the menu bar (macOS, at 1× and 2×) and in the system tray (Windows and Linux).
+  spec('desktop/trayTemplate.png', 'tray-template', 16, { detail: 'micro' }),
+  spec('desktop/trayTemplate@2x.png', 'tray-template', 32, { detail: 'micro' }),
+  spec('desktop/tray.png', 'favicon', 32, { detail: 'micro' }),
 ];

@@ -508,11 +508,13 @@ export function limitImages(
     max: number;
     pdfs?: number;
     pdfBytes?: number;
+    // Pictures of a screen (their file ids start with `screen:`): at most this many of the newest, within `max`.
+    screens?: number;
     reference: (file: { fileId: string; name: string; page?: number; pdf?: unknown }) => string;
   },
   fit?: { room: number; size: (text: string) => number; kept?: WeakSet<object> },
 ): ModelMessage[] {
-  const places: { message: number; part: number; result?: number; pdf?: { bytes: number } }[] = [];
+  const places: { message: number; part: number; result?: number; pdf?: { bytes: number }; screen?: boolean }[] = [];
   messages.forEach((message, at) => {
     if (!Array.isArray(message.content)) return;
     message.content.forEach((part, index) => {
@@ -521,7 +523,14 @@ export function limitImages(
       if (part.type === 'tool-result' && part.output.type === 'content')
         part.output.value.forEach((inner, result) => {
           const tag = inner.type === 'file' ? (inner.providerOptions?.[TAG] as Tag | undefined) : undefined;
-          if (tag) places.push({ message: at, part: index, result, ...(tag.pdf && { pdf: tag.pdf }) });
+          if (tag)
+            places.push({
+              message: at,
+              part: index,
+              result,
+              ...(tag.pdf && { pdf: tag.pdf }),
+              ...(tag.fileId.startsWith('screen:') && { screen: true }),
+            });
         });
     });
   });
@@ -558,7 +567,10 @@ export function limitImages(
   // Newest last: those before the newest `max` pictures, and the newest PDFs within their count and bytes, give way.
   const pictures = places.filter((place) => !place.pdf);
   const pdfs = places.filter((place) => place.pdf);
-  const kept = new Set(pictures.slice(Math.max(0, pictures.length - limit.max)));
+  const screens = pictures.filter((place) => place.screen);
+  const oldScreens = new Set(screens.slice(0, Math.max(0, screens.length - (limit.screens ?? screens.length))));
+  const shown = pictures.filter((place) => !oldScreens.has(place));
+  const kept = new Set(shown.slice(Math.max(0, shown.length - limit.max)));
   let count = 0;
   let bytes = 0;
   for (const place of [...pdfs].reverse()) {
@@ -739,7 +751,8 @@ export type ReplyPart =
     }
   // Google can report its searches at the end of a step without a tool call.
   | { type: 'search-queries'; step: number; queries: string[] }
-  | { type: 'tool-error'; id: string }
+  // `error`: why, for the server's log (the model was told the tool failed).
+  | { type: 'tool-error'; id: string; error?: string }
   // A page the AI's own search found.
   | { type: 'source'; url: string; title: string }
   // The AI's own search was refused: the reply went on without it.
@@ -973,6 +986,7 @@ export async function* streamReply(
       max: number;
       pdfs?: number;
       pdfBytes?: number;
+      screens?: number;
       reference: (file: { fileId: string; name: string; page?: number; pdf?: unknown }) => string;
     };
   },
@@ -1130,7 +1144,12 @@ export async function* streamReply(
             ...(queries.length && { queries }),
           };
         }
-        if (part.type === 'tool-error') yield { type: 'tool-error', id: part.toolCallId };
+        if (part.type === 'tool-error')
+          yield {
+            type: 'tool-error',
+            id: part.toolCallId,
+            error: part.error instanceof Error ? part.error.message : String(part.error),
+          };
         if (part.type === 'source' && part.sourceType === 'url')
           yield { type: 'source', url: part.url, title: part.title ?? '' };
         // The provider's answer broke off: what came is not the whole reply.

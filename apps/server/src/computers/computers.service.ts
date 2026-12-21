@@ -10,11 +10,30 @@ import { and, asc, eq, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, computerCalls, computerRemovals, computers, spaces, user } from '../db/schema';
+import {
+  approvals,
+  assistants,
+  chats,
+  computerCalls,
+  computerRemovals,
+  computers,
+  messages,
+  screenPictures,
+  spaces,
+  user,
+} from '../db/schema';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
-import { type ComputerClient, ComputerServiceError, computerClient, type RunResult, type RunSpec } from './client';
+import {
+  type ComputerClient,
+  ComputerServiceError,
+  computerClient,
+  type RunResult,
+  type RunSpec,
+  type ScreenAction,
+  type ScreenAnswer,
+} from './client';
 
 const MINUTE_MS = 60_000;
 // Failures that stay until someone acts; the others (no room, the service away) pass, and the next start tries again.
@@ -22,7 +41,10 @@ const LASTING = new Set(['image', 'docker', 'not-ready', 'not-ours']);
 
 // What the assistant's work on its computer is doing now, for its line in the chat: starting the computer, waiting
 // while the person has control of it, or running.
-export type WorkState = 'starting' | 'waiting' | 'running';
+export type WorkState = 'starting' | 'waiting' | 'queued' | 'running';
+// How long a screen call waits for another one on the same computer.
+const SCREEN_TURN_MS = 120_000;
+const PICTURES_KEPT_MS = 30 * 24 * 3_600_000;
 
 type RemovalTargets = { assistantIds?: string[]; spaceIds?: string[] };
 
@@ -43,6 +65,11 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   private readonly ending = new Set<string>();
   // Assistants whose computer the person controls now: their work waits until it is handed back.
   private readonly controlled = new Map<string, { done: Promise<void>; release: () => void }>();
+  // Computers whose screen the person used since the assistant's last screen call: its next actions are not done, it
+  // gets the screen as it is now instead.
+  private readonly handedBack = new Set<string>();
+  // The screen's turns, one call at a time on each computer: the end of the last call in line.
+  private readonly screenTurns = new Map<string, Promise<void>>();
   // Always on computers that found no room: logged once until one starts.
   private readonly noRoom = new Set<string>();
   // Assistants whose computer is working for them now, with how many commands: it is not put to sleep under them.
@@ -282,6 +309,72 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     return this.need().screen(assistantId);
   }
 
+  // The assistant's screen tools: its actions on the screen, then a picture of it. One screen call at a time on each
+  // computer: another waits for its turn, two minutes at most. After the person used the screen, the actions are not
+  // done (`handedBack`): the screen is shown as it is now.
+  async screenAct(
+    assistantId: string,
+    actions: ScreenAction[],
+    signal: AbortSignal,
+    state: (now: WorkState) => void,
+  ): Promise<{ answer: ScreenAnswer; handedBack: boolean }> {
+    const before = this.screenTurns.get(assistantId);
+    let end = () => {};
+    const mine = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    const line = (before ?? Promise.resolve()).then(() => mine);
+    this.screenTurns.set(assistantId, line);
+    void line.then(() => {
+      if (this.screenTurns.get(assistantId) === line) this.screenTurns.delete(assistantId);
+    });
+    try {
+      if (before) {
+        state('queued');
+        let timer: NodeJS.Timeout | undefined;
+        const turn = await Promise.race([
+          before.then(() => 'mine' as const),
+          new Promise<'late'>((resolve) => {
+            timer = setTimeout(() => resolve('late'), SCREEN_TURN_MS);
+          }),
+          new Promise<'stopped'>((resolve) => {
+            if (signal.aborted) resolve('stopped');
+            signal.addEventListener('abort', () => resolve('stopped'), { once: true });
+          }),
+        ]);
+        clearTimeout(timer);
+        if (turn === 'stopped') throw new ComputerServiceError('stopped', 'Stopped');
+        if (turn === 'late') throw new ComputerServiceError('busy', 'The screen is busy with other work');
+      }
+      // A computer that this call starts draws its desktop for a few seconds: the picture waits for it.
+      let started = false;
+      return await this.use(
+        assistantId,
+        (now) => {
+          if (now === 'starting') started = true;
+          state(now);
+        },
+        async () => {
+          const handedBack = this.handedBack.delete(assistantId) && actions.length > 0;
+          try {
+            const answer = await this.need().screenAct(assistantId, {
+              actions: handedBack ? [] : actions,
+              ...(started && { settleMs: 4000 }),
+            });
+            return { answer, handedBack };
+          } catch (error) {
+            // Not looked at after all: the next call looks first.
+            if (handedBack) this.handedBack.add(assistantId);
+            throw error;
+          }
+        },
+        signal,
+      );
+    } finally {
+      end();
+    }
+  }
+
   // Keeps the computer awake while the person's screen view is open. Returns the function that lets it go.
   hold(assistantId: string): () => void {
     this.busy.set(assistantId, (this.busy.get(assistantId) ?? 0) + 1);
@@ -305,6 +398,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       done,
       release: () => {
         if (this.controlled.get(assistantId) === entry) this.controlled.delete(assistantId);
+        this.handedBack.add(assistantId);
         release();
       },
     };
@@ -470,11 +564,16 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     // What was removed is listed again without it.
     if (await this.removeWaiting(client)) listed = await client.list();
     await this.keepAwake(listed);
+    // Pictures of the screens are kept for 30 days.
+    await this.db
+      .delete(screenPictures)
+      .where(lt(screenPictures.createdAt, new Date(Date.now() - PICTURES_KEPT_MS)))
+      .catch((error) => this.logger.warn(`Old screen pictures: ${(error as Error).message}`));
     if (listed.length === 0) return;
     const { sleepAfterMinutes } = await this.serverSettings.computers();
     const idleBefore = Date.now() - sleepAfterMinutes * MINUTE_MS;
     const ids = listed.map((each) => each.assistantId);
-    const [known, waiting, rows] = await Promise.all([
+    const [known, waiting, rows, needed] = await Promise.all([
       this.db
         .select({ id: assistants.id, enabled: assistants.computer, alwaysOn: assistants.alwaysOn })
         .from(assistants)
@@ -484,7 +583,21 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         .from(computerRemovals)
         .where(and(eq(computerRemovals.kind, 'assistant'), inArray(computerRemovals.targetId, ids))),
       this.db.select().from(computers).where(inArray(computers.assistantId, ids)),
+      // A Needs you that waits for the person keeps its computer awake.
+      this.db
+        .selectDistinct({ id: chats.assistantId })
+        .from(approvals)
+        .innerJoin(messages, eq(messages.id, approvals.messageId))
+        .innerJoin(chats, eq(chats.id, messages.chatId))
+        .where(
+          and(
+            eq(approvals.tool, 'computer_needs_you'),
+            eq(approvals.state, 'waiting'),
+            inArray(chats.assistantId, ids),
+          ),
+        ),
     ]);
+    const needsYou = new Set(needed.map((row) => row.id));
     const assistantsById = new Map(known.map((row) => [row.id, row]));
     const removing = new Set(waiting.map((row) => row.id));
     const rowsById = new Map(rows.map((row) => [row.assistantId, row]));
@@ -498,7 +611,8 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
           if (!removing.has(each.assistantId)) await client.remove(each.assistantId, true);
           continue;
         }
-        if (!each.running || (assistant.enabled && this.busy.has(each.assistantId))) continue;
+        if (!each.running || (assistant.enabled && (this.busy.has(each.assistantId) || needsYou.has(each.assistantId))))
+          continue;
         const row = rowsById.get(each.assistantId);
         const idle = (row?.lastUsedAt.getTime() ?? 0) < idleBefore;
         if (!assistant.enabled || (idle && !assistant.alwaysOn && row?.state !== 'starting'))

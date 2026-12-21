@@ -7,14 +7,21 @@ import {
   ipcMain,
   net,
   protocol,
+  screen,
   session,
   shell,
+  type Tray,
   type WebPreferences,
 } from 'electron';
 import { type ConnectStart, checkServer } from './connect';
 import { electronFetcher } from './fetcher';
-import { allowPermission, linkTarget, pageFile, serverOrigin } from './rules';
+import { startedAtLogin } from './login';
+import { setMenu } from './menu';
+import { closeNotes, showNote } from './notes';
+import { MIN_HEIGHT, MIN_WIDTH, placeWindow } from './place';
+import { allowPermission, linkTarget, noteOf, pageFile, serverOrigin } from './rules';
 import { readSettings, writeSettings } from './settings';
+import { createTray } from './tray';
 
 // Yana Desktop: the web screens of the person's own Yana server in a window of their own. The app's own pages (which
 // server to open, and what to do when it does not load) are served from yana-app://connect.
@@ -28,10 +35,19 @@ const SETTINGS = join(app.getPath('userData'), 'settings.json');
 
 protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true } }]);
 
-// The server the window shows, and what the connection page shows when it opens.
-let server = readSettings(SETTINGS).server;
+// One copy of the app runs; starting it again brings its window forward.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+
+// What is remembered between starts, the server the window shows, and what the connection page shows when it opens.
+const settings = readSettings(SETTINGS);
+let server = settings.server;
 let connectStart: ConnectStart = { mode: 'enter' };
 let mainWindow: BrowserWindow | null = null;
+// Closing the window hides it and Yana keeps running in the tray, until the person quits. On Linux, where some
+// desktops show no tray, closing the window quits.
+const KEEP_RUNNING = process.platform !== 'linux';
+let quitting = false;
+let tray: Tray | null = null;
 
 // Every page is a web page: no Node.js, no Electron, Chromium's sandbox on. The preload gives the app's own page its
 // bridge and nothing to any other page.
@@ -118,8 +134,72 @@ function showServer(): void {
   load(server);
 }
 
-function openWindow(): void {
-  mainWindow = new BrowserWindow({ width: 1280, height: 860, title: 'Yana', webPreferences: SECURE });
+function remember(): void {
+  settings.server = server;
+  try {
+    writeSettings(SETTINGS, settings);
+  } catch (error) {
+    console.warn('Could not save the settings', error);
+  }
+}
+
+// Brings the window forward, or opens it when there is none.
+function showWindow(first?: ConnectStart): void {
+  if (!mainWindow) {
+    openWindow(first);
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (first) showConnect(first);
+  // Hidden since the server could not be reached (a start at login before the network was up): try it again now.
+  else if (connectStart.mode === 'unreachable' && mainWindow.webContents.getURL().startsWith(CONNECT_PAGE))
+    showServer();
+}
+
+// Opens the app's page to enter another server, with the current one filled in.
+function changeServer(): void {
+  showWindow({ mode: 'enter', server: server ?? undefined });
+}
+
+// The window, with the server, or with the app's page when `first` is given. `hidden`: loaded but not shown, for a
+// start at login.
+function openWindow(first?: ConnectStart, hidden = false): void {
+  const place = placeWindow(
+    settings.window,
+    screen.getAllDisplays().map((display) => display.workArea),
+  );
+  mainWindow = new BrowserWindow({
+    ...(place ? { x: place.x, y: place.y, width: place.width, height: place.height } : { width: 1280, height: 860 }),
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
+    title: 'Yana',
+    show: !hidden,
+    // A hidden window says it is hidden, so the page does not mark replies read that nobody saw.
+    paintWhenInitiallyHidden: !hidden,
+    webPreferences: SECURE,
+  });
+  if (place?.maximized) {
+    // A hidden window is maximized when it is first shown.
+    if (hidden) mainWindow.once('show', () => mainWindow?.maximize());
+    else mainWindow.maximize();
+  }
+  // Where the window is when it closes is where it opens next time. Unless Yana is quitting, it only hides.
+  mainWindow.on('close', (event) => {
+    if (!mainWindow) return;
+    if (mainWindow.isVisible()) {
+      settings.window = { ...mainWindow.getNormalBounds(), maximized: mainWindow.isMaximized() };
+      remember();
+    }
+    if (KEEP_RUNNING && !quitting) {
+      event.preventDefault();
+      if (mainWindow.isFullScreen()) {
+        mainWindow.once('leave-full-screen', () => mainWindow?.hide());
+        mainWindow.setFullScreen(false);
+      } else mainWindow.hide();
+    }
+  });
   // The server did not load (off, another network, a wrong certificate): the app's page says so and offers Retry.
   mainWindow.webContents.on('did-fail-load', (_event, code, _description, address, isMainFrame) => {
     const aborted = code === -3;
@@ -134,10 +214,13 @@ function openWindow(): void {
     if (leavingAppPage) mainWindow?.webContents.navigationHistory.clear();
     leavingAppPage = false;
   });
+  // The person is looking at Yana: its notifications leave the system's list.
+  mainWindow.on('focus', closeNotes);
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
-  showServer();
+  if (first) showConnect(first);
+  else showServer();
 }
 
 // Only the app's own page may use the bridge.
@@ -145,13 +228,23 @@ function fromConnectPage(event: IpcMainInvokeEvent): boolean {
   return event.senderFrame?.url.startsWith(`${SCHEME}://connect/`) === true;
 }
 
+// A notification for the server's page (a reply finished while the person was elsewhere). Only from the main
+// window's own page; a click brings the window forward.
+ipcMain.handle('shell:notify', (event, value: unknown) => {
+  const from = event.senderFrame;
+  if (!mainWindow || event.sender !== mainWindow.webContents || !from || from !== event.sender.mainFrame) return false;
+  if (!server || serverOrigin(from.url) !== server) return false;
+  const note = noteOf(value);
+  return note ? showNote(note, () => showWindow()) : false;
+});
+
 ipcMain.handle('connect:start', (event) => (fromConnectPage(event) ? connectStart : null));
 ipcMain.handle('connect:connect', async (event, address: unknown) => {
   if (!fromConnectPage(event) || typeof address !== 'string') return { ok: false, problem: 'invalid' };
   const checked = await checkServer(address, electronFetcher);
   if (!checked.ok) return checked;
   server = checked.server;
-  writeSettings(SETTINGS, { server });
+  remember();
   showServer();
   return { ok: true };
 });
@@ -175,13 +268,26 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((_contents, permission, requesting) =>
     answer(permission, requesting),
   );
-  openWindow();
+  setMenu(changeServer);
+  // Kept, or the icon would go when the tray is garbage-collected.
+  tray = createTray({ open: () => showWindow(), changeServer });
+  // For checks by hand through the inspector of a development copy.
+  if (!app.isPackaged) Object.assign(globalThis, { yanaDesktop: { tray } });
+  // Hidden at login only when there is a server to open; else the person is asked for one.
+  openWindow(undefined, startedAtLogin() && server !== null);
+  app.on('second-instance', () => showWindow());
+  // The Dock icon, or opening Yana again from Finder, shows the window.
+  // A PDF window open beside a hidden main window still counts as visible, so the main window is asked.
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) openWindow();
+    if (!mainWindow?.isVisible()) showWindow();
   });
 });
 
-// On macOS the app stays open without a window, as Mac apps do; the Dock icon opens a new one.
+app.on('before-quit', () => {
+  quitting = true;
+});
+
+// Only on Linux can the last window close; Yana then quits. Elsewhere the window hides (see KEEP_RUNNING).
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
