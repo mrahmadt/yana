@@ -1,11 +1,12 @@
-import { type AiDefaultsView, type AssistantView, type SpaceView, stateOf } from '@app/contracts';
+import { type AiDefaultsView, type AssistantView, type SpaceView, stateOf, teamLabels } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bookmark, FolderOpen, Settings } from 'lucide-react';
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
 import { api } from '../api';
 import { ChatView } from '../chat/chat-view';
+import type { Mentionable } from '../chat/mention-menu';
 import { useChat } from '../chat/use-chat';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
@@ -35,7 +36,19 @@ export function AssistantPage() {
   const { assistantId = '' } = useParams();
   const { me, space } = useOutletContext<ShellContext>();
   // Keep the sidebar's lists subscribed while switching chats within the same space.
-  const listed = useAssistants(space?.id).data?.find((item) => item.id === assistantId);
+  const assistants = useAssistants(space?.id).data;
+  const listed = assistants?.find((item) => item.id === assistantId);
+  // The main assistant's chat names the space's other assistants with "@": the server's list, in its order.
+  const team = useMemo(() => {
+    if (!listed?.isMain || !assistants) return undefined;
+    const others = assistants.filter((item) => item.id !== listed.id).slice(0, 20);
+    const labels = teamLabels(others.map((item) => item.name));
+    return others.map((item, index) => ({
+      id: item.id,
+      label: labels[index] ?? item.name,
+      about: item.about.trim().split('\n')[0] ?? '',
+    }));
+  }, [assistants, listed]);
   const saved = useSavedMarks({ userId: me.user.id, spaceId: space?.id ?? '' });
   if (!space || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(assistantId))
     return <Notice tone="error">{t('common.notFound')}</Notice>;
@@ -46,6 +59,7 @@ export function AssistantPage() {
       space={space}
       listed={listed}
       saved={saved}
+      team={team}
     />
   );
 }
@@ -55,11 +69,13 @@ function AssistantChat({
   space,
   listed,
   saved,
+  team,
 }: {
   assistantId: string;
   space: SpaceView;
   listed: AssistantView | undefined;
   saved: ReturnType<typeof useSavedMarks>;
+  team: Mentionable[] | undefined;
 }) {
   const { t } = useTranslation();
   const { drawerButton } = useOutletContext<ShellContext>();
@@ -132,7 +148,7 @@ function AssistantChat({
           </Button>
         </Notice>
       )}
-      <ChatView assistant={view} marks={saved.data} chat={chat} />
+      <ChatView assistant={view} marks={saved.data} chat={chat} team={team} />
     </>
   );
 }

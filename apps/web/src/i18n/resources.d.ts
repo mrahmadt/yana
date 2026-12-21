@@ -150,6 +150,7 @@ export default interface Resources {
         "title": "<name>{{name}}</name> wants to {{action}}"
       },
       "asked": "<name>{{name}}</name> asked",
+      "askedDirect": "You asked in <name>{{name}}</name>’s chat",
       "chatWith": "Chat with {{name}}",
       "code": "Code",
       "commandDetails": "Details",
@@ -273,11 +274,16 @@ export default interface Resources {
         "useSaved": "Use {{title}}, saved in your vault",
         "which": "Which key?"
       },
+      "mention": {
+        "choose": "Use the arrow keys to choose an assistant. Press Enter to put its name in your message.",
+        "title": "Assistants to ask"
+      },
       "message": "Message {{name}}",
       "messagePlaceholder": "Message {{name}}…",
       "openChatOf": "Open <name>{{name}}</name>’s chat",
       "opening": "Opening {{name}}…",
       "readAloud": "Read aloud",
+      "replyTo": "Reply to <name>{{name}}</name>",
       "replying": "{{name}} is replying",
       "results_one": "{{count}} result",
       "results_other": "{{count}} results",

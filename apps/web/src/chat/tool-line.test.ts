@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { startI18n } from '../i18n';
-import { pictureGalleries, Reply, ToolLine } from './chat-view';
+import { pictureGalleries, Reply, ReplyTo, ToolLine } from './chat-view';
+import { mentionOptions } from './mention-menu';
 
 beforeAll(() => startI18n(['en']));
 
@@ -170,5 +171,58 @@ describe('asking another assistant', () => {
     const order = ['<bdi>Nora</bdi> asked', 'Find a flight.', 'SV263 lands 08:05.'].map((part) => html.indexOf(part));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it('opens what the person asked with @ until they fold it, and offers a reply in the main assistant’s chat', () => {
+    const direct: ToolCall = {
+      ...asked,
+      summary: 'You asked Travel: business class?',
+      ask: { ...asked.ask, assistantId: 'travel-1', name: 'Travel', direct: true },
+    };
+    const html = inSpace(
+      createElement(
+        ReplyTo.Provider,
+        { value: { can: (id) => id === 'travel-1', reply: () => {} } },
+        createElement(ToolLine, { call: direct }),
+      ),
+    );
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).not.toMatch(/class="tool-line-more" hidden/);
+    expect(html).toContain('Reply to <bdi>Travel</bdi>');
+    // Outside the main assistant's chat there is no one to reply through.
+    expect(inSpace(createElement(ToolLine, { call: direct }))).not.toContain('Reply to');
+  });
+
+  it('says on the card when the person asked, in the main assistant’s chat', () => {
+    const message: ChatMessage = {
+      id: 'm2',
+      seq: 5,
+      role: 'assistant',
+      text: 'Business is 4,950 SAR.',
+      routine: { kind: 'ask', askId: 'y', fromId: 'nora', fromName: 'Nora', task: 'business class?', direct: true },
+      status: 'complete',
+      attempt: 1,
+      error: null,
+      tools: [],
+      sources: [],
+      continuable: false,
+      delivery: null,
+      createdAt: '2026-12-21T09:00:00Z',
+    };
+    expect(inSpace(createElement(Reply, { message, name: 'Travel' }))).toContain('You asked in <bdi>Nora</bdi>’s chat');
+  });
+
+  it('offers the assistants whose name fits what follows @, until the message goes on', () => {
+    const team = [
+      { id: '1', label: 'Travel', about: 'Trips' },
+      { id: '2', label: 'Travel Plus', about: '' },
+      { id: '3', label: 'Money', about: 'Budget' },
+    ];
+    const labels = (draft: string) => mentionOptions(draft, team).map((member) => member.label);
+    expect(labels('@')).toEqual(['Travel', 'Travel Plus', 'Money']);
+    expect(labels('@tr')).toEqual(['Travel', 'Travel Plus']);
+    expect(labels('@Travel P')).toEqual(['Travel Plus']);
+    expect(labels('@Travel find a flight')).toEqual([]);
+    expect(labels('Hello @')).toEqual([]);
   });
 });

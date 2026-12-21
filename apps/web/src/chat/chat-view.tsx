@@ -101,6 +101,7 @@ import {
 import { listenToChats } from './events';
 import { KeyAskCard } from './key-ask-card';
 import { Markdown, PictureAddresses } from './markdown';
+import { type Mentionable, useMentionMenu } from './mention-menu';
 import { readPaste } from './paste';
 import { replyPieces } from './reply-pieces';
 import { replyTime } from './reply-time';
@@ -112,15 +113,18 @@ import { type ReadAloud, useReadAloud } from './use-read-aloud';
 // How near the end of the chat still counts as reading its end, in pixels.
 const NEAR_END = 80;
 
-// The chat with an assistant: its messages, and the box that the person writes in.
+// The chat with an assistant: its messages, and the box that the person writes in. `team`: in the main assistant's
+// chat, the space's other assistants that "@" names.
 export function ChatView({
   assistant,
   marks,
   chat,
+  team,
 }: {
   assistant: AssistantView;
   marks: SavedReplyMark[] | undefined;
   chat: ReturnType<typeof useChat>;
+  team?: Mentionable[];
 }) {
   const { t } = useTranslation();
   const saved = useMemo(() => marks && new Map(marks.map((mark) => [mark.messageId, mark.id])), [marks]);
@@ -384,6 +388,30 @@ export function ChatView({
     },
   );
 
+  const mentionMenu = useMentionMenu(box, draft, setDraft, team ?? []);
+  // Reply to another assistant's answer: its name goes at the start of the message, in place of another.
+  const replyTo = useMemo(
+    () =>
+      team?.length
+        ? {
+            can: (id: string) => team.some((member) => member.id === id),
+            reply: (id: string) => {
+              const member = team.find((each) => each.id === id);
+              if (!member) return;
+              setDraft((old) => {
+                const text = old.trimStart();
+                const named = [...team]
+                  .sort((a, b) => b.label.length - a.label.length)
+                  .find((each) => text.toLowerCase().startsWith(`@${each.label.toLowerCase()} `));
+                return `@${member.label} ${named ? text.slice(named.label.length + 2) : text}`;
+              });
+              box.current?.focus();
+            },
+          }
+        : null,
+    [team],
+  );
+
   // `anyway`: the person chose to send a message that looks like it holds a secret.
   async function submit(event?: FormEvent, anyway = false) {
     event?.preventDefault();
@@ -430,6 +458,7 @@ export function ChatView({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (mentionMenu.keyDown(event)) return;
     if (pickerMenu.keyDown(event)) return;
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
@@ -493,70 +522,74 @@ export function ChatView({
             <OpenFile.Provider value={setPreviewing}>
               <Approvals.Provider value={approvals}>
                 <ChatAssistant.Provider value={assistant.id}>
-                  <PictureAddresses.Provider value={pictures}>
-                    <ol ref={followList} className="chat-messages">
-                      {chat.messages.flatMap((message) => [
-                        <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
-                          {message.role === 'user' ? (
-                            <>
-                              {message.files && <MessageFiles files={message.files} onOpen={setPreviewing} />}
-                              {message.text !== '' && (
-                                <div className="bubble">
-                                  <p dir={dirOf(message.text)}>{message.text}</p>
-                                </div>
-                              )}
-                              {message.delivery && (
-                                <p className="message-note">
-                                  {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
-                                </p>
-                              )}
-                            </>
-                          ) : (
-                            <>
-                              <Reply
-                                message={message}
-                                name={assistant.name}
-                                current={message === newest && !onItsWay}
-                                onRetry={message === newest && !chat.busy ? () => void chat.retry(message) : undefined}
-                                onKeepGoing={
-                                  message === newest && message.continuable
-                                    ? () => void chat.keepGoing(message)
-                                    : undefined
-                                }
-                                busy={chat.busy}
-                                onSnooze={(choice) => chat.snooze(message, choice)}
-                              />
-                              <ReplyActions
-                                message={message}
-                                scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
-                                savedId={saved ? (saved.get(message.id) ?? null) : undefined}
-                                timeZone={me.user.timeZone ?? undefined}
-                                readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
-                                announce={setAnnounce}
-                              />
-                            </>
-                          )}
-                        </li>,
-                        ...(chat.summary?.throughSeq === message.seq
-                          ? [
-                              <li key="summary" className="chat-divider">
-                                {t('chat.summarized', { name: assistant.name })}
-                              </li>,
-                            ]
-                          : []),
-                      ])}
-                      {onItsWay && (
-                        <li className="message user">
-                          <MessageFiles files={onItsWay.files} />
-                          {onItsWay.text !== '' && (
-                            <div className="bubble">
-                              <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
-                            </div>
-                          )}
-                        </li>
-                      )}
-                    </ol>
-                  </PictureAddresses.Provider>
+                  <ReplyTo.Provider value={replyTo}>
+                    <PictureAddresses.Provider value={pictures}>
+                      <ol ref={followList} className="chat-messages">
+                        {chat.messages.flatMap((message) => [
+                          <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
+                            {message.role === 'user' ? (
+                              <>
+                                {message.files && <MessageFiles files={message.files} onOpen={setPreviewing} />}
+                                {message.text !== '' && (
+                                  <div className="bubble">
+                                    <p dir={dirOf(message.text)}>{message.text}</p>
+                                  </div>
+                                )}
+                                {message.delivery && (
+                                  <p className="message-note">
+                                    {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
+                                  </p>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <Reply
+                                  message={message}
+                                  name={assistant.name}
+                                  current={message === newest && !onItsWay}
+                                  onRetry={
+                                    message === newest && !chat.busy ? () => void chat.retry(message) : undefined
+                                  }
+                                  onKeepGoing={
+                                    message === newest && message.continuable
+                                      ? () => void chat.keepGoing(message)
+                                      : undefined
+                                  }
+                                  busy={chat.busy}
+                                  onSnooze={(choice) => chat.snooze(message, choice)}
+                                />
+                                <ReplyActions
+                                  message={message}
+                                  scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
+                                  savedId={saved ? (saved.get(message.id) ?? null) : undefined}
+                                  timeZone={me.user.timeZone ?? undefined}
+                                  readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
+                                  announce={setAnnounce}
+                                />
+                              </>
+                            )}
+                          </li>,
+                          ...(chat.summary?.throughSeq === message.seq
+                            ? [
+                                <li key="summary" className="chat-divider">
+                                  {t('chat.summarized', { name: assistant.name })}
+                                </li>,
+                              ]
+                            : []),
+                        ])}
+                        {onItsWay && (
+                          <li className="message user">
+                            <MessageFiles files={onItsWay.files} />
+                            {onItsWay.text !== '' && (
+                              <div className="bubble">
+                                <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
+                              </div>
+                            )}
+                          </li>
+                        )}
+                      </ol>
+                    </PictureAddresses.Provider>
+                  </ReplyTo.Provider>
                 </ChatAssistant.Provider>
               </Approvals.Provider>
             </OpenFile.Provider>
@@ -581,6 +614,7 @@ export function ChatView({
           </button>
         )}
         {pickerMenu.menu}
+        {mentionMenu.menu}
       </div>
       {/* Always there, so that a screen reader hears the words when they come. */}
       <p role="status" className="visually-hidden">
@@ -674,15 +708,21 @@ export function ChatView({
           dir={dirOf(draft)}
           value={draft}
           disabled={chat.phase !== 'ready'}
-          {...pickerMenu.input}
+          {...(mentionMenu.visible ? mentionMenu.input : pickerMenu.input)}
           onFocus={() => {
             pickerMenu.input.onFocus();
+            mentionMenu.input.onFocus();
             warmUp();
+          }}
+          onBlur={() => {
+            pickerMenu.input.onBlur();
+            mentionMenu.input.onBlur();
           }}
           onChange={(event) => {
             warmUp();
             results.clearNotice();
             pickerMenu.change(event.target.value);
+            mentionMenu.change();
           }}
           onKeyDown={onKeyDown}
           // Pictures on the clipboard become files of the message; text is pasted as usual, also beside them.
@@ -894,7 +934,11 @@ export function Reply({
           <p className="message-note">
             <MessagesSquare size={16} aria-hidden="true" />
             <span className="reminder-text">
-              <Trans i18nKey="chat.asked" values={{ name: message.routine.fromName }} components={{ name: <bdi /> }} />
+              <Trans
+                i18nKey={message.routine.direct ? 'chat.askedDirect' : 'chat.asked'}
+                values={{ name: message.routine.fromName }}
+                components={{ name: <bdi /> }}
+              />
             </span>
           </p>
           <AskTask task={message.routine.task} />
@@ -1239,6 +1283,8 @@ const TOOL_ICONS: Record<string, typeof Check> = {
 
 // The assistant whose chat this is, for the links of its calls (Open work).
 export const ChatAssistant = createContext<string | null>(null);
+// In the main assistant's chat: starts a message to another assistant, by its name.
+export const ReplyTo = createContext<{ can: (id: string) => boolean; reply: (id: string) => void } | null>(null);
 
 type PagePicture = { url: string; alt: string };
 
@@ -1438,8 +1484,11 @@ function CallLine({
   // An answer of another assistant that the main assistant asked opens under the line, with a link to its chat.
   const answer = call.name === 'ask_assistant' && call.status === 'done' ? call.ask?.answer : undefined;
   const { spaceId } = useParams();
+  const replyTo = useContext(ReplyTo);
   const more = found || queries.length > 0 || Boolean(answer) || Boolean(command);
-  const [open, setOpen] = useState(false);
+  // What the person asked with "@Name" is open until they fold it.
+  const [chosen, setOpen] = useState<boolean | null>(null);
+  const open = chosen ?? Boolean(answer && call.ask?.direct);
   const listId = useId();
   return (
     <li className={`tool-line ${refused ? 'refused' : call.status}`}>
@@ -1508,6 +1557,17 @@ function CallLine({
           {answer && (
             <div className="ask-answer">
               <Markdown text={answer} />
+              {replyTo && call.ask && replyTo.can(call.ask.assistantId) && (
+                <p>
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() => call.ask && replyTo.reply(call.ask.assistantId)}
+                  >
+                    <Trans i18nKey="chat.replyTo" values={{ name: call.ask.name }} components={{ name: <bdi /> }} />
+                  </button>
+                </p>
+              )}
             </div>
           )}
           {queries.map((query, index) => (

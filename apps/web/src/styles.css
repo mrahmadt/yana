@@ -1920,6 +1920,13 @@ a {
   line-height: var(--text-body-line-height);
 }
 
+/* An assistant's About beside its name in the "@" list: its first line, on one line. */
+.mention-about {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* What the main assistant asked, above the answer in the asked assistant's chat. */
 .ask-task {
   padding-inline-start: var(--space-12);
