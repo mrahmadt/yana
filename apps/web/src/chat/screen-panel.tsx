@@ -1,3 +1,4 @@
+import type { ComputerView } from '@app/contracts';
 import RFB from '@novnc/novnc';
 import { Clipboard } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -25,6 +26,8 @@ export function ScreenPanel({
   const { t } = useTranslation();
   const screen = useRef<HTMLDivElement>(null);
   const rfb = useRef<RFB | null>(null);
+  // Each connect gets a number; an older one that finishes late is ended.
+  const attempt = useRef(0);
   const copiedBox = useRef<HTMLTextAreaElement>(null);
   const [mode, setMode] = useState<Mode>('watch');
   const [status, setStatus] = useState<Status>('connecting');
@@ -33,6 +36,8 @@ export function ScreenPanel({
   const [paste, setPaste] = useState('');
   const [copied, setCopied] = useState('');
   const [sent, setSent] = useState(false);
+  // The computer was not running: opening the screen starts it first.
+  const [starting, setStarting] = useState(false);
 
   const disconnect = useCallback(() => {
     const current = rfb.current;
@@ -43,17 +48,21 @@ export function ScreenPanel({
   const connect = useCallback(
     async (next: Mode) => {
       disconnect();
+      const mine = ++attempt.current;
       setMode(next);
       setStatus('connecting');
       setProblem(null);
+      setStarting(false);
       try {
+        const now = await api<ComputerView>('GET', `/api/assistants/${assistant.id}/computer`).catch(() => null);
+        if (mine === attempt.current) setStarting(Boolean(now && now.state !== 'ready'));
         const { link, password } = await api<{ link: string; password: string }>(
           'POST',
           `/api/assistants/${assistant.id}/computer/screen`,
           { mode: next },
         );
         const target = screen.current;
-        if (!target) return;
+        if (!target || mine !== attempt.current) return;
         const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/screen?link=${link}`;
         const view = new RFB(target, url, { credentials: { password } });
         view.scaleViewport = true;
@@ -61,17 +70,20 @@ export function ScreenPanel({
         view.background = 'transparent';
         view.addEventListener('connect', () => setStatus('connected'));
         view.addEventListener('disconnect', () => {
-          // A view that this page closed on purpose says nothing.
+          // A view that this page closed on purpose says nothing. Control ends with the view: the server has handed back.
           if (rfb.current === view) {
             rfb.current = null;
-            setStatus('lost');
+            setMode('watch');
+            setStatus((now) => (now === 'failed' ? now : 'lost'));
           }
         });
         view.addEventListener('securityfailure', () => setStatus('failed'));
         view.addEventListener('clipboard', (event) => setCopied((event as CustomEvent<{ text: string }>).detail.text));
         rfb.current = view;
       } catch (cause) {
+        if (mine !== attempt.current) return;
         setProblem(errorText(cause));
+        setMode('watch');
         setStatus('failed');
       }
     },
@@ -87,7 +99,7 @@ export function ScreenPanel({
     };
   }, [open, connect, disconnect]);
 
-  const control = mode === 'control';
+  const control = mode === 'control' && status !== 'lost' && status !== 'failed';
   return (
     <Dialog
       open={open}
@@ -120,7 +132,7 @@ export function ScreenPanel({
       }
     >
       <p className="supporting">{t(control ? 'screen.controlText' : 'screen.watchText', { name: assistant.name })}</p>
-      {status === 'connecting' && <p className="supporting">{t('screen.connecting')}</p>}
+      {status === 'connecting' && <p className="supporting">{t(starting ? 'screen.starting' : 'screen.connecting')}</p>}
       {(status === 'lost' || status === 'failed') && (
         <Notice tone={status === 'failed' ? 'error' : 'warning'}>
           <span className="stack-8">

@@ -5285,7 +5285,7 @@ a.file-row-name:hover {
   flex-wrap: wrap;
 }
 
-.screen-dialog .dialog-header h2 {
+.dialog.screen-dialog .dialog-header h2 {
   flex-basis: 14rem;
   overflow-wrap: normal;
 }
@@ -5315,7 +5315,7 @@ a.file-row-name:hover {
 }
 
 @media (max-width: 47.99rem) {
-  .screen-dialog .dialog-header h2 {
+  .dialog.screen-dialog .dialog-header h2 {
     flex-basis: 100%;
   }
 
