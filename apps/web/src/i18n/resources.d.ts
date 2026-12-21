@@ -596,6 +596,7 @@ export default interface Resources {
       "title": "New space"
     },
     "openWork": {
+      "addedOn": "Added {{date}}",
       "announce": {
         "cleared": "Done items cleared",
         "deleted": "Deleted: {{title}}",

@@ -871,6 +871,19 @@ a {
   inline-size: 100%;
 }
 
+/* A Disclosure with an action: the toggle at the start, the action at the end. */
+.disclosure-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.disclosure-head > .disclosure {
+  inline-size: auto;
+}
+
 /* A show/hide control in words, with no box, for secondary detail inside a reply (Clarity: Text toggle). It takes
    the size of the text around it. */
 .text-toggle {
@@ -4823,6 +4836,51 @@ a.file-row-name:hover {
 .open-work-list > li.done .open-work-title {
   color: var(--color-ink-muted);
   font-weight: var(--text-body-weight);
+  text-decoration: line-through;
+}
+
+/* Each group is one card: its heading row, then the rows under a separator. */
+.card.open-work-group {
+  padding-block: 0;
+}
+
+.open-work-head,
+.open-work-group .disclosure-head {
+  padding-block: var(--space-8);
+}
+
+.open-work-head {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+  box-sizing: content-box;
+}
+
+.card.open-work-group .stack {
+  gap: 0;
+}
+
+.open-work-group .open-work-list {
+  border-block-start: 1px solid var(--color-separator);
+}
+
+/* The day it was added or done, and its reminder, each with its icon. */
+.open-work-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-16);
+  row-gap: var(--space-4);
+}
+
+.open-work-meta > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-4);
+}
+
+.open-work-icon {
+  flex: none;
+  align-self: center;
 }
 
 /* A Copy button keeps its word whole; the field beside it gives up the room. */

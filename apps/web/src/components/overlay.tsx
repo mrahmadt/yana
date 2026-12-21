@@ -141,21 +141,32 @@ export function RowMenu({ label, items, disabled }: { label: string; items: Menu
   );
 }
 
-export function Disclosure({ label, children }: { label: string; children: ReactNode }) {
+// `action`: a button that stays beside the toggle, open or folded.
+export function Disclosure({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const id = useId();
+  const toggle = (
+    <button
+      type="button"
+      className="button tonal disclosure"
+      aria-expanded={open}
+      aria-controls={id}
+      onClick={() => setOpen(!open)}
+    >
+      {label}
+      {open ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+    </button>
+  );
   return (
     <div className="stack">
-      <button
-        type="button"
-        className="button tonal disclosure"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-      >
-        {label}
-        {open ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
-      </button>
+      {action ? (
+        <div className="disclosure-head">
+          {toggle}
+          {action}
+        </div>
+      ) : (
+        toggle
+      )}
       <div id={id} hidden={!open} className="stack">
         {children}
       </div>
