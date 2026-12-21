@@ -71,6 +71,10 @@ async function startFakeAi() {
       response.setHeader('content-type', 'text/event-stream');
       if (next && 'hold' in next) {
         state.held = true;
+        // Held until dropped, or until the caller gives up on it.
+        response.on('close', () => {
+          state.held = false;
+        });
         state.drop = () => {
           state.held = false;
           response.destroy();
@@ -671,7 +675,7 @@ describe('asking in the background', () => {
     expect(reply.text).toBe('Travel is still on it.');
     expect(reply.tools[0]).toMatchObject({
       status: 'done',
-      summary: 'Travel is still working: Find hotels.',
+      summary: 'Asked Travel in the background: Find hotels.',
       ask: { background: { state: 'running' } },
     });
     expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('It is still working');
@@ -707,7 +711,7 @@ describe('asking in the background', () => {
     expect(reply.text).toBe('Travel is still looking.');
     expect(reply.tools[0]).toMatchObject({
       status: 'done',
-      summary: 'Travel is still working: Find hotels in Istanbul.',
+      summary: 'Asked Travel in the background: Find hotels in Istanbul.',
       ask: { background: { state: 'running' } },
     });
     // Once the reply has ended, there is nothing to stop waiting for; the ask's own Stop ends it.
@@ -716,6 +720,8 @@ describe('asking in the background', () => {
         .status,
     ).toBe(409);
     expect((await owner.post(`/api/background-asks/${reply.tools[0]?.ask?.background?.id}/stop`)).status).toBe(204);
+    // Stop ends Travel's turn itself.
+    await vi.waitFor(() => expect(ai.held).toBe(false), { timeout: 5000 });
     ai.drop();
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(await noticeOf('Find hotels in Istanbul.')).toBeUndefined();
@@ -731,7 +737,7 @@ describe('asking in the background', () => {
     expect(reply.tools[0]).toMatchObject({
       id: 'ask-direct',
       status: 'done',
-      summary: 'Travel is still working: find hotels.',
+      summary: 'You asked Travel in the background: find hotels.',
       ask: { direct: true, background: { state: 'running' } },
     });
     expect(String(requestsOf(NORA).at(-1)?.messages.at(-1)?.content)).toContain('It is still working');
@@ -763,9 +769,71 @@ describe('asking in the background', () => {
     ai.drop();
     const reply = await ended(nora, replyId);
     expect(reply.tools.slice(1).map((each) => [each.status, each.summary])).toEqual([
-      ['done', 'Money is still working: Budget?'],
+      ['done', 'Asked Money in the background: Budget?'],
       ['failed', 'Not asked again: Money'],
     ]);
     expect((await followUpAfter('Budget?')).text).toBe('Money says it is within budget.');
+  });
+
+  it('leaves an ask out when three already run in the background', async () => {
+    const userId = (await yana.db.pool.query(`select id from "user" where email = 'omar@example.com'`)).rows[0].id;
+    for (const n of [1, 2, 3]) {
+      await yana.db.pool.query(
+        `insert into background_asks (id, user_id, space_id, main_id, assistant_id, task, reply_id, call_id)
+         values ($1, $2, $3, $4, $5, 'x', gen_random_uuid(), 'c')`,
+        [`busy:${n}`, userId, spaceId, nora, travel],
+      );
+      await yana.db.pool.query(
+        `insert into dbos.workflow_status (workflow_uuid, status, name) values ($1, 'PENDING', 'background-ask-test')`,
+        [`ask:busy:${n}`],
+      );
+    }
+    script(NORA, { calls: [ask('Travel', 'Find a ferry.')] }, { text: 'Travel was left out.' });
+    script(TRAVEL, { hold: true });
+    const { chatId, replyId } = await send(nora, 'A ferry?');
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    const line = (await messagesOf(nora)).find((message) => message.id === replyId)?.tools[0];
+    await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1, callId: line?.id });
+    const reply = await ended(nora, replyId);
+    expect(reply.tools[0]).toMatchObject({ status: 'failed', summary: 'Left out: Travel', ask: { left: true } });
+    expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('offer to ask that assistant again');
+    // Its turn ends.
+    await vi.waitFor(() => expect(ai.held).toBe(false), { timeout: 5000 });
+    await yana.db.pool.query(`delete from background_asks where id like 'busy:%'`);
+    await yana.db.pool.query(`delete from dbos.workflow_status where workflow_uuid like 'ask:busy:%'`);
+  });
+
+  it('runs nothing again on Try again of a reply whose @ ask went on in the background', async () => {
+    // It answers within the tests' background limit (4 seconds).
+    script(TRAVEL, { text: 'The Pera Museum.', after: 3000 });
+    script(NORA, { hold: true });
+    const { chatId, replyId } = await send(nora, '@Travel find a museum.');
+    await vi.waitFor(() => expect(requestsOf(TRAVEL).at(-1)?.messages.at(-1)?.content).toContain('find a museum'), {
+      timeout: 10_000,
+    });
+    const travelRequests = requestsOf(TRAVEL).length;
+    await owner.post(`/api/chats/${chatId}/messages/${replyId}/answer-now`, { attempt: 1, callId: 'ask-direct' });
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    ai.drop();
+    expect((await ended(nora, replyId)).status).toBe('failed');
+    script(NORA, { text: 'Travel is still looking.' }, { text: 'Travel suggests the Pera Museum.' });
+    expect((await owner.post(`/api/chats/${chatId}/messages/${replyId}/retry`, { attempt: 1 })).status).toBe(201);
+    const again = await vi.waitFor(
+      async () => {
+        const reply = (await messagesOf(nora)).find((message) => message.id === replyId);
+        if (reply?.attempt !== 2 || reply.status === 'streaming') throw new Error('Still writing');
+        return reply;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+    expect(again.tools[0]).toMatchObject({ id: 'ask-direct', ask: { background: { state: 'running' } } });
+    expect((await followUpAfter('find a museum.')).text).toBe('Travel suggests the Pera Museum.');
+    expect(requestsOf(TRAVEL)).toHaveLength(travelRequests);
+    // The card says that the person asked.
+    const { rows } = await yana.db.pool.query(
+      `select routine from messages where routine->>'kind' = 'ask' and routine->>'askId' = $1`,
+      [`${replyId}:direct`],
+    );
+    expect(rows.map((row) => row.routine.direct)).toEqual([true]);
   });
 });
