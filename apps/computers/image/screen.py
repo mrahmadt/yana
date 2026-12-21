@@ -124,8 +124,9 @@ def main():
         for action in request.get("actions") or []:
             act(action)
             done += 1
-        if done:
-            time.sleep(max(0, min(3000, int(request.get("settleMs") or 600))) / 1000)
+        # The screen settles after actions; a computer that has just started needs longer to draw its desktop.
+        if done or request.get("settleMs"):
+            time.sleep(max(0, min(5000, int(request.get("settleMs") or 600))) / 1000)
         data, width, height = picture()
         try:
             title = xdotool("getactivewindow", "getwindowname")
