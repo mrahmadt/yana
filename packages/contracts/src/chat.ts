@@ -23,8 +23,8 @@ export const SendMessageSchema = z
       .max(10, 'Attach at most 10 files to one message')
       .refine((ids) => new Set(ids).size === ids.length, 'Each file once')
       .optional(),
-    // In a group's chat: the member that answers.
-    to: z.uuid().optional(),
+    // In a group's chat, a message sent with Reply: the reply of an assistant that it answers.
+    replyTo: z.uuid().optional(),
   })
   .refine((body) => body.text !== '' || (body.files?.length ?? 0) > 0, { message: 'Write a message', path: ['text'] });
 
@@ -264,8 +264,48 @@ export type ChatMessage = {
   // A person's message: the file that went with it, as its card shows it. Left out of a message that the server sends
   // again only to change its other fields: the page keeps the cards it has.
   files?: MessageFile[];
+  // In a group's chat, the assistant that wrote a reply; missing once that assistant is deleted.
+  assistantId?: string;
+  // In a group's chat, a message of the person sent with Reply.
+  quote?: MessageQuote;
   createdAt: string;
 };
+// The reply that a message answers, as it was when the message was sent: its writer (null once deleted) and how it
+// began.
+export type MessageQuote = { messageId: string; assistantId: string | null; text: string };
+export const QUOTE_MAX = 200;
+
+// A group: several assistants of one space in one chat with the person. `members`: their ids, in the order chosen.
+export type GroupView = { id: string; spaceId: string; name: string; chatId: string; members: string[] };
+export const GROUP_MEMBERS_MIN = 2;
+export const GROUP_MEMBERS_MAX = 5;
+export const GroupNameSchema = z.strictObject({ name: z.string().trim().min(1, 'Enter a name').max(80) });
+export const GroupCreateSchema = GroupNameSchema.extend({
+  assistantIds: z
+    .array(z.uuid())
+    .min(GROUP_MEMBERS_MIN, `Choose at least ${GROUP_MEMBERS_MIN} assistants`)
+    .max(GROUP_MEMBERS_MAX, `Choose at most ${GROUP_MEMBERS_MAX} assistants`)
+    .refine((ids) => new Set(ids).size === ids.length, 'Each assistant once'),
+});
+
+// The members that a message to a group names with "@", by their labels (`teamLabels`): their places in `labels`, in
+// the order named, each once. A name counts in any case, the longest that fits, when "@" does not follow a word (as in
+// an address) and no letter or digit follows the name.
+export function mentionsIn(text: string, labels: string[]): number[] {
+  const longestFirst = labels.map((label, index) => ({ label, index })).sort((a, b) => b.label.length - a.label.length);
+  const named: number[] = [];
+  for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', at + 1)) {
+    if (/[\p{L}\p{N}_.+-]/u.test(text.charAt(at - 1))) continue;
+    const hit = longestFirst.find(
+      ({ label }) =>
+        label !== '' &&
+        text.slice(at + 1, at + 1 + label.length).toLowerCase() === label.toLowerCase() &&
+        !/[\p{L}\p{N}]/u.test(text.charAt(at + 1 + label.length)),
+    );
+    if (hit && !named.includes(hit.index)) named.push(hit.index);
+  }
+  return named;
+}
 
 // Chat and the two menus need only the IDs. A saved reply outlives its chat: only messageId is lost with it.
 export type SavedReplyMark = { id: string; messageId: string | null; assistantId: string };
@@ -322,6 +362,8 @@ export const ReplyReferenceSchema = ReplyAttemptSchema.extend({ messageId: z.uui
 export type ChatEvent =
   | ChatReset
   | { type: 'message'; chatId: string; assistantId: string; message: ChatMessage }
+  // A message of a group's chat, which is no assistant's own; a reply names its writer itself.
+  | { type: 'group-message'; chatId: string; groupId: string; message: ChatMessage }
   | { type: 'read'; chatId: string; assistantId: string; read: ReadMark }
   | { type: 'summary'; chatId: string; assistantId: string; summary: SummaryMark; deletedThrough?: number }
   // An assistant's notices of Files changed: the page reads them again; with `files`, its files changed too (a

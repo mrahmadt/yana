@@ -1,4 +1,12 @@
-import type { HookFilter, LocalMinute, Reminder, Repeat, RoutineFailure, RoutineMessage } from '@app/contracts';
+import type {
+  HookFilter,
+  LocalMinute,
+  MessageQuote,
+  Reminder,
+  Repeat,
+  RoutineFailure,
+  RoutineMessage,
+} from '@app/contracts';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -494,6 +502,10 @@ export const messages = pgTable(
     role: text('role', { enum: ['user', 'assistant'] }).notNull(),
     // In a group's chat: the member that writes a reply. Null in a private chat, and once that assistant is deleted.
     assistantId: uuid('assistant_id').references(() => assistants.id, { onDelete: 'set null' }),
+    // In a group's chat, a message of the person: the members that answer it, one after another in this order.
+    speakers: jsonb('speakers').$type<string[]>(),
+    // In a group's chat, a message of the person sent with Reply: the reply it answers, as it was then.
+    quote: jsonb('quote').$type<MessageQuote>(),
     text: text('text').notNull().default(''),
     routine: jsonb('routine').$type<RoutineMessage>(),
     // A reply is `streaming` while it is written. It ends as complete, stopped (by the person) or failed.
