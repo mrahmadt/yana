@@ -76,6 +76,12 @@ a {
   gap: var(--space-16);
 }
 
+.stack-4 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 .stack-8 {
   display: flex;
   flex-direction: column;
@@ -3177,7 +3183,8 @@ button.file-card:hover {
   container: files / inline-size;
 }
 
-.files-content {
+.files-content,
+.plugins-page {
   max-inline-size: calc(var(--width-wide) + 2 * var(--gutter-narrow));
   margin-inline: auto;
   padding: var(--space-24) var(--gutter-narrow);
@@ -3275,7 +3282,8 @@ button.file-card:hover {
     white-space: nowrap;
   }
 
-  .files-content {
+  .files-content,
+  .plugins-page {
     padding-inline: var(--gutter-compact);
   }
 }
@@ -5135,17 +5143,8 @@ a.file-row-name:hover {
 
 /* Plugins: the catalog as cards, the installed plugins as rows, and a plugin's own page. */
 
-.stack-4 {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
-
 .plugins-page {
   inline-size: 100%;
-  max-inline-size: calc(var(--width-wide) + 2 * var(--gutter-narrow));
-  margin-inline: auto;
-  padding: var(--space-32) var(--gutter-narrow);
 }
 
 .plugin-filters {

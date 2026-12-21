@@ -1,5 +1,5 @@
 import type { AssistantView } from '@app/contracts';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Dialog } from '../components/overlay';
 import { Button, Field } from '../components/ui';
@@ -42,6 +42,8 @@ export function AccountDialog({
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [newApp, setNewApp] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const way = server.signIn[chosen] ?? server.signIn[0];
   if (!way) return null;
   const problem = labelProblem(installed, server.id, label);
@@ -58,7 +60,7 @@ export function AccountDialog({
     if (problem || missing.length > 0) return;
     setBusy(true);
     // A real sign-in takes a moment; the preview only waits.
-    setTimeout(() => {
+    timer.current = setTimeout(() => {
       const fails = server.previewFails && !installed.accounts.some((account) => account.server === server.id);
       update((library) => {
         const withApp =

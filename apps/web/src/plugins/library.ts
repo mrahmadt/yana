@@ -170,7 +170,8 @@ export function matches(plugin: CatalogPlugin, words: string, category: string):
     .every((word) => text.includes(word));
 }
 
-const key = (userId: string) => `yana.pluginsPreview.${userId}`;
+// Change the version when the saved shape changes, so an older library is not read.
+const key = (userId: string) => `yana.pluginsPreview.v1.${userId}`;
 
 export function load(userId: string): Library {
   try {

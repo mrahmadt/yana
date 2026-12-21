@@ -1,6 +1,6 @@
 import { ArrowLeft, CircleAlert, CircleCheck, KeyRound, LayoutDashboard, Monitor, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { useAssistants } from '../app/data';
 import type { ShellContext } from '../app/shell';
@@ -64,12 +64,14 @@ export function PluginPage() {
             <bdi>{plugin.name}</bdi>
           </h1>
           <div className="row">
-            <span className="supporting">{t('plugins.by', { publisher: plugin.publisher })}</span>
+            <span className="supporting">
+              <Trans i18nKey="plugins.by" values={{ publisher: plugin.publisher }} components={{ name: <bdi /> }} />
+            </span>
             <TierBadge tier={plugin.tier} />
           </div>
         </div>
       </div>
-      <p>{plugin.description}</p>
+      <p dir="auto">{plugin.description}</p>
       {plugin.tier === 'own' && <Notice tone="warning">{t('plugins.tierText.own')}</Notice>}
       {installed ? (
         <div className="row spread">
@@ -403,10 +405,14 @@ function About({ plugin }: { plugin: CatalogPlugin }) {
     <section className="stack-8">
       <h2>{t('plugins.about.title')}</h2>
       <dl className="plugin-facts">
-        <dt>{t('plugins.about.version')}</dt>
-        <dd>{plugin.version}</dd>
+        {plugin.version && (
+          <>
+            <dt>{t('plugins.about.version')}</dt>
+            <dd>{plugin.version}</dd>
+          </>
+        )}
         <dt>{t('plugins.about.updated')}</dt>
-        <dd>{formatDate(plugin.updated, { dateStyle: 'medium' })}</dd>
+        <dd>{formatDate(plugin.updated, { dateStyle: 'medium', timeZone: 'UTC' })}</dd>
         {plugin.commit && (
           <>
             <dt>{t('plugins.about.commit')}</dt>
@@ -420,7 +426,11 @@ function About({ plugin }: { plugin: CatalogPlugin }) {
             <dt>{t('plugins.about.source')}</dt>
             <dd>
               <OutLink href={plugin.source}>
-                <bdi>{plugin.source.replace(/^https:\/\//, '')}</bdi> ↗
+                <Trans
+                  i18nKey="plugins.about.sourceLink"
+                  values={{ address: plugin.source.replace(/^https:\/\//, '') }}
+                  components={{ address: <bdi /> }}
+                />
               </OutLink>
             </dd>
           </>

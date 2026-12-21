@@ -586,6 +586,7 @@ export default interface Resources {
         "commit": "Pinned to commit",
         "license": "Licence",
         "source": "Source",
+        "sourceLink": "<address>{{address}}</address> ↗",
         "title": "About",
         "updated": "Updated",
         "version": "Version"
@@ -683,10 +684,12 @@ export default interface Resources {
       "browse": {
         "all": "All categories",
         "category": "Category",
+        "found_one": "{{count}} plugin found",
+        "found_other": "{{count}} plugins found",
         "none": "No plugin matches. Try other words or another category.",
         "search": "Search plugins"
       },
-      "by": "By {{publisher}}",
+      "by": "By <name>{{publisher}}</name>",
       "includes": {
         "inComputer": "Runs in the computer",
         "instructions": "Instructions",
@@ -707,7 +710,7 @@ export default interface Resources {
         "browse": "Browse plugins",
         "mark": "Installed",
         "none": "You have not installed a plugin yet.",
-        "usedBy": "Used by {{names}}"
+        "usedBy": "Used by <names>{{names}}</names>"
       },
       "more": "More actions for {{name}}",
       "notFound": "This plugin is not in your library or in the catalog.",
