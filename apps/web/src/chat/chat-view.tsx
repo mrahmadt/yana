@@ -1299,7 +1299,7 @@ function WithCode({ text }: { text: string }) {
   return (
     <>
       {text.slice(0, start)}
-      <code className="code" dir="ltr">
+      <code className="code tool-line-code" dir="ltr">
         {text.slice(start + 1, end)}
       </code>
       {text.slice(end + 1)}
