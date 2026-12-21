@@ -13,6 +13,7 @@ import { useEffect } from 'react';
 import { chatSnapshot, snapshotRevision } from '../api';
 import { type AccessPause, listenToChats } from '../chat/events';
 import { playDone } from '../components/kite';
+import { type News, newsOf, tellNews } from '../desktop/news';
 import { useSession } from '../hooks';
 import { i18n } from '../i18n';
 
@@ -35,6 +36,8 @@ export function activityState(activity: AssistantState): string | null {
 // answer that left the server before an event arrived does not take the event back.
 type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'routineSeq' | 'deletedThrough'>;
 const known = new Map<string, Activity>();
+// The name and space of every assistant a list showed, for notifications once that list has left the cache.
+const named = new Map<string, { name: string; spaceId: string }>();
 
 function mergeActivity(current: Activity, next: Partial<Activity>): Activity {
   const deletedThrough = Math.max(current.deletedThrough ?? 0, next.deletedThrough ?? 0);
@@ -68,6 +71,7 @@ export function withEvents(list: AssistantView[], before: ReadonlyMap<string, Ac
         ? { ...assistant, ...mergeActivity(seen, assistant) }
         : withKnown(assistant);
     learn(merged.id, merged);
+    named.set(merged.id, { name: merged.name, spaceId: merged.spaceId });
     return merged;
   });
 }
@@ -145,6 +149,8 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     // Done plays only when this page saw the reply being written and then finish.
     if (was?.status === 'streaming' && now?.status === 'complete' && was.id === now.id && was.attempt === now.attempt)
       playDone(event.assistantId);
+    const news = newsOf(was, now ?? null);
+    if (news) tellAbout(queryClient, event.assistantId, news, message.text);
   } else if (event.type === 'tool') {
     // A call of the newest reply starts or stops waiting for the person's approval: Needs you follows it.
     const assistantId = assistantOfChat(queryClient, event.chatId);
@@ -156,9 +162,16 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     const { needsYou: _was, ...rest } = newest;
     learn(assistantId, { newest: needsYou ? { ...rest, needsYou } : rest });
     update(queryClient, assistantId);
+    if (needsYou) tellAbout(queryClient, assistantId, 'needs-you');
     return;
   } else return;
   update(queryClient, event.assistantId);
+}
+
+// A system notification in Yana Desktop, with the assistant's name and where its chat is.
+function tellAbout(queryClient: QueryClient, assistantId: string, news: News, text?: string) {
+  const assistant = listed(queryClient, assistantId) ?? named.get(assistantId);
+  tellNews({ assistantId, spaceId: assistant?.spaceId ?? null, name: assistant?.name ?? null, news, text });
 }
 
 // The assistant of a chat, as the page knows it.

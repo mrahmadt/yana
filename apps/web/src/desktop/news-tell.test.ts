@@ -1,0 +1,55 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { startI18n } from '../i18n';
+import { type ShellNote, tellNews } from './news';
+
+function stage(focused: boolean, clicked: boolean) {
+  const notes: ShellNote[] = [];
+  const pushState = vi.fn();
+  const dispatchEvent = vi.fn();
+  vi.stubGlobal('window', {
+    yanaShell: {
+      notify: (note: ShellNote) => {
+        notes.push(note);
+        return Promise.resolve(clicked);
+      },
+    },
+    history: { pushState },
+    dispatchEvent,
+  });
+  vi.stubGlobal('document', { hasFocus: () => focused });
+  vi.stubGlobal('PopStateEvent', class extends Event {});
+  return { notes, pushState, dispatchEvent };
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('tellNews', () => {
+  beforeAll(() => startI18n(['en']));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('asks Yana Desktop to tell, and opens the chat when the notification is clicked', async () => {
+    const { notes, pushState, dispatchEvent } = stage(false, true);
+    tellNews({ assistantId: 'a1', spaceId: 's1', name: 'Nora', news: 'replied', text: '**Done.**' });
+    await flush();
+    expect(notes).toEqual([{ title: 'Nora replied', body: 'Done.', tag: 'yana-a1', silent: true }]);
+    expect(pushState).toHaveBeenCalledWith(null, '', '/s/s1/a/a1');
+    expect(dispatchEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not silent when the person is needed, and stays put when not clicked', async () => {
+    const { notes, pushState } = stage(false, false);
+    tellNews({ assistantId: 'a1', spaceId: 's1', name: null, news: 'needs-you' });
+    await flush();
+    expect(notes[0]).toMatchObject({ title: 'Your assistant needs you', silent: false });
+    expect(pushState).not.toHaveBeenCalled();
+  });
+
+  it('tells nothing while Yana is in front, or outside Yana Desktop', () => {
+    const { notes } = stage(true, false);
+    tellNews({ assistantId: 'a1', spaceId: 's1', name: 'Nora', news: 'replied', text: 'x' });
+    expect(notes).toEqual([]);
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('document', { hasFocus: () => false });
+    expect(() => tellNews({ assistantId: 'a1', spaceId: 's1', name: 'Nora', news: 'replied' })).not.toThrow();
+  });
+});
