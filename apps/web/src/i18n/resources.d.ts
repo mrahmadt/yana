@@ -861,6 +861,7 @@ export default interface Resources {
         "seconds": "{{amount}} s",
         "sent": "Sent",
         "skipped": "Skipped",
+        "skippedLate": "The phone’s report of the arrival or departure came more than 10 minutes late.",
         "skippedWhy": "The previous run was still working.",
         "startedAt": "Started {{at}}.",
         "startedByYouAt": "Started by you {{at}}.",

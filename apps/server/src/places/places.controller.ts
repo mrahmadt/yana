@@ -1,8 +1,11 @@
 import {
   type Place,
+  type PlaceEventResult,
+  PlaceEventSchema,
   PlaceInputSchema,
   type PlaceLookup,
   PlaceLookupSchema,
+  PlaceRoutineInputSchema,
   PlacesSettingsSchema,
   type PlacesSettingsView,
   PlaceUpdateSchema,
@@ -25,6 +28,7 @@ import {
 import { AdminGuard, type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { PlacesService } from './places.service';
+import { PlaceTriggers } from './triggers';
 
 const me = (request: AuthedRequest) => request.user?.id ?? '';
 
@@ -32,7 +36,10 @@ const me = (request: AuthedRequest) => request.user?.id ?? '';
 @Controller('api/places')
 @UseGuards(SignedInGuard)
 export class PlacesController {
-  constructor(@Inject(PlacesService) private readonly places: PlacesService) {}
+  constructor(
+    @Inject(PlacesService) private readonly places: PlacesService,
+    @Inject(PlaceTriggers) private readonly triggers: PlaceTriggers,
+  ) {}
 
   @Get()
   list(@Req() request: AuthedRequest): Promise<Place[]> {
@@ -42,6 +49,13 @@ export class PlacesController {
   @Post()
   create(@Req() request: AuthedRequest, @Body() body: unknown): Promise<Place> {
     return this.places.create(me(request), parseBody(PlaceInputSchema, body));
+  }
+
+  // The person's phone arrived at or left one of their places.
+  @Post('events')
+  @HttpCode(200)
+  report(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PlaceEventResult> {
+    return this.triggers.report(me(request), parseBody(PlaceEventSchema, body));
   }
 
   // Coordinates, a Google Maps link or an address, to a point to save.
@@ -60,6 +74,18 @@ export class PlacesController {
   @HttpCode(204)
   async remove(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<void> {
     await this.places.remove(me(request), id);
+  }
+}
+
+// Arrive and leave routines. Not offered in the apps until the phone can report.
+@Controller('api/assistants/:id/place-routines')
+@UseGuards(SignedInGuard)
+export class PlaceRoutinesController {
+  constructor(@Inject(PlaceTriggers) private readonly triggers: PlaceTriggers) {}
+
+  @Post()
+  create(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.triggers.create(me(request), id, parseBody(PlaceRoutineInputSchema, body));
   }
 }
 

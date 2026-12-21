@@ -1,6 +1,7 @@
 import type { HookFilter, LocalMinute, Reminder, Repeat, RoutineFailure, RoutineMessage } from '@app/contracts';
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   customType,
@@ -323,9 +324,17 @@ export const routines = pgTable(
     occurrenceId: uuid('occurrence_id').notNull().defaultRandom().unique(),
     // A reminder for an item of open work: deleted when the item is done or deleted.
     openWorkId: uuid('open_work_id').references(() => openWork.id, { onDelete: 'cascade' }),
+    // Started when the person's phone arrives at or leaves a saved place, instead of a schedule. Once: done after the
+    // first start. Deleting the place pauses the routine and leaves it without a place.
+    placeId: uuid('place_id').references((): AnyPgColumn => places.id, { onDelete: 'set null' }),
+    placeEvent: text('place_event', { enum: ['arrive', 'leave'] }),
+    placeOnce: boolean('place_once').notNull().default(false),
+    // When the phone saw the last start: another within 10 minutes is the phone wavering at the edge of the circle.
+    placeFiredAt: timestamp('place_fired_at', { withTimezone: true }),
   },
   (table) => [
     index('routines_assistant_idx').on(table.assistantId),
+    index('routines_place_idx').on(table.placeId).where(sql`${table.placeId} is not null`),
     index('routines_open_work_idx').on(table.openWorkId).where(sql`${table.openWorkId} is not null`),
   ],
 );
@@ -356,6 +365,8 @@ export const routineRuns = pgTable(
     status: text('status', { enum: ['running', 'complete', 'stopped', 'failed', 'quiet', 'skipped'] })
       .notNull()
       .default('complete'),
+    // Skipped because the phone's report of an arrival or departure reached the server too late.
+    late: boolean('late').notNull().default(false),
   },
   (table) => [
     index('routine_runs_history_idx').on(table.routineId, table.firedAt),
