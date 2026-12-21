@@ -1309,7 +1309,8 @@
         "aboutYou": "About you",
         "approvals": "Approvals",
         "notifications": "Notifications",
-        "computers": "Computers"
+        "computers": "Computers",
+        "places": "Places"
       },
       "space": {
         "details": "Space details",
@@ -1328,7 +1329,8 @@
         "remote": "Access from anywhere",
         "backups": "Backups",
         "updates": "Updates",
-        "usage": "Usage"
+        "usage": "Usage",
+        "places": "Places"
       }
     },
     "effort": {
@@ -2307,6 +2309,50 @@
       "title": "<title>{{title}}</title> expires soon",
       "body": "It stops working on {{date}}. Renew it, then save the new one in your vault.",
       "open": "Open in the vault"
+    }
+  },
+  "places": {
+    "intro": "Places you name, such as Home, Work or Gym. All your assistants can use them, in every space. Nobody else sees them.",
+    "add": "Add a place",
+    "loading": "Loading places…",
+    "empty": "No places yet. Add one here, or ask an assistant: “Save my office as Work.”",
+    "radius": "{{meters}} m around it",
+    "moreActions": "More actions for {{name}}",
+    "edit": "Edit",
+    "openMap": "Open in Google Maps",
+    "delete": "Delete place",
+    "confirmTitle": "Delete {{name}}?",
+    "confirmBody": "Your assistants can no longer use this place. This cannot be undone.",
+    "dialog": {
+      "addTitle": "Add a place",
+      "editTitle": "Edit place",
+      "name": "Name",
+      "nameHint": "A short name you will use in chat, such as Home or Work.",
+      "where": "Address or link",
+      "moveTo": "Move to an address or link",
+      "whereHint": "An address, a Google Maps link to a pin, or coordinates such as 24.7136, 46.6753.",
+      "find": "Find",
+      "here": "Use my current location",
+      "hereDenied": "This browser is not allowed to share your location. Allow it in the browser’s settings, or enter an address.",
+      "hereFailed": "Your location could not be found. Try again, or enter an address.",
+      "noMatch": "No match. Try a fuller address, a Google Maps link or coordinates.",
+      "matches": "Choose the right one",
+      "point": "Point: {{point}} · <map>Check it on Google Maps ↗</map>",
+      "radius": "Radius in meters",
+      "radiusHint": "How far around the point counts as being there. At least {{min}} m.",
+      "radiusBad": "Enter whole meters from {{min}} to {{max}}.",
+      "save": "Add place"
+    },
+    "server": {
+      "intro": "How typed addresses are turned into places for everyone on this server.",
+      "loading": "Loading…",
+      "usingGoogle": "Addresses are looked up with Google.",
+      "usingOsm": "Addresses are looked up with OpenStreetMap, which is free. Add a Google key for better results.",
+      "key": "Google Maps API key",
+      "keyHint": "A key with the Geocoding API turned on. Google bills its use to your Google Cloud account.",
+      "keySavedHint": "A key is saved. Enter a new one to replace it.",
+      "save": "Save key",
+      "remove": "Remove key"
     }
   },
   "plugins": {

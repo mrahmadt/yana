@@ -14,6 +14,7 @@ import { FilesPage } from './app/files-page';
 import { MemoryPage } from './app/memory-page';
 import { OpenWorkPage } from './app/open-work-page';
 import { AssistantPage, ComingLater, NewAssistantPage, SpaceHome } from './app/pages';
+import { PlacesPage, ServerPlacesPage } from './app/places-page';
 import { RoutinesPage } from './app/routines-page';
 import { SavedRepliesPage } from './app/saved-replies-page';
 import {
@@ -96,6 +97,7 @@ function App() {
                 <Route path="security" element={<SecurityPage />} />
                 <Route path="two-step" element={<Navigate to="../security" replace />} />
                 <Route path="about-you" element={<AboutYouPage />} />
+                <Route path="places" element={<PlacesPage />} />
                 <Route
                   path="approvals"
                   element={
@@ -139,6 +141,7 @@ function App() {
                 <Route path="remote" element={<StepPage step="remote" />} />
                 <Route path="effort" element={<EffortPage />} />
                 <Route path="computers" element={<ComputerSettingsPage />} />
+                <Route path="places" element={<ServerPlacesPage />} />
                 <Route
                   path="backups"
                   element={

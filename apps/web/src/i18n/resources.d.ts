@@ -581,6 +581,50 @@ export default interface Resources {
       "remove": "Remove photo",
       "take": "Take a photo"
     },
+    "places": {
+      "add": "Add a place",
+      "confirmBody": "Your assistants can no longer use this place. This cannot be undone.",
+      "confirmTitle": "Delete {{name}}?",
+      "delete": "Delete place",
+      "dialog": {
+        "addTitle": "Add a place",
+        "editTitle": "Edit place",
+        "find": "Find",
+        "here": "Use my current location",
+        "hereDenied": "This browser is not allowed to share your location. Allow it in the browser’s settings, or enter an address.",
+        "hereFailed": "Your location could not be found. Try again, or enter an address.",
+        "matches": "Choose the right one",
+        "moveTo": "Move to an address or link",
+        "name": "Name",
+        "nameHint": "A short name you will use in chat, such as Home or Work.",
+        "noMatch": "No match. Try a fuller address, a Google Maps link or coordinates.",
+        "point": "Point: {{point}} · <map>Check it on Google Maps ↗</map>",
+        "radius": "Radius in meters",
+        "radiusBad": "Enter whole meters from {{min}} to {{max}}.",
+        "radiusHint": "How far around the point counts as being there. At least {{min}} m.",
+        "save": "Add place",
+        "where": "Address or link",
+        "whereHint": "An address, a Google Maps link to a pin, or coordinates such as 24.7136, 46.6753."
+      },
+      "edit": "Edit",
+      "empty": "No places yet. Add one here, or ask an assistant: “Save my office as Work.”",
+      "intro": "Places you name, such as Home, Work or Gym. All your assistants can use them, in every space. Nobody else sees them.",
+      "loading": "Loading places…",
+      "moreActions": "More actions for {{name}}",
+      "openMap": "Open in Google Maps",
+      "radius": "{{meters}} m around it",
+      "server": {
+        "intro": "How typed addresses are turned into places for everyone on this server.",
+        "key": "Google Maps API key",
+        "keyHint": "A key with the Geocoding API turned on. Google bills its use to your Google Cloud account.",
+        "keySavedHint": "A key is saved. Enter a new one to replace it.",
+        "loading": "Loading…",
+        "remove": "Remove key",
+        "save": "Save key",
+        "usingGoogle": "Addresses are looked up with Google.",
+        "usingOsm": "Addresses are looked up with OpenStreetMap, which is free. Add a Google key for better results."
+      }
+    },
     "plugins": {
       "about": {
         "commit": "Pinned to commit",
@@ -1391,6 +1435,7 @@ export default interface Resources {
           "approvals": "Approvals",
           "computers": "Computers",
           "notifications": "Notifications",
+          "places": "Places",
           "profile": "Profile",
           "security": "Sign-in and security"
         },
@@ -1412,6 +1457,7 @@ export default interface Resources {
           "effort": "Assistant effort",
           "memory": "Memory",
           "people": "People",
+          "places": "Places",
           "remote": "Access from anywhere",
           "search": "Web search",
           "updates": "Updates",
