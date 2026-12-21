@@ -103,7 +103,10 @@ describe('arrive and leave routines', () => {
     const work = (await owner.post('/api/places', { name: 'Work', lat: 24.6, lng: 46.5 })).json.id;
     const id = await routine({ kind: 'reminder', message: 'Call mum', placeId: work, event: 'leave' });
     expect((await owner.request('DELETE', `/api/places/${work}`)).status).toBe(204);
-    const { rows } = await yana.db.pool.query('select enabled, place_id from routines where id = $1', [id]);
-    expect(rows[0]).toEqual({ enabled: false, place_id: null });
+    const { rows } = await yana.db.pool.query(
+      'select enabled, auto_paused, causes, place_id from routines where id = $1',
+      [id],
+    );
+    expect(rows[0]).toEqual({ enabled: false, auto_paused: true, causes: ['place_deleted'], place_id: null });
   });
 });
