@@ -1,7 +1,10 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ChatMessage, PluginView } from '@app/contracts';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -337,5 +340,176 @@ describe('skills in the chat', () => {
     }
     expect(toolsOf()).toEqual([]);
     expect(systemOf()).not.toContain('<skills>');
+  });
+});
+
+// An MCP server on this machine: `add_note` keeps what it is given, `bad` has an input a provider may refuse. With
+// `key`, requests without `x-api-key: <key>` are refused.
+async function startMcp(key?: string) {
+  const state = { notes: [] as string[], down: false };
+  const handler = toNodeHandler(
+    createMcpHandler(() => {
+      const server = new McpServer({ name: 'Notes Service', version: '1.0.0' });
+      server.registerTool(
+        'add_note',
+        { description: 'Adds a note', inputSchema: z.object({ text: z.string() }) },
+        async ({ text }) => {
+          state.notes.push(text);
+          return {
+            content: [{ type: 'text', text: `Saved note ${state.notes.length}: ${text} (key ${key ?? 'none'})` }],
+          };
+        },
+      );
+      server.registerTool(
+        'read_notes',
+        { description: 'Reads the notes', inputSchema: z.object({}), annotations: { readOnlyHint: true } },
+        async () => ({ content: [{ type: 'text', text: state.notes.join('\n') || 'No notes' }] }),
+      );
+      return server;
+    }),
+  );
+  const http = createServer((request, response) => {
+    if (state.down || (key && request.headers['x-api-key'] !== key)) {
+      response.writeHead(state.down ? 503 : 401).end();
+      return;
+    }
+    void handler(request, response);
+  });
+  await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+  return Object.assign(state, {
+    url: `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`,
+    close: () => {
+      http.closeAllConnections();
+      http.close();
+    },
+  });
+}
+
+describe('servers by address', () => {
+  let notes: Awaited<ReturnType<typeof startMcp>>;
+  let keyed: Awaited<ReturnType<typeof startMcp>>;
+  beforeAll(async () => {
+    notes = await startMcp();
+    keyed = await startMcp('secret-key-123');
+  });
+  afterAll(() => {
+    notes?.close();
+    keyed?.close();
+  });
+
+  // The card of the reply's waiting call.
+  const cardOf = (assistantId: string) =>
+    vi.waitFor(
+      async () => {
+        const chat = (await admin.get(`/api/assistants/${assistantId}/chat`)).json;
+        const card = [chat.activeReply, ...chat.messages]
+          .flatMap((message) => message?.tools ?? [])
+          .find((tool: { status: string }) => tool.status === 'waiting');
+        if (!card)
+          throw new Error(`No card yet: ${JSON.stringify(chat.activeReply ?? chat.messages.at(-1)).slice(0, 600)}`);
+        return card;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+
+  it('previews and adds a server, with its tools; refuses an address that is not a server', async () => {
+    const preview = await admin.post('/api/plugins/servers/preview', { address: notes.url });
+    expect(preview.status).toBe(200);
+    expect(preview.json).toMatchObject({ name: 'Notes Service', more: false });
+    expect(preview.json.tools).toEqual([
+      { name: 'add_note', description: 'Adds a note', readOnly: false, leftOut: null },
+      { name: 'read_notes', description: 'Reads the notes', readOnly: true, leftOut: null },
+    ]);
+    expect((await admin.post('/api/plugins/servers/preview', { address: 'ftp://example.com' })).status).toBe(400);
+    const refused = await admin.post('/api/plugins/servers/preview', { address: 'http://10.0.0.1/mcp' });
+    expect(refused.status).toBe(400);
+    // Without its key the server refuses; with it, it answers.
+    const noKey = await admin.post('/api/plugins/servers/preview', { address: keyed.url });
+    expect(noKey.status).toBe(400);
+    expect(noKey.json.message).toMatch(/refused the key/);
+    const added = await admin.post('/api/plugins/servers', {
+      address: keyed.url,
+      header: { name: 'x-api-key', value: 'secret-key-123' },
+    });
+    expect(added.status).toBe(201);
+    expect(added.json).toMatchObject({
+      kind: 'server',
+      name: 'Notes Service',
+      server: { hasKey: true, lastError: null },
+    });
+    expect(JSON.stringify(added.json)).not.toContain('secret-key-123');
+    // Sara does not see it.
+    expect((await sara.get('/api/plugins')).json.some((plugin: PluginView) => plugin.id === added.json.id)).toBe(false);
+  });
+
+  it('offers the server’s tools, asks before each call, runs it once allowed, and hides the key', async () => {
+    const plugin = (
+      await admin.post('/api/plugins/servers', {
+        address: keyed.url,
+        header: { name: 'x-api-key', value: 'secret-key-123' },
+      })
+    ).json as PluginView;
+    const assistantId = await newAssistant();
+    expect((await admin.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {})).status).toBe(204);
+    const chat = await chatOf(assistantId);
+    const tool = (await (async () => {
+      ai.script.push({ text: 'Hello.' });
+      await chat.say('Hi');
+      return toolsOf().find((name) => name.endsWith('__add_note'));
+    })()) as string;
+    expect(tool).toMatch(/^notesservice\d*__add_note$/);
+    expect(toolsOf()).toContain(tool.replace('add_note', 'read_notes'));
+
+    // Deny: nothing is saved.
+    ai.script.push({ calls: [{ name: tool, args: { text: 'milk' } }] }, { text: 'Not done.' });
+    const denied = await chat.send('Note milk');
+    const card = await cardOf(assistantId);
+    expect(card.approval.action).toBe('use add_note of Notes Service');
+    expect(card.approval.detail).toBe('{"text":"milk"}');
+    expect((await admin.post(`/api/approvals/${card.approval.id}`, { decision: 'deny' })).status).toBe(204);
+    await chat.ended(denied);
+    expect(keyed.notes).toEqual([]);
+
+    // Allow once: the call runs once, and the model gets its answer with the key taken out.
+    ai.script.push({ calls: [{ name: tool, args: { text: 'eggs' } }] }, { text: 'Saved.' });
+    const allowed = await chat.send('Note eggs');
+    const second = await cardOf(assistantId);
+    expect((await admin.post(`/api/approvals/${second.approval.id}`, { decision: 'allow' })).status).toBe(204);
+    const done = await chat.ended(allowed);
+    expect(keyed.notes).toEqual(['eggs']);
+    expect(done.tools?.find((each) => each.name === tool)).toMatchObject({ status: 'done' });
+    const told = (ai.requests.at(-1)?.messages ?? [])
+      .filter((message) => message.role === 'tool')
+      .map((message) => message.content)
+      .join('\n');
+    expect(told).toContain('Saved note 1: eggs');
+    expect(told).not.toContain('secret-key-123');
+    expect(told).toContain('[hidden]');
+  });
+
+  it('tells the model why a server cannot be used, and shows the last error on the plugin', async () => {
+    const plugin = (await admin.post('/api/plugins/servers', { address: notes.url })).json as PluginView;
+    const assistantId = await newAssistant();
+    await admin.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {});
+    const chat = await chatOf(assistantId);
+    ai.script.push({ text: 'Hello.' });
+    await chat.say('Hi');
+    const tool = toolsOf().find((name) => name.endsWith('__read_notes')) as string;
+    notes.down = true;
+    try {
+      ai.script.push({ calls: [{ name: tool, args: {} }] }, { text: 'It is down.' });
+      const id = await chat.send('Read my notes');
+      const card = await cardOf(assistantId);
+      await admin.post(`/api/approvals/${card.approval.id}`, { decision: 'allow' });
+      await chat.ended(id);
+      const said = (ai.requests.at(-1)?.messages ?? [])
+        .filter((message) => message.role === 'tool')
+        .map((m) => m.content);
+      expect(said.join('\n')).toMatch(/Notes Service answered with an error \(HTTP 503\)/);
+      const shown = (await admin.get('/api/plugins')).json.find((each: PluginView) => each.id === plugin.id);
+      expect(shown.server.lastError).toBeTruthy();
+    } finally {
+      notes.down = false;
+    }
   });
 });

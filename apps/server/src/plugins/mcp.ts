@@ -1,0 +1,225 @@
+import { createHash } from 'node:crypto';
+import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
+import { isIP } from 'node:net';
+import { isPublicAddress } from '@app/search';
+import { Client, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
+import { Agent, fetch as undiciFetch } from 'undici';
+import { z } from 'zod';
+
+// Remote MCP servers, through the official SDK. Every request the SDK makes (and each step of a redirect it follows
+// itself) goes through `guardedFetch`, which reaches public addresses only.
+
+// Each request to a server, at most; a tool's call as well.
+export const MCP_TIMEOUT_MS = 60_000;
+// A tool's schema, at most, in characters: a longer one is left out when the server is added.
+export const SCHEMA_MAX = 8_000;
+// The tools read from one server, at most.
+export const SERVER_TOOLS_MAX = 200;
+// What a call's text may hold before the step saves it.
+export const RESULT_MAX = 200_000;
+
+export class ServerProblem extends Error {
+  constructor(
+    readonly kind: 'address' | 'unreachable' | 'refused' | 'timeout' | 'server',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const blocked = () => Object.assign(new Error('blocked address'), { code: 'EBLOCKED' });
+
+// A fetch that connects only to public addresses: the lookup keeps public ones, and an address written as numbers
+// (which skips the lookup) is checked first. `allowLoopback`: the tests' servers on this machine.
+export function guardedFetch(allowLoopback = false): typeof fetch {
+  const allowed = (address: string) => isPublicAddress(address) || (allowLoopback && /^(127\.|::1$)/.test(address));
+  const agent = new Agent({
+    connect: {
+      lookup: (hostname, options, callback) =>
+        dnsLookup(hostname, { ...options, all: true }, (error, found) => {
+          if (error) return callback(error, '', 4);
+          const kept = (found as LookupAddress[]).filter((entry) => allowed(entry.address));
+          if (kept.length === 0) return callback(blocked(), '', 4);
+          if (options.all) return (callback as unknown as (e: null, a: LookupAddress[]) => void)(null, kept);
+          callback(null, kept[0]?.address ?? '', kept[0]?.family ?? 4);
+        }),
+    },
+  });
+  return ((input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    if (isIP(host) && !allowed(host)) return Promise.reject(blocked());
+    return undiciFetch(input as never, { ...(init as object), dispatcher: agent } as never);
+  }) as typeof fetch;
+}
+
+// The address of a server, as it may be added: https, or http on this machine for the tests.
+export function serverAddress(text: string, allowLoopback = false): URL | null {
+  const url = URL.parse(text.trim());
+  if (!url || url.username || url.password) return null;
+  if (url.protocol === 'https:') return url;
+  if (allowLoopback && url.protocol === 'http:' && url.hostname === '127.0.0.1') return url;
+  return null;
+}
+
+export type Headers = Record<string, string>;
+
+// A connection to a server. `name`: who the server says it is.
+export async function connect(address: string, headers: Headers, allowLoopback = false): Promise<Client> {
+  const client = new Client({ name: 'Yana', version: '1' });
+  try {
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(address), {
+        fetch: guardedFetch(allowLoopback),
+        requestInit: { headers },
+      }),
+      { timeout: MCP_TIMEOUT_MS },
+    );
+  } catch (error) {
+    await client.close().catch(() => {});
+    throw problemOf(error, address);
+  }
+  return client;
+}
+
+// Why a request to a server failed, in words for the person and the model.
+export function problemOf(error: unknown, address: string): ServerProblem {
+  if (error instanceof ServerProblem) return error;
+  const host = URL.parse(address)?.host ?? address;
+  const text =
+    error instanceof Error
+      ? `${error.message} ${String((error as { cause?: { code?: string } }).cause?.code ?? '')}`
+      : String(error);
+  const status = (error as { status?: unknown }).status;
+  if (
+    error instanceof UnauthorizedError ||
+    status === 401 ||
+    status === 403 ||
+    /\b(401|403)\b|unauthori[sz]ed|forbidden/i.test(text)
+  )
+    return new ServerProblem('refused', `${host} refused the key: it may need a new one.`);
+  if (/timed? ?out|timeout/i.test(text)) return new ServerProblem('timeout', `${host} took too long to answer.`);
+  if (/EBLOCKED|blocked address/.test(text))
+    return new ServerProblem('address', `${host} is not a public address, so Yana does not connect to it.`);
+  if (/fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|socket|network/i.test(text))
+    return new ServerProblem('unreachable', `${host} could not be reached.`);
+  if (typeof status === 'number')
+    return new ServerProblem('server', `${host} answered with an error (HTTP ${status}).`);
+  return new ServerProblem('server', `${host} answered with an error: ${text.trim().slice(0, 300)}`);
+}
+
+export type ServerTool = {
+  name: string;
+  description: string;
+  schema: Record<string, unknown>;
+  readOnly: boolean;
+  hash: string;
+  // Why it is not offered, or null.
+  leftOut: string | null;
+};
+
+// JSON with its keys in order, for a hash that does not depend on how a server orders them.
+const canonical = (value: unknown): string =>
+  Array.isArray(value)
+    ? `[${value.map(canonical).join(',')}]`
+    : value && typeof value === 'object'
+      ? `{${Object.keys(value)
+          .sort()
+          .map((key) => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`)
+          .join(',')}}`
+      : JSON.stringify(value ?? null);
+
+export const toolHash = (tool: { name: string; description: string; schema: unknown }) =>
+  createHash('sha256')
+    .update(canonical([tool.name, tool.description, tool.schema]))
+    .digest('hex');
+
+// Why a tool's schema is not offered: one a provider may refuse would fail the whole request.
+export function schemaProblem(schema: unknown): string | null {
+  if (!schema || typeof schema !== 'object' || (schema as { type?: unknown }).type !== 'object')
+    return 'Its input is not an object, which some AI providers refuse.';
+  const text = JSON.stringify(schema);
+  if (text.length > SCHEMA_MAX) return `Its input description is longer than ${SCHEMA_MAX} characters.`;
+  if (text.includes('"$ref"')) return 'Its input description uses references, which some AI providers refuse.';
+  try {
+    z.fromJSONSchema(schema as never);
+  } catch {
+    return 'Its input description could not be read.';
+  }
+  return null;
+}
+
+// A server's name and tools, read once.
+export async function readServer(
+  address: string,
+  headers: Headers,
+  allowLoopback = false,
+): Promise<{ name: string; tools: ServerTool[]; more: boolean }> {
+  const client = await connect(address, headers, allowLoopback);
+  try {
+    const tools: ServerTool[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await client.listTools(cursor ? { cursor } : undefined, { timeout: MCP_TIMEOUT_MS });
+      for (const tool of page.tools) {
+        if (tools.length >= SERVER_TOOLS_MAX) break;
+        const description = (tool.description ?? tool.title ?? '').trim();
+        const schema = (tool.inputSchema ?? {}) as Record<string, unknown>;
+        tools.push({
+          name: tool.name,
+          description,
+          schema,
+          readOnly: tool.annotations?.readOnlyHint === true,
+          hash: toolHash({ name: tool.name, description, schema }),
+          leftOut: schemaProblem(schema),
+        });
+      }
+      cursor = tools.length < SERVER_TOOLS_MAX ? page.nextCursor : undefined;
+    } while (cursor);
+    const info = client.getServerVersion();
+    return {
+      name: (info?.title ?? info?.name ?? '').trim() || (URL.parse(address)?.host ?? address),
+      tools: tools.sort((a, b) => a.name.localeCompare(b.name)),
+      more: tools.length >= SERVER_TOOLS_MAX,
+    };
+  } catch (error) {
+    throw problemOf(error, address);
+  } finally {
+    await client.close().catch(() => {});
+  }
+}
+
+// What a call gave: its text for the model (other parts named), and whether the server said it failed.
+export function resultOf(result: { content?: unknown; isError?: unknown; structuredContent?: unknown }): {
+  text: string;
+  failed: boolean;
+} {
+  const parts = Array.isArray(result.content) ? (result.content as { type?: string; text?: unknown }[]) : [];
+  const texts = parts.map((part) =>
+    part.type === 'text' && typeof part.text === 'string'
+      ? part.text
+      : `[${part.type === 'image' ? 'a picture' : part.type === 'audio' ? 'a sound' : 'an attachment'}, not shown]`,
+  );
+  if (texts.length === 0 && result.structuredContent !== undefined)
+    texts.push(JSON.stringify(result.structuredContent));
+  const text = texts.join('\n\n');
+  return {
+    text: text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}\n[cut: the answer was longer]` : text,
+    failed: result.isError === true,
+  };
+}
+
+// The name a reply offers for a server's tool: `<slug>__<tool>`, in the characters every provider takes, at most 64.
+export const offeredName = (slug: string, tool: string) =>
+  `${slug}__${tool.replace(/[^a-zA-Z0-9_-]/g, '_')}`.slice(0, 64);
+
+// A short name for a server, from its name: lowercase letters and digits, at most 20, not one of `taken`.
+export function slugFor(name: string, taken: string[]): string {
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+      .slice(0, 16) || 'server';
+  if (!taken.includes(base)) return base;
+  for (let n = 2; ; n++) if (!taken.includes(`${base}${n}`)) return `${base}${n}`;
+}

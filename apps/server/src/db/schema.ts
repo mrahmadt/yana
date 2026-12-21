@@ -1160,8 +1160,11 @@ export const plugins = pgTable(
     userId: text('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
-    kind: text('kind', { enum: ['own', 'github'] }).notNull(),
+    kind: text('kind', { enum: ['own', 'github', 'server'] }).notNull(),
     name: text('name').notNull(),
+    // A server's short name in its tools' names (`<slug>__<tool>`): made once when it is added, never changed by a
+    // rename, so the names in earlier replies stay. Empty for skill plugins.
+    slug: text('slug').notNull().default(''),
     // Where it came from (a GitHub address), and the commit it is pinned to. Empty and null for the person's own.
     source: text('source').notNull().default(''),
     commit: text('commit'),
@@ -1186,6 +1189,38 @@ export const pluginSkills = pgTable(
     files: jsonb('files').$type<Record<string, string>>().notNull().default({}),
   },
   (table) => [uniqueIndex('plugin_skills_plugin_name_idx').on(table.pluginId, table.name)],
+);
+
+// A remote MCP server of a plugin: its address and, sealed, the headers it is sent (a key), with the last error a
+// call met.
+export const pluginServers = pgTable('plugin_servers', {
+  pluginId: uuid('plugin_id')
+    .primaryKey()
+    .references(() => plugins.id, { onDelete: 'cascade' }),
+  address: text('address').notNull(),
+  headers: text('headers'),
+  serverName: text('server_name').notNull().default(''),
+  lastError: text('last_error'),
+  lastErrorAt: timestamp('last_error_at', { withTimezone: true }),
+});
+
+// A tool of a server, as it was when the person added it: replies offer this definition, never the server's live one.
+// `leftOut`: why it is not offered (a schema a provider may refuse), or null.
+export const pluginTools = pgTable(
+  'plugin_tools',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    pluginId: uuid('plugin_id')
+      .notNull()
+      .references(() => plugins.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').notNull(),
+    schema: jsonb('schema').$type<Record<string, unknown>>().notNull(),
+    readOnly: boolean('read_only').notNull().default(false),
+    hash: text('hash').notNull(),
+    leftOut: text('left_out'),
+  },
+  (table) => [uniqueIndex('plugin_tools_plugin_name_idx').on(table.pluginId, table.name)],
 );
 
 // The plugins an assistant uses.

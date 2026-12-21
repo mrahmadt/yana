@@ -5,6 +5,9 @@ import {
   OwnPluginSchema,
   PLUGINS_MAX,
   type PluginView,
+  type ServerAddInput,
+  ServerAddSchema,
+  type ServerPreview,
 } from '@app/contracts';
 import {
   BadRequestException,
@@ -23,9 +26,12 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Config } from '../config';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { CONFIG } from '../tokens';
 import { GitHubProblem, gitHubAddress, readGitHub } from './github';
+import { readServer, ServerProblem, serverAddress } from './mcp';
 import { type Clash, type PluginResult, PluginsService } from './plugins.service';
 
 const GONE = 'This plugin no longer exists';
@@ -44,7 +50,44 @@ function answer(result: PluginResult): PluginView {
 @Controller('api/plugins')
 @UseGuards(SignedInGuard)
 export class PluginsController {
-  constructor(@Inject(PluginsService) private readonly plugins: PluginsService) {}
+  constructor(
+    @Inject(PluginsService) private readonly plugins: PluginsService,
+    @Inject(CONFIG) private readonly config: Config,
+  ) {}
+
+  // What a server holds, before it is added: its name and tools.
+  @Post('servers/preview')
+  @HttpCode(200)
+  async serverPreview(@Body() body: unknown): Promise<ServerPreview> {
+    const read = await this.readServer(parseBody(ServerAddSchema, body));
+    return {
+      name: read.name,
+      address: read.address,
+      more: read.more,
+      tools: read.tools.map(({ name, description, readOnly, leftOut }) => ({ name, description, readOnly, leftOut })),
+    };
+  }
+
+  // Adds a server, with its tools as they are now: replies offer these, not the server's later ones.
+  @Post('servers')
+  async serverAdd(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PluginView> {
+    const read = await this.readServer(parseBody(ServerAddSchema, body));
+    return answer(await this.plugins.addServer(userOf(request), read));
+  }
+
+  private async readServer(input: ServerAddInput) {
+    const allow = this.config.WEB_ALLOW_LOOPBACK === true;
+    const url = serverAddress(input.address, allow);
+    if (!url) throw new BadRequestException('Enter the server’s address, starting with https://.');
+    const headers = input.header ? { [input.header.name]: input.header.value } : null;
+    try {
+      const read = await readServer(url.href, headers ?? {}, allow);
+      return { ...read, address: url.href, headers };
+    } catch (error) {
+      if (error instanceof ServerProblem) throw new BadRequestException(error.message);
+      throw error;
+    }
+  }
 
   @Get()
   list(@Req() request: AuthedRequest): Promise<PluginView[]> {
