@@ -37,6 +37,7 @@ import { SignInPage } from './pages/sign-in';
 import { AssistantPluginsPage } from './plugins/assistant-plugins';
 import { PluginPage } from './plugins/plugin-page';
 import { PluginsPage } from './plugins/plugins-page';
+import { SignInBackPage } from './plugins/sign-in';
 import { SetupPage } from './setup/setup-page';
 import './styles.css';
 import { startI18n } from './i18n';
@@ -56,6 +57,7 @@ function App() {
         <Routes>
           <Route path="/setup" element={<SetupPage />} />
           <Route path="/sign-in" element={<SignInPage />} />
+          <Route path="/plugin-sign-in" element={<SignInBackPage />} />
           <Route element={<AppShell />}>
             <Route index element={<SpaceHome />} />
             <Route path="s/:spaceId">
