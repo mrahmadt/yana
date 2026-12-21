@@ -252,7 +252,7 @@ export function MenuButton({
       </button>
       {open && (
         <div id={menuId} role="menu" className={`menu ${placement === 'auto' ? side : placement}`}>
-          {children(() => setOpen(false))}
+          {children(close)}
         </div>
       )}
     </div>

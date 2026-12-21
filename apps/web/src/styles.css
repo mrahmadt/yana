@@ -871,6 +871,11 @@ a {
   color: var(--color-danger);
 }
 
+.menu-group {
+  display: flex;
+  flex-direction: column;
+}
+
 .menu-separator {
   inline-size: 100%;
   margin: var(--space-4) 0;
