@@ -19,9 +19,14 @@ export type RunResult = {
   output: string;
   outputBytes: number;
   cwd: string | null;
-  timedOut: boolean;
-  stopped: boolean;
+  ended: 'done' | 'timedout' | 'stopped' | 'toolarge';
 };
+
+// Whether a failed request never reached the service (so it did nothing).
+const notReached = (error: unknown) =>
+  ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH'].includes(
+    String(((error as { cause?: { code?: unknown } })?.cause as { code?: unknown } | undefined)?.code),
+  );
 
 export function computerClient(url: string, secret: string) {
   async function call<T>(
@@ -30,6 +35,8 @@ export function computerClient(url: string, secret: string) {
     body?: unknown,
     timeoutMs = 10_000,
     signal?: AbortSignal,
+    // A request that may have done its work before it broke off (a command): `lost` unless it never reached the service.
+    work = false,
   ): Promise<T> {
     let response: Response;
     try {
@@ -42,12 +49,14 @@ export function computerClient(url: string, secret: string) {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       });
-    } catch {
+    } catch (error) {
       if (signal?.aborted) throw new ComputerServiceError('stopped', 'Stopped');
+      if (work && !notReached(error)) throw new ComputerServiceError('lost', 'Its result did not come back');
       throw new ComputerServiceError('unreachable', 'The computer service does not answer');
     }
     const text = await response.text().catch(() => {
       if (signal?.aborted) throw new ComputerServiceError('stopped', 'Stopped');
+      if (work) throw new ComputerServiceError('lost', 'Its result did not come back');
       throw new ComputerServiceError('unreachable', 'The computer service does not answer');
     });
     if (!response.ok) {
@@ -77,7 +86,7 @@ export function computerClient(url: string, secret: string) {
       ),
     // Waits for the command; dropping the request (`signal`, Stop in the chat) ends it on the computer.
     run: (assistantId: string, spec: RunSpec, signal?: AbortSignal) =>
-      call<RunResult>('POST', `/computers/${assistantId}/run`, spec, (spec.timeoutSeconds + 90) * 1000, signal),
+      call<RunResult>('POST', `/computers/${assistantId}/run`, spec, (spec.timeoutSeconds + 90) * 1000, signal, true),
     stop: (assistantId: string) => call<null>('POST', `/computers/${assistantId}/stop`, {}, 30_000),
     remove: (assistantId: string, keepHome = false) =>
       call<null>('DELETE', `/computers/${assistantId}`, { keepHome }, 30_000),

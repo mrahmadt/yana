@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RunResult } from '../computers/client';
+import { ComputerServiceError, type RunResult } from '../computers/client';
 import type { ComputersService } from '../computers/computers.service';
 import { computerTools, cutOutput } from './computer-tools';
 import type { ToolOutcome } from './tools';
@@ -50,8 +50,7 @@ const ok = (more: Partial<RunResult> = {}): RunResult => ({
   output: 'hello\n',
   outputBytes: 6,
   cwd: '/home/yana',
-  timedOut: false,
-  stopped: false,
+  ended: 'done',
   ...more,
 });
 
@@ -73,7 +72,7 @@ describe('computer_run', () => {
       ['/tmp/w', 30],
     ]);
     // A command that ran is done for the reply; the page marks its exit code. Vault values stay off the page.
-    expect(second).toMatchObject({ status: 'done', summary: '`grep s3cret x; exit 2` failed (exit 2)' });
+    expect(second).toMatchObject({ status: 'done', summary: '`grep [hidden] x; exit 2` failed (exit 2)' });
     expect(second.computer).toEqual({ command: 'grep [hidden] x; exit 2', exitCode: 2, output: '[hidden] no\n' });
     expect((second.output as { folder: string }).folder).toBe('/tmp/w');
   });
@@ -89,22 +88,56 @@ describe('computer_run', () => {
     const { call, runs } = setup([ok()], { sent: true });
     const outcome = await call({ command: 'rm -rf build' });
     expect(runs).toHaveLength(0);
-    expect(outcome).toMatchObject({ status: 'failed', summary: '`rm -rf build`: unknown after a restart' });
+    expect(outcome).toMatchObject({ status: 'failed', summary: '`rm -rf build`: result unknown after a restart' });
   });
 
   it('says when the time limit ended it, and when it could not run', async () => {
-    const { call } = setup([ok({ timedOut: true, code: 143 }), new Error('There is no room on the server')]);
+    const { call } = setup([
+      ok({ ended: 'timedout', code: 143 }),
+      new Error('There is no room on the server'),
+      new ComputerServiceError('lost', 'Its result did not come back'),
+    ]);
     expect(await call({ command: 'sleep 300', timeoutSeconds: 5 })).toMatchObject({
       status: 'done',
       summary: '`sleep 300` timed out after 5 s',
-      output: { timedOut: expect.stringContaining('5 seconds') },
-      computer: { timedOut: true },
+      output: { ended: expect.stringContaining('5 seconds') },
+      computer: { ended: 'timedout' },
     });
     expect(await call({ command: 'ls' }, 'c2')).toMatchObject({
       status: 'failed',
       summary: '`ls` did not run: There is no room on the server',
       computer: { exitCode: null },
     });
+    // Sent, but its result did not come back: it may have run.
+    expect(await call({ command: 'make' }, 'c3')).toMatchObject({
+      status: 'failed',
+      summary: '`make`: result unknown',
+      output: { error: expect.stringContaining('Check what it did') },
+      computer: { ended: 'unknown' },
+    });
+    expect(await call({ command: `echo ${'é'.repeat(60_000)}` }, 'c4')).toMatchObject({
+      status: 'failed',
+      output: { error: expect.stringContaining('100,000 bytes') },
+    });
+  });
+
+  it('keeps output that JSON cannot hold out of the result', async () => {
+    const { call } = setup([ok({ output: `a\0b ${'x'.repeat(5000)}\ud83d` })]);
+    const outcome = await call({ command: 'cat /proc/1/environ' });
+    expect(JSON.stringify(outcome)).not.toMatch(/\\u0000|\\ud83d/);
+  });
+
+  it('runs commands called together one after another, each from where the last ended', async () => {
+    const { tool, runs } = setup([ok({ cwd: '/a' }), ok({ cwd: '/b' })]);
+    const context = { signal: new AbortController().signal };
+    await Promise.all([
+      tool.run({ command: 'cd /a' }, { ...context, callId: 'x' }),
+      tool.run({ command: 'pwd' }, { ...context, callId: 'y' }),
+    ]);
+    expect(runs.map((run) => [run.command, run.cwd])).toEqual([
+      ['cd /a', '/home/yana'],
+      ['pwd', '/a'],
+    ]);
   });
 
   it('gives the model the start and the end of a long output, and charges it', async () => {

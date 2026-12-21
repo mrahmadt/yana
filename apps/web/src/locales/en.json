@@ -1163,6 +1163,8 @@
     "commandNotRun": "It did not run",
     "commandTimedOut": "Ended at its time limit",
     "commandStopped": "Stopped",
+    "commandTooLarge": "Ended for printing too much",
+    "commandUnknown": "Its result did not come back",
     "showPictures_one": "Show {{count}} picture",
     "showPictures_other": "Show {{count}} pictures",
     "copyCode": "Copy code",
