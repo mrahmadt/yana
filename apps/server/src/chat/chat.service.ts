@@ -20,6 +20,7 @@ import type {
   ModelRef,
   Personality,
   ReadMark,
+  RoutineMessage,
   SummaryMark,
   ToolCall,
 } from '@app/contracts';
@@ -126,6 +127,7 @@ import { ChatEvents } from './events';
 import { cannotSee, fileTools, noToolImages, pagePicture } from './file-tools';
 import {
   ABOUT_YOU_GUIDE,
+  answersNotice,
   conversationOf,
   dayOf,
   fitConversation,
@@ -1015,6 +1017,67 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return this.suggestions.markMessage(userId, view(ended.row));
   }
 
+  // A background ask of the chat's assistant has ended: its notice, and the assistant's follow-up that answers it when
+  // the chat is not busy (otherwise the reply being written starts it as it ends, or the person's next reply answers
+  // it). One transaction under the chat's lock, as a reply's end.
+  async backgroundAnswered(
+    userId: string,
+    assistantId: string,
+    notice: Extract<RoutineMessage, { kind: 'answered' }>,
+    answer: string,
+  ): Promise<void> {
+    const client = await this.pool.connect();
+    let rows: MessageRow[] = [];
+    let chat: ChatRow | undefined;
+    try {
+      await client.query('begin');
+      const tx = drizzle(client, { schema });
+      await tx.insert(chats).values({ userId, assistantId }).onConflictDoNothing();
+      [chat] = await tx
+        .select()
+        .from(chats)
+        .where(and(eq(chats.assistantId, assistantId), eq(chats.userId, userId)))
+        .for('update');
+      if (!chat) throw new Error('No chat for this assistant');
+      const [row] = await tx
+        .insert(messages)
+        .values({
+          chatId: chat.id,
+          role: 'assistant',
+          text: answer,
+          routine: notice,
+          createdAt: sql`clock_timestamp()`,
+        })
+        .returning();
+      if (!row) throw new Error('The notice could not be saved');
+      rows = [row];
+      const [busy] = await tx
+        .select({ id: messages.id })
+        .from(messages)
+        .where(
+          and(eq(messages.chatId, chat.id), or(eq(messages.status, 'streaming'), eq(messages.delivery, 'waiting'))),
+        )
+        .limit(1);
+      if (!busy) {
+        const id = randomUUID();
+        const workflowId = replyWorkflowId(id, 1);
+        const [reply] = await tx
+          .insert(messages)
+          .values({ id, chatId: chat.id, role: 'assistant', status: 'streaming', workflowId })
+          .returning();
+        await enqueueReply(client, id, workflowId);
+        if (reply) rows.push(reply);
+      }
+      await client.query('commit');
+    } catch (error) {
+      await client.query('rollback').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+    for (const row of rows) if (chat) this.publish(chat, row);
+  }
+
   // Answer now: the reply stops waiting for the assistant that its line (`callId`) asks, and answers with what it has.
   // An ask that waits for the one before it is left out as it begins.
   async answerNow(userId: string, chatId: string, messageId: string, attempt: number, callId: string): Promise<void> {
@@ -1301,6 +1364,29 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .orderBy(asc(messages.seq));
       const people = waiting.map((each) => each.id);
       let next: string | null = null;
+      // A background ask that ended while this reply was written: the main assistant's follow-up answers it.
+      const notice =
+        people.length === 0 && end.status !== 'stopped'
+          ? await tx
+              .select({ id: messages.id })
+              .from(messages)
+              .where(
+                and(
+                  eq(messages.chatId, run.chatId),
+                  gt(messages.seq, run.seq),
+                  sql`${messages.routine}->>'kind' = 'answered'`,
+                ),
+              )
+              .limit(1)
+          : [];
+      if (notice.length > 0) {
+        next = randomUUID();
+        const workflowId = replyWorkflowId(next, 1);
+        await tx
+          .insert(messages)
+          .values({ id: next, chatId: run.chatId, role: 'assistant', status: 'streaming', workflowId });
+        await enqueueReply(client, next, workflowId);
+      }
       if (people.length > 0) {
         const joined = end.status === 'complete' && run.handoff !== null;
         await tx
@@ -2819,7 +2905,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ...(readDocuments && { resultDocuments: readDocuments }),
         ...(row.seq === recent?.seq && { webReferences: recent.note }),
         ...(steps && { steps }),
-        ...(row.role === 'user' && row.seq > answered && { required: true }),
+        ...((row.role === 'user' || answersNotice(row)) && row.seq > answered && { required: true }),
       };
     });
     const offered = new Set(Object.keys(runTools));

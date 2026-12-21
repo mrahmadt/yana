@@ -206,6 +206,16 @@ export type RoutineMessage =
       direct?: true;
     }
   | {
+      // In the main assistant's chat: an ask that ran in the background has ended. The message's text is the answer,
+      // empty when there is none (`failed` says why). The main assistant's follow-up answers this notice.
+      kind: 'answered';
+      askId: string;
+      assistantId: string;
+      name: string;
+      task: string;
+      failed?: string;
+    }
+  | {
       kind: 'work';
       name: string | null;
       timeZone: string;
