@@ -47,6 +47,7 @@ describe('preview', () => {
       'Set MAX_RETRY_COUNT at https://example.com/a-b_c when x > 3',
     );
     expect(preview('| a | b |\n|---|---|\n| 1 | 2 |')).toBe('a b 1 2');
+    expect(preview('#اليوم_الوطني _مهم_')).toBe('#اليوم_الوطني مهم');
     expect(preview(`${'a'.repeat(8)}😀😀😀`, 10)).toBe('aaaaaaaa😀…');
   });
 });
