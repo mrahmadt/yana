@@ -536,7 +536,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .select({ chatId: messages.chatId, seq: messages.seq })
         .from(messages)
         .where(eq(messages.id, replyId));
-      return reply ? this.savedAddresses(reply) : null;
+      // Also what the starting reply's own searches found: replies give only their calls' and sources' addresses.
+      return reply ? this.savedAddresses({ chatId: reply.chatId, seq: reply.seq + 1 }) : null;
     };
     setReplyRunner(
       (messageId, workflowId) => this.runWorkflow(messageId, workflowId),
@@ -2729,17 +2730,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const askedBefore = run.from
       ? []
       : run.tools.filter((call) => call.ask?.background && initialCallIds.includes(call.id));
-    const retry =
-      [
-        committed.length
-          ? `Reminder actions from the earlier attempt (do not repeat): ${committed.map(outcome).join('; ')}. List to check the current state.`
-          : '',
-        askedBefore.length
-          ? `Asks from the earlier attempt (do not ask again): ${askedBefore.map(outcome).join('; ')}.`
-          : '',
-      ]
-        .filter(Boolean)
-        .join('\n') || null;
+    // Only the reminder note limits the routine tool; both go with the request.
+    const retry = committed.length
+      ? `Reminder actions from the earlier attempt (do not repeat): ${committed.map(outcome).join('; ')}. List to check the current state.`
+      : null;
+    const askedAgain = askedBefore.length
+      ? `Asks from the earlier attempt (do not ask again): ${askedBefore.map(outcome).join('; ')}.`
+      : null;
     run.effort = run.choices.effort;
     run.images = run.choices.images ?? sight;
     run.pdf = run.choices.pdf ?? pdfRoute;
@@ -2998,7 +2995,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const cardKept = kept?.aboutYou
       ? `A card for About you from the earlier attempt stays in this reply ("${kept.aboutYou.content}"): ${outcome(kept)} Do not suggest again in this reply.`
       : null;
-    const block = [legacyRecall ? newBlock(recalled) : '', retry, cardKept].filter(Boolean).join('\n\n');
+    const block = [legacyRecall ? newBlock(recalled) : '', retry, askedAgain, cardKept].filter(Boolean).join('\n\n');
     // The person's attached files: their content in their messages while in view, a reference line afterwards.
     const attached = await this.attachedFiles(
       run,

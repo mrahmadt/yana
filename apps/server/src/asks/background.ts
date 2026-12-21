@@ -163,7 +163,10 @@ export class BackgroundAsks implements OnModuleDestroy {
     for (const row of running) {
       if (this.live.has(row.id)) continue;
       const state = await workflowState(`ask:${row.id}`);
-      if (state !== 'PENDING' && state !== 'ENQUEUED') await this.finish(row, { failed: 'It stopped unexpectedly.' });
+      if (state === 'PENDING' || state === 'ENQUEUED') continue;
+      // Usually its end failed after the answer was delivered: that answer, then.
+      const answer = await this.asks.answered(row.userId, row.assistantId, row.id);
+      await this.finish(row, answer !== null ? { answer } : { failed: 'It stopped unexpectedly.' });
     }
     const ended = await DBOS.listWorkflows({
       workflowName: ASK_FLOW,

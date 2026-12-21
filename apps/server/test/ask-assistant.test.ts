@@ -691,11 +691,18 @@ describe('asking in the background', () => {
          values ($1, $2, $3, $4, $5, 'x', gen_random_uuid(), 'c')`,
         [`full:${n}`, userId, spaceId, nora, travel],
       );
+    // They run as far as the sweep knows: each has a workflow that waits.
+    for (const n of [1, 2, 3])
+      await yana.db.pool.query(
+        `insert into dbos.workflow_status (workflow_uuid, status, name) values ($1, 'PENDING', 'background-ask-test')`,
+        [`ask:full:${n}`],
+      );
     script(NORA, { calls: [bg('Travel', 'Museums in Istanbul')] }, { text: 'Three are running already.' });
     const { replyId } = await send(nora, 'Museums, tell me later.');
     const reply = await ended(nora, replyId);
     expect(reply.tools[0]).toMatchObject({ status: 'failed', summary: 'Not asked: Travel (3 asks already run)' });
     await yana.db.pool.query(`delete from background_asks where id like 'full:%'`);
+    await yana.db.pool.query(`delete from dbos.workflow_status where workflow_uuid like 'ask:full:%'`);
   });
 
   it('comes after the reply being written, and goes on after a restart', async () => {
