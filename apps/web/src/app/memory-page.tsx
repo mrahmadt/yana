@@ -271,9 +271,9 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
       )}
       <ConfirmDialog
         open={deleting !== null}
-        title={t('memory.deleteTitle')}
+        title={t(deleting?.kind === 'preference' ? 'memory.deletePreferenceTitle' : 'memory.deleteTitle')}
         body={<p>{t('memory.deleteBody', { name, fact: deleting?.content ?? '' })}</p>}
-        confirmLabel={t('memory.deleteConfirm')}
+        confirmLabel={t(deleting?.kind === 'preference' ? 'memory.deletePreferenceConfirm' : 'memory.deleteConfirm')}
         onClose={() => setDeleting(null)}
         onConfirm={() => deleting && void remove(deleting)}
       />
