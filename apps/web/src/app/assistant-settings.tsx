@@ -33,7 +33,7 @@ import type { ShellContext } from './shell';
 type PageProps = { assistant: AssistantDetail };
 
 // Loads the assistant whose settings are open and gives each one its own form.
-function withAssistant(Page: (props: PageProps) => ReactNode) {
+export function withAssistant(Page: (props: PageProps) => ReactNode) {
   return function AssistantSettingsRoute() {
     const { t } = useTranslation();
     const { assistantId } = useParams();

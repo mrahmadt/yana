@@ -229,7 +229,7 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
         </NavLink>
         <NavLink to={`${base}/plugins`} className="nav-row">
           <Blocks size={16} aria-hidden="true" />
-          {t('later.plugins.title')}
+          {t('plugins.title')}
         </NavLink>
         <NavLink to={`/settings/space/${space.id}/details`} className="nav-row">
           <Settings size={16} aria-hidden="true" />
