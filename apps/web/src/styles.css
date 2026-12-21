@@ -1889,10 +1889,10 @@ a {
   overflow-wrap: anywhere;
 }
 
-/* A command in its line: one line, cut at the end, at the line's size. */
+/* A command in its line: one line, cut at the end, at the line's size, leaving room for the words around it. */
 .tool-line-code {
   display: inline-block;
-  max-inline-size: 100%;
+  max-inline-size: 60%;
   overflow: hidden;
   font-size: var(--text-supporting-size);
   text-overflow: ellipsis;
