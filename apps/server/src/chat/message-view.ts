@@ -15,6 +15,8 @@ export const messageView = (row: typeof messages.$inferSelect, files?: MessageFi
   sources: row.sources as ChatMessage['sources'],
   continuable: row.continuable,
   delivery: row.delivery ?? null,
+  ...(row.assistantId && { assistantId: row.assistantId }),
+  ...(row.quote && { quote: row.quote }),
   createdAt: row.createdAt.toISOString(),
   ...(files && { files }),
 });

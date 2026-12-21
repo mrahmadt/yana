@@ -558,10 +558,6 @@
     }
   },
   "later": {
-    "groups": {
-      "title": "Groups",
-      "text": "Chat with several of your assistants at once. Each works as in its own chat, and they can ask each other for help."
-    },
     "approvals": {
       "title": "Approvals",
       "text": "Choose when assistants ask before they act: Ask, Auto (a safety check decides) or Never ask."
@@ -1265,6 +1261,45 @@
     },
     "screenPictureGone": "This picture of the screen is no longer kept."
   },
+  "groups": {
+    "title": "Groups",
+    "listOf": "Groups of {{name}}",
+    "loading": "Loading groups…",
+    "gone": "This group no longer exists.",
+    "chatOf": "Chat of the group {{name}}",
+    "message": "Message the group {{name}}",
+    "placeholder": "Message the group. Type @ to name who answers.",
+    "emptyHint": "Type @ to name who answers. With no name, {{name}} answers.",
+    "formerMember": "An assistant that left the group",
+    "replyTo": "Reply to {{name}}",
+    "replyToFormer": "Reply to an assistant that left the group",
+    "replyingTo": "Replying to {{name}}:",
+    "replyingToFormer": "Replying to an assistant that left the group:",
+    "quoteOf": "{{name}}:",
+    "cancelReply": "Cancel reply",
+    "noCommands": "A group’s chat has no commands yet.",
+    "secret": "The assistants in this group would see it, and it would stay in this chat.",
+    "new": {
+      "title": "New group",
+      "intro": "A group is one chat with several of your assistants. Each answers as itself.",
+      "name": "Name",
+      "namePlaceholder": "Istanbul trip",
+      "assistants": "Assistants",
+      "assistantsHint": "Choose {{min}} to {{max}}.",
+      "create": "Create group",
+      "tooFew": "A group needs at least two assistants, and this space has one.",
+      "newAssistant": "Make another assistant"
+    },
+    "rename": {
+      "action": "Rename",
+      "title": "Rename group"
+    },
+    "delete": {
+      "action": "Delete group",
+      "title": "Delete {{name}}?",
+      "body": "The group’s messages are deleted. Its assistants stay, with their memory and their own chats."
+    }
+  },
   "savedReplies": {
     "title": "Saved replies",
     "save": "Save reply",
@@ -1766,7 +1801,6 @@
     "gettingReady": "Getting ready…",
     "newAssistant": "New assistant",
     "newAssistantIntro": "A new assistant in {{space}}. Your main assistant can hand it work that fits what it does.",
-    "later": "This comes in a later step.",
     "createAssistant": "Create assistant"
   },
   "files": {
