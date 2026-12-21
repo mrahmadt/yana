@@ -456,7 +456,10 @@ export function computerTools(options: {
       pending: 'Waiting for you on the computer',
       approval: (value) => {
         const parsed = needsYouInput.safeParse(value);
-        const reason = parsed.success ? needsYouLine(parsed.data.reason) : 'help on the computer';
+        // The card shows the whole reason; the lines after it, its start.
+        const reason = parsed.success
+          ? clean(options.hide(parsed.data.reason)).replace(/\s+/g, ' ').trim()
+          : 'help on the computer';
         return { action: 'help on the computer', detail: reason, needsYou: true };
       },
       run: (value, context) =>
