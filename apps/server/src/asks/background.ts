@@ -2,7 +2,8 @@ import { AiError } from '@app/ai';
 import { DBOS } from '@dbos-inc/dbos-sdk';
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { and, count, eq } from 'drizzle-orm';
-import { ASK_FLOW, enqueueAsk } from '../chat/durable';
+import { ASK_FLOW, enqueueAsk, workflowState } from '../chat/durable';
+import type { AllowedAddresses } from '../chat/web-addresses';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { backgroundAsks } from '../db/schema';
@@ -34,6 +35,7 @@ export class BackgroundAsks implements OnModuleDestroy {
   // Set when the server is closing: an ask in progress writes nothing more, and DBOS starts it again at the next start.
   private closing = false;
   ended: ((row: BackgroundRow, end: BackgroundEnd) => Promise<boolean>) | null = null;
+  addresses: ((replyId: string) => Promise<AllowedAddresses | null>) | null = null;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -83,19 +85,24 @@ export class BackgroundAsks implements OnModuleDestroy {
   // The item in the main assistant's open work; none when the list is full.
   private async track(id: string, context: { userId: string; mainId: string }, name: string, task: string) {
     const [row] = await this.db.select().from(backgroundAsks).where(eq(backgroundAsks.id, id));
-    if (!row || row.openWorkId) return;
+    if (row?.status !== 'running' || row.openWorkId) return;
     const prefix = `Waiting for ${name}: `;
-    const title = `${prefix}${task.replace(/\s+/g, ' ').slice(0, TITLE_MAX - prefix.length - 1)}`;
-    const added = await this.openWork
-      .add(context.mainId, context.userId, { title: title.length < `${prefix}${task}`.length ? `${title}…` : title })
-      .catch(() => null);
-    if (added && 'item' in added && added.item)
+    const whole = `${prefix}${task.replace(/\s+/g, ' ').trim()}`;
+    const title = whole.length > TITLE_MAX ? `${whole.slice(0, TITLE_MAX - 1)}…` : whole;
+    const added = await this.openWork.add(context.mainId, context.userId, { title }).catch(() => null);
+    // Only an item that it added is its own: one already there stays when the ask is stopped.
+    if (added && 'change' in added && added.change === 'added')
       await this.db.update(backgroundAsks).set({ openWorkId: added.item.id }).where(eq(backgroundAsks.id, id));
   }
 
   async execute(askId: string): Promise<void> {
     const [row] = await this.db.select().from(backgroundAsks).where(eq(backgroundAsks.id, askId));
-    if (row?.status !== 'running') return;
+    if (!row) return;
+    // Ended before a restart: only its open work item may still be open.
+    if (row.status !== 'running') {
+      if (row.status !== 'stopped' && row.openWorkId) await this.openWork.setStatus(row.mainId, row.openWorkId, 'done');
+      return;
+    }
     const end = await DBOS.runStep(() => this.perform(row), { name: 'perform' });
     await DBOS.runStep(() => this.finish(row, end), { name: 'finish' });
   }
@@ -109,6 +116,7 @@ export class BackgroundAsks implements OnModuleDestroy {
       const saved = await this.asks.answered(row.userId, row.assistantId, row.id);
       if (saved !== null) return { answer: saved };
       const main = await this.asks.mainName(row.mainId);
+      const allowed = this.config.WEB_ADDRESS_RULE !== 'off' ? await this.addresses?.(row.replyId) : null;
       const answer = await this.asks.perform(
         row.userId,
         row.spaceId,
@@ -116,6 +124,7 @@ export class BackgroundAsks implements OnModuleDestroy {
         { by: main, replyId: row.replyId },
         row.task,
         AbortSignal.any([controller.signal, limit]),
+        allowed ? async (url) => allowed.find(url) : undefined,
       );
       if (this.closing) return new Promise<never>(() => {});
       await this.asks.deliver(
@@ -145,6 +154,23 @@ export class BackgroundAsks implements OnModuleDestroy {
     const told = await this.ended(row, end);
     const [now] = await this.db.select().from(backgroundAsks).where(eq(backgroundAsks.id, row.id));
     if (told && now?.openWorkId) await this.openWork.setStatus(row.mainId, now.openWorkId, 'done');
+  }
+
+  // From a timer: an ask whose workflow ended without its end (it failed in a step) ends as failed, so that its line
+  // and the limit do not stay on running; ended workflows are deleted, with the answers that their steps kept.
+  async sweep(): Promise<void> {
+    const running = await this.db.select().from(backgroundAsks).where(eq(backgroundAsks.status, 'running'));
+    for (const row of running) {
+      if (this.live.has(row.id)) continue;
+      const state = await workflowState(`ask:${row.id}`);
+      if (state !== 'PENDING' && state !== 'ENQUEUED') await this.finish(row, { failed: 'It stopped unexpectedly.' });
+    }
+    const ended = await DBOS.listWorkflows({
+      workflowName: ASK_FLOW,
+      status: ['SUCCESS', 'ERROR', 'CANCELLED', 'MAX_RECOVERY_ATTEMPTS_EXCEEDED'],
+      limit: 200,
+    });
+    if (ended.length) await DBOS.deleteWorkflows(ended.map((row) => row.workflowID));
   }
 
   // Stop, by the person: the ask ends here, and its item leaves the main assistant's open work.

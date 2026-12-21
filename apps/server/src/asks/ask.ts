@@ -5,7 +5,7 @@ import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AiService } from '../ai/ai.service';
 import { ChatEvents } from '../chat/events';
-import { ASK_MAX, dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
+import { ASK_MAX, answerToModel, dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
 import { messageView } from '../chat/message-view';
 import { outputShare, rawMessage, rawTokens, roomOf, UNCALIBRATED } from '../chat/size';
 import { modelTools, type RunTool, type ToolOutcome, toolFailed, toolsTextOf } from '../chat/tools';
@@ -33,8 +33,7 @@ import { VaultTools } from '../vault/tools';
 // The other assistants that the main assistant knows, at most; and what of each About it reads.
 const TEAM_MAX = 20;
 const ABOUT_MAX = 600;
-// What the main assistant's model gets of an answer, and what its line keeps; the card keeps all of it.
-const ANSWER_TO_MODEL = 8000;
+// What its line keeps of an answer (the main assistant's model gets `answerToModel`); the card keeps all of it.
 const ANSWER_ON_LINE = 12_000;
 const TASK_MAX = 8000;
 // How long one ask may take, unless the server says less (the tests).
@@ -281,10 +280,7 @@ export class AskWork {
     const done = (answer: string): ToolOutcome => ({
       output: {
         assistant: name,
-        answer:
-          answer.length > ANSWER_TO_MODEL
-            ? `${answer.slice(0, ANSWER_TO_MODEL)}\n[Cut here; the whole answer is in ${name}'s chat.]`
-            : answer,
+        answer: answerToModel(answer, name),
         ...(direct && { note: DIRECT_NOTE }),
       },
       status: 'done',
@@ -545,13 +541,13 @@ export class AskWork {
     return answer;
   }
 
-  // The card in the asked assistant's chat, under the chat's lock as a routine's delivery; it does not mark the chat as
-  // new. Told to the person's open pages.
   async mainName(mainId: string): Promise<string> {
     const [row] = await this.db.select({ name: assistants.name }).from(assistants).where(eq(assistants.id, mainId));
     return row?.name ?? 'The main assistant';
   }
 
+  // The card in the asked assistant's chat, under the chat's lock as a routine's delivery; it does not mark the chat as
+  // new. Told to the person's open pages.
   async deliver(
     context: { userId: string; mainId: string; mainName: string },
     assistantId: string,

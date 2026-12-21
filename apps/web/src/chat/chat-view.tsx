@@ -987,6 +987,7 @@ export function Reply({
               ask: { assistantId: answered.assistantId, name: answered.name, answer: message.text },
             }}
           />
+          {answered.failed && <li className="tool-line-query supporting">{answered.failed}</li>}
         </ul>
       )}
       {message.routine?.kind === 'work' && (
@@ -1113,7 +1114,14 @@ const siteOf = (url: string) => {
 export function AskCost({ chatId, message }: { chatId: string; message: ChatMessage }) {
   const { t } = useTranslation();
   const cost = useQuery({
-    queryKey: ['reply-cost', message.id, message.attempt, message.status],
+    // A background ask that ends adds its calls.
+    queryKey: [
+      'reply-cost',
+      message.id,
+      message.attempt,
+      message.status,
+      message.tools.map((call) => call.ask?.background?.state ?? '').join(),
+    ],
     queryFn: () => api<ReplyCost>('GET', `/api/chats/${chatId}/messages/${message.id}/cost`),
     // Prices that the catalog sets later show on a later visit.
     staleTime: 5 * 60_000,
@@ -1668,7 +1676,13 @@ function CallLine({
           {background?.state === 'running' && (
             <>
               {' · '}
-              <button type="button" className="link-button" disabled={stopping} onClick={() => void stopBackground()}>
+              <button
+                type="button"
+                className="link-button"
+                disabled={stopping}
+                aria-label={t('chat.background.stopLabel', { name: call.ask?.name ?? '' })}
+                onClick={() => void stopBackground()}
+              >
                 {stopping ? t('chat.background.stopping') : t('chat.background.stop')}
               </button>
               {stopProblem && (

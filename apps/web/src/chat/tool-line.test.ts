@@ -250,10 +250,10 @@ describe('asking another assistant', () => {
   });
 
   it('says under a reply that asked how many assistants it asked and what it took', () => {
-    const message = { id: 'r1', attempt: 1, status: 'complete' } as ChatMessage;
+    const message = { id: 'r1', attempt: 1, status: 'complete', tools: [] as ToolCall[] } as ChatMessage;
     const line = (cost: Record<string, unknown>) => {
       const client = new QueryClient();
-      client.setQueryData(['reply-cost', 'r1', 1, 'complete'], cost);
+      client.setQueryData(['reply-cost', 'r1', 1, 'complete', ''], cost);
       return renderToStaticMarkup(
         createElement(QueryClientProvider, { client }, createElement(AskCost, { chatId: 'c1', message })),
       );

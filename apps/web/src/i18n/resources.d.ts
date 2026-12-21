@@ -159,6 +159,7 @@ export default interface Resources {
         "failed": "{{name}} couldn’t finish: {{task}}",
         "finished": "{{name}} finished: {{task}}",
         "stop": "Stop",
+        "stopLabel": "Stop asking {{name}}",
         "stopped": "Stopped",
         "stopping": "Stopping…"
       },
