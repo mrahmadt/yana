@@ -1,9 +1,10 @@
-import type { ToolCall } from '@app/contracts';
+import type { ChatMessage, ToolCall } from '@app/contracts';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { startI18n } from '../i18n';
-import { pictureGalleries, ToolLine } from './chat-view';
+import { pictureGalleries, Reply, ToolLine } from './chat-view';
 
 beforeAll(() => startI18n(['en']));
 
@@ -109,5 +110,65 @@ describe('the pictures of a page read', () => {
     expect(reply('streaming', [read]).folded).toBe(true);
     // Two pages, also when only one has pictures.
     expect(reply('complete', [read, other])).toEqual({ shownWith: new Set(['c1']), folded: true });
+  });
+});
+
+describe('asking another assistant', () => {
+  const inSpace = (element: ReturnType<typeof createElement>) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/s/space-1/a/nora'] },
+        createElement(Routes, null, createElement(Route, { path: '/s/:spaceId/a/:assistantId', element })),
+      ),
+    );
+  const asked: ToolCall = {
+    id: 'a1',
+    name: 'ask_assistant',
+    offset: 0,
+    status: 'done',
+    summary: 'Asked Travel: Find a flight to Istanbul.',
+    ask: { assistantId: 'travel-1', name: 'Travel', answer: 'SV263 lands **08:05**.' },
+  };
+
+  it('opens to the answer and links the other assistant’s chat', () => {
+    const html = inSpace(createElement(ToolLine, { call: asked }));
+    expect(html).toContain('dir="auto">Asked Travel: Find a flight to Istanbul.');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('class="text-toggle" aria-expanded="false" aria-controls="_R_0_">Answer<svg');
+    expect(html).toContain('<strong>08:05</strong>');
+    expect(html).toContain('href="/s/space-1/a/travel-1" data-discover="true">Open <bdi>Travel</bdi>’s chat</a>');
+  });
+
+  it('has no answer to open when the ask failed', () => {
+    const html = inSpace(
+      createElement(ToolLine, {
+        call: { ...asked, status: 'failed', summary: 'Travel didn’t finish in time', ask: undefined },
+      }),
+    );
+    expect(html).not.toContain('Answer');
+    expect(html).toContain('Travel didn’t finish in time');
+  });
+
+  it('shows the card in the asked assistant’s chat: who asked, the task, then the answer', () => {
+    const message: ChatMessage = {
+      id: 'm1',
+      seq: 4,
+      role: 'assistant',
+      text: 'SV263 lands 08:05.',
+      routine: { kind: 'ask', askId: 'x', fromId: 'nora', fromName: 'Nora', task: 'Find a flight.' },
+      status: 'complete',
+      attempt: 1,
+      error: null,
+      tools: [],
+      sources: [],
+      continuable: false,
+      delivery: null,
+      createdAt: '2026-12-21T09:00:00Z',
+    };
+    const html = inSpace(createElement(Reply, { message, name: 'Travel' }));
+    const order = ['<bdi>Nora</bdi> asked', 'Find a flight.', 'SV263 lands 08:05.'].map((part) => html.indexOf(part));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 });

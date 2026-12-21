@@ -108,6 +108,8 @@ export type ToolCall = {
   // decision is the suggestion's own (`POST /api/about-you-suggestions/:id`), given when the chat is read and in the
   // answer's message. With no decision, the card waits. `replaces`: the piece of About you that `content` changes.
   aboutYou?: AboutYouCard;
+  // A call of the main assistant that asked another assistant of its space: who, and its answer once it came.
+  ask?: { assistantId: string; name: string; answer?: string };
 };
 
 export type AboutYouCard = { id: string; content: string; replaces?: string; decision?: AboutYouDecision };
@@ -155,6 +157,15 @@ export type RoutineMessage =
       title: string;
       // The day it expires, YYYY-MM-DD.
       expires: string;
+    }
+  | {
+      // The space's main assistant asked this assistant to do a piece of work: `task` is what it asked, the message's
+      // text is the answer. `askId` names the ask once (the main assistant's reply and its call).
+      kind: 'ask';
+      askId: string;
+      fromId: string;
+      fromName: string;
+      task: string;
     }
   | {
       kind: 'work';

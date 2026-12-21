@@ -17,6 +17,7 @@ export const USAGE_KINDS = [
   'draft',
   'about-you',
   'describe',
+  'ask',
 ] as const;
 export type UsageKind = (typeof USAGE_KINDS)[number];
 

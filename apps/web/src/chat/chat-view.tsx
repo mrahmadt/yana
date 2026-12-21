@@ -32,6 +32,7 @@ import {
   ListChecks,
   ListPlus,
   Loader2,
+  MessagesSquare,
   Paperclip,
   Play,
   RotateCw,
@@ -54,7 +55,7 @@ import {
   useState,
 } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate, useOutletContext } from 'react-router';
+import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText, warmUp } from '../api';
 import { sawReply } from '../app/activity';
 import { removeSavedReply, type SavedScope, saveReply } from '../app/saved-replies';
@@ -887,6 +888,17 @@ export function Reply({
     !message.tools.some((call) => call.status === 'running' || call.status === 'waiting');
   return (
     <>
+      {message.routine?.kind === 'ask' && (
+        <>
+          <p className="message-note">
+            <MessagesSquare size={16} aria-hidden="true" />
+            <span className="reminder-text">
+              <Trans i18nKey="chat.asked" values={{ name: message.routine.fromName }} components={{ name: <bdi /> }} />
+            </span>
+          </p>
+          <AskTask task={message.routine.task} />
+        </>
+      )}
       {message.routine?.kind === 'work' && (
         <p className="message-note">
           <Play size={16} aria-hidden="true" />
@@ -1005,6 +1017,22 @@ const siteOf = (url: string) => {
     return url;
   }
 };
+
+// What the main assistant asked, folded to three lines when long.
+function AskTask({ task }: { task: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const long = task.length > 240 || task.split('\n').length > 3;
+  return (
+    <div className="ask-task">
+      <p id={id} className={long && !open ? 'folded' : undefined} dir="auto">
+        {task}
+      </p>
+      {long && <TextToggle label={t('chat.wholeTask')} expanded={open} controls={id} onClick={() => setOpen(!open)} />}
+    </div>
+  );
+}
 
 // The pages the AI's own search cited, under the answer: the first few, then the rest on request.
 const SHOWN_SOURCES = 8;
@@ -1204,6 +1232,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   vault_ask_key: KeyRound,
   vault_keys: KeyRound,
   vault_request: KeyRound,
+  ask_assistant: MessagesSquare,
 };
 
 // The assistant whose chat this is, for the links of its calls (Open work).
@@ -1385,7 +1414,10 @@ function CallLine({
   // A search whose line shows only the start of its query opens to all of it, also when it found nothing.
   // For a batch, the line only shows the first query.
   const queries = call.queries ?? (call.query && !call.summary.endsWith(call.query) ? [call.query] : []);
-  const more = found || queries.length > 0;
+  // An answer of another assistant that the main assistant asked opens under the line, with a link to its chat.
+  const answer = call.name === 'ask_assistant' && call.status === 'done' ? call.ask?.answer : undefined;
+  const { spaceId } = useParams();
+  const more = found || queries.length > 0 || Boolean(answer);
   const [open, setOpen] = useState(false);
   const listId = useId();
   return (
@@ -1413,6 +1445,14 @@ function CallLine({
             <span dir="auto">{call.summary}</span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}
+          {call.ask && spaceId && (
+            <>
+              {' · '}
+              <Link to={`/s/${spaceId}/a/${call.ask.assistantId}`}>
+                <Trans i18nKey="chat.openChatOf" values={{ name: call.ask.name }} components={{ name: <bdi /> }} />
+              </Link>
+            </>
+          )}
           {openWork && (
             <>
               {' · '}
@@ -1424,11 +1464,13 @@ function CallLine({
               {' · '}
               <TextToggle
                 label={
-                  found
-                    ? t('chat.results', { count: links.length })
-                    : queries.length > 1
-                      ? t('chat.searches', { count: queries.length })
-                      : t('chat.wholeSearch')
+                  answer
+                    ? t('chat.answer')
+                    : found
+                      ? t('chat.results', { count: links.length })
+                      : queries.length > 1
+                        ? t('chat.searches', { count: queries.length })
+                        : t('chat.wholeSearch')
                 }
                 expanded={open}
                 controls={listId}
@@ -1440,6 +1482,11 @@ function CallLine({
       </span>
       {more && (
         <div id={listId} hidden={!open} className="tool-line-more">
+          {answer && (
+            <div className="ask-answer">
+              <Markdown text={answer} />
+            </div>
+          )}
           {queries.map((query, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the provider's list is fixed and may repeat a query.
             <p key={index} className="tool-line-query" dir={dirOf(query)}>

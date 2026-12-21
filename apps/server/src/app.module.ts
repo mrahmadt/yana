@@ -4,6 +4,7 @@ import { AboutYouSuggestionsController } from './about-you/suggestions.controlle
 import { AiController } from './ai/ai.controller';
 import { AiService } from './ai/ai.service';
 import { ModelCatalogService } from './ai/model-catalog';
+import { AskWork } from './asks/ask';
 import { AssistantsController } from './assistants/assistants.controller';
 import { createAuth } from './auth';
 import { ChatController } from './chat/chat.controller';
@@ -111,6 +112,7 @@ export class AppModule {
         RoutinesService,
         ManualRuns,
         RoutineWork,
+        AskWork,
         FilesService,
         DescribeService,
         ComputersService,
