@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { Duplex } from 'node:stream';
 
 // Docker's Engine API over its Unix socket, with Node's own HTTP: enough for this service (step 0, check 8).
 
@@ -20,6 +21,9 @@ export type Docker = {
     cmd: string[],
     options?: { user?: string; env?: string[]; timeoutMs?: number },
   ): Promise<{ code: number; output: string }>;
+  // Starts a command in a running container and gives its stdin and stdout as one stream of bytes (stderr dropped);
+  // the command ends when the stream is destroyed.
+  tunnel(container: string, cmd: string[], options?: { user?: string }): Promise<Duplex>;
 };
 
 export function docker(socketPath: string, timeoutMs = 60_000): Docker {
@@ -76,7 +80,69 @@ export function docker(socketPath: string, timeoutMs = 60_000): Docker {
     return { code: ExitCode ?? -1, output: demux(answer.body) };
   };
 
-  return { call, exec };
+  const tunnel: Docker['tunnel'] = async (container, cmd, options = {}) => {
+    const created = await call<{ Id: string }>('POST', `/containers/${container}/exec`, {
+      Cmd: cmd,
+      User: options.user ?? 'yana',
+      AttachStdin: true,
+      AttachStdout: true,
+      AttachStderr: true,
+      Tty: false,
+    });
+    const body = JSON.stringify({ Detach: false, Tty: false });
+    const socket = await new Promise<import('node:net').Socket>((resolve, reject) => {
+      const req = http.request({
+        socketPath,
+        method: 'POST',
+        path: `/exec/${created.Id}/start`,
+        headers: {
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(body),
+          connection: 'Upgrade',
+          upgrade: 'tcp',
+        },
+      });
+      req.on('upgrade', (_res, raw, head) => {
+        if (head?.length) raw.unshift(head);
+        resolve(raw);
+      });
+      req.on('response', (res) => reject(new DockerError(res.statusCode ?? 0, 'Docker did not open the stream')));
+      req.on('error', reject);
+      req.end(body);
+    });
+    // Docker's frames in: stdout passes, stderr is dropped. Bytes out go to the command's stdin as they are.
+    let pending: Buffer = Buffer.alloc(0);
+    const stream = new Duplex({
+      read() {
+        socket.resume();
+      },
+      write(chunk, _encoding, done) {
+        socket.write(chunk, done);
+      },
+      final(done) {
+        socket.end();
+        done();
+      },
+      destroy(error, done) {
+        socket.destroy();
+        done(error);
+      },
+    });
+    socket.on('data', (part: Buffer) => {
+      pending = pending.length ? Buffer.concat([pending, part]) : part;
+      while (pending.length >= 8) {
+        const size = pending.readUInt32BE(4);
+        if (pending.length < 8 + size) break;
+        if (pending[0] === 1 && !stream.push(pending.subarray(8, 8 + size))) socket.pause();
+        pending = pending.subarray(8 + size);
+      }
+    });
+    socket.on('close', () => stream.push(null));
+    socket.on('error', (error) => stream.destroy(error));
+    return stream;
+  };
+
+  return { call, exec, tunnel };
 }
 
 // Docker's stream frames: one byte for the stream, three zero bytes, four bytes of length, then the bytes.

@@ -552,10 +552,6 @@
       "title": "Groups",
       "text": "Chat with several of your assistants at once. Each works as in its own chat, and they can ask each other for help."
     },
-    "plugins": {
-      "title": "Plugins",
-      "text": "Add skills and connections (MCP servers), then choose which assistants can use them."
-    },
     "approvals": {
       "title": "Approvals",
       "text": "Choose when assistants ask before they act: Ask, Auto (a safety check decides) or Never ask."
@@ -1304,7 +1300,8 @@
         "memory": "Memory",
         "openWork": "Open work",
         "routines": "Routines",
-        "computer": "Computer"
+        "computer": "Computer",
+        "plugins": "Plugins"
       },
       "account": {
         "profile": "Profile",
@@ -1505,7 +1502,6 @@
       "loading": "Loading computer settings…",
       "intro": "These settings apply to every computer on this server. A computer that is awake takes a new size at its next start.",
       "sizeTitle": "Default size",
-      "machine": "This server has {{cpus}} CPUs and {{memory}} GB of memory for computers.",
       "sizes": {
         "small": "Small",
         "standard": "Standard",
@@ -1528,7 +1524,7 @@
         "title": "Machines",
         "text": "Other servers that run computers for this one can be added once computers are built."
       },
-      "sizeIntro": "Each assistant uses this size unless its Computer settings choose another."
+      "sizeIntro": "Each assistant uses this size unless its Computer settings choose another. This server has {{cpus}} CPUs and {{memory}} GB of memory for computers."
     }
   },
   "assistantSettings": {
@@ -2312,5 +2308,213 @@
       "body": "It stops working on {{date}}. Renew it, then save the new one in your vault.",
       "open": "Open in the vault"
     }
+  },
+  "plugins": {
+    "title": "Plugins",
+    "preview": "Preview: these are sample plugins. Nothing is connected yet, and sign-in is simulated. What you install here is kept in this browser only.",
+    "reset": "Reset the preview",
+    "back": "Back to Plugins",
+    "notFound": "This plugin is not in your library or in the catalog.",
+    "by": "By <name>{{publisher}}</name>",
+    "install": "Install",
+    "more": "More actions for {{name}}",
+    "skillCount_one": "{{count}} skill",
+    "skillCount_other": "{{count}} skills",
+    "toolCount_one": "{{count}} tool",
+    "toolCount_other": "{{count}} tools",
+    "accountCount_one": "{{count}} account",
+    "accountCount_other": "{{count}} accounts",
+    "tabs": {
+      "browse": "Browse",
+      "installed": "Installed · {{count}}"
+    },
+    "tier": {
+      "verified": "Verified",
+      "community": "Community",
+      "own": "Not reviewed"
+    },
+    "tierText": {
+      "verified": "Published by the service itself and reviewed for the Yana catalog.",
+      "community": "Reviewed for the Yana catalog. Not published by the service itself.",
+      "own": "You added this yourself. Nobody reviewed it for the Yana catalog, so add only what you trust."
+    },
+    "state": {
+      "ready": "Ready",
+      "needs-sign-in": "Needs sign-in",
+      "problem": "Problem",
+      "unused": "Not used by any assistant"
+    },
+    "stateText": {
+      "needs-sign-in": "Add an account so assistants can use it.",
+      "problem": "An account could not connect. Sign in again.",
+      "unused": "Choose the assistants that use it."
+    },
+    "browse": {
+      "search": "Search plugins",
+      "category": "Category",
+      "all": "All categories",
+      "found_one": "{{count}} plugin found",
+      "found_other": "{{count}} plugins found",
+      "none": "No plugin matches. Try other words or another category."
+    },
+    "installed": {
+      "mark": "Installed",
+      "none": "You have not installed a plugin yet.",
+      "browse": "Browse plugins",
+      "usedBy": "Used by <names>{{names}}</names>"
+    },
+    "remove": {
+      "action": "Remove",
+      "title": "Remove {{name}}?",
+      "text": "Yana signs out of its accounts and takes it away from every assistant. You can install it again from the catalog.",
+      "ownText": "Yana signs out of its accounts, takes it away from every assistant and deletes it, because you added it yourself."
+    },
+    "accounts": {
+      "title": "Accounts",
+      "text": "Connect as many accounts as you need and give each a label. Name the label in the chat to say which one an assistant should use.",
+      "none": "No account yet.",
+      "add": "Add account",
+      "addAnother": "Add another account",
+      "connected": "Connected",
+      "problem": "Could not connect",
+      "lastError": "{{error}} ({{when}})",
+      "signInAgain": "Sign in again",
+      "rename": "Rename",
+      "renameTitle": "Rename {{label}}",
+      "remove": "Remove account",
+      "removeTitle": "Remove the account {{label}}?",
+      "removeText": "Yana signs out of this account. Assistants can no longer use it with {{name}}.",
+      "more": "More actions for {{label}}"
+    },
+    "account": {
+      "title": "Add a {{name}} account",
+      "label": "Label",
+      "labelHint": "A name of your choice, such as Work or Personal. You use it to tell an assistant which account to use.",
+      "label_empty": "Type a label.",
+      "label_taken": "Another account already has this label. Choose a different one.",
+      "required": "Fill this in.",
+      "how": "How to sign in",
+      "ways": {
+        "self": {
+          "title": "Sign in with the service",
+          "text": "A sign-in page of the service opens."
+        },
+        "own": {
+          "title": "Sign in with your own app",
+          "text": "You create an app at the service and paste its client ID and secret."
+        },
+        "device": {
+          "title": "Sign in with a code",
+          "text": "You open a page of the service and enter a short code."
+        },
+        "key": {
+          "title": "Paste a key",
+          "text": "You create a key or token at the service and paste it here."
+        }
+      },
+      "self": "A sign-in page of {{name}} opens. After you approve, you come back here.",
+      "ownApp": "{{app}} asks you to use an app of your own. <page>Create one in its console ↗</page>, add the return address below to it, then paste its client ID and secret.",
+      "savedApp": "Uses your {{app}} app (client ID {{clientId}}).",
+      "otherApp": "Use another app",
+      "returnAddress": "Return address to add to your app",
+      "returnAddressHint": "Copy it exactly. Sign-in comes back to Yana at this address.",
+      "clientId": "Client ID",
+      "clientSecret": "Client secret",
+      "device": "Open <page>{{address}} ↗</page> and enter this code:",
+      "keyHelp": "<page>Where to find it ↗</page>",
+      "assistants": "Assistants that may use this account",
+      "simulated": "Preview: no real sign-in happens.",
+      "signIn": "Sign in with {{name}}",
+      "codeEntered": "I entered the code",
+      "connect": "Connect"
+    },
+    "assistants": {
+      "title": "Assistants",
+      "text": "Choose which assistants of {{space}} use this plugin.",
+      "computer": "A part of this plugin runs in the assistant’s computer. An assistant with no computer cannot use that part.",
+      "accounts": "Accounts {{name}} may use"
+    },
+    "includes": {
+      "title": "What it includes",
+      "toolsOf_one": "{{name}}: {{count}} tool",
+      "toolsOf_other": "{{name}}: {{count}} tools",
+      "reads": "Reads",
+      "writes": "Changes",
+      "view": "Interactive view",
+      "inComputer": "Runs in the computer",
+      "instructions": "Instructions",
+      "runs": {
+        "home": "This server is on your home network.",
+        "computer": "This server runs in the assistant’s computer."
+      },
+      "unused": "Parts that Yana does not use: {{parts}}."
+    },
+    "parts": {
+      "commands": "commands",
+      "hooks": "hooks",
+      "agents": "agents",
+      "rules": "rules"
+    },
+    "about": {
+      "title": "About",
+      "version": "Version",
+      "updated": "Updated",
+      "commit": "Pinned to commit",
+      "source": "Source",
+      "license": "Licence",
+      "sourceLink": "<address>{{address}}</address> ↗"
+    },
+    "add": {
+      "menu": "Add your own",
+      "github": "From GitHub",
+      "address": "Server by address",
+      "skill": "New skill",
+      "add": "Add",
+      "preview": "Preview",
+      "name": "Name",
+      "githubAddress": "Address of the repository or folder",
+      "githubHint": "For example https://github.com/owner/repository. Yana reads its files and never runs its code on the server.",
+      "githubWrong": "Enter an address that starts with https://github.com/ and names a repository.",
+      "found": "Found in {{name}}",
+      "pinned": "It will be pinned to commit {{commit}}, so it changes only when you update it.",
+      "serverAddress": "Address of the server",
+      "serverHint": "An address that starts with https://.",
+      "serverWrong": "Enter an address that starts with https://.",
+      "skillWhen": "When to use it",
+      "skillWhenHint": "One line. The assistant reads it to decide when this skill applies.",
+      "skillInstructions": "Instructions",
+      "skillFile": "Or take the instructions from a file",
+      "skillFileHint": "A text or Markdown file."
+    },
+    "ofAssistant": {
+      "intro": "The plugins {{name}} uses. Install more from Plugins.",
+      "none": "You have not installed a plugin yet.",
+      "noComputer": "{{name}} has no computer, so the parts of this plugin that run in a computer are off.",
+      "open": "Open the plugin",
+      "browse": "Browse plugins"
+    }
+  },
+  "screen": {
+    "open": "Computer",
+    "title": "{{name}}’s computer",
+    "watching": "Watching",
+    "controlling": "You have control",
+    "watchText": "You see what {{name}} does. Take control to use the mouse and keyboard yourself.",
+    "controlText": "{{name}} waits while you have control. Hand back when you are done.",
+    "takeControl": "Take control",
+    "handBack": "Hand back",
+    "clipboard": "Clipboard",
+    "connecting": "Opening the screen…",
+    "lost": "The screen closed.",
+    "failed": "The screen did not open.",
+    "again": "Open again",
+    "settings": "Computer settings",
+    "pasteLabel": "Paste into the computer",
+    "pasteHint": "Send it, then press Ctrl+V in the computer.",
+    "pasteSent": "Sent. Press Ctrl+V in the computer.",
+    "send": "Send to the computer",
+    "copiedLabel": "Copied in the computer",
+    "copy": "Copy",
+    "starting": "Starting the computer…"
   }
 }

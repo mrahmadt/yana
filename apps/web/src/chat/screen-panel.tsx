@@ -1,0 +1,198 @@
+import type { ComputerView } from '@app/contracts';
+import RFB from '@novnc/novnc';
+import { Clipboard } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
+import { api, errorText } from '../api';
+import { Dialog } from '../components/overlay';
+import { Button, Notice } from '../components/ui';
+
+type Mode = 'watch' | 'control';
+type Status = 'connecting' | 'connected' | 'lost' | 'failed';
+
+// An assistant's screen, live: watching by default; Take control lets the person use the mouse and keyboard, and the
+// assistant's work waits until Hand back. The server gives a link that works once and the password of the mode, so
+// watching is the screen server's own rule. Text goes in and out through two boxes, which work on plain HTTP too.
+export function ScreenPanel({
+  assistant,
+  open,
+  onClose,
+}: {
+  assistant: { id: string; name: string };
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const screen = useRef<HTMLDivElement>(null);
+  const rfb = useRef<RFB | null>(null);
+  // Each connect gets a number; an older one that finishes late is ended.
+  const attempt = useRef(0);
+  const copiedBox = useRef<HTMLTextAreaElement>(null);
+  const [mode, setMode] = useState<Mode>('watch');
+  const [status, setStatus] = useState<Status>('connecting');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [clipboard, setClipboard] = useState(false);
+  const [paste, setPaste] = useState('');
+  const [copied, setCopied] = useState('');
+  const [sent, setSent] = useState(false);
+  // The computer was not running: opening the screen starts it first.
+  const [starting, setStarting] = useState(false);
+
+  const disconnect = useCallback(() => {
+    const current = rfb.current;
+    rfb.current = null;
+    current?.disconnect();
+  }, []);
+
+  const connect = useCallback(
+    async (next: Mode) => {
+      disconnect();
+      const mine = ++attempt.current;
+      setMode(next);
+      setStatus('connecting');
+      setProblem(null);
+      setStarting(false);
+      try {
+        const now = await api<ComputerView>('GET', `/api/assistants/${assistant.id}/computer`).catch(() => null);
+        if (mine === attempt.current) setStarting(Boolean(now && now.state !== 'ready'));
+        const { link, password } = await api<{ link: string; password: string }>(
+          'POST',
+          `/api/assistants/${assistant.id}/computer/screen`,
+          { mode: next },
+        );
+        const target = screen.current;
+        if (!target || mine !== attempt.current) return;
+        const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/screen?link=${link}`;
+        const view = new RFB(target, url, { credentials: { password } });
+        view.scaleViewport = true;
+        view.viewOnly = next === 'watch';
+        view.background = 'transparent';
+        view.addEventListener('connect', () => setStatus('connected'));
+        view.addEventListener('disconnect', () => {
+          // A view that this page closed on purpose says nothing. Control ends with the view: the server has handed back.
+          if (rfb.current === view) {
+            rfb.current = null;
+            setMode('watch');
+            setStatus((now) => (now === 'failed' ? now : 'lost'));
+          }
+        });
+        view.addEventListener('securityfailure', () => setStatus('failed'));
+        view.addEventListener('clipboard', (event) => setCopied((event as CustomEvent<{ text: string }>).detail.text));
+        rfb.current = view;
+      } catch (cause) {
+        if (mine !== attempt.current) return;
+        setProblem(errorText(cause));
+        setMode('watch');
+        setStatus('failed');
+      }
+    },
+    [assistant.id, disconnect],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    void connect('watch');
+    return () => {
+      disconnect();
+      setClipboard(false);
+    };
+  }, [open, connect, disconnect]);
+
+  const control = mode === 'control' && status !== 'lost' && status !== 'failed';
+  return (
+    <Dialog
+      open={open}
+      className="screen-dialog"
+      title={
+        <span className="screen-title">
+          <span>{t('screen.title', { name: assistant.name })}</span>
+          <span className={`status ${control ? 'passed' : 'muted'}`}>
+            {t(control ? 'screen.controlling' : 'screen.watching')}
+          </span>
+        </span>
+      }
+      onClose={onClose}
+      actions={
+        <>
+          {control && (
+            <Button variant="tonal" aria-pressed={clipboard} onClick={() => setClipboard(!clipboard)}>
+              <Clipboard size={18} aria-hidden="true" />
+              {t('screen.clipboard')}
+            </Button>
+          )}
+          <Button
+            variant="primary"
+            disabled={status === 'connecting'}
+            onClick={() => void connect(control ? 'watch' : 'control')}
+          >
+            {t(control ? 'screen.handBack' : 'screen.takeControl')}
+          </Button>
+        </>
+      }
+    >
+      <p className="supporting">{t(control ? 'screen.controlText' : 'screen.watchText', { name: assistant.name })}</p>
+      {status === 'connecting' && <p className="supporting">{t(starting ? 'screen.starting' : 'screen.connecting')}</p>}
+      {(status === 'lost' || status === 'failed') && (
+        <Notice tone={status === 'failed' ? 'error' : 'warning'}>
+          <span className="stack-8">
+            <span>{problem ?? t(status === 'lost' ? 'screen.lost' : 'screen.failed')}</span>
+            <span className="row">
+              <Button onClick={() => void connect(mode)}>{t('screen.again')}</Button>
+              <Link to={`/settings/assistant/${assistant.id}/computer`}>{t('screen.settings')}</Link>
+            </span>
+          </span>
+        </Notice>
+      )}
+      <div ref={screen} className="screen-view" data-mode={mode} />
+      {control && clipboard && (
+        <div className="screen-clipboard stack-8">
+          <label className="field">
+            <span className="label">{t('screen.pasteLabel')}</span>
+            <textarea
+              className="input"
+              rows={2}
+              dir="auto"
+              value={paste}
+              onChange={(event) => {
+                setPaste(event.target.value);
+                setSent(false);
+              }}
+            />
+            <span className="supporting">{t(sent ? 'screen.pasteSent' : 'screen.pasteHint')}</span>
+          </label>
+          <div className="row">
+            <Button
+              disabled={!paste || status !== 'connected'}
+              onClick={() => {
+                rfb.current?.clipboardPasteFrom(paste);
+                setSent(true);
+              }}
+            >
+              {t('screen.send')}
+            </Button>
+          </div>
+          <label className="field">
+            <span className="label">{t('screen.copiedLabel')}</span>
+            <textarea ref={copiedBox} className="input" rows={2} dir="auto" readOnly value={copied} />
+          </label>
+          <div className="row">
+            <Button
+              disabled={!copied}
+              onClick={() => {
+                // The browser's clipboard is closed to pages on plain HTTP: the selected text is copied instead.
+                const box = copiedBox.current;
+                box?.select();
+                if (navigator.clipboard && window.isSecureContext)
+                  void navigator.clipboard.writeText(copied).catch(() => {});
+                else document.execCommand('copy');
+              }}
+            >
+              {t('screen.copy')}
+            </Button>
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}

@@ -88,6 +88,9 @@ function fakeDocker(options: { memGb?: number; image?: string | null } = {}) {
       throw new Error(`unexpected ${method} ${path}`);
     },
     // The ready mark exists once a container runs.
+    async tunnel() {
+      throw new Error('no tunnel in this test');
+    },
     async exec(container, cmd) {
       calls.push(`exec ${cmd.slice(0, 2).join(' ')}`);
       if (cmd[0] === 'yana-run') return { code: 0, output: '2\ndone\n3\n/tmp\nhi\n' };

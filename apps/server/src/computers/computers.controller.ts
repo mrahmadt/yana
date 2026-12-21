@@ -1,6 +1,7 @@
 import type { ComputerView } from '@app/contracts';
 import {
   BadRequestException,
+  Body,
   ConflictException,
   Controller,
   GatewayTimeoutException,
@@ -22,6 +23,7 @@ import { type AuthedRequest, SignedInGuard } from '../guards';
 import { DB } from '../tokens';
 import { ComputerServiceError } from './client';
 import { ComputersService } from './computers.service';
+import { ScreenService } from './screen.service';
 
 // An assistant's computer in its settings: its state, Start, Stop, Restart and Rebuild computer. Only the assistant's own person.
 @Controller('api/assistants/:id/computer')
@@ -30,6 +32,7 @@ export class ComputersController {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(ComputersService) private readonly computers: ComputersService,
+    @Inject(ScreenService) private readonly screens: ScreenService,
   ) {}
 
   @Get()
@@ -64,6 +67,28 @@ export class ComputersController {
   async rebuild(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
     const row = await this.own(request, id);
     await this.computers.rebuild(row.id).catch(problem);
+  }
+
+  // A link that opens the screen once, within 60 seconds, for this signed-in session, with the password of its mode.
+  // A computer that is not running is started first.
+  @Post('screen')
+  async screen(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const row = await this.own(request, id);
+    const mode = (body as { mode?: unknown } | null)?.mode;
+    if (mode !== 'watch' && mode !== 'control') throw new BadRequestException('Send mode: watch or control');
+    if (!row.computer) throw new BadRequestException('Turn on the computer first');
+    const view = await this.computers.view(row.id, true);
+    if (view.state === 'problem') throw new ConflictException(view.problem ?? 'The computer has a problem');
+    if (view.state !== 'ready') await this.computers.start(row.id).catch(problem);
+    return this.screens
+      .link(request.headers, request.user?.id ?? '', row.id, mode)
+      .catch((error) =>
+        problem(
+          error instanceof Error && !(error instanceof ComputerServiceError)
+            ? new ComputerServiceError('unreachable', error.message)
+            : error,
+        ),
+      );
   }
 
   private async own(request: AuthedRequest, id: string) {

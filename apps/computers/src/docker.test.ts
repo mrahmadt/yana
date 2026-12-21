@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterAll, describe, expect, it } from 'vitest';
 import { computers } from './computers';
 import { docker } from './docker';
+import { screenUpgrade } from './main';
 import { computerName, homeVolume, installationOf, networkName, sharedVolume } from './names';
 
 // Against the real Docker of this machine, with the yana-computer:local image built. Run with
@@ -190,6 +193,44 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     ).toMatchObject({
       ok: true,
     });
+  });
+
+  it('gives the screen passwords and a byte stream to the screen, through the screen route', async () => {
+    await service.ensure(a, spec);
+    const passwords = await service.screenPasswords(a);
+    expect(passwords.control).toMatch(/^[A-Za-z0-9]{8}$/);
+    expect(passwords.watch).not.toBe(passwords.control);
+    const server = http.createServer((_req, res) => res.writeHead(404).end());
+    server.on('upgrade', screenUpgrade(service, 's'.repeat(32)));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const greeting = await new Promise<string>((resolve, reject) => {
+        const req = http.request({
+          port: (server.address() as AddressInfo).port,
+          host: '127.0.0.1',
+          path: `/computers/${a}/screen`,
+          headers: { authorization: `Bearer ${'s'.repeat(32)}`, connection: 'Upgrade', upgrade: 'yana-screen' },
+        });
+        req.on('upgrade', (_res, socket, head) => {
+          let text = head.toString();
+          if (text.length >= 12) return resolve(text);
+          socket.on('data', (part: Buffer) => {
+            text += part.toString();
+            if (text.length >= 12) {
+              socket.destroy();
+              resolve(text);
+            }
+          });
+        });
+        req.on('response', (res) => reject(new Error(`answered ${res.statusCode}`)));
+        req.on('error', reject);
+        req.end();
+      });
+      // The VNC server's first words.
+      expect(greeting.slice(0, 12)).toBe('RFB 003.008\n');
+    } finally {
+      server.close();
+    }
   });
 
   it('removes everything of an assistant, then the space folder', async () => {
