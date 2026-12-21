@@ -1,3 +1,6 @@
+import http from 'node:http';
+import type { Socket } from 'node:net';
+
 // Calls the computer service (apps/computers) on Yana's internal network.
 
 export class ComputerServiceError extends Error {
@@ -90,6 +93,32 @@ export function computerClient(url: string, secret: string) {
     // One of the file tools; at most 25 seconds in the computer.
     file: (assistantId: string, request: { op: string; cwd: string; timeZone: string } & Record<string, unknown>) =>
       call<Record<string, unknown>>('POST', `/computers/${assistantId}/file`, request, 70_000),
+    screenPasswords: (assistantId: string) =>
+      call<{ control: string; watch: string }>('GET', `/computers/${assistantId}/screen-passwords`),
+    // A byte stream to the computer's VNC server, for the person's screen view.
+    screen: (assistantId: string) =>
+      new Promise<Socket>((resolve, reject) => {
+        const req = http.request(`${url}/computers/${assistantId}/screen`, {
+          headers: { authorization: `Bearer ${secret}`, connection: 'Upgrade', upgrade: 'yana-screen' },
+          timeout: 15_000,
+        });
+        req.on('upgrade', (_res, socket, head) => {
+          if (head.length) socket.unshift(head);
+          resolve(socket);
+        });
+        req.on('response', (res) => {
+          res.resume();
+          reject(
+            new ComputerServiceError(
+              res.statusCode === 409 ? 'asleep' : 'unreachable',
+              "The computer's screen did not open",
+            ),
+          );
+        });
+        req.on('timeout', () => req.destroy(new Error('timeout')));
+        req.on('error', () => reject(new ComputerServiceError('unreachable', 'The computer service does not answer')));
+        req.end();
+      }),
     stop: (assistantId: string) => call<null>('POST', `/computers/${assistantId}/stop`, {}, 30_000),
     remove: (assistantId: string, keepHome = false) =>
       call<null>('DELETE', `/computers/${assistantId}`, { keepHome }, 30_000),
