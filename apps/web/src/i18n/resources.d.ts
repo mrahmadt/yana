@@ -151,17 +151,9 @@ export default interface Resources {
         "messageCounts": "Sending a message counts as Deny.",
         "title": "<name>{{name}}</name> wants to {{action}}"
       },
-      "askCost": {
-        "asked_one": "Asked {{count}} assistant",
-        "asked_other": "Asked {{count}} assistants",
-        "line_one": "Asked {{count}} assistant · {{amount}}",
-        "line_other": "Asked {{count}} assistants · {{amount}}",
-        "partial": "at least {{amount}} for this reply",
-        "tokens_one": "{{amount}} token for this reply",
-        "tokens_other": "{{amount}} tokens for this reply",
-        "usd": "{{amount}} for this reply"
-      },
       "asked": "<name>{{name}}</name> asked",
+      "askedCount_one": "Asked {{count}} assistant",
+      "askedCount_other": "Asked {{count}} assistants",
       "askedDirect": "You asked in <name>{{name}}</name>’s chat",
       "chatWith": "Chat with {{name}}",
       "code": "Code",

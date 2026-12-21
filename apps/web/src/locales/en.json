@@ -1171,16 +1171,8 @@
     "askedDirect": "You asked in <name>{{name}}</name>’s chat",
     "replyTo": "Reply to <name>{{name}}</name>",
     "answerNow": "Answer now",
-    "askCost": {
-      "line_one": "Asked {{count}} assistant · {{amount}}",
-      "line_other": "Asked {{count}} assistants · {{amount}}",
-      "asked_one": "Asked {{count}} assistant",
-      "asked_other": "Asked {{count}} assistants",
-      "usd": "{{amount}} for this reply",
-      "partial": "at least {{amount}} for this reply",
-      "tokens_one": "{{amount}} token for this reply",
-      "tokens_other": "{{amount}} tokens for this reply"
-    },
+    "askedCount_one": "Asked {{count}} assistant",
+    "askedCount_other": "Asked {{count}} assistants",
     "answeringNow": "Leaving it out…",
     "mention": {
       "title": "Assistants to ask",

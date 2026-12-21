@@ -13,7 +13,6 @@ import {
   secretIn,
   speakable,
   type ToolCall,
-  usageTokens,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -61,6 +60,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText, warmUp } from '../api';
 import { sawReply } from '../app/activity';
+import { RunUsage } from '../app/routine-runs';
 import { removeSavedReply, type SavedScope, saveReply } from '../app/saved-replies';
 import type { ShellContext } from '../app/shell';
 import { AssistantMark } from '../components/kite';
@@ -80,7 +80,7 @@ import {
   uploadFile,
 } from '../files/files';
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
-import { formatDate, formatNumber, formatUsd } from '../i18n/format';
+import { formatDate } from '../i18n/format';
 import { AboutYouCard } from './about-you-card';
 import { ApprovalCard, Approvals } from './approval-card';
 import { copyText } from './clipboard';
@@ -576,7 +576,7 @@ export function ChatView({
                                     onSnooze={(choice) => chat.snooze(message, choice)}
                                   />
                                   {message.status !== 'streaming' &&
-                                    message.tools.some((call) => call.ask) &&
+                                    message.tools.some((call) => call.name === 'ask_assistant') &&
                                     chat.chatId && <AskCost chatId={chat.chatId} message={message} />}
                                   <ReplyActions
                                     message={message}
@@ -1084,28 +1084,22 @@ const siteOf = (url: string) => {
   }
 };
 
-// Under a reply that asked other assistants: how many made a model call for it, and what the reply took in all.
+// Under a reply that asked other assistants: how many made a model call for it, and what the reply took in all, as a
+// routine run says it. Nothing when no count or price is known.
 export function AskCost({ chatId, message }: { chatId: string; message: ChatMessage }) {
   const { t } = useTranslation();
   const cost = useQuery({
     queryKey: ['reply-cost', message.id, message.attempt, message.status],
     queryFn: () => api<ReplyCost>('GET', `/api/chats/${chatId}/messages/${message.id}/cost`),
+    // Prices that the catalog sets later show on a later visit.
+    staleTime: 5 * 60_000,
   });
-  if (!cost.data?.asked) return null;
-  const { usd, unpriced, input, output, asked } = cost.data;
-  const tokens = usageTokens(cost.data);
-  // No price and no counts from the provider: only who was asked.
-  const amount =
-    usd !== null
-      ? t(unpriced ? 'chat.askCost.partial' : 'chat.askCost.usd', { amount: formatUsd(usd) })
-      : input !== null || output !== null
-        ? t('chat.askCost.tokens', { count: tokens, amount: formatNumber(tokens) })
-        : null;
+  const usage = cost.data;
+  if (!usage?.asked || (usage.usd === null && usage.input === null && usage.output === null)) return null;
   return (
-    <p className="message-note">
-      <span className="reminder-text">
-        {amount ? t('chat.askCost.line', { count: asked, amount }) : t('chat.askCost.asked', { count: asked })}
-      </span>
+    <p className="ask-cost">
+      <span>{t('chat.askedCount', { count: usage.asked })}</span>
+      <RunUsage usage={usage} />
     </p>
   );
 }
