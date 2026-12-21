@@ -1,4 +1,4 @@
-import { BadgeCheck, Pencil, Users } from 'lucide-react';
+import { BadgeCheck, GitBranch, Pencil, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SpaceMark } from '../app/sidebar';
 import type { CatalogPlugin } from './catalog';
@@ -8,10 +8,10 @@ export function PluginIcon({ plugin, small }: { plugin: { id: string; name: stri
   return <SpaceMark space={{ id: plugin.id, name: plugin.name, photo: null }} large={!small} />;
 }
 
-const TIER_ICON = { verified: BadgeCheck, community: Users, own: Pencil } as const;
+const TIER_ICON = { verified: BadgeCheck, community: Users, own: Pencil, github: GitBranch } as const;
 
-// Who stands behind a plugin: the catalog's two kinds, or the person who wrote it.
-export function TierBadge({ tier }: { tier: CatalogPlugin['tier'] | 'own' }) {
+// Who stands behind a plugin: the catalog's two kinds, the person who wrote it, or GitHub, unreviewed.
+export function TierBadge({ tier }: { tier: CatalogPlugin['tier'] | 'own' | 'github' }) {
   const { t } = useTranslation();
   const Icon = TIER_ICON[tier];
   return (
