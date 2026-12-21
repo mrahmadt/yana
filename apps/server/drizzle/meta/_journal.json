@@ -393,6 +393,13 @@
       "when": 1797864080909,
       "tag": "0055_place_routines",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1797872278276,
+      "tag": "0056_plugins",
+      "breakpoints": true
     }
   ]
 }
