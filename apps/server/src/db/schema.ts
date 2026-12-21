@@ -969,6 +969,9 @@ export const approvals = pgTable(
       .default('waiting'),
     // Who answered: the person, Stop, a new message, the assistant's deletion, or no one by the deadline.
     how: text('how', { enum: ['person', 'stop', 'message', 'deleted', 'expired'] }),
+    // A plugin tool's card: the tool it asks for, and whether the person chose "Always allow" (which set its rule).
+    pluginToolId: uuid('plugin_tool_id'),
+    always: boolean('always').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
@@ -1219,6 +1222,10 @@ export const pluginTools = pgTable(
     readOnly: boolean('read_only').notNull().default(false),
     hash: text('hash').notNull(),
     leftOut: text('left_out'),
+    // What a call of it does: asks on the card (the default), runs without asking, or the tool is not offered.
+    rule: text('rule', { enum: ['ask', 'allow', 'block'] })
+      .notNull()
+      .default('ask'),
   },
   (table) => [uniqueIndex('plugin_tools_plugin_name_idx').on(table.pluginId, table.name)],
 );

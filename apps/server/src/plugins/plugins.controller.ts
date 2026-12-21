@@ -5,9 +5,12 @@ import {
   OwnPluginSchema,
   PLUGINS_MAX,
   type PluginView,
+  ServerAcceptSchema,
   type ServerAddInput,
   ServerAddSchema,
+  type ServerCheck,
   type ServerPreview,
+  ToolRuleSchema,
 } from '@app/contracts';
 import {
   BadRequestException,
@@ -31,7 +34,7 @@ import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { CONFIG } from '../tokens';
 import { GitHubProblem, gitHubAddress, readGitHub } from './github';
-import { readServer, ServerProblem, serverAddress } from './mcp';
+import { type Headers, readServer, ServerProblem, serverAddress, toolChanges } from './mcp';
 import { type Clash, type PluginResult, PluginsService } from './plugins.service';
 
 const GONE = 'This plugin no longer exists';
@@ -80,13 +83,60 @@ export class PluginsController {
     const url = serverAddress(input.address, allow);
     if (!url) throw new BadRequestException('Enter the server’s address, starting with https://.');
     const headers = input.header ? { [input.header.name]: input.header.value } : null;
+    return { ...(await this.read(url.href, headers ?? {})), address: url.href, headers };
+  }
+
+  private async read(address: string, headers: Headers) {
     try {
-      const read = await readServer(url.href, headers ?? {}, allow);
-      return { ...read, address: url.href, headers };
+      return await readServer(address, headers, this.config.WEB_ALLOW_LOOPBACK === true);
     } catch (error) {
       if (error instanceof ServerProblem) throw new BadRequestException(error.message);
       throw error;
     }
+  }
+
+  // A saved server read again, with what changed against its saved tools.
+  private async readAgain(userId: string, id: string) {
+    const server = await this.plugins.ownServer(userId, id);
+    if (!server) throw new NotFoundException(GONE);
+    const read = await this.read(server.address, server.headers);
+    return { read, ...toolChanges(await this.plugins.savedTools(id), read.tools) };
+  }
+
+  // What changed on a server since its tools were saved: nothing is saved.
+  @Post(':id/check')
+  @HttpCode(200)
+  async check(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<ServerCheck> {
+    const { changes, seen } = await this.readAgain(userOf(request), id);
+    return { changes, seen };
+  }
+
+  // Saves a server's tools as the check showed them; refused when the server changed again since.
+  @Post(':id/accept')
+  async accept(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<PluginView> {
+    const { seen } = parseBody(ServerAcceptSchema, body);
+    const { read, seen: now } = await this.readAgain(userOf(request), id);
+    if (now !== seen) throw new ConflictException('The server changed again. Check it again.');
+    const plugin = await this.plugins.acceptTools(userOf(request), id, read);
+    if (!plugin) throw new NotFoundException(GONE);
+    return plugin;
+  }
+
+  // What a call of a server's tool does: Ask, Allow or Block.
+  @Put(':id/tools/:toolId')
+  @HttpCode(204)
+  async rule(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('toolId', ParseUUIDPipe) toolId: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    const { rule } = parseBody(ToolRuleSchema, body);
+    if (!(await this.plugins.setRule(userOf(request), id, toolId, rule))) throw new NotFoundException(GONE);
   }
 
   @Get()

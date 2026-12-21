@@ -51,7 +51,20 @@ export type OwnPluginInput = z.output<typeof OwnPluginSchema>;
 export type PluginSkillView = { id: string; name: string; description: string; instructions: string; files: string[] };
 
 // A tool of a server, as the person added it. `leftOut`: why it is not offered to assistants, or null.
-export type PluginToolView = { name: string; description: string; readOnly: boolean; leftOut: string | null };
+// What a call of a server's tool does: asks on the card, runs without asking, or the tool is not offered.
+export const TOOL_RULES = ['ask', 'allow', 'block'] as const;
+export type ToolRule = (typeof TOOL_RULES)[number];
+export const ToolRuleSchema = z.object({ rule: z.enum(TOOL_RULES) });
+
+// A server's tool. `id` and `rule` once it is saved (not in a preview).
+export type PluginToolView = {
+  name: string;
+  description: string;
+  readOnly: boolean;
+  leftOut: string | null;
+  id?: string;
+  rule?: ToolRule;
+};
 
 export type PluginView = {
   id: string;
@@ -123,3 +136,11 @@ export type ServerPreview = { name: string; address: string; tools: PluginToolVi
 
 // The server tools a reply offers, at most.
 export const SERVER_TOOLS_PER_REPLY = 20;
+
+// What reading a server again found, against its saved tools: new, changed and gone ones. `seen` names what was read,
+// for Accept to save exactly that.
+export type ServerCheck = {
+  changes: { name: string; change: 'new' | 'changed' | 'gone'; description: string; leftOut: string | null }[];
+  seen: string;
+};
+export const ServerAcceptSchema = z.object({ seen: z.string().regex(/^[0-9a-f]{64}$/) });
