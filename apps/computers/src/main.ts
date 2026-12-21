@@ -1,13 +1,25 @@
 import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
-import { ComputerError, type Computers, computers, type Spec } from './computers';
+import { ComputerError, type Computers, computers, type RunSpec, type Spec } from './computers';
 import { docker } from './docker';
 import { installationOf, isId } from './names';
 
 // The computer service: the only part of Yana that holds Docker's socket. The main server calls it on Yana's
 // internal network with COMPUTERS_SECRET. It takes ids and sizes, never Docker options.
 
-const STATUS = { 'no-room': 409, busy: 409, 'not-ours': 409, image: 503, docker: 503, 'not-ready': 504 } as const;
+const STATUS = {
+  'no-room': 409,
+  busy: 409,
+  'not-ours': 409,
+  asleep: 409,
+  lost: 502,
+  image: 503,
+  docker: 503,
+  'not-ready': 504,
+} as const;
+// A command may be long (a file written with a heredoc), up to 100,000 bytes, more once written as JSON; the other
+// requests are small.
+const MAX_BODY = 700_000;
 
 type Answer = { status: number; body?: unknown };
 
@@ -18,7 +30,7 @@ export function handler(service: Computers, secret: string) {
     return given.length === expected.length && timingSafeEqual(given, expected);
   };
 
-  async function route(method: string, path: string, body: unknown): Promise<Answer> {
+  async function route(method: string, path: string, body: unknown, signal: AbortSignal): Promise<Answer> {
     const parts = path.split('/').filter(Boolean);
     if (method === 'GET' && path === '/status') return { status: 200, body: await service.status() };
     if (method === 'GET' && path === '/computers') return { status: 200, body: await service.list() };
@@ -31,6 +43,15 @@ export function handler(service: Computers, secret: string) {
         if (!spec)
           return { status: 400, body: { error: 'bad-request', message: 'Send spaceId, cpus, memoryGb, timeZone' } };
         return { status: 200, body: { result: await service.ensure(id, spec) } };
+      }
+      if (method === 'POST' && action === 'run') {
+        const spec = parseRun(body);
+        if (!spec)
+          return {
+            status: 400,
+            body: { error: 'bad-request', message: 'Send runId, command, cwd, timeoutSeconds, timeZone' },
+          };
+        return { status: 200, body: await service.run(id, spec, signal) };
       }
       if (method === 'POST' && action === 'stop') {
         await service.stop(id);
@@ -54,14 +75,21 @@ export function handler(service: Computers, secret: string) {
       response.end(body === undefined ? undefined : JSON.stringify(body));
     };
     if (!allowed(request.headers.authorization)) return send({ status: 401 });
+    // The main server dropping the request (Stop in the chat) ends the command it asked for.
+    const dropped = new AbortController();
+    response.on('close', () => {
+      if (!response.writableFinished) dropped.abort();
+    });
     try {
       let text = '';
       for await (const part of request) {
         text += part;
-        if (text.length > 10_000) return send({ status: 413 });
+        if (text.length > MAX_BODY) return send({ status: 413 });
       }
       const body = text ? (JSON.parse(text) as unknown) : null;
-      send(await route(request.method ?? 'GET', new URL(request.url ?? '/', 'http://x').pathname, body));
+      send(
+        await route(request.method ?? 'GET', new URL(request.url ?? '/', 'http://x').pathname, body, dropped.signal),
+      );
     } catch (error) {
       if (error instanceof ComputerError)
         return send({ status: STATUS[error.code], body: { error: error.code, message: error.message } });
@@ -80,8 +108,22 @@ function parseSpec(body: unknown): Spec | null {
   const { cpus, memoryGb, timeZone } = value;
   if (typeof cpus !== 'number' || !(cpus >= 0.5 && cpus <= 64)) return null;
   if (typeof memoryGb !== 'number' || !(memoryGb >= 0.5 && memoryGb <= 256)) return null;
-  if (typeof timeZone !== 'string' || !/^[A-Za-z0-9_+\-/]{1,64}$/.test(timeZone)) return null;
+  if (typeof timeZone !== 'string' || !ZONE.test(timeZone)) return null;
   return { spaceId: value.spaceId, cpus, memoryGb, timeZone };
+}
+
+const ZONE = /^[A-Za-z0-9_+\-/]{1,64}$/;
+
+function parseRun(body: unknown): RunSpec | null {
+  const value = body as Partial<RunSpec> | null;
+  if (!value || !isId(value.runId)) return null;
+  const { command, cwd, timeoutSeconds, timeZone } = value;
+  if (typeof command !== 'string' || !command || Buffer.byteLength(command) > 100_000 || command.includes('\0'))
+    return null;
+  if (typeof cwd !== 'string' || !cwd.startsWith('/') || cwd.length > 4096 || /[\0\n]/.test(cwd)) return null;
+  if (!Number.isInteger(timeoutSeconds) || !(Number(timeoutSeconds) >= 1 && Number(timeoutSeconds) <= 600)) return null;
+  if (typeof timeZone !== 'string' || !ZONE.test(timeZone)) return null;
+  return { runId: value.runId, command, cwd, timeoutSeconds: Number(timeoutSeconds), timeZone };
 }
 
 function main() {

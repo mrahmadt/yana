@@ -111,6 +111,19 @@ export type ToolCall = {
   // A call of the main assistant that asked another assistant of its space: who, and its answer once it came.
   // `direct`: the person asked it, with "@Name" at the start of their message.
   ask?: { assistantId: string; name: string; answer?: string; direct?: true };
+  // A command on the assistant's computer (`computer_run`): the whole command, how it ended and the end of its output,
+  // with the space's vault values taken out.
+  computer?: ComputerRun;
+};
+
+export type ComputerRun = {
+  command: string;
+  // Null when it did not get to run (the computer could not start, say), or when how it ended is not known.
+  exitCode: number | null;
+  output: string;
+  // What ended it, when not itself: its time limit, Stop, more than 50 MB of output, or nothing is known (it was sent,
+  // but its result did not come back).
+  ended?: 'timedout' | 'stopped' | 'toolarge' | 'unknown';
 };
 
 // The names of the space's other assistants as the main assistant and "@Name" choose them, in the space's order: a

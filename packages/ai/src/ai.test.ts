@@ -419,7 +419,7 @@ describe('streamReply', () => {
       if (part.type !== 'usage') parts.push(part);
     expect(seen).toEqual([{ content: 'x' }]);
     expect(parts).toEqual([
-      { type: 'tool-call', id: 'call_1', name: 'remember' },
+      { type: 'tool-call', id: 'call_1', name: 'remember', input: { content: 'x' } },
       { type: 'tool-result', id: 'call_1', output: { change: 'added' } },
       { type: 'text', text: 'Saved.' },
     ]);
@@ -1023,6 +1023,16 @@ describe('isStuck', () => {
     expect(isStuck([step({ q: 1 }, {}), step({ q: 1 }, {}), step({ q: 1 }, {})], effort)).toBe(true);
     expect(isStuck([step({ q: 1 }, { ok: false }), step({ q: 2 }, { ok: false })], effort)).toBe(true);
     expect(isStuck([step({ q: 1 }, { ok: false }), step({ q: 2 }, {})], effort)).toBe(false);
+  });
+  it('counts a command repeated with new output each time as progress, not a loop', () => {
+    const run = (id: string, output: unknown) => ({
+      toolCalls: [{ toolName: 'computer_run', input: { command: 'tail log' }, toolCallId: id }],
+      content: [{ type: 'tool-result', toolCallId: id, output }],
+    });
+    const byResult = { ...effort, repeatsByResult: ['computer_run'] };
+    expect(isStuck([run('a', '10%'), run('b', '50%'), run('c', '90%')], byResult)).toBe(false);
+    expect(isStuck([run('a', '10%'), run('b', '10%'), run('c', '10%')], byResult)).toBe(true);
+    expect(isStuck([run('a', '10%'), run('b', '50%'), run('c', '90%')], effort)).toBe(true);
   });
 });
 

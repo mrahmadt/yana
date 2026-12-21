@@ -20,6 +20,7 @@ export type ToolOutcome = {
   reminder?: ToolCall['reminder'];
   proposal?: ToolCall['proposal'];
   aboutYou?: ToolCall['aboutYou'];
+  computer?: ToolCall['computer'];
   ask?: ToolCall['ask'];
   // A picture that the call gives the model beside `output`: read when the request is sent, never kept as bytes. And
   // pictures of a PDF's pages, and a PDF as itself, the same way.
@@ -32,7 +33,8 @@ export type ToolOutcome = {
 export type RunTool = {
   description: string;
   input: z.ZodType;
-  pending: string;
+  // The line while it runs, which may name what the call does.
+  pending: string | ((input: unknown) => string);
   // Whether this call needs the person's approval, and what the card says. Null: it runs without asking. Written by code
   // from the call's input, never by the model, so the card shows what will really run. `action` completes
   // "{{name}} wants to …" and "Not allowed: …".
@@ -45,6 +47,9 @@ export type RunTool = {
     context: { signal: AbortSignal; callId?: string; step?: number; show?: (summary: string) => void },
   ): Promise<ToolOutcome>;
 };
+
+export const pendingLine = (tool: RunTool | undefined, input: unknown) =>
+  !tool ? undefined : typeof tool.pending === 'string' ? tool.pending : tool.pending(input);
 
 export function addSource(sources: ChatMessage['sources'], { url, title }: { url: string; title: string }) {
   if (sources.length < 20 && /^https?:\/\//i.test(url) && !sources.some((source) => source.url === url))

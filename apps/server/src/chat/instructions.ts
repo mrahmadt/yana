@@ -4,6 +4,7 @@ import { PERSONALITY_STYLES } from '../assistants/drafts';
 import { ROUTINE_GUIDE } from '../routines/tool';
 import { VAULT_GUIDE, VAULT_WORK_GUIDE } from '../vault/tools';
 import { pdfResult, photoResult } from './attachments';
+import { COMPUTER_GUIDE } from './computer-tools';
 import { FILES_GUIDE } from './file-tools';
 import { webGuide } from './web-tools';
 
@@ -25,12 +26,12 @@ const BASE_RULES = [
 
 // What the chat is and what it cannot do yet, while it has no tools for it: each tool that a later step adds takes
 // its part out. `notes`: whether the assistant keeps notes; `web`: whether it can search the web and read pages.
-function limits(notes: boolean, web: boolean, files = false, routines = false): string {
+function limits(notes: boolean, web: boolean, files = false, routines = false, computer = false): string {
   const cannot = [
     ...(web && files
       ? []
       : [web ? 'open files' : files ? 'search the web or open links' : 'search the web, open files or links']),
-    'use apps or a computer',
+    computer ? 'use apps on a screen' : 'use apps or a computer',
     files || routines ? 'send anything to other people or services' : 'send anything',
     ...(!routines ? [notes ? 'or set reminders' : 'set reminders'] : []),
     ...(!notes ? ['or save notes outside this chat'] : []),
@@ -224,6 +225,8 @@ export function instructionsFor(input: {
   vault?: boolean;
   // Whether the reply has the tools of the assistant's files.
   files?: boolean;
+  // Whether the reply has the assistant's computer.
+  computer?: boolean;
   routines?: boolean;
   // Whether the reply may suggest lines for About you (true), or could but has no tools in this request (false).
   aboutYouSuggest?: boolean;
@@ -274,7 +277,7 @@ export function instructionsFor(input: {
         ? `- Give ${input.asked.direct ? person : input.asked.by} the finished result as your answer, complete in itself. Do not wait for a reply. You cannot save notes, set reminders, open files, use apps, ask other assistants or send anything elsewhere. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web for this task.'}\n- When you need something that only ${person} knows, do not guess: do what you can, then end your answer with the question.`
         : input.work
           ? `- Send the finished result to the person as your answer. Do not wait for a reply. You cannot save notes, set reminders, open files, use apps or send anything elsewhere. ${input.web ? 'Use the available tools. Cite sources for facts you looked up.' : 'You cannot access the web on this run.'}`
-          : limits(Boolean(memory), Boolean(input.web), Boolean(input.files), input.routines)),
+          : limits(Boolean(memory), Boolean(input.web), Boolean(input.files), input.routines, input.computer)),
     guide,
     input.openWork
       ? input.openWork.canChange
@@ -286,6 +289,7 @@ export function instructionsFor(input: {
     input.web ? webGuide(input.addressRule !== false) : '',
     input.vault ? (input.work ? VAULT_WORK_GUIDE : VAULT_GUIDE) : '',
     input.files ? FILES_GUIDE : '',
+    input.computer ? COMPUTER_GUIDE : '',
     input.routines ? ROUTINE_GUIDE : '',
     input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,
     input.team?.length ? ASK_GUIDE : '',

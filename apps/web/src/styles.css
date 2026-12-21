@@ -1889,6 +1889,27 @@ a {
   overflow-wrap: anywhere;
 }
 
+/* A command in its line: at the line's size; the server cuts it to 80 characters. */
+.tool-line-code {
+  font-size: inherit;
+}
+
+/* A command and the end of its output, as the computer printed them. */
+.tool-line-command {
+  margin: 0;
+  margin-inline-start: calc(var(--space-16) + var(--space-8));
+  padding: var(--space-8) var(--space-12);
+  max-block-size: calc(var(--space-16) * 20);
+  overflow: auto;
+  border-radius: var(--radius-control);
+  background: var(--color-subtle);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Another assistant's answer, under the main assistant's line that asked it: read as the chat reads a reply. */
 .ask-answer {
   margin-inline-start: calc(var(--space-16) + var(--space-8));

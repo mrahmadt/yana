@@ -39,6 +39,7 @@ import {
   Search,
   SendHorizontal,
   Square,
+  SquareTerminal,
   Volume2,
 } from 'lucide-react';
 import {
@@ -1276,6 +1277,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   vault_ask_key: KeyRound,
   vault_keys: KeyRound,
   vault_request: KeyRound,
+  computer_run: SquareTerminal,
   ask_assistant: MessagesSquare,
 };
 
@@ -1364,6 +1366,22 @@ function PagePictures({ pictures, folded }: { pictures: PagePicture[]; folded: b
   );
 }
 
+// A command's line: the part between backticks as code.
+function WithCode({ text }: { text: string }) {
+  const start = text.indexOf('`');
+  const end = text.lastIndexOf('`');
+  if (start === -1 || end <= start) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, start)}
+      <code className="code tool-line-code" dir="ltr">
+        {text.slice(start + 1, end)}
+      </code>
+      {text.slice(end + 1)}
+    </>
+  );
+}
+
 // One tool call of a reply: what it did, in words, with a sign of how it went. A page read links its page and shows
 // its pictures (`pictures`: shown, waiting to be asked for, or under another read of the page); a search opens to
 // what it found.
@@ -1438,11 +1456,14 @@ function CallLine({
   const { t } = useTranslation();
   // A call that was not allowed (denied, stopped, replaced by a message, expired) is not an error: a muted sign says so.
   const refused = Boolean(call.approval?.decision && call.approval.decision !== 'allowed');
+  // A command that ran but did not succeed is marked as a failure, though the reply goes on.
+  const command = call.status === 'running' ? undefined : call.computer;
+  const commandFailed = Boolean(command && (command.exitCode !== 0 || command.ended));
   const Icon = refused
     ? Ban
     : call.status === 'running'
       ? Loader2
-      : call.status === 'failed'
+      : call.status === 'failed' || commandFailed
         ? CircleAlert
         : call.status === 'waiting'
           ? Hand
@@ -1464,7 +1485,7 @@ function CallLine({
   const answer = call.name === 'ask_assistant' && call.status === 'done' ? call.ask?.answer : undefined;
   const { spaceId } = useParams();
   const replyTo = useContext(ReplyTo);
-  const more = found || queries.length > 0 || Boolean(answer);
+  const more = found || queries.length > 0 || Boolean(answer) || Boolean(command);
   // What the person asked with "@Name" is open until they fold it.
   const [chosen, setOpen] = useState<boolean | null>(null);
   const open = chosen ?? Boolean(answer && call.ask?.direct);
@@ -1491,7 +1512,7 @@ function CallLine({
           ) : (
             // A tool's line starts with the app's words and may end with the person's (a title, a query, a reminder):
             // the first letter sets the direction, so Arabic words follow the app's instead of turning the line around.
-            <span dir="auto">{call.summary}</span>
+            <span dir="auto">{call.name === 'computer_run' ? <WithCode text={call.summary} /> : call.summary}</span>
           )}
           {call.reminder && <ReminderAction key={call.reminder.receiptId} action={call.reminder} />}
           {call.ask && spaceId && (
@@ -1513,13 +1534,15 @@ function CallLine({
               {' · '}
               <TextToggle
                 label={
-                  answer
-                    ? t('chat.answer')
-                    : found
-                      ? t('chat.results', { count: links.length })
-                      : queries.length > 1
-                        ? t('chat.searches', { count: queries.length })
-                        : t('chat.wholeSearch')
+                  command
+                    ? t('chat.commandDetails')
+                    : answer
+                      ? t('chat.answer')
+                      : found
+                        ? t('chat.results', { count: links.length })
+                        : queries.length > 1
+                          ? t('chat.searches', { count: queries.length })
+                          : t('chat.wholeSearch')
                 }
                 expanded={open}
                 controls={listId}
@@ -1553,6 +1576,30 @@ function CallLine({
               {query}
             </p>
           ))}
+          {command && (
+            <>
+              <pre className="tool-line-command" dir="ltr">
+                {command.command}
+              </pre>
+              <p className="tool-line-query supporting">
+                {[
+                  command.exitCode !== null && t('chat.exitCode', { code: command.exitCode }),
+                  command.ended === 'timedout' && t('chat.commandTimedOut'),
+                  command.ended === 'stopped' && t('chat.commandStopped'),
+                  command.ended === 'toolarge' && t('chat.commandTooLarge'),
+                  command.ended === 'unknown' && t('chat.commandUnknown'),
+                  command.exitCode === null && !command.ended && t('chat.commandNotRun'),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+              {command.output && (
+                <pre className="tool-line-command" dir="ltr">
+                  {command.output}
+                </pre>
+              )}
+            </>
+          )}
           {found && (
             <ol className="tool-line-links">
               {links.map((link) => (

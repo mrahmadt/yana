@@ -34,7 +34,7 @@ export type Theme = 'light' | 'dark';
 
 export const colors: Record<Theme, Record<ColorRole, string>> = {
   light: {
-    canvas: '#ffffff',
+    canvas: '#fcfcfc',
     panel: '#ffffff',
     subtle: '#f4f6f8',
     ink: '#15324c',
