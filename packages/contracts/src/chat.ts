@@ -354,6 +354,23 @@ function mergeTools(current: ToolCall[], next: ToolCall[]): ToolCall[] {
 // Answers and events reach a page in any order, so a page never replaces what it has with what arrives: it keeps the
 // one that says more. A later try wins; within a try an ended reply wins, and of two that are still being written the
 // longer text, with the calls of both.
+// A background ask only ends, never runs again: its line takes an ended state from either copy.
+function withEndedAsks(kept: ChatMessage, other: ChatMessage): ChatMessage {
+  const ended = new Map(
+    other.tools.flatMap((call) =>
+      call.ask?.background && call.ask.background.state !== 'running' ? [[call.id, call.ask.background]] : [],
+    ),
+  );
+  if (!kept.tools.some((call) => call.ask?.background?.state === 'running' && ended.has(call.id))) return kept;
+  return {
+    ...kept,
+    tools: kept.tools.map((call) => {
+      const background = call.ask?.background?.state === 'running' ? ended.get(call.id) : undefined;
+      return background && call.ask ? { ...call, ask: { ...call.ask, background } } : call;
+    }),
+  };
+}
+
 function newer(current: ChatMessage, next: ChatMessage): ChatMessage {
   // A message that waited only stops waiting (it joined, or a reply answered it, or Stop ended it).
   if (current.role === 'user') return current.delivery === 'waiting' && next.delivery !== 'waiting' ? next : current;
@@ -368,7 +385,7 @@ function newer(current: ChatMessage, next: ChatMessage): ChatMessage {
       next.tools.length !== current.tools.length
         ? next.tools.length > current.tools.length
         : current.continuable && !next.continuable;
-    const kept = later ? next : current;
+    const kept = withEndedAsks(later ? next : current, later ? current : next);
     const answered = (later ? current : next).tools.find((call) => call.proposal?.decision);
     if (
       !answered ||
