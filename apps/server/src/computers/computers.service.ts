@@ -14,7 +14,15 @@ import { assistants, computerCalls, computerRemovals, computers, spaces, user } 
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
-import { type ComputerClient, ComputerServiceError, computerClient, type RunResult, type RunSpec } from './client';
+import {
+  type ComputerClient,
+  ComputerServiceError,
+  computerClient,
+  type RunResult,
+  type RunSpec,
+  type ScreenAction,
+  type ScreenAnswer,
+} from './client';
 
 const MINUTE_MS = 60_000;
 // Failures that stay until someone acts; the others (no room, the service away) pass, and the next start tries again.
@@ -22,7 +30,9 @@ const LASTING = new Set(['image', 'docker', 'not-ready', 'not-ours']);
 
 // What the assistant's work on its computer is doing now, for its line in the chat: starting the computer, waiting
 // while the person has control of it, or running.
-export type WorkState = 'starting' | 'waiting' | 'running';
+export type WorkState = 'starting' | 'waiting' | 'queued' | 'running';
+// How long a screen call waits for another one on the same computer.
+const SCREEN_TURN_MS = 120_000;
 
 type RemovalTargets = { assistantIds?: string[]; spaceIds?: string[] };
 
@@ -43,6 +53,11 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   private readonly ending = new Set<string>();
   // Assistants whose computer the person controls now: their work waits until it is handed back.
   private readonly controlled = new Map<string, { done: Promise<void>; release: () => void }>();
+  // Computers whose screen the person used since the assistant's last screen call: its next actions are not done, it
+  // gets the screen as it is now instead.
+  private readonly handedBack = new Set<string>();
+  // The screen's turns, one call at a time on each computer: the end of the last call in line.
+  private readonly screenTurns = new Map<string, Promise<void>>();
   // Always on computers that found no room: logged once until one starts.
   private readonly noRoom = new Set<string>();
   // Assistants whose computer is working for them now, with how many commands: it is not put to sleep under them.
@@ -282,6 +297,58 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     return this.need().screen(assistantId);
   }
 
+  // The assistant's screen tools: its actions on the screen, then a picture of it. One screen call at a time on each
+  // computer: another waits for its turn, two minutes at most. After the person used the screen, the actions are not
+  // done (`handedBack`): the screen is shown as it is now.
+  async screenAct(
+    assistantId: string,
+    actions: ScreenAction[],
+    signal: AbortSignal,
+    state: (now: WorkState) => void,
+  ): Promise<{ answer: ScreenAnswer; handedBack: boolean }> {
+    const before = this.screenTurns.get(assistantId);
+    let end = () => {};
+    const mine = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    const line = (before ?? Promise.resolve()).then(() => mine);
+    this.screenTurns.set(assistantId, line);
+    void line.then(() => {
+      if (this.screenTurns.get(assistantId) === line) this.screenTurns.delete(assistantId);
+    });
+    try {
+      if (before) {
+        state('queued');
+        let timer: NodeJS.Timeout | undefined;
+        const turn = await Promise.race([
+          before.then(() => 'mine' as const),
+          new Promise<'late'>((resolve) => {
+            timer = setTimeout(() => resolve('late'), SCREEN_TURN_MS);
+          }),
+          new Promise<'stopped'>((resolve) => {
+            if (signal.aborted) resolve('stopped');
+            signal.addEventListener('abort', () => resolve('stopped'), { once: true });
+          }),
+        ]);
+        clearTimeout(timer);
+        if (turn === 'stopped') throw new ComputerServiceError('stopped', 'Stopped');
+        if (turn === 'late') throw new ComputerServiceError('busy', 'The screen is busy with other work');
+      }
+      return await this.use(
+        assistantId,
+        state,
+        async () => {
+          const handedBack = this.handedBack.delete(assistantId) && actions.length > 0;
+          const answer = await this.need().screenAct(assistantId, { actions: handedBack ? [] : actions });
+          return { answer, handedBack };
+        },
+        signal,
+      );
+    } finally {
+      end();
+    }
+  }
+
   // Keeps the computer awake while the person's screen view is open. Returns the function that lets it go.
   hold(assistantId: string): () => void {
     this.busy.set(assistantId, (this.busy.get(assistantId) ?? 0) + 1);
@@ -305,6 +372,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
       done,
       release: () => {
         if (this.controlled.get(assistantId) === entry) this.controlled.delete(assistantId);
+        this.handedBack.add(assistantId);
         release();
       },
     };

@@ -23,6 +23,7 @@ export type ToolOutcome = {
   computer?: ToolCall['computer'];
   computerFile?: ToolCall['computerFile'];
   computerNote?: ToolCall['computerNote'];
+  screenPicture?: ToolCall['screenPicture'];
   ask?: ToolCall['ask'];
   // A picture that the call gives the model beside `output`: read when the request is sent, never kept as bytes. And
   // pictures of a PDF's pages, and a PDF as itself, the same way.
