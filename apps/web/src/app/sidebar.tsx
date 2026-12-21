@@ -21,7 +21,7 @@ import {
   Sun,
   UserRound,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { authClient } from '../auth';
@@ -62,6 +62,7 @@ export function AccountMenu({ me }: { me: Me }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [theme, setTheme] = useState<Theme>(savedTheme);
+  const themeLabel = useId();
   const signOut = async () => {
     await authClient.signOut();
     navigate('/sign-in', { replace: true });
@@ -93,25 +94,30 @@ export function AccountMenu({ me }: { me: Me }) {
             </Link>
           )}
           <hr className="menu-separator" />
-          <p className="menu-label">{t('sidebar.theme.title')}</p>
-          {themes.map(({ theme: item, Icon }) => (
-            <button
-              key={item}
-              type="button"
-              role="menuitemradio"
-              aria-checked={item === theme}
-              className="menu-item"
-              onClick={() => {
-                chooseTheme(item);
-                setTheme(item);
-                close();
-              }}
-            >
-              <Icon size={16} aria-hidden="true" />
-              <span className="nav-name">{t(`sidebar.theme.${item}`)}</span>
-              {item === theme && <Check size={16} aria-hidden="true" />}
-            </button>
-          ))}
+          <p className="menu-label" id={themeLabel}>
+            {t('sidebar.theme.title')}
+          </p>
+          {/* biome-ignore lint/a11y/useSemanticElements: a menu groups its radio items with role="group", not a fieldset. */}
+          <div role="group" aria-labelledby={themeLabel} className="menu-group">
+            {themes.map(({ theme: item, Icon }) => (
+              <button
+                key={item}
+                type="button"
+                role="menuitemradio"
+                aria-checked={item === theme}
+                className="menu-item"
+                onClick={() => {
+                  chooseTheme(item);
+                  setTheme(item);
+                  close();
+                }}
+              >
+                <Icon size={16} aria-hidden="true" />
+                <span className="nav-name">{t(`sidebar.theme.${item}`)}</span>
+                {item === theme && <Check size={16} aria-hidden="true" />}
+              </button>
+            ))}
+          </div>
           <hr className="menu-separator" />
           <button type="button" role="menuitem" className="menu-item" onClick={signOut}>
             <LogOut size={16} aria-hidden="true" />
