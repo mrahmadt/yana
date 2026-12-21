@@ -1,0 +1,15 @@
+{
+  "name": "@app/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "swc src -d dist --delete-dir-on-start --strip-leading-paths --ignore \"**/*.test.ts\"",
+    "check": "tsc --noEmit",
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}
