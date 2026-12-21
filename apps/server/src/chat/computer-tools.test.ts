@@ -11,6 +11,7 @@ function setup(results: (RunResult | Error)[], options: { sent?: boolean; asleep
   let used = '';
   const computers = {
     firstSend: async () => options.sent !== true,
+    takeNotice: async () => null,
     async run(_assistant: string, spec: { cwd: string; command: string; timeoutSeconds: number }, _signal, state) {
       runs.push(spec);
       if (options.asleep) {
@@ -21,7 +22,7 @@ function setup(results: (RunResult | Error)[], options: { sent?: boolean; asleep
       if (!next || next instanceof Error) throw next ?? new Error('no result');
       return next;
     },
-  } as Pick<ComputersService, 'firstSend' | 'run'> as ComputersService;
+  } as Pick<ComputersService, 'firstSend' | 'run' | 'takeNotice'> as ComputersService;
   const tool = computerTools({
     computers,
     assistantId: 'a',

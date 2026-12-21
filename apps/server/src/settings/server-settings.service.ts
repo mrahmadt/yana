@@ -10,6 +10,8 @@ import {
   COMPUTER_SIZES,
   type ComputerSettings,
   type ComputerSettingsView,
+  type ComputerSize,
+  type ComputerSizeChoices,
   DEFAULT_COMPUTER_SETTINGS,
   EFFORT_FIELDS,
   EFFORT_LEVELS,
@@ -105,6 +107,30 @@ export class ServerSettingsService {
         `This server has ${machine.cpus} CPUs and ${machine.memoryGb} GB of memory for computers. Choose a smaller size.`,
       );
     await this.settings.update({ computers: { ...input, custom: input.size === 'custom' ? input.custom : null } });
+  }
+
+  // The sizes an assistant's computer may have: the server's default, and each size with what fits this server.
+  async computerSizes(): Promise<ComputerSizeChoices> {
+    const settings = await this.computers();
+    const named = (Object.keys(COMPUTER_SIZES) as (keyof typeof COMPUTER_SIZES)[]).map((size) => ({
+      size: size as ComputerSize,
+      ...COMPUTER_SIZES[size],
+    }));
+    const all = settings.custom ? [...named, { size: 'custom' as const, ...settings.custom }] : named;
+    return {
+      default: settings.size === 'custom' && !settings.custom ? 'standard' : settings.size,
+      sizes: all.map((each) => ({
+        ...each,
+        fits: each.cpus <= settings.machine.cpus && each.memoryGb <= settings.machine.memoryGb,
+      })),
+    };
+  }
+
+  // The CPUs and memory of an assistant's chosen size; null, or a size that is no longer there: the default.
+  async computerSize(choice: ComputerSize | null): Promise<{ cpus: number; memoryGb: number }> {
+    const settings = await this.computers();
+    if (choice === 'custom') return settings.custom ?? sizeOf(settings);
+    return choice ? COMPUTER_SIZES[choice] : sizeOf(settings);
   }
 
   async search(): Promise<SearchSettingsView> {

@@ -1427,6 +1427,7 @@ export function ComputerSettingsPage() {
         <fieldset className="plain-fieldset stack-8">
           <legend className="section-title">{t('settings.computers.sizeTitle')}</legend>
           <p className="supporting">
+            {t('settings.computers.sizeIntro')}{' '}
             {t('settings.computers.machine', { cpus: machine.cpus, memory: machine.memoryGb })}
           </p>
           <div className="size-grid">
