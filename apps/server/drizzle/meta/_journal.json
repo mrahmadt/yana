@@ -414,6 +414,13 @@
       "when": 1797877364926,
       "tag": "0058_screen_pictures",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797880481298,
+      "tag": "0059_plugin_servers",
+      "breakpoints": true
     }
   ]
 }

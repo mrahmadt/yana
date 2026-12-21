@@ -2,8 +2,10 @@ import { type OwnPluginInput, PLUGINS_MAX, type PluginView } from '@app/contract
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { assistantPlugins, assistants, pluginSkills, plugins } from '../db/schema';
-import { DB } from '../tokens';
+import { assistantPlugins, assistants, pluginServers, pluginSkills, plugins, pluginTools } from '../db/schema';
+import type { SecretBox } from '../secret-box';
+import { DB, SECRET_BOX } from '../tokens';
+import { type Headers, type ServerTool, slugFor } from './mcp';
 import type { SkillLine } from './skills';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -15,7 +17,10 @@ export type PluginResult = { plugin: PluginView } | { error: 'full' } | { error:
 // A person's plugins and the assistants that use them. Every call names the person, and reaches only their rows.
 @Injectable()
 export class PluginsService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(SECRET_BOX) private readonly box: SecretBox,
+  ) {}
 
   // `id`: only that plugin.
   async list(userId: string, db: Reader = this.db, id?: string): Promise<PluginView[]> {
@@ -42,7 +47,51 @@ export class PluginsService {
       .where(inArray(pluginSkills.pluginId, ids))
       .orderBy(asc(pluginSkills.name));
     const uses = await db.select().from(assistantPlugins).where(inArray(assistantPlugins.pluginId, ids));
-    return rows.map((row) => ({
+    const servers = await db.select().from(pluginServers).where(inArray(pluginServers.pluginId, ids));
+    const tools = await db
+      .select({
+        pluginId: pluginTools.pluginId,
+        name: pluginTools.name,
+        description: pluginTools.description,
+        readOnly: pluginTools.readOnly,
+        leftOut: pluginTools.leftOut,
+      })
+      .from(pluginTools)
+      .where(inArray(pluginTools.pluginId, ids))
+      .orderBy(asc(pluginTools.name));
+    return rows.map((row) => {
+      const server = servers.find((each) => each.pluginId === row.id);
+      return {
+        ...this.view(row, skills, uses),
+        ...(server && {
+          server: {
+            address: server.address,
+            hasKey: server.headers !== null,
+            serverName: server.serverName,
+            lastError: server.lastError,
+            lastErrorAt: server.lastErrorAt?.toISOString() ?? null,
+          },
+          tools: tools
+            .filter((tool) => tool.pluginId === row.id)
+            .map(({ name, description, readOnly, leftOut }) => ({ name, description, readOnly, leftOut })),
+        }),
+      };
+    });
+  }
+
+  private view(
+    row: typeof plugins.$inferSelect,
+    skills: {
+      pluginId: string;
+      id: string;
+      name: string;
+      description: string;
+      instructions: string;
+      files: string[];
+    }[],
+    uses: { pluginId: string; assistantId: string }[],
+  ): PluginView {
+    return {
       id: row.id,
       kind: row.kind,
       name: row.name,
@@ -54,7 +103,122 @@ export class PluginsService {
       assistants: uses.filter((use) => use.pluginId === row.id).map((use) => use.assistantId),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
-    }));
+    };
+  }
+
+  // A server plugin, with the tools read from it. Under the person's row lock, as `create`.
+  async addServer(
+    userId: string,
+    input: { name: string; address: string; headers: Headers | null; tools: ServerTool[] },
+  ): Promise<PluginResult> {
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`select 1 from "user" where id = ${userId} for no key update`);
+      const owned = await tx.select({ slug: plugins.slug }).from(plugins).where(eq(plugins.userId, userId));
+      if (owned.length >= PLUGINS_MAX) return { error: 'full' as const };
+      const slug = slugFor(
+        input.name,
+        owned.map((row) => row.slug),
+      );
+      const [row] = await tx
+        .insert(plugins)
+        .values({ userId, kind: 'server', name: input.name, source: input.address, slug })
+        .returning();
+      if (!row) throw new Error('The plugin was not saved');
+      await tx.insert(pluginServers).values({
+        pluginId: row.id,
+        address: input.address,
+        headers: input.headers ? this.box.sealJson(input.headers) : null,
+        serverName: input.name,
+      });
+      if (input.tools.length > 0)
+        await tx.insert(pluginTools).values(
+          input.tools.map((tool) => ({
+            pluginId: row.id,
+            name: tool.name,
+            description: tool.description,
+            schema: tool.schema,
+            readOnly: tool.readOnly,
+            hash: tool.hash,
+            leftOut: tool.leftOut,
+          })),
+        );
+      return { plugin: (await this.one(userId, row.id, tx)) as PluginView };
+    });
+  }
+
+  // The server tools an assistant may be offered, by plugin slug then tool name: only the usable ones.
+  async serverTools(assistantId: string, db: Pick<Db, 'select'> = this.db) {
+    return db
+      .select({
+        id: pluginTools.id,
+        pluginId: plugins.id,
+        plugin: plugins.name,
+        slug: plugins.slug,
+        name: pluginTools.name,
+        description: pluginTools.description,
+        schema: pluginTools.schema,
+        hash: pluginTools.hash,
+      })
+      .from(pluginTools)
+      .innerJoin(plugins, eq(plugins.id, pluginTools.pluginId))
+      .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, plugins.id))
+      .where(and(eq(assistantPlugins.assistantId, assistantId), sql`${pluginTools.leftOut} is null`))
+      .orderBy(asc(plugins.slug), asc(pluginTools.name));
+  }
+
+  // The saved description and schema of server tools, by id.
+  async toolDefinitions(ids: string[], db: Pick<Db, 'select'> = this.db) {
+    if (ids.length === 0) return new Map<string, { description: string; schema: Record<string, unknown> }>();
+    const rows = await db
+      .select({ id: pluginTools.id, description: pluginTools.description, schema: pluginTools.schema })
+      .from(pluginTools)
+      .where(inArray(pluginTools.id, ids));
+    return new Map(rows.map((row) => [row.id, { description: row.description, schema: row.schema }]));
+  }
+
+  // A server as a call reaches it: only while it is the person's and the assistant uses it. Null otherwise.
+  async serverFor(userId: string, assistantId: string, pluginId: string) {
+    const [row] = await this.db
+      .select({ address: pluginServers.address, headers: pluginServers.headers })
+      .from(pluginServers)
+      .innerJoin(plugins, eq(plugins.id, pluginServers.pluginId))
+      .innerJoin(
+        assistantPlugins,
+        and(eq(assistantPlugins.pluginId, plugins.id), eq(assistantPlugins.assistantId, assistantId)),
+      )
+      .where(and(eq(pluginServers.pluginId, pluginId), eq(plugins.userId, userId)));
+    if (!row) return null;
+    return { address: row.address, headers: row.headers ? this.box.openJson<Headers>(row.headers) : {} };
+  }
+
+  // The header values of the servers an assistant uses, to take out of what tools give the model.
+  async serverSecrets(assistantId: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ headers: pluginServers.headers })
+      .from(pluginServers)
+      .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, pluginServers.pluginId))
+      .where(eq(assistantPlugins.assistantId, assistantId));
+    return rows.flatMap((row) => {
+      if (!row.headers) return [];
+      try {
+        return Object.values(this.box.openJson<Headers>(row.headers)).flatMap((value) => [
+          value,
+          ...(value.split(/\s+/).slice(1) as string[]),
+        ]);
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  // The last error a call to a server met, or null once a call worked again.
+  async noteServer(pluginId: string, error: string | null): Promise<void> {
+    await this.db
+      .update(pluginServers)
+      .set({ lastError: error, lastErrorAt: error ? new Date() : null })
+      .where(
+        and(eq(pluginServers.pluginId, pluginId), error ? undefined : sql`${pluginServers.lastError} is not null`),
+      );
   }
 
   async one(userId: string, id: string, db: Reader = this.db): Promise<PluginView | null> {

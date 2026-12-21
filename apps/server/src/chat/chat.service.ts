@@ -80,6 +80,7 @@ import { openWorkTools } from '../open-work/tools';
 import { PlacesService } from '../places/places.service';
 import { placesTools } from '../places/tools';
 import { PluginsService } from '../plugins/plugins.service';
+import { chooseServerTools, type ServerChoice, serverRunTools } from '../plugins/server-tools';
 import { copySkillFiles } from '../plugins/skill-copy';
 import { loadSkillTool, type SkillList, skillsBlock, skillsThatFit } from '../plugins/skills';
 import { kindOf } from '../quiet-errors';
@@ -89,7 +90,7 @@ import { outsideCall, routineTool } from '../routines/tool';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
-import { VaultTools } from '../vault/tools';
+import { hidden, VaultTools } from '../vault/tools';
 import {
   cutAtLeast,
   documentsSent,
@@ -260,7 +261,12 @@ type Run = {
     // The skills listed in the instructions, as the reply read them when it started (within their share of the window),
     // with the window of OPEN_WORK_MIN_WINDOW. Missing with none, or on a reply begun on a build without skills.
     skills?: SkillList;
+    // The server tools offered, as the reply chose them when it started (with the window of OPEN_WORK_MIN_WINDOW).
+    // Missing with none, or on a reply begun on a build without them.
+    servers?: ServerChoice[];
   };
+  // Closes the connections to servers that the reply's calls opened.
+  closeServers?: () => Promise<void>;
   // Requests for approval made so far, in order (the same order when a recovered reply makes them again); the tools
   // the person did not allow, refused by code for the rest of the reply; and whether the reply ends after this step,
   // with no other model call (Stop, or a request that no one answered).
@@ -923,6 +929,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       Math.min(FIXED_ALLOWANCE, Math.floor(room / 4)) -
       (await this.openWorkCost(chat, model, tokensOf, db)) -
       (await this.skillsCost(chat, model, tokensOf, db)) -
+      (await this.serversCost(chat, model, tokensOf, db)) -
       this.aboutYouCost(chat, model, tokensOf) -
       this.placesCost(chat, model, tokensOf) -
       (mode === 'basic' ? await this.notesCost(chat, tokensOf, db) : 0) -
@@ -1032,6 +1039,32 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   private async skillList(assistantId: string, window: number, db?: Reader) {
     const lines = await this.plugins.skillLines(assistantId, db);
     return lines.length > 0 ? skillsThatFit(lines, window, rawTokens) : undefined;
+  }
+
+  // The server tools a reply offers; undefined with none.
+  private async serverChoices(assistantId: string, db?: Reader) {
+    const chosen = chooseServerTools(await this.plugins.serverTools(assistantId, db));
+    return chosen.length > 0 ? chosen : undefined;
+  }
+
+  // What server tools add to a reply's request, as skills': their definitions.
+  private async serversCost(chat: ChatRow, model: Model, tokensOf: (part: string) => number, db: Reader) {
+    if (model.window < OPEN_WORK_MIN_WINDOW) return 0;
+    const chosen = await this.serverChoices(chat.assistantId, db);
+    if (!chosen) return 0;
+    const { tools } = serverRunTools({
+      choices: chosen,
+      definitions: await this.plugins.toolDefinitions(
+        chosen.map((each) => each.toolId),
+        db,
+      ),
+      server: async () => null,
+      noted: async () => {},
+      allowLoopback: false,
+      maxChars: () => 0,
+      used: () => {},
+    });
+    return tokensOf(toolsTextOf(tools));
   }
 
   // What skills add to a reply's request, as open work's: the list and load_skill.
@@ -1983,6 +2016,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   private forget(run: Run): void {
     if (this.runs.get(run.id) === run) this.runs.delete(run.id);
+    void run.closeServers?.();
   }
 
   private start(run: Run, chat: ChatRow, reply: MessageRow): void {
@@ -2915,6 +2949,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         !group && run.model.window >= OPEN_WORK_MIN_WINDOW
           ? await this.skillList(assistant.id, run.model.window)
           : undefined,
+      servers: !group && run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.serverChoices(assistant.id) : undefined,
     }));
     // "@Name" reaches the other assistants on any model; the list and the tool only with a window where they fit.
     const roster = run.choices.team?.length && !followUp ? run.choices.team : undefined;
@@ -2956,7 +2991,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // still free, so that many reads still leave room for the answer.
     let pageRoom = 32_000;
     // The space's vault values, taken out of whatever a tool gives the model.
-    const hide = await this.vault.hider(space.id);
+    const vaultHide = await this.vault.hider(space.id);
+    // And the keys of the servers this assistant uses.
+    const serverSecrets = run.choices.servers?.length ? await this.plugins.serverSecrets(assistant.id) : [];
+    const hide = serverSecrets.length ? (text: string) => hidden(vaultHide(text), serverSecrets) : vaultHide;
     const askContext = roster && {
       userId: person.id,
       spaceId: space.id,
@@ -2998,6 +3036,21 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       (taskHasAttachment || earlierRead || run.outsideRead || run.sources.length || run.tools.some(outside)
         ? 'Ask the person to request this change separately, without reading outside material.'
         : null);
+    await run.closeServers?.();
+    const servers =
+      run.choices.servers?.length &&
+      serverRunTools({
+        choices: run.choices.servers,
+        definitions: await this.plugins.toolDefinitions(run.choices.servers.map((each) => each.toolId)),
+        server: (pluginId) => this.plugins.serverFor(person.id, assistant.id, pluginId),
+        noted: (pluginId, error) => this.plugins.noteServer(pluginId, error && hide(error)),
+        allowLoopback: this.config.WEB_ALLOW_LOOPBACK === true,
+        maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
+        used: (text) => {
+          pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
+        },
+      });
+    if (servers) run.closeServers = servers.close;
     const runTools: Record<string, RunTool> = {
       ...(run.choices.practice && practiceTools()),
       ...(askTool && { ask_assistant: askTool }),
@@ -3028,6 +3081,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           },
         }),
       }),
+      ...(servers && servers.tools),
       ...(run.choices.reminderAt && {
         routine: routineTool(
           this.routines,
