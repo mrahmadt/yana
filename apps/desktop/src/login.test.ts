@@ -10,6 +10,9 @@ describe('autostartEntry', () => {
     );
   });
   it('keeps a path with spaces and quotes whole', () => {
-    expect(autostartEntry('/home/a b/Yana "x"/yana$1')).toContain('Exec="/home/a b/Yana \\"x\\"/yana\\$1" --hidden');
+    expect(autostartEntry('/home/a b/Yana "x"/yana$1')).toContain(
+      'Exec="/home/a b/Yana \\\\"x\\\\"/yana\\\\$1" --hidden',
+    );
+    expect(autostartEntry('/opt/100%/yana')).toContain('Exec="/opt/100%%/yana" --hidden');
   });
 });

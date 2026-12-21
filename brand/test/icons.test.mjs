@@ -119,3 +119,33 @@ test('desktop tray icons: the micro kite, one colour for the macOS menu bar', ()
     assert.equal(pngInfo(file(rel)).colorType, 6, `${rel} has an alpha channel`);
   }
 });
+
+test('the menu bar template is black on transparency', async () => {
+  for (const rel of ['desktop/trayTemplate.png', 'desktop/trayTemplate@2x.png']) {
+    const png = file(rel);
+    const { width, height } = pngInfo(png);
+    const page = await raster.page(`<!doctype html><img src="data:image/png;base64,${png.toString('base64')}">`);
+    const coloured = await page.evaluate(
+      ([w, h]) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const context = canvas.getContext('2d');
+        context.drawImage(document.querySelector('img'), 0, 0);
+        const data = context.getImageData(0, 0, w, h).data;
+        let shown = 0;
+        let notBlack = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] === 0) continue;
+          shown += 1;
+          if (data[i] || data[i + 1] || data[i + 2]) notBlack += 1;
+        }
+        return { shown, notBlack };
+      },
+      [width, height],
+    );
+    await page.close();
+    assert.ok(coloured.shown > 0, `${rel} is empty`);
+    assert.equal(coloured.notBlack, 0, `${rel} has pixels that are not black`);
+  }
+});

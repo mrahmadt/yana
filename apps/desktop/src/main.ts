@@ -152,6 +152,9 @@ function showWindow(first?: ConnectStart): void {
   mainWindow.show();
   mainWindow.focus();
   if (first) showConnect(first);
+  // Hidden since the server could not be reached (a start at login before the network was up): try it again now.
+  else if (connectStart.mode === 'unreachable' && mainWindow.webContents.getURL().startsWith(CONNECT_PAGE))
+    showServer();
 }
 
 // Opens the app's page to enter another server, with the current one filled in.
@@ -174,7 +177,11 @@ function openWindow(first?: ConnectStart, hidden = false): void {
     show: !hidden,
     webPreferences: SECURE,
   });
-  if (place?.maximized && !hidden) mainWindow.maximize();
+  if (place?.maximized) {
+    // A hidden window is maximized when it is first shown.
+    if (hidden) mainWindow.once('show', () => mainWindow?.maximize());
+    else mainWindow.maximize();
+  }
   // Where the window is when it closes is where it opens next time. Unless Yana is quitting, it only hides.
   mainWindow.on('close', (event) => {
     if (!mainWindow) return;
@@ -251,10 +258,13 @@ app.whenReady().then(() => {
   tray = createTray({ open: () => showWindow(), changeServer });
   // For checks by hand through the inspector of a development copy.
   if (!app.isPackaged) Object.assign(globalThis, { yanaDesktop: { tray } });
-  openWindow(undefined, startedAtLogin());
+  // Hidden at login only when there is a server to open; else the person is asked for one.
+  openWindow(undefined, startedAtLogin() && server !== null);
   app.on('second-instance', () => showWindow());
   // The Dock icon, or opening Yana again from Finder, shows the window.
-  app.on('activate', () => showWindow());
+  app.on('activate', (_event, hasVisibleWindows) => {
+    if (!hasVisibleWindows) showWindow();
+  });
 });
 
 app.on('before-quit', () => {
