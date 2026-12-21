@@ -1,5 +1,13 @@
-import { OwnPluginSchema, PLUGINS_MAX, type PluginView } from '@app/contracts';
 import {
+  GitHubAddressSchema,
+  GitHubAddSchema,
+  type GitHubPreview,
+  OwnPluginSchema,
+  PLUGINS_MAX,
+  type PluginView,
+} from '@app/contracts';
+import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -17,6 +25,7 @@ import {
 } from '@nestjs/common';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { GitHubProblem, gitHubAddress, readGitHub } from './github';
 import { type Clash, type PluginResult, PluginsService } from './plugins.service';
 
 const GONE = 'This plugin no longer exists';
@@ -46,6 +55,35 @@ export class PluginsController {
   @Post()
   async create(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PluginView> {
     return answer(await this.plugins.create(userOf(request), parseBody(OwnPluginSchema, body)));
+  }
+
+  // What a GitHub address holds, read at its newest commit, before it is added.
+  @Post('github/preview')
+  @HttpCode(200)
+  async gitHubPreview(@Body() body: unknown): Promise<GitHubPreview> {
+    const read = await readFrom(parseBody(GitHubAddressSchema, body).address, null);
+    return {
+      ...read,
+      skills: read.skills.map((skill) => ({
+        name: skill.name,
+        description: skill.description,
+        files: Object.keys(skill.files).sort(),
+      })),
+    };
+  }
+
+  // Adds the skills of a GitHub address at the commit and folder its preview read, pinned there.
+  @Post('github')
+  async gitHubAdd(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PluginView> {
+    const input = parseBody(GitHubAddSchema, body);
+    const read = await readFrom(input.address, { commit: input.commit, folder: input.folder });
+    return answer(
+      await this.plugins.create(
+        userOf(request),
+        { name: read.name, skills: read.skills },
+        { source: read.source, commit: read.commit },
+      ),
+    );
   }
 
   @Put(':id')
@@ -94,3 +132,17 @@ export class PluginsController {
 }
 
 const userOf = (request: AuthedRequest) => request.user?.id ?? '';
+
+async function readFrom(text: string, at: { commit: string; folder: string } | null) {
+  const address = gitHubAddress(text);
+  if (!address)
+    throw new BadRequestException(
+      'Enter the address of a GitHub repository or folder, as https://github.com/owner/repository.',
+    );
+  try {
+    return await readGitHub(address, at);
+  } catch (error) {
+    if (error instanceof GitHubProblem) throw new BadRequestException(error.message);
+    throw error;
+  }
+}

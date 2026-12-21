@@ -108,7 +108,7 @@ function OwnPage({
             <bdi>{plugin.name}</bdi>
           </h1>
           <div className="row">
-            <TierBadge tier="own" />
+            <TierBadge tier={plugin.kind} />
           </div>
         </div>
       </div>
@@ -139,11 +139,23 @@ function OwnPage({
                     {skill.instructions}
                   </p>
                 </Disclosure>
+                {skill.files.length > 0 && (
+                  <Disclosure label={t('plugins.includes.files', { count: skill.files.length })}>
+                    <ul className="stack-4">
+                      {skill.files.map((file) => (
+                        <li key={file}>
+                          <code className="plugin-tool">{file}</code>
+                        </li>
+                      ))}
+                    </ul>
+                  </Disclosure>
+                )}
               </span>
             </li>
           ))}
         </ul>
       </section>
+      {plugin.kind === 'github' && <GitHubAbout plugin={plugin} />}
       {editing && <SkillDialog plugin={plugin} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} />}
       {removing && <RemoveDialog plugin={plugin} onClose={() => setRemoving(false)} onRemoved={() => navigate(base)} />}
     </div>
@@ -324,6 +336,38 @@ function About({ plugin }: { plugin: CatalogPlugin }) {
             <dd>{plugin.license}</dd>
           </>
         )}
+      </dl>
+    </section>
+  );
+}
+
+// Where a plugin from GitHub came from, and the commit it is pinned at.
+function GitHubAbout({ plugin }: { plugin: PluginView }) {
+  const { t } = useTranslation();
+  return (
+    <section className="stack-8">
+      <h2>{t('plugins.about.title')}</h2>
+      <dl className="plugin-facts">
+        <dt>{t('plugins.about.source')}</dt>
+        <dd>
+          <OutLink href={plugin.source}>
+            <Trans
+              i18nKey="plugins.about.sourceLink"
+              values={{ address: plugin.source.replace(/^https:\/\//, '') }}
+              components={{ address: <bdi /> }}
+            />
+          </OutLink>
+        </dd>
+        {plugin.commit && (
+          <>
+            <dt>{t('plugins.about.commit')}</dt>
+            <dd>
+              <code>{plugin.commit.slice(0, 7)}</code>
+            </dd>
+          </>
+        )}
+        <dt>{t('plugins.about.added')}</dt>
+        <dd>{formatDate(plugin.createdAt, { dateStyle: 'medium' })}</dd>
       </dl>
     </section>
   );
