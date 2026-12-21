@@ -2228,6 +2228,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         // A tool's whole outcome comes with its result, also when DBOS replays a saved step without running it. The
         // provider may only say what it did with its result.
         const id = part.id;
+        if (part.type === 'tool-error' && !run.outcomes.has(id))
+          this.logger.warn(
+            `A ${run.tools.find((call) => call.id === id)?.name ?? 'tool'} call failed: ${String(part.error).slice(0, 300)}`,
+          );
         if (part.type === 'tool-result' && !run.outcomes.has(id)) {
           const outcome = part.output as (ToolOutcome & { name?: string }) | undefined;
           const call = run.tools.find((call) => call.id === id);
