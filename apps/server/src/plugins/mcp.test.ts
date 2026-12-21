@@ -44,8 +44,8 @@ describe('server tools', () => {
       slug: 'p',
       name: n < 2 ? 'same.name' : `tool${n}`,
       hash: 'h',
-      rule: 'ask' as const,
       readOnly: false,
+      accounts: [{ id: 'a', label: '', rule: 'ask' as const }],
     }));
     const chosen = chooseServerTools(rows);
     expect(chosen).toHaveLength(20);
@@ -127,27 +127,27 @@ describe('server tools', () => {
             readOnly,
           },
         ],
-        definitions: new Map(),
-        server: async () => null,
+        definitions: new Map([['id', { description: 'd', schema: { type: 'object' } }]]),
+        account: async () => null,
         noted: async () => {},
         allowLoopback: false,
         maxChars: () => 0,
         used: () => {},
       }).tools.p__t?.approval;
-    const quiet = { outside: false, always: false };
+    const quiet = { outside: false, always: new Set<string>() };
     expect(tools(undefined)?.({}, quiet)).toMatchObject({ pluginToolId: 'id' });
     expect(tools('ask')?.({}, quiet)?.again).toBeUndefined();
     expect(tools('allow')?.({}, quiet)).toBeNull();
-    expect(tools('allow')?.({}, { outside: true, always: false })).toMatchObject({ again: true });
-    expect(tools('allow', true)?.({}, { outside: true, always: false })).toBeNull();
-    expect(tools('ask')?.({}, { outside: false, always: true })).toBeNull();
+    expect(tools('allow')?.({}, { outside: true, always: new Set<string>() })).toMatchObject({ again: true });
+    expect(tools('allow', true)?.({}, { outside: true, always: new Set<string>() })).toBeNull();
+    expect(tools('ask')?.({}, { outside: false, always: new Set(['p__t:']) })).toBeNull();
   });
 
   it('treats a tool accepted with another definition since the reply began as gone', async () => {
     const { tools } = serverRunTools({
       choices: [{ name: 'p__t', toolId: 'id', pluginId: 'p', plugin: 'P', tool: 't', hash: 'old' }],
       definitions: new Map([['id', { description: 'd', schema: { type: 'object' }, hash: 'new' }]]),
-      server: async () => null,
+      account: async () => null,
       noted: async () => {},
       allowLoopback: false,
       maxChars: () => 0,
@@ -155,5 +155,49 @@ describe('server tools', () => {
     });
     const outcome = await tools.p__t?.run({}, { signal: new AbortController().signal });
     expect(outcome?.summary).toBe('t of P is no longer available');
+  });
+
+  it('with two accounts, takes the account by its label, asks per account, and refuses another label', async () => {
+    const { tools } = serverRunTools({
+      choices: [
+        {
+          name: 'p__t',
+          toolId: 'id',
+          pluginId: 'p',
+          plugin: 'P',
+          tool: 't',
+          hash: 'h',
+          readOnly: false,
+          accounts: [
+            { id: 'w', label: 'Work', rule: 'allow' },
+            { id: 'h', label: 'Home', rule: 'ask' },
+          ],
+        },
+      ],
+      definitions: new Map([
+        ['id', { description: 'd', schema: { type: 'object', properties: { q: { type: 'string' } } } }],
+      ]),
+      account: async () => null,
+      noted: async () => {},
+      allowLoopback: false,
+      maxChars: () => 0,
+      used: () => {},
+    });
+    const tool = tools.p__t;
+    expect(tool?.description).toContain('Accounts: Work, Home.');
+    expect(tool?.input.safeParse({ q: 'x' }).success).toBe(false);
+    expect(tool?.input.safeParse({ q: 'x', account: 'Elsewhere' }).success).toBe(false);
+    expect(tool?.input.safeParse({ q: 'x', account: 'Work' }).success).toBe(true);
+    const quiet = { outside: false, always: new Set<string>() };
+    expect(tool?.approval?.({ q: 'x', account: 'Work' }, quiet)).toBeNull();
+    expect(tool?.approval?.({ q: 'x', account: 'Home' }, quiet)).toEqual({
+      action: 'use t of P (Home)',
+      detail: '{"q":"x"}',
+      pluginToolId: 'id',
+      pluginAccountId: 'h',
+    });
+    expect(tool?.approval?.({ q: 'x', account: 'Home' }, { outside: false, always: new Set(['p__t:h']) })).toBeNull();
+    const outcome = await tool?.run({ q: 'x', account: 'Elsewhere' }, { signal: new AbortController().signal });
+    expect(outcome?.output).toEqual({ error: 'Name one of these accounts of P in "account": Work, Home.' });
   });
 });

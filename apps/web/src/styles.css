@@ -5242,6 +5242,20 @@ a.file-row-name:hover {
   overflow-wrap: anywhere;
 }
 
+/* A server tool's rules on each of several accounts, under it: the account's label above its choice. */
+.plugin-rules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
+  padding-block-start: var(--space-4);
+}
+
+.plugin-rule-account {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 /* A server tool's rule, beside it in its row. */
 .plugin-rule {
   inline-size: auto;

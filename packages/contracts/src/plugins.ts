@@ -54,7 +54,7 @@ export type PluginSkillView = { id: string; name: string; description: string; i
 // What a call of a server's tool does: asks on the card, runs without asking, or the tool is not offered.
 export const TOOL_RULES = ['ask', 'allow', 'block'] as const;
 export type ToolRule = (typeof TOOL_RULES)[number];
-export const ToolRuleSchema = z.object({ rule: z.enum(TOOL_RULES) });
+export const ToolRuleSchema = z.object({ rule: z.enum(TOOL_RULES), accountId: z.uuid() });
 
 // A server's tool. `id` and `rule` once it is saved (not in a preview).
 export type PluginToolView = {
@@ -63,7 +63,8 @@ export type PluginToolView = {
   readOnly: boolean;
   leftOut: string | null;
   id?: string;
-  rule?: ToolRule;
+  // Its rule on each of the server's accounts, by account id.
+  rules?: Record<string, ToolRule>;
 };
 
 export type PluginView = {
@@ -77,7 +78,9 @@ export type PluginView = {
   // met; its tools.
   server?: {
     address: string;
-    hasKey: boolean;
+    // Its accounts, oldest first: the label the person typed (empty while it is the only one) and whether a key is
+    // saved.
+    accounts: { id: string; label: string; hasKey: boolean }[];
     serverName: string;
     lastError: string | null;
     lastErrorAt: string | null;
@@ -109,25 +112,26 @@ export type GitHubPreview = {
   problems: string[];
 };
 
+// One header for a key, as a server asks for it.
+const KeyHeaderSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9-]{1,100}$/, 'Use letters, digits and hyphens in the header name')
+    .refine(
+      (name) =>
+        !/^(host|content-length|content-type|connection|transfer-encoding|accept|mcp-session-id|mcp-protocol-version)$/i.test(
+          name,
+        ),
+      'This header is set by Yana itself',
+    ),
+  value: z.string().trim().min(1).max(4_000),
+});
+
 // A server by address, with one header for a key when it needs one.
 export const ServerAddSchema = z.object({
   address: z.string().trim().min(1).max(500),
-  header: z
-    .object({
-      name: z
-        .string()
-        .trim()
-        .regex(/^[A-Za-z0-9-]{1,100}$/, 'Use letters, digits and hyphens in the header name')
-        .refine(
-          (name) =>
-            !/^(host|content-length|content-type|connection|transfer-encoding|accept|mcp-session-id|mcp-protocol-version)$/i.test(
-              name,
-            ),
-          'This header is set by Yana itself',
-        ),
-      value: z.string().trim().min(1).max(4_000),
-    })
-    .optional(),
+  header: KeyHeaderSchema.optional(),
 });
 export type ServerAddInput = z.output<typeof ServerAddSchema>;
 
@@ -144,3 +148,20 @@ export type ServerCheck = {
   seen: string;
 };
 export const ServerAcceptSchema = z.object({ seen: z.string().regex(/^[0-9a-f]{64}$/) });
+
+// An account's label: what the person calls it, and what the assistant names it by.
+export const ACCOUNT_LABEL_MAX = 40;
+const AccountLabelSchema = z
+  .string()
+  .transform((text) => text.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').replace(/\s+/g, ' ').trim())
+  .pipe(z.string().min(1, 'Give the account a label').max(ACCOUNT_LABEL_MAX));
+
+// Another account of a server: its label, and its key header. `firstLabel`: a label for the only account so far, when
+// it has none (with two, every account has one).
+export const AccountAddSchema = z.object({
+  label: AccountLabelSchema,
+  header: KeyHeaderSchema.optional(),
+  firstLabel: AccountLabelSchema.optional(),
+});
+export type AccountAddInput = z.output<typeof AccountAddSchema>;
+export const AccountRenameSchema = z.object({ label: AccountLabelSchema });
