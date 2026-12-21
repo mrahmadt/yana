@@ -13,24 +13,9 @@ export function CommandDescription({ command }: { command: Command }) {
   );
 }
 
-// Suggestions edit the draft. Only submitting a complete command runs an action.
-export function useCommandMenu(
-  box: RefObject<HTMLTextAreaElement | null>,
-  draft: string,
-  setDraft: (text: string) => void,
-  disabled: (command: Command | null) => boolean,
-  run: (command: Command, argument: string) => void,
-) {
-  const { t } = useTranslation();
-  const id = useId();
-  const list = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [index, setIndex] = useState(-1);
-  const match = commandDraft(draft);
-  const options = match?.options ?? [];
-  const visible = open && options.length > 0;
-  const selected = visible ? options[index] : undefined;
-  // A phone's keyboard can pan the visible area without shrinking the page. Keep the top of the picker in view.
+// A phone's keyboard can pan the visible area without shrinking the page. Keep the top of the picker in view, and its
+// chosen row.
+export function useMenuInView(list: RefObject<HTMLDivElement | null>, visible: boolean, selected: unknown) {
   useLayoutEffect(() => {
     const viewport = window.visualViewport;
     const menu = list.current;
@@ -49,11 +34,31 @@ export function useCommandMenu(
       viewport.removeEventListener('scroll', fit);
       window.removeEventListener('scroll', fit);
     };
-  }, [visible]);
+  }, [list, visible]);
 
   useLayoutEffect(() => {
     if (selected) list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [selected]);
+  }, [list, selected]);
+}
+
+// Suggestions edit the draft. Only submitting a complete command runs an action.
+export function useCommandMenu(
+  box: RefObject<HTMLTextAreaElement | null>,
+  draft: string,
+  setDraft: (text: string) => void,
+  disabled: (command: Command | null) => boolean,
+  run: (command: Command, argument: string) => void,
+) {
+  const { t } = useTranslation();
+  const id = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [index, setIndex] = useState(-1);
+  const match = commandDraft(draft);
+  const options = match?.options ?? [];
+  const visible = open && options.length > 0;
+  const selected = visible ? options[index] : undefined;
+  useMenuInView(list, visible, selected);
 
   function change(text: string) {
     setDraft(text);

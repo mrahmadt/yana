@@ -109,7 +109,8 @@ export type ToolCall = {
   // answer's message. With no decision, the card waits. `replaces`: the piece of About you that `content` changes.
   aboutYou?: AboutYouCard;
   // A call of the main assistant that asked another assistant of its space: who, and its answer once it came.
-  ask?: { assistantId: string; name: string; answer?: string };
+  // `direct`: the person asked it, with "@Name" at the start of their message.
+  ask?: { assistantId: string; name: string; answer?: string; direct?: true };
   // A command on the assistant's computer (`computer_run`): the whole command, how it ended and the end of its output,
   // with the space's vault values taken out.
   computer?: ComputerRun;
@@ -124,6 +125,17 @@ export type ComputerRun = {
   // but its result did not come back).
   ended?: 'timedout' | 'stopped' | 'toolarge' | 'unknown';
 };
+
+// The names of the space's other assistants as the main assistant and "@Name" choose them, in the space's order: a
+// name that two assistants share gets its place, as "Travel (2)".
+export function teamLabels(names: string[]): string[] {
+  const seen = new Map<string, number>();
+  return names.map((name) => {
+    const count = (seen.get(name) ?? 0) + 1;
+    seen.set(name, count);
+    return count === 1 ? name : `${name} (${count})`;
+  });
+}
 
 export type AboutYouCard = { id: string; content: string; replaces?: string; decision?: AboutYouDecision };
 export const ABOUT_YOU_DECISIONS = ['added', 'dismissed'] as const;
@@ -173,12 +185,14 @@ export type RoutineMessage =
     }
   | {
       // The space's main assistant asked this assistant to do a piece of work: `task` is what it asked, the message's
-      // text is the answer. `askId` names the ask once (the main assistant's reply and its call).
+      // text is the answer. `askId` names the ask once (the main assistant's reply and its call). `direct`: the person
+      // asked it in the main assistant's chat, with "@Name".
       kind: 'ask';
       askId: string;
       fromId: string;
       fromName: string;
       task: string;
+      direct?: true;
     }
   | {
       kind: 'work';
