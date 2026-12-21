@@ -495,6 +495,45 @@ export default interface Resources {
       "viewNamed": "View {{name}}",
       "writtenBy": "Written by {{name}}"
     },
+    "groups": {
+      "cancelReply": "Cancel reply",
+      "chatOf": "Chat of the group {{name}}",
+      "delete": {
+        "action": "Delete group",
+        "body": "The group’s messages are deleted. Its assistants stay, with their memory and their own chats.",
+        "title": "Delete {{name}}?"
+      },
+      "emptyHint": "Type @ to name who answers. With no name, {{name}} answers.",
+      "formerMember": "An assistant that left the group",
+      "gone": "This group no longer exists.",
+      "listOf": "Groups of {{name}}",
+      "loading": "Loading groups…",
+      "message": "Message the group {{name}}",
+      "new": {
+        "assistants": "Assistants",
+        "assistantsHint": "Choose {{min}} to {{max}}.",
+        "create": "Create group",
+        "intro": "A group is one chat with several of your assistants. Each answers as itself.",
+        "name": "Name",
+        "namePlaceholder": "Istanbul trip",
+        "newAssistant": "Make another assistant",
+        "title": "New group",
+        "tooFew": "A group needs at least two assistants, and this space has one."
+      },
+      "noCommands": "A group’s chat has no commands yet.",
+      "placeholder": "Message the group. Type @ to name who answers.",
+      "quoteOf": "{{name}}:",
+      "rename": {
+        "action": "Rename",
+        "title": "Rename group"
+      },
+      "replyTo": "Reply to {{name}}",
+      "replyToFormer": "Reply to an assistant that left the group",
+      "replyingTo": "Replying to {{name}}:",
+      "replyingToFormer": "Replying to an assistant that left the group:",
+      "secret": "The assistants in this group would see it, and it would stay in this chat.",
+      "title": "Groups"
+    },
     "kite": {
       "automatic": "Automatic kite",
       "colours": {
@@ -532,10 +571,6 @@ export default interface Resources {
         "text": "Your personal computer, your spaces' computers and assistants' own computers, with their size and files.",
         "title": "Computers"
       },
-      "groups": {
-        "text": "Chat with several of your assistants at once. Each works as in its own chat, and they can ask each other for help.",
-        "title": "Groups"
-      },
       "notifications": {
         "text": "What reaches your phone and when.",
         "title": "Notifications"
@@ -546,24 +581,32 @@ export default interface Resources {
       }
     },
     "memory": {
-      "addFact": "Add a fact",
-      "addFactHint": "What {{name}} should know about you. {{used}} of {{max}} characters",
-      "advancedIntro": "{{name}} keeps facts about you and recalls the ones that fit what you write. It saves them when you ask, and learns them from what you tell it; each one shows under the reply. Keep passwords and codes out of memory. Only you can see these facts.",
+      "addFact": "Add to memory",
+      "advancedIntro": "{{name}} remembers things about you, from what you tell it and what you ask it to save. Only you can see them. Keep passwords and codes out of memory.",
       "basicIntro": "{{name}} keeps short notes about you, one to a line, and reads them in every reply. It saves a note when you tell it something lasting, or ask it to remember. Keep passwords and codes out of these notes. Only you can see them.",
       "characters": "{{used}} of {{max}} characters",
       "deleteBody": "{{name}} will no longer know: “{{fact}}”. It may still see it in the earlier part of the chat.",
       "deleteConfirm": "Delete fact",
+      "deletePreferenceConfirm": "Delete preference",
+      "deletePreferenceTitle": "Delete this preference?",
       "deleteTitle": "Delete this fact?",
       "factDetails": "{{source}} · {{date}}",
+      "factsHint": "Recalled when they fit what you write.",
       "facts_one": "{{count}} fact",
       "facts_other": "{{count}} facts",
+      "kind": "Type",
+      "kindFact": "Fact",
+      "kindFactHint": "Something about you. {{name}} recalls it when it fits what you write.",
+      "kindPreference": "Preference",
+      "kindPreferenceHint": "How you want {{name}} to help. {{name}} uses it in every reply.",
       "loading": "Loading memory…",
       "moreActions": "More actions for {{fact}}",
       "noFacts": "No facts yet. {{name}} adds them as you chat.",
       "notes": "Notes",
       "notesPlaceholder": "No notes yet. {{name}} adds them as you chat.",
-      "preference": "It is a preference: how I want {{name}} to help",
-      "preferenceDetails": "Preference · {{source}} · {{date}}",
+      "preferencesHint": "Used in every reply.",
+      "preferences_one": "{{count}} preference",
+      "preferences_other": "{{count}} preferences",
       "source": {
         "chat": "Saved in the chat",
         "learned": "Learned from the chat",
@@ -615,7 +658,6 @@ export default interface Resources {
       "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
       "createAssistant": "Create assistant",
       "gettingReady": "Getting ready…",
-      "later": "This comes in a later step.",
       "main": "Main",
       "newAssistant": "New assistant",
       "newAssistantIntro": "A new assistant in {{space}}. Your main assistant can hand it work that fits what it does.",
