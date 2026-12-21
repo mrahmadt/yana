@@ -2494,5 +2494,27 @@
       "open": "Open the plugin",
       "browse": "Browse plugins"
     }
+  },
+  "screen": {
+    "open": "Computer",
+    "title": "{{name}}’s computer",
+    "watching": "Watching",
+    "controlling": "You have control",
+    "watchText": "You see what {{name}} does. Take control to use the mouse and keyboard yourself.",
+    "controlText": "{{name}} waits while you have control. Hand back when you are done.",
+    "takeControl": "Take control",
+    "handBack": "Hand back",
+    "clipboard": "Clipboard",
+    "connecting": "Opening the screen…",
+    "lost": "The screen closed.",
+    "failed": "The screen did not open.",
+    "again": "Open again",
+    "settings": "Computer settings",
+    "pasteLabel": "Paste into the computer",
+    "pasteHint": "Send it, then press Ctrl+V in the computer.",
+    "pasteSent": "Sent. Press Ctrl+V in the computer.",
+    "send": "Send to the computer",
+    "copiedLabel": "Copied in the computer",
+    "copy": "Copy"
   }
 }

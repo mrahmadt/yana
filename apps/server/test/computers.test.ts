@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
 import { ComputersService } from '../src/computers/computers.service';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -43,6 +44,7 @@ function startFakeComputers() {
         );
       if (kind === 'computers' && id) {
         const found = computers.get(id);
+        if (action === 'screen-passwords') return send(200, { control: 'control1', watch: 'watch123' });
         if (request.method === 'GET') return send(200, { exists: Boolean(found), running: Boolean(found?.running) });
         if (action === 'ensure') {
           if (state.noRoom)
@@ -52,6 +54,7 @@ function startFakeComputers() {
           computers.set(id, { spaceId: body.spaceId, running: true, memoryGb: body.memoryGb });
           return send(200, { result: !found ? 'made' : state.newImage ? 'replaced' : 'started' });
         }
+        if (action === 'file') return send(200, { ok: true, path: '/home/yana', entries: [], more: false });
         if (action === 'stop') {
           if (found) found.running = false;
           return send(204);
@@ -65,6 +68,16 @@ function startFakeComputers() {
       if (kind === 'spaces' && request.method === 'DELETE') return send(204);
       send(404);
     });
+  });
+  // The screen: a byte stream that greets as a VNC server does.
+  server.on('upgrade', (request, socket) => {
+    if (request.headers.authorization !== `Bearer ${SECRET}` || request.headers.upgrade !== 'yana-screen') {
+      socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      return;
+    }
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: yana-screen\r\n\r\n');
+    socket.write('RFB 003.008\n');
+    socket.on('data', (part: Buffer) => socket.write(part));
   });
   return new Promise<{ computers: typeof computers; calls: string[]; state: typeof state; url: string; close(): void }>(
     (resolve) =>
@@ -361,6 +374,57 @@ describe('computers', () => {
     await owner.post(`/api/assistants/${main}/computer/start`);
     fake.state.newImage = false;
     expect(await service.takeNotice(main)).toBe('updated');
+  });
+
+  it('opens the screen once per link, for the same session, with the password of its mode', async () => {
+    const { main } = await space('Screen');
+    const path = `/api/assistants/${main}/computer/screen`;
+    expect((await owner.post(path, { mode: 'sideways' })).status).toBe(400);
+    // Another person (signed out by now: deleted in an earlier test) gets no link.
+    expect((await other.post(path, { mode: 'watch' })).status).not.toBe(201);
+    const watch = await owner.post(path, { mode: 'watch' });
+    expect(watch.status).toBe(201);
+    expect(watch.json.password).toBe('watch123');
+    expect((await owner.post(path, { mode: 'control' })).json.password).toBe('control1');
+    const open = (link: string, cookie: string) =>
+      new Promise<string>((resolve) => {
+        const ws = new WebSocket(`${yana.url.replace('http', 'ws')}/api/screen?link=${link}`, { headers: { cookie } });
+        ws.on('message', (data) => {
+          ws.close();
+          resolve(String(data));
+        });
+        ws.on('unexpected-response', (_request, response) => resolve(`refused ${response.statusCode}`));
+        ws.on('error', (error) => resolve(`error ${error.message}`));
+      });
+    expect(await open(watch.json.link, other.cookie())).toBe('refused 403');
+    // Refused once means used: the link is gone.
+    expect(await open(watch.json.link, owner.cookie())).toBe('refused 403');
+    const fresh = await owner.post(path, { mode: 'watch' });
+    expect(await open(fresh.json.link, owner.cookie())).toBe('RFB 003.008\n');
+    expect(await open(fresh.json.link, owner.cookie())).toBe('refused 403');
+  });
+
+  it('holds the assistant’s computer work while the person has control, until the view closes', async () => {
+    const { main } = await space('Control');
+    const { json } = await owner.post(`/api/assistants/${main}/computer/screen`, { mode: 'control' });
+    const ws = new WebSocket(`${yana.url.replace('http', 'ws')}/api/screen?link=${json.link}`, {
+      headers: { cookie: owner.cookie() },
+    });
+    await new Promise((resolve) => ws.once('message', resolve));
+    const states: string[] = [];
+    let done = false;
+    const work = yana.app
+      .get(ComputersService)
+      .file(main, { op: 'list', cwd: '/home/yana', path: '~' }, new AbortController().signal, (now) => states.push(now))
+      .then(() => {
+        done = true;
+      });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(done).toBe(false);
+    expect(states).toEqual(['waiting']);
+    ws.close();
+    await work;
+    expect(states).toEqual(['waiting', 'running']);
   });
 
   it('says why computers are off when the service is away', async () => {
