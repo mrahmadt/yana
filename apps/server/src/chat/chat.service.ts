@@ -2544,7 +2544,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       waiting: (lineId: string, leave: () => void) => {
         run.asking.set(lineId, leave);
         if (run.leaving.has(lineId)) leave();
-        return () => run.asking.delete(lineId);
+        return () => {
+          run.asking.delete(lineId);
+          run.leaving.delete(lineId);
+        };
       },
     };
     const askTool = team && askContext && this.asks.tool(askContext);

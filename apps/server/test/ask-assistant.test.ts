@@ -536,7 +536,8 @@ describe('asking another assistant', () => {
     ai.scripts.get(TRAVEL)?.splice(0);
     ai.drop();
     const reply = await ended(nora, replyId);
-    // Travel's ask ends as its connection does; the two after it are what the person chose.
+    // Travel's ask ends as its connection does, not left out; the two after it are what the person chose.
+    expect(reply.tools[0]?.summary).not.toBe('Left out: Travel');
     expect(reply.tools.slice(1).map((each) => [each.status, each.summary])).toEqual([
       ['failed', 'Left out: Money'],
       ['failed', 'Not asked again: Money'],
