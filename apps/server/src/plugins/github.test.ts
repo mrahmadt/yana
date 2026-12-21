@@ -42,6 +42,7 @@ describe('GitHub addresses', () => {
       'https://github.com/acme/tools/blob/main/x',
       'https://user@github.com/acme/tools',
       'not an address',
+      'https://github.com/acme/tools/tree/%E0%A4%A',
     ])
       expect(gitHubAddress(bad), bad).toBeNull();
   });
@@ -59,8 +60,12 @@ describe('reading skills from GitHub', () => {
         { path: 'skills/pdf/link', mode: '120000' },
         { path: 'skills/pdf/big.bin', size: 200_000 },
         { path: 'skills/notes/SKILL.md' },
+        { path: 'skills/bad/SKILL.md' },
+        { path: 'skills/pdf/nul.txt' },
       ],
       {
+        'skills/bad/SKILL.md': '\u0000',
+        'skills/pdf/nul.txt': 'a\u0000b',
         'skills/pdf/SKILL.md': skill('pdf'),
         'skills/pdf/scripts/fill.py': '#!/usr/bin/env python3',
         'skills/notes/SKILL.md': skill('notes'),
@@ -73,7 +78,10 @@ describe('reading skills from GitHub', () => {
       ['pdf', ['scripts/fill.py']],
     ]);
     expect(read.unused.sort()).toEqual(['commands', 'servers']);
-    expect(read.problems).toEqual(['pdf: 1 file is left out, as not text or larger than 100 KB: big.bin.']);
+    expect(read.problems).toEqual([
+      'The SKILL.md in skills/bad/ is not text or larger than 100 KB, so it is left out.',
+      'pdf: 2 files are left out, as not text or larger than 100 KB: big.bin, nul.txt.',
+    ]);
     // Two requests to the API: the commit and the tree.
     expect(asked.filter((url) => url.startsWith('https://api.github.com')).length).toBe(2);
   });

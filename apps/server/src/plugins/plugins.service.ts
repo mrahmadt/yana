@@ -26,8 +26,18 @@ export class PluginsService {
       .orderBy(asc(plugins.createdAt));
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
+    // The names of the files only: their text stays in the database until a skill is loaded.
     const skills = await db
-      .select()
+      .select({
+        id: pluginSkills.id,
+        pluginId: pluginSkills.pluginId,
+        name: pluginSkills.name,
+        description: pluginSkills.description,
+        instructions: pluginSkills.instructions,
+        files: sql<
+          string[]
+        >`coalesce((select array_agg(k order by k) from jsonb_object_keys(${pluginSkills.files}) k), '{}')`,
+      })
       .from(pluginSkills)
       .where(inArray(pluginSkills.pluginId, ids))
       .orderBy(asc(pluginSkills.name));
@@ -40,13 +50,7 @@ export class PluginsService {
       commit: row.commit,
       skills: skills
         .filter((skill) => skill.pluginId === row.id)
-        .map(({ id, name, description, instructions, files }) => ({
-          id,
-          name,
-          description,
-          instructions,
-          files: Object.keys(files).sort(),
-        })),
+        .map(({ id, name, description, instructions, files }) => ({ id, name, description, instructions, files })),
       assistants: uses.filter((use) => use.pluginId === row.id).map((use) => use.assistantId),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),

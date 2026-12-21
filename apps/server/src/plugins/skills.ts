@@ -63,7 +63,7 @@ export function loadSkillTool(options: {
     files: Record<string, string>,
     signal: AbortSignal,
     show?: (line: string) => void,
-  ) => Promise<{ folder: string } | { error: string }>;
+  ) => Promise<{ folder: string; skipped: string[] } | { error: string }>;
 }): RunTool {
   const nameOf = (input: unknown) => {
     const parsed = Input.safeParse(input);
@@ -110,7 +110,7 @@ export function loadSkillTool(options: {
             computer =
               'folder' in copied
                 ? {
-                    folder: `The files are in ${copied.folder} on your computer. Run its commands from there with computer_run.`,
+                    folder: `The files are in ${copied.folder} on your computer. Run its commands from there with computer_run.${copied.skipped.length ? ` These could not be put there; read them with load_skill and file: ${copied.skipped.join(', ')}.` : ''}`,
                   }
                 : {
                     computer: `The files could not be put on your computer (${copied.error}). Read them with load_skill and file.`,
