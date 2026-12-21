@@ -28,6 +28,7 @@ import {
   Get,
   HttpCode,
   Inject,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -185,6 +186,14 @@ export class ChatController {
   ): Promise<void> {
     const { attempt, callId } = parseBody(AnswerNowSchema, body);
     await this.chat.answerNow(userId(request), id, messageId, attempt, callId);
+  }
+
+  // Stop on the line of an ask that runs in the background (its id names it); 409 once it has ended.
+  @Post('background-asks/:askId/stop')
+  @HttpCode(204)
+  async stopBackground(@Req() request: AuthedRequest, @Param('askId') askId: string): Promise<void> {
+    if (askId.length > 300) throw new NotFoundException('No such ask');
+    await this.chat.stopBackground(userId(request), askId);
   }
 
   // Keep going: the newest reply, stopped at its effort limit, goes on.

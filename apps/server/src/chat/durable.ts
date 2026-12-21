@@ -60,6 +60,8 @@ export async function startReply(messageId: string, workflowId: string): Promise
 // messages joined it. DBOS starts them from the queue, also after a restart.
 const REPLY_QUEUE = 'replies';
 export const WORK_FLOW = 'routine-work';
+// Asks of the main assistant that run in the background, by their id.
+export const ASK_FLOW = 'background-ask';
 let client: DBOSClient | null = null;
 
 // Puts a reply's workflow on the queue, in the transaction of `tx` (a client of Yana's database with a transaction
@@ -92,6 +94,16 @@ export async function enqueueWork(tx: pg.ClientBase, runId: string, attempt = 0)
     },
     runId,
     attempt,
+  );
+}
+
+// A background ask's workflow, queued in the transaction that saves its row.
+export async function enqueueAsk(tx: pg.ClientBase, askId: string) {
+  if (!client) throw new Error('Asks are not ready');
+  await client.enqueueInTransaction<(id: string) => Promise<void>>(
+    tx,
+    { queueName: ASK_FLOW, workflowName: ASK_FLOW, workflowID: `ask:${askId}`, appVersion: REPLY_WORKFLOW_VERSION },
+    askId,
   );
 }
 
@@ -156,6 +168,7 @@ export async function launchDurable(databaseUrl: string): Promise<void> {
   await DBOS.launch();
   await DBOS.registerQueue(REPLY_QUEUE, { onConflict: 'always_update' });
   await DBOS.registerQueue(WORK_FLOW, { onConflict: 'always_update' });
+  await DBOS.registerQueue(ASK_FLOW, { onConflict: 'always_update' });
   client = await DBOSClient.create({
     systemDatabaseUrl: databaseUrl,
     systemDatabaseSchemaName: 'dbos',

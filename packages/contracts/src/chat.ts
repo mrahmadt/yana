@@ -117,8 +117,16 @@ export type ToolCall = {
   aboutYou?: AboutYouCard;
   // A call of the main assistant that asked another assistant of its space: who, and its answer once it came.
   // `direct`: the person asked it, with "@Name" at the start of their message; `left`: the person chose not to wait
-  // for it (Answer now).
-  ask?: { assistantId: string; name: string; answer?: string; direct?: true; left?: true };
+  // for it (Answer now); `background`: it runs in the background (its id, for Stop, and how far it is), and its answer
+  // comes in a notice of its own.
+  ask?: {
+    assistantId: string;
+    name: string;
+    answer?: string;
+    direct?: true;
+    left?: true;
+    background?: { id: string; state: BackgroundState };
+  };
   // A command on the assistant's computer (`computer_run`): the whole command, how it ended and the end of its output,
   // with the space's vault values taken out.
   computer?: ComputerRun;
@@ -128,6 +136,8 @@ export type ToolCall = {
   // The assistant's computer was rebuilt or updated (a new system) just before this call; shown once, above it.
   computerNote?: 'rebuilt' | 'updated';
 };
+
+export type BackgroundState = 'running' | 'done' | 'failed' | 'stopped';
 
 export type ComputerRun = {
   command: string;
@@ -206,6 +216,16 @@ export type RoutineMessage =
       fromName: string;
       task: string;
       direct?: true;
+    }
+  | {
+      // In the main assistant's chat: an ask that ran in the background has ended. The message's text is the answer,
+      // empty when there is none (`failed` says why). The main assistant's follow-up answers this notice.
+      kind: 'answered';
+      askId: string;
+      assistantId: string;
+      name: string;
+      task: string;
+      failed?: string;
     }
   | {
       kind: 'work';
@@ -338,6 +358,23 @@ function mergeTools(current: ToolCall[], next: ToolCall[]): ToolCall[] {
 // Answers and events reach a page in any order, so a page never replaces what it has with what arrives: it keeps the
 // one that says more. A later try wins; within a try an ended reply wins, and of two that are still being written the
 // longer text, with the calls of both.
+// A background ask only ends, never runs again: its line takes an ended state from either copy.
+function withEndedAsks(kept: ChatMessage, other: ChatMessage): ChatMessage {
+  const ended = new Map(
+    other.tools.flatMap((call) =>
+      call.ask?.background && call.ask.background.state !== 'running' ? [[call.id, call.ask.background]] : [],
+    ),
+  );
+  if (!kept.tools.some((call) => call.ask?.background?.state === 'running' && ended.has(call.id))) return kept;
+  return {
+    ...kept,
+    tools: kept.tools.map((call) => {
+      const background = call.ask?.background?.state === 'running' ? ended.get(call.id) : undefined;
+      return background && call.ask ? { ...call, ask: { ...call.ask, background } } : call;
+    }),
+  };
+}
+
 function newer(current: ChatMessage, next: ChatMessage): ChatMessage {
   // A message that waited only stops waiting (it joined, or a reply answered it, or Stop ended it).
   if (current.role === 'user') return current.delivery === 'waiting' && next.delivery !== 'waiting' ? next : current;
@@ -352,7 +389,7 @@ function newer(current: ChatMessage, next: ChatMessage): ChatMessage {
       next.tools.length !== current.tools.length
         ? next.tools.length > current.tools.length
         : current.continuable && !next.continuable;
-    const kept = later ? next : current;
+    const kept = withEndedAsks(later ? next : current, later ? current : next);
     const answered = (later ? current : next).tools.find((call) => call.proposal?.decision);
     if (
       !answered ||
