@@ -198,7 +198,13 @@ describe('the routes', () => {
     expect(changed.json.name).toBe('My reports');
     expect(changed.json.skills).toEqual([
       expect.objectContaining({ name: 'daily-report' }),
-      { id: weekly?.id, name: 'weekly-report', description: weekly?.description, instructions: 'New steps.' },
+      {
+        id: weekly?.id,
+        name: 'weekly-report',
+        description: weekly?.description,
+        instructions: 'New steps.',
+        files: [],
+      },
     ]);
     expect((await admin.get('/api/plugins')).json.map((each: PluginView) => each.id)).toContain(plugin.id);
 
@@ -216,6 +222,17 @@ describe('the routes', () => {
     expect(twice.json.message).toContain('Two skills have the same name');
     const long = await admin.post('/api/plugins', { name: 'X', skills: [skill('a', 'x'.repeat(30_001))] });
     expect(long.status).toBe(400);
+  });
+
+  it('refuses an address that is not a GitHub repository, before reaching any server', async () => {
+    for (const address of ['https://gitlab.com/a/b', 'http://github.com/a/b', 'https://github.com/a'])
+      expect((await admin.post('/api/plugins/github/preview', { address })).status).toBe(400);
+    const add = await admin.post('/api/plugins/github', {
+      address: 'https://github.com/a/b',
+      commit: 'nope',
+      folder: '',
+    });
+    expect(add.status).toBe(400);
   });
 
   it('never reaches another person’s plugin or assistant', async () => {
