@@ -2970,8 +2970,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           lines: run.choices.skills.lines,
           load: (id) => this.plugins.skillFor(person.id, assistant.id, id),
           ...(run.choices.computer && {
-            copy: (name, files, signal, show) =>
-              copySkillFiles(this.computers, assistant.id, name, files, signal, show),
+            copy: (name, version, files, signal, show) =>
+              copySkillFiles(this.computers, assistant.id, name, version, files, signal, show),
           }),
           maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
           room: () => pageRoom,

@@ -183,6 +183,8 @@ export class PluginsService {
   async skillFor(userId: string, assistantId: string, skillId: string) {
     const [row] = await this.db
       .select({
+        id: pluginSkills.id,
+        commit: plugins.commit,
         name: pluginSkills.name,
         instructions: pluginSkills.instructions,
         files: pluginSkills.files,
@@ -194,7 +196,8 @@ export class PluginsService {
         and(eq(assistantPlugins.pluginId, plugins.id), eq(assistantPlugins.assistantId, assistantId)),
       )
       .where(and(eq(pluginSkills.id, skillId), eq(plugins.userId, userId)));
-    return row ?? null;
+    // The version of its files: a skill's files change only with a new commit, which comes as a new plugin.
+    return row ? { ...row, version: `${row.id}@${row.commit ?? ''}` } : null;
   }
 
   // A skill of another plugin of the assistant with one of these names.
