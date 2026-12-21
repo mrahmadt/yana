@@ -6,10 +6,13 @@ import { i18n } from '../i18n';
 
 export type News = 'replied' | 'needs-you' | 'couldnt-finish';
 
+export type ShellNote = { title: string; body: string; tag: string; silent: boolean };
+
 declare global {
   interface Window {
-    // Given by Yana Desktop to the server's pages: brings its window forward (a notification was clicked).
-    yanaShell?: { show(): void };
+    // Given by Yana Desktop to the server's pages: shows a system notification; true when it was clicked (Yana is
+    // then in front), false when it went away.
+    yanaShell?: { notify(note: ShellNote): Promise<boolean> };
   }
 }
 
@@ -28,10 +31,22 @@ export function preview(text: string, length = 140): string {
   const plain = text
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/[#>*_`~|-]+/g, ' ')
+    // Table rules and horizontal rules, then headings, quotes and list bullets at the start of a line.
+    .replace(/^[ \t|:-]+$/gm, ' ')
+    .replace(/^[ \t]*(?:#{1,6}|>+|[-*+]|\d+\.)[ \t]+/gm, '')
+    .replace(/\|/g, ' ')
+    // Emphasis and code marks; an underscore only at the edge of a word, so snake_case stays.
+    .replace(/\*+|`+|~~/g, '')
+    .replace(/(^|\W)_+|_+(?=\W|$)/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
-  return plain.length > length ? `${plain.slice(0, length - 1).trimEnd()}…` : plain;
+  const chars = Array.from(plain);
+  return chars.length > length
+    ? `${chars
+        .slice(0, length - 1)
+        .join('')
+        .trimEnd()}…`
+    : plain;
 }
 
 export type Teller = {
@@ -42,11 +57,12 @@ export type Teller = {
   text?: string;
 };
 
-// Shows the notification when Yana Desktop is around and the person is elsewhere. A click brings Yana forward on the
-// assistant's chat.
+// Shows the notification when Yana Desktop is around and the person is elsewhere. Yana Desktop shows it itself: a
+// page of a server at a plain http address (most servers at home) may not use the browser's notifications. A click
+// brings Yana forward, and the page opens the assistant's chat.
 export function tellNews({ assistantId, spaceId, name, news, text }: Teller): void {
   const shell = typeof window === 'undefined' ? undefined : window.yanaShell;
-  if (!shell || document.hasFocus() || typeof Notification === 'undefined') return;
+  if (!shell || document.hasFocus()) return;
   const who = name ?? i18n.t('desktop.news.someone');
   const title =
     news === 'replied'
@@ -61,13 +77,9 @@ export function tellNews({ assistantId, spaceId, name, news, text }: Teller): vo
         ? i18n.t('desktop.news.needsYouText')
         : i18n.t('desktop.news.couldntFinishText');
   // One notification per assistant: a newer one replaces the older.
-  const notification = new Notification(title, { body, tag: `yana-${assistantId}`, silent: news === 'replied' });
-  notification.onclick = () => {
-    shell.show();
-    if (spaceId) {
-      window.history.pushState(null, '', `/s/${spaceId}/a/${assistantId}`);
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    }
-    notification.close();
-  };
+  void shell.notify({ title, body, tag: `yana-${assistantId}`, silent: news === 'replied' }).then((clicked) => {
+    if (!clicked || !spaceId) return;
+    window.history.pushState(null, '', `/s/${spaceId}/a/${assistantId}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
 }

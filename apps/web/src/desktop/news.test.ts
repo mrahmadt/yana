@@ -40,5 +40,13 @@ describe('preview', () => {
     );
     expect(preview('```js\ncode()\n```\nDone.')).toBe('Done.');
     expect(preview('a'.repeat(200), 10)).toBe('aaaaaaaaa…');
+    expect(preview('1. It will be -5 °C, a well-known _cold_ day: 2026-12-21')).toBe(
+      'It will be -5 °C, a well-known cold day: 2026-12-21',
+    );
+    expect(preview('Set `MAX_RETRY_COUNT` at https://example.com/a-b_c when x > 3')).toBe(
+      'Set MAX_RETRY_COUNT at https://example.com/a-b_c when x > 3',
+    );
+    expect(preview('| a | b |\n|---|---|\n| 1 | 2 |')).toBe('a b 1 2');
+    expect(preview(`${'a'.repeat(8)}😀😀😀`, 10)).toBe('aaaaaaaa😀…');
   });
 });

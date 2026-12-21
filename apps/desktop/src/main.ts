@@ -17,8 +17,9 @@ import { type ConnectStart, checkServer } from './connect';
 import { electronFetcher } from './fetcher';
 import { startedAtLogin } from './login';
 import { setMenu } from './menu';
+import { closeNotes, showNote } from './notes';
 import { MIN_HEIGHT, MIN_WIDTH, placeWindow } from './place';
-import { allowPermission, linkTarget, pageFile, serverOrigin } from './rules';
+import { allowPermission, linkTarget, noteOf, pageFile, serverOrigin } from './rules';
 import { readSettings, writeSettings } from './settings';
 import { createTray } from './tray';
 
@@ -175,6 +176,8 @@ function openWindow(first?: ConnectStart, hidden = false): void {
     minHeight: MIN_HEIGHT,
     title: 'Yana',
     show: !hidden,
+    // A hidden window says it is hidden, so the page does not mark replies read that nobody saw.
+    paintWhenInitiallyHidden: !hidden,
     webPreferences: SECURE,
   });
   if (place?.maximized) {
@@ -211,6 +214,8 @@ function openWindow(first?: ConnectStart, hidden = false): void {
     if (leavingAppPage) mainWindow?.webContents.navigationHistory.clear();
     leavingAppPage = false;
   });
+  // The person is looking at Yana: its notifications leave the system's list.
+  mainWindow.on('focus', closeNotes);
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -223,12 +228,14 @@ function fromConnectPage(event: IpcMainInvokeEvent): boolean {
   return event.senderFrame?.url.startsWith(`${SCHEME}://connect/`) === true;
 }
 
-// A notification of the server's page was clicked: the window comes forward. Only from the main window's own page.
-ipcMain.on('shell:show', (event) => {
+// A notification for the server's page (a reply finished while the person was elsewhere). Only from the main
+// window's own page; a click brings the window forward.
+ipcMain.handle('shell:notify', (event, value: unknown) => {
   const from = event.senderFrame;
-  if (!mainWindow || event.sender !== mainWindow.webContents || !from || from !== event.sender.mainFrame) return;
-  if (!server || serverOrigin(from.url) !== server) return;
-  showWindow();
+  if (!mainWindow || event.sender !== mainWindow.webContents || !from || from !== event.sender.mainFrame) return false;
+  if (!server || serverOrigin(from.url) !== server) return false;
+  const note = noteOf(value);
+  return note ? showNote(note, () => showWindow()) : false;
 });
 
 ipcMain.handle('connect:start', (event) => (fromConnectPage(event) ? connectStart : null));
