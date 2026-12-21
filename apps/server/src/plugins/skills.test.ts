@@ -38,12 +38,13 @@ describe('the list of skills', () => {
 });
 
 describe('load_skill', () => {
-  const skills: Record<string, { instructions: string; files: Record<string, string> }> = {
+  const skills: Record<string, { instructions: string; files: Record<string, string>; version: string }> = {
     'id-pdf': {
       instructions: 'Step one.\nStep two.',
       files: { 'scripts/fill.py': 'print(1)', 'forms.md': 'f'.repeat(5_000) },
+      version: 'v1',
     },
-    'id-plain': { instructions: 'Only words.', files: {} },
+    'id-plain': { instructions: 'Only words.', files: {}, version: 'v2' },
   };
   const make = (room = 10_000, left = 10_000) => {
     const charged: string[] = [];
