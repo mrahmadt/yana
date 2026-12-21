@@ -1629,8 +1629,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .from(messages)
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')));
-    const chat = found && turnOf(found.chat, found.row.assistantId);
-    if (!found || !chat) return;
+    if (!found) return;
+    // In a group, the member whose reply it is; without it (deleted), the reply ends all the same.
+    const chat = turnOf(found.chat, found.row.assistantId);
     const run = this.runs.get(messageId);
     if (run?.workflowId === workflowId) {
       await this.finish(run, 'failed', UPDATED);
@@ -1648,7 +1649,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       })
       .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')))
       .returning();
-    if (ended) {
+    if (ended && chat) {
       this.publish(chat, ended);
       await this.release(chat);
     }
@@ -1672,9 +1673,24 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .from(messages)
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')));
-    // In a group, the member whose reply it is.
-    const chat = found && turnOf(found.chat, found.row.assistantId);
-    if (!found || !chat || this.runs.has(messageId)) return;
+    if (!found || this.runs.has(messageId)) return;
+    // In a group, the member whose reply it is. One that is gone (deleted) cannot write it: the reply ends, and the
+    // group's chat is free for the next.
+    const chat = turnOf(found.chat, found.row.assistantId);
+    if (!chat) {
+      await this.db
+        .update(messages)
+        .set({
+          status: 'failed',
+          endedAt: new Date(),
+          error: INTERRUPTED,
+          tools: withEnded(found.row.tools as ToolCall[]),
+          continuable: false,
+          continuation: null,
+        })
+        .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')));
+      return;
+    }
     const first = await isFirstRun(this.pool, workflowId);
     let model: Model;
     try {
