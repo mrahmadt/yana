@@ -17,6 +17,7 @@ export const messageView = (row: typeof messages.$inferSelect, files?: MessageFi
   delivery: row.delivery ?? null,
   ...(row.assistantId && { assistantId: row.assistantId }),
   ...(row.quote && { quote: row.quote }),
+  ...(row.chosen && row.speakers && { chosen: row.speakers }),
   createdAt: row.createdAt.toISOString(),
   ...(files && { files }),
 });

@@ -1,6 +1,8 @@
 import {
   type AssistantView,
+  askedIn,
   type ChatMessage,
+  EVERYONE,
   isCommandDraft,
   isUnread,
   MESSAGE_FILES_MAX,
@@ -170,7 +172,7 @@ export function ChatView({
   chat: ReturnType<typeof useChat>;
   team?: Mentionable[];
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   // Whose chat it is, for what is kept and named by it.
   const owner = assistant ?? group;
   const ownerId = owner?.id ?? '';
@@ -186,7 +188,21 @@ export function ChatView({
       about: member.about.trim().split('\n')[0] ?? '',
     }));
   }, [group]);
+  // What "@" offers in a group: its members, then everyone.
+  const askable = useMemo(
+    () => members && [...members, { id: EVERYONE, label: EVERYONE, about: t('groups.everyone') }],
+    [members, t],
+  );
   const labelOf = (id: string | null | undefined) => members?.find((member) => member.id === id)?.label;
+  // Under a message that named no one: the members that Yana chose to answer it, those still in the group.
+  const chosenNote = (chosen: string[]) => {
+    const names = chosen.flatMap((id) => labelOf(id) ?? []);
+    return names.length > 0 ? (
+      <p className="message-note">
+        {t('groups.chose', { names: new Intl.ListFormat(i18n.language, { type: 'conjunction' }).format(names) })}
+      </p>
+    ) : null;
+  };
   const writerName = (id: string | null | undefined) => labelOf(id) ?? t('groups.formerMember');
   // A sentence about a reply's writer, or the one for a writer that is no longer in the group.
   const replyToLabel = (id: string | null | undefined) => {
@@ -282,6 +298,16 @@ export function ChatView({
     [ownerName, chat.reload, chat.take],
   );
   const onItsWay = sending && (newest?.seq ?? 0) <= sending.after ? sending : null;
+  // A message on its way to a group that names no one and answers no reply: Yana is choosing who answers it.
+  const choosing =
+    onItsWay &&
+    members &&
+    members.length > 1 &&
+    !onItsWay.quote &&
+    askedIn(
+      onItsWay.text,
+      members.map((member) => member.label),
+    ).length === 0;
   const ready = readyFiles(attached);
   // A message can be sent while a reply is being written: it joins the reply's task, or waits for it. Files alone are
   // a message too; files still uploading are waited for, and refused ones are left out.
@@ -473,7 +499,7 @@ export function ChatView({
     },
   );
 
-  const mentionMenu = useMentionMenu(box, draft, setDraft, members ?? team ?? [], Boolean(group));
+  const mentionMenu = useMentionMenu(box, draft, setDraft, askable ?? team ?? [], Boolean(group));
   const writingId = writing?.id;
   const writingAttempt = writing?.attempt;
   const answerNow = useMemo(
@@ -619,7 +645,11 @@ export function ChatView({
               )}
               <h2>{ownerName}</h2>
               {assistant?.about && <p className="supporting">{assistant.about}</p>}
-              {members?.[0] && <p className="supporting">{t('groups.emptyHint', { name: members[0].label })}</p>}
+              {members?.[0] && (
+                <p className="supporting">
+                  {members.length > 1 ? t('groups.emptyHint') : t('groups.emptyHintOne', { name: members[0].label })}
+                </p>
+              )}
             </div>
           )}
           {chat.phase === 'ready' && chat.hasEarlier && (
@@ -658,6 +688,7 @@ export function ChatView({
                                       {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
                                     </p>
                                   )}
+                                  {message.chosen && chosenNote(message.chosen)}
                                 </>
                               ) : (
                                 <>
@@ -743,6 +774,7 @@ export function ChatView({
                                   <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
                                 </div>
                               )}
+                              {choosing && <p className="message-note">{t('groups.choosing')}</p>}
                             </li>
                           )}
                         </ol>
@@ -777,7 +809,11 @@ export function ChatView({
       </div>
       {/* Always there, so that a screen reader hears the words when they come. */}
       <p role="status" className="visually-hidden">
-        {writing ? t('chat.replying', { name: group ? writerName(writing.assistantId) : ownerName }) : ''}
+        {writing
+          ? t('chat.replying', { name: group ? writerName(writing.assistantId) : ownerName })
+          : choosing
+            ? t('groups.choosing')
+            : ''}
       </p>
       <p role="status" className="visually-hidden">
         {announce}
