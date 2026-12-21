@@ -2,7 +2,7 @@ import type { AssistantView } from '@app/contracts';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import { chatSnapshot } from '../api';
-import { readAssistants, refreshActivity, sawReply, withEvents } from './activity';
+import { heard, readAssistants, refreshActivity, sawReply, withEvents } from './activity';
 import { sidebarQuery } from './data';
 
 const assistant = (over: Partial<AssistantView> = {}): AssistantView => ({
@@ -22,6 +22,32 @@ const assistant = (over: Partial<AssistantView> = {}): AssistantView => ({
 });
 
 describe('assistant activity', () => {
+  it('does not mark a chat as new for an answer that the main assistant asked for', () => {
+    const asked = assistant({ id: 'asked', chatId: 'c-asked', read: { seq: 4, attempt: 1 } });
+    withEvents([asked]);
+    heard(new QueryClient(), {
+      type: 'message',
+      chatId: 'c-asked',
+      assistantId: 'asked',
+      message: {
+        id: 'm5',
+        seq: 5,
+        role: 'assistant',
+        text: 'SV263.',
+        routine: { kind: 'ask', askId: 'x', fromId: 'nora', fromName: 'Nora', task: 'Flights?' },
+        status: 'complete',
+        attempt: 1,
+        error: null,
+        tools: [],
+        sources: [],
+        continuable: false,
+        delivery: null,
+        createdAt: '2026-12-21T09:00:00Z',
+      },
+    });
+    expect(withEvents([asked])[0]?.routineSeq ?? 0).toBe(0);
+  });
+
   it('merges reminder reads separately and does not revive them after resetting the chat', () => {
     const old = assistant({ id: 'routine-test', routineSeq: 10, read: { seq: 2, attempt: 1, routineSeq: 10 } });
     withEvents([old]);
