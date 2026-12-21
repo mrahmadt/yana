@@ -435,6 +435,13 @@
       "when": 1797885481834,
       "tag": "0061_plugin_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797889048283,
+      "tag": "0062_plugin_sign_ins",
+      "breakpoints": true
     }
   ]
 }

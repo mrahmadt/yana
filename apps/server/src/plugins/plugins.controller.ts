@@ -8,10 +8,15 @@ import {
   PLUGINS_MAX,
   type PluginView,
   ServerAcceptSchema,
-  type ServerAddInput,
   ServerAddSchema,
   type ServerCheck,
   type ServerPreview,
+  SignInAgainSchema,
+  SignInPasteSchema,
+  type SignInReturn,
+  type SignInStart,
+  SignInStartSchema,
+  type SignInStatus,
   ToolRuleSchema,
 } from '@app/contracts';
 import {
@@ -29,20 +34,30 @@ import {
   Post,
   Put,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Config } from '../config';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { CONFIG } from '../tokens';
 import { GitHubProblem, gitHubAddress, readGitHub } from './github';
-import { type Headers, readServer, ServerProblem, serverAddress, toolChanges } from './mcp';
+import { type Access, readServer, ServerProblem, serverAddress, signInOf, toolChanges } from './mcp';
 import { type AccountResult, type Clash, type PluginResult, PluginsService } from './plugins.service';
+import { type SignedIn, SignInService } from './sign-in';
 
 const GONE = 'This plugin no longer exists';
 
 const clashText = (clash: Clash) =>
   `The skill ${clash.skill} is also in ${clash.plugin}, which this assistant uses. Rename one of them, or take ${clash.plugin} away from the assistant first.`;
+
+const SIGN_IN_ENDED = 'This sign-in has ended. Sign in again.';
+
+// A server's problem as the answer to a request: 400 with its words.
+function asRequestError(error: unknown): unknown {
+  return error instanceof ServerProblem ? new BadRequestException(error.message) : error;
+}
 
 // What an account change gives: the plugin, or why it was refused.
 function accountAnswer(result: AccountResult): PluginView {
@@ -74,51 +89,135 @@ function answer(result: PluginResult): PluginView {
 export class PluginsController {
   constructor(
     @Inject(PluginsService) private readonly plugins: PluginsService,
+    @Inject(SignInService) private readonly signIns: SignInService,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
 
-  // What a server holds, before it is added: its name and tools.
+  private get loopback() {
+    return this.config.WEB_ALLOW_LOOPBACK === true;
+  }
+
+  // What a server holds, before it is added: its name and tools. A server that refuses Yana and takes a sign-in says
+  // so instead, and its tools are read once the person signed in.
   @Post('servers/preview')
   @HttpCode(200)
-  async serverPreview(@Body() body: unknown): Promise<ServerPreview> {
-    const read = await this.readServer(parseBody(ServerAddSchema, body));
-    return {
-      name: read.name,
-      address: read.address,
-      more: read.more,
-      tools: read.tools.map(({ name, description, readOnly, leftOut }) => ({ name, description, readOnly, leftOut })),
-    };
+  async serverPreview(@Req() request: AuthedRequest, @Body() body: unknown): Promise<ServerPreview> {
+    const input = parseBody(ServerAddSchema, body);
+    const url = this.addressOf(input.address);
+    try {
+      const read = await this.readServer(userOf(request), url, input);
+      return {
+        name: read.name,
+        address: url,
+        more: read.more,
+        tools: read.tools.map(({ name, description, readOnly, leftOut }) => ({ name, description, readOnly, leftOut })),
+      };
+    } catch (error) {
+      if (error instanceof ServerProblem && error.kind === 'refused' && !input.header && !input.signIn) {
+        const signIn = await signInOf(url, this.loopback);
+        if (signIn) return { name: URL.parse(url)?.host ?? url, address: url, tools: [], more: false, signIn };
+      }
+      throw asRequestError(error);
+    }
   }
 
-  // Adds a server, with its tools as they are now: replies offer these, not the server's later ones.
+  // Adds a server, with its tools as they are now: replies offer these, not the server's later ones. With a sign-in,
+  // the server's first account holds it.
   @Post('servers')
   async serverAdd(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PluginView> {
-    const read = await this.readServer(parseBody(ServerAddSchema, body));
-    return answer(await this.plugins.addServer(userOf(request), read));
+    const input = parseBody(ServerAddSchema, body);
+    const url = this.addressOf(input.address);
+    const read = await this.readServer(userOf(request), url, input).catch((error) => {
+      throw asRequestError(error);
+    });
+    if (input.signIn && !(await this.signIns.signedIn(userOf(request), input.signIn, true)))
+      throw new BadRequestException(SIGN_IN_ENDED);
+    return answer(await this.plugins.addServer(userOf(request), { ...read, address: url }));
   }
 
-  private async readServer(input: ServerAddInput) {
-    const allow = this.config.WEB_ALLOW_LOOPBACK === true;
-    const url = serverAddress(input.address, allow);
+  private addressOf(text: string): string {
+    const url = serverAddress(text, this.loopback);
     if (!url) throw new BadRequestException('Enter the server’s address, starting with https://.');
-    const headers = input.header ? { [input.header.name]: input.header.value } : null;
-    return { ...(await this.read(url.href, headers ?? {})), address: url.href, headers };
+    return url.href;
   }
 
-  private async read(address: string, headers: Headers) {
-    try {
-      return await readServer(address, headers, this.config.WEB_ALLOW_LOOPBACK === true);
-    } catch (error) {
-      if (error instanceof ServerProblem) throw new BadRequestException(error.message);
-      throw error;
+  // Reads a server with the key or the finished sign-in given. Throws a ServerProblem.
+  private async readServer(
+    userId: string,
+    address: string,
+    input: { header?: { name: string; value: string }; signIn?: string },
+  ) {
+    if (input.signIn) {
+      const found = await this.signIns.signedIn(userId, input.signIn);
+      if (!found || found.address !== address) throw new ServerProblem('signIn', SIGN_IN_ENDED);
+      const read = await readServer(address, this.signIns.readAccess(found.signedIn), this.loopback);
+      return { ...read, headers: null, signIn: found.signedIn };
     }
+    const headers = input.header ? { [input.header.name]: input.header.value } : null;
+    const read = await readServer(address, { headers: headers ?? {} }, this.loopback);
+    return { ...read, headers, signIn: undefined as SignedIn | undefined };
+  }
+
+  private async read(address: string, access: Access) {
+    try {
+      return await readServer(address, access, this.loopback);
+    } catch (error) {
+      throw asRequestError(error);
+    }
+  }
+
+  // Where services send the person back, to register in their own app.
+  @Get('sign-in/return')
+  async signInReturn(): Promise<SignInReturn> {
+    const back = await this.signIns.returnAddress();
+    return { address: back.url, paste: back.paste };
+  }
+
+  // Starts a sign-in to a server: the page to open.
+  @Post('sign-in')
+  async signInStart(@Req() request: AuthedRequest, @Body() body: unknown): Promise<SignInStart> {
+    const input = parseBody(SignInStartSchema, body);
+    try {
+      return await this.signIns.start(userOf(request), this.addressOf(input.address), input.client);
+    } catch (error) {
+      throw asRequestError(error);
+    }
+  }
+
+  @Get('sign-in/:signInId')
+  signInStatus(
+    @Req() request: AuthedRequest,
+    @Param('signInId', ParseUUIDPipe) signInId: string,
+  ): Promise<SignInStatus> {
+    return this.signIns.status(userOf(request), signInId);
+  }
+
+  // The address the sign-in ended on, pasted when the service could not send the person back to Yana. Only over
+  // https or on this computer, so that the code does not cross the network unencrypted.
+  @Post('sign-in/:signInId/paste')
+  @HttpCode(204)
+  async signInPaste(
+    @Req() request: AuthedRequest,
+    @Param('signInId', ParseUUIDPipe) signInId: string,
+    @Body() body: unknown,
+  ): Promise<void> {
+    const local = /^(127\.0\.0\.1|localhost|\[::1\])$/.test(request.hostname.replace(/:\d+$/, ''));
+    if (request.protocol !== 'https' && !local)
+      throw new BadRequestException(
+        'Paste the address only over https or on the computer Yana runs on. Turn on remote access, or open Yana there.',
+      );
+    const back = URL.parse(parseBody(SignInPasteSchema, body).address);
+    if (!back || back.searchParams.get('state') !== signInId)
+      throw new BadRequestException('Paste the whole address the sign-in ended on.');
+    const failed = await this.signIns.finish(back, userOf(request));
+    if (failed) throw new BadRequestException(failed);
   }
 
   // A saved server read again, with what changed against its saved tools.
   private async readAgain(userId: string, id: string) {
     const server = await this.plugins.ownServer(userId, id);
     if (!server) throw new NotFoundException(GONE);
-    const read = await this.read(server.address, server.headers);
+    const read = await this.read(server.address, server.access);
     return { read, ...toolChanges(await this.plugins.savedTools(id), read.tools) };
   }
 
@@ -168,15 +267,38 @@ export class PluginsController {
     const input = parseBody(AccountAddSchema, body);
     const server = await this.plugins.ownServer(userOf(request), id);
     if (!server) throw new NotFoundException(GONE);
-    const headers = input.header ? { [input.header.name]: input.header.value } : null;
-    await this.read(server.address, headers ?? {});
+    const read = await this.readServer(userOf(request), server.address, input).catch((error) => {
+      throw asRequestError(error);
+    });
+    if (input.signIn && !(await this.signIns.signedIn(userOf(request), input.signIn, true)))
+      throw new BadRequestException(SIGN_IN_ENDED);
     return accountAnswer(
       await this.plugins.addAccount(userOf(request), id, {
         label: input.label,
-        headers,
+        headers: read.headers,
+        ...(read.signIn && { signIn: read.signIn }),
         ...(input.firstLabel && { firstLabel: input.firstLabel }),
       }),
     );
+  }
+
+  // Signs an account in again, with a finished sign-in to the same server.
+  @Put(':id/accounts/:accountId/sign-in')
+  async signInAgain(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() body: unknown,
+  ): Promise<PluginView> {
+    const { signIn } = parseBody(SignInAgainSchema, body);
+    const server = await this.plugins.ownServer(userOf(request), id);
+    if (!server) throw new NotFoundException(GONE);
+    const read = await this.readServer(userOf(request), server.address, { signIn }).catch((error) => {
+      throw asRequestError(error);
+    });
+    if (!read.signIn || !(await this.signIns.signedIn(userOf(request), signIn, true)))
+      throw new BadRequestException(SIGN_IN_ENDED);
+    return accountAnswer(await this.plugins.signInAgain(userOf(request), id, accountId, read.signIn));
   }
 
   @Put(':id/accounts/:accountId')
@@ -297,5 +419,18 @@ async function readFrom(text: string, at: { commit: string; folder: string } | n
   } catch (error) {
     if (error instanceof GitHubProblem) throw new BadRequestException(error.message);
     throw error;
+  }
+}
+
+// Where a service sends the person back after they signed in: no session is needed (they may come back on another
+// address than they started on); the sign-in is found by its `state`, used once. Then the page that says how it went.
+@Controller('api/plugins/oauth')
+export class SignInBackController {
+  constructor(@Inject(SignInService) private readonly signIns: SignInService) {}
+
+  @Get('callback')
+  async back(@Req() request: FastifyRequest, @Res() reply: FastifyReply): Promise<void> {
+    const failed = await this.signIns.finish(new URL(request.url, 'http://yana.invalid'), null);
+    await reply.redirect(`/plugin-sign-in?result=${failed ? 'failed' : 'done'}`, 302);
   }
 }

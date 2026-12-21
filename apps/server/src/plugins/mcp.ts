@@ -3,7 +3,13 @@ import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { isIP } from 'node:net';
 import { PLUGIN_NAME_MAX } from '@app/contracts';
 import { isPublicAddress } from '@app/search';
-import { Client, StreamableHTTPClientTransport, UnauthorizedError } from '@modelcontextprotocol/client';
+import {
+  Client,
+  discoverOAuthServerInfo,
+  type OAuthClientProvider,
+  StreamableHTTPClientTransport,
+  UnauthorizedError,
+} from '@modelcontextprotocol/client';
 import { Agent, fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
 
@@ -34,7 +40,7 @@ const plain = (text: string, max: number) => {
 
 export class ServerProblem extends Error {
   constructor(
-    readonly kind: 'address' | 'unreachable' | 'refused' | 'timeout' | 'server',
+    readonly kind: 'address' | 'unreachable' | 'refused' | 'timeout' | 'server' | 'signIn',
     message: string,
   ) {
     super(message);
@@ -77,11 +83,13 @@ export function serverAddress(text: string, allowLoopback = false): URL | null {
 }
 
 export type Headers = Record<string, string>;
+// How a connection proves who it is: a key header, or a sign-in (the SDK sends its token and refreshes it).
+export type Access = { headers: Headers; auth?: OAuthClientProvider };
 
 // A connection to a server. `name`: who the server says it is.
 export async function connect(
   address: string,
-  headers: Headers,
+  access: Access,
   allowLoopback = false,
   signal?: AbortSignal,
 ): Promise<Client> {
@@ -90,28 +98,42 @@ export async function connect(
     await client.connect(
       new StreamableHTTPClientTransport(new URL(address), {
         fetch: guardedFetch(allowLoopback),
-        requestInit: { headers },
+        requestInit: { headers: access.headers },
+        ...(access.auth && { authProvider: access.auth }),
       }),
       { timeout: MCP_TIMEOUT_MS, ...(signal && { signal }) },
     );
   } catch (error) {
     await client.close().catch(() => {});
-    throw problemOf(error, address);
+    throw problemOf(error, address, Boolean(access.auth));
   }
   return client;
 }
 
-// Why a request to a server failed, in words for the person and the model.
-export function problemOf(error: unknown, address: string): ServerProblem {
+// A signed-in account whose sign-in can no longer be refreshed: the person must sign in again.
+export class SignInNeeded extends Error {
+  constructor() {
+    super('The sign-in has expired');
+  }
+}
+
+// Why a request to a server failed, in words for the person and the model. `signedIn`: the account signed in rather
+// than giving a key.
+export function problemOf(error: unknown, address: string, signedIn = false): ServerProblem {
   if (error instanceof ServerProblem) return error;
   const host = URL.parse(address)?.host ?? address;
+  const cause = (error as { cause?: unknown })?.cause;
+  if (error instanceof SignInNeeded || cause instanceof SignInNeeded)
+    return new ServerProblem('signIn', `${host} needs you to sign in again in Plugins.`);
   const text =
     error instanceof Error
       ? `${error.message} ${String((error as { cause?: { code?: string } }).cause?.code ?? '')}`
       : String(error);
   const status = (error as { status?: unknown }).status;
   if (error instanceof UnauthorizedError || status === 401 || status === 403)
-    return new ServerProblem('refused', `${host} refused the key: it may need a new one.`);
+    return signedIn
+      ? new ServerProblem('signIn', `${host} needs you to sign in again in Plugins.`)
+      : new ServerProblem('refused', `${host} refused the key: it may need a new one.`);
   if (/timed? ?out|timeout/i.test(text)) return new ServerProblem('timeout', `${host} took too long to answer.`);
   if (/EBLOCKED|blocked address/.test(text))
     return new ServerProblem('address', `${host} is not a public address, so Yana does not connect to it.`);
@@ -168,10 +190,10 @@ export function schemaProblem(schema: unknown): string | null {
 // A server's name and tools, read once.
 export async function readServer(
   address: string,
-  headers: Headers,
+  access: Access,
   allowLoopback = false,
 ): Promise<{ name: string; tools: ServerTool[]; more: boolean }> {
-  const client = await connect(address, headers, allowLoopback);
+  const client = await connect(address, access, allowLoopback);
   try {
     const tools: ServerTool[] = [];
     let cursor: string | undefined;
@@ -201,7 +223,7 @@ export async function readServer(
       more: tools.length >= SERVER_TOOLS_MAX,
     };
   } catch (error) {
-    throw problemOf(error, address);
+    throw problemOf(error, address, Boolean(access.auth));
   } finally {
     await client.close().catch(() => {});
   }
@@ -274,4 +296,17 @@ export function toolChanges(
     )
     .digest('hex');
   return { changes, seen };
+}
+
+// Whether a server that refused Yana takes a sign-in: where its authorization server says so. `selfRegister`: Yana
+// can register itself there; otherwise the person brings their own app's client ID. Null: no sign-in found.
+export async function signInOf(address: string, allowLoopback = false): Promise<{ selfRegister: boolean } | null> {
+  try {
+    const info = await discoverOAuthServerInfo(address, { fetchFn: guardedFetch(allowLoopback) });
+    const metadata = info.authorizationServerMetadata;
+    if (!metadata?.authorization_endpoint) return null;
+    return { selfRegister: Boolean(metadata.registration_endpoint) };
+  } catch {
+    return null;
+  }
 }
