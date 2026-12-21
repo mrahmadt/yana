@@ -70,6 +70,8 @@ import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
 import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/open-work.service';
 import { openWorkTools } from '../open-work/tools';
+import { PlacesService } from '../places/places.service';
+import { placesTools } from '../places/tools';
 import { kindOf } from '../quiet-errors';
 import { RoutinesService } from '../routines/routines.service';
 import { pattern } from '../routines/schedule';
@@ -220,6 +222,8 @@ type Run = {
     vault?: boolean;
     // The assistant's computer (computer_run): with Computer on, a server with computers, and the same window.
     computer?: boolean;
+    // The person's saved places (places_list, place_save…): with the same window (missing on a reply begun without it).
+    places?: boolean;
     // The open items as the reply read them when it started, saved so that a recovered reply sends the same instructions.
     // Missing on a reply whose model's window is below OPEN_WORK_MIN_WINDOW, or that began on a build without open work:
     // it has neither the list nor the tools.
@@ -513,6 +517,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(RoutinesService) private readonly routines: RoutinesService,
     @Inject(VaultTools) private readonly vault: VaultTools,
     @Inject(AskWork) private readonly asks: AskWork,
+    @Inject(PlacesService) private readonly places: PlacesService,
   ) {
     setReplyRunner(
       (messageId, workflowId) => this.runWorkflow(messageId, workflowId),
@@ -2493,6 +2498,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       aboutYou: run.model.window >= OPEN_WORK_MIN_WINDOW,
       vault: run.model.window >= OPEN_WORK_MIN_WINDOW,
       computer,
+      places: run.model.window >= OPEN_WORK_MIN_WINDOW,
       // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
       openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
       recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
@@ -2574,6 +2580,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       }),
       ...memory?.tools,
       ...(run.choices.openWork && openWorkTools(this.openWork, assistant.id, person.id)),
+      ...(run.choices.places && placesTools(this.places, person.id)),
       ...(run.choices.reminderAt && {
         routine: routineTool(
           this.routines,

@@ -1,0 +1,184 @@
+import {
+  PLACE_ADDRESS_MAX,
+  PLACE_NAME_MAX,
+  PLACE_RADIUS_MAX,
+  PLACE_RADIUS_MIN,
+  type Place,
+  type PlaceFound,
+} from '@app/contracts';
+import { HttpException } from '@nestjs/common';
+import { z } from 'zod';
+import type { RunTool, ToolOutcome } from '../chat/tools';
+import type { PlacesService } from './places.service';
+
+const name = z.string().trim().min(1).max(PLACE_NAME_MAX);
+const where = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2000)
+  .optional()
+  .describe('The address, a Google Maps link or "lat, lng", exactly as the person gave it.');
+const radius = z
+  .number()
+  .int()
+  .min(PLACE_RADIUS_MIN)
+  .max(PLACE_RADIUS_MAX)
+  .optional()
+  .describe(`Meters, ${PLACE_RADIUS_MIN} if not asked.`);
+const point = {
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+};
+
+const SaveInput = z.object({ name, where, ...point, radiusM: radius });
+const UpdateInput = z.object({
+  name: name.describe('The place’s current name.'),
+  newName: name.optional(),
+  where,
+  ...point,
+  radiusM: radius,
+});
+const DeleteInput = z.object({ name });
+
+const failed = (model: string, page: string): ToolOutcome => ({
+  output: { error: model },
+  status: 'failed',
+  summary: page,
+});
+const view = (place: Place) => ({
+  name: place.name,
+  address: place.address,
+  lat: place.lat,
+  lng: place.lng,
+  radiusM: place.radiusM,
+  mapsUrl: place.mapsUrl,
+});
+// What the place's line shows: the lookup's address or the words the person gave, never a link.
+const addressOf = (found: PlaceFound, where?: string) => {
+  const text = found.address ?? where ?? null;
+  return text && !/^https?:\/\//i.test(text) ? text.slice(0, PLACE_ADDRESS_MAX) : null;
+};
+const errorText = (error: unknown) =>
+  error instanceof HttpException ? error.message : 'Something went wrong, so nothing changed.';
+
+// Where a save or a move goes: the person's coordinates, or the lookup of what they gave. Several matches: none chosen.
+async function pointOf(
+  places: PlacesService,
+  input: { where?: string; lat?: number; lng?: number },
+): Promise<{ found: PlaceFound } | { outcome: ToolOutcome } | null> {
+  if (input.lat !== undefined && input.lng !== undefined)
+    return { found: { lat: input.lat, lng: input.lng, address: null } };
+  if (!input.where) return null;
+  let found: PlaceFound[];
+  try {
+    found = (await places.lookup(input.where)).found;
+  } catch (error) {
+    return { outcome: failed(`${errorText(error)} Nothing was saved.`, 'Couldn’t find that place.') };
+  }
+  if (found.length === 0)
+    return {
+      outcome: failed(
+        'No match for that address, so nothing was saved. Ask for a fuller address, a Google Maps link or coordinates.',
+        'Couldn’t find that place.',
+      ),
+    };
+  const [first, ...rest] = found;
+  if (rest.length > 0 && first)
+    return {
+      outcome: {
+        output: {
+          saved: false,
+          matches: found.map((one) => ({ address: one.address, lat: one.lat, lng: one.lng })),
+          next: 'Several matches. Ask the person which one, then call again with its lat and lng.',
+        },
+        status: 'done',
+        summary: `Found ${found.length} matches`,
+      },
+    };
+  return first ? { found: first } : null;
+}
+
+// The person's saved places, for every assistant of theirs in every space.
+export function placesTools(places: PlacesService, userId: string): Record<string, RunTool> {
+  return {
+    places_list: {
+      description:
+        'List the person’s saved places (Home, Work, Gym…) with their points and Google Maps links. Use it before naming, changing or linking a saved place.',
+      input: z.object({}),
+      pending: 'Checking saved places…',
+      run: async () => {
+        const all = await places.list(userId);
+        return {
+          output: { places: all.map(view) },
+          status: 'done',
+          summary: all.length ? `Saved places: ${all.length}` : 'No saved places',
+        };
+      },
+    },
+    place_save: {
+      description:
+        'Save a place the person asks to save, with a short name. Give where (their address, Google Maps link or coordinates, as written) or lat and lng that they or a lookup gave. Never guess coordinates.',
+      input: SaveInput,
+      pending: 'Saving the place…',
+      run: async (raw) => {
+        const input = SaveInput.parse(raw);
+        const at = await pointOf(places, input);
+        if (!at) return failed('Give where, or lat and lng, to save a place.', 'Couldn’t save the place.');
+        if ('outcome' in at) return at.outcome;
+        try {
+          const saved = await places.create(userId, {
+            name: input.name,
+            lat: at.found.lat,
+            lng: at.found.lng,
+            radiusM: input.radiusM ?? PLACE_RADIUS_MIN,
+            address: addressOf(at.found, input.where),
+          });
+          return { output: { saved: view(saved) }, status: 'done', summary: `Saved place: ${saved.name}` };
+        } catch (error) {
+          return failed(errorText(error), 'Couldn’t save the place.');
+        }
+      },
+    },
+    place_update: {
+      description: 'Rename a saved place, move it (where, or lat and lng) or change its radius, by its current name.',
+      input: UpdateInput,
+      pending: 'Changing the place…',
+      run: async (raw) => {
+        const input = UpdateInput.parse(raw);
+        const place = await places.named(userId, input.name);
+        if (!place)
+          return failed(`No saved place is named “${input.name}”. Use places_list.`, 'Couldn’t find that place.');
+        const at = await pointOf(places, input);
+        if (at && 'outcome' in at) return at.outcome;
+        try {
+          const saved = await places.update(userId, place.id, {
+            ...(input.newName && { name: input.newName }),
+            ...(at && { lat: at.found.lat, lng: at.found.lng, address: addressOf(at.found, input.where) }),
+            ...(input.radiusM && { radiusM: input.radiusM }),
+          });
+          return { output: { saved: view(saved) }, status: 'done', summary: `Changed place: ${saved.name}` };
+        } catch (error) {
+          return failed(errorText(error), 'Couldn’t change the place.');
+        }
+      },
+    },
+    place_delete: {
+      description: 'Delete a saved place by its name, when the person asks. They confirm on a card first.',
+      input: DeleteInput,
+      pending: 'Deleting the place…',
+      approval: (raw) => {
+        const parsed = DeleteInput.safeParse(raw);
+        return parsed.success ? { action: `delete your saved place “${parsed.data.name}”` } : null;
+      },
+      run: async (raw) => {
+        const input = DeleteInput.parse(raw);
+        const place = await places.named(userId, input.name);
+        if (!place)
+          return failed(`No saved place is named “${input.name}”. Use places_list.`, 'Couldn’t find that place.');
+        await places.remove(userId, place.id);
+        return { output: { deleted: place.name }, status: 'done', summary: `Deleted place: ${place.name}` };
+      },
+    },
+  };
+}

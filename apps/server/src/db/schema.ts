@@ -5,6 +5,7 @@ import {
   boolean,
   customType,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -1022,4 +1023,24 @@ export const vaultEvents = pgTable(
     at: timestamp('at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index('vault_events_item_idx').on(table.itemId, table.at)],
+);
+
+// A person's saved places: Home, Work, Gym. Their own, for all their assistants in every space; names are unique for
+// each person whatever their case.
+export const places = pgTable(
+  'places',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    lat: doublePrecision('lat').notNull(),
+    lng: doublePrecision('lng').notNull(),
+    radiusM: integer('radius_m').notNull(),
+    address: text('address'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('places_user_name_idx').on(table.userId, sql`lower(${table.name})`)],
 );
