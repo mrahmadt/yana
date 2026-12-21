@@ -103,7 +103,6 @@ export function AppLoading() {
   );
 }
 
-// A setting that applies at once: its words, an optional line about it, and the switch. The whole row is its target.
 // One of a few short options, drawn as segments that share a row: a radio group, so arrow keys move the choice.
 export function SegmentedChoice<T extends string>({
   label,
@@ -121,6 +120,7 @@ export function SegmentedChoice<T extends string>({
   const id = useId();
   return (
     <fieldset
+      role="radiogroup"
       className="plain-fieldset field segmented-choice"
       aria-labelledby={`${id}-label`}
       aria-describedby={hint ? `${id}-hint` : undefined}
@@ -152,6 +152,7 @@ export function SegmentedChoice<T extends string>({
   );
 }
 
+// A setting that applies at once: its words, an optional line about it, and the switch. The whole row is its target.
 export function Switch({
   label,
   description,
