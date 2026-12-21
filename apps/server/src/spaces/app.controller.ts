@@ -396,6 +396,7 @@ export class AppController {
     const views = rows.map((row) => ({
       ...assistantView(row, space.mainAssistantId, activity.get(row.id)),
       ...(problems.has(row.id) && { computerProblem: true as const }),
+      ...(row.computer && this.computers.on && { computerOn: true as const }),
     }));
     return [...views.filter((item) => item.isMain), ...views.filter((item) => !item.isMain)];
   }

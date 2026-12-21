@@ -5274,3 +5274,43 @@ a.file-row-name:hover {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* An assistant's screen: a wide dialog, the whole screen on a phone. The screen keeps its shape and fits. */
+.screen-dialog {
+  inline-size: min(75rem, calc(100vw - 2 * var(--gutter-compact)));
+}
+
+.screen-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.screen-view {
+  inline-size: 100%;
+  aspect-ratio: 1280 / 800;
+  overflow: hidden;
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-control);
+}
+
+.screen-clipboard {
+  padding-block-start: var(--space-8);
+  border-block-start: 1px solid var(--color-separator);
+}
+
+.screen-clipboard textarea {
+  inline-size: 100%;
+}
+
+@media (max-width: 47.99rem) {
+  .screen-dialog {
+    inline-size: 100vw;
+    max-inline-size: 100vw;
+    max-block-size: 100dvh;
+    block-size: 100dvh;
+    border-radius: 0;
+    padding: var(--space-12);
+  }
+}

@@ -1247,6 +1247,28 @@ export default interface Resources {
       "unknownAssistant": "this assistant",
       "yesterday": "Yesterday"
     },
+    "screen": {
+      "again": "Open again",
+      "clipboard": "Clipboard",
+      "connecting": "Opening the screen…",
+      "controlText": "{{name}} waits while you have control. Hand back when you are done.",
+      "controlling": "You have control",
+      "copiedLabel": "Copied in the computer",
+      "copy": "Copy",
+      "failed": "The screen did not open.",
+      "handBack": "Hand back",
+      "lost": "The screen closed.",
+      "open": "Computer",
+      "pasteHint": "Send it, then press Ctrl+V in the computer.",
+      "pasteLabel": "Paste into the computer",
+      "pasteSent": "Sent. Press Ctrl+V in the computer.",
+      "send": "Send to the computer",
+      "settings": "Computer settings",
+      "takeControl": "Take control",
+      "title": "{{name}}’s computer",
+      "watchText": "You see what {{name}} does. Take control to use the mouse and keyboard yourself.",
+      "watching": "Watching"
+    },
     "settings": {
       "aboutYou": {
         "draftInBox": "The draft is in the box. Save to keep it.",

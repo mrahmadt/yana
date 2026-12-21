@@ -330,6 +330,8 @@ export type AssistantView = {
   read: ReadMark;
   // Its computer is in Problem.
   computerProblem?: true;
+  // It has a computer of its own on this server (its owner can open its screen).
+  computerOn?: true;
 };
 export type Me = {
   user: {
