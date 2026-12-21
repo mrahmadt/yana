@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { ChatMessage } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AskWork } from '../src/asks/ask';
+import { BackgroundAsks } from '../src/asks/background';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -628,6 +629,12 @@ describe('asking in the background', () => {
     );
     // Travel's chat has the card, as for any ask.
     expect((await cards(travel)).at(-1)?.text).toBe('Hotel Lazziya, 780 SAR; Point Hotel, 860 SAR.');
+    // The cost line counts the ask with the reply that started it: Nora's two calls and Travel's one.
+    const chatId: string = (await owner.get(`/api/assistants/${nora}/chat`)).json.chatId;
+    expect((await owner.get(`/api/chats/${chatId}/messages/${replyId}/cost`)).json).toMatchObject({
+      asked: 1,
+      calls: 3,
+    });
   });
 
   it('stops on Stop: no notice and no follow-up; its open work item goes; Stop again is refused', async () => {
@@ -650,6 +657,11 @@ describe('asking in the background', () => {
     ai.drop();
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(await noticeOf('Trains from Ankara')).toBeUndefined();
+    // Later, Nora reads that the person stopped it.
+    script(NORA, { text: 'You stopped it.' });
+    const later = await send(nora, 'Any news on the trains?');
+    await ended(nora, later.replyId);
+    expect(JSON.stringify(requestsOf(NORA).at(-1)?.messages)).toContain('the person stopped it; no answer will come');
   });
 
   it('says so when it fails, and the main assistant follows up', async () => {
@@ -707,5 +719,45 @@ describe('asking in the background', () => {
     const follow = await followUpAfter('Car hire at IST');
     expect(follow.text).toBe('Travel found car hire from 35 EUR a day.');
     expect((await cards(travel)).filter((card) => card.text.startsWith('Two companies'))).toHaveLength(1);
+  });
+
+  it('keeps its line on Try again, and the new try does not ask again', async () => {
+    script(NORA, { calls: [bg('Travel', 'Tours of Cappadocia')] }, { hold: true });
+    script(TRAVEL, { text: 'Two balloon tours.' });
+    const { chatId, replyId } = await send(nora, 'Tours of Cappadocia, tell me later.');
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    ai.drop();
+    expect((await ended(nora, replyId)).status).toBe('failed');
+    script(NORA, { text: 'I asked Travel already.' }, { text: 'Travel found two balloon tours.' });
+    expect((await owner.post(`/api/chats/${chatId}/messages/${replyId}/retry`, { attempt: 1 })).status).toBe(201);
+    const again = await vi.waitFor(
+      async () => {
+        const reply = (await messagesOf(nora)).find((message) => message.id === replyId);
+        if (reply?.attempt !== 2 || reply.status === 'streaming') throw new Error('Still writing');
+        return reply;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+    expect(again.tools[0]?.ask?.background?.id).toContain(':call_');
+    const retried = requestsOf(NORA).find((request) =>
+      JSON.stringify(request.messages).includes('Asks from the earlier attempt (do not ask again)'),
+    );
+    expect(retried).toBeDefined();
+    await followUpAfter('Tours of Cappadocia');
+  });
+
+  it('ends an ask whose workflow ended without its end, when swept', async () => {
+    const userId = (await yana.db.pool.query(`select id from "user" where email = 'omar@example.com'`)).rows[0].id;
+    await yana.db.pool.query(
+      `insert into background_asks (id, user_id, space_id, main_id, assistant_id, task, reply_id, call_id)
+       values ('lost:1', $1, $2, $3, $4, 'Visa rules', gen_random_uuid(), 'c')`,
+      [userId, spaceId, nora, travel],
+    );
+    script(NORA, { text: 'Travel could not check the visa rules.' });
+    await yana.app.get(BackgroundAsks).sweep();
+    expect((await yana.db.pool.query(`select status from background_asks where id = 'lost:1'`)).rows[0].status).toBe(
+      'failed',
+    );
+    expect((await followUpAfter('Visa rules')).text).toBe('Travel could not check the visa rules.');
   });
 });
