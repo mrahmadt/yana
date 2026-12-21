@@ -48,6 +48,16 @@ describe('assistant activity', () => {
     expect(withEvents([asked])[0]?.routineSeq ?? 0).toBe(0);
   });
 
+  it('shows and clears the computer Problem mark of one assistant in the lists', () => {
+    const client = new QueryClient();
+    client.setQueryData(['assistants', 's1'], [assistant({ id: 'a1' }), assistant({ id: 'a2', isMain: false })]);
+    heard(client, { type: 'computer', assistantId: 'a2', problem: true });
+    const marks = () => client.getQueryData<AssistantView[]>(['assistants', 's1'])?.map((each) => each.computerProblem);
+    expect(marks()).toEqual([undefined, true]);
+    heard(client, { type: 'computer', assistantId: 'a2', problem: false });
+    expect(marks()).toEqual([undefined, undefined]);
+  });
+
   it('merges reminder reads separately and does not revive them after resetting the chat', () => {
     const old = assistant({ id: 'routine-test', routineSeq: 10, read: { seq: 2, attempt: 1, routineSeq: 10 } });
     withEvents([old]);

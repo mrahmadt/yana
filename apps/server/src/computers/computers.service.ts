@@ -6,11 +6,12 @@ import {
   Logger,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, asc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
+import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, computerCalls, computerRemovals, computers, spaces, user } from '../db/schema';
-import { ServerSettingsService, sizeOf } from '../settings/server-settings.service';
+import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
 import { type ComputerClient, ComputerServiceError, computerClient, type RunResult, type RunSpec } from './client';
@@ -31,6 +32,13 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   private ticking: Promise<void> | null = null;
   // Whether the last check found the service away, so that it is logged once and again when it is back.
   private away = false;
+  // Until the first check after Yana starts: a computer that was awake before and is not now (the server restarted) is
+  // asleep, not started again, unless it is Always on.
+  private booting = true;
+  // Assistants whose computer the person stopped, restarted or rebuilt a moment ago: a command it ended says so.
+  private readonly ending = new Set<string>();
+  // Always on computers that found no room: logged once until one starts.
+  private readonly noRoom = new Set<string>();
   // Assistants whose computer is working for them now, with how many commands: it is not put to sleep under them.
   private readonly busy = new Map<string, number>();
 
@@ -44,6 +52,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     @Inject(DB) private readonly db: Db,
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(ServerSettingsService) private readonly serverSettings: ServerSettingsService,
+    @Inject(ChatEvents) private readonly events: ChatEvents,
   ) {
     this.client = config.COMPUTERS_SECRET ? computerClient(config.COMPUTERS_URL, config.COMPUTERS_SECRET) : null;
   }
@@ -63,7 +72,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   }
 
   async view(assistantId: string, enabled: boolean): Promise<ComputerView> {
-    const base = { enabled, problem: null, off: null };
+    const base = { enabled, problem: null, off: null, sizes: await this.serverSettings.computerSizes() };
     if (!this.client) return { ...base, state: 'off', off: 'not-set-up' };
     let status: Awaited<ReturnType<ComputerClient['status']>>;
     try {
@@ -81,18 +90,27 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     return { ...base, state: !live.exists ? 'none' : live.running ? 'ready' : 'asleep' };
   }
 
-  // Makes or wakes the assistant's computer and waits until it is ready. A failure is kept as the computer's problem
-  // and thrown.
+  // Makes or wakes the assistant's computer and waits until it is ready. A start that fails for a lasting reason is
+  // tried once more; then the failure is kept as the computer's problem and thrown.
   async start(assistantId: string): Promise<void> {
     const client = this.need();
     const [assistant] = await this.db
-      .select({ spaceId: assistants.spaceId, userId: assistants.userId, enabled: assistants.computer })
+      .select({
+        spaceId: assistants.spaceId,
+        userId: assistants.userId,
+        enabled: assistants.computer,
+        size: assistants.computerSize,
+      })
       .from(assistants)
       .where(eq(assistants.id, assistantId));
     if (!assistant) throw new ComputerServiceError('gone', 'This assistant no longer exists');
     if (!assistant.enabled) throw new ComputerServiceError('disabled', 'Turn on the computer first');
     const timeZone = await this.timeZoneOf(assistant);
-    const size = sizeOf(await this.serverSettings.computers());
+    const size = await this.serverSettings.computerSize(assistant.size);
+    const [was] = await this.db
+      .select({ state: computers.state })
+      .from(computers)
+      .where(eq(computers.assistantId, assistantId));
     await this.db
       .insert(computers)
       .values({ assistantId, state: 'starting' })
@@ -100,8 +118,16 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         target: computers.assistantId,
         set: { state: 'starting', problem: null, problemCode: null },
       });
+    const spec = { spaceId: assistant.spaceId, ...size, timeZone };
+    let result: Awaited<ReturnType<ComputerClient['ensure']>>['result'];
     try {
-      await client.ensure(assistantId, { spaceId: assistant.spaceId, ...size, timeZone });
+      result = await client
+        .ensure(assistantId, spec)
+        .catch((error) => {
+          if (!(error instanceof ComputerServiceError && LASTING.has(error.code))) throw error;
+          return client.ensure(assistantId, spec);
+        })
+        .then((answer) => answer.result);
     } catch (error) {
       const code = error instanceof ComputerServiceError ? error.code : 'docker';
       const lasting = LASTING.has(code);
@@ -113,12 +139,88 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
             : { state: 'asleep' },
         )
         .where(eq(computers.assistantId, assistantId));
+      if (lasting) this.tell(assistant.userId, assistantId, true);
       throw error;
     }
     await this.db
       .update(computers)
-      .set({ state: 'ready', problem: null, problemCode: null, lastUsedAt: new Date() })
+      .set({
+        state: 'ready',
+        problem: null,
+        problemCode: null,
+        lastUsedAt: new Date(),
+        // A newer image (a Yana update) made it again: programs installed with sudo are gone. A rebuild says so itself.
+        ...(result === 'replaced' && { notice: sql`coalesce(${computers.notice}, 'updated')` }),
+      })
       .where(eq(computers.assistantId, assistantId));
+    if (was?.state === 'problem') this.tell(assistant.userId, assistantId, false);
+  }
+
+  private async ownerOf(assistantId: string): Promise<string | null> {
+    const [row] = await this.db
+      .select({ userId: assistants.userId })
+      .from(assistants)
+      .where(eq(assistants.id, assistantId));
+    return row?.userId ?? null;
+  }
+
+  // A command that the person's Stop, Restart or Rebuild ends is told so, not "result unknown".
+  private ended(assistantId: string) {
+    this.ending.add(assistantId);
+    setTimeout(() => this.ending.delete(assistantId), 10_000).unref();
+  }
+
+  // Stops the computer and starts it again.
+  async restart(assistantId: string): Promise<void> {
+    await this.stop(assistantId);
+    await this.start(assistantId);
+  }
+
+  // A new system: the container goes, the home and the shared folder stay, and a new one starts at once. The next
+  // computer call says that programs installed with sudo are gone.
+  async rebuild(assistantId: string): Promise<void> {
+    const client = this.need();
+    const owner = await this.ownerOf(assistantId);
+    const [was] = await this.db.select().from(computers).where(eq(computers.assistantId, assistantId));
+    const made = (await client.one(assistantId)).exists;
+    this.ended(assistantId);
+    await client.remove(assistantId, true);
+    // A computer that was never made gets no notice: nothing was installed on it.
+    if (was && made)
+      await this.db.update(computers).set({ notice: 'rebuilt' }).where(eq(computers.assistantId, assistantId));
+    await this.start(assistantId);
+    if (was?.state === 'problem' && owner) this.tell(owner, assistantId, false);
+  }
+
+  // What the assistant's computer calls say once: its computer was rebuilt or updated since the last call. Taken, so
+  // that it is said once.
+  async takeNotice(assistantId: string): Promise<'rebuilt' | 'updated' | null> {
+    const [was] = await this.db
+      .select({ notice: computers.notice })
+      .from(computers)
+      .where(and(eq(computers.assistantId, assistantId), isNotNull(computers.notice)));
+    if (!was?.notice) return null;
+    const taken = await this.db
+      .update(computers)
+      .set({ notice: null })
+      .where(and(eq(computers.assistantId, assistantId), eq(computers.notice, was.notice)))
+      .returning({ notice: computers.notice });
+    return taken.length > 0 ? was.notice : null;
+  }
+
+  // Which of these assistants' computers are in Problem, for the sidebar.
+  async problems(assistantIds: string[]): Promise<Set<string>> {
+    if (!this.client || assistantIds.length === 0) return new Set();
+    const rows = await this.db
+      .select({ id: computers.assistantId })
+      .from(computers)
+      .where(and(inArray(computers.assistantId, assistantIds), eq(computers.state, 'problem')));
+    return new Set(rows.map((row) => row.id));
+  }
+
+  // The owner's open pages: the computer's Problem mark comes or goes.
+  private tell(userId: string, assistantId: string, problem: boolean) {
+    this.events.publish(userId, { type: 'computer', assistantId, problem });
   }
 
   // The space's time zone, else the person's, else the server's.
@@ -139,7 +241,15 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     signal: AbortSignal,
     state: (now: 'starting' | 'running') => void,
   ): Promise<RunResult> {
-    return this.use(assistantId, state, (timeZone) => this.need().run(assistantId, { ...input, timeZone }, signal));
+    return this.use(assistantId, state, (timeZone) =>
+      this.need()
+        .run(assistantId, { ...input, timeZone }, signal)
+        .catch((error) => {
+          if (error instanceof ComputerServiceError && error.code === 'lost' && this.ending.has(assistantId))
+            throw new ComputerServiceError('ended', 'The computer was stopped from its settings');
+          throw error;
+        }),
+    );
   }
 
   // One of the file tools on the assistant's computer: the program's answer, `ok` with the result or `ok: false` with
@@ -210,11 +320,20 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   }
 
   async stop(assistantId: string): Promise<void> {
-    await this.need().stop(assistantId);
+    const client = this.need();
+    this.ended(assistantId);
+    const [was] = await this.db
+      .select({ state: computers.state, userId: assistants.userId })
+      .from(computers)
+      .innerJoin(assistants, eq(assistants.id, computers.assistantId))
+      .where(eq(computers.assistantId, assistantId));
+    // Asleep first, so that the minute's check does not start it again while it stops.
     await this.db
       .update(computers)
       .set({ state: 'asleep', problem: null, problemCode: null })
       .where(eq(computers.assistantId, assistantId));
+    await client.stop(assistantId);
+    if (was?.state === 'problem') this.tell(was.userId, assistantId, false);
   }
 
   // Records what the computer service must remove, before the rows go: an assistant's computer and home, a space's
@@ -273,13 +392,14 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     await this.db.delete(computerCalls).where(lt(computerCalls.createdAt, new Date(Date.now() - 24 * 60 * MINUTE_MS)));
     // What was removed is listed again without it.
     if (await this.removeWaiting(client)) listed = await client.list();
+    await this.keepAwake(listed);
     if (listed.length === 0) return;
     const { sleepAfterMinutes } = await this.serverSettings.computers();
     const idleBefore = Date.now() - sleepAfterMinutes * MINUTE_MS;
     const ids = listed.map((each) => each.assistantId);
     const [known, waiting, rows] = await Promise.all([
       this.db
-        .select({ id: assistants.id, enabled: assistants.computer })
+        .select({ id: assistants.id, enabled: assistants.computer, alwaysOn: assistants.alwaysOn })
         .from(assistants)
         .where(inArray(assistants.id, ids)),
       this.db
@@ -304,9 +424,41 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         if (!each.running || (assistant.enabled && this.busy.has(each.assistantId))) continue;
         const row = rowsById.get(each.assistantId);
         const idle = (row?.lastUsedAt.getTime() ?? 0) < idleBefore;
-        if (!assistant.enabled || (idle && row?.state !== 'starting')) await this.stop(each.assistantId);
+        if (!assistant.enabled || (idle && !assistant.alwaysOn && row?.state !== 'starting'))
+          await this.stop(each.assistantId);
       } catch (error) {
         this.logger.warn(`Computer of ${each.assistantId}: ${(error as Error).message}`);
+      }
+    }
+  }
+
+  // Computers that should be awake and are not: one that stopped on its own (it crashed, or Docker restarted) and one
+  // that is Always on. Each is started again, once a minute at most; a start that fails twice is a Problem.
+  private async keepAwake(listed: Awaited<ReturnType<ComputerClient['list']>>) {
+    const booting = this.booting;
+    this.booting = false;
+    const running = new Set(listed.filter((each) => each.running).map((each) => each.assistantId));
+    const wanted = await this.db
+      .select({ id: assistants.id, alwaysOn: assistants.alwaysOn, state: computers.state })
+      .from(assistants)
+      .leftJoin(computers, eq(computers.assistantId, assistants.id))
+      .where(and(eq(assistants.computer, true), or(eq(assistants.alwaysOn, true), eq(computers.state, 'ready'))));
+    for (const each of wanted) {
+      if (running.has(each.id) || this.busy.has(each.id)) continue;
+      if (each.state === 'problem' || each.state === 'starting') continue;
+      try {
+        if (booting && !each.alwaysOn)
+          await this.db.update(computers).set({ state: 'asleep' }).where(eq(computers.assistantId, each.id));
+        else {
+          await this.start(each.id);
+          this.noRoom.delete(each.id);
+        }
+      } catch (error) {
+        // No room passes: tried each minute, logged once until it starts.
+        const full = error instanceof ComputerServiceError && error.code === 'no-room';
+        if (!full || !this.noRoom.has(each.id))
+          this.logger.warn(`Starting the computer of ${each.id} again failed: ${(error as Error).message}`);
+        if (full) this.noRoom.add(each.id);
       }
     }
   }

@@ -229,6 +229,10 @@ export const assistants = pgTable(
     voice: jsonb('voice'),
     // Whether it has a computer of its own (the computer is made at its first use).
     computer: boolean('computer').notNull().default(true),
+    // Its computer's size (small, standard, large, custom); null: the server's default size.
+    computerSize: text('computer_size', { enum: ['small', 'standard', 'large', 'custom'] }),
+    // Whether its computer stays awake when it is not used, and starts when Yana starts.
+    alwaysOn: boolean('always_on').notNull().default(false),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (table) => [index('assistants_space_id_idx').on(table.spaceId)],
@@ -245,6 +249,9 @@ export const computers = pgTable('computers', {
   problem: text('problem'),
   // The computer service's code for it (image, docker, not-ready, not-ours), for a translated text later.
   problemCode: text('problem_code'),
+  // What the assistant's next computer call says once: its computer was rebuilt or updated, so programs installed with
+  // sudo are gone.
+  notice: text('notice', { enum: ['rebuilt', 'updated'] }),
   lastUsedAt: timestamp('last_used_at').defaultNow().notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
@@ -928,6 +935,39 @@ export const openWork = pgTable(
     doneAt: timestamp('done_at', { withTimezone: true }),
   },
   (table) => [index('open_work_assistant_status_idx').on(table.assistantId, table.status)],
+);
+
+// An ask of the space's main assistant that runs in the background: it ends with a notice in the main assistant's
+// chat, which its follow-up answers. `id` names the ask once (the main assistant's reply workflow and its call).
+export const backgroundAsks = pgTable(
+  'background_asks',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => spaces.id, { onDelete: 'cascade' }),
+    mainId: uuid('main_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    task: text('task').notNull(),
+    // The main assistant's reply that started it, and the call's line in it.
+    replyId: uuid('reply_id').notNull(),
+    callId: text('call_id').notNull(),
+    // The item that Yana added to the main assistant's open work for it, if the list had room.
+    openWorkId: uuid('open_work_id'),
+    status: text('status', { enum: ['running', 'done', 'failed', 'stopped'] })
+      .notNull()
+      .default('running'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (table) => [index('background_asks_space_status_idx').on(table.spaceId, table.status)],
 );
 
 // An item of a space's vault. `sealed` holds the value sealed with SECRETS_KEY together with the item's id, so that a
