@@ -1,4 +1,6 @@
 import {
+  AccountAddSchema,
+  AccountRenameSchema,
   GitHubAddressSchema,
   GitHubAddSchema,
   type GitHubPreview,
@@ -35,12 +37,29 @@ import { parseBody } from '../http';
 import { CONFIG } from '../tokens';
 import { GitHubProblem, gitHubAddress, readGitHub } from './github';
 import { type Headers, readServer, ServerProblem, serverAddress, toolChanges } from './mcp';
-import { type Clash, type PluginResult, PluginsService } from './plugins.service';
+import { type AccountResult, type Clash, type PluginResult, PluginsService } from './plugins.service';
 
 const GONE = 'This plugin no longer exists';
 
 const clashText = (clash: Clash) =>
   `The skill ${clash.skill} is also in ${clash.plugin}, which this assistant uses. Rename one of them, or take ${clash.plugin} away from the assistant first.`;
+
+// What an account change gives: the plugin, or why it was refused.
+function accountAnswer(result: AccountResult): PluginView {
+  if ('plugin' in result) return result.plugin;
+  switch (result.error) {
+    case 'gone':
+      throw new NotFoundException('This account no longer exists');
+    case 'full':
+      throw new ConflictException('A server can have at most 20 accounts.');
+    case 'firstLabel':
+      throw new BadRequestException('Give the first account a label too.');
+    case 'taken':
+      throw new ConflictException('Each account of a server needs its own label.');
+    case 'last':
+      throw new ConflictException('A server keeps at least one account. Remove the server instead.');
+  }
+}
 
 function answer(result: PluginResult): PluginView {
   if ('plugin' in result) return result.plugin;
@@ -135,8 +154,49 @@ export class PluginsController {
     @Param('toolId', ParseUUIDPipe) toolId: string,
     @Body() body: unknown,
   ): Promise<void> {
-    const { rule } = parseBody(ToolRuleSchema, body);
-    if (!(await this.plugins.setRule(userOf(request), id, toolId, rule))) throw new NotFoundException(GONE);
+    const { rule, accountId } = parseBody(ToolRuleSchema, body);
+    if (!(await this.plugins.setRule(userOf(request), id, toolId, accountId, rule))) throw new NotFoundException(GONE);
+  }
+
+  // Another account of a server: its key is tried on the server before it is saved.
+  @Post(':id/accounts')
+  async addAccount(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<PluginView> {
+    const input = parseBody(AccountAddSchema, body);
+    const server = await this.plugins.ownServer(userOf(request), id);
+    if (!server) throw new NotFoundException(GONE);
+    const headers = input.header ? { [input.header.name]: input.header.value } : null;
+    await this.read(server.address, headers ?? {});
+    return accountAnswer(
+      await this.plugins.addAccount(userOf(request), id, {
+        label: input.label,
+        headers,
+        ...(input.firstLabel && { firstLabel: input.firstLabel }),
+      }),
+    );
+  }
+
+  @Put(':id/accounts/:accountId')
+  async renameAccount(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() body: unknown,
+  ): Promise<PluginView> {
+    const { label } = parseBody(AccountRenameSchema, body);
+    return accountAnswer(await this.plugins.renameAccount(userOf(request), id, accountId, label));
+  }
+
+  @Delete(':id/accounts/:accountId')
+  async removeAccount(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+  ): Promise<PluginView> {
+    return accountAnswer(await this.plugins.removeAccount(userOf(request), id, accountId));
   }
 
   @Get()
