@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowPermission, linkTarget, serverOrigin } from './rules';
+import { allowPermission, linkTarget, pageFile, serverOrigin } from './rules';
 
 const ORIGIN = 'http://192.168.1.73:3000';
 
@@ -54,5 +54,20 @@ describe('allowPermission', () => {
     expect(allowPermission('clipboard-read', 'about:srcdoc', ORIGIN)).toBe(false);
     // An iframe must not start other programs' links.
     expect(allowPermission('openExternal', ORIGIN, ORIGIN)).toBe(false);
+  });
+});
+
+describe('pageFile', () => {
+  it("finds the files of the app's page", () => {
+    expect(pageFile('connect', '/connect.html')).toBe('connect.html');
+    expect(pageFile('connect', '/assets/connect-1.js')).toBe('assets/connect-1.js');
+  });
+  it('refuses other hosts, the folder itself and anything that leaves it', () => {
+    expect(pageFile('other', '/connect.html')).toBeNull();
+    expect(pageFile('connect', '/')).toBeNull();
+    expect(pageFile('connect', '/..%2f..%2fetc/passwd')).toBeNull();
+    expect(pageFile('connect', '/assets/..%5c..%5cx')).toBeNull();
+    expect(pageFile('connect', '/C:%5cWindows')).toBeNull();
+    expect(pageFile('connect', '/%E0%A4%A')).toBeNull();
   });
 });

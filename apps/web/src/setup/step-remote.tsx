@@ -133,6 +133,9 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     if (next?.link && tab) {
       tab.location.href = next.link.verificationUrl;
       setOpened(true);
+    } else if (next?.link) {
+      // Yana Desktop refuses an empty tab, and opens this address in the person's browser.
+      window.open(next.link.verificationUrl, '_blank', 'noopener');
     } else tab?.close();
   };
 

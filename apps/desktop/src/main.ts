@@ -1,44 +1,70 @@
-import { app, BrowserWindow, session, shell, type WebPreferences } from 'electron';
-import { allowPermission, linkTarget, serverOrigin } from './rules';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import {
+  app,
+  BrowserWindow,
+  type IpcMainInvokeEvent,
+  ipcMain,
+  net,
+  protocol,
+  session,
+  shell,
+  type WebPreferences,
+} from 'electron';
+import { type ConnectStart, checkServer } from './connect';
+import { electronFetcher } from './fetcher';
+import { allowPermission, linkTarget, pageFile, serverOrigin } from './rules';
+import { readSettings, writeSettings } from './settings';
 
-// Yana Desktop: the web screens of the person's own Yana server in a window of their own.
-// Step 0 (the feasibility check): the server's address comes from --server=… or YANA_SERVER. The connection screens
-// come in step 1.
+// Yana Desktop: the web screens of the person's own Yana server in a window of their own. The app's own pages (which
+// server to open, and what to do when it does not load) are served from yana-app://connect.
 
-const given =
-  process.argv.find((arg) => arg.startsWith('--server='))?.slice('--server='.length) ?? process.env.YANA_SERVER ?? '';
-const found = serverOrigin(given);
-if (!found) {
-  console.error('Give the address of a Yana server: --server=http://host:port');
-  process.exit(1);
-}
-const origin: string = found;
+app.setName('Yana');
 
-// The server's pages are web pages: no Node.js, no Electron, Chromium's sandbox on.
-const SECURE: WebPreferences = { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true };
+const SCHEME = 'yana-app';
+const CONNECT_PAGE = `${SCHEME}://connect/connect.html`;
+const RENDERER = join(app.getAppPath(), 'dist', 'renderer');
+const SETTINGS = join(app.getPath('userData'), 'settings.json');
+
+protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true } }]);
+
+// The server the window shows, and what the connection page shows when it opens.
+let server = readSettings(SETTINGS).server;
+let connectStart: ConnectStart = { mode: 'enter' };
+let mainWindow: BrowserWindow | null = null;
+
+// Every page is a web page: no Node.js, no Electron, Chromium's sandbox on. The preload gives the app's own page its
+// bridge and nothing to any other page.
+const SECURE: WebPreferences = {
+  contextIsolation: true,
+  sandbox: true,
+  nodeIntegration: false,
+  webSecurity: true,
+  preload: join(app.getAppPath(), 'preload.cjs'),
+};
 
 function openOutside(address: string): void {
   // Fails when no app takes the address (no mail app, for example); nothing more to do then.
-  if (linkTarget(address, origin) === 'outside') shell.openExternal(address).catch(() => {});
+  if (linkTarget(address, server ?? '') === 'outside') shell.openExternal(address).catch(() => {});
 }
 
 app.on('web-contents-created', (_event, contents) => {
   // The window stays on the server; a link elsewhere opens in the person's browser.
   contents.on('will-navigate', (event) => {
-    if (linkTarget(event.url, origin) === 'yana') return;
+    if (server && linkTarget(event.url, server) === 'yana') return;
     event.preventDefault();
     openOutside(event.url);
   });
   // The same for a redirect, such as a proxy in front of the server sending a page elsewhere.
   contents.on('will-redirect', (event) => {
-    if (!event.isMainFrame || linkTarget(event.url, origin) === 'yana') return;
+    if (!event.isMainFrame || (server && linkTarget(event.url, server) === 'yana')) return;
     event.preventDefault();
     openOutside(event.url);
   });
   // A new tab of the server's own (a PDF, for example) opens as a Yana window, which has the sign-in; any other opens
   // in the browser.
   contents.setWindowOpenHandler(({ url }) => {
-    if (linkTarget(url, origin) === 'yana') {
+    if (server && linkTarget(url, server) === 'yana') {
       return { action: 'allow', overrideBrowserWindowOptions: { webPreferences: SECURE } };
     }
     openOutside(url);
@@ -49,17 +75,100 @@ app.on('web-contents-created', (_event, contents) => {
 
 // A permission is answered by the rule; a refusal is written to the log, to find what a page needed.
 function answer(permission: string, requesting: string): boolean {
-  const allowed = allowPermission(permission, requesting, origin);
+  const allowed = server !== null && allowPermission(permission, requesting, server);
   if (!allowed) console.warn(`Refused ${permission} for ${requesting || 'an unknown page'}`);
   return allowed;
 }
 
+// A server that does not answer at all (a home address away from home) would leave a blank window until the system
+// gives up, a minute or more; after this long the app says it cannot reach it.
+const LOAD_LIMIT_MS = 15_000;
+let loadTimer: NodeJS.Timeout | undefined;
+// Set while the window goes from the app's page to the server, so the history is cleared then and not on a reload.
+let leavingAppPage = false;
+
+function stopWaiting(): void {
+  clearTimeout(loadTimer);
+  loadTimer = undefined;
+}
+
+// A load that fails or is stopped rejects; did-fail-load handles what matters.
+function load(address: string): void {
+  mainWindow?.loadURL(address).catch(() => {});
+}
+
+function showConnect(start: ConnectStart): void {
+  stopWaiting();
+  connectStart = start;
+  load(CONNECT_PAGE);
+}
+
+function showServer(): void {
+  if (!server) {
+    showConnect({ mode: 'enter' });
+    return;
+  }
+  const waiting = server;
+  leavingAppPage = true;
+  stopWaiting();
+  loadTimer = setTimeout(() => {
+    mainWindow?.webContents.stop();
+    showConnect({ mode: 'unreachable', server: waiting });
+  }, LOAD_LIMIT_MS);
+  load(server);
+}
+
 function openWindow(): void {
-  const window = new BrowserWindow({ width: 1280, height: 860, title: 'Yana', webPreferences: SECURE });
-  void window.loadURL(origin);
+  mainWindow = new BrowserWindow({ width: 1280, height: 860, title: 'Yana', webPreferences: SECURE });
+  // The server did not load (off, another network, a wrong certificate): the app's page says so and offers Retry.
+  mainWindow.webContents.on('did-fail-load', (_event, code, _description, address, isMainFrame) => {
+    const aborted = code === -3;
+    if (isMainFrame && !aborted && server && serverOrigin(address) === server) {
+      showConnect({ mode: 'unreachable', server });
+    }
+  });
+  // The server's page arrived. The app's page leaves the window's history, so Back never returns to it.
+  mainWindow.webContents.on('did-navigate', (_event, address) => {
+    if (!server || serverOrigin(address) !== server) return;
+    stopWaiting();
+    if (leavingAppPage) mainWindow?.webContents.navigationHistory.clear();
+    leavingAppPage = false;
+  });
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+  showServer();
+}
+
+// Only the app's own page may use the bridge.
+function fromConnectPage(event: IpcMainInvokeEvent): boolean {
+  return event.senderFrame?.url.startsWith(`${SCHEME}://connect/`) === true;
+}
+
+ipcMain.handle('connect:start', (event) => (fromConnectPage(event) ? connectStart : null));
+ipcMain.handle('connect:connect', async (event, address: unknown) => {
+  if (!fromConnectPage(event) || typeof address !== 'string') return { ok: false, problem: 'invalid' };
+  const checked = await checkServer(address, electronFetcher);
+  if (!checked.ok) return checked;
+  server = checked.server;
+  writeSettings(SETTINGS, { server });
+  showServer();
+  return { ok: true };
+});
+ipcMain.handle('connect:retry', (event) => {
+  if (fromConnectPage(event)) showServer();
+});
+
+// The app's own page, from the files built into the app, and nothing outside them.
+function servePage(request: Request): Response | Promise<Response> {
+  const url = new URL(request.url);
+  const file = pageFile(url.host, url.pathname);
+  if (!file) return new Response(null, { status: 404 });
+  return net.fetch(pathToFileURL(join(RENDERER, file)).toString());
 }
 
 app.whenReady().then(() => {
+  protocol.handle(SCHEME, servePage);
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) =>
     callback(answer(permission, details.requestingUrl)),
   );

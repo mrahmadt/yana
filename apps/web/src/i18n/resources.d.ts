@@ -362,6 +362,25 @@ export default interface Resources {
       "notFound": "Not found",
       "save": "Save"
     },
+    "desktop": {
+      "connect": {
+        "address": "Server address",
+        "addressHint": "The address you open Yana at in a browser, such as http://192.168.1.10:3000.",
+        "invalid": "Enter a web address, such as http://192.168.1.10:3000.",
+        "notYana": "Something answers at this address, but it is not a Yana server. Check the address and the port.",
+        "submit": "Connect",
+        "text": "Yana Desktop opens the Yana server that you or your admin set up.",
+        "title": "Connect to your Yana server",
+        "unreachable": "Nothing answered at this address. Check the address, and check that the server is on and that this computer can reach it."
+      },
+      "localNetwork": "Also check System Settings › Privacy & Security › Local Network, and turn on Yana.",
+      "unreachable": {
+        "change": "Change server",
+        "retry": "Try again",
+        "text": "Check that the server is on and that this computer can reach it, then try again.",
+        "title": "Yana can’t reach your server"
+      }
+    },
     "files": {
       "addDescription": "Add a description",
       "allFiles": "All",
