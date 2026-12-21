@@ -35,6 +35,7 @@ describe('copying a skill to the computer', () => {
     };
     expect(await copySkillFiles(fake.computer as never, 'a1', 'pdf', files, signal)).toEqual({
       folder: '/home/yana/skills/pdf',
+      skipped: [],
     });
     expect(fake.commands[0]).toBe("rm -rf -- '/home/yana/skills/pdf' && mkdir -p -- '/home/yana/skills/pdf'");
     expect(Object.keys(fake.written).sort()).toEqual([
@@ -47,15 +48,16 @@ describe('copying a skill to the computer', () => {
     );
   });
 
-  it('says why when a file cannot be written', async () => {
+  it('goes on past a file the computer refuses, and names it', async () => {
     const fake = fakeComputer('big.md');
-    expect(await copySkillFiles(fake.computer as never, 'a1', 'pdf', { 'big.md': 'x' }, signal)).toEqual({
-      error: '/home/yana/skills/pdf/big.md is too large',
+    expect(await copySkillFiles(fake.computer as never, 'a1', 'pdf', { 'big.md': 'x', 'ok.md': 'y' }, signal)).toEqual({
+      folder: '/home/yana/skills/pdf',
+      skipped: ['big.md'],
     });
   });
 
   it('load_skill puts the files on the computer and says where, or why not', async () => {
-    const make = (result: { folder: string } | { error: string }) =>
+    const make = (result: { folder: string; skipped: string[] } | { error: string }) =>
       loadSkillTool({
         lines: [{ id: 'id-pdf', name: 'pdf', description: 'PDFs' }],
         load: async () => ({ instructions: 'Run fill.py.', files: { 'fill.py': 'x' } }),
@@ -64,7 +66,7 @@ describe('copying a skill to the computer', () => {
         used: () => {},
         copy: async () => result,
       });
-    const ok = await make({ folder: '/home/yana/skills/pdf' }).run({ name: 'pdf' }, { signal });
+    const ok = await make({ folder: '/home/yana/skills/pdf', skipped: [] }).run({ name: 'pdf' }, { signal });
     expect(ok.output).toMatchObject({ folder: expect.stringContaining('/home/yana/skills/pdf') });
     const no = await make({ error: 'stopped' }).run({ name: 'pdf' }, { signal });
     expect(no.status).toBe('done');

@@ -51,11 +51,11 @@ export function GitHubDialog({ onClose, onAdded }: { onClose: () => void; onAdde
               {...props}
               className="input"
               dir="ltr"
-              type="url"
               inputMode="url"
               spellCheck={false}
               autoCapitalize="none"
               maxLength={500}
+              disabled={busy}
               value={address}
               onChange={(event) => {
                 setAddress(event.target.value);

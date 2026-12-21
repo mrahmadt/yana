@@ -9,7 +9,7 @@ type Computer = Pick<ComputersService, 'run' | 'file'>;
 // Puts a skill's files in ~/skills/<name>, as they are in the plugin: the folder is emptied with one command, each file
 // written with the computer's write (a new file needs no earlier read), and files that start with "#!" made runnable.
 // `name` follows SKILL_NAME, and the paths come from the plugin's saved files, so neither can leave the folder.
-// Returns the folder, or why it could not be done.
+// Returns the folder and the files the computer refused (as one too large once sent), or why it could not be done.
 export async function copySkillFiles(
   computers: Computer,
   assistantId: string,
@@ -17,7 +17,7 @@ export async function copySkillFiles(
   files: Record<string, string>,
   signal: AbortSignal,
   show?: (line: string) => void,
-): Promise<{ folder: string } | { error: string }> {
+): Promise<{ folder: string; skipped: string[] } | { error: string }> {
   const folder = skillFolder(name);
   const state = (now: string) =>
     show?.(now === 'starting' ? 'Starting the computer…' : `Putting the files of skill ${name} on the computer…`);
@@ -33,6 +33,7 @@ export async function copySkillFiles(
     };
     await command(`rm -rf -- '${folder}' && mkdir -p -- '${folder}'`);
     const runnable: string[] = [];
+    const skipped: string[] = [];
     for (const [path, content] of Object.entries(files)) {
       const answer = await computers.file(
         assistantId,
@@ -40,11 +41,14 @@ export async function copySkillFiles(
         signal,
         state,
       );
-      if (answer.ok !== true) throw new Error(String(answer.message ?? `${path} could not be written`));
+      if (answer.ok !== true) {
+        skipped.push(path);
+        continue;
+      }
       if (content.startsWith('#!')) runnable.push(`'${folder}/${path.replaceAll("'", `'\\''`)}'`);
     }
     if (runnable.length > 0) await command(`chmod +x -- ${runnable.join(' ')}`);
-    return { folder };
+    return { folder, skipped };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }

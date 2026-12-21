@@ -19,6 +19,9 @@ export const GITHUB_FILE_MAX = 100_000;
 export const GITHUB_TOTAL_MAX = 1_000_000;
 export const GITHUB_FILES_MAX = 200;
 
+// Each request to GitHub, at most, in milliseconds.
+const FETCH_TIMEOUT = 15_000;
+
 const PART = /^[A-Za-z0-9._-]+$/;
 const COMMIT = /^[0-9a-f]{40}$/;
 
@@ -31,13 +34,14 @@ export class GitHubProblem extends Error {}
 // `https://github.com/<owner>/<repo>`, with `.git`, or `/tree/<ref>/<folder>`. Null for anything else.
 export function gitHubAddress(text: string): GitHubAddress | null {
   let url: URL;
+  let parts: string[];
   try {
     url = new URL(text.trim());
+    parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
   } catch {
     return null;
   }
   if (url.protocol !== 'https:' || url.hostname !== 'github.com' || url.port || url.username || url.search) return null;
-  const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
   const [owner, repoPart, tree, ...ref] = parts;
   const repo = repoPart?.replace(/\.git$/, '');
   if (!owner || !repo || !PART.test(owner) || !PART.test(repo) || repo === '.' || repo === '..') return null;
@@ -69,6 +73,7 @@ export async function readGitHub(
     const response = await http(`https://api.github.com/repos/${owner}/${repo}${path}`, {
       headers: { accept: 'application/vnd.github+json', 'user-agent': 'Yana' },
       redirect: 'error',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT),
     }).catch(() => {
       throw new GitHubProblem('GitHub could not be reached. Try again later.');
     });
@@ -102,8 +107,7 @@ export async function readGitHub(
   const treeResponse = await api(`/git/trees/${sha}?recursive=1`);
   if (!treeResponse.ok) throw new GitHubProblem(`GitHub answered ${treeResponse.status} for the files.`);
   const tree = (await treeResponse.json()) as { tree?: TreeEntry[]; truncated?: boolean };
-  if (tree.truncated)
-    throw new GitHubProblem('This repository is too large to read whole. Give the address of a folder in it.');
+  if (tree.truncated) throw new GitHubProblem('This repository is too large for Yana to read.');
   const prefix = folder ? `${folder}/` : '';
   // Files only: no folder entries, links or submodules.
   const entries = (tree.tree ?? []).filter(
@@ -134,22 +138,39 @@ export async function readGitHub(
   const raw = async (path: string) => {
     const response = await http(
       `https://raw.githubusercontent.com/${owner}/${repo}/${sha}/${`${prefix}${path}`.split('/').map(encodeURIComponent).join('/')}`,
-      { headers: { 'user-agent': 'Yana' }, redirect: 'error' },
+      { headers: { 'user-agent': 'Yana' }, redirect: 'error', signal: AbortSignal.timeout(FETCH_TIMEOUT) },
     ).catch(() => {
       throw new GitHubProblem('GitHub could not be reached. Try again later.');
     });
     if (!response.ok) throw new GitHubProblem(`GitHub answered ${response.status} for ${path}.`);
     return new Uint8Array(await response.arrayBuffer());
   };
-  const text = new TextDecoder('utf-8', { fatal: true });
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  // Text, or null for bytes that are not UTF-8 or hold a NUL (which the database does not keep).
+  const asText = (bytes: Uint8Array) => {
+    try {
+      const decoded = decoder.decode(bytes);
+      return decoded.includes('\0') ? null : decoded;
+    } catch {
+      return null;
+    }
+  };
   let total = 0;
   let count = 0;
   const skills: GitHubSkill[] = [];
   for (const root of roots) {
     const folderName = root.replace(/\/$/, '').split('/').pop() || repo;
-    const body = readSkillFile(text.decode(await raw(`${root}SKILL.md`)));
-    const name = body.name ?? skillNameOf(folderName);
     const where = root || 'the top folder';
+    const skillFile = inside.find((entry) => entry.path === `${root}SKILL.md`);
+    const skillText = (skillFile?.size ?? 0) > GITHUB_FILE_MAX ? null : asText(await raw(`${root}SKILL.md`));
+    if (skillText === null) {
+      problems.push(
+        `The SKILL.md in ${where} is not text or larger than ${GITHUB_FILE_MAX / 1000} KB, so it is left out.`,
+      );
+      continue;
+    }
+    const body = readSkillFile(skillText);
+    const name = body.name ?? skillNameOf(folderName);
     if (!SKILL_NAME.test(name) || name.length > SKILL_NAME_MAX) {
       problems.push(`The skill in ${where} has a name that is not allowed (${name || 'none'}), so it is left out.`);
       continue;
@@ -182,17 +203,15 @@ export async function readGitHub(
         problems.push(`${name}: ${path} and later files are left out: the plugin reached its size limit.`);
         break;
       }
-      let content: string;
-      try {
-        content = text.decode(await raw(entry.path));
-      } catch (error) {
-        if (error instanceof GitHubProblem) throw error;
+      // Every download counts toward the limits, also one that turns out not to be text.
+      count++;
+      total += entry.size ?? 0;
+      const content = asText(await raw(entry.path));
+      if (content === null) {
         leftOut.push(path);
         continue;
       }
       files[path] = content;
-      total += entry.size ?? content.length;
-      count++;
     }
     if (leftOut.length > 0)
       problems.push(
@@ -201,7 +220,7 @@ export async function readGitHub(
     skills.push({ name, description: body.description, instructions: body.instructions, files });
   }
   if (skills.length === 0) throw new GitHubProblem(problems[0] ?? 'No skill could be taken from here.');
-  const source = `https://github.com/${owner}/${repo}${address.ref.length ? `/tree/${address.ref.join('/')}` : ''}`;
+  const source = `https://github.com/${owner}/${repo}${address.ref.length ? `/tree/${address.ref.map(encodeURIComponent).join('/')}` : ''}`;
   return {
     name: (folder ? (folder.split('/').pop() ?? repo) : repo).slice(0, PLUGIN_NAME_MAX),
     publisher: owner,
