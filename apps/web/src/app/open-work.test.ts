@@ -84,13 +84,18 @@ describe('the Open work page', () => {
     expect(html).toContain('Waiting for Omar’s budget.');
     expect(html).toContain('Added Tue, Dec 15');
     expect(html).toMatch(/<button type="button" class="button tonal disclosure" aria-expanded="false"[^>]*>Done · 1/);
-    // The done group is there, hidden until opened, with its day, Clear done and the 30-day line.
+    // The toggle is the first button of the Done card, where focus goes back to; Clear done stays beside it in sight.
+    expect(html).toMatch(
+      /<div id="open-work-done"[^>]*>(<div[^>]*>)*<button type="button" class="button tonal disclosure"/,
+    );
+    // The done rows are there, hidden until opened, each with the day it was done and no day added.
     const folded = html.slice(html.indexOf('Done · 1'));
     expect(folded).toMatch(/<div id="[^"]+" hidden="" class="stack">/);
+    expect(folded.indexOf('id="open-work-clear"')).toBeLessThan(folded.indexOf('hidden=""'));
     expect(folded).toContain('<li class="done">');
     expect(folded).toContain('Find a gift for Layla');
     expect(folded).toContain('Done Thu, Dec 17');
-    expect(folded).toContain('Clear done');
+    expect(folded).not.toContain('Added');
     expect(folded).toContain('Done items leave this list after 30 days.');
     expect(html.indexOf('Plan the Istanbul weekend')).toBeLessThan(html.indexOf('Find a gift for Layla'));
   });
@@ -112,7 +117,7 @@ describe('the Open work page', () => {
     expect(html.split('Open work is full.')).toHaveLength(2);
     const cleared = draw({ failed: outcomeOf(items, { kind: 'clear' }, { ok: false, line: 'Try again.' }).failed });
     expect(cleared).toMatch(
-      /id="open-work-clear"[\s\S]*Clear done<\/button>[\s\S]*<p class="field-error" role="alert">Try again.<\/p><p class="supporting">Done items/,
+      /id="open-work-clear"[\s\S]*Clear done<\/button><p class="field-error" role="alert">Try again.<\/p><\/div>/,
     );
   });
 
