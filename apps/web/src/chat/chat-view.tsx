@@ -580,14 +580,17 @@ export function ChatView({
                                   {message.status !== 'streaming' &&
                                     message.tools.some((call) => call.name === 'ask_assistant') &&
                                     chat.chatId && <AskCost chatId={chat.chatId} message={message} />}
-                                  <ReplyActions
-                                    message={message}
-                                    scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
-                                    savedId={saved ? (saved.get(message.id) ?? null) : undefined}
-                                    timeZone={me.user.timeZone ?? undefined}
-                                    readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
-                                    announce={setAnnounce}
-                                  />
+                                  {/* A background ask's end: its answer is folded in its line, which has its own links. */}
+                                  {message.routine?.kind !== 'answered' && (
+                                    <ReplyActions
+                                      message={message}
+                                      scope={{ userId: me.user.id, spaceId: assistant.spaceId }}
+                                      savedId={saved ? (saved.get(message.id) ?? null) : undefined}
+                                      timeZone={me.user.timeZone ?? undefined}
+                                      readAloud={me.readAloud.mode !== 'off' ? readAloud : null}
+                                      announce={setAnnounce}
+                                    />
+                                  )}
                                 </>
                               )}
                             </li>,
@@ -831,7 +834,9 @@ export function Reply({
       setSnoozing(false);
     }
   };
-  const pieces = replyPieces(message.text, message.tools);
+  // A background ask that ended shows as its line, with the answer folded under it, not as text of its own.
+  const answered = message.routine?.kind === 'answered' ? message.routine : null;
+  const pieces = answered ? [] : replyPieces(message.text, message.tools);
   const { shownWith, folded } = pictureGalleries(message);
   // The files the assistant handed back, as cards under what it wrote.
   const shared = sharedFiles(message);
@@ -966,6 +971,23 @@ export function Reply({
           </p>
           <AskTask task={message.routine.task} />
         </>
+      )}
+      {answered && (
+        <ul className="tool-lines">
+          <CallLine
+            call={{
+              id: answered.askId,
+              name: 'ask_assistant',
+              offset: 0,
+              status: answered.failed ? 'failed' : 'done',
+              summary: t(answered.failed ? 'chat.background.failed' : 'chat.background.finished', {
+                name: answered.name,
+                task: shortTask(answered.task),
+              }),
+              ask: { assistantId: answered.assistantId, name: answered.name, answer: message.text },
+            }}
+          />
+        </ul>
       )}
       {message.routine?.kind === 'work' && (
         <p className="message-note">
@@ -1104,6 +1126,12 @@ export function AskCost({ chatId, message }: { chatId: string; message: ChatMess
       <RunUsage usage={usage} />
     </p>
   );
+}
+
+// A task on one line, as a line's summary shows it.
+function shortTask(task: string): string {
+  const line = task.replace(/\s+/g, ' ').trim();
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
 // What the main assistant asked, folded to three lines when long.
@@ -1508,7 +1536,12 @@ function CallLine({
   const { t } = useTranslation();
   // A call that was not allowed (denied, stopped, replaced by a message, expired) is not an error: a muted sign says so.
   // So is an assistant that the person chose not to wait for.
-  const refused = Boolean((call.approval?.decision && call.approval.decision !== 'allowed') || call.ask?.left);
+  const background = call.ask?.background;
+  const refused = Boolean(
+    (call.approval?.decision && call.approval.decision !== 'allowed') ||
+      call.ask?.left ||
+      background?.state === 'stopped',
+  );
   // A command that ran but did not succeed is marked as a failure, though the reply goes on.
   const command = call.status === 'running' ? undefined : call.computer;
   const commandFailed = Boolean(command && (command.exitCode !== 0 || command.ended));
@@ -1516,7 +1549,7 @@ function CallLine({
   const changed = call.status === 'done' ? call.computerFile : undefined;
   const Icon = refused
     ? Ban
-    : call.status === 'running'
+    : call.status === 'running' || background?.state === 'running'
       ? Loader2
       : call.status === 'failed' || commandFailed
         ? CircleAlert
@@ -1568,6 +1601,20 @@ function CallLine({
       setLeaveProblem(errorText(cause));
     }
   }
+  const [stopping, setStopping] = useState(false);
+  const [stopProblem, setStopProblem] = useState<string | null>(null);
+  async function stopBackground() {
+    if (!background) return;
+    setStopping(true);
+    setStopProblem(null);
+    try {
+      await api('POST', `/api/background-asks/${encodeURIComponent(background.id)}/stop`);
+    } catch (cause) {
+      setStopProblem(errorText(cause));
+    } finally {
+      setStopping(false);
+    }
+  }
   const more = found || queries.length > 0 || Boolean(answer) || Boolean(command) || Boolean(changed);
   // What the person asked with "@Name" is open until they fold it.
   const [chosen, setOpen] = useState<boolean | null>(null);
@@ -1576,7 +1623,11 @@ function CallLine({
   return (
     <li className={`tool-line ${refused ? 'refused' : call.status}`}>
       <span className="tool-line-head">
-        <Icon size={16} className={call.status === 'running' ? 'spinner' : undefined} aria-hidden="true" />
+        <Icon
+          size={16}
+          className={call.status === 'running' || background?.state === 'running' ? 'spinner' : undefined}
+          aria-hidden="true"
+        />
         <span>
           {page ? (
             <WebLink title={call.summary} url={page.url} />
@@ -1612,6 +1663,26 @@ function CallLine({
                   {leaveProblem}
                 </span>
               )}
+            </>
+          )}
+          {background?.state === 'running' && (
+            <>
+              {' · '}
+              <button type="button" className="link-button" disabled={stopping} onClick={() => void stopBackground()}>
+                {stopping ? t('chat.background.stopping') : t('chat.background.stop')}
+              </button>
+              {stopProblem && (
+                <span role="alert" className="tool-line-error">
+                  {' '}
+                  {stopProblem}
+                </span>
+              )}
+            </>
+          )}
+          {background?.state === 'stopped' && (
+            <>
+              {' · '}
+              {t('chat.background.stopped')}
             </>
           )}
           {call.ask && !call.ask.left && spaceId && (

@@ -155,6 +155,13 @@ export default interface Resources {
       "askedCount_one": "Asked {{count}} assistant",
       "askedCount_other": "Asked {{count}} assistants",
       "askedDirect": "You asked in <name>{{name}}</name>’s chat",
+      "background": {
+        "failed": "{{name}} couldn’t finish: {{task}}",
+        "finished": "{{name}} finished: {{task}}",
+        "stop": "Stop",
+        "stopped": "Stopped",
+        "stopping": "Stopping…"
+      },
       "chatWith": "Chat with {{name}}",
       "code": "Code",
       "commandDetails": "Details",

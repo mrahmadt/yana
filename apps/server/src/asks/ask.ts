@@ -50,7 +50,7 @@ const LEFT_OUT =
   'Answer the person now with what you have, say what is missing, and offer to ask that assistant again.';
 // What the main assistant's model is told when an ask starts in the background.
 const BACKGROUND_NOTE =
-  'It works in the background. Tell the person in one sentence that you asked it and will tell them when it is done. Do not guess its answer and do not ask it again for the same.';
+  'It works in the background, and its answer comes back to you by itself; Yana keeps it in your open work until then. Tell the person in one sentence that you asked it and will tell them when it is done. Do not guess its answer and do not ask it again for the same.';
 // At most this many asks of a space run in the background at once.
 export const BACKGROUND_MAX = 3;
 // What the main assistant's model is told with an answer that the person asked for with "@Name".
@@ -167,7 +167,7 @@ export class AskWork {
           .boolean()
           .optional()
           .describe(
-            'true for work the person does not need in this reply: they said "tell me when it\'s done" or "no rush", or it will clearly take long. You answer now, and its answer comes back to you later.',
+            'true for work the person does not need in this reply: they said "tell me when it\'s done" or "no rush", or it will clearly take long. You answer now, and its answer comes back to you later. Yana keeps it in your open work until then: do not add it there yourself.',
           ),
       }),
     });
