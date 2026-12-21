@@ -46,6 +46,7 @@ describe('server tools', () => {
       hash: 'h',
       readOnly: false,
       accounts: [{ id: 'a', label: '', rule: 'ask' as const }],
+      several: false,
     }));
     const chosen = chooseServerTools(rows);
     expect(chosen).toHaveLength(20);

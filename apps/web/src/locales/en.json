@@ -2538,7 +2538,7 @@
       "addTitle": "Add another account",
       "renameTitle": "Rename the account",
       "firstLabel": "Label for your first account",
-      "firstHint": "With two accounts, each needs a label, as Work or Personal.",
+      "firstHint": "With two accounts, each needs a label, such as Work or Personal.",
       "newLabel": "Label for the new account",
       "label": "Label",
       "labelHint": "What you and the assistant call this account. Each account of a server needs its own.",

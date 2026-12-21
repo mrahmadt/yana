@@ -689,7 +689,7 @@ export default interface Resources {
         "add": "Add another account",
         "addAction": "Add account",
         "addTitle": "Add another account",
-        "firstHint": "With two accounts, each needs a label, as Work or Personal.",
+        "firstHint": "With two accounts, each needs a label, such as Work or Personal.",
         "firstLabel": "Label for your first account",
         "keyNone": "No key",
         "keySaved": "Key saved, never shown again",
