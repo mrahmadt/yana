@@ -62,6 +62,12 @@ describe('arrive and leave routines', () => {
     expect((await report(owner, home, 'leave')).json).toEqual({ started: 0, late: 0, repeated: 1 });
     expect(await reminders()).toEqual(['Buy milk']);
     expect((await runs(id))[0]).toMatchObject({ status: 'complete' });
+    // Due when it started, not when the phone saw it a minute earlier: the reminder is not shown as late.
+    expect(Date.parse((await runs(id))[0].dueAt)).toBeGreaterThan(Date.parse(body.observedAt) + 30_000);
+    // Hidden from Activity too, until the phone can report.
+    const space = (await owner.get('/api/me')).json.spaces[0].id;
+    const activity = await owner.get(`/api/spaces/${space}/routine-runs?days=1`);
+    expect(activity.json.runs ?? activity.json).not.toContainEqual(expect.objectContaining({ routineId: id }));
     expect((await runs(id))[0].late).toBeUndefined();
   });
 

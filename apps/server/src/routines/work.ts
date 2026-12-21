@@ -11,7 +11,7 @@ import { AllowedAddresses, addressesIn } from '../chat/web-addresses';
 import { webTools } from '../chat/web-tools';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, chats, messages, routineEvents, type routines, spaces, user } from '../db/schema';
+import { assistants, chats, messages, places, routineEvents, type routines, spaces, user } from '../db/schema';
 import { memorySearch } from '../memory/advanced-tools';
 import { FactsService, factLine } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
@@ -191,9 +191,17 @@ export class RoutineWork {
             ),
           ].join('\n')
         : "This run was started by hand. No request arrived at this routine's address.";
+    // What started a run on arrival or departure, so that the report fits the moment.
+    const [place] = task.placeId
+      ? await this.db.select({ name: places.name }).from(places).where(eq(places.id, task.placeId))
+      : [];
+    const arrived =
+      task.placeEvent &&
+      `Started because the person's phone ${task.placeEvent === 'arrive' ? 'arrived at' : 'left'} ${place ? `their place “${place.name}”` : 'a saved place'}${task.placeFiredAt ? ` at ${stampOf(task.placeFiredAt, zone)}` : ''}.`;
     const content = [
       stampOf(now, zone),
       task.message,
+      arrived,
       dueAt &&
         `Due ${stampOf(dueAt, zone)}. Started ${stampOf(now, zone)}.${late ? ' This run is late. Adapt the report to the actual time.' : ''}`,
       task.onlyWhenNeeded &&
