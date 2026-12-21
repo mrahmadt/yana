@@ -30,6 +30,7 @@ const userEnv = (timeZone: string) => [
   'USER=yana',
   'LANG=C.UTF-8',
   'TERM=dumb',
+  'DISPLAY=:1',
   'PATH=/home/yana/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games',
   `TZ=${timeZone}`,
 ];
