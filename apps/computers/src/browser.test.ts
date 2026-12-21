@@ -770,6 +770,33 @@ describe('downloads and PDFs', () => {
     ]);
   });
 
+  it('a PDF’s copy is its own file, not one that arrived since the last call, which the next act names', async () => {
+    const seen = { files: new Map([['old.txt', 1]]) };
+    const { browser } = fake({
+      tree: FORM,
+      contentType: 'application/pdf',
+      url: 'https://x.example/p.pdf',
+      downloadsSeen: seen,
+      downloads: [
+        { name: 'old.txt', size: 1, mtime: 1 },
+        { name: 'data.csv', size: 5, mtime: 2 },
+      ],
+    });
+    expect(await browser.read()).toMatchObject({ saved: { name: 'invoice.pdf' } });
+    const acted = await browser.act([{ kind: 'press', key: 'Tab' }]);
+    expect(acted.downloads?.map((file) => file.name)).toEqual(['data.csv']);
+  });
+
+  it('a page that does not answer even after a restart says how to go on, once', async () => {
+    const { browser } = fake({
+      tree: FORM,
+      fail: (command) => (command[0] === 'snapshot' ? 'Timed out after 15000ms' : null),
+    });
+    expect((await browser.read()).error).toBe(
+      'Timed out after 15000ms. The page does not answer even after a restart: open another address with browser_open, or close its tab with browser_tabs.',
+    );
+  });
+
   it('a PDF a click opened is named as its saved copy, not again as a download', async () => {
     const { browser } = fake({ tree: FORM, contentType: 'application/pdf', url: 'https://x.example/inv.pdf' });
     const answer = await browser.act([{ kind: 'click', ref: 'e8' }]);

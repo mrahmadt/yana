@@ -111,7 +111,7 @@ export const NOT_LOADED =
 export const OUT_OF_TIME = 'The steps took too long, so the rest were not done. Read the page before going on.';
 export const NO_QUESTION = 'The page is not asking a question, so there is nothing to answer.';
 export const NOT_FILE_FIELD =
-  'That element does not take files, and the page has no single file field it could mean, so nothing was attached. Use the file field’s number.';
+  'That element does not take files, and the page has no single file field it could mean, so nothing was attached. Use a file field’s number if the page lists one; otherwise attach the file on the screen, or call computer_needs_you.';
 export const LAST_TAB = 'This is the last tab, so it was not closed.';
 export const RESTARTED = 'The browser did not answer, so it was restarted; its tabs were opened again.';
 export const questionText = (question: Question) =>
@@ -505,6 +505,8 @@ const SAVE_PAGE = `(() => {
 // A refusal or failure of a step.
 class Settled extends Error {}
 class NotKept extends Error {}
+// A message that already says how to go on.
+class Final extends Error {}
 
 export function pageBrowser(page: Page) {
   const sleep = page.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
@@ -733,7 +735,12 @@ export function pageBrowser(page: Page) {
   }
 
   // What arrived in ~/Downloads since `before`; a download still going on is waited for, 15 seconds at most.
-  async function downloaded(before: Map<string, number>, waitMs = DOWNLOAD_WAIT_MS): Promise<Download[]> {
+  // `remember`: the folder as it is now becomes the next call's "before".
+  async function downloaded(
+    before: Map<string, number>,
+    waitMs = DOWNLOAD_WAIT_MS,
+    remember = true,
+  ): Promise<Download[]> {
     const end = Date.now() + waitMs;
     for (;;) {
       let files: Files['downloads'];
@@ -750,7 +757,8 @@ export function pageBrowser(page: Page) {
       // Chrome writes a hidden file first (.com.google.Chrome.…), then names it: still going, never listed.
       const going = fresh.some((file) => partial(file.name));
       if (!going || Date.now() >= end) {
-        if (page.downloadsSeen) page.downloadsSeen.files = new Map(files.map((file) => [file.name, file.mtime]));
+        if (remember && page.downloadsSeen)
+          page.downloadsSeen.files = new Map(files.map((file) => [file.name, file.mtime]));
         return fresh
           .filter((file) => !file.name.startsWith('.'))
           .sort((a, b) => a.mtime - b.mtime)
@@ -802,16 +810,23 @@ export function pageBrowser(page: Page) {
   }
 
   async function savePdf(url: string): Promise<SavedPdf | null> {
-    const before = await downloadsNow();
+    // The folder as it is now: only the copy's own file is new. Other downloads stay for the call to name.
+    const before = await downloadsNow(true);
     const known = page.saved?.get(url);
     if (known && before.has(known.path.slice('~/Downloads/'.length))) return known;
     await page.batch([['eval', SAVE_PAGE]], { bail: false });
     const end = Date.now() + DOWNLOAD_WAIT_MS;
     while (Date.now() < end) {
-      const done = (await downloaded(before, 0)).find((file) => file.done);
+      const done = (await downloaded(before, 0, false)).find((file) => file.done);
       if (done) {
         const saved = { name: done.name, path: done.path, size: done.size };
         page.saved?.set(url, saved);
+        // The copy is not a download for the next call to name.
+        const seen = page.downloadsSeen?.files;
+        if (seen) {
+          const file = (await page.files().catch(() => null))?.downloads.find((each) => each.name === done.name);
+          if (file) seen.set(file.name, file.mtime);
+        }
         return saved;
       }
       await sleep(300);
@@ -849,7 +864,7 @@ export function pageBrowser(page: Page) {
     // The page as it is now, with what arrived and what the call met. With a question open, the page cannot be read.
     const after = async (answer: BrowserAnswer, settleMs: number): Promise<BrowserAnswer> => {
       await openedTabs(attached.tabs).catch(() => {});
-      const restartedBefore = said.restarted;
+      const restartedBefore = said.restarted || said.started;
       let now: BrowserAnswer;
       try {
         const front = await attach();
@@ -862,9 +877,9 @@ export function pageBrowser(page: Page) {
       } catch {
         now = {} as BrowserAnswer;
       }
-      if (said.restarted && !restartedBefore)
+      if ((said.restarted || said.started) && !restartedBefore)
         said.notes.push(
-          'The browser stopped answering after your steps and was restarted, so the page may not show their result. Do not repeat them: read the page to check.',
+          'The browser stopped after your steps and was started again, so the page may not show their result. Do not repeat them: read the page to check.',
         );
       // Listed after the read, so that a download the site prepared first is found; a PDF's copy is named once.
       const downloads = (await downloaded(downloadsBefore)).filter((file) => file.path !== now.saved?.path);
@@ -1022,7 +1037,7 @@ export function pageBrowser(page: Page) {
       // A page that does not answer: Chrome is restarted once and the page read again.
       const message = error instanceof Error ? error.message : String(error);
       if (said.restarted && timedOut(message))
-        throw new Error(
+        throw new Final(
           `${message.trim().replace(/([^.!?])$/, '$1.')} The page does not answer even after a restart: open another address with browser_open, or close its tab with browser_tabs.`,
         );
       if (said.restarted || !timedOut(message)) throw error;
@@ -1087,7 +1102,8 @@ export function pageBrowser(page: Page) {
         return await work(...args);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return { ok: false, error: timedOut(message) ? didNotAnswer(message) : message, ...extra() };
+        const final = error instanceof Final || !timedOut(message);
+        return { ok: false, error: final ? message : didNotAnswer(message), ...extra() };
       }
     };
 
