@@ -13,17 +13,38 @@ export function ConnectPage({ bridge }: { bridge: DesktopBridge }) {
   }, [bridge]);
 
   if (!start) return <AppLoading />;
-  if (start.mode === 'unreachable' && !changing) {
-    return <Unreachable bridge={bridge} server={start.server} onChange={() => setChanging(true)} />;
+  if (start.mode === 'unreachable') {
+    if (!changing) return <Unreachable bridge={bridge} server={start.server} onChange={() => setChanging(true)} />;
+    // From Can't reach, Cancel goes back to it without trying the server again.
+    return <EnterAddress bridge={bridge} current={start.server} onCancel={() => setChanging(false)} />;
   }
-  // Changing the server (from the menu or from Can't reach): the old one is filled in, and Cancel goes back to it.
+  // From the menu, the current server is filled in and Cancel opens it again.
   return <EnterAddress bridge={bridge} current={start.server ?? null} />;
 }
 
-function EnterAddress({ bridge, current }: { bridge: DesktopBridge; current: string | null }) {
+function EnterAddress({
+  bridge,
+  current,
+  onCancel,
+}: {
+  bridge: DesktopBridge;
+  current: string | null;
+  onCancel?: () => void;
+}) {
   const { t } = useTranslation();
   const [address, setAddress] = useState(current ?? '');
   const [busy, setBusy] = useState(false);
+  // Cancel was pressed and the window is opening the current server again.
+  const [leaving, setLeaving] = useState(false);
+
+  const cancel = () => {
+    if (onCancel) {
+      onCancel();
+      return;
+    }
+    setLeaving(true);
+    void bridge.retry();
+  };
   const [problem, setProblem] = useState<ConnectProblem | null>(null);
 
   const connect = async (event: FormEvent) => {
@@ -38,7 +59,7 @@ function EnterAddress({ bridge, current }: { bridge: DesktopBridge; current: str
   };
 
   const submit = (
-    <Button type="submit" variant="primary" busy={busy} disabled={!address.trim()}>
+    <Button type="submit" variant="primary" busy={busy} disabled={!address.trim() || leaving}>
       {t('desktop.connect.submit')}
     </Button>
   );
@@ -80,7 +101,7 @@ function EnterAddress({ bridge, current }: { bridge: DesktopBridge; current: str
         {current ? (
           <div className="row">
             {submit}
-            <Button variant="quiet" disabled={busy} onClick={() => void bridge.retry()}>
+            <Button variant="quiet" busy={leaving} disabled={busy} onClick={cancel}>
               {t('common.cancel')}
             </Button>
           </div>

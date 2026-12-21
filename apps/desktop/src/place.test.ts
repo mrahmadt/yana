@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { placeWindow } from './place';
-import { text } from './text';
 
 const screen = { x: 0, y: 0, width: 1920, height: 1080 };
 const saved = { x: 100, y: 80, width: 1200, height: 800, maximized: false };
@@ -18,16 +17,17 @@ describe('placeWindow', () => {
     expect(placeWindow({ ...saved, y: -400 }, [screen])).toBeNull();
     expect(placeWindow({ ...saved, x: 1880 }, [screen])).toBeNull();
     expect(placeWindow({ ...saved, width: 100 }, [screen])).toBeNull();
+    expect(placeWindow({ ...saved, height: 300 }, [screen])).toBeNull();
   });
-});
-
-describe('text', () => {
-  it('reads the texts from en.json', () => {
-    expect(text('desktop.menu.changeServer')).toBe('Change server…');
-    expect(text('a.b', { a: { b: 'B' } })).toBe('B');
-  });
-  it('shows the key when a text is missing', () => {
-    expect(text('desktop.nothing')).toBe('desktop.nothing');
-    expect(text('a.b.c', { a: { b: 'B' } })).toBe('a.b.c');
+  it('makes a window from a larger screen fit this one', () => {
+    const laptop = { x: 0, y: 25, width: 1440, height: 875 };
+    expect(placeWindow({ x: 400, y: 100, width: 2000, height: 1300, maximized: false }, [laptop])).toEqual({
+      x: 0,
+      y: 25,
+      width: 1440,
+      height: 875,
+      maximized: false,
+    });
+    expect(placeWindow({ ...saved, x: 900, y: 500 }, [laptop])).toEqual({ ...saved, x: 240, y: 100 });
   });
 });

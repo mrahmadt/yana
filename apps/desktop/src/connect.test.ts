@@ -82,5 +82,10 @@ describe('settings', () => {
     expect(readSettings(file)).toEqual({ server: null, window: null });
     writeFileSync(file, JSON.stringify({ server: 'file:///etc', window: { x: 'a' } }));
     expect(readSettings(file)).toEqual({ server: null, window: null });
+    // A file of before the window was remembered, and a bad window beside a good server.
+    writeFileSync(file, JSON.stringify({ server: 'http://192.168.1.10:3000' }));
+    expect(readSettings(file)).toEqual({ server: 'http://192.168.1.10:3000', window: null });
+    writeFileSync(file, JSON.stringify({ server: 'http://192.168.1.10:3000', window: { x: 1 } }));
+    expect(readSettings(file)).toEqual({ server: 'http://192.168.1.10:3000', window: null });
   });
 });
