@@ -45,12 +45,13 @@ describe('load_skill', () => {
     },
     'id-plain': { instructions: 'Only words.', files: {} },
   };
-  const make = (room = 10_000) => {
+  const make = (room = 10_000, left = 10_000) => {
     const charged: string[] = [];
     const tool = loadSkillTool({
       lines: [line('pdf'), line('plain'), line('gone')],
       load: async (id) => skills[id] ?? null,
       maxChars: () => room,
+      room: () => left,
       used: (text) => charged.push(text),
     });
     const call = (input: unknown) => tool.run(input, { signal: new AbortController().signal });
@@ -80,6 +81,16 @@ describe('load_skill', () => {
     expect(await call({ name: 'pdf', file: 'nope.md' })).toMatchObject({
       status: 'failed',
       output: { error: 'Skill pdf has no file "nope.md". Its files: forms.md, scripts/fill.py.' },
+    });
+  });
+
+  it('does not load a skill that has no room left in the reply, nor take a name it does not hold as a file', async () => {
+    const { call, charged } = make(10_000, 10);
+    expect(await call({ name: 'pdf' })).toMatchObject({ status: 'failed', summary: 'No room to load skill pdf' });
+    expect(charged).toEqual([]);
+    expect(await call({ name: 'pdf', file: 'constructor' })).toMatchObject({
+      status: 'failed',
+      summary: 'No file constructor in skill pdf',
     });
   });
 
