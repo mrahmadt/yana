@@ -564,15 +564,15 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     // What was removed is listed again without it.
     if (await this.removeWaiting(client)) listed = await client.list();
     await this.keepAwake(listed);
-    if (listed.length === 0) return;
-    const { sleepAfterMinutes } = await this.serverSettings.computers();
-    const idleBefore = Date.now() - sleepAfterMinutes * MINUTE_MS;
-    const ids = listed.map((each) => each.assistantId);
     // Pictures of the screens are kept for 30 days.
     await this.db
       .delete(screenPictures)
       .where(lt(screenPictures.createdAt, new Date(Date.now() - PICTURES_KEPT_MS)))
       .catch((error) => this.logger.warn(`Old screen pictures: ${(error as Error).message}`));
+    if (listed.length === 0) return;
+    const { sleepAfterMinutes } = await this.serverSettings.computers();
+    const idleBefore = Date.now() - sleepAfterMinutes * MINUTE_MS;
+    const ids = listed.map((each) => each.assistantId);
     const [known, waiting, rows, needed] = await Promise.all([
       this.db
         .select({ id: assistants.id, enabled: assistants.computer, alwaysOn: assistants.alwaysOn })

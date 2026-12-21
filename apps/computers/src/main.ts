@@ -69,7 +69,7 @@ export function handler(service: Computers, secret: string) {
         if (
           !Array.isArray(request.actions) ||
           request.actions.length > 10 ||
-          Buffer.byteLength(JSON.stringify(body)) > 200_000
+          Buffer.byteLength(JSON.stringify(body)) > 120_000
         )
           return { status: 400, body: { error: 'bad-request', message: 'Send actions: a list of at most ten' } };
         return {

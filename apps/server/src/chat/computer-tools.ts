@@ -421,7 +421,7 @@ export function computerTools(options: {
         },
         screen_act: {
           description:
-            'Uses the mouse and keyboard of your computer’s screen: one to ten actions in order, then a new picture of the screen. Coordinates are pixels of the screen picture (1280x800). Text with letters outside English is pasted, which works in most programs.',
+            'Uses the mouse and keyboard of your computer’s screen: one to ten actions in order, then a new picture of the screen. Coordinates are pixels of the screen picture (1280x800). Long text, and text with letters outside English, is pasted, which works in most programs.',
           input: actInput,
           pending: (value) => {
             const parsed = actInput.safeParse(value);
