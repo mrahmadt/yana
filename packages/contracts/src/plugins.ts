@@ -153,7 +153,12 @@ export const ServerAcceptSchema = z.object({ seen: z.string().regex(/^[0-9a-f]{6
 export const ACCOUNT_LABEL_MAX = 40;
 const AccountLabelSchema = z
   .string()
-  .transform((text) => text.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').replace(/\s+/g, ' ').trim())
+  .transform((text) =>
+    text
+      .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  )
   .pipe(z.string().min(1, 'Give the account a label').max(ACCOUNT_LABEL_MAX));
 
 // Another account of a server: its label, and its key header. `firstLabel`: a label for the only account so far, when
