@@ -5315,6 +5315,10 @@ a.file-row-name:hover {
 }
 
 @media (max-width: 47.99rem) {
+  .screen-dialog .dialog-header h2 {
+    flex-basis: 100%;
+  }
+
   .screen-dialog {
     inline-size: 100vw;
     max-inline-size: 100vw;
