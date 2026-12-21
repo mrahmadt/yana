@@ -1,47 +1,17 @@
-import { BadgeCheck, CircleAlert, CircleCheck, CircleDashed, KeyRound, ShieldQuestion, Users } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { BadgeCheck, Pencil, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SpaceMark } from '../app/sidebar';
-import { Notice } from '../components/ui';
 import type { CatalogPlugin } from './catalog';
-import { type Installed, type Library, load, type PluginState, save, setAccountUse } from './library';
-
-// The person's library, kept in the browser. `update` saves each change.
-export function useLibrary(userId: string) {
-  const [library, setLibrary] = useState(() => load(userId));
-  const current = useRef(library);
-  const update = (edit: (library: Library) => Library) => {
-    current.current = edit(current.current);
-    setLibrary(current.current);
-    try {
-      save(userId, current.current);
-    } catch {
-      // Full or blocked storage: the change holds until the page is reloaded.
-    }
-  };
-  return [library, update] as const;
-}
-
-export type Update = ReturnType<typeof useLibrary>[1];
-
-// Says on every plugin screen that the plugins are samples.
-export function PreviewNotice() {
-  const { t } = useTranslation();
-  return (
-    <Notice>
-      <p>{t('plugins.preview')}</p>
-    </Notice>
-  );
-}
 
 // A plugin without a picture of its own shows its first letter on a soft colour chosen from its id.
-export function PluginIcon({ plugin, small }: { plugin: CatalogPlugin; small?: boolean }) {
+export function PluginIcon({ plugin, small }: { plugin: { id: string; name: string }; small?: boolean }) {
   return <SpaceMark space={{ id: plugin.id, name: plugin.name, photo: null }} large={!small} />;
 }
 
-const TIER_ICON = { verified: BadgeCheck, community: Users, own: ShieldQuestion } as const;
+const TIER_ICON = { verified: BadgeCheck, community: Users, own: Pencil } as const;
 
-export function TierBadge({ tier }: { tier: CatalogPlugin['tier'] }) {
+// Who stands behind a plugin: the catalog's two kinds, or the person who wrote it.
+export function TierBadge({ tier }: { tier: CatalogPlugin['tier'] | 'own' }) {
   const { t } = useTranslation();
   const Icon = TIER_ICON[tier];
   return (
@@ -61,66 +31,4 @@ export function Contents({ plugin }: { plugin: CatalogPlugin }) {
     tools > 0 && t('plugins.toolCount', { count: tools }),
   ].filter(Boolean);
   return <>{parts.join(' · ')}</>;
-}
-
-const STATE = {
-  ready: { tone: 'passed', icon: CircleCheck },
-  'needs-sign-in': { tone: 'warning', icon: KeyRound },
-  problem: { tone: 'failed', icon: CircleAlert },
-  unused: { tone: 'muted', icon: CircleDashed },
-} as const;
-
-export function StateMark({ state }: { state: PluginState }) {
-  const { t } = useTranslation();
-  const { tone, icon: Icon } = STATE[state];
-  return (
-    <span className={`status ${tone}`}>
-      <Icon size={16} aria-hidden="true" />
-      {t(`plugins.state.${state}`)}
-    </span>
-  );
-}
-
-// Which accounts of a plugin one assistant may use, once the plugin has an account.
-export function AccountUses({
-  plugin,
-  installed,
-  assistantId,
-  legend,
-  update,
-}: {
-  plugin: CatalogPlugin;
-  installed: Installed;
-  assistantId: string;
-  legend: string;
-  update: Update;
-}) {
-  const uses = installed.assistants[assistantId];
-  if (!uses || installed.accounts.length === 0) return null;
-  const manyServers = plugin.servers.length > 1;
-  return (
-    <fieldset className="plain-fieldset stack-8 plugin-uses">
-      <legend className="supporting">{legend}</legend>
-      {installed.accounts.map((account) => (
-        <label key={account.id} className="check">
-          <input
-            type="checkbox"
-            checked={uses.includes(account.id)}
-            onChange={(event) =>
-              update((library) => setAccountUse(library, plugin.id, assistantId, account.id, event.target.checked))
-            }
-          />
-          <span>
-            <bdi>{account.label}</bdi>
-            {manyServers && (
-              <span className="supporting">
-                {' · '}
-                {plugin.servers.find((server) => server.id === account.server)?.name}
-              </span>
-            )}
-          </span>
-        </label>
-      ))}
-    </fieldset>
-  );
 }
