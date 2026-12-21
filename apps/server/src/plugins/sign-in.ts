@@ -3,7 +3,9 @@ import {
   auth,
   type OAuthClientProvider,
   type OAuthDiscoveryState,
+  OAuthError,
   RegistrationRejectedError,
+  refreshAuthorization,
   type StoredOAuthClientInformation,
   type StoredOAuthTokens,
 } from '@modelcontextprotocol/client';
@@ -15,14 +17,16 @@ import { pluginAccounts, pluginSignIns } from '../db/schema';
 import { RemoteAccessService } from '../remote/remote.service';
 import type { SecretBox } from '../secret-box';
 import { CONFIG, DB, SECRET_BOX } from '../tokens';
-import { type Access, guardedFetch, ServerProblem, SignInNeeded } from './mcp';
+import { type Access, guardedFetch, ServerProblem, SignInNeeded, SignInRenewed } from './mcp';
 
 // Where a service sends the person back after they signed in.
 export const SIGN_IN_RETURN = '/api/plugins/oauth/callback';
 // How long a sign-in waits for the person.
 const SIGN_IN_MS = 10 * 60_000;
-// A token refreshed this long before it expires.
+// A token refreshed at most this long before it expires.
 const REFRESH_EARLY_MS = 60_000;
+// How long a request to a sign-in service may take.
+const TOKEN_MS = 15_000;
 
 // What a sign-in on its way keeps: the client (registered, or the person's own app), the PKCE verifier and the
 // discovery of the start, which the return is checked against.
@@ -127,7 +131,10 @@ export class SignInService {
     const flow: Flow = own ? { client: { client_id: own.id, ...(own.secret && { client_secret: own.secret }) } } : {};
     const kept: { link?: string } = {};
     try {
-      await auth(provider(back.url, flow, kept, id), { serverUrl: address, fetchFn: guardedFetch(this.loopback) });
+      await auth(provider(back.url, flow, kept, id), {
+        serverUrl: address,
+        fetchFn: guardedFetch(this.loopback, TOKEN_MS),
+      });
     } catch (error) {
       if (error instanceof RegistrationRejectedError || /regist/i.test(String((error as Error)?.message)))
         throw new ServerProblem(
@@ -139,7 +146,9 @@ export class SignInService {
         `${hostOf(address)} could not start the sign-in: ${String((error as Error)?.message ?? error).slice(0, 300)}`,
       );
     }
-    if (!kept.link) throw new ServerProblem('signIn', `${hostOf(address)} did not give a sign-in page.`);
+    const page = kept.link ? URL.parse(kept.link) : null;
+    if (!page || !(page.protocol === 'https:' || (this.loopback && page.protocol === 'http:')))
+      throw new ServerProblem('signIn', `${hostOf(address)} did not give a sign-in page.`);
     await this.db.delete(pluginSignIns).where(lt(pluginSignIns.expiresAt, new Date()));
     await this.db.insert(pluginSignIns).values({
       id,
@@ -149,12 +158,19 @@ export class SignInService {
       flow: this.box.sealJson(flow),
       expiresAt: new Date(Date.now() + SIGN_IN_MS),
     });
-    return { id, link: kept.link, paste: back.paste };
+    return { id, link: page.href, paste: back.paste };
   }
 
   // The service sent the person back to `back` (or they pasted it): exchanges the code once. `userId`: only that
-  // person's sign-in (a paste); the return itself carries no session. Returns why it failed, or null.
-  async finish(back: URL, userId: string | null): Promise<string | null> {
+  // person's sign-in (a paste, or a return in a browser signed in to Yana). Returns why it failed, or null, and the
+  // service's host.
+  async finish(back: URL, userId: string | null): Promise<{ error: string | null; host: string | null }> {
+    const row = await this.pending(back, userId);
+    if (typeof row === 'string') return { error: row, host: null };
+    return { error: await this.exchange(back, row), host: hostOf(row.address) };
+  }
+
+  private async pending(back: URL, userId: string | null) {
     const id = back.searchParams.get('state') ?? '';
     if (!/^[0-9a-f-]{36}$/.test(id)) return 'This is not the address of a sign-in.';
     const [row] = await this.db
@@ -169,7 +185,11 @@ export class SignInService {
           userId ? eq(pluginSignIns.userId, userId) : undefined,
         ),
       );
-    if (!row) return 'This sign-in has ended. Start it again.';
+    return row ?? 'This sign-in has ended. Start it again.';
+  }
+
+  private async exchange(back: URL, row: typeof pluginSignIns.$inferSelect): Promise<string | null> {
+    const id = row.id;
     const fail = async (error: string) => {
       await this.db
         .update(pluginSignIns)
@@ -192,7 +212,7 @@ export class SignInService {
         serverUrl: row.address,
         authorizationCode: code,
         ...(iss && { iss }),
-        fetchFn: guardedFetch(this.loopback),
+        fetchFn: guardedFetch(this.loopback, TOKEN_MS),
       });
     } catch (error) {
       return fail(
@@ -236,6 +256,7 @@ export class SignInService {
       eq(pluginSignIns.id, id),
       eq(pluginSignIns.userId, userId),
       sql`${pluginSignIns.tokens} is not null`,
+      sql`${pluginSignIns.expiresAt} > now()`,
     );
     const [row] = take
       ? await this.db.delete(pluginSignIns).where(which).returning()
@@ -255,61 +276,92 @@ export class SignInService {
     return { headers: {}, auth: { ...provider(signedIn.redirectUrl, flow, kept), redirectToAuthorization: needed } };
   }
 
-  // An account's sign-in for a call: refreshed first when its token is about to expire (under the account's lock),
-  // and saved again whenever the SDK refreshes it. A refresh that fails marks the account: the person signs in again.
+  // An account's sign-in for calls. The connection never holds the refresh token: each request asks for the current
+  // token, refreshed under the account's lock when due, so one refresh token is used once. A token the server refuses
+  // before it is due is refreshed once (the next call uses it); a sign-in the service no longer accepts marks the
+  // account, and the person signs in again.
   async accountAccess(accountId: string): Promise<Access | null> {
-    const signedIn = await this.db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`plugin-account:${accountId}`}))`);
-      const [row] = await tx
-        .select({ signIn: pluginAccounts.signIn })
-        .from(pluginAccounts)
-        .where(eq(pluginAccounts.id, accountId));
-      if (!row?.signIn) return null;
-      const current = this.box.openJson<SignedIn>(row.signIn);
-      if (current.expiresAt === null || current.expiresAt > Date.now() + REFRESH_EARLY_MS) return current;
-      if (!current.tokens.refresh_token) return current;
-      const kept: { tokens?: StoredOAuthTokens; link?: string } = { tokens: current.tokens };
-      const flow: Flow = { client: current.client, ...(current.discovery && { discovery: current.discovery }) };
-      try {
-        const result = await auth(provider(current.redirectUrl, flow, kept), {
-          serverUrl: await this.addressOf(tx, accountId),
-          fetchFn: guardedFetch(this.loopback),
-        });
-        if (result !== 'AUTHORIZED' || !kept.tokens || kept.tokens === current.tokens) throw new SignInNeeded();
-      } catch {
-        await tx.update(pluginAccounts).set({ needsSignIn: true }).where(eq(pluginAccounts.id, accountId));
-        return current;
-      }
-      const next: SignedIn = { ...current, tokens: kept.tokens, expiresAt: expiry(kept.tokens) };
-      await tx
-        .update(pluginAccounts)
-        .set({ signIn: this.box.sealJson(next), needsSignIn: false })
-        .where(eq(pluginAccounts.id, accountId));
-      return next;
-    });
-    if (!signedIn) return null;
-    const kept = { tokens: signedIn.tokens };
-    const flow: Flow = { client: signedIn.client, ...(signedIn.discovery && { discovery: signedIn.discovery }) };
-    const sdk = provider(signedIn.redirectUrl, flow, kept);
+    const first = await this.current(accountId);
+    if (!first) return null;
+    const flow: Flow = { client: first.client, ...(first.discovery && { discovery: first.discovery }) };
+    const sdk = provider(first.redirectUrl, flow, {});
     return {
       headers: {},
       auth: {
         ...sdk,
-        // A refresh the SDK makes by itself (the server refused the token) is saved too.
-        saveTokens: async (tokens) => {
-          kept.tokens = tokens;
-          await this.db
-            .update(pluginAccounts)
-            .set({ signIn: this.box.sealJson({ ...signedIn, tokens, expiresAt: expiry(tokens) }), needsSignIn: false })
-            .where(eq(pluginAccounts.id, accountId));
+        tokens: async () => {
+          const now = await this.current(accountId);
+          if (!now || now.dead) return undefined;
+          const { refresh_token: _kept, ...tokens } = now.tokens;
+          return tokens;
         },
-        // Asking for a new sign-in during a call: the person must sign in again.
+        saveTokens: () => {},
+        // The server refused the token: refreshed now if the service still accepts the sign-in.
         redirectToAuthorization: async () => {
-          await this.db.update(pluginAccounts).set({ needsSignIn: true }).where(eq(pluginAccounts.id, accountId));
-          throw new SignInNeeded();
+          const now = await this.current(accountId, true);
+          if (!now || now.dead) throw new SignInNeeded();
+          if (now.renewed) throw new SignInRenewed();
+          throw new Error('The sign-in service could not renew the sign-in');
         },
       },
     };
+  }
+
+  // An account's sign-in, refreshed first when its token is about to expire, or `force`. Under the account's lock,
+  // short: the token request ends after 15 seconds. `dead`: the service no longer accepts it (the account is marked).
+  // A refresh that fails otherwise (the service is down) keeps the token it had.
+  private async current(
+    accountId: string,
+    force = false,
+  ): Promise<(SignedIn & { dead?: boolean; renewed?: boolean }) | null> {
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`plugin-account:${accountId}`}))`);
+      const [row] = await tx
+        .select({ signIn: pluginAccounts.signIn, needsSignIn: pluginAccounts.needsSignIn })
+        .from(pluginAccounts)
+        .where(eq(pluginAccounts.id, accountId));
+      if (!row?.signIn) return null;
+      const signedIn = this.box.openJson<SignedIn>(row.signIn);
+      if (row.needsSignIn) return { ...signedIn, dead: true };
+      // Early by a minute, or by half its life for a token that lives less than two.
+      const early = Math.min(REFRESH_EARLY_MS, (signedIn.tokens.expires_in ?? 120) * 500);
+      const due = signedIn.expiresAt !== null && signedIn.expiresAt <= Date.now() + early;
+      if (!force && !due) return signedIn;
+      const dead = async () => {
+        await tx.update(pluginAccounts).set({ needsSignIn: true }).where(eq(pluginAccounts.id, accountId));
+        return { ...signedIn, dead: true };
+      };
+      const refreshToken = signedIn.tokens.refresh_token;
+      if (!refreshToken) return force || (signedIn.expiresAt ?? 0) <= Date.now() ? dead() : signedIn;
+      const discovery = signedIn.discovery;
+      let tokens: StoredOAuthTokens;
+      try {
+        tokens = await refreshAuthorization(
+          discovery?.authorizationServerUrl ?? new URL('/', await this.addressOf(tx, accountId)),
+          {
+            ...(discovery?.authorizationServerMetadata && { metadata: discovery.authorizationServerMetadata }),
+            clientInformation: signedIn.client,
+            refreshToken,
+            ...(discovery?.resourceMetadata?.resource && { resource: discovery.resourceMetadata.resource }),
+            fetchFn: guardedFetch(this.loopback, TOKEN_MS),
+          },
+        );
+      } catch (error) {
+        // Refused by the service: the sign-in is over. Anything else may pass.
+        if (error instanceof OAuthError && REFUSED.has(error.code)) return dead();
+        return signedIn;
+      }
+      const next: SignedIn = {
+        ...signedIn,
+        tokens: { ...tokens, refresh_token: tokens.refresh_token ?? refreshToken },
+        expiresAt: expiry(tokens),
+      };
+      await tx
+        .update(pluginAccounts)
+        .set({ signIn: this.box.sealJson(next), needsSignIn: false })
+        .where(eq(pluginAccounts.id, accountId));
+      return { ...next, renewed: true };
+    });
   }
 
   private async addressOf(tx: Pick<Db, 'execute'>, accountId: string): Promise<string> {
@@ -323,3 +375,6 @@ export class SignInService {
 const needed = () => {
   throw new SignInNeeded();
 };
+
+// What a service answers when it no longer accepts a sign-in.
+const REFUSED = new Set<string>(['invalid_grant', 'invalid_client', 'unauthorized_client']);

@@ -2575,7 +2575,9 @@
       "backDone": "You’re signed in",
       "backDoneText": "You can close this tab and go back to Yana.",
       "backFailed": "The sign-in did not finish",
-      "backFailedText": "Close this tab and go back to Yana to see why and try again."
+      "backFailedText": "Close this tab and go back to Yana to see why and try again.",
+      "backDoneAt": "You’re signed in to {{host}}",
+      "backFailedAt": "The sign-in to {{host}} did not finish"
     }
   },
   "screen": {

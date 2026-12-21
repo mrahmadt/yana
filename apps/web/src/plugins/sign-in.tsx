@@ -250,17 +250,22 @@ export function SignInAgain({
   const actions = usePluginActions();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  // A new panel after a failure: the sign-in it finished is used up or refused.
+  const [round, setRound] = useState(0);
   const address = plugin.server?.address ?? '';
   return (
     <Dialog open busy={busy} title={t('plugins.signIn.againTitle', { host: hostOf(address) })} onClose={onClose}>
       <div className="stack">
         <SignInPanel
+          key={round}
           address={address}
           busy={busy}
           onSignedIn={(signIn) => {
             setBusy(true);
+            setFailed(null);
             actions.signInAgain(plugin.id, accountId, signIn).then(onClose, (error) => {
               setFailed(errorText(error));
+              setRound((n) => n + 1);
               setBusy(false);
             });
           }}
@@ -283,12 +288,18 @@ export function SignInAgain({
 // The page a service sends the person back to, through Yana's return address.
 export function SignInBackPage() {
   const { t } = useTranslation();
-  const done = new URLSearchParams(window.location.search).get('result') === 'done';
+  const query = new URLSearchParams(window.location.search);
+  const done = query.get('result') === 'done';
+  const host = query.get('host');
   return (
     <main className="auth-frame">
       <Logo />
       <div className="stack-8">
-        <h1>{t(done ? 'plugins.signIn.backDone' : 'plugins.signIn.backFailed')}</h1>
+        <h1>
+          {host
+            ? t(done ? 'plugins.signIn.backDoneAt' : 'plugins.signIn.backFailedAt', { host })
+            : t(done ? 'plugins.signIn.backDone' : 'plugins.signIn.backFailed')}
+        </h1>
         <p className="supporting">{t(done ? 'plugins.signIn.backDoneText' : 'plugins.signIn.backFailedText')}</p>
       </div>
     </main>

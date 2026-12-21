@@ -37,11 +37,13 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { Auth } from '../auth';
 import type { Config } from '../config';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
-import { CONFIG } from '../tokens';
+import { AUTH, CONFIG } from '../tokens';
 import { GitHubProblem, gitHubAddress, readGitHub } from './github';
 import { type Access, readServer, ServerProblem, serverAddress, signInOf, toolChanges } from './mcp';
 import { type AccountResult, type Clash, type PluginResult, PluginsService } from './plugins.service';
@@ -130,9 +132,10 @@ export class PluginsController {
     const read = await this.readServer(userOf(request), url, input).catch((error) => {
       throw asRequestError(error);
     });
-    if (input.signIn && !(await this.signIns.signedIn(userOf(request), input.signIn, true)))
-      throw new BadRequestException(SIGN_IN_ENDED);
-    return answer(await this.plugins.addServer(userOf(request), { ...read, address: url }));
+    const added = answer(await this.plugins.addServer(userOf(request), { ...read, address: url }));
+    // Used up once a server holds it.
+    if (input.signIn) await this.signIns.signedIn(userOf(request), input.signIn, true);
+    return added;
   }
 
   private addressOf(text: string): string {
@@ -209,8 +212,8 @@ export class PluginsController {
     const back = URL.parse(parseBody(SignInPasteSchema, body).address);
     if (!back || back.searchParams.get('state') !== signInId)
       throw new BadRequestException('Paste the whole address the sign-in ended on.');
-    const failed = await this.signIns.finish(back, userOf(request));
-    if (failed) throw new BadRequestException(failed);
+    const { error } = await this.signIns.finish(back, userOf(request));
+    if (error) throw new BadRequestException(error);
   }
 
   // A saved server read again, with what changed against its saved tools.
@@ -270,9 +273,7 @@ export class PluginsController {
     const read = await this.readServer(userOf(request), server.address, input).catch((error) => {
       throw asRequestError(error);
     });
-    if (input.signIn && !(await this.signIns.signedIn(userOf(request), input.signIn, true)))
-      throw new BadRequestException(SIGN_IN_ENDED);
-    return accountAnswer(
+    const added = accountAnswer(
       await this.plugins.addAccount(userOf(request), id, {
         label: input.label,
         headers: read.headers,
@@ -280,6 +281,8 @@ export class PluginsController {
         ...(input.firstLabel && { firstLabel: input.firstLabel }),
       }),
     );
+    if (input.signIn) await this.signIns.signedIn(userOf(request), input.signIn, true);
+    return added;
   }
 
   // Signs an account in again, with a finished sign-in to the same server.
@@ -296,9 +299,10 @@ export class PluginsController {
     const read = await this.readServer(userOf(request), server.address, { signIn }).catch((error) => {
       throw asRequestError(error);
     });
-    if (!read.signIn || !(await this.signIns.signedIn(userOf(request), signIn, true)))
-      throw new BadRequestException(SIGN_IN_ENDED);
-    return accountAnswer(await this.plugins.signInAgain(userOf(request), id, accountId, read.signIn));
+    if (!read.signIn) throw new BadRequestException(SIGN_IN_ENDED);
+    const renewed = accountAnswer(await this.plugins.signInAgain(userOf(request), id, accountId, read.signIn));
+    await this.signIns.signedIn(userOf(request), signIn, true);
+    return renewed;
   }
 
   @Put(':id/accounts/:accountId')
@@ -426,11 +430,23 @@ async function readFrom(text: string, at: { commit: string; folder: string } | n
 // address than they started on); the sign-in is found by its `state`, used once. Then the page that says how it went.
 @Controller('api/plugins/oauth')
 export class SignInBackController {
-  constructor(@Inject(SignInService) private readonly signIns: SignInService) {}
+  constructor(
+    @Inject(SignInService) private readonly signIns: SignInService,
+    @Inject(AUTH) private readonly auth: Auth,
+  ) {}
 
+  // A browser signed in to Yana finishes only its own person's sign-in, so that a link sent by someone else does not
+  // put another account into theirs.
   @Get('callback')
   async back(@Req() request: FastifyRequest, @Res() reply: FastifyReply): Promise<void> {
-    const failed = await this.signIns.finish(new URL(request.url, 'http://yana.invalid'), null);
-    await reply.redirect(`/plugin-sign-in?result=${failed ? 'failed' : 'done'}`, 302);
+    const session = await this.auth.api
+      .getSession({ headers: fromNodeHeaders(request.headers), query: { disableRefresh: true } })
+      .catch(() => null);
+    const { error, host } = await this.signIns.finish(
+      new URL(request.url, 'http://yana.invalid'),
+      session?.user.id ?? null,
+    );
+    const shown = new URLSearchParams({ result: error ? 'failed' : 'done', ...(host && { host }) });
+    await reply.redirect(`/plugin-sign-in?${shown}`, 302);
   }
 }

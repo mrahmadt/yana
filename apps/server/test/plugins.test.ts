@@ -784,9 +784,12 @@ describe('accounts of a server', () => {
 
 // A server that takes a sign-in (OAuth with PKCE), with its own authorization server on the same address. `register`:
 // it lets clients register themselves; otherwise only `own-client` with secret `own-secret` is known. `expiresIn`: the
-// access token's life in seconds. `revoke()`: every token stops working, refresh tokens too.
+// access token's life in seconds (changeable). `revoke()`: every token stops working, refresh tokens too; `forget()`:
+// access tokens only. `down`: the token endpoint fails with 503.
 async function startSignInMcp(options: { register: boolean; expiresIn: number }) {
   const state = {
+    expiresIn: options.expiresIn,
+    down: false,
     refreshed: 0,
     lastToken: '',
     clients: new Set<string>(['own-client']),
@@ -796,6 +799,9 @@ async function startSignInMcp(options: { register: boolean; expiresIn: number })
     revoke() {
       state.access.clear();
       state.refresh.clear();
+    },
+    forget() {
+      state.access.clear();
     },
   };
   let n = 0;
@@ -815,16 +821,14 @@ async function startSignInMcp(options: { register: boolean; expiresIn: number })
     const refresh = `refresh-${n}-${Math.random().toString(36).slice(2)}`;
     state.access.add(access);
     state.refresh.add(refresh);
-    response
-      .writeHead(200, { 'content-type': 'application/json' })
-      .end(
-        JSON.stringify({
-          access_token: access,
-          refresh_token: refresh,
-          token_type: 'Bearer',
-          expires_in: options.expiresIn,
-        }),
-      );
+    response.writeHead(200, { 'content-type': 'application/json' }).end(
+      JSON.stringify({
+        access_token: access,
+        refresh_token: refresh,
+        token_type: 'Bearer',
+        expires_in: state.expiresIn,
+      }),
+    );
   };
   const http = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', base);
@@ -963,8 +967,11 @@ describe('servers with a sign-in', () => {
   });
 
   it('calls with the token, refreshes it when due, and asks the person to sign in again once it is revoked', async () => {
+    // The first token lives a second; the next ones an hour.
+    open.expiresIn = 1;
     const { id, back } = await signIn(open.url);
     await comeBack(back);
+    open.expiresIn = 3600;
     const plugin = (await admin.post('/api/plugins/servers', { address: open.url, signIn: id })).json as PluginView;
     const assistantId = await newAssistant();
     await admin.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {});
@@ -976,14 +983,39 @@ describe('servers with a sign-in', () => {
     ai.script.push({ text: 'Hello.' });
     await chat.say('Hi');
     const tool = toolsOf().find((name) => name.endsWith('__whoami')) as string;
+    const toolSaid = () =>
+      (ai.requests.at(-1)?.messages ?? [])
+        .filter((m) => m.role === 'tool')
+        .map((m) => m.content)
+        .join('\n');
+    const call = async () => {
+      ai.script.push({ calls: [{ name: tool, args: {} }] }, { text: 'Done.' });
+      await chat.say('Who am I?');
+      return toolSaid();
+    };
+    const needs = async () =>
+      (await admin.get('/api/plugins')).json.find((each: PluginView) => each.id === plugin.id).server.accounts[0]
+        .needsSignIn;
+    await new Promise((resolve) => setTimeout(resolve, 1100));
     const before = open.refreshed;
-    ai.script.push({ calls: [{ name: tool, args: {} }] }, { text: 'Done.' });
-    await chat.say('Who am I?');
-    // The token lives 30 seconds: it was refreshed before the call, which then ran with it.
+    // The token expired: it was refreshed once before the call, which then ran with it.
+    const told = await call();
     expect(open.refreshed).toBe(before + 1);
-    const told = (ai.requests.at(-1)?.messages ?? []).filter((m) => m.role === 'tool').map((m) => m.content);
-    expect(told.join('\n')).toMatch(/Token access/);
-    expect(told.join('\n')).not.toMatch(/access-\d+-/);
+    expect(told).toMatch(/Token access/);
+    expect(told).not.toMatch(/access-\d+-/);
+
+    // The server refuses a token before it is due: renewed for the next call.
+    open.forget();
+    expect(await call()).toMatch(/refused the sign-in, so Yana renewed it/);
+    expect(await call()).toMatch(/Token access/);
+    expect(open.refreshed).toBe(before + 2);
+
+    // The service is down while the token is refused: the account is not marked.
+    open.forget();
+    open.down = true;
+    expect(await call()).not.toMatch(/Token access|sign in again/);
+    expect(await needs()).toBe(false);
+    open.down = false;
 
     open.revoke();
     ai.script.push({ calls: [{ name: tool, args: {} }] }, { text: 'Sign in again.' });
@@ -1011,6 +1043,34 @@ describe('servers with a sign-in', () => {
     await chat.say('And now?');
     const now = (ai.requests.at(-1)?.messages ?? []).filter((m) => m.role === 'tool').map((m) => m.content);
     expect(now.join('\n')).toMatch(/Token access/);
+  });
+
+  it('finishes a sign-in only for its own person, its own server, and not when the service refused', async () => {
+    const { id, back } = await signIn(open.url);
+    // Another person's signed-in browser comes back with it: refused, and the sign-in still waits.
+    const theirs = await sara.raw('GET', `${back.pathname}${back.search}`);
+    expect(theirs.status).toBe(302);
+    expect(String(theirs.headers.location)).toMatch(/result=failed/);
+    expect((await admin.get(`/api/plugins/sign-in/${id}`)).json.state).toBe('waiting');
+    const own = await admin.raw('GET', `${back.pathname}${back.search}`);
+    expect(String(own.headers.location)).toMatch(/result=done&host=127\.0\.0\.1/);
+    // Not for another server.
+    expect((await admin.post('/api/plugins/servers', { address: ownOnly.url, signIn: id })).status).toBe(400);
+    // An unknown state, and a service that refused.
+    const unknown = new URL(back);
+    unknown.searchParams.set('state', crypto.randomUUID());
+    expect(String((await yana.browser().raw('GET', `${unknown.pathname}${unknown.search}`)).headers.location)).toMatch(
+      /result=failed/,
+    );
+    const refused = await signIn(open.url);
+    const denied = new URL(refused.back.pathname, refused.back);
+    denied.searchParams.set('state', refused.id);
+    denied.searchParams.set('error', 'access_denied');
+    await yana.browser().get(`${denied.pathname}${denied.search}`);
+    expect((await admin.get(`/api/plugins/sign-in/${refused.id}`)).json).toEqual({
+      state: 'failed',
+      error: expect.stringMatching(/did not sign you in: access_denied/),
+    });
   });
 
   it('with no self-registration, signs in with the person’s own app', async () => {
