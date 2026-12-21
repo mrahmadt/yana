@@ -1421,8 +1421,8 @@ function ScreenShot({ id }: { id: string }) {
   const { t } = useTranslation();
   const [gone, setGone] = useState(false);
   const url = `/api/screen-pictures/${id}`;
-  // Pictures are kept for 30 days: an older one is left out.
-  if (gone) return null;
+  // Pictures are kept for 30 days: an older one says so.
+  if (gone) return <p className="supporting">{t('chat.screenPictureGone')}</p>;
   return (
     <a href={url} target="_blank" rel="noreferrer" className="screen-shot">
       <img

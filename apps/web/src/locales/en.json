@@ -1251,7 +1251,8 @@
       "takeControl": "Take control",
       "done": "I’m done",
       "skip": "Skip"
-    }
+    },
+    "screenPictureGone": "This picture of the screen is no longer kept."
   },
   "savedReplies": {
     "title": "Saved replies",

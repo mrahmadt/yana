@@ -328,6 +328,7 @@ export default interface Resources {
       "results_one": "{{count}} result",
       "results_other": "{{count}} results",
       "screenPicture": "The assistant’s screen",
+      "screenPictureGone": "This picture of the screen is no longer kept.",
       "screenToggle": "Screen",
       "searches_one": "{{count}} search",
       "searches_other": "{{count}} searches",
