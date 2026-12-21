@@ -136,6 +136,20 @@ describe('the file tools', () => {
     });
   });
 
+  it('reads whole lines from the start as far as the room goes, and says where to go on', async () => {
+    const lines = Array.from({ length: 2000 }, (_, i) => `${i + 1}\t${'x'.repeat(40)}`).join('\n');
+    const { call } = setup([
+      { ok: true, path: '/home/yana/big.txt', kind: 'text', lines, from: 1, to: 2000, totalLines: 5000, version: 'v' },
+    ]);
+    const output = (await call('computer_read', { path: 'big.txt' })).output as { lines: string; more: string };
+    const kept = output.lines.split('\n');
+    expect(kept[0]).toMatch(/^1\t/);
+    const last = Number(kept.at(-1)?.split('\t')[0]);
+    expect(kept).toHaveLength(last);
+    expect(output.lines.length).toBeLessThanOrEqual(30_000);
+    expect(output.more).toBe(`Lines ${last + 1} to 5000 are not shown; read them with offset ${last + 1}.`);
+  });
+
   it('runs file calls and commands made together in the order they were called', async () => {
     const { tools, order } = setup([
       { ok: true, path: '/home/yana/project/x', kind: 'text', lines: '', to: 0, totalLines: 0, version: 'v' },

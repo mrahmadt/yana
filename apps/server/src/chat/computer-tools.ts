@@ -288,13 +288,26 @@ export function computerTools(options: {
                   status: 'done',
                   summary: `Read ${where}`,
                 };
-              const to = Number(answer.to);
+              // Whole lines from the start, as many as the room takes: the next read goes on from the last one.
+              const room = Math.min(MAX_OUTPUT, Math.max(1_000, options.maxChars()));
+              let kept = '';
+              let to = Number(answer.from) - 1;
+              for (const line of String(answer.lines).split('\n')) {
+                if (!line) continue;
+                if (kept && kept.length + line.length + 1 > room) break;
+                kept = clean(kept ? `${kept}\n${line}` : line.slice(0, room));
+                to = Number(line.slice(0, line.indexOf('\t')));
+              }
+              options.used(kept);
               const total = Number(answer.totalLines);
               return {
                 output: {
                   path: answer.path,
-                  lines: fitted(String(answer.lines)),
-                  ...(to < total && { more: `Lines ${to + 1} to ${total} are not shown; read them with offset.` }),
+                  lines: kept,
+                  ...(answer.note ? { note: answer.note } : {}),
+                  ...(to < total && {
+                    more: `Lines ${to + 1} to ${total} are not shown; read them with offset ${to + 1}.`,
+                  }),
                   totalLines: total,
                   version: answer.version,
                 },
@@ -342,8 +355,14 @@ export function computerTools(options: {
       pending: (value) => `Editing ${quoted(pathOf(value))}…`,
       completed: remember,
       run: (value, context) =>
-        inQueue(() => {
+        inQueue(async (): Promise<ToolOutcome> => {
           const { path, old, new: next, all } = editInput.parse(value);
+          if (Buffer.byteLength(old) + Buffer.byteLength(next) > MAX_WRITE_BYTES)
+            return {
+              output: { error: 'The texts are over 100,000 bytes together. Edit in smaller parts.' },
+              status: 'failed',
+              summary: `Couldn’t edit ${quoted(path)}: too long`,
+            };
           return fileOne(
             { op: 'edit', path, old, new: next, all, expect: versionOf(path) },
             context,
