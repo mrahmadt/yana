@@ -64,6 +64,8 @@ export function handler(service: Computers, secret: string) {
           return { status: 400, body: { error: 'bad-request', message: 'Send op, cwd, timeZone and the fields' } };
         return { status: 200, body: await service.file(id, request) };
       }
+      if (method === 'GET' && action === 'screen-passwords')
+        return { status: 200, body: await service.screenPasswords(id) };
       if (method === 'POST' && action === 'stop') {
         await service.stop(id);
         return { status: 204 };
@@ -147,6 +149,39 @@ function parseFile(body: unknown): FileRequest | null {
   return value as FileRequest;
 }
 
+// GET /computers/<id>/screen with `Upgrade: yana-screen`: the connection becomes a byte stream to the computer's VNC
+// server, for the main server's screen view.
+export function screenUpgrade(service: Computers, secret: string) {
+  const expected = Buffer.from(`Bearer ${secret}`);
+  return async (req: http.IncomingMessage, socket: import('node:net').Socket, head: Buffer) => {
+    const refuse = (status: number, text: string) => {
+      socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    };
+    const given = Buffer.from(req.headers.authorization ?? '');
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) return refuse(401, 'Unauthorized');
+    const [kind, id, action] = (req.url ?? '').split('/').filter(Boolean);
+    if (kind !== 'computers' || !isId(id) || action !== 'screen' || req.headers.upgrade !== 'yana-screen')
+      return refuse(404, 'Not Found');
+    let stream: Awaited<ReturnType<Computers['screen']>>;
+    try {
+      stream = await service.screen(id);
+    } catch (error) {
+      return refuse(error instanceof ComputerError && error.code === 'asleep' ? 409 : 503, 'Unavailable');
+    }
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: yana-screen\r\n\r\n');
+    if (head.length) stream.write(head);
+    socket.pipe(stream).pipe(socket);
+    const close = () => {
+      stream.destroy();
+      socket.destroy();
+    };
+    socket.on('error', close);
+    socket.on('close', close);
+    stream.on('error', close);
+    stream.on('close', close);
+  };
+}
+
 function main() {
   const secret = process.env.COMPUTERS_SECRET ?? '';
   if (secret.length < 32) {
@@ -156,7 +191,9 @@ function main() {
   const socket = process.env.DOCKER_SOCKET_PATH ?? '/var/run/docker.sock';
   const port = Number(process.env.PORT ?? 4000);
   const service = computers(docker(socket), installationOf(secret, process.env.YANA_PROJECT || 'yana'));
-  http.createServer(handler(service, secret)).listen(port, '0.0.0.0', () => console.log(`Computers on port ${port}`));
+  const server = http.createServer(handler(service, secret));
+  server.on('upgrade', screenUpgrade(service, secret));
+  server.listen(port, '0.0.0.0', () => console.log(`Computers on port ${port}`));
 }
 
 if (process.argv[1]?.endsWith('main.js') || process.argv[1]?.endsWith('main.ts')) main();

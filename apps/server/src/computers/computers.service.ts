@@ -20,6 +20,10 @@ const MINUTE_MS = 60_000;
 // Failures that stay until someone acts; the others (no room, the service away) pass, and the next start tries again.
 const LASTING = new Set(['image', 'docker', 'not-ready', 'not-ours']);
 
+// What the assistant's work on its computer is doing now, for its line in the chat: starting the computer, waiting
+// while the person has control of it, or running.
+export type WorkState = 'starting' | 'waiting' | 'running';
+
 type RemovalTargets = { assistantIds?: string[]; spaceIds?: string[] };
 
 // Assistants' computers: the state the settings show, Start and Stop, sleep after idle, and the removals that follow
@@ -37,6 +41,8 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   private booting = true;
   // Assistants whose computer the person stopped, restarted or rebuilt a moment ago: a command it ended says so.
   private readonly ending = new Set<string>();
+  // Assistants whose computer the person controls now: their work waits until it is handed back.
+  private readonly controlled = new Map<string, { done: Promise<void>; release: () => void }>();
   // Always on computers that found no room: logged once until one starts.
   private readonly noRoom = new Set<string>();
   // Assistants whose computer is working for them now, with how many commands: it is not put to sleep under them.
@@ -239,16 +245,20 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     assistantId: string,
     input: Omit<RunSpec, 'timeZone'>,
     signal: AbortSignal,
-    state: (now: 'starting' | 'running') => void,
+    state: (now: WorkState) => void,
   ): Promise<RunResult> {
-    return this.use(assistantId, state, (timeZone) =>
-      this.need()
-        .run(assistantId, { ...input, timeZone }, signal)
-        .catch((error) => {
-          if (error instanceof ComputerServiceError && error.code === 'lost' && this.ending.has(assistantId))
-            throw new ComputerServiceError('ended', 'The computer was stopped from its settings');
-          throw error;
-        }),
+    return this.use(
+      assistantId,
+      state,
+      (timeZone) =>
+        this.need()
+          .run(assistantId, { ...input, timeZone }, signal)
+          .catch((error) => {
+            if (error instanceof ComputerServiceError && error.code === 'lost' && this.ending.has(assistantId))
+              throw new ComputerServiceError('ended', 'The computer was stopped from its settings');
+            throw error;
+          }),
+      signal,
     );
   }
 
@@ -257,17 +267,83 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   file(
     assistantId: string,
     request: { op: string; cwd: string } & Record<string, unknown>,
-    state: (now: 'starting' | 'running') => void,
+    signal: AbortSignal,
+    state: (now: WorkState) => void,
   ): Promise<Record<string, unknown>> {
-    return this.use(assistantId, state, (timeZone) => this.need().file(assistantId, { ...request, timeZone }));
+    return this.use(assistantId, state, (timeZone) => this.need().file(assistantId, { ...request, timeZone }), signal);
+  }
+
+  // The screen's passwords and a byte stream to it, for the person's screen view (ScreenService).
+  screenPasswords(assistantId: string) {
+    return this.need().screenPasswords(assistantId);
+  }
+
+  screen(assistantId: string) {
+    return this.need().screen(assistantId);
+  }
+
+  // Keeps the computer awake while the person's screen view is open. Returns the function that lets it go.
+  hold(assistantId: string): () => void {
+    this.busy.set(assistantId, (this.busy.get(assistantId) ?? 0) + 1);
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      this.free(assistantId);
+      void this.touch(assistantId).catch(() => {});
+    };
+  }
+
+  // The person takes control of the screen: the assistant's work waits until the returned function hands it back.
+  takeControl(assistantId: string): () => void {
+    this.controlled.get(assistantId)?.release();
+    let release = () => {};
+    const done = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const entry = {
+      done,
+      release: () => {
+        if (this.controlled.get(assistantId) === entry) this.controlled.delete(assistantId);
+        release();
+      },
+    };
+    this.controlled.set(assistantId, entry);
+    return entry.release;
+  }
+
+  private free(assistantId: string) {
+    const left = (this.busy.get(assistantId) ?? 1) - 1;
+    if (left > 0) this.busy.set(assistantId, left);
+    else this.busy.delete(assistantId);
+  }
+
+  // While the person has control, the work waits; Stop in the chat ends the wait.
+  private async whileControlled(assistantId: string, signal: AbortSignal | undefined, state: (now: WorkState) => void) {
+    let waited = false;
+    for (let held = this.controlled.get(assistantId); held; held = this.controlled.get(assistantId)) {
+      if (!waited) state('waiting');
+      waited = true;
+      await new Promise<void>((resolve, reject) => {
+        const stopped = () => reject(new ComputerServiceError('stopped', 'Stopped'));
+        if (signal?.aborted) return stopped();
+        signal?.addEventListener('abort', stopped, { once: true });
+        void held.done.then(() => {
+          signal?.removeEventListener('abort', stopped);
+          resolve();
+        });
+      });
+    }
+    if (waited) state('running');
   }
 
   // Work for the assistant on its computer. A computer that is not running is started first, and `state` is told before
   // and after; one in Problem fails at once with its reason. While the work runs, the computer is not put to sleep.
   private async use<T>(
     assistantId: string,
-    state: (now: 'starting' | 'running') => void,
+    state: (now: WorkState) => void,
     work: (timeZone: string) => Promise<T>,
+    signal?: AbortSignal,
   ): Promise<T> {
     const client = this.need();
     const [assistant] = await this.db
@@ -286,6 +362,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         await this.start(assistantId);
         state('running');
       };
+      await this.whileControlled(assistantId, signal, state);
       if (!(await client.one(assistantId)).running) await wake();
       else await this.touch(assistantId);
       try {

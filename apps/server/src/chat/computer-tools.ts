@@ -10,6 +10,8 @@ const HOME = '/home/yana';
 // is small. The page shows the end of it.
 const MAX_OUTPUT = 30_000;
 const SHOWN = 4_000;
+// The line of a computer call while the person has control of the screen.
+const WAITING = 'Waiting: you are using the computer…';
 
 // What the model reads about its computer.
 export const COMPUTER_GUIDE = [
@@ -114,7 +116,10 @@ export function computerTools(options: {
         options.assistantId,
         { runId: randomUUID(), command, cwd, timeoutSeconds },
         signal,
-        (state) => show?.(state === 'starting' ? 'Starting the computer…' : `Running \`${line}\`…`),
+        (state) =>
+          show?.(
+            state === 'starting' ? 'Starting the computer…' : state === 'waiting' ? WAITING : `Running \`${line}\`…`,
+          ),
       );
     } catch (error) {
       const code = error instanceof ComputerServiceError ? error.code : '';
@@ -211,8 +216,8 @@ export function computerTools(options: {
     if (context.signal.aborted) return failed('The reply was stopped, so this did not run.');
     let answer: Record<string, unknown>;
     try {
-      answer = await options.computers.file(options.assistantId, { ...request, cwd }, (state) =>
-        context.show?.(state === 'starting' ? 'Starting the computer…' : line.pending),
+      answer = await options.computers.file(options.assistantId, { ...request, cwd }, context.signal, (state) =>
+        context.show?.(state === 'starting' ? 'Starting the computer…' : state === 'waiting' ? WAITING : line.pending),
       );
     } catch (error) {
       return failed(error instanceof Error ? error.message : String(error));

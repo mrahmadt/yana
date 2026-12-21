@@ -30,9 +30,12 @@ rm -f "$PROFILE"/Singleton*
 PREFS="$PROFILE/Default/Preferences"
 [ -f "$PREFS" ] && sed -i 's/"exit_type":"[A-Za-z]*"/"exit_type":"Normal"/; s/"exited_cleanly":false/"exited_cleanly":true/' "$PREFS"
 rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
-# The screen listens only inside the computer. Its passwords are new at each start until the screen step sets them.
-sudo -u yana bash -c 'printf "%s\n%s\n" "$(head -c 12 /dev/urandom | base64)" "$(head -c 12 /dev/urandom | base64)" \
-  | vncpasswd -f > ~/.config/tigervnc/passwd; chmod 600 ~/.config/tigervnc/passwd'
+# The screen listens only inside the computer. Its two passwords are new at each start: the first gives control, the
+# second only watching. The computer service reads them from /run/yana-screen (root only) for the person's screen
+# view. VNC uses 8 characters of a password.
+CONTROL=$(head -c 6 /dev/urandom | base64 | tr '+/' 'ab') VIEW=$(head -c 6 /dev/urandom | base64 | tr '+/' 'ab')
+printf '%s %s\n' "$CONTROL" "$VIEW" > /run/yana-screen && chmod 600 /run/yana-screen
+printf '%s\n%s\n' "$CONTROL" "$VIEW" | sudo -u yana bash -c 'vncpasswd -f > ~/.config/tigervnc/passwd; chmod 600 ~/.config/tigervnc/passwd'
 sudo -u yana Xvnc :1 -geometry 1280x800 -depth 24 -rfbport 5900 -localhost -rfbauth /home/yana/.config/tigervnc/passwd \
   -SecurityTypes VncAuth -AlwaysShared &
 for _ in $(seq 1 50); do [ -e /tmp/.X11-unix/X1 ] && break; sleep 0.1; done

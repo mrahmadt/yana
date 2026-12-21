@@ -338,12 +338,28 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
     }
   }
 
+  // The person's view of the screen: a byte stream to the computer's VNC server.
+  async function screen(assistantId: string) {
+    if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    return docker.tunnel(computerName(assistantId), ['node', '/usr/local/lib/yana/pipe.js', '5900']);
+  }
+
+  // The screen's two passwords, new at each start: control, and watch only.
+  async function screenPasswords(assistantId: string): Promise<{ control: string; watch: string }> {
+    if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    const answer = await docker.exec(computerName(assistantId), ['cat', '/run/yana-screen'], { user: 'root' });
+    const [control, watch] = answer.output.trim().split(' ');
+    if (answer.code !== 0 || !control || !watch)
+      throw new ComputerError('not-ready', "The computer's screen is not ready; restart the computer");
+    return { control, watch };
+  }
+
   async function one(assistantId: string): Promise<{ exists: boolean; running: boolean }> {
     const found = await inspect(assistantId);
     return { exists: Boolean(found), running: Boolean(found?.State.Running) };
   }
 
-  return { status, list, one, ensure, stop, remove, removeSpace, run, file };
+  return { status, list, one, ensure, stop, remove, removeSpace, run, file, screen, screenPasswords };
 }
 
 export type Computers = ReturnType<typeof computers>;
