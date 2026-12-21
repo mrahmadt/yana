@@ -455,8 +455,12 @@ export function computerTools(options: {
   const DONE = 'The person says they are done.';
 
   // The browser tools: the Chrome on the computer's screen, read as text with numbered elements.
+  // An element's name or a text in quotes; icon characters of a page's icon font (private use) are left out.
   const quote = (text: string, most = 40) => {
-    const shown = clean(options.hide(text)).replace(/\s+/g, ' ').trim();
+    const shown = clean(options.hide(text))
+      .replace(/\p{Co}/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim();
     return `“${shown.length > most ? `${shown.slice(0, most - 1)}…` : shown}”`;
   };
   // An address as the line shows it: its host and path, without www. and the trailing slash.

@@ -7,4 +7,4 @@ PROFILE=/home/yana/.config/yana-browser
 exec yana-browser --no-sandbox --no-first-run --no-default-browser-check --password-store=basic \
   --disable-session-crashed-bubble --hide-crash-restore-bubble --test-type \
   --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1 --user-data-dir="$PROFILE" \
-  --window-position=0,0 --window-size=1280,800 "${1:-about:blank}" >>/tmp/browser.log 2>&1
+  --window-position=0,0 --window-size=1280,800 >>/tmp/browser.log 2>&1
