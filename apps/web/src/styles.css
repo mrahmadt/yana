@@ -4822,7 +4822,8 @@ a.file-row-name:hover {
 }
 
 @media (pointer: coarse) {
-  .open-work-item > .check {
+  .open-work-item > .check,
+  .open-work-head {
     min-block-size: var(--control-touch-target);
   }
 }
@@ -4864,6 +4865,11 @@ a.file-row-name:hover {
   border-block-start: 1px solid var(--color-separator);
 }
 
+/* A failed Clear done: its line under the heading row, by the button. */
+.open-work-group .disclosure-head > .field-error {
+  inline-size: 100%;
+}
+
 /* The day it was added or done, and its reminder, each with its icon. */
 .open-work-meta {
   display: flex;
@@ -4874,13 +4880,14 @@ a.file-row-name:hover {
 
 .open-work-meta > span {
   display: inline-flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: var(--space-4);
 }
 
+/* One line high, so the icon sits on the first line when the words wrap. */
 .open-work-icon {
   flex: none;
-  align-self: center;
+  block-size: 1lh;
 }
 
 /* A Copy button keeps its word whole; the field beside it gives up the room. */
