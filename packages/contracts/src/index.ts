@@ -588,6 +588,7 @@ export * from './places';
 export * from './plugins';
 export * from './routines';
 export * from './secret-like';
+export * from './skill-file';
 export * from './speech';
 export * from './usage';
 export * from './vault';

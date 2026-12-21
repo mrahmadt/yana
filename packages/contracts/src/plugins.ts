@@ -47,7 +47,8 @@ export const OwnPluginSchema = z.object({
 });
 export type OwnPluginInput = z.output<typeof OwnPluginSchema>;
 
-export type PluginSkillView = { id: string; name: string; description: string; instructions: string };
+// `files`: the paths of the files beside the skill (from GitHub).
+export type PluginSkillView = { id: string; name: string; description: string; instructions: string; files: string[] };
 
 export type PluginView = {
   id: string;
@@ -60,4 +61,24 @@ export type PluginView = {
   assistants: string[];
   createdAt: string;
   updatedAt: string;
+};
+
+// A GitHub address to read skills from, and, to add them, the commit and folder its preview read.
+export const GitHubAddressSchema = z.object({ address: z.string().trim().min(1).max(500) });
+export const GitHubAddSchema = GitHubAddressSchema.extend({
+  commit: z.string().regex(/^[0-9a-f]{40}$/),
+  folder: z.string().max(500),
+});
+
+// What a GitHub address holds, before it is added: its skills (without their text), the parts Yana does not use, and
+// what was left out and why.
+export type GitHubPreview = {
+  name: string;
+  publisher: string;
+  source: string;
+  commit: string;
+  folder: string;
+  skills: { name: string; description: string; files: string[] }[];
+  unused: string[];
+  problems: string[];
 };

@@ -77,6 +77,7 @@ import { openWorkTools } from '../open-work/tools';
 import { PlacesService } from '../places/places.service';
 import { placesTools } from '../places/tools';
 import { PluginsService } from '../plugins/plugins.service';
+import { copySkillFiles } from '../plugins/skill-copy';
 import { loadSkillTool, type SkillList, skillsBlock, skillsThatFit } from '../plugins/skills';
 import { kindOf } from '../quiet-errors';
 import { RoutinesService } from '../routines/routines.service';
@@ -2854,6 +2855,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         load_skill: loadSkillTool({
           lines: run.choices.skills.lines,
           load: (id) => this.plugins.skillFor(person.id, assistant.id, id),
+          ...(run.choices.computer && {
+            copy: (name, files, signal, show) =>
+              copySkillFiles(this.computers, assistant.id, name, files, signal, show),
+          }),
           maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
           room: () => pageRoom,
           used: (text) => {
