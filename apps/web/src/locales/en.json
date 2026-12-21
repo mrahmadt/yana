@@ -2564,5 +2564,24 @@
     "copiedLabel": "Copied in the computer",
     "copy": "Copy",
     "starting": "Starting the computer…"
+  },
+  "desktop": {
+    "connect": {
+      "title": "Connect to your Yana server",
+      "text": "Yana Desktop opens the Yana server that you or your admin set up.",
+      "address": "Server address",
+      "addressHint": "The address you open Yana at in a browser, such as http://192.168.1.10:3000.",
+      "invalid": "Enter a web address, such as http://192.168.1.10:3000.",
+      "unreachable": "Nothing answered at this address. Check the address, and check that the server is on and that this computer can reach it.",
+      "notYana": "Something answers at this address, but it is not a Yana server. Check the address and the port.",
+      "submit": "Connect"
+    },
+    "unreachable": {
+      "title": "Yana can’t reach your server",
+      "text": "Check that the server is on and that this computer can reach it, then try again.",
+      "retry": "Try again",
+      "change": "Change server"
+    },
+    "localNetwork": "On a Mac, also check System Settings › Privacy & Security › Local Network, and turn on Yana."
   }
 }
