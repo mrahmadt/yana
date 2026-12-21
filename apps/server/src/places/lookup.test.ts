@@ -35,6 +35,9 @@ describe('Google Maps links', () => {
     expect(pinOfLink('https://www.google.com/maps/search/24.71,+46.67')).toMatchObject({ lat: 24.71, lng: 46.67 });
     expect(pinOfLink('https://www.google.com/maps/@24.70,46.60,17z')).toBeNull();
     expect(pinOfLink('https://example.com/maps/?q=24.7,46.6')).toBeNull();
+    expect(pinOfLink('https://google.evil.com/maps/?q=24.7,46.6')).toBeNull();
+    expect(pinOfLink('https://www.google.co.uk/maps/?q=24.7,46.6')).toMatchObject({ lat: 24.7 });
+    expect(pinOfLink('https://www.google.com/maps/search/%E0%A4%A')).toBeNull();
   });
 
   it('follows a shared short link to Google and reads its pin', async () => {
