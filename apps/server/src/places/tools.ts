@@ -68,14 +68,6 @@ const addressOf = (found: PlaceFound, where?: string) => {
 // A call's line is all that later replies see of it, so it carries the facts they need: names and points.
 const at = (point: { lat: number; lng: number }) => `${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`;
 const line = (place: Place) => `${place.name} (${at(place)}, ${place.radiusM} m)`;
-// Meters between two points, near enough for telling apart matches a few meters from each other.
-const metersBetween = (a: PlaceFound, b: PlaceFound) => {
-  const rad = Math.PI / 180;
-  const x = (b.lng - a.lng) * rad * Math.cos(((a.lat + b.lat) / 2) * rad);
-  const y = (b.lat - a.lat) * rad;
-  return Math.sqrt(x * x + y * y) * 6_371_000;
-};
-const SAME_SPOT_M = 100;
 const errorText = (error: unknown) =>
   error instanceof HttpException ? error.message : 'Something went wrong, so nothing changed.';
 
@@ -85,7 +77,7 @@ async function pointOf(
   input: { where?: string; lat?: number; lng?: number; address?: string },
 ): Promise<{ found: PlaceFound } | { outcome: ToolOutcome } | null> {
   if ((input.lat === undefined) !== (input.lng === undefined))
-    return { outcome: failed('Give both lat and lng, or where. Nothing changed.', 'Couldn’t change the place.') };
+    return { outcome: failed('Give both lat and lng, or where. Nothing changed.', 'Couldn’t use that place.') };
   if (input.lat !== undefined && input.lng !== undefined)
     return { found: { lat: input.lat, lng: input.lng, address: input.address ?? null } };
   if (!input.where) return null;
@@ -103,8 +95,7 @@ async function pointOf(
       ),
     };
   const [first, ...rest] = found;
-  // Matches a few meters apart are one place, as the same building listed twice: take the first.
-  if (first && rest.every((one) => metersBetween(first, one) <= SAME_SPOT_M)) return { found: first };
+  if (first && rest.length === 0) return { found: first };
   if (first)
     return {
       outcome: {

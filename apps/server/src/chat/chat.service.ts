@@ -2566,6 +2566,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (mention && askContext && !run.direct && !(await this.hasFiles(asked?.id ?? '')))
       run.direct = { ...mention, outcome: await this.askDirect(run, askContext, mention) };
     if (run.direct) askTool?.completed?.(run.direct.outcome);
+    // Why the person's saved things (routines, places) may not be changed now: after outside material was read.
+    const changeRestriction = () =>
+      retry ??
+      (taskHasAttachment || earlierRead || run.outsideRead || run.sources.length || run.tools.some(outside)
+        ? 'Ask the person to request this change separately, without reading outside material.'
+        : null);
     const runTools: Record<string, RunTool> = {
       ...(run.choices.practice && practiceTools()),
       ...(askTool && { ask_assistant: askTool }),
@@ -2580,16 +2586,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       }),
       ...memory?.tools,
       ...(run.choices.openWork && openWorkTools(this.openWork, assistant.id, person.id)),
-      ...(run.choices.places &&
-        placesTools(
-          this.places,
-          person.id,
-          () =>
-            retry ??
-            (taskHasAttachment || earlierRead || run.outsideRead || run.sources.length || run.tools.some(outside)
-              ? 'Ask the person to request this change separately, without reading outside material.'
-              : null),
-        )),
+      ...(run.choices.places && placesTools(this.places, person.id, changeRestriction)),
       ...(run.choices.reminderAt && {
         routine: routineTool(
           this.routines,
@@ -2601,11 +2598,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             sentAt: new Date(run.choices.reminderAt),
             listBudget: () => pageRoom,
           },
-          () =>
-            retry ??
-            (taskHasAttachment || earlierRead || run.outsideRead || run.sources.length || run.tools.some(outside)
-              ? 'Ask the person to request this change separately, without reading outside material.'
-              : null),
+          changeRestriction,
         ),
       }),
       ...webTools({
