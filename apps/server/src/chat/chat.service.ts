@@ -107,7 +107,7 @@ import { outsideCall, routineTool } from '../routines/tool';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
-import { hidden, VaultTools } from '../vault/tools';
+import { asksCode, hidden, VaultTools } from '../vault/tools';
 import {
   cutAtLeast,
   documentsSent,
@@ -535,6 +535,12 @@ const NOT_ALLOWED = {
     reason: 'The person did not allow this earlier in this reply.',
     line: (action: string) => `Not allowed: ${action}`,
   },
+} as const;
+// Why there is no code, on a card that asks for one.
+const NO_CODE = {
+  person: 'The person chose Not now on the card for the code, so nothing was typed.',
+  earlier: 'The person chose Not now for a code earlier in this reply.',
+  message: NOT_ALLOWED.message.reason,
 } as const;
 // The same for a Needs you that the person did not do: Skip, a new message, no answer, Stop.
 const SKIPPED = {
@@ -2931,6 +2937,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           status: 'failed',
           summary: SKIPPED[how].line(cutLine(ask.detail ?? ask.action, 120)),
         });
+      if (ask.codeAsk && (how === 'person' || how === 'earlier' || how === 'message'))
+        return refuse({
+          output: deniedResult(NO_CODE[how], how === 'message'),
+          status: 'failed',
+          summary:
+            how === 'message' ? 'No code: you wrote instead' : `You chose Not now: the code for ${ask.codeAsk.host}`,
+        });
       return refuse({
         output: deniedResult(NOT_ALLOWED[how].reason, how === 'message'),
         status: 'failed',
@@ -2951,6 +2964,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       action: ask.action,
       ...(ask.detail && { detail: ask.detail }),
       ...(ask.keyAsk && { keyAsk: ask.keyAsk }),
+      ...(ask.codeAsk && { codeAsk: ask.codeAsk }),
       ...(ask.needsYou && { needsYou: true as const }),
       ...(ask.pluginToolId && !ask.again && { always: true as const }),
       ...(ask.again && { again: true as const }),
@@ -2966,7 +2980,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         summary: waiting
           ? ask.needsYou
             ? 'Waiting for you on the computer'
-            : `Waiting: ${ask.action}`
+            : ask.codeAsk
+              ? `Waiting for the code for ${ask.codeAsk.host}`
+              : `Waiting: ${ask.action}`
           : (pendingLine(tool, input) ?? 'Working…'),
         approval: waiting ? approval : { ...approval, decision: decisionOf(row) },
       });
@@ -3276,6 +3292,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .select({
         id: approvals.id,
         tool: approvals.tool,
+        action: approvals.action,
         pluginToolId: approvals.pluginToolId,
         pluginAccountId: approvals.pluginAccountId,
         question: approvals.question,
@@ -3285,7 +3302,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(approvals.id, approvalId), eq(chats.userId, userId)));
     if (!found) throw new NotFoundException('This request no longer exists');
-    if (Boolean(found.question) !== Boolean(answer)) throw new BadRequestException('Answer the question on its card.');
+    const code = asksCode(found);
+    if (code && decision !== 'deny' && !answer) throw new BadRequestException('Type the code on its card.');
+    if (!code && Boolean(found.question) !== Boolean(answer))
+      throw new BadRequestException('Answer the question on its card.');
     if (found.question && answer?.action === 'accept') {
       const [wrong] = Object.keys(questionProblems(found.question.fields ?? [], answer.content ?? {}));
       if (wrong)
@@ -3326,6 +3346,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // Read again: another answer may have come between the two.
     const [now] = await this.db.select({ state: approvals.state }).from(approvals).where(eq(approvals.id, approvalId));
     throw new ConflictException(now?.state === 'waiting' ? NO_LONGER_WAITING : ALREADY_ANSWERED);
+  }
+
+  // The code the person typed on a card that asks for one: sealed until the step that types it takes it.
+  async answerCode(userId: string, approvalId: string, code: string): Promise<void> {
+    await this.answerApproval(userId, approvalId, 'allow', false, { action: 'accept', content: { code } });
   }
 
   // The person's answer to a server's question.

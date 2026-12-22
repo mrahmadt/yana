@@ -9,7 +9,7 @@ import {
   type RunResult,
 } from '../computers/client';
 import type { ComputersService } from '../computers/computers.service';
-import type { LoginFill, LoginFills } from '../vault/tools';
+import { type LoginFill, type LoginFills, vaultStep } from '../vault/tools';
 import type { RunTool, ToolOutcome } from './tools';
 
 const HOME = '/home/yana';
@@ -32,10 +32,12 @@ const keyLine = (key: string) =>
 
 // What the model reads about its computer; `screen`: it has the screen tools.
 export const computerGuide = (screen: boolean, vault = false) =>
-  (screen ? COMPUTER_GUIDE.replace(NO_SCREEN, SCREEN_GUIDE) : COMPUTER_GUIDE) + (vault ? `\n${VARIABLES_GUIDE}` : '');
+  (screen
+    ? COMPUTER_GUIDE.replace(NO_SCREEN, vault ? SCREEN_GUIDE.replace(' a code sent to their phone,', '') : SCREEN_GUIDE)
+    : COMPUTER_GUIDE) + (vault ? `\n${VARIABLES_GUIDE}` : '');
 // Said where the vault's tools are offered: there the commands get its variables.
 const VARIABLES_GUIDE =
-  '- Commands have the vault’s command variables in their environment, as $NAME; vault_list names them. A value shows as [hidden] in results: use it, do not print it. sudo drops them: pass them with sudo -E.\n- To sign in to a site, find its login with vault_list and fill its fields with fill_login steps of browser_act: Yana types the saved user name and password, which you never see. Never ask the person for a password, and never type one with fill or type. If a fill is refused because the page is on another site, do not sign in there another way: tell the person.';
+  '- Commands have the vault’s command variables in their environment, as $NAME; vault_list names them. A value shows as [hidden] in results: use it, do not print it. sudo drops them: pass them with sudo -E.\n- To sign in to a site, find its login with vault_list and fill its fields with fill_login steps of browser_act: Yana types the saved user name and password, which you never see. Never ask the person for a password, and never type one with fill or type. If a fill is refused because the page is on another site, do not sign in there another way: tell the person.\n- When a site asks for a one-time code, type it with a fill_code step of browser_act; you never see it. from: authenticator for a login that has one in vault_list. from: person for a code sent by text or email, or shown in an app of the person: they type it on a card. from: backup only when neither works. Never ask for a code in the chat.';
 const NO_SCREEN =
   '- You cannot see its screen; when a step needs the person on the computer, or the browser tools cannot do it, call computer_needs_you. ';
 const SCREEN_GUIDE =
@@ -484,11 +486,17 @@ export function computerTools(options: {
       return clean(options.hide(url.slice(0, 60)));
     }
   };
+  // The address of the page the model last got: a card for a code names its site.
+  let page: string | undefined;
+  const seePage = (outcome: ToolOutcome) => {
+    const { address } = (outcome.output ?? {}) as { address?: unknown };
+    if (typeof address === 'string' && URL.canParse(address)) page = address;
+  };
   const stepInput = z.object({
     kind: z
-      .enum(['click', 'fill', 'type', 'press', 'upload', 'answer', 'fill_login'])
+      .enum(['click', 'fill', 'type', 'press', 'upload', 'answer', 'fill_login', 'fill_code'])
       .describe(
-        'fill_login: fills a field from a login saved in the vault, which you never see: give ref, login and field. Use it for every user name and password of a saved login. For a login marked asksEachTime, send the password in a call that holds only that login’s fill_login steps; the person allows it on a card. click: a real mouse click on the element (also ticks a checkbox or picks a radio button). fill: replaces the text of a field, or picks the option with that label in a dropdown. type: clicks into the field and types key by key, for fields that ignore fill (code boxes, search boxes that suggest as you type). press: a key on the focused element, as Enter, Escape, Tab, Control+a. upload: attaches files of your computer to a file field (never click a file field). answer: answers the question the page asks in its own dialog.',
+        'fill_login: fills a field from a login saved in the vault, which you never see: give ref, login and field. Use it for every user name and password of a saved login. For a login marked asksEachTime, send the password in a call that holds only that login’s fill_login steps; the person allows it on a card. fill_code: types a one-time code, which you never see: give ref (the code box, or the first one when there is a box for each digit) and from. With from person or backup, it is the first step of its call, and only click and press steps follow, such as the click on Verify. click: a real mouse click on the element (also ticks a checkbox or picks a radio button). fill: replaces the text of a field, or picks the option with that label in a dropdown. type: clicks into the field and types key by key, for fields that ignore fill (search boxes that suggest as you type). press: a key on the focused element, as Enter, Escape, Tab, Control+a. upload: attaches files of your computer to a file field (never click a file field). answer: answers the question the page asks in its own dialog.',
       ),
     ref: z
       .string()
@@ -500,7 +508,23 @@ export function computerTools(options: {
     key: z.string().optional().describe('For press.'),
     paths: z.array(z.string()).optional().describe('For upload: one to 10 files on your computer, as ~/photo.jpg.'),
     choice: z.enum(['ok', 'cancel']).optional().describe('For answer: ok or cancel.'),
-    login: z.string().optional().describe('For fill_login: the login’s id or title from vault_list.'),
+    login: z
+      .string()
+      .optional()
+      .describe('For fill_login, and fill_code from authenticator or backup: the login’s id or title from vault_list.'),
+    from: z
+      .enum(['authenticator', 'person', 'backup'])
+      .optional()
+      .describe(
+        'For fill_code: authenticator, the login’s current code; person, a code the person got by text, email or an app, which they type on a card; backup, one of the login’s backup codes, which is used up and asks the person first.',
+      ),
+    reason: z
+      .string()
+      .max(200)
+      .optional()
+      .describe(
+        'For fill_code from person: where the code comes from, in one short sentence for the person, in their language, such as “GitHub sent a code to your phone”.',
+      ),
     field: z
       .string()
       .optional()
@@ -510,6 +534,17 @@ export function computerTools(options: {
     steps: z.array(stepInput).min(1).max(24).describe('One to 24 steps, done in order.'),
   });
   type Step = z.infer<typeof stepInput>;
+  // What a step that fills from the vault lacks; null when they are whole.
+  const wrongFill = (steps: Step[]): string | null => {
+    for (const step of steps) {
+      const login = Boolean(step.login?.trim());
+      if (step.kind === 'fill_login' && !(step.ref && login && step.field?.trim()))
+        return 'A fill_login step needs ref, login and field. Nothing was done.';
+      if (step.kind === 'fill_code' && !(step.ref && step.from && (login || step.from === 'person')))
+        return 'A fill_code step needs ref and from, and login when from is authenticator or backup. Nothing was done.';
+    }
+    return null;
+  };
   type Target = { role: string; name: string; secret?: true } | null | undefined;
   const named = (target: Target, step: Step) =>
     target?.name ? quote(target.name) : target ? `the ${target.role}` : (step.ref ?? 'the element');
@@ -535,6 +570,10 @@ export function computerTools(options: {
       }
       case 'fill_login':
         return `filled ${named(target, step)} from ${clean(options.hide(step.login ?? 'the vault'))}`;
+      case 'fill_code':
+        return step.from === 'person'
+          ? `typed your code on ${page ? where(new URL(page).origin) : 'the page'}`
+          : `${step.from === 'backup' ? 'used a backup code' : 'filled the code'} from ${clean(options.hide(step.login ?? 'the vault'))}`;
       case 'answer': {
         const given =
           step.choice === 'ok' && step.text !== undefined ? quote(step.text) : step.choice === 'ok' ? 'OK' : 'Cancel';
@@ -558,6 +597,8 @@ export function computerTools(options: {
     context: Parameters<RunTool['run']>[1],
     lines: { pending: string; failed: string },
     done: (answer: BrowserAnswer, handedBack: boolean) => ToolOutcome | Promise<ToolOutcome>,
+    // Just before the request is sent, and when it brought no answer: whether it may have been done.
+    hooks?: { sending: () => Promise<void>; failed: (maybe: boolean) => Promise<void> },
   ): Promise<ToolOutcome> {
     const failed = (error: string, summary = `${lines.failed}: ${clean(options.hide(error))}`): ToolOutcome => ({
       output: { error },
@@ -576,6 +617,7 @@ export function computerTools(options: {
         `${lines.failed}: result unknown after a restart`,
       );
     let result: Awaited<ReturnType<ComputersService['browser']>>;
+    await hooks?.sending();
     try {
       result = await options.computers.browser(options.assistantId, request, context.signal, (state) =>
         context.show?.(
@@ -590,7 +632,9 @@ export function computerTools(options: {
       );
     } catch (error) {
       const code = error instanceof ComputerServiceError ? error.code : '';
-      if (context.signal.aborted || code === 'stopped') return failed('The reply was stopped.');
+      const stopped = context.signal.aborted || code === 'stopped';
+      await hooks?.failed(stopped || code === 'lost');
+      if (stopped) return failed('The reply was stopped.');
       if (code === 'lost' && request.tool === 'act') return failed(LOST, `${lines.failed}: result unknown`);
       return failed(error instanceof Error ? error.message : String(error));
     }
@@ -657,6 +701,7 @@ export function computerTools(options: {
         'Opens an http or https address in the Chrome on your computer’s screen and gives you the page as browser_read does. Prefer the browser tools over the screen for web pages.',
       input: z.object({ url: z.string().min(1).max(4000).describe('The address, with http:// or https://.') }),
       pending: (value) => `Opening ${where(String((value as { url?: unknown })?.url ?? ''))}…`,
+      completed: seePage,
       run: (value, context) =>
         inQueue(() => {
           const { url } = z.object({ url: z.string() }).parse(value);
@@ -694,6 +739,7 @@ export function computerTools(options: {
         query: z.string().max(200).optional().describe('Words to find controls by, as “sign in” or “delivery date”.'),
       }),
       pending: 'Reading the page…',
+      completed: seePage,
       run: (value, context) =>
         inQueue(() => {
           const { query } = z.object({ query: z.string().max(200).optional() }).parse(value);
@@ -732,19 +778,24 @@ export function computerTools(options: {
         'Acts on the page in front in your computer’s Chrome, by the element numbers of your last read: one to 24 steps in order, then the page after them. Read before you act. Each number is checked first: if the page no longer has it, nothing is done and you get the page as it is now. If a step failed in a way that may have done something, the result says so: look before going on, and never repeat steps that may have been done.',
       input: browserActInput,
       pending: 'Working on the page…',
-      // A login that asks each time: the person allows the sign-in on a card first.
+      // A login that asks each time, a code from the person and a backup code: a card first.
       approval: (value) => {
         const parsed = browserActInput.safeParse(value);
         if (!parsed.success || !options.logins) return null;
-        const fills = parsed.data.steps.filter((step) => step.kind === 'fill_login');
-        return fills.length ? options.logins.card(fills, parsed.data.steps.length) : null;
+        const { steps } = parsed.data;
+        return steps.some(vaultStep) && !wrongFill(steps) ? options.logins.card(steps, page) : null;
+      },
+      completed(outcome) {
+        seePage(outcome);
+        if (outcome.allowedLogin) options.logins?.allowed(outcome.allowedLogin);
       },
       run: (value, context) =>
         inQueue(async () => {
           const { steps } = browserActInput.parse(value);
-          // The values of fill_login steps come from the vault here; the model wrote only the login and the field.
+          // The values of fill_login and fill_code steps come from the vault or a card here, never from the model.
           const fills = new Map<Step, LoginFill>();
-          const wanted = steps.filter((step) => step.kind === 'fill_login');
+          const wanted = steps.filter(vaultStep);
+          let allowedLogin: string | undefined;
           if (wanted.length) {
             const refused = (error: string, line = 'Couldn’t fill from the vault'): ToolOutcome => ({
               output: { error },
@@ -752,29 +803,52 @@ export function computerTools(options: {
               summary: clean(options.hide(line)),
             });
             if (!options.logins)
-              return refused('The vault is not available in this chat, so fill_login cannot be used.');
-            if (wanted.some((step) => !step.ref || !step.login?.trim() || !step.field?.trim()))
-              return refused('A fill_login step needs ref, login and field. Nothing was done.');
-            const opened = await options.logins.open(wanted, steps.length);
+              return refused(
+                'The vault is not available in this chat, so fill_login and fill_code cannot be used. Call computer_needs_you for the sign-in.',
+              );
+            const wrong = wrongFill(steps);
+            if (wrong) return refused(wrong);
+            const asked = options.logins.card(steps, page);
+            const opened = await options.logins.open(steps, {
+              page,
+              callId: context.callId,
+              signal: context.signal,
+              show: context.show,
+            });
             if ('error' in opened) return refused(opened.error, opened.line);
             wanted.forEach((step, index) => {
               const fill = opened.fills[index] as LoginFill;
               fills.set(step, fill);
               // The lines name the login by its title.
-              step.login = fill.title;
+              if (fill.id) step.login = fill.title;
             });
+            // The sign-in card of a login covers its code later in the reply.
+            if (asked && !asked.as) allowedLogin = opened.fills[0]?.id ?? undefined;
           }
           const sent = steps.map((step) => {
             const fill = fills.get(step);
             return fill
-              ? { kind: 'secret', ref: step.ref, value: fill.value, sites: fill.sites, hidden: fill.hidden }
+              ? {
+                  kind: 'secret',
+                  ref: step.ref,
+                  value: fill.value,
+                  sites: fill.sites,
+                  hidden: fill.hidden,
+                  ...(fill.code && { code: true }),
+                }
               : step;
           });
-          const typed = async (answer: BrowserAnswer) => {
-            const where = URL.parse(answer.url ?? '')?.host.replace(/^www\./, '') || 'a page';
-            for (const step of steps.slice(0, answer.completed ?? 0)) {
+          const hostOf = (url: string | undefined) => URL.parse(url ?? '')?.host.replace(/^www\./, '') || 'a page';
+          // After the steps: what was typed goes into the login's history, and a code that was certainly not typed is
+          // put back. `done`: how many steps were done; `maybe`: the next one may have been done too.
+          const settle = async (done: number, maybe: boolean, url?: string) => {
+            for (const [index, step] of steps.entries()) {
               const fill = fills.get(step);
-              if (fill) await options.logins?.used(fill, where).catch(() => {});
+              if (!fill) continue;
+              // One that may have been typed counts as used when it is gone for good.
+              if (index < done || (maybe && index === done && fill.code))
+                await options.logins?.used(fill, hostOf(url ?? fill.sites[0])).catch(() => {});
+              else if (!maybe || index > done) await fill.putBack?.().catch(() => {});
             }
           };
           return browserOne(
@@ -782,7 +856,8 @@ export function computerTools(options: {
             context,
             { pending: 'Working on the page…', failed: stepsLine(steps, []) },
             async (answer, handedBack) => {
-              if (!handedBack) await typed(answer);
+              if (handedBack) await settle(0, false);
+              else await settle(answer.completed ?? 0, answer.uncertain === true, answer.url);
               if (handedBack)
                 return {
                   output: {
@@ -800,6 +875,7 @@ export function computerTools(options: {
                   output: { completed, ...pageOutput(answer) },
                   status: 'done',
                   summary: `${stepsLine(steps, targets)}${lineEnd(answer)}`,
+                  ...(allowedLogin && { allowedLogin }),
                 };
               // A question the steps made the page ask: the steps up to it were done, the rest were not.
               if (answer.question && completed > 0)
@@ -837,6 +913,17 @@ export function computerTools(options: {
                 summary,
               };
             },
+            {
+              sending: async () => {
+                for (const fill of fills.values()) await fill.take?.();
+              },
+              failed: async (maybe) => {
+                if (!maybe) return settle(0, false);
+                // Any of the codes may have been typed: none is put back.
+                for (const fill of fills.values())
+                  if (fill.code) await options.logins?.used(fill, hostOf(fill.sites[0])).catch(() => {});
+              },
+            },
           );
         }),
     },
@@ -856,6 +943,7 @@ export function computerTools(options: {
       'The tabs of the Chrome on your computer: list them (each with an id, title and address, and which is in front), switch to one (it comes to the front and you get its page as browser_read gives it), or close one. The browser tools work on the tab in front.',
     input: tabsInput,
     pending: 'Looking at the tabs…',
+    completed: seePage,
     run: (value, context) =>
       inQueue(() => {
         const { action, tab } = tabsInput.parse(value);

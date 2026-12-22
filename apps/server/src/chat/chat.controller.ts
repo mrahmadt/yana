@@ -8,6 +8,7 @@ import {
   type ChatReset,
   type ChatUsage,
   type ChatView,
+  CodeAnswerSchema,
   type CompactResult,
   FindMessagesSchema,
   QuestionAnswerSchema,
@@ -161,6 +162,13 @@ export class ChatController {
   async answer(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const { decision } = parseBody(ApprovalAnswerSchema, body);
     await this.chat.answerApproval(userId(request), id, decision);
+  }
+
+  // The one-time code the person typed on the card that asks for it: typed into the site, and kept nowhere.
+  @Post('approvals/:id/code')
+  @HttpCode(204)
+  async answerCode(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    await this.chat.answerCode(userId(request), id, parseBody(CodeAnswerSchema, body).code);
   }
 
   // The person's answer to a server's question, on its card: the form or page done, declined or cancelled.
