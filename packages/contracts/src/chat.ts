@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { MessageFile } from './files';
 import type { EffortLevel, MemorySettings } from './index';
+import type { ServerQuestion } from './questions';
 import type { RoutineFailure, RoutineProposal, RoutineSchedule } from './routines';
 import type { UsageTotals } from './usage';
 import type { VaultKeyAsk } from './vault';
@@ -113,6 +114,8 @@ export type ToolCall = {
     // again because the reply has read outside material.
     always?: true;
     again?: true;
+    // A server asks the person during a call: a form or a page to open (`POST /api/approvals/:id/question`).
+    question?: ServerQuestion;
   };
   // Pages the call found or read, for the page to link: http and https only. A page read's link holds the page's
   // first pictures, as Yana's page reader found them: the only pictures that the page loads.
