@@ -886,7 +886,9 @@ export function ChatView({
               </Approvals.Provider>
             </OpenFile.Provider>
           )}
-          {chat.phase === 'ready' && assistant && <FileNotices assistant={assistant} onFileDeleted={chat.reload} />}
+          {chat.phase === 'ready' && owner && (
+            <FileNotices assistant={owner} group={Boolean(group)} onFileDeleted={chat.reload} />
+          )}
         </section>
         {behind && (
           <button

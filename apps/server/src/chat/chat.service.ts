@@ -933,7 +933,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       throw new InternalServerErrorException('The message could not be saved. Try again.');
     }
     // Files used now drop off an open card of unused files.
-    if (attached.length > 0 && !chat.groupId) await this.files.refreshUnused(userId, chat.assistantId);
+    if (attached.length > 0) await this.files.refreshUnused(userId, filesOf(chat));
     const message = rows.find((row) => row.role === 'user');
     const reply = rows.find((row) => row.id === run.id);
     if (message?.delivery === 'waiting') {
@@ -4157,7 +4157,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                 });
               await tx.update(files).set({ lastUsedAt: new Date() }).where(eq(files.id, row.id));
             });
-            if (!run.groupId) await this.files.refreshUnused(run.userId, run.assistantId);
+            await this.files.refreshUnused(run.userId, filesOf(run));
           },
         })),
     };
