@@ -45,6 +45,12 @@ const ownedBy = (owner: string | FileOwner) => {
   const whose = ownerOf(owner);
   return 'groupId' in whose ? eq(files.groupId, whose.groupId) : eq(files.assistantId, whose.assistantId);
 };
+// The owner that a row (a file, a notice) names.
+const ownerIn = (row: { assistantId: string | null; groupId: string | null }): FileOwner | null =>
+  row.groupId ? { groupId: row.groupId } : row.assistantId ? { assistantId: row.assistantId } : null;
+const idOf = (owner: FileOwner) => ('groupId' in owner ? owner.groupId : owner.assistantId);
+const noticeOf = (owner: FileOwner) =>
+  'groupId' in owner ? eq(fileNotices.groupId, owner.groupId) : eq(fileNotices.assistantId, owner.assistantId);
 // What changes to an owner's files lock on.
 const lockOf = (row: { assistantId: string | null; groupId: string | null }) => row.assistantId ?? row.groupId ?? '';
 // What reads a file (and keeps its text the first time): the service's own connection, or a caller's transaction.
@@ -146,8 +152,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return found;
   }
 
-  // A group of this person. Its files are described while one of its members describes files; they bring no notice,
-  // for now.
+  // A group of this person. Its files are described while one of its members describes files;
   private async groupOf(userId: string, groupId: string): Promise<{ describeFiles: boolean }> {
     const [found] = await this.db
       .select({ id: groups.id })
@@ -274,12 +279,9 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     }
     if (saved) {
       // The file is kept: a failure of the notice is logged, never undone into the upload.
-      if (assistantId)
-        await this.checkStorage(userId, assistantId).catch((error) =>
-          this.logger.warn(
-            `The storage notice could not be checked: ${error instanceof Error ? error.message : error}`,
-          ),
-        );
+      await this.checkStorage(userId, whose).catch((error) =>
+        this.logger.warn(`The storage notice could not be checked: ${error instanceof Error ? error.message : error}`),
+      );
       if (saved.descriptionState === 'waiting') this.onWaiting?.(whose);
       return fileView(saved);
     }
@@ -343,7 +345,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     // What it held before stays beside it, once: nothing shows it, and it goes with the file.
     await rename(this.pathOf(current), join(this.folderOf(current.id), '.before')).catch(() => undefined);
     await rename(part, this.pathOf(current));
-    if (row.assistantId) await this.checkStorage(userId, row.assistantId).catch(() => undefined);
+    await this.checkStorage(userId, owner).catch(() => undefined);
     this.changed(userId, row);
     return fileView(row);
   }
@@ -510,7 +512,8 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       return updated;
     });
     if (!row) throw new NotFoundException(GONE);
-    if (changes.keep && row.assistantId) await this.refreshUnused(userId, row.assistantId);
+    const its = ownerIn(row);
+    if (changes.keep && its) await this.refreshUnused(userId, its);
     // Written by the assistant: an open Files page reads its list again, as after a description it wrote by itself.
     if (changes.description !== undefined && describedBy === 'assistant') this.changed(userId, row);
     return fileView(row);
@@ -593,10 +596,11 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     const [row] = await this.db
       .delete(files)
       .where(and(eq(files.id, fileId), eq(files.userId, userId)))
-      .returning({ id: files.id, assistantId: files.assistantId });
+      .returning({ id: files.id, assistantId: files.assistantId, groupId: files.groupId });
     if (!row) throw new NotFoundException(GONE);
     await rm(this.folderOf(row.id), { recursive: true, force: true });
-    if (row.assistantId) await this.refreshUnused(userId, row.assistantId);
+    const owner = ownerIn(row);
+    if (owner) await this.refreshUnused(userId, owner);
   }
 
   // Which of these files still exist.
@@ -626,22 +630,32 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return cards;
   }
 
-  // Whether the assistant's files reached STORAGE_NOTICE bytes: then a notice, unless one was made within a month.
-  // Under a lock of the assistant, so uploads at the same moment make one notice.
-  private async checkStorage(userId: string, assistantId: string): Promise<void> {
+  // Tells the pages that an owner's notices changed: its open chat reads them again.
+  private noticed(userId: string, owner: FileOwner): void {
+    this.events.publish(
+      userId,
+      'groupId' in owner
+        ? { type: 'group-files', groupId: owner.groupId }
+        : { type: 'notices', assistantId: owner.assistantId },
+    );
+  }
+
+  // Whether the owner's files reached STORAGE_NOTICE bytes: then a notice, unless one was made within a month.
+  // Under a lock of the owner, so uploads at the same moment make one notice.
+  private async checkStorage(userId: string, owner: FileOwner): Promise<void> {
     const made = await this.db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${assistantId}))`);
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${idOf(owner)}))`);
       const [total] = await tx
         .select({ bytes: sql<string>`coalesce(sum(${files.size}), 0)` })
         .from(files)
-        .where(and(eq(files.userId, userId), eq(files.assistantId, assistantId)));
+        .where(and(eq(files.userId, userId), ownedBy(owner)));
       if (Number(total?.bytes ?? 0) < STORAGE_NOTICE) return false;
       const [recent] = await tx
         .select({ id: fileNotices.id })
         .from(fileNotices)
         .where(
           and(
-            eq(fileNotices.assistantId, assistantId),
+            noticeOf(owner),
             eq(fileNotices.kind, 'storage'),
             sql`${fileNotices.createdAt} > now() - interval '1 month'`,
           ),
@@ -650,24 +664,24 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       if (recent) return false;
       const inserted = await tx
         .insert(fileNotices)
-        .values({ userId, assistantId, kind: 'storage' })
+        .values({ userId, ...owner, kind: 'storage' })
         .onConflictDoNothing()
         .returning({ id: fileNotices.id });
       return inserted.length > 0;
     });
-    if (made) this.events.publish(userId, { type: 'notices', assistantId });
+    if (made) this.noticed(userId, owner);
   }
 
-  // The files of the assistant that it has not used for 3 months (a file never used counts from the day it was added),
-  // that the person did not keep.
-  private async unusedFiles(userId: string, assistantId: string, ids?: string[]): Promise<FileRow[]> {
+  // The files of the owner that no assistant has used for 3 months (a file never used counts from the day it was
+  // added), that the person did not keep.
+  private async unusedFiles(userId: string, owner: FileOwner, ids?: string[]): Promise<FileRow[]> {
     return this.db
       .select()
       .from(files)
       .where(
         and(
           eq(files.userId, userId),
-          eq(files.assistantId, assistantId),
+          ownedBy(owner),
           eq(files.keep, false),
           sql`coalesce(${files.lastUsedAt}, ${files.createdAt}) < now() - interval '3 months'`,
           ids === undefined ? undefined : ids.length === 0 ? sql`false` : inArray(files.id, ids),
@@ -677,48 +691,48 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       .limit(UNUSED_SHOWN);
   }
 
-  // Once an hour (and at start-up): a card of unused files for each assistant that has some, unless one was made
-  // within a month. Plain SQL, no AI call.
+  // Once an hour (and at start-up): a card of unused files for each assistant and group that has some, unless one was
+  // made within a month. Plain SQL, no AI call.
   async checkUnused(): Promise<void> {
     if (this.checking) return;
     this.checking = true;
     try {
       const owners = await this.db
-        .selectDistinct({ userId: files.userId, assistantId: files.assistantId })
+        .selectDistinct({ userId: files.userId, assistantId: files.assistantId, groupId: files.groupId })
         .from(files)
         .where(
           and(
-            isNotNull(files.assistantId),
             eq(files.keep, false),
             sql`coalesce(${files.lastUsedAt}, ${files.createdAt}) < now() - interval '3 months'`,
           ),
         );
-      for (const { userId, assistantId } of owners) {
-        if (!assistantId) continue;
+      for (const { userId, ...row } of owners) {
+        const owner = ownerIn(row);
+        if (!owner) continue;
         const made = await this.db.transaction(async (tx) => {
-          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${assistantId}))`);
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${idOf(owner)}))`);
           const [recent] = await tx
             .select({ id: fileNotices.id })
             .from(fileNotices)
             .where(
               and(
-                eq(fileNotices.assistantId, assistantId),
+                noticeOf(owner),
                 eq(fileNotices.kind, 'unused'),
                 sql`${fileNotices.createdAt} > now() - interval '1 month'`,
               ),
             )
             .limit(1);
           if (recent) return false;
-          const unused = await this.unusedFiles(userId, assistantId);
+          const unused = await this.unusedFiles(userId, owner);
           if (unused.length === 0) return false;
           const inserted = await tx
             .insert(fileNotices)
-            .values({ userId, assistantId, kind: 'unused', fileIds: unused.map((row) => row.id) })
+            .values({ userId, ...owner, kind: 'unused', fileIds: unused.map((file) => file.id) })
             .onConflictDoNothing()
             .returning({ id: fileNotices.id });
           return inserted.length > 0;
         });
-        if (made) this.events.publish(userId, { type: 'notices', assistantId });
+        if (made) this.noticed(userId, owner);
       }
     } catch (error) {
       this.logger.warn(`The check of unused files failed: ${error instanceof Error ? error.message : error}`);
@@ -727,16 +741,16 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     }
   }
 
-  // The open notices of the assistant. A card of unused files shows its files as they are now: those used, kept or
-  // deleted since drop off, and a card with none left closes.
-  async notices(userId: string, assistantId: string): Promise<FileNotice[]> {
-    await this.assistantOf(userId, assistantId);
+  // The open notices of the owner (an assistant, or a group). A card of unused files shows its files as they are now:
+  // those used, kept or deleted since drop off, and a card with none left closes.
+  async notices(userId: string, of: string | FileOwner): Promise<FileNotice[]> {
+    const owner = ownerOf(of);
+    if ('groupId' in owner) await this.groupOf(userId, owner.groupId);
+    else await this.assistantOf(userId, owner.assistantId);
     const rows = await this.db
       .select()
       .from(fileNotices)
-      .where(
-        and(eq(fileNotices.userId, userId), eq(fileNotices.assistantId, assistantId), isNull(fileNotices.closedAt)),
-      )
+      .where(and(eq(fileNotices.userId, userId), noticeOf(owner), isNull(fileNotices.closedAt)))
       .orderBy(fileNotices.createdAt);
     const shown: FileNotice[] = [];
     for (const row of rows) {
@@ -744,7 +758,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         shown.push({ id: row.id, kind: 'storage', createdAt: row.createdAt.toISOString() });
         continue;
       }
-      const still = await this.unusedFiles(userId, assistantId, row.fileIds as string[]);
+      const still = await this.unusedFiles(userId, owner, row.fileIds as string[]);
       if (still.length === 0) {
         await this.db.update(fileNotices).set({ closedAt: new Date() }).where(eq(fileNotices.id, row.id));
         continue;
@@ -755,16 +769,17 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   }
 
   // Deletes a file from a card of unused files: only while it is on the card and still unused and not kept, checked
-  // under the assistant's lock with the delete. Else 409, and the page reads the card again.
+  // under the owner's lock with the delete. Else 409, and the page reads the card again.
   async deleteUnused(userId: string, noticeId: string, fileId: string): Promise<void> {
     const [notice] = await this.db
       .select()
       .from(fileNotices)
       .where(and(eq(fileNotices.id, noticeId), eq(fileNotices.userId, userId), eq(fileNotices.kind, 'unused')));
-    if (!notice || notice.closedAt || !(notice.fileIds as string[]).includes(fileId))
+    const owner = notice && ownerIn(notice);
+    if (!notice || !owner || notice.closedAt || !(notice.fileIds as string[]).includes(fileId))
       throw new ConflictException(NO_LONGER_UNUSED);
     const deleted = await this.db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${notice.assistantId}))`);
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${idOf(owner)}))`);
       const [open] = await tx
         .select({ id: fileNotices.id })
         .from(fileNotices)
@@ -776,7 +791,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
           and(
             eq(files.id, fileId),
             eq(files.userId, userId),
-            eq(files.assistantId, notice.assistantId),
+            ownedBy(owner),
             eq(files.keep, false),
             sql`coalesce(${files.lastUsedAt}, ${files.createdAt}) < now() - interval '3 months'`,
           ),
@@ -785,39 +800,39 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     });
     if (deleted.length === 0) throw new ConflictException(NO_LONGER_UNUSED);
     await rm(this.folderOf(fileId), { recursive: true, force: true });
-    await this.refreshUnused(userId, notice.assistantId);
+    await this.refreshUnused(userId, owner);
   }
 
   async closeNotice(userId: string, noticeId: string): Promise<void> {
     const [found] = await this.db
-      .select({ assistantId: fileNotices.assistantId })
+      .select({ assistantId: fileNotices.assistantId, groupId: fileNotices.groupId })
       .from(fileNotices)
       .where(and(eq(fileNotices.id, noticeId), eq(fileNotices.userId, userId)));
-    if (!found) return;
-    // Under the assistant's lock, so that a close and a delete from the card are one after the other.
+    const owner = found && ownerIn(found);
+    if (!owner) return;
+    // Under the owner's lock, so that a close and a delete from the card are one after the other.
     const [row] = await this.db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${found.assistantId}))`);
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${idOf(owner)}))`);
       return tx
         .update(fileNotices)
         .set({ closedAt: new Date() })
         .where(and(eq(fileNotices.id, noticeId), eq(fileNotices.userId, userId), isNull(fileNotices.closedAt)))
-        .returning({ assistantId: fileNotices.assistantId });
+        .returning({ id: fileNotices.id });
     });
-    if (row) this.events.publish(userId, { type: 'notices', assistantId: row.assistantId });
+    if (row) this.noticed(userId, owner);
   }
 
   // A card of unused files after a keep or a delete: told to the pages, which read it again (and it closes when empty).
-  async refreshUnused(userId: string, assistantId: string): Promise<void> {
+  async refreshUnused(userId: string, of: string | FileOwner): Promise<void> {
+    const owner = ownerOf(of);
     // Only a hint to the pages: a failure is logged and never stops what called it.
     try {
       const [open] = await this.db
         .select({ id: fileNotices.id })
         .from(fileNotices)
-        .where(
-          and(eq(fileNotices.assistantId, assistantId), eq(fileNotices.kind, 'unused'), isNull(fileNotices.closedAt)),
-        )
+        .where(and(noticeOf(owner), eq(fileNotices.kind, 'unused'), isNull(fileNotices.closedAt)))
         .limit(1);
-      if (open) this.events.publish(userId, { type: 'notices', assistantId });
+      if (open) this.noticed(userId, owner);
     } catch (error) {
       this.logger.warn(
         `The pages could not be told about the files' notices: ${error instanceof Error ? error.message : error}`,

@@ -944,9 +944,9 @@ export const fileNotices = pgTable(
     userId: text('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
-    assistantId: uuid('assistant_id')
-      .notNull()
-      .references(() => assistants.id, { onDelete: 'cascade' }),
+    // Whose files it is about: an assistant's, or a group's.
+    assistantId: uuid('assistant_id').references(() => assistants.id, { onDelete: 'cascade' }),
+    groupId: uuid('group_id').references(() => groups.id, { onDelete: 'cascade' }),
     kind: text('kind', { enum: ['storage', 'unused'] }).notNull(),
     fileIds: jsonb('file_ids').notNull().default(sql`'[]'::jsonb`),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -954,6 +954,8 @@ export const fileNotices = pgTable(
   },
   (table) => [
     uniqueIndex('file_notices_open_idx').on(table.assistantId, table.kind).where(sql`${table.closedAt} is null`),
+    uniqueIndex('file_notices_group_open_idx').on(table.groupId, table.kind).where(sql`${table.closedAt} is null`),
+    check('file_notices_one_owner', sql`(${table.assistantId} is null) <> (${table.groupId} is null)`),
   ],
 );
 

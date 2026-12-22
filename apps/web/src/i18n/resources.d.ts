@@ -505,6 +505,8 @@ export default interface Resources {
       "notices": {
         "fileAdded": "{{size}} · added {{date}}",
         "fileUsed": "{{size}} · last used {{used}}",
+        "groupUnused": "The assistants in {{name}} haven’t used these files for 3 months. Keep them or delete them?",
+        "groupUnusedHelp": "Keep: you will not be asked about it again. Delete: the file is deleted after you confirm.",
         "keep": "Keep",
         "keepNamed": "Keep {{name}}",
         "notNow": "Not now",

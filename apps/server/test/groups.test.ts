@@ -1,6 +1,6 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { ChatEvent, ChatMessage, FileView, GroupView } from '@app/contracts';
+import type { ChatEvent, ChatMessage, FileNotice, FileView, GroupView } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SummaryService } from '../src/chat/summary';
 import { FactsService } from '../src/memory/facts';
@@ -1808,6 +1808,55 @@ describe('a group’s files', () => {
     } finally {
       for (const id of [travel, money]) await owner.patch(`/api/assistants/${id}`, { describeFiles: true });
     }
+  });
+
+  it('tells about 100 MB once, and asks about files that no member has used for 3 months', async () => {
+    const { FilesService } = await import('../src/files/files.service');
+    const service = yana.app.get(FilesService);
+    const attic = await group('Attic', [travel, money]);
+    const notices = async () => (await owner.get(`/api/groups/${attic.id}/notices`)).json as FileNotice[];
+    const add = async (name: string) =>
+      (await owner.upload(`/api/groups/${attic.id}/files?from=files`, name, Buffer.from(`${name}\n`))).json as FileView;
+    const large = await add('large.txt');
+    await yana.db.pool.query('update files set size = 104857600 where id = $1', [large.id]);
+    const page = await listen();
+    await add('after.txt');
+    await add('after-2.txt');
+    expect((await notices()).map((notice) => notice.kind)).toEqual(['storage']);
+    expect(page.events).toContainEqual({ type: 'group-files', groupId: attic.id });
+    const [storage] = await notices();
+    expect((await owner.post(`/api/notices/${storage?.id}/close`)).status).toBe(204);
+    await add('after-3.txt');
+    expect(await notices()).toEqual([]);
+    // Three months unused: one card. A file attached to a message drops off it; one kept does too.
+    const old = await add('old-a.txt');
+    const used = await add('old-b.txt');
+    const gone = await add('old-c.txt');
+    await yana.db.pool.query(
+      `update files set created_at = now() - interval '4 months', last_used_at = null where id = any($1::uuid[])`,
+      [[old.id, used.id, gone.id]],
+    );
+    await service.checkUnused();
+    await service.checkUnused();
+    const [card] = await notices();
+    expect(card).toMatchObject({ kind: 'unused' });
+    expect(card?.kind === 'unused' && card.files.map((file) => file.id).sort()).toEqual(
+      [old.id, used.id, gone.id].sort(),
+    );
+    script(TRAVEL, { text: 'Read.' });
+    expect((await say('@Travel read this', attic.chatId, { files: [used.id] })).status).toBe(201);
+    await quiet(attic.chatId);
+    expect((await owner.post(`/api/notices/${card?.id}/files/${used.id}/delete`)).status).toBe(409);
+    expect((await owner.post(`/api/notices/${card?.id}/files/${gone.id}/delete`)).status).toBe(204);
+    const [left] = await notices();
+    expect(left?.kind === 'unused' && left.files.map((file) => file.id)).toEqual([old.id]);
+    expect((await owner.patch(`/api/files/${old.id}`, { keep: true })).status).toBe(200);
+    expect(await notices()).toEqual([]);
+    // The assistants' own chats show none of it; another person sees none of it.
+    expect((await owner.get(`/api/assistants/${travel}/notices`)).json).toEqual([]);
+    const sara = yana.browser();
+    await sara.post('/api/auth/sign-in/email', { email: SARA.email, password: SARA.password });
+    expect((await sara.get(`/api/groups/${attic.id}/notices`)).status).toBe(404);
   });
 
   it('fits a long file for the member with the least room, so that each can answer', async () => {

@@ -449,8 +449,8 @@ export type ChatEvent =
   // An assistant's notices of Files changed: the page reads them again; with `files`, its files changed too (a
   // description was written), and an open Files page reads its list again.
   | { type: 'notices'; assistantId: string; files?: true }
-  // A group's files changed (a description was written, a file was written or changed): an open Files page of the
-  // group reads its list again.
+  // A group's files changed (a description was written, a file was written or changed), or the notices about them:
+  // an open Files page of the group reads its list again, and its chat its notices.
   | { type: 'group-files'; groupId: string }
   // An assistant's computer came into Problem or out of it: the sidebar's mark follows.
   | { type: 'computer'; assistantId: string; problem: boolean }
