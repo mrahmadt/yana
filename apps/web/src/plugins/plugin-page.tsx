@@ -1,4 +1,4 @@
-import { type PluginView, SERVER_TOOLS_PER_REPLY, type ServerCheck } from '@app/contracts';
+import { type PluginView, SERVER_TOOLS_FOUND_MAX, SERVER_TOOLS_PER_REPLY, type ServerCheck } from '@app/contracts';
 import { ArrowLeft, LayoutDashboard, Monitor, Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -383,20 +383,14 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
   const server = plugin.server;
-  const offered = (plugin.tools ?? []).filter(
-    (tool) => !tool.leftOut && Object.values(tool.rules ?? {}).some((rule) => rule !== 'block'),
-  ).length;
   if (!server) return null;
   return (
     <>
       <section className="stack">
         <h2>{t('plugins.server.tools')}</h2>
-        <p className="supporting">{t('plugins.server.rules', { count: SERVER_TOOLS_PER_REPLY })}</p>
-        {offered > SERVER_TOOLS_PER_REPLY && (
-          <Notice tone="warning">
-            <p>{t('plugins.server.tooMany', { count: SERVER_TOOLS_PER_REPLY })}</p>
-          </Notice>
-        )}
+        <p className="supporting">
+          {t('plugins.server.rules', { count: SERVER_TOOLS_PER_REPLY, max: SERVER_TOOLS_FOUND_MAX })}
+        </p>
         <ToolList
           tools={plugin.tools ?? []}
           accounts={server.accounts}
