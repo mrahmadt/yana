@@ -3,6 +3,7 @@ import {
   activityOf,
   applyDelta,
   applyTool,
+  askedIn,
   type ChatDelta,
   type ChatMessage,
   isUnread,
@@ -315,6 +316,21 @@ describe('mergeMessages and a message answered after it waited', () => {
     const answered = { ...waiting, delivery: null };
     expect(mergeMessages([waiting], [answered])[0]?.delivery).toBeNull();
     expect(mergeMessages([answered], [waiting])[0]?.delivery).toBeNull();
+  });
+});
+
+describe('askedIn', () => {
+  const labels = ['Nora', 'Travel', 'Money'];
+
+  it('gives the members a message asks, with every member for @everyone at its place', () => {
+    expect(askedIn('@Travel and @nora, please', labels)).toEqual([1, 0]);
+    expect(askedIn('What do you think, @Everyone?', labels)).toEqual([0, 1, 2]);
+    expect(askedIn('@Money first, then @everyone. And @Travel?', labels)).toEqual([2, 0, 1]);
+    expect(askedIn('Hello everyone, write to all@everyone.example', labels)).toEqual([]);
+  });
+
+  it('takes a member called everyone as that member', () => {
+    expect(askedIn('@everyone hello', ['Nora', 'Everyone'])).toEqual([1]);
   });
 });
 

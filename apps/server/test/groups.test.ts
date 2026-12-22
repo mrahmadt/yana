@@ -12,6 +12,8 @@ const NORA = 'Rules of Nora: help me with my week.';
 const TRAVEL = 'Rules of Travel: plan my trips.';
 const MONEY = 'Rules of Money: watch my budget.';
 const GUIDE = 'Rules of Guide: show me the city.';
+// How the request that chooses who answers an unnamed message begins.
+const SELECTOR = 'You choose which assistants answer';
 
 type Step = { text: string } | { hold: true } | { fail: number };
 type Request = {
@@ -20,7 +22,8 @@ type Request = {
 };
 
 // A model server that speaks the OpenAI chat API. Each assistant, told apart by its instructions, takes the next step
-// of its own script: text, a failure, or a hold that never answers until `drop`. With an empty script: "Done.".
+// of its own script: text, a failure, or a hold that never answers until `drop`. With an empty script: "Done.". The
+// request that chooses who answers has a script too; "Done." names no one, so the assistant that answered last answers.
 async function startFakeAi() {
   const state = {
     scripts: new Map<string, Step[]>([
@@ -28,6 +31,7 @@ async function startFakeAi() {
       [TRAVEL, []],
       [MONEY, []],
       [GUIDE, []],
+      [SELECTOR, []],
     ]),
     requests: [] as { who: string; body: Request }[],
     held: false,
@@ -56,7 +60,7 @@ async function startFakeAi() {
     request.on('end', () => {
       const parsed = JSON.parse(body);
       const system = String(parsed.messages?.[0]?.content ?? '');
-      const who = [NORA, TRAVEL, MONEY, GUIDE].find((rules) => system.includes(rules)) ?? '';
+      const who = [NORA, TRAVEL, MONEY, GUIDE, SELECTOR].find((rules) => system.includes(rules)) ?? '';
       if (who) state.requests.push({ who, body: parsed });
       const next = who ? state.scripts.get(who)?.shift() : undefined;
       if (next && 'fail' in next) {
@@ -516,7 +520,7 @@ describe('who answers a message to a group', () => {
       [money, 'complete', 'That fits.'],
     ]);
     expect(readBy(MONEY)).toContain('<reply from="Travel">\nFly on the 13th.\n</reply>');
-    expect(requestsOf(MONEY).at(-1)?.messages[0]?.content).toContain('When a message names several assistants');
+    expect(requestsOf(MONEY).at(-1)?.messages[0]?.content).toContain('When several assistants answer a message');
     flight = (await rowsOf(trio.chatId)).at(-2)?.id ?? '';
 
     // The pages are told by the group, each reply with its writer; no assistant's own chat is. The stream may bring
@@ -661,5 +665,162 @@ describe('who answers a message to a group', () => {
     expect(none.status).toBe(400);
     expect(none.json.message).toBe('This group has no assistants any more. Delete it, and make a new one.');
     expect((await owner.request('DELETE', `/api/groups/${pair.id}`)).status).toBe(204);
+  });
+});
+
+describe('a message to a group that names no one', () => {
+  let team: GroupView;
+  const selections = () => requestsOf(SELECTOR).length;
+  const shown = async (text: string): Promise<ChatMessage | undefined> =>
+    (await owner.get(`/api/groups/${team.id}/chat`)).json.messages.find(
+      (message: ChatMessage) => message.text === text,
+    );
+
+  beforeAll(async () => {
+    await owner.patch(`/api/assistants/${travel}`, { about: 'Plans trips: flights and hotels.' });
+    await owner.patch(`/api/assistants/${money}`, { about: 'Watches the budget.' });
+    team = await group('Team', [nora, travel, money]);
+  });
+
+  it('is answered by the member that Yana chooses from the members’ About and the chat so far', async () => {
+    script(SELECTOR, { text: 'Money' });
+    script(MONEY, { text: 'It fits.' });
+    const sent = await say('Does a week in Istanbul fit my budget?', team.chatId);
+    expect(sent.status).toBe(201);
+    // Nora is the first member and would answer a new group's first message.
+    expect(sent.json.reply).toMatchObject({ assistantId: money });
+    expect(sent.json.message.chosen).toEqual([money]);
+    await quiet(team.chatId);
+    expect((await shown('Does a week in Istanbul fit my budget?'))?.chosen).toEqual([money]);
+
+    const asked = requestsOf(SELECTOR).at(-1);
+    expect(asked?.tools).toBeUndefined();
+    expect(asked?.messages[0]?.content).toContain(
+      'a group chat between Omar and these assistants:\n- Nora\n- Travel: Plans trips: flights and hotels.\n- Money: Watches the budget.\n',
+    );
+    // Nora is the first member, and none has answered yet.
+    expect(asked?.messages[0]?.content).toContain('such as a greeting or a thank-you, is for Nora.');
+    expect(asked?.messages[1]?.content).toBe('The newest message, from Omar:\nDoes a week in Istanbul fit my budget?');
+    // The choice is counted as its own kind of use, with the assistant whose model made it.
+    await vi.waitFor(async () => {
+      const { rows } = await yana.db.pool.query(
+        `select assistant_id as "assistantId" from ai_usage where kind = 'select' and chat_id = $1`,
+        [team.chatId],
+      );
+      expect(rows).toEqual([{ assistantId: nora }]);
+    });
+
+    // The next choice reads the chat so far, each line under who wrote it; what looks like a secret is left out.
+    script(MONEY, { text: 'Kept.' });
+    expect(await answered('@Money Remember my PIN 1234', team.chatId)).toMatchObject({ text: 'Kept.' });
+    script(SELECTOR, { text: 'Travel' });
+    script(TRAVEL, { text: 'Fly on the 13th.' });
+    const next = await say('And when should I fly?', team.chatId);
+    expect(next.json.reply).toMatchObject({ assistantId: travel });
+    await quiet(team.chatId);
+    expect(requestsOf(SELECTOR).at(-1)?.messages[1]?.content).toBe(
+      [
+        'The conversation so far:',
+        'Omar: Does a week in Istanbul fit my budget?',
+        'Money: It fits.',
+        'Money: Kept.',
+        '',
+        'The newest message, from Omar:',
+        'And when should I fly?',
+      ].join('\n'),
+    );
+    expect(requestsOf(SELECTOR).at(-1)?.messages[0]?.content).toContain('is for Money, who answered last.');
+  });
+
+  it('is answered by several members in the order chosen, each once', async () => {
+    script(SELECTOR, { text: 'Money, Travel and Money.' });
+    script(MONEY, { text: 'Up to 2,000.' });
+    script(TRAVEL, { text: 'Then three nights.' });
+    const sent = await say('Plan a short trip that I can afford.', team.chatId);
+    expect(sent.json.message.chosen).toEqual([money, travel]);
+    await quiet(team.chatId);
+    expect(await newest(2, team.chatId)).toEqual([
+      [money, 'complete', 'Up to 2,000.'],
+      [travel, 'complete', 'Then three nights.'],
+    ]);
+    expect(readBy(TRAVEL)).toContain('<reply from="Money">\nUp to 2,000.\n</reply>');
+    // Each of them reads that the message is theirs together; a message given to one says nothing of it.
+    for (const who of [MONEY, TRAVEL])
+      expect(readBy(who)).toContain(
+        '[This message names no one. The app gave it to Money, then Travel, who answer one after another: each answers only the part that is its own work.]\nPlan a short trip that I can afford.',
+      );
+    expect(readBy(TRAVEL)).not.toContain('The app gave it to Travel');
+    expect(requestsOf(TRAVEL).at(-1)?.messages[0]?.content).toContain('@everyone calls every assistant of this chat');
+  });
+
+  it('is answered by the assistant that answered last when the choice fails', async () => {
+    // Travel answered last. An answer that is no choice, a name that is no member’s, a failure, and no answer in time.
+    for (const step of [
+      { text: 'I would ask Money.' },
+      { text: 'Money, Chef' },
+      { fail: 500 },
+      { hold: true },
+    ] as Step[]) {
+      const before = selections();
+      script(SELECTOR, step);
+      script(TRAVEL, { text: 'I answer.' });
+      const sent = await say('Anything else?', team.chatId);
+      expect(sent.status).toBe(201);
+      expect(sent.json.reply).toMatchObject({ assistantId: travel });
+      expect(sent.json.message).not.toHaveProperty('chosen');
+      if ('hold' in step) ai.drop();
+      await quiet(team.chatId);
+      expect(selections()).toBeGreaterThan(before);
+    }
+    // A message that looks like a secret is not sent to be chosen for.
+    const before = selections();
+    script(TRAVEL, { text: 'Noted.' });
+    expect((await say('My card PIN is 4321', team.chatId)).json.reply).toMatchObject({ assistantId: travel });
+    await quiet(team.chatId);
+    expect(selections()).toBe(before);
+  }, 60_000);
+
+  it('asks for no choice when the message names who answers, answers a reply, or the group has one member', async () => {
+    const before = selections();
+    script(MONEY, { text: 'Here.' });
+    const named = await answered('@Money are you there?', team.chatId);
+    script(MONEY, { text: 'Yes.' });
+    const reply = await say('Really?', team.chatId, { replyTo: named?.id });
+    expect(reply.json.reply).toMatchObject({ assistantId: money });
+    expect(reply.json.message).not.toHaveProperty('chosen');
+    await quiet(team.chatId);
+    const solo = await group('Solo', [travel, money]);
+    await yana.db.pool.query(`delete from group_members where group_id = $1 and assistant_id = $2`, [solo.id, money]);
+    script(TRAVEL, { text: 'Only me.' });
+    expect(await answered('Anyone?', solo.chatId)).toMatchObject({ assistantId: travel });
+    expect(selections()).toBe(before);
+    expect((await owner.request('DELETE', `/api/groups/${solo.id}`)).status).toBe(204);
+  });
+
+  it('is answered by every member, each once in the group’s order, when it says @everyone', async () => {
+    const before = selections();
+    script(NORA, { text: 'One.' });
+    script(TRAVEL, { text: 'Two.' });
+    script(MONEY, { text: 'Three.' });
+    const all = await say('What do you think, @Everyone?', team.chatId);
+    expect(all.json.message).not.toHaveProperty('chosen');
+    await quiet(team.chatId);
+    expect(await newest(3, team.chatId)).toEqual([
+      [nora, 'complete', 'One.'],
+      [travel, 'complete', 'Two.'],
+      [money, 'complete', 'Three.'],
+    ]);
+    // A member named before it answers first; the others follow.
+    script(MONEY, { text: 'First.' });
+    script(NORA, { text: 'Second.' });
+    script(TRAVEL, { text: 'Third.' });
+    expect((await say('@Money first, then @everyone.', team.chatId)).status).toBe(201);
+    await quiet(team.chatId);
+    expect(await newest(3, team.chatId)).toEqual([
+      [money, 'complete', 'First.'],
+      [nora, 'complete', 'Second.'],
+      [travel, 'complete', 'Third.'],
+    ]);
+    expect(selections()).toBe(before);
   });
 });
