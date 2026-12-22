@@ -30,8 +30,11 @@ const keyLine = (key: string) =>
     .join('+');
 
 // What the model reads about its computer; `screen`: it has the screen tools.
-export const computerGuide = (screen: boolean) =>
-  screen ? COMPUTER_GUIDE.replace(NO_SCREEN, SCREEN_GUIDE) : COMPUTER_GUIDE;
+export const computerGuide = (screen: boolean, vault = false) =>
+  (screen ? COMPUTER_GUIDE.replace(NO_SCREEN, SCREEN_GUIDE) : COMPUTER_GUIDE) + (vault ? `\n${VARIABLES_GUIDE}` : '');
+// Said where the vault's tools are offered: there the commands get its variables.
+const VARIABLES_GUIDE =
+  '- Commands have the vault’s command variables in their environment, as $NAME; vault_list names them. A value shows as [hidden] in results: use it, do not print it.';
 const NO_SCREEN =
   '- You cannot see its screen; when a step needs the person on the computer, or the browser tools cannot do it, call computer_needs_you. ';
 const SCREEN_GUIDE =
@@ -94,6 +97,8 @@ export function computerTools(options: {
   used: (text: string) => void;
   // Takes the space's vault values out of what the page shows.
   hide: (text: string) => string;
+  // The vault's variables for a command, read as it starts; their values are hidden in the reply from then on.
+  env?: () => Promise<Record<string, string>>;
   // The screen tools, for a model that sees pictures in a tool's result: keeps a picture with the reply, by its id.
   screen?: { save: (png: Buffer, width: number, height: number) => Promise<string> };
 }): Record<string, RunTool> {
@@ -114,6 +119,8 @@ export function computerTools(options: {
   async function runOne(value: unknown, context: Parameters<RunTool['run']>[1]): Promise<ToolOutcome> {
     const { signal, callId, show } = context;
     const { command, timeoutSeconds = 120 } = input.parse(value);
+    // Read before the command's line is made, so that a value saved since the reply began is hidden in it too.
+    const env = await options.env?.();
     const line = lineOf(command);
     const shown = { command: clean(options.hide(command)), exitCode: null, output: '' };
     const failed = (error: string, summary: string, ended?: 'stopped' | 'unknown'): ToolOutcome => ({
@@ -139,7 +146,7 @@ export function computerTools(options: {
     try {
       result = await options.computers.run(
         options.assistantId,
-        { runId: randomUUID(), command, cwd, timeoutSeconds },
+        { runId: randomUUID(), command, cwd, timeoutSeconds, ...(env && { env }) },
         signal,
         (state) =>
           show?.(
@@ -166,7 +173,8 @@ export function computerTools(options: {
       return failed(`The command did not run: ${message}`, `\`${line}\` did not run: ${message}`);
     }
     if (result.cwd) cwd = result.cwd;
-    const output = clean(result.output);
+    // Hidden here too, before anything is kept: the saved steps of the reply hold no value given to the command.
+    const output = options.hide(clean(result.output));
     const text = cutOutput(output, Math.min(MAX_OUTPUT, Math.max(1_000, options.maxChars())));
     options.used(text);
     const { ended } = result;
@@ -196,7 +204,7 @@ export function computerTools(options: {
       computer: {
         command: shown.command,
         exitCode: result.code,
-        output: options.hide(clean(output.slice(-SHOWN))),
+        output: clean(output.slice(-SHOWN)),
         ...(ended !== 'done' && { ended }),
       },
     };

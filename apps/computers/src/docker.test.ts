@@ -125,6 +125,23 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     expect(flood).toMatchObject({ ended: 'toolarge' });
     expect((await run('pgrep -c -f "sleep 30[1-4]" || true')).output.trim()).toBe('0');
 
+    // The vault's variables: in this command's environment only, a value of several lines too.
+    const env = { DEPLOY_TOKEN: 'tok_valueForThisCommand', MANY_LINES: 'one\ntwo "three"', HOME: '/root' };
+    const withEnv = (command: string) =>
+      service.run(a, { runId: randomUUID(), command, cwd: '/home/yana', timeoutSeconds: 30, timeZone: 'UTC', env });
+    expect(
+      (await withEnv('echo "$DEPLOY_TOKEN|$MANY_LINES|$HOME"; sudo sh -c \'echo "sudo:$DEPLOY_TOKEN"\'')).output,
+    ).toBe('tok_valueForThisCommand|one\ntwo "three"|/home/yana\nsudo:\n');
+    expect((await run('echo "[$DEPLOY_TOKEN]"')).output).toBe('[]\n');
+    // While it runs, the value is on no command line and in no file of the computer.
+    const running = withEnv('sleep 4');
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const looked = await run(
+      'ps -eo args | grep -c "tok_valueFor[T]his"; sudo grep -rl "tok_valueFor[T]his" /tmp /home/yana /run 2>/dev/null | wc -l',
+    );
+    expect(looked.output).toBe('0\n0\n');
+    await running;
+
     const long = await run('seq 1 300000');
     expect(long.outputBytes).toBe(1_988_895);
     expect(long.output).toMatch(/^1\n2\n[\s\S]*bytes left out[\s\S]*\n300000\n$/);

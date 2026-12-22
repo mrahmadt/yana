@@ -2617,7 +2617,7 @@ export default interface Resources {
       "more": "More actions for {{title}}",
       "noMatches": "No items match",
       "noMatchesHint": "Try another word.",
-      "notYet": "Your assistants can now use services with your API keys. In a chat they read at once and ask you before a change; a routine only reads. Logins, cards and the rest come in later versions of Yana; until then they stay sealed here, and hidden from your assistants.",
+      "notYet": "Your assistants can use services with your API keys, give your command variables to the commands on their computers, and read your contacts. Logins and cards come in later versions of Yana; until then they stay sealed here, and hidden from your assistants.",
       "note": {
         "addTitle": "Add a secure note",
         "detail": "Only you can see it",
@@ -2722,7 +2722,8 @@ export default interface Resources {
         "value": "Value",
         "valueHint": "It is sealed as soon as you save.",
         "valueKeep": "New value (optional)",
-        "valueKeepHint": "Leave it empty to keep the saved value, which ends in {{hint}}."
+        "valueKeepHint": "Leave it empty to keep the saved value, which ends in {{hint}}.",
+        "valueShort": "Shorter than 6 characters: it is not hidden if a command prints it."
       }
     },
     "voice": {

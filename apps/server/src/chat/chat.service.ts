@@ -3762,6 +3762,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
           },
           hide,
+          // Where the vault's tools are offered (not in a group chat), commands get its variables.
+          ...(run.choices.vault && {
+            env: async () => {
+              const env = await this.vault.commandEnv(person.id, space.id, assistant.id);
+              vaultHide.add(Object.values(env));
+              return env;
+            },
+          }),
           ...(run.images?.sees &&
             run.images.tools && {
               screen: {

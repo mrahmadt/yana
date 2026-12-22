@@ -186,7 +186,11 @@ function parseRun(body: unknown): RunSpec | null {
   if (typeof cwd !== 'string' || !cwd.startsWith('/') || cwd.length > 4096 || /[\0\n]/.test(cwd)) return null;
   if (!Number.isInteger(timeoutSeconds) || !(Number(timeoutSeconds) >= 1 && Number(timeoutSeconds) <= 600)) return null;
   if (typeof timeZone !== 'string' || !ZONE.test(timeZone)) return null;
-  return { runId: value.runId, command, cwd, timeoutSeconds: Number(timeoutSeconds), timeZone };
+  const env = value.env ?? {};
+  if (typeof env !== 'object' || Array.isArray(env)) return null;
+  for (const [key, one] of Object.entries(env))
+    if (!/^[A-Z][A-Z0-9_]*$/.test(key) || typeof one !== 'string' || one.includes('\0')) return null;
+  return { runId: value.runId, command, cwd, timeoutSeconds: Number(timeoutSeconds), timeZone, env };
 }
 
 const FILE_OPS = new Set(['read', 'write', 'edit', 'list', 'search']);

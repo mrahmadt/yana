@@ -89,6 +89,7 @@ async function startFakeComputers() {
     browsers: [] as Record<string, unknown>[],
     dropped: 0,
     holding: false,
+    afterRun: undefined as (() => Promise<void>) | undefined,
   };
   const server = createServer(async (request, response) => {
     const send = (status: number, body?: unknown) => {
@@ -137,6 +138,19 @@ async function startFakeComputers() {
     if (action === 'run') {
       if (!found?.running) return send(409, { error: 'asleep', message: 'The computer is not running' });
       state.runs.push(body);
+      await state.afterRun?.();
+      // `printenv NAME` prints the variable as the command got it, plain and in base64.
+      const printed = /^printenv (\w+)$/.exec(body.command)?.[1];
+      if (printed) {
+        const value: string = body.env?.[printed] ?? '';
+        return send(200, {
+          code: value ? 0 : 1,
+          output: value ? `${value}\n${Buffer.from(value).toString('base64')}\n` : '',
+          outputBytes: value.length,
+          cwd: '/home/yana',
+          ended: 'done',
+        });
+      }
       if (body.command === 'hold') {
         state.holding = true;
         response.on('close', () => {
@@ -316,6 +330,86 @@ describe('computer_run', () => {
     await vi.waitFor(() => expect(fake.dropped).toBe(1), { timeout: 15_000, interval: 50 });
     const reply = await chat.ended(id);
     expect(reply.tools[0]).toMatchObject({ name: 'computer_run', status: 'failed' });
+  });
+});
+
+describe('the vault’s variables in commands', () => {
+  const TOKEN = 'ghp_firstTokenValue123';
+  const CHANGED = 'ghp_secondTokenValue456';
+  const NOTION = 'secret_notionKeyValue789';
+  const envOf = (index = -1) => fake.runs.at(index)?.env as Record<string, string> | undefined;
+
+  it('gives a command the variables and the keys given to commands, and hides their values', async () => {
+    const vault = `/api/spaces/${spaceId}/vault`;
+    const save = async (body: Record<string, unknown>) => {
+      const saved = await owner.post(vault, body);
+      expect(saved.status).toBe(201);
+      return saved.json.id as string;
+    };
+    const notion = { title: 'Notion', address: 'https://api.notion.com', key: NOTION, sentAs: 'bearer' };
+    const token = await save({ kind: 'variable', name: 'GITHUB_TOKEN', value: TOKEN });
+    const asks = await save({ kind: 'variable', name: 'ASKS_TOKEN', value: 'asks-each-time-value' });
+    const kept = await save({ kind: 'variable', name: 'KEPT_TOKEN', value: 'kept-from-hana-value' });
+    await save({ kind: 'variable', name: 'OLD_TOKEN', value: 'expired-token-value', expires: '2020-01-01' });
+    await save({ ...notion, commandVar: 'NOTION_TOKEN' });
+    await save({ ...notion, title: 'Notion, not for commands' });
+    const chat = await newChat('Hana');
+    expect((await owner.put(`${vault}/${asks}/access`, { except: [], ask: true })).status).toBeLessThan(300);
+    expect(
+      (await owner.put(`${vault}/${kept}/access`, { except: [chat.assistantId], ask: false })).status,
+    ).toBeLessThan(300);
+
+    ai.script.push({ calls: [{ name: 'computer_run', args: { command: 'printenv GITHUB_TOKEN' } }] });
+    const reply = await chat.ended(await chat.send('Print the token.'));
+    expect(ai.requests.at(-1)?.messages[0]?.content).toContain('as $NAME; vault_list names them');
+    // Ask me each time does not ask for a variable; a kept or expired item, and a key without a name, are not given.
+    expect(envOf()).toEqual({ GITHUB_TOKEN: TOKEN, ASKS_TOKEN: 'asks-each-time-value', NOTION_TOKEN: NOTION });
+    const told = () =>
+      (ai.requests.at(-1)?.messages.filter((message) => message.role === 'tool') ?? [])
+        .map((message) => message.content)
+        .join('');
+    expect(told()).toContain('[hidden]\\n[hidden]');
+    expect(reply.tools[0]?.computer).toMatchObject({
+      command: 'printenv GITHUB_TOKEN',
+      output: '[hidden]\n[hidden]\n',
+    });
+
+    // Changed while the reply runs: the next command gets the new value, hidden in its result, its line and the reply.
+    fake.afterRun = async () => {
+      fake.afterRun = undefined;
+      expect((await owner.patch(`${vault}/${token}`, { name: 'GITHUB_TOKEN', value: CHANGED })).status).toBe(200);
+    };
+    ai.script.push(
+      { calls: [{ name: 'computer_run', args: { command: 'true' } }] },
+      { calls: [{ name: 'computer_run', args: { command: 'printenv GITHUB_TOKEN' } }] },
+    );
+    const second = await chat.ended(await chat.send('Print it again.'));
+    expect(envOf()?.GITHUB_TOKEN).toBe(CHANGED);
+    expect(second.tools[1]?.computer?.output).toBe('[hidden]\n[hidden]\n');
+    // Nothing the tools gave the model holds a value (the model's own command, which it wrote, does).
+    const given = JSON.stringify(
+      ai.requests.flatMap((request) => request.messages.filter((message) => message.role === 'tool')),
+    );
+    for (const value of [TOKEN, CHANGED, NOTION, btoa(CHANGED)]) expect(given).not.toContain(value);
+    // No saved row of the chat holds a value.
+    const rows = await yana.db.pool.query(
+      `select m::text as row from messages m where chat_id = $1
+       union all select output from dbos.operation_outputs where output is not null`,
+      [chat.chatId],
+    );
+    expect(rows.rows.length).toBeGreaterThan(4);
+    for (const value of [TOKEN, CHANGED, NOTION, btoa(CHANGED)]) expect(JSON.stringify(rows.rows)).not.toContain(value);
+    // A value the model writes into a command itself is hidden in the command's line.
+    ai.script.push({ calls: [{ name: 'computer_run', args: { command: `echo ${CHANGED}` } }] });
+    const third = await chat.ended(await chat.send('Echo it.'));
+    expect(third.tools[0]).toMatchObject({ summary: 'Ran `echo [hidden]`', computer: { command: 'echo [hidden]' } });
+  });
+
+  it('gives no variables to the file tools', async () => {
+    const chat = await newChat('Ivo');
+    ai.script.push({ calls: [{ name: 'computer_write', args: { path: 'a.txt', content: 'hi' } }] });
+    await chat.ended(await chat.send('Save a file.'));
+    expect(fake.files.at(-1)).not.toHaveProperty('env');
   });
 });
 

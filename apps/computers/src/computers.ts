@@ -17,8 +17,16 @@ export type Spec = { spaceId: string; cpus: number; memoryGb: number; timeZone: 
 export type ComputerState = { assistantId: string; spaceId: string; running: boolean };
 // What a start did: already running, started, made new, or made again from a newer image (sudo installs gone).
 export type EnsureResult = 'running' | 'started' | 'made' | 'replaced';
-// One of the assistant's commands. `runId` names it, so that Stop can end it.
-export type RunSpec = { runId: string; command: string; cwd: string; timeoutSeconds: number; timeZone: string };
+// One of the assistant's commands. `runId` names it, so that Stop can end it. `env` is the vault's variables for this
+// command, by name: they go into its environment only, never to a file, a command line or a log.
+export type RunSpec = {
+  runId: string;
+  command: string;
+  cwd: string;
+  timeoutSeconds: number;
+  timeZone: string;
+  env?: Record<string, string>;
+};
 // What it did: its exit code, its output (stdout and stderr together; the middle of a long one left out, with
 // `outputBytes` saying how long it was), the folder it ended in (null when it left with `exit`), and what ended it: itself,
 // its time limit, Stop, or more than 50 MB of output.
@@ -306,7 +314,11 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
           ['yana-run', spec.runId, spec.cwd, String(spec.timeoutSeconds), spec.command],
           {
             user: 'yana',
-            env: userEnv(spec.timeZone),
+            // The computer's own names come last, so that no vault variable takes their place.
+            env: [
+              ...Object.entries(spec.env ?? {}).map(([key, value]) => `${key}=${value}`),
+              ...userEnv(spec.timeZone),
+            ],
             // The runner is silent until the command ends; a minute more for the end of a stopped one.
             timeoutMs: (spec.timeoutSeconds + 60) * 1000,
           },

@@ -268,7 +268,7 @@ describe('vault: the assistant reads with a key', () => {
     const chat = await newChat('Nora');
     await owner.put(`${vault}/${kept}/access`, { except: [chat.assistantId], ask: false });
     ai.script.push(
-      { calls: [{ name: 'vault_keys', args: {} }] },
+      { calls: [{ name: 'vault_list', args: {} }] },
       { calls: [{ name: 'vault_request', args: { key: id, url: `${api.url}/api/v1/search?q=today` } }] },
       { text: 'You have Shopping and Trips.' },
     );
@@ -279,7 +279,7 @@ describe('vault: the assistant reads with a key', () => {
     expect(instructions).toContain('Never ask the person to paste a key');
     expect(instructions).not.toContain('Notion, work');
     expect(ai.requests[0]?.tools?.map((tool) => tool.function.name)).toEqual(
-      expect.arrayContaining(['vault_keys', 'vault_request']),
+      expect.arrayContaining(['vault_list', 'vault_request']),
     );
 
     const sent = api.requests.at(-1);
@@ -297,7 +297,7 @@ describe('vault: the assistant reads with a key', () => {
     expect(text).toContain('Shopping');
     expect(text).toContain('[hidden]');
     expect(reply.tools.map((call) => call.summary)).toEqual([
-      'Found 1 key in the vault',
+      'Looked in the vault: 1 key',
       `Read 127.0.0.1:${new URL(api.url).port}/api/v1/search with Notion, work`,
     ]);
     const history = (await owner.get(`${vault}/${id}/history`)).json;
@@ -305,6 +305,51 @@ describe('vault: the assistant reads with a key', () => {
       what: 'used',
       field: `Nora: GET 127.0.0.1:${new URL(api.url).port}/api/v1/search`,
     });
+  });
+
+  it('lists the keys, the variables’ names and the contacts it may use, never a kept or expired item', async () => {
+    const save = async (body: Record<string, unknown>) => {
+      const saved = await owner.post(vault, body);
+      expect(saved.status).toBe(201);
+      return saved.json.id as string;
+    };
+    const chat = await newChat('Lister');
+    const before = (await owner.get(vault)).json.items.map((item: { id: string }) => item.id) as string[];
+    // Only this test's items are listed for this assistant.
+    for (const id of before) await owner.put(`${vault}/${id}/access`, { except: [chat.assistantId], ask: false });
+    await key({ title: 'GitHub', commandVar: 'GH_KEY' });
+    await key({ title: 'Old key', expires: '2020-01-01' });
+    await save({ kind: 'variable', name: 'LIST_TOKEN', value: 'list-token-value-1', note: 'For deploys.' });
+    await save({ kind: 'variable', name: 'OLD_LIST_TOKEN', value: 'list-token-value-2', expires: '2020-01-01' });
+    const keptVariable = await save({ kind: 'variable', name: 'KEPT_LIST_TOKEN', value: 'list-token-value-3' });
+    await owner.put(`${vault}/${keptVariable}/access`, { except: [chat.assistantId], ask: false });
+    const home = { kind: 'contact', name: 'Omar Haddad', email: 'omar@example.com', city: 'Riyadh', country: 'SA' };
+    await save({ ...home, title: 'Home', note: 'For deliveries.' });
+    const asking = await save({ ...home, title: 'Office', street: 'Olaya Street 1' });
+    await owner.put(`${vault}/${asking}/access`, { except: [], ask: true });
+    await save({ kind: 'note', title: 'Wi-Fi', text: 'the-wifi-password' });
+
+    ai.script.push({ calls: [{ name: 'vault_list', args: {} }] }, { text: 'Listed.' });
+    const reply = await chat.ask('What can you use from my vault?');
+    expect(reply.tools[0]?.summary).toBe('Looked in the vault: 1 key, 1 variable, 2 contacts');
+    const list = JSON.parse(toolResults()[0] ?? '{}');
+    expect(list.keys).toMatchObject([{ title: 'GitHub', variable: 'GH_KEY' }]);
+    expect(list.keys).toHaveLength(1);
+    expect(list.variables).toEqual([{ name: 'LIST_TOKEN', note: 'For deploys.' }]);
+    expect(list.contacts).toEqual([
+      {
+        title: 'Home',
+        note: 'For deliveries.',
+        name: 'Omar Haddad',
+        email: 'omar@example.com',
+        city: 'Riyadh',
+        country: 'SA',
+      },
+      { title: 'Office', note: 'Asks the person each time; you cannot read it yet.' },
+    ]);
+    const text = toolText();
+    for (const absent of ['list-token-value', 'Olaya', 'Wi-Fi', 'the-wifi-password', KEY])
+      expect(text).not.toContain(absent);
   });
 
   it('sends a key in its own header or as Basic, and hides the Basic form too', async () => {
@@ -424,7 +469,7 @@ describe('vault: the assistant reads with a key', () => {
     await owner.put(`${vault}/${id}/access`, { except: [], ask: true });
     const chat = await newChat('Careful');
     ai.script.push(
-      { calls: [{ name: 'vault_keys', args: {} }] },
+      { calls: [{ name: 'vault_list', args: {} }] },
       { calls: [{ name: 'vault_request', args: { key: id, url: `${api.url}/api/balance` } }] },
       { text: 'Your balance.' },
     );

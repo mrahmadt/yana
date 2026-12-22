@@ -1,6 +1,6 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type Computers, computers } from './computers';
 import { type Docker, DockerError } from './docker';
 import { handler } from './main';
@@ -20,7 +20,11 @@ function fakeDocker(options: { memGb?: number; image?: string | null } = {}) {
   const boxes = new Map<string, Box>();
   const named = new Map<string, Record<string, string>>(); // networks and volumes: name -> labels
   const calls: string[] = [];
-  const state = { image: options.image === undefined ? 'sha256:one' : options.image, busy: false };
+  const state = {
+    image: options.image === undefined ? 'sha256:one' : options.image,
+    busy: false,
+    runEnv: undefined as string[] | undefined,
+  };
   const fail = (status: number) => {
     throw new DockerError(status, `status ${status}`);
   };
@@ -94,8 +98,9 @@ function fakeDocker(options: { memGb?: number; image?: string | null } = {}) {
     async tunnel() {
       throw new Error('no tunnel in this test');
     },
-    async exec(container, cmd) {
+    async exec(container, cmd, options) {
       calls.push(`exec ${cmd.slice(0, 2).join(' ')}`);
+      if (cmd[0] === 'yana-run') state.runEnv = options?.env;
       if (cmd[0] === 'yana-run') return { code: 0, output: '2\ndone\n3\n/tmp\nhi\n' };
       return { code: boxes.get(container)?.running ? 0 : 1, output: '' };
     },
@@ -219,5 +224,32 @@ describe('the HTTP handler', () => {
     ])
       expect((await request('POST', `/computers/${A}/run`, { ...run, ...bad })).status).toBe(400);
     expect((await request('POST', `/computers/${B}/run`, run)).status).toBe(409);
+  });
+
+  it('gives a command the variables sent with it, and logs none of them', async () => {
+    const fake = fakeDocker();
+    const request = await serve(make(fake));
+    await request('POST', `/computers/${A}/ensure`, spec);
+    const logged: unknown[] = [];
+    const spies = (['log', 'error', 'warn', 'info'] as const).map((name) =>
+      vi.spyOn(console, name).mockImplementation((...parts) => void logged.push(...parts)),
+    );
+    const run = { runId: B, command: 'deploy', cwd: '/tmp', timeoutSeconds: 120, timeZone: 'UTC' };
+    const env = { DEPLOY_TOKEN: 'tok_valueForThisCommand', MANY_LINES: 'one\ntwo', PATH: '/evil' };
+    expect((await request('POST', `/computers/${A}/run`, { ...run, env })).status).toBe(200);
+    expect(fake.state.runEnv).toEqual(
+      expect.arrayContaining(['DEPLOY_TOKEN=tok_valueForThisCommand', 'MANY_LINES=one\ntwo']),
+    );
+    // The computer's own names come after, so they hold.
+    expect(fake.state.runEnv?.findLast((one) => one.startsWith('PATH='))).not.toBe('PATH=/evil');
+    for (const bad of [{ 'lower-case': 'x' }, { 'A=B': 'x' }, { NUMBER: 1 }, { NUL: 'a\0b' }, ['A=b']])
+      expect((await request('POST', `/computers/${A}/run`, { ...run, env: bad })).status).toBe(400);
+    // A failure is logged without the request's body.
+    fake.docker.exec = async () => {
+      throw new Error('socket hang up');
+    };
+    expect((await request('POST', `/computers/${A}/run`, { ...run, env })).status).toBeGreaterThanOrEqual(400);
+    for (const spy of spies) spy.mockRestore();
+    expect(JSON.stringify(logged)).not.toContain('tok_valueForThisCommand');
   });
 });
