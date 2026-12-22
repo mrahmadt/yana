@@ -40,6 +40,7 @@ import { SignInPage } from './pages/sign-in';
 import { SignOutPage } from './pages/sign-out';
 import { AssistantPluginsPage } from './plugins/assistant-plugins';
 import { PluginPage } from './plugins/plugin-page';
+import { PluginSettingsPage } from './plugins/plugin-settings';
 import { PluginsPage } from './plugins/plugins-page';
 import { SignInBackPage } from './plugins/sign-in';
 import { SetupPage } from './setup/setup-page';
@@ -144,6 +145,7 @@ function App() {
             <Route path="remote" element={<StepPage key="remote" step="remote" />} />
             <Route path="effort" element={<EffortPage />} />
             <Route path="computers" element={<ComputerSettingsPage />} />
+            <Route path="plugins" element={<PluginSettingsPage />} />
             <Route path="places" element={<ServerPlacesPage />} />
             <Route
               path="backups"

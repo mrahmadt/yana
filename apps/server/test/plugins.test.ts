@@ -10,6 +10,7 @@ import type { Config } from '../src/config';
 import { pluginCatalog } from '../src/db/schema';
 import { PluginCatalogService } from '../src/plugins/catalog';
 import { PluginsService } from '../src/plugins/plugins.service';
+import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -1341,11 +1342,28 @@ describe('the plugin catalog', () => {
     }
     const [row] = await yana.db.db.select().from(pluginCatalog);
     expect(row?.data).toEqual({ format: 1, plugins: [entry] });
-    const again = new PluginCatalogService(yana.db.db, { YANA_CLOUD_URL: 'http://cloud.invalid' } as Config);
+    const again = new PluginCatalogService(
+      yana.db.db,
+      { YANA_CLOUD_URL: 'http://cloud.invalid' } as Config,
+      yana.app.get(SettingsStore),
+    );
     await again.start(http);
     again.onApplicationShutdown();
     expect((await again.read()).plugins).toHaveLength(1);
     expect((await yana.browser().get('/api/plugins/catalog')).status).toBe(401);
+    // Turned off by the admin: nothing to browse and nothing asked for, but known servers still sign in as they do.
+    const turn = (on: boolean) => admin.put('/api/settings/plugins', { catalog: on });
+    expect((await turn(false)).status).toBe(204);
+    expect(await read()).toEqual({ plugins: null, off: true });
+    expect((await admin.get('/api/settings/plugins')).json).toEqual({ catalog: false, gitHubKey: 'none' });
+    expect(catalog().signIn('https://mcp.acme.example/mcp')?.kind).toBe('app');
+    const before = asked.length;
+    await catalog().start(http);
+    expect(asked).toHaveLength(before);
+    expect(await read()).toEqual({ plugins: null, off: true });
+    await turn(true);
+    expect(await read()).toEqual({ plugins: [entry] });
+    expect((await sara.put('/api/settings/plugins', { catalog: false })).status).toBe(403);
   });
 
   it('offers the sign-in of a server that lists its tools to anybody, and adds what its link needs', async () => {
