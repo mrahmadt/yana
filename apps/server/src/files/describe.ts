@@ -260,19 +260,12 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
       .orderBy(groupMembers.position);
   }
 
-  // Who describes a file, and with which model: its assistant, or the first member of its group that describes files
-  // and has a model that can read it. Null when none can.
+  // Who describes a file, and with which model: its assistant, or the first member of its group that describes
+  // files, as its Files page says. Null when that one has no model that can read it.
   private async describer(file: FileRow, picture: boolean): Promise<{ assistantId: string; model: ModelRef } | null> {
-    const candidates = file.assistantId
-      ? [file.assistantId]
-      : file.groupId
-        ? (await this.describers(file.groupId)).map((member) => member.id)
-        : [];
-    for (const assistantId of candidates) {
-      const model = await this.modelFor(assistantId, picture).catch(() => null);
-      if (model) return { assistantId, model };
-    }
-    return null;
+    const assistantId = file.assistantId ?? (file.groupId ? (await this.describers(file.groupId))[0]?.id : undefined);
+    const model = assistantId ? await this.modelFor(assistantId, picture) : null;
+    return assistantId && model ? { assistantId, model } : null;
   }
 
   // The file while it is still this claim's: a claim taken again later (as stale) is another's, and an earlier worker

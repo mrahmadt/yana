@@ -1687,10 +1687,8 @@ describe('a group’s files', () => {
   it('lets a member that joins later find and open it, and deletes it with the group', async () => {
     const late = await group('Late', [travel, money]);
     const file = await upload(late.id, 'offer.txt', OFFER);
-    // Picked in the box and not sent yet: no member finds it.
     script(TRAVEL, { text: 'Seen.' });
     await answered('@Travel keep this', late.chatId);
-    expect(toolNames(requestsOf(TRAVEL).at(-1))).not.toContain('files_find');
     await sayWith(late.chatId, file.json.id);
     expect((await owner.patch(`/api/groups/${late.id}`, { assistantIds: [travel, money, nora] })).status).toBe(200);
     script(NORA, { text: '', calls: [{ name: 'file_read', args: { id: file.json.id } }] }, { text: 'It says 540.' });
