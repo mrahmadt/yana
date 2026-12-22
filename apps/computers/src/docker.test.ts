@@ -565,13 +565,15 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     const shop = `<meta charset="utf-8"><title>Shop</title>
       <input id=number maxlength=19 aria-label="Number"><input id=short placeholder="MM / YY" aria-label="Short">
       <input id=long placeholder="MM/YYYY" aria-label="Long"><input id=yy maxlength=2 aria-label="Two">
+      <input id=plain aria-label="Plain">
       <select id=month aria-label="Month">${options(['Month', 'January (01)', 'August (08)'])}</select>
       <select id=year aria-label="Year">${options(['Year', '2033', '2034'])}</select>
       <input id=cvc aria-label="Code"><iframe src="http://localhost:8775/frame.html" title="Other"></iframe>
       <button id=check>Check</button><input id=out size=90 aria-label=Seen>
       <script>
         number.addEventListener('input', () => { number.value = number.value.replace(/\\D/g, '').replace(/(.{4})(?=.)/g, '$1 '); });
-        check.onclick = () => { out.value = [number.value.length, short.value, long.value, yy.value, month.value, year.value,
+        plain.addEventListener('input', () => { plain.value = plain.value.slice(0, 2); });
+        check.onclick = () => { out.value = [plain.value, number.value.length, short.value, long.value, yy.value, month.value, year.value,
           cvc.value.length].join(' | '); };
       </script>`;
     await run(
@@ -596,6 +598,7 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
         card('Short', 'expiry', '08/34'),
         card('Long', 'expiry', '08/34'),
         card('Two', 'year', '2034'),
+        card('Plain', 'year', '2034'),
         card('Month', 'month', '08'),
         card('Year', 'year', '2034'),
         card('Code', 'cvc', '917'),
@@ -603,7 +606,7 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       ],
     });
     expect(filled.error).toBeUndefined();
-    expect(filled.page).toContain('19 | 08/34 | 08/2034 | 34 | August (08) | 2034 | 3');
+    expect(filled.page).toContain('34 | 19 | 08/34 | 08/2034 | 34 | August (08) | 2034 | 3');
     expect(filled.page).not.toContain('4242 4242');
     expect(filled.page).not.toContain('917');
     for (const [step, said] of [

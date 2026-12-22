@@ -29,7 +29,7 @@ export type Page = {
   secret?(targetId: string, fill: SecretFill): Promise<SecretResult>;
   // The hidden values typed into this computer's pages, which no read shows: a box in another site's frame is not
   // among those the page's own state names.
-  typed?: Set<string>;
+  typed?: Map<string, number>;
   front(): Promise<Front>;
   // Ends Chrome and starts it again on the same profile.
   restart(): Promise<Front>;
@@ -158,6 +158,8 @@ export function secretRefusal(
     case 'locked':
       return 'The field is read-only or disabled, so nothing was typed.';
     case 'notKept':
+      if (fill.card)
+        return 'The box did not keep the value, so it was cleared. Read the page. If it is the right box, do not try again: call computer_needs_you.';
       return 'The field did not keep the value, so it was cleared. Read the page before trying again.';
     case 'option':
       return 'The dropdown has no option with the saved value, so nothing was chosen.';
@@ -170,6 +172,8 @@ export const RESTARTED = 'The browser did not answer, so it was restarted; its t
 export const questionText = (question: Question) =>
   `The page asks: ${JSON.stringify(question.message.slice(0, 500))} (${question.type === 'prompt' ? 'it wants text; ' : ''}OK or Cancel). Nothing else can be done on the page until it is answered: answer it with a browser_act step {kind: "answer", choice: "ok" or "cancel"${question.type === 'prompt' ? ', text: your answer' : ''}}.`;
 const MAX_NEW_TABS = 3;
+// How long a hidden value that was typed is kept out of the pages read after it.
+const TYPED_KEPT_MS = 30 * 60_000;
 const MAX_UPLOADS = 10;
 const UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
 const MAX_DOWNLOADS = 10;
@@ -666,6 +670,12 @@ export function pageBrowser(page: Page) {
     return false;
   }
 
+  // Whether a box holds a hidden value typed a while ago; older ones are forgotten.
+  function wasTyped(value: string): boolean {
+    for (const [one, at] of page.typed ?? []) if (Date.now() - at > TYPED_KEPT_MS) page.typed?.delete(one);
+    return page.typed?.has(plainText(value)) === true;
+  }
+
   async function read(query?: string, settleMs = SETTLE_MS): Promise<BrowserAnswer & { type?: string }> {
     const settled = settleMs > 0 ? await settle(settleMs) : true;
     const [stateAnswer, snap] = await batch([['eval', PAGE_STATE], ['snapshot']]);
@@ -684,8 +694,7 @@ export function pageBrowser(page: Page) {
           continue;
         }
         let value = node.value;
-        if (value !== null && (masked.has(value) || page.typed?.has(plainText(value)) || /^•+$/.test(value)))
-          value = null;
+        if (value !== null && (masked.has(value) || wasTyped(value) || /^•+$/.test(value))) value = null;
         let line = `${'  '.repeat(depth)}- ${node.role}`;
         if (node.name) line += ` ${JSON.stringify(node.name.slice(0, 100))}`;
         line += ` [${node.attrs}]${node.extra}`;
@@ -1022,7 +1031,7 @@ export function pageBrowser(page: Page) {
           await batch([['focus', `@${step.ref}`]]);
           uncertain = true;
           const { value, sites, hidden, code, card } = step;
-          if (hidden) page.typed?.add(plainText(value));
+          if (hidden) page.typed?.set(plainText(value), Date.now());
           const filled = await page.secret(attached.id, {
             value,
             sites,
