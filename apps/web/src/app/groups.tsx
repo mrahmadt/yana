@@ -353,7 +353,12 @@ function EditGroup({
             type="submit"
             variant="primary"
             busy={busy}
-            disabled={!name.trim() || chosen.length < GROUP_MEMBERS_MIN || Object.keys(changed).length === 0}
+            // A group that lost assistants can still get a new name or purpose.
+            disabled={
+              !name.trim() ||
+              Object.keys(changed).length === 0 ||
+              ('assistantIds' in changed && chosen.length < GROUP_MEMBERS_MIN)
+            }
           >
             {t('common.save')}
           </Button>

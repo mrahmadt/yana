@@ -385,8 +385,9 @@ export function instructionsFor(input: {
     own && `${INSTRUCTIONS_LEAD}\n${own}`,
     input.team?.length ? teamBlock(input.team) : '',
     about && `About ${person}, written by ${person}. Every assistant of ${person} reads it:\n${about}`,
-    input.group?.purpose?.trim() &&
-      `What the group chat ${JSON.stringify(input.group.name)} is for, written by ${person}. Every assistant in it reads it:\n${input.group.purpose.trim()}`,
+    input.group?.purpose?.trim()
+      ? `What the group chat ${JSON.stringify(input.group.name)} is for, written by ${person}. Every assistant in it reads it:\n${input.group.purpose.trim()}`
+      : '',
     spaceAbout &&
       `About ${person} in the space “${input.space}”, written by ${person}. Only the assistants of this space read it:\n${spaceAbout}`,
     // After what stays the same, so that a new summary leaves the start of the instructions as it was.
