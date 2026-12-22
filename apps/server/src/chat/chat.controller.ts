@@ -212,6 +212,13 @@ export class ChatController {
     await this.chat.stopBackground(userId(request), askId);
   }
 
+  // Stop on the line of a command that runs in the background; 409 once it has ended.
+  @Post('computer-jobs/:jobId/stop')
+  @HttpCode(204)
+  async stopJob(@Req() request: AuthedRequest, @Param('jobId', ParseUUIDPipe) jobId: string): Promise<void> {
+    await this.chat.stopJob(userId(request), jobId);
+  }
+
   // Keep going: the newest reply, stopped at its effort limit, goes on.
   @Post('chats/:id/messages/:messageId/continue')
   async keepGoing(

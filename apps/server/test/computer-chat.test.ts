@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { ChatMessage } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ComputersService } from '../src/computers/computers.service';
+import { ComputerJobs } from '../src/computers/jobs';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -89,8 +90,12 @@ async function startFakeComputers() {
     browsers: [] as Record<string, unknown>[],
     dropped: 0,
     holding: false,
+    release: undefined as (() => void) | undefined,
     afterRun: undefined as (() => Promise<void>) | undefined,
     envFile: '',
+    // The background jobs that the computers know, by id: `long NAME` starts one.
+    jobs: new Map<string, { state: string; code: number; output: string }>(),
+    jobOps: [] as string[],
     // What the next browser call that types a value of the vault answers, over the usual answer.
     nextFill: undefined as Record<string, unknown> | undefined,
   };
@@ -119,6 +124,25 @@ async function startFakeComputers() {
     if (action === 'stop') {
       if (found) found.running = false;
       return send(204);
+    }
+    if (action === 'jobs') {
+      if (!found?.running) return send(409, { error: 'asleep', message: 'The computer is not running' });
+      state.jobOps.push(`${body.op} ${body.ids.join()}`);
+      if (body.op === 'stop')
+        for (const each of body.ids) {
+          const job = state.jobs.get(each);
+          if (job?.state === 'running') job.state = 'stopped';
+        }
+      return send(200, {
+        jobs: body.ids.map((each: string) => ({
+          id: each,
+          state: 'lost',
+          code: 0,
+          outputBytes: 0,
+          ...state.jobs.get(each),
+        })),
+        ...(body.op === 'read' && { output: state.jobs.get(body.ids[0])?.output ?? '' }),
+      });
     }
     if (action === 'file') {
       state.files.push(body);
@@ -189,8 +213,13 @@ async function startFakeComputers() {
           ended: 'done',
         });
       }
+      if (body.job && /^long /.test(body.command)) {
+        state.jobs.set(body.runId, { state: 'running', code: 0, output: 'started\n' });
+        return send(200, { code: 0, output: 'started\n', outputBytes: 8, cwd: null, ended: 'running' });
+      }
       if (body.command === 'hold') {
         state.holding = true;
+        state.release = () => send(200, { code: 0, output: '', outputBytes: 0, cwd: null, ended: 'done' });
         response.on('close', () => {
           state.dropped++;
           state.holding = false;
@@ -1159,6 +1188,127 @@ describe('saving in the vault from the chat', () => {
       expect((await chat.ended(await chat.send('And this.'))).tools[0]?.status).toBe('failed');
       expect(told()).toContain(said);
     }
+  });
+});
+
+describe('background jobs', () => {
+  const run = (args: Record<string, unknown>) => ({ calls: [{ name: 'computer_run', args }] });
+  const jobs = (args: Record<string, unknown>) => ({ calls: [{ name: 'computer_jobs', args }] });
+  const told = () => ai.requests.at(-1)?.messages.findLast((message) => message.role === 'tool')?.content ?? '';
+  const look = () => yana.app.get(ComputerJobs).check();
+  const all = async (chat: Awaited<ReturnType<typeof newChat>>) =>
+    (await owner.get(`/api/assistants/${chat.assistantId}/chat`)).json.messages as ChatMessage[];
+  // The follow-up that answers the newest notice, once it has ended.
+  const followUp = (chat: Awaited<ReturnType<typeof newChat>>) =>
+    vi.waitFor(
+      async () => {
+        const list = await all(chat);
+        const at = list.findLastIndex((message) => message.routine?.kind === 'job');
+        const answer = list[at + 1];
+        if (at < 0 || !answer || answer.status === 'streaming') throw new Error('No follow-up yet');
+        return { notice: list[at]?.routine, answer };
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const start = async (chat: Awaited<ReturnType<typeof newChat>>, args: Record<string, unknown>) => {
+    ai.script.push(run(args));
+    const reply = await chat.ended(await chat.send('Start it.'));
+    const job = reply.tools[0]?.computer?.job;
+    if (!job) throw new Error('No job');
+    return { reply, id: job.id };
+  };
+  const setJob = (id: string, now: { state: string; code: number; output: string }) => fake.jobs.set(id, now);
+
+  it('goes on after the command’s time, and its end starts a new reply with the result', async () => {
+    const chat = await newChat('Badr');
+    await owner.post(`/api/spaces/${spaceId}/vault`, {
+      kind: 'variable',
+      name: 'BUILD_KEY',
+      value: 'k3y-for-the-build',
+    });
+    const { reply, id } = await start(chat, { command: 'long build', background: true });
+    expect(fake.runs.at(-1)).toMatchObject({ job: true, timeoutSeconds: 3 });
+    expect(reply.tools[0]).toMatchObject({
+      status: 'done',
+      summary: 'Running in the background: `long build`',
+      computer: { exitCode: null, output: 'started\n', job: { state: 'running' } },
+    });
+    expect(told()).toContain('You get a new turn with its result');
+    expect((await owner.get(`/api/assistants/${chat.assistantId}/computer`)).json.jobs).toBe(1);
+
+    // It keeps the computer awake, however long ago the assistant used it.
+    await yana.db.pool.query(`update computers set last_used_at = now() - interval '5 hours' where assistant_id = $1`, [
+      chat.assistantId,
+    ]);
+    await yana.app.get(ComputersService).tick();
+    expect(fake.computers.get(chat.assistantId)?.running).toBe(true);
+    await look();
+    expect((await all(chat)).some((message) => message.routine)).toBe(false);
+
+    setJob(id, { state: 'done', code: 0, output: 'started\nbuilt with k3y-for-the-build\n' });
+    ai.script.push({ text: 'The build is done.' });
+    await look();
+    const { notice, answer } = await followUp(chat);
+    expect(notice).toMatchObject({ kind: 'job', jobId: id, command: 'long build', exitCode: 0 });
+    expect(answer.text).toBe('The build is done.');
+    const asked = ai.requests.at(-1)?.messages.at(-1)?.content ?? '';
+    expect(asked).toContain('is done (exit code 0)');
+    expect(asked).toContain('built with');
+    expect(JSON.stringify([notice, ai.requests])).not.toContain('k3y-for-the-build');
+    expect((await chat.replyOf(reply.id))?.tools[0]?.computer?.job?.state).toBe('done');
+    // Told once.
+    await look();
+    expect((await all(chat)).filter((message) => message.routine?.kind === 'job')).toHaveLength(1);
+    expect((await owner.post(`/api/computer-jobs/${id}/stop`)).status).toBe(409);
+  });
+
+  it('is listed, read and stopped by the assistant, and stopped by the person, without a new reply', async () => {
+    const chat = await newChat('Dalia');
+    const { id } = await start(chat, { command: 'long one', timeoutSeconds: 30 });
+    expect(fake.runs.at(-1)).toMatchObject({ job: true, timeoutSeconds: 30 });
+    expect(told()).toContain('it took longer than 30 seconds');
+    ai.script.push(jobs({ action: 'list' }));
+    await chat.ended(await chat.send('What runs?'));
+    expect(told()).toContain(id);
+    ai.script.push(jobs({ action: 'read', job: id }));
+    expect((await chat.ended(await chat.send('How is it?'))).tools[0]?.summary).toBe(
+      'Read the output of the job `long one`',
+    );
+    expect(told()).toContain('started');
+    ai.script.push(jobs({ action: 'stop', job: id }));
+    expect((await chat.ended(await chat.send('Stop it.'))).tools[0]?.summary).toBe('Stopped the job `long one`');
+    expect(fake.jobs.get(id)?.state).toBe('stopped');
+
+    const second = await start(chat, { command: 'long two', background: true });
+    expect((await yana.browser().post(`/api/computer-jobs/${second.id}/stop`)).status).toBe(401);
+    expect((await owner.post(`/api/computer-jobs/${second.id}/stop`)).status).toBe(204);
+    expect((await chat.replyOf(second.reply.id))?.tools[0]?.computer?.job?.state).toBe('stopped');
+    await look();
+    expect((await all(chat)).some((message) => message.routine)).toBe(false);
+  });
+
+  it('says when it failed or was lost, and waits for the end of a reply that is being written', async () => {
+    const chat = await newChat('Emad');
+    const { id } = await start(chat, { command: 'long three', background: true });
+    // Another command holds a reply open while the job ends.
+    ai.script.push(run({ command: 'hold' }));
+    const busy = await chat.send('Do something else.');
+    await vi.waitFor(() => expect(fake.holding).toBe(true), { timeout: 15_000 });
+    setJob(id, { state: 'done', code: 2, output: 'no space left' });
+    await look();
+    expect((await all(chat)).at(-1)?.routine).toMatchObject({ kind: 'job', exitCode: 2 });
+    fake.release?.();
+    await chat.ended(busy);
+    const { answer } = await followUp(chat);
+    expect(answer.status).toBe('complete');
+    expect(ai.requests.at(-1)?.messages.at(-1)?.content).toContain('failed (exit code 2)');
+
+    const next = await start(chat, { command: 'long four', background: true });
+    await owner.post(`/api/assistants/${chat.assistantId}/computer/stop`);
+    await look();
+    const lost = await followUp(chat);
+    expect(lost.notice).toMatchObject({ jobId: next.id, ended: 'lost', exitCode: null });
+    expect(ai.requests.at(-1)?.messages.at(-1)?.content).toContain('was lost');
   });
 });
 

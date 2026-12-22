@@ -35,6 +35,7 @@ import {
   type QuestionAnswer,
   questionProblems,
   type ServerQuestion,
+  withBackgroundState,
 } from '@app/contracts';
 import {
   BadRequestException,
@@ -56,6 +57,7 @@ import { AiService } from '../ai/ai.service';
 import { AskWork, directText, type Handoff, mentionOf, type TeamMember, teamLabels } from '../asks/ask';
 import { BackgroundAsks, type BackgroundEnd, type BackgroundRow } from '../asks/background';
 import { ComputersService } from '../computers/computers.service';
+import { ComputerJobs, type JobEnd, type JobRow } from '../computers/jobs';
 import type { Config } from '../config';
 import { type Db, schema } from '../db';
 import {
@@ -65,6 +67,7 @@ import {
   backgroundAsks,
   chatSummaries,
   chats,
+  computerJobs,
   fileReads,
   files,
   groupMembers,
@@ -611,6 +614,16 @@ const BACKGROUND_STATES: Record<BackgroundState, string> = {
   stopped: 'the person stopped it; no answer will come',
 };
 
+// What the assistant reads of a background job on its line, by its state.
+const JOB_STATES: Record<BackgroundState, string> = {
+  running: 'still running; its result comes back by itself',
+  done: 'it is done; its result came in a notice',
+  failed: 'it failed or was lost; a notice said how',
+  stopped: 'it was stopped; no result will come',
+};
+// The end of a job's output that its notice keeps.
+const JOB_OUTPUT = 8_000;
+
 @Injectable()
 export class ChatService implements BeforeApplicationShutdown, OnApplicationBootstrap {
   private readonly logger = new Logger('Chat');
@@ -638,7 +651,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(PlacesService) private readonly places: PlacesService,
     @Inject(BackgroundAsks) private readonly background: BackgroundAsks,
     @Inject(PluginsService) private readonly plugins: PluginsService,
+    @Inject(ComputerJobs) private readonly jobs: ComputerJobs,
   ) {
+    jobs.ended = (row, end) => this.jobEnded(row, end);
     background.ended = (row, end) => this.backgroundEnded(row, end);
     // What the reply that started a background ask may open, as for an ask that it waits for: an address the person
     // wrote before it, or that earlier replies found.
@@ -1338,43 +1353,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ...('failed' in end && { failed: end.failed }),
       };
       const line = await this.markBackground(tx, row, state);
-      const [added] = await tx
-        .insert(messages)
-        .values({
-          chatId: chat.id,
-          role: 'assistant',
-          text: 'answer' in end ? end.answer : '',
-          routine: notice,
-          createdAt: sql`clock_timestamp()`,
-        })
-        .returning();
-      if (!added) throw new Error('The notice could not be saved');
-      rows = [...line, added];
-      const [busy] = await tx
-        .select({ id: messages.id })
-        .from(messages)
-        .where(
-          and(eq(messages.chatId, chat.id), or(eq(messages.status, 'streaming'), eq(messages.delivery, 'waiting'))),
-        )
-        .limit(1);
-      // The newest reply that Keep going or Try again can still take on keeps them: the notice waits for that, or for
-      // the person's next message.
-      const [newest] = await tx
-        .select({ status: messages.status, continuable: messages.continuable })
-        .from(messages)
-        .where(and(eq(messages.chatId, chat.id), isNull(messages.routine)))
-        .orderBy(desc(messages.seq))
-        .limit(1);
-      if (!busy && newest?.status !== 'failed' && !newest?.continuable) {
-        const id = randomUUID();
-        const workflowId = replyWorkflowId(id, 1);
-        const [reply] = await tx
-          .insert(messages)
-          .values({ id, chatId: chat.id, role: 'assistant', status: 'streaming', workflowId })
-          .returning();
-        await enqueueReply(client, id, workflowId);
-        if (reply) rows.push(reply);
-      }
+      rows = [...line, ...(await this.addNotice(tx, client, chat, 'answer' in end ? end.answer : '', notice))];
       await client.query('commit');
     } catch (error) {
       await client.query('rollback').catch(() => {});
@@ -1384,6 +1363,121 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
     for (const each of rows) if (chat) this.publish(chat, each);
     return true;
+  }
+
+  // A notice that the assistant answers, saved under the chat's lock, and its follow-up when the chat is not busy.
+  private async addNotice(
+    tx: Pick<Db, 'insert' | 'select'>,
+    client: pg.PoolClient,
+    chat: ChatRow,
+    text: string,
+    routine: RoutineMessage,
+  ): Promise<MessageRow[]> {
+    const [added] = await tx
+      .insert(messages)
+      .values({ chatId: chat.id, role: 'assistant', text, routine, createdAt: sql`clock_timestamp()` })
+      .returning();
+    if (!added) throw new Error('The notice could not be saved');
+    const rows = [added];
+    const [busy] = await tx
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.chatId, chat.id), or(eq(messages.status, 'streaming'), eq(messages.delivery, 'waiting'))))
+      .limit(1);
+    // The newest reply that Keep going or Try again can still take on keeps them: the notice waits for that, or for
+    // the person's next message.
+    const [newest] = await tx
+      .select({ status: messages.status, continuable: messages.continuable })
+      .from(messages)
+      .where(and(eq(messages.chatId, chat.id), isNull(messages.routine)))
+      .orderBy(desc(messages.seq))
+      .limit(1);
+    if (!busy && newest?.status !== 'failed' && !newest?.continuable) {
+      const id = randomUUID();
+      const workflowId = replyWorkflowId(id, 1);
+      const [reply] = await tx
+        .insert(messages)
+        .values({ id, chatId: chat.id, role: 'assistant', status: 'streaming', workflowId })
+        .returning();
+      await enqueueReply(client, id, workflowId);
+      if (reply) rows.push(reply);
+    }
+    return rows;
+  }
+
+  // A background job of the assistant's computer has ended, as a background ask ends: its row, its line, the notice and
+  // the follow-up. One that was stopped has no notice.
+  async jobEnded(row: JobRow, end: JobEnd): Promise<boolean> {
+    const [assistant] = await this.db
+      .select({ spaceId: assistants.spaceId })
+      .from(assistants)
+      .where(eq(assistants.id, row.assistantId));
+    if (!assistant) return false;
+    const vaultHide = await this.vault.hider(assistant.spaceId);
+    const secrets = await this.plugins.serverSecrets(row.assistantId);
+    const output = hidden(vaultHide(end.output.replaceAll('\0', '').toWellFormed()), secrets).trimEnd();
+    const client = await this.pool.connect();
+    let rows: MessageRow[] = [];
+    let chat: ChatRow | undefined;
+    try {
+      await client.query('begin');
+      const tx = drizzle(client, { schema });
+      const [found] = await tx
+        .select()
+        .from(chats)
+        .where(and(eq(chats.assistantId, row.assistantId), eq(chats.userId, row.userId)))
+        .for('update');
+      chat = (found && turnOf(found)) ?? undefined;
+      const [ended] = chat
+        ? await tx
+            .update(computerJobs)
+            .set({ status: end.status, exitCode: end.exitCode, endedAt: new Date() })
+            .where(and(eq(computerJobs.id, row.id), eq(computerJobs.status, 'running')))
+            .returning()
+        : [];
+      if (!chat || !ended) {
+        await client.query('rollback');
+        return false;
+      }
+      rows = await this.markLine(tx, row, 'computer,job', end.status);
+      if (end.status !== 'stopped')
+        rows.push(
+          ...(await this.addNotice(tx, client, chat, '', {
+            kind: 'job',
+            jobId: row.id,
+            command: row.command,
+            exitCode: end.exitCode,
+            output: output.length > JOB_OUTPUT ? `[…]\n${output.slice(-JOB_OUTPUT).toWellFormed()}` : output,
+            ...(end.ended && { ended: end.ended }),
+            startedAt: row.createdAt.toISOString(),
+          })),
+        );
+      await client.query('commit');
+    } catch (error) {
+      await client.query('rollback').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+    for (const each of rows) if (chat) this.publish(chat, each);
+    return true;
+  }
+
+  // Stop on a background job's line.
+  async stopJob(userId: string, jobId: string): Promise<void> {
+    const [row] = await this.db
+      .select()
+      .from(computerJobs)
+      .where(and(eq(computerJobs.id, jobId), eq(computerJobs.userId, userId)));
+    if (!row) throw new NotFoundException('This job has already ended.');
+    if (!(await this.endJob(row))) throw new ConflictException('This job has already ended.');
+  }
+
+  // Ends a job on its computer, then its row and its line. False when it had ended already.
+  private async endJob(row: JobRow): Promise<boolean> {
+    if (row.status !== 'running') return false;
+    await this.jobs.stop(row);
+    return this.jobEnded(row, { status: 'stopped', exitCode: null, output: '' });
   }
 
   // Stop on a background ask's line: it ends without a notice, and its item leaves the open work.
@@ -1419,12 +1513,21 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // The state on a background ask's line in the reply that started it. A reply still being written writes its lines
   // as it ends, and takes the state from the ask's row then.
-  private async markBackground(tx: Pick<Db, 'execute' | 'select'>, row: BackgroundRow, state: BackgroundState) {
+  private markBackground(tx: Pick<Db, 'execute' | 'select'>, row: BackgroundRow, state: BackgroundState) {
+    return this.markLine(tx, row, 'ask,background', state);
+  }
+
+  private async markLine(
+    tx: Pick<Db, 'execute' | 'select'>,
+    row: { replyId: string; callId: string },
+    at: 'ask,background' | 'computer,job',
+    state: BackgroundState,
+  ) {
     const result = await tx.execute(sql`
       update messages set tools = (
         select jsonb_agg(
-          case when call->>'id' = ${row.callId} and call->'ask'->'background' is not null
-            then jsonb_set(call, '{ask,background,state}', to_jsonb(${state}::text)) else call end
+          case when call->>'id' = ${row.callId} and call #> ${`{${at}}`}::text[] is not null
+            then jsonb_set(call, ${`{${at},state}`}::text[], to_jsonb(${state}::text)) else call end
           order by position)
         from jsonb_array_elements(tools) with ordinality as each(call, position))
       where id = ${row.replyId} and status <> 'streaming' and jsonb_array_length(tools) > 0
@@ -1544,8 +1647,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             error: null,
             // A committed reminder belongs to the person even if the reply failed afterwards; so does a card for About you,
             // which waits until the person answers it.
-            // An ask that runs in the background goes on too, with its line and its Stop.
-            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or (t->'ask') ? 'background'), '[]'::jsonb)`,
+            // An ask or a job that runs in the background goes on too, with its line and its Stop.
+            tools: sql`coalesce((select jsonb_agg(t || '{"offset":0}'::jsonb) from jsonb_array_elements(${messages.tools}) t where t ? 'reminder' or t ? 'aboutYou' or (t->'ask') ? 'background' or (t->'computer') ? 'job'), '[]'::jsonb)`,
             sources: [],
             continuable: false,
             continuation: null,
@@ -1750,19 +1853,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       await client.query('begin');
       const tx = drizzle(client, { schema });
       await tx.execute(sql`select id from chats where id = ${run.chatId} for update`);
-      // Its background asks that ended while it was written: their lines say so.
+      // Its background asks and jobs that ended while it was written: their lines say so.
       const ended = end.tools
         ? await tx
             .select({ callId: backgroundAsks.callId, status: backgroundAsks.status })
             .from(backgroundAsks)
             .where(and(eq(backgroundAsks.replyId, run.id), ne(backgroundAsks.status, 'running')))
+            .union(
+              tx
+                .select({ callId: computerJobs.callId, status: computerJobs.status })
+                .from(computerJobs)
+                .where(and(eq(computerJobs.replyId, run.id), ne(computerJobs.status, 'running'))),
+            )
         : [];
       const tools = ended.length
         ? (end.tools as ToolCall[]).map((call) => {
             const state = ended.find((each) => each.callId === call.id)?.status;
-            return state && call.ask?.background
-              ? { ...call, ask: { ...call.ask, background: { ...call.ask.background, state } } }
-              : call;
+            return state ? withBackgroundState(call, state) : call;
           })
         : end.tools;
       const [row] = await tx
@@ -1785,7 +1892,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .orderBy(asc(messages.seq));
       const people = waiting.map((each) => each.id);
       let next: string | null = null;
-      // A background ask that ended while this reply was written: the main assistant's follow-up answers it.
+      // A background ask or job that ended while this reply was written: the assistant's follow-up answers it.
       // Not over a reply that Keep going or Try again can still take on: then the notice waits for that, or for the
       // person's next message.
       const notice =
@@ -1797,7 +1904,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                 and(
                   eq(messages.chatId, run.chatId),
                   gt(messages.seq, run.seq),
-                  sql`${messages.routine}->>'kind' = 'answered'`,
+                  sql`${messages.routine}->>'kind' in ('answered', 'job')`,
                 ),
               )
               .limit(1)
@@ -3655,9 +3762,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           ? 'Reminder change undone.'
           : call.ask?.background
             ? `${call.summary} (${BACKGROUND_STATES[call.ask.background.state]})`
-            : call.ask?.question
-              ? `${call.summary}: ${JSON.stringify(call.ask.question)}`
-              : call.summary;
+            : call.computer?.job
+              ? `${call.summary} (${JOB_STATES[call.computer.job.state]})`
+              : call.ask?.question
+                ? `${call.summary}: ${JSON.stringify(call.ask.question)}`
+                : call.summary;
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
@@ -3695,7 +3804,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         : before.findLast((row) => row.role === 'assistant' && !row.routine && !task.has(row.id))
       )?.seq ?? 0;
     const outside = (call: { name: string }) => outsideCall(call.name);
-    const earlierRead = before.some((row) => task.has(row.id) && (row.tools.some(outside) || row.sources.length > 0));
+    const earlierRead = before.some(
+      (row) =>
+        (task.has(row.id) && (row.tools.some(outside) || row.sources.length > 0)) ||
+        (row.routine?.kind === 'job' && row.seq > answered),
+    );
     let taskHasAttachment = false;
     // Also what the reply read before a pause that Keep going continues (saved with the reply).
     const readBeforePause = Boolean(run.from && (run.from.tools.some(outside) || run.from.sources.length > 0));
@@ -3768,13 +3881,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const committed = run.from ? [] : run.tools.filter((call) => call.reminder && initialCallIds.includes(call.id));
     const askedBefore = run.from
       ? []
-      : run.tools.filter((call) => call.ask?.background && initialCallIds.includes(call.id));
+      : run.tools.filter((call) => (call.ask?.background || call.computer?.job) && initialCallIds.includes(call.id));
     // Only the reminder note limits the routine tool; both go with the request.
     const retry = committed.length
       ? `Reminder actions from the earlier attempt (do not repeat): ${committed.map(outcome).join('; ')}. List to check the current state.`
       : null;
     const askedAgain = askedBefore.length
-      ? `Asks from the earlier attempt (do not ask again): ${askedBefore.map(outcome).join('; ')}.`
+      ? `Asks and background jobs from the earlier attempt (do not start them again): ${askedBefore.map(outcome).join('; ')}.`
       : null;
     run.effort = run.choices.effort;
     run.images = run.choices.images ?? sight;
@@ -3944,6 +4057,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           }),
           computers: this.computers,
           assistantId: assistant.id,
+          jobs: {
+            started: (job) =>
+              this.jobs.started({ ...job, userId: person.id, assistantId: assistant.id, replyId: run.id }),
+            list: () => this.jobs.list(assistant.id),
+            read: (job) => this.jobs.read(job),
+            stop: (job) => this.endJob(job),
+          },
           workflowId: run.workflowId,
           maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
           used: (text) => {
