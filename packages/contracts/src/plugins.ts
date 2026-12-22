@@ -105,12 +105,28 @@ export type PluginView = {
   updatedAt: string;
 };
 
-// A GitHub address to read skills from, and, to add them, the commit and folder its preview read.
-export const GitHubAddressSchema = z.object({ address: z.string().trim().min(1).max(500) });
-export const GitHubAddSchema = GitHubAddressSchema.extend({
-  commit: z.string().regex(/^[0-9a-f]{40}$/),
-  folder: z.string().max(500),
+// One plugin of a repository's list, as it was picked: the name the list gives it, and the skills it takes when the
+// list names only some of its folder's.
+const PickSchema = z.object({
+  name: z.string().trim().max(PLUGIN_NAME_MAX).optional(),
+  only: z.array(z.string().max(500)).max(200).optional(),
 });
+const CommitSchema = z.string().regex(/^[0-9a-f]{40}$/);
+
+// A GitHub address to read a plugin from, with the commit and folder when a list gives them; and, to add it, the commit
+// and folder its preview read.
+export const GitHubAddressSchema = PickSchema.extend({
+  address: z.string().trim().min(1).max(500),
+  commit: CommitSchema.optional(),
+  folder: z.string().max(500).optional(),
+});
+export type GitHubAddressInput = z.output<typeof GitHubAddressSchema>;
+export const GitHubAddSchema = GitHubAddressSchema.extend({ commit: CommitSchema, folder: z.string().max(500) });
+export type GitHubAddInput = z.output<typeof GitHubAddSchema>;
+
+// A repository that lists many plugins, to pick one: `pick` reads it; null when it is not on GitHub.
+export type GitHubListed = { name: string; description: string; from: string; pick: GitHubAddressInput | null };
+export type GitHubList = { publisher: string; plugins: GitHubListed[]; more: boolean };
 
 // What a GitHub address holds, before it is added: its skills (without their text), the servers it names, the parts Yana does not use, and
 // what was left out and why.

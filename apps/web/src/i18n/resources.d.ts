@@ -794,7 +794,7 @@ export default interface Resources {
       "github": {
         "add": "Add",
         "address": "Address",
-        "addressHint": "A public repository or a folder in it, as https://github.com/owner/repository. Yana reads its skills and the servers it names.",
+        "addressHint": "A public repository or a folder in it, as https://github.com/owner/repository. Yana reads its skills and the servers it names, or lists its plugins if it has many.",
         "at": "By <name>{{publisher}}</name>, at commit <commit>{{commit}}</commit>",
         "files_one": "{{count}} file beside it",
         "files_other": "{{count}} files beside it",
@@ -819,6 +819,21 @@ export default interface Resources {
         "unused": "Parts that Yana does not use: {{parts}}.",
         "view": "Interactive view",
         "writes": "Changes"
+      },
+      "list": {
+        "back": "Back to the list",
+        "elsewhere": "Can’t be added: Yana can’t read it from GitHub.",
+        "from": "Kept in <name>{{from}}</name>",
+        "more_one": "The list is longer than Yana reads; only the first plugin is here.",
+        "more_other": "The list is longer than Yana reads; only the first {{count}} plugins are here.",
+        "none": "No plugin in this list matches.",
+        "search": "Search this list",
+        "shown_one": "Showing {{shown}} of {{count}} plugin. Search to find the others.",
+        "shown_other": "Showing {{shown}} of {{count}} plugins. Search to find the others.",
+        "title_one": "{{count}} plugin in this repository’s list",
+        "title_other": "{{count}} plugins in this repository’s list",
+        "view": "View",
+        "viewLabel": "View {{name}}"
       },
       "more": "More actions for {{name}}",
       "notFound": "This plugin no longer exists.",
