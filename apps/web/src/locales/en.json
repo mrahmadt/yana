@@ -682,7 +682,9 @@
         "judge": "Safety check",
         "judgeHint": "When someone lets assistants act on their own (Auto), this model checks which actions are safe.",
         "recommended": "Recommended ({{name}})",
-        "recommendedNone": "Recommended (none of your connections offers a trusted model yet)"
+        "recommendedNone": "Recommended (none of your connections offers a trusted model yet)",
+        "more": "More settings",
+        "assistantEffort": "Reasoning effort of the default model"
       },
       "connection": {
         "updating": "Updating…",
@@ -722,6 +724,10 @@
           "apiKey": "API key",
           "server": "Your own model server"
         },
+        "subscriptionHint": "Sign in with your plan. No API key needed.",
+        "more": "More providers",
+        "getKey": "Get a key from {{name}} ↗",
+        "keyKept": "The key is stored encrypted on this server.",
         "serverAddress": "Server address",
         "serverAddressHint": "An OpenAI-compatible address, such as http://192.168.1.20:11434/v1.",
         "apiKey": "API key",

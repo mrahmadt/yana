@@ -61,7 +61,8 @@ export const LaterSchema = z.object({ step: z.enum(OPTIONAL_STEPS) });
 // AI connections
 
 export type ProviderKind = 'api_key' | 'server' | 'subscription';
-export type Provider = { id: string; label: string; kind: ProviderKind };
+// `keyUrl`: the provider's page where a person gets an API key.
+export type Provider = { id: string; label: string; kind: ProviderKind; keyUrl?: string };
 
 // `efforts`: the reasoning effort levels the model accepts; empty when it has no effort setting.
 export type Model = { id: string; name: string; contextWindow: number | null; efforts: ReasoningEffort[] };

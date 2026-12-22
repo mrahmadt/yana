@@ -1,7 +1,8 @@
 import type { ReasoningEffort } from './effort';
 
 export type ProviderKind = 'api_key' | 'server' | 'subscription';
-export type ProviderInfo = { id: string; label: string; kind: ProviderKind };
+// `keyUrl`: the provider's page where a person gets an API key.
+export type ProviderInfo = { id: string; label: string; kind: ProviderKind; keyUrl?: string };
 
 export type ListedModel = {
   id: string;

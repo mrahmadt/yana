@@ -131,10 +131,6 @@ export function ModelFields({
   pair?: boolean;
 }) {
   const { t } = useTranslation();
-  const found = findModel(connections, value);
-  const efforts = found?.efforts ?? [];
-  // A saved effort that the model no longer offers shows until another is chosen.
-  const goneEffort = found && value?.effort && !efforts.includes(value.effort) ? value.effort : null;
   return (
     <div className={pair ? 'model-pair' : 'stack'}>
       <Field label={label} hint={hint}>
@@ -150,33 +146,63 @@ export function ModelFields({
           />
         )}
       </Field>
-      <Field
+      <EffortField
         label={t('setup.ai.effort.label')}
-        hint={value ? (efforts.length === 0 ? t('setup.ai.effort.noSetting') : undefined) : emptyEffort}
-      >
-        {(props) => (
-          <select
-            {...props}
-            className="select"
-            value={value?.effort ?? ''}
-            disabled={disabled || !value || (efforts.length === 0 && !goneEffort)}
-            onChange={(event) =>
-              value && onChange({ ...value, effort: (event.target.value || null) as ReasoningEffort | null })
-            }
-          >
-            <option value="">{t('setup.ai.effort.providerDefault')}</option>
-            {goneEffort && (
-              <option value={goneEffort}>{t('setup.ai.effort.unavailable', { name: effortName(goneEffort) })}</option>
-            )}
-            {efforts.map((effort) => (
-              <option key={effort} value={effort}>
-                {effortName(effort)}
-              </option>
-            ))}
-          </select>
-        )}
-      </Field>
+        connections={connections}
+        value={value}
+        onChange={onChange}
+        empty={emptyEffort}
+        disabled={disabled}
+      />
     </div>
+  );
+}
+
+// The reasoning effort of a chosen model. `empty`: what it follows while no model is chosen.
+function EffortField({
+  label,
+  connections,
+  value,
+  onChange,
+  empty,
+  disabled,
+}: {
+  label: string;
+  connections: ModelSource[];
+  value: ModelRef | null;
+  onChange: (value: ModelRef | null) => void;
+  empty?: string;
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  const found = findModel(connections, value);
+  const efforts = found?.efforts ?? [];
+  // A saved effort that the model no longer offers shows until another is chosen.
+  const goneEffort = found && value?.effort && !efforts.includes(value.effort) ? value.effort : null;
+  return (
+    <Field label={label} hint={value ? (efforts.length === 0 ? t('setup.ai.effort.noSetting') : undefined) : empty}>
+      {(props) => (
+        <select
+          {...props}
+          className="select"
+          value={value?.effort ?? ''}
+          disabled={disabled || !value || (efforts.length === 0 && !goneEffort)}
+          onChange={(event) =>
+            value && onChange({ ...value, effort: (event.target.value || null) as ReasoningEffort | null })
+          }
+        >
+          <option value="">{t('setup.ai.effort.providerDefault')}</option>
+          {goneEffort && (
+            <option value={goneEffort}>{t('setup.ai.effort.unavailable', { name: effortName(goneEffort) })}</option>
+          )}
+          {efforts.map((effort) => (
+            <option key={effort} value={effort}>
+              {effortName(effort)}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
   );
 }
 
@@ -237,6 +263,16 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
 
   if (connections.isPending || saved.isPending) return <Loading label={t('setup.ai.loading')} page />;
   const differs = !same(current, stored);
+  // More settings starts open when one of them was changed, so that the change is seen.
+  const customized =
+    !!stored &&
+    !!(
+      stored.assistantModel.effort ||
+      stored.backgroundModel ||
+      stored.judgeModel ||
+      stored.dictation.kind !== 'device' ||
+      !same(stored.readAloud, { kind: 'automatic' })
+    );
   const recommended = saved.data?.recommendedJudge;
   const recommendedName = recommended && findModel(list, recommended)?.name;
 
@@ -286,16 +322,29 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
         <>
           <section className="stack-24" aria-labelledby="models-title">
             <h2 id="models-title">{t('setup.ai.models.title')}</h2>
-            <div className="grid-2">
-              <ModelFields
-                label={t('setup.ai.models.assistant')}
-                hint={t('setup.ai.models.assistantHint')}
-                empty={t('setup.ai.models.choose')}
+            <Field label={t('setup.ai.models.assistant')} hint={t('setup.ai.models.assistantHint')}>
+              {(props) => (
+                <ModelSelect
+                  {...props}
+                  connections={list}
+                  value={current.assistantModel}
+                  empty={t('setup.ai.models.choose')}
+                  onChange={(value) => value && edit({ assistantModel: value })}
+                />
+              )}
+            </Field>
+          </section>
+
+          <Disclosure label={t('setup.ai.models.more')} startOpen={customized}>
+            <div className="stack-24 model-settings">
+              <EffortField
+                label={t('setup.ai.models.assistantEffort')}
                 connections={list}
                 value={current.assistantModel}
                 onChange={(value) => value && edit({ assistantModel: value })}
               />
               <ModelFields
+                pair
                 label={t('setup.ai.models.background')}
                 hint={t('setup.ai.models.backgroundHint')}
                 empty={t('setup.ai.models.sameAsAssistant')}
@@ -303,22 +352,22 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
                 value={current.backgroundModel}
                 onChange={(value) => edit({ backgroundModel: value })}
               />
+              <ModelFields
+                pair
+                label={t('setup.ai.models.judge')}
+                hint={t('setup.ai.models.judgeHint')}
+                empty={
+                  recommendedName
+                    ? t('setup.ai.models.recommended', { name: recommendedName })
+                    : t('setup.ai.models.recommendedNone')
+                }
+                connections={list}
+                value={current.judgeModel}
+                onChange={(value) => edit({ judgeModel: value })}
+              />
+              <VoiceSection connections={list} value={current} onChange={edit} />
             </div>
-            <ModelFields
-              label={t('setup.ai.models.judge')}
-              hint={t('setup.ai.models.judgeHint')}
-              empty={
-                recommendedName
-                  ? t('setup.ai.models.recommended', { name: recommendedName })
-                  : t('setup.ai.models.recommendedNone')
-              }
-              connections={list}
-              value={current.judgeModel}
-              onChange={(value) => edit({ judgeModel: value })}
-            />
-          </section>
-
-          <VoiceSection connections={list} value={current} onChange={edit} />
+          </Disclosure>
 
           <Disclosure label={t('setup.ai.test.title')}>
             <ModelTest connections={list} />
@@ -593,12 +642,8 @@ function WindowField({
   );
 }
 
-// The kinds of connection, each with the key of its title.
-const GROUPS: { title: 'subscription' | 'apiKey' | 'server'; kind: Provider['kind'] }[] = [
-  { title: 'subscription', kind: 'subscription' },
-  { title: 'apiKey', kind: 'api_key' },
-  { title: 'server', kind: 'server' },
-];
+// The API key providers shown first; the others are under More providers.
+const COMMON = ['openai', 'anthropic', 'google', 'openrouter'];
 
 function AddConnectionDialog({
   open,
@@ -612,6 +657,8 @@ function AddConnectionDialog({
   const { t } = useTranslation();
   const providers = useProviders();
   const [provider, setProvider] = useState<Provider | null>(null);
+  // The provider came from More providers, which is still open after Back.
+  const [fromMore, setFromMore] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [busy, setBusy] = useState(false);
@@ -620,6 +667,7 @@ function AddConnectionDialog({
   useEffect(() => {
     if (!open) {
       setProvider(null);
+      setFromMore(false);
       setApiKey('');
       setBaseUrl('');
       setError(null);
@@ -644,6 +692,23 @@ function AddConnectionDialog({
     }
   };
 
+  const tiles = (shown: (item: Provider) => boolean) => (
+    <div className="tiles">
+      {providers.data?.filter(shown).map((item) => (
+        <Button
+          key={item.id}
+          className="tile"
+          onClick={() => {
+            setProvider(item);
+            setFromMore(item.kind !== 'subscription' && !COMMON.includes(item.id));
+          }}
+        >
+          {item.label}
+        </Button>
+      ))}
+    </div>
+  );
+
   return (
     <Dialog
       open={open}
@@ -652,20 +717,22 @@ function AddConnectionDialog({
     >
       {!provider ? (
         <div className="stack-24">
-          {GROUPS.map((group) => (
-            <div key={group.kind} className="stack-8">
-              <h3 className="label">{t(`setup.ai.add.groups.${group.title}`)}</h3>
-              <div className="tiles">
-                {providers.data
-                  ?.filter((item) => item.kind === group.kind)
-                  .map((item) => (
-                    <Button key={item.id} className="tile" onClick={() => setProvider(item)}>
-                      {item.label}
-                    </Button>
-                  ))}
-              </div>
+          <div className="stack-8">
+            <h3 className="label">{t('setup.ai.add.groups.subscription')}</h3>
+            <p className="supporting">{t('setup.ai.add.subscriptionHint')}</p>
+            {tiles((item) => item.kind === 'subscription')}
+          </div>
+          <div className="stack-8">
+            <h3 className="label">{t('setup.ai.add.groups.apiKey')}</h3>
+            {tiles((item) => COMMON.includes(item.id))}
+          </div>
+          <Disclosure label={t('setup.ai.add.more')} startOpen={fromMore}>
+            {tiles((item) => item.kind === 'api_key' && !COMMON.includes(item.id))}
+            <div className="stack-8">
+              <h3 className="label">{t('setup.ai.add.groups.server')}</h3>
+              {tiles((item) => item.kind === 'server')}
             </div>
-          ))}
+          </Disclosure>
         </div>
       ) : (
         <div className="stack">
@@ -683,7 +750,20 @@ function AddConnectionDialog({
             </Field>
           )}
           {provider.kind !== 'subscription' && (
-            <Field label={provider.kind === 'server' ? t('setup.ai.add.apiKeyOptional') : t('setup.ai.add.apiKey')}>
+            <Field
+              label={provider.kind === 'server' ? t('setup.ai.add.apiKeyOptional') : t('setup.ai.add.apiKey')}
+              hint={
+                <>
+                  {provider.keyUrl && (
+                    <>
+                      <OutLink href={provider.keyUrl}>{t('setup.ai.add.getKey', { name: provider.label })}</OutLink>
+                      <br />
+                    </>
+                  )}
+                  {t('setup.ai.add.keyKept')}
+                </>
+              }
+            >
               {(props) => (
                 <input
                   {...props}
