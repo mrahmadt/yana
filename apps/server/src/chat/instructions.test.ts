@@ -351,6 +351,30 @@ describe('conversationOf', () => {
     ]);
   });
 
+  it('gives a file read whose part is still in view the file it read, so that it stays a call', () => {
+    const read = (id: string) => ({
+      id,
+      name: 'file_read',
+      status: 'done',
+      summary: 'Read notes.txt',
+      file: { id: 'f1', name: 'notes.txt', kind: 'text' },
+    });
+    const reply = {
+      ...message('assistant', 'Here.', '09:00'),
+      tools: [read('c1'), read('c2')],
+      results: { c1: 'The notes say hello.' },
+    };
+    const turns = conversationOf([message('user', 'Read it', '09:00'), reply], 'UTC', 1000, new Set(['file_read']));
+    expect(turns.at(-1)).toEqual({
+      role: 'assistant',
+      content: 'Here.',
+      tools: [
+        { name: 'file_read', input: { id: 'f1' }, result: 'The notes say hello.' },
+        { name: 'file_read', result: 'Read notes.txt' },
+      ],
+    });
+  });
+
   it('gives a reply the calls of the offered tools that ended, and counts a reply that only called tools', () => {
     const call = (id: string, status = 'done', name = 'remember') => ({ name, status, summary: `Saved ${id}` });
     const reply = {
