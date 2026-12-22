@@ -32,6 +32,7 @@ import { OpenWorkService } from './open-work/open-work.service';
 import { PlaceRoutinesController, PlacesController, PlacesSettingsController } from './places/places.controller';
 import { PlacesService } from './places/places.service';
 import { PlaceTriggers } from './places/triggers';
+import { PluginCatalogService } from './plugins/catalog';
 import { PluginsController, SignInBackController } from './plugins/plugins.controller';
 import { PluginsService } from './plugins/plugins.service';
 import { SignInService } from './plugins/sign-in';
@@ -142,6 +143,7 @@ export class AppModule {
         PlacesService,
         PlaceTriggers,
         PluginsService,
+        PluginCatalogService,
         SignInService,
         AboutYouSuggestions,
         FactsService,

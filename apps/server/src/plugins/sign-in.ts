@@ -17,6 +17,7 @@ import { pluginAccounts, pluginSignIns } from '../db/schema';
 import { RemoteAccessService } from '../remote/remote.service';
 import type { SecretBox } from '../secret-box';
 import { CONFIG, DB, SECRET_BOX } from '../tokens';
+import { PluginCatalogService } from './catalog';
 import { type Access, guardedFetch, ServerProblem, SignInNeeded, SignInRenewed } from './mcp';
 
 // Where a service sends the person back after they signed in.
@@ -103,6 +104,7 @@ export class SignInService {
     @Inject(SECRET_BOX) private readonly box: SecretBox,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(RemoteAccessService) private readonly remote: RemoteAccessService,
+    @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
   ) {}
 
   private get loopback() {
@@ -147,6 +149,10 @@ export class SignInService {
       );
     }
     const page = kept.link ? URL.parse(kept.link) : null;
+    const known = this.catalog.signIn(address);
+    if (page && known && 'link' in known)
+      for (const [name, value] of Object.entries(known.link ?? {}))
+        if (!page.searchParams.has(name)) page.searchParams.set(name, value);
     if (!page || !(page.protocol === 'https:' || (this.loopback && page.protocol === 'http:')))
       throw new ServerProblem('signIn', `${hostOf(address)} did not give a sign-in page.`);
     await this.db.delete(pluginSignIns).where(lt(pluginSignIns.expiresAt, new Date()));

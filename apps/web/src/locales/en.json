@@ -2470,8 +2470,6 @@
   },
   "plugins": {
     "title": "Plugins",
-    "samples": "The catalog comes later. These sample plugins show what it will hold; they cannot be installed yet. Write your own skills under Yours.",
-    "sample": "A sample of the catalog that comes later. It cannot be installed yet.",
     "back": "Back to Plugins",
     "notFound": "This plugin no longer exists.",
     "by": "By <name>{{publisher}}</name>",
@@ -2495,8 +2493,8 @@
       "server": "Not reviewed"
     },
     "tierText": {
-      "verified": "Published by the service itself and reviewed for the Yana catalog.",
-      "community": "Reviewed for the Yana catalog. Not published by the service itself.",
+      "verified": "Published by the service itself. Yana checked who publishes it and how it connects, not everything it does.",
+      "community": "Not published by the service itself. Yana checked how it connects, not everything it does.",
       "own": "You wrote this plugin. It is not in the Yana catalog.",
       "github": "Added from GitHub. Yana has not reviewed it: read what it does before you give it to an assistant.",
       "server": "A server you added by its address. Yana has not reviewed it: its tools ask you first until you allow them."
@@ -2525,18 +2523,7 @@
     },
     "includes": {
       "title": "What it includes",
-      "toolsOf_one": "{{name}}: {{count}} tool",
-      "toolsOf_other": "{{name}}: {{count}} tools",
-      "reads": "Reads",
-      "writes": "Changes",
-      "view": "Interactive view",
-      "inComputer": "Runs in the computer",
       "instructions": "Instructions",
-      "runs": {
-        "home": "This server is on your home network.",
-        "computer": "This server runs in the assistant’s computer."
-      },
-      "account": "It needs an account at the service.",
       "unused": "Parts that Yana does not use: {{parts}}.",
       "files_one": "{{count}} file",
       "files_other": "{{count}} files"
@@ -2550,8 +2537,7 @@
     },
     "about": {
       "title": "About",
-      "version": "Version",
-      "updated": "Updated",
+      "homepage": "Home page",
       "source": "Source",
       "license": "Licence",
       "sourceLink": "<address>{{address}}</address> ↗",
@@ -2711,6 +2697,26 @@
         "incomplete": "Can’t be used from here: the package gives no full address. Add it with Server by address.",
         "address": "Can’t be used: it needs a public https address and a connection type that Yana supports."
       }
+    },
+    "catalog": {
+      "needs": {
+        "self": "Sign in",
+        "app": "Needs your own app",
+        "key": "Needs a key",
+        "none": "No account needed"
+      },
+      "how": {
+        "self": "You connect it by signing in to your account there.",
+        "app": "You connect it with the client ID of an app that you make there, then sign in.",
+        "key": "You connect it with a key that you make there.",
+        "none": "It works without an account."
+      },
+      "appHelp": "Make your app first: <page>open the guide at <host>{{host}}</host></page>.",
+      "keyHelp": "Make a key first: <page>open the page at <host>{{host}}</host></page>.",
+      "added": "Added",
+      "open": "Open",
+      "missing": "Yana could not read the plugin catalog yet. Check this server’s internet connection and try again in a minute.",
+      "again": "Try again"
     }
   },
   "screen": {
