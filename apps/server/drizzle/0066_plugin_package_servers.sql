@@ -1,0 +1,1 @@
+ALTER TABLE "plugins" ADD COLUMN "servers" jsonb DEFAULT '[]'::jsonb NOT NULL;

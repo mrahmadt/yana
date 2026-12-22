@@ -11,6 +11,7 @@ export default interface Resources {
       "unreachable": "Yana could not be reached. Check your connection and try again."
     },
     "app": {
+      "reload": "Reload",
       "starting": "Loading"
     },
     "assistantSettings": {
@@ -640,8 +641,7 @@ export default interface Resources {
         "notes": "From earlier notes",
         "person": "Added by you"
       },
-      "title": "Memory",
-      "unsaved": "Unsaved changes"
+      "title": "Memory"
     },
     "needsSetup": {
       "newLink": "To get a new link, run this in the Yana folder on the server:",
@@ -739,7 +739,6 @@ export default interface Resources {
         "keySavedHint": "A key is saved. Enter a new one to replace it.",
         "loading": "Loading…",
         "remove": "Remove key",
-        "save": "Save key",
         "usingGoogle": "Addresses are looked up with Google.",
         "usingOsm": "Addresses are looked up with OpenStreetMap, which is free. Add a Google key for better results."
       }
@@ -796,7 +795,7 @@ export default interface Resources {
       "github": {
         "add": "Add",
         "address": "Address",
-        "addressHint": "A public repository or a folder in it, as https://github.com/owner/repository. Each folder with a SKILL.md becomes a skill.",
+        "addressHint": "A public repository or a folder in it, as https://github.com/owner/repository. Yana reads its skills and the servers it names, or lists its plugins if it has many.",
         "at": "By <name>{{publisher}}</name>, at commit <commit>{{commit}}</commit>",
         "files_one": "{{count}} file beside it",
         "files_other": "{{count}} files beside it",
@@ -822,11 +821,46 @@ export default interface Resources {
         "view": "Interactive view",
         "writes": "Changes"
       },
+      "list": {
+        "back": "Back to the list",
+        "elsewhere": "Can’t be added: Yana can’t read it from GitHub.",
+        "from": "Kept in <name>{{from}}</name>",
+        "more_one": "The list is longer than Yana reads; only the first plugin is here.",
+        "more_other": "The list is longer than Yana reads; only the first {{count}} plugins are here.",
+        "none": "No plugin in this list matches.",
+        "search": "Search this list",
+        "shown_one": "Showing {{shown}} of {{count}} plugin. Search to find the others.",
+        "shown_other": "Showing {{shown}} of {{count}} plugins. Search to find the others.",
+        "title_one": "{{count}} plugin in this repository’s list",
+        "title_other": "{{count}} plugins in this repository’s list",
+        "view": "View",
+        "viewLabel": "View {{name}}"
+      },
       "more": "More actions for {{name}}",
       "notFound": "This plugin no longer exists.",
       "ofAssistant": {
         "intro": "The plugins {{name}} uses.",
         "open": "Open Plugins"
+      },
+      "package": {
+        "connect": "Connect",
+        "connectLabel": "Connect {{name}}",
+        "connected": "Connected",
+        "give_one": "Give it to this assistant",
+        "give_other": "Give it to these assistants",
+        "later": "Nothing is connected when you add this. You connect each server on the plugin’s page.",
+        "open": "Open",
+        "openLabel": "Open {{name}}",
+        "problem": {
+          "address": "Can’t be used: it needs a public https address and a connection type that Yana supports.",
+          "incomplete": "Can’t be used from here: the package gives no full address. Add it with Server by address.",
+          "local": "Can’t be used: it runs on a computer."
+        },
+        "skills": "Skills",
+        "stay": "These servers stay connected: <names>{{names}}</names>. Remove each on its own page.",
+        "text": "Connect the ones you want to use. Each server is connected once, and every plugin that names it can use it.",
+        "title": "Servers",
+        "without": "Not used yet by <names>{{names}}</names>."
       },
       "parts": {
         "agents": "agents",
@@ -875,6 +909,8 @@ export default interface Resources {
         "title": "Server by address",
         "tools": "Tools"
       },
+      "serverCount_one": "{{count}} server",
+      "serverCount_other": "{{count}} servers",
       "signIn": {
         "action": "Sign in to {{host}}",
         "againTitle": "Sign in again to {{host}}",
@@ -1401,6 +1437,13 @@ export default interface Resources {
       "title": "Activity",
       "waiting": "Waiting for the AI service"
     },
+    "saveBar": {
+      "discard": "Discard changes",
+      "keep": "Keep editing",
+      "leaveText": "You have not saved the changes on this page. If you leave now, they are lost.",
+      "leaveTitle": "Discard your changes?",
+      "unsaved": "Unsaved changes"
+    },
     "savedReplies": {
       "back": "Back to saved replies",
       "changed": "This reply changed. Reopen the chat and try again.",
@@ -1490,8 +1533,7 @@ export default interface Resources {
         "placeholder": "For example: I work as a product manager and have two kids. I write in Arabic and English.",
         "spaceIntro": "The assistants of {{name}} read these notes after your general About you. Write here what only matters in {{name}}, such as your job and team for a Work space.",
         "spacePlaceholder": "For example: I lead the product team of six people. Our weekly planning is on Sunday.",
-        "undo": "Undo",
-        "unsaved": "Unsaved changes"
+        "undo": "Undo"
       },
       "assistantsIn": "Assistants in {{name}}",
       "back": "Back",
@@ -1514,7 +1556,6 @@ export default interface Resources {
         },
         "memory": "Memory (GB)",
         "memoryHint": "2 to {{max}}, in steps of 0.5",
-        "save": "Save settings",
         "sizeIntro": "Each assistant uses this size unless its Computer settings choose another. This server has {{cpus}} CPUs and {{memory}} GB of memory for computers.",
         "sizeTitle": "Default size",
         "sizes": {
@@ -1564,7 +1605,6 @@ export default interface Resources {
         },
         "loading": "Loading assistant effort…",
         "reset": "Reset to Yana defaults",
-        "save": "Save effort settings",
         "tooHigh": "Choose a default level that is not above the highest level.",
         "wholeNumber": "Enter a whole number from {{min}} to {{max}}.",
         "yanaDefault": "Yana default: {{value}}"
@@ -1655,7 +1695,6 @@ export default interface Resources {
         "name": "Your name",
         "nameHint": "Your assistants call you by it.",
         "photo": "Your photo",
-        "save": "Save profile",
         "serverTimeZone": "The server's time zone ({{zone}})",
         "timeZone": "Time zone",
         "timeZoneHint": "Used for times and routines, unless a space chooses another."
@@ -2127,7 +2166,6 @@ export default interface Resources {
         "otherWays": "Other ways",
         "recommended": "· Recommended",
         "saveContinue": "Save and continue",
-        "saveMethod": "Save access method",
         "serverName": "Server name: {{name}}",
         "unconfirmed": "The connection closed before Yana could confirm the change. Check the setting at the local address.",
         "useCloudAgain": "Use Yana Cloud again",

@@ -34,4 +34,6 @@ export type StepProps = {
   onLater?: () => void;
   // In Settings the same screens save in place.
   inSettings?: boolean;
+  // In Settings: the step was saved a moment ago.
+  justSaved?: boolean;
 };

@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import {
   app,
   BrowserWindow,
+  dialog,
   type IpcMainInvokeEvent,
   ipcMain,
   net,
@@ -21,6 +22,7 @@ import { closeNotes, showNote } from './notes';
 import { MIN_HEIGHT, MIN_WIDTH, placeWindow } from './place';
 import { allowPermission, linkTarget, noteOf, pageFile, serverOrigin } from './rules';
 import { readSettings, writeSettings } from './settings';
+import { text } from './text';
 import { createTray } from './tray';
 
 // Yana Desktop: the web screens of the person's own Yana server in a window of their own. The app's own pages (which
@@ -85,6 +87,23 @@ app.on('web-contents-created', (_event, contents) => {
     }
     openOutside(url);
     return { action: 'deny' };
+  });
+  // The page has unsaved changes (its save bar). Electron shows no question of its own: it would refuse to quit, reload
+  // or change the server without a word.
+  contents.on('will-prevent-unload', (event) => {
+    const window = BrowserWindow.fromWebContents(contents);
+    if (!window) return;
+    const choice = dialog.showMessageBoxSync(window, {
+      type: 'question',
+      message: text('saveBar.leaveTitle'),
+      detail: text('saveBar.leaveText'),
+      buttons: [text('saveBar.discard'), text('saveBar.keep')],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    // Here preventDefault lets the page go.
+    if (choice === 0) event.preventDefault();
+    else quitting = false;
   });
   contents.on('will-attach-webview', (event) => event.preventDefault());
 });
