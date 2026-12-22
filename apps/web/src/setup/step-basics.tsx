@@ -7,7 +7,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText, setupToken } from '../api';
 import { authClient, authErrorText } from '../auth';
 import { Loading } from '../components/loading';
-import { Button, Field, Notice } from '../components/ui';
+import { Button, Field, Notice, PasswordInput } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
 export function WelcomeStep({ onNext }: StepProps) {
@@ -139,10 +139,8 @@ export function AccountStep({ onNext, onBack }: StepProps) {
         </Field>
         <Field label={t('setup.basics.account.password')} hint={t('setup.basics.account.passwordHint')}>
           {(props) => (
-            <input
+            <PasswordInput
               {...props}
-              className="input"
-              type="password"
               autoComplete="new-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
