@@ -6,7 +6,10 @@ import { isPublicAddress } from '@app/search';
 import {
   Client,
   discoverOAuthServerInfo,
+  type ElicitResult,
   type OAuthClientProvider,
+  SdkError,
+  SdkErrorCode,
   StreamableHTTPClientTransport,
   UnauthorizedError,
 } from '@modelcontextprotocol/client';
@@ -18,6 +21,9 @@ import { z } from 'zod';
 
 // Each request to a server, at most; a tool's call as well.
 export const MCP_TIMEOUT_MS = 60_000;
+// How long a server that holds its call open waits for the person's answer, and such a call at most.
+export const HELD_QUESTION_MS = 10 * 60_000;
+export const HELD_CALL_MS = 2 * HELD_QUESTION_MS + MCP_TIMEOUT_MS;
 // A tool's schema, at most, in characters: a longer one is left out when the server is added.
 export const SCHEMA_MAX = 8_000;
 // The tools read from one server, at most.
@@ -30,7 +36,7 @@ export const DESCRIPTION_MAX = 1_024;
 const TOOL_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 
 // A server's words on one line, without control characters, cut to `max`.
-const plain = (text: string, max: number) => {
+export const plain = (text: string, max: number) => {
   const flat = text
     .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
     .replace(/\s+/g, ' ')
@@ -52,7 +58,7 @@ const blocked = () => Object.assign(new Error('blocked address'), { code: 'EBLOC
 // A fetch that connects only to public addresses: the lookup keeps public ones, and every connection to an address
 // written as numbers (which skips the lookup), redirects too, is checked. `allowLoopback`: the tests' servers on this
 // machine. `timeoutMs`: a whole request ends after it.
-export function guardedFetch(allowLoopback = false, timeoutMs?: number): typeof fetch {
+export function guardedFetch(allowLoopback = false, timeoutMs?: number, silenceMs?: number): typeof fetch {
   const allowed = (address: string) => isPublicAddress(address) || (allowLoopback && /^(127\.|::1$)/.test(address));
   const connector = buildConnector({
     lookup: (hostname, options, callback) =>
@@ -69,6 +75,8 @@ export function guardedFetch(allowLoopback = false, timeoutMs?: number): typeof 
     return !isIP(host) || allowed(host);
   };
   const agent = new Agent({
+    // A held call is silent while the person answers: longer than the five minutes that undici allows.
+    ...(silenceMs && { bodyTimeout: silenceMs, headersTimeout: silenceMs }),
     connect: (options, callback) => {
       if (!numbersOk(options.hostname)) return callback(blocked(), null);
       connector(options, callback);
@@ -114,27 +122,50 @@ export type Headers = Record<string, string>;
 export type Access = { headers: Headers; auth?: OAuthClientProvider };
 
 // A connection to a server. `name`: who the server says it is.
+// `held`: answers a question of a server that holds its call open; with it, the server is told that Yana takes
+// questions.
 export async function connect(
   address: string,
   access: Access,
   allowLoopback = false,
   signal?: AbortSignal,
+  held?: (params: unknown, signal: AbortSignal) => Promise<ElicitResult>,
 ): Promise<Client> {
-  const client = new Client({ name: 'Yana', version: '1' });
-  try {
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(address), {
-        fetch: guardedFetch(allowLoopback),
-        requestInit: { headers: access.headers },
-        ...(access.auth && { authProvider: access.auth }),
-      }),
-      { timeout: MCP_TIMEOUT_MS, ...(signal && { signal }) },
+  const open = async (mode: 'auto' | 'legacy') => {
+    const client = new Client(
+      { name: 'Yana', version: '1' },
+      {
+        versionNegotiation: { mode },
+        ...(held && { capabilities: { elicitation: { form: {}, url: {} } }, inputRequired: { autoFulfill: false } }),
+      },
     );
+    if (held)
+      client.setRequestHandler('elicitation/create', (request, { mcpReq }) => held(request.params, mcpReq.signal));
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(address), {
+          fetch: guardedFetch(allowLoopback, undefined, held && HELD_CALL_MS),
+          requestInit: { headers: access.headers },
+          ...(access.auth && { authProvider: access.auth }),
+        }),
+        { timeout: MCP_TIMEOUT_MS, ...(signal && { signal }) },
+      );
+      return client;
+    } catch (error) {
+      await client.close().catch(() => {});
+      throw error;
+    }
+  };
+  try {
+    // The newest protocol the server speaks, else the one with sessions. An older server may fail on the question
+    // which it speaks (as with HTTP 500): asked again as one.
+    return await open('auto').catch((error) => {
+      if (error instanceof SdkError && error.code === SdkErrorCode.EraNegotiationFailed) return open('legacy');
+      throw error;
+    });
   } catch (error) {
-    await client.close().catch(() => {});
     throw problemOf(error, address, Boolean(access.auth));
   }
-  return client;
 }
 
 // A signed-in account whose sign-in can no longer be refreshed: the person must sign in again.

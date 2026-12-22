@@ -1261,7 +1261,23 @@
       "done": "I’m done",
       "skip": "Skip"
     },
-    "screenPictureGone": "This picture of the screen is no longer kept."
+    "screenPictureGone": "This picture of the screen is no longer kept.",
+    "question": {
+      "title": "<server>{{server}}</server> asks you",
+      "formText": "Yana sends your answers to this server, not to the assistant. The server’s reply may repeat them.",
+      "pageText": "Open the page, do what it asks, then come back and press Done.",
+      "noPasswords": "Don’t type passwords here.",
+      "messageCounts": "Sending a message counts as Cancel.",
+      "waitsShort": "It waits for up to 10 minutes. Sending a message counts as Cancel.",
+      "open": "Open {{host}}",
+      "optional": "{{label}} (optional)",
+      "choose": "Choose…",
+      "missing": "Answer this.",
+      "invalid": "Check this answer.",
+      "send": "Send",
+      "done": "Done",
+      "decline": "Decline"
+    }
   },
   "groups": {
     "title": "Groups",

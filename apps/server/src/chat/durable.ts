@@ -137,9 +137,10 @@ export async function wakeApproval(tx: pg.ClientBase, workflowId: string, approv
 export const isMissingWorkflow = (error: unknown) => error instanceof DBOSErrors.DBOSNonExistentWorkflowError;
 
 // Waits in a reply's workflow for that answer, until `deadline` (epoch milliseconds); null when none came by then.
-// DBOS saves what it received, so a recovered reply gets the same answer.
+// DBOS saves what it received, so a recovered reply gets the same answer. An answer whose signal from the database was
+// lost, as while the connection for them is made again, is found within two seconds rather than DBOS's ten.
 export const waitApproval = (approvalId: string, deadline: number) =>
-  DBOS.recv<{ answered: true }>(approvalTopic(approvalId), { deadlineEpochMS: deadline });
+  DBOS.recv<{ answered: true }>(approvalTopic(approvalId), { deadlineEpochMS: deadline, pollingIntervalMs: 2_000 });
 
 // Ends a workflow that has not started yet or is running, as when the person stops a queued reply.
 export async function cancelReply(workflowId: string): Promise<void> {
