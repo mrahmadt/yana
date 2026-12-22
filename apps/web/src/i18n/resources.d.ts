@@ -271,6 +271,7 @@ export default interface Resources {
         "results": "Results",
         "run": "Run command",
         "searching": "Searching this chat…",
+        "showInChat": "Show in chat",
         "title": "Chat commands",
         "today": "Today",
         "tokenHeading": "Tokens",
