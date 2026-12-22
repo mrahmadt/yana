@@ -6,15 +6,16 @@ import { emptyChat, reduceChat } from './chat-state';
 import { chatsStreamOpen, listenToChats } from './events';
 import { onFileRemoved } from './removed-files';
 
-// The chat with one assistant: its messages, kept up to date while the page is open, and what the person can do in it.
-// Key its owner by user, space and assistant so a different chat starts from nothing.
-export function useChat(assistantId: string, spaceId: string) {
+// The chat with one assistant, or a group's (`group`, with the group's id): its messages, kept up to date while the
+// page is open, and what the person can do in it.
+// Key its owner by user, space and assistant or group so a different chat starts from nothing.
+export function useChat(assistantId: string, spaceId: string, group = false) {
   const [state, dispatch] = useReducer(reduceChat, emptyChat);
   const [busy, setBusy] = useState(false);
   // Why the last send, stop or try again did not work.
   const [problem, setProblem] = useState<string | null>(null);
   const reload = useRef<() => void>(() => {});
-  const path = `/api/assistants/${assistantId}/chat?spaceId=${spaceId}`;
+  const path = group ? `/api/groups/${assistantId}/chat` : `/api/assistants/${assistantId}/chat?spaceId=${spaceId}`;
 
   useEffect(() => {
     const feed = chatFeed({ load: () => chatSnapshot<ChatView>(path), dispatch });
@@ -64,14 +65,15 @@ export function useChat(assistantId: string, spaceId: string) {
   }, []);
 
   const send = useCallback(
-    // `files`: the ids of the files that go with the message, from the assistant's Files.
-    (text: string, files: string[] = []) =>
+    // `files`: the ids of the files that go with the message, from the assistant's Files. `replyTo`, in a group's
+    // chat: the reply that the message answers.
+    (text: string, files: string[] = [], replyTo?: string) =>
       act(async () => {
         // `reply` is null when the message waits for a reply that is being written.
         const sent = await api<{ message: ChatMessage; reply: ChatMessage | null }>(
           'POST',
           `/api/chats/${chatId}/messages`,
-          files.length > 0 ? { text, files } : { text },
+          { text, ...(files.length > 0 && { files }), ...(replyTo && { replyTo }) },
         );
         return [sent.message, sent.reply];
       }),
@@ -129,14 +131,14 @@ export function useChat(assistantId: string, spaceId: string) {
     try {
       dispatch({
         type: 'earlier',
-        view: await api<ChatView>('GET', `${path}&before=${oldest}`),
+        view: await api<ChatView>('GET', `${path}${group ? '?' : '&'}before=${oldest}`),
       });
     } catch (error) {
       setProblem(errorText(error));
     } finally {
       setLoadingEarlier(false);
     }
-  }, [path, oldest]);
+  }, [path, group, oldest]);
 
   // Reads the chat again, as after a file of its messages was deleted elsewhere.
   const reloadChat = useCallback(() => reload.current(), []);

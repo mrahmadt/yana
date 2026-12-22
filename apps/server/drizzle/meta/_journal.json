@@ -435,6 +435,27 @@
       "when": 1797885481834,
       "tag": "0061_plugin_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797888347260,
+      "tag": "0062_group_turns",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797892072718,
+      "tag": "0063_plugin_sign_ins",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1797910794914,
+      "tag": "0064_group_chosen",
+      "breakpoints": true
     }
   ]
 }

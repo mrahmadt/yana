@@ -5,5 +5,8 @@
   "DefaultBrowserSettingEnabled": false,
   "BrowserSignin": 0,
   "PromotionsEnabled": false,
-  "RestoreOnStartup": 1
+  "RestoreOnStartup": 1,
+  "DownloadDirectory": "/home/yana/Downloads",
+  "PromptForDownloadLocation": false,
+  "DownloadRestrictions": 0
 }
