@@ -557,6 +557,7 @@ export default interface Resources {
       "replyingTo": "Replying to {{name}}:",
       "replyingToFormer": "Replying to an assistant that left the group:",
       "secret": "The assistants in this group would see it, and it would stay in this chat.",
+      "summarized": "Earlier messages are summarized for the assistants.",
       "title": "Groups",
       "waiting": "Sent. {{name}} finishes first.",
       "wholeQuestion": "Whole question"

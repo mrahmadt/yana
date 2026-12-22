@@ -4238,23 +4238,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       await this.db.update(chats).set({ searchThrough: fitted.throughSeq }).where(eq(chats.id, run.chatId));
     if (assistant.chatSearch === 'semantic' && mode === 'advanced' && (summary || fitted.throughSeq))
       this.search.schedule(assistant.id);
-    // A group's chat is not summarized yet.
-    if (!group)
-      run.summary = {
-        chatId: run.chatId,
-        userId: person.id,
-        assistantId: assistant.id,
-        assistant: assistant.name,
-        person: firstName,
-        zone,
-        replyId: run.id,
-        replySeq: run.seq,
-        attempt: run.attempt,
-        room,
-        fixed: cost(system) + cost(toolsText),
-        multiplier,
-        memory: mode,
-      };
+    // In a group, the member whose reply this is; memory has no part in a group's chat yet.
+    run.summary = {
+      chatId: run.chatId,
+      userId: person.id,
+      assistantId: assistant.id,
+      assistant: assistant.name,
+      person: firstName,
+      zone,
+      replyId: run.id,
+      replySeq: run.seq,
+      attempt: run.attempt,
+      room,
+      fixed: cost(system) + cost(toolsText),
+      multiplier,
+      memory: group ? 'off' : mode,
+      ...(group && { group }),
+    };
     conversation.push(...going);
     // The page reads together may take half of what is left once the conversation is in, in characters at this count.
     const leftAfter = left + TOOL_ROOM - conversation.reduce((sum, turn) => sum + turnCost(turn, cost), 0);

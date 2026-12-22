@@ -2,6 +2,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ChatEvent, ChatMessage, GroupView } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { SummaryService } from '../src/chat/summary';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -14,6 +15,8 @@ const MONEY = 'Rules of Money: watch my budget.';
 const GUIDE = 'Rules of Guide: show me the city.';
 // How the request that chooses who answers an unnamed message begins.
 const SELECTOR = 'You choose which assistants answer';
+// And the request that writes the summary of a long chat.
+const SUMMARY = 'You write the summary of';
 
 type Ask = { assistant: string; question: string };
 type Step = { text: string; asks?: Ask[] } | { hold: true } | { fail: number };
@@ -33,6 +36,7 @@ async function startFakeAi() {
       [MONEY, []],
       [GUIDE, []],
       [SELECTOR, []],
+      [SUMMARY, []],
     ]),
     requests: [] as { who: string; body: Request }[],
     held: false,
@@ -63,7 +67,7 @@ async function startFakeAi() {
     request.on('end', () => {
       const parsed = JSON.parse(body);
       const system = String(parsed.messages?.[0]?.content ?? '');
-      const who = [NORA, TRAVEL, MONEY, GUIDE, SELECTOR].find((rules) => system.includes(rules)) ?? '';
+      const who = [NORA, TRAVEL, MONEY, GUIDE, SELECTOR, SUMMARY].find((rules) => system.includes(rules)) ?? '';
       if (who) state.requests.push({ who, body: parsed });
       const next = who ? state.scripts.get(who)?.shift() : undefined;
       if (next && 'fail' in next) {
@@ -1295,5 +1299,66 @@ describe('what is new in a group', () => {
     await vi.waitFor(() => expect(told()).toBe(3));
     expect((await owner.request('DELETE', `/api/groups/${fresh.id}`)).status).toBe(204);
     await vi.waitFor(() => expect(told()).toBe(4));
+  });
+});
+
+describe('a long group chat', () => {
+  const windowIs = (tokens: number | null) =>
+    yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $1::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb`,
+      [tokens],
+    );
+  afterAll(() => windowIs(null));
+
+  it('is summarized with each member’s name, and its members go on from the summary', async () => {
+    const long = await group('Long', [travel, money]);
+    await windowIs(16_000);
+    for (let i = 0; i < 40; i++)
+      await yana.db.pool.query(
+        `insert into messages (chat_id, role, text, assistant_id, speakers)
+         values ($1, 'user', $2, null, $4::jsonb), ($1, 'assistant', $3, $5, null)`,
+        [
+          long.chatId,
+          `Question ${i} ${'q'.repeat(300)}`,
+          `Answer ${i} ${'a'.repeat(300)}`,
+          JSON.stringify([i % 2 ? money : travel]),
+          i % 2 ? money : travel,
+        ],
+      );
+    // Written in pieces, as the model's room asks.
+    const summary = { text: '2026-12-22: Omar asked forty questions; Travel and Money answered.' };
+    script(SUMMARY, summary, summary, summary);
+    script(TRAVEL, { text: 'One more answer.' });
+    script(MONEY, { text: 'And mine.' });
+    expect((await say('@Travel @Money and one more', long.chatId)).status).toBe(201);
+    await quiet(long.chatId);
+    await vi.waitFor(async () => {
+      await yana.app.get(SummaryService).settled(long.chatId);
+      const { rows } = await yana.db.pool.query('select text from chat_summaries where chat_id = $1', [long.chatId]);
+      expect(rows.map((row) => row.text)).toEqual([
+        '2026-12-22: Omar asked forty questions; Travel and Money answered.',
+      ]);
+    });
+    ai.scripts.get(SUMMARY)?.splice(0);
+    const written = requestsOf(SUMMARY).at(0);
+    expect(written?.messages[0]?.content).toContain(
+      'group chat "Long" between Omar and several assistants (Travel, Money)',
+    );
+    const given = requestsOf(SUMMARY).flatMap(
+      (each) => JSON.parse(each.messages[1]?.content ?? '{}').messages as { who: string; text: string }[],
+    );
+    expect(new Set(given.map((line) => line.who))).toEqual(new Set(['Omar', 'Travel', 'Money']));
+    expect(given.find((line) => line.text.startsWith('Answer 1 '))?.who).toBe('Money');
+    // The turn that was going on stays word for word.
+    expect(JSON.stringify(given)).not.toContain('and one more');
+    // The page learns where the summary ends, and the next reply reads the summary.
+    const view = (await owner.get(`/api/groups/${long.id}/chat`)).json;
+    expect(view.summary?.throughSeq).toBeGreaterThan(0);
+    script(MONEY, { text: 'Still here.' });
+    await answered('@Money are you there?', long.chatId);
+    const system = requestsOf(MONEY).at(-1)?.messages[0]?.content ?? '';
+    expect(system).toContain('<summary>\n2026-12-22: Omar asked forty questions');
+    expect(readBy(MONEY)).not.toContain('Question 0 ');
+    expect(readBy(MONEY)).toContain('@Money are you there?');
   });
 });

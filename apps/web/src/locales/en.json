@@ -1320,6 +1320,7 @@
     "wholeQuestion": "Whole question",
     "lastReply": "Six replies to one message is the most. Send a message to go on.",
     "waiting": "Sent. {{name}} finishes first.",
+    "summarized": "Earlier messages are summarized for the assistants.",
     "formerMember": "An assistant that left the group",
     "replyTo": "Reply to {{name}}",
     "replyToFormer": "Reply to an assistant that left the group",
