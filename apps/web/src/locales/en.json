@@ -2013,7 +2013,7 @@
   "vault": {
     "title": "Vault",
     "intro": "Keys, logins, cards and details that {{name}}’s assistants can use for you without seeing them. Only you can see this vault.",
-    "notYet": "Your assistants can use services with your API keys, give your command variables to the commands on their computers, and read your contacts. Logins and cards come in later versions of Yana; until then they stay sealed here, and hidden from your assistants.",
+    "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts and sign in to sites with your logins, without seeing a password. Authenticator codes and cards come in later versions of Yana; until then they stay sealed here.",
     "add": "Add",
     "loading": "Loading the vault…",
     "loadFailed": "Couldn’t load the vault. Check your connection and try again.",

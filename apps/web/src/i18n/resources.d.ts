@@ -2657,7 +2657,7 @@ export default interface Resources {
       "more": "More actions for {{title}}",
       "noMatches": "No items match",
       "noMatchesHint": "Try another word.",
-      "notYet": "Your assistants can use services with your API keys, give your command variables to the commands on their computers, and read your contacts. Logins and cards come in later versions of Yana; until then they stay sealed here, and hidden from your assistants.",
+      "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts and sign in to sites with your logins, without seeing a password. Authenticator codes and cards come in later versions of Yana; until then they stay sealed here.",
       "note": {
         "addTitle": "Add a secure note",
         "detail": "Only you can see it",
