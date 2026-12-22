@@ -833,6 +833,11 @@ a {
   padding-inline-end: var(--control-touch-target);
 }
 
+/* Edge draws an eye of its own. */
+.password-field > .input::-ms-reveal {
+  display: none;
+}
+
 .password-field > .icon-button {
   position: absolute;
   inset-block-start: 50%;
@@ -844,6 +849,7 @@ a {
 
 .server-command {
   color: var(--color-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 .server-command > span {

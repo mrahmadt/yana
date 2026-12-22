@@ -68,7 +68,14 @@ export function PasswordInput(props: Omit<ComponentProps<'input'>, 'type' | 'cla
   const label = shown ? t('common.hidePassword') : t('common.showPassword');
   return (
     <div className="password-field">
-      <input {...props} className="input" type={shown ? 'text' : 'password'} autoCapitalize="none" spellCheck={false} />
+      <input
+        {...props}
+        className="input"
+        type={shown ? 'text' : 'password'}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+      />
       <button type="button" className="icon-button" aria-label={label} title={label} onClick={() => setShown(!shown)}>
         {shown ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
       </button>
