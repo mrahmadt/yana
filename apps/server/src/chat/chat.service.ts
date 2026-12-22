@@ -1477,7 +1477,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   private async endJob(row: JobRow): Promise<boolean> {
     if (row.status !== 'running') return false;
     await this.jobs.stop(row);
-    return this.jobEnded(row, { status: 'stopped', exitCode: null, output: '' });
+    if (await this.jobEnded(row, { status: 'stopped', exitCode: null, output: '' })) return true;
+    // The look at the jobs saw it stopped first.
+    const [now] = await this.db
+      .select({ status: computerJobs.status })
+      .from(computerJobs)
+      .where(eq(computerJobs.id, row.id));
+    return now?.status === 'stopped';
   }
 
   // Stop on a background ask's line: it ends without a notice, and its item leaves the open work.

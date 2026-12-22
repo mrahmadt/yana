@@ -376,7 +376,7 @@ describe('asking another assistant', () => {
       name: 'computer_run',
       offset: 0,
       status: 'done',
-      summary: 'Running in the background: `npm run build`',
+      summary: 'In the background: `npm run build`',
       computer: {
         command: 'npm run build',
         exitCode: null,
