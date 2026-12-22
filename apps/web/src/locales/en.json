@@ -1423,13 +1423,20 @@
     "title": "Settings",
     "back": "Back",
     "backTo": "Back to {{name}}",
-    "switchAssistant": "Switch assistant, current: {{name}}",
     "assistantsIn": "Assistants in {{name}}",
     "currentAssistant": "Current assistant",
     "groups": {
       "account": "Your account",
       "server": "This server"
     },
+    "contents": {
+      "assistant": "This assistant",
+      "space": "Details, vault, usage",
+      "account": "Sign-in, places, about you",
+      "server": "People, AI, backups"
+    },
+    "anotherAssistant": "Another assistant",
+    "anotherSpace": "Another space",
     "captions": {
       "assistant": "Applies to this assistant",
       "space": "Space",
@@ -1869,6 +1876,9 @@
     "navigation": "{{name}} navigation",
     "newAssistant": "New assistant",
     "newGroup": "New group",
+    "saved": "Saved",
+    "byYou": "You: {{text}}",
+    "byAssistant": "{{name}}: {{text}}",
     "listSeparator": ", ",
     "state": {
       "main": "main assistant",

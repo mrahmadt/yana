@@ -965,6 +965,7 @@ describe('Basic memory', () => {
       'places_list',
       'routine',
       'vault_ask_key',
+      'vault_contact',
       'vault_list',
       'vault_request',
       'web_fetch',
@@ -1005,6 +1006,7 @@ describe('Basic memory', () => {
       'remember',
       'routine',
       'vault_ask_key',
+      'vault_contact',
       'vault_list',
       'vault_request',
       'web_fetch',
@@ -1194,6 +1196,7 @@ describe('Advanced memory', () => {
       'remember',
       'routine',
       'vault_ask_key',
+      'vault_contact',
       'vault_list',
       'vault_request',
       'web_fetch',
@@ -2994,7 +2997,7 @@ describe('manual routine work', () => {
       ])
         expect(input).toContain(expected);
       expect(input).not.toContain('blue kite');
-      expect(offeredIn(request)).toEqual(['vault_list', 'vault_request', 'web_fetch']);
+      expect(offeredIn(request)).toEqual(['vault_contact', 'vault_list', 'vault_request', 'web_fetch']);
       expect((await admin.get(path)).json.routines[0].running).toBe(run.json.id);
       other.hold = false;
       other.reply = ['Regular reply.'];
@@ -3179,7 +3182,13 @@ describe('manual routine work', () => {
       const run = await admin.post(runs);
       await wait('complete');
       expect(ai.requests.length - before).toBe(2);
-      expect(offeredIn(ai.requests[before])).toEqual(['memory_search', 'vault_list', 'vault_request', 'web_fetch']);
+      expect(offeredIn(ai.requests[before])).toEqual([
+        'memory_search',
+        'vault_contact',
+        'vault_list',
+        'vault_request',
+        'web_fetch',
+      ]);
       expect(JSON.stringify(ai.requests[before]?.messages)).toContain('Prefers a sleeper train');
       expect(ai.requests.at(-1)?.tool_choice).toBe('none');
       expect(ai.requests.at(-1)?.messages.at(-1)?.content).not.toContain('Keep going');
@@ -4148,6 +4157,8 @@ describe('assistant states', () => {
     await page.ended(reply.id);
     const done = await listed();
     expect(done.newest).toMatchObject({ status: 'complete' });
+    // The side menu's line: the newest message with words.
+    expect(done.last).toMatchObject({ seq: reply.seq, role: 'assistant', text: expect.stringMatching(/./) });
     expect(isUnread(done.newest, done.read)).toBe(true);
 
     // Seen: other pages are told, and it is no longer news.

@@ -1626,6 +1626,8 @@ export default interface Resources {
         "spacePlaceholder": "For example: I lead the product team of six people. Our weekly planning is on Sunday.",
         "undo": "Undo"
       },
+      "anotherAssistant": "Another assistant",
+      "anotherSpace": "Another space",
       "assistantsIn": "Assistants in {{name}}",
       "back": "Back",
       "backTo": "Back to {{name}}",
@@ -1661,6 +1663,12 @@ export default interface Resources {
         "spec_one": "{{count}} CPU · {{memory}} GB of memory",
         "spec_other": "{{count}} CPUs · {{memory}} GB of memory",
         "tooBig": "This size does not fit this server. Choose fewer CPUs or less memory."
+      },
+      "contents": {
+        "account": "Sign-in, places, about you",
+        "assistant": "This assistant",
+        "server": "People, AI, backups",
+        "space": "Details, vault, usage"
       },
       "currentAssistant": "Current assistant",
       "effort": {
@@ -1841,7 +1849,6 @@ export default interface Resources {
         "timeZoneHint": "Routines and times of this space's assistants use it.",
         "yourTimeZone": "Your time zone ({{zone}})"
       },
-      "switchAssistant": "Switch assistant, current: {{name}}",
       "title": "Settings"
     },
     "setup": {
@@ -2328,12 +2335,15 @@ export default interface Resources {
       "accountMenu": "Account menu for {{name}}",
       "assistants": "Assistants",
       "assistantsOf": "{{name}}: assistants",
+      "byAssistant": "{{name}}: {{text}}",
+      "byYou": "You: {{text}}",
       "currentSpace": "Current space",
       "listSeparator": ", ",
       "loadingAssistants": "Loading assistants…",
       "navigation": "{{name}} navigation",
       "newAssistant": "New assistant",
       "newGroup": "New group",
+      "saved": "Saved",
       "serverSettings": "Server settings",
       "signOut": "Sign out",
       "spaceSettings": "Space settings",

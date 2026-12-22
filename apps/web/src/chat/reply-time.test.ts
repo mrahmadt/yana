@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { startI18n } from '../i18n';
-import { replyTime } from './reply-time';
+import { listTime, replyTime } from './reply-time';
 
 // 17 December 2026, 10:42 in Riyadh (UTC+3).
 const now = new Date('2026-12-17T07:42:00Z');
@@ -28,5 +28,17 @@ describe('replyTime', () => {
     expect(replyTime('2026-12-14T18:05:00Z', now, 'Asia/Riyadh', 'en-GB').full).toBe(
       'Monday, 14 December 2026 at 21:05',
     );
+  });
+});
+
+describe('listTime', () => {
+  const short = (iso: string) => listTime(iso, now, 'Asia/Riyadh', 'en-GB');
+
+  it('shows the time today, the weekday in the last week, then the date', () => {
+    expect(short('2026-12-16T22:30:00Z')).toBe('01:30');
+    expect(short('2026-12-16T15:40:00Z')).toBe('Wed');
+    expect(short('2026-12-11T09:00:00Z')).toBe('Fri');
+    expect(short('2026-12-10T09:00:00Z')).toBe('10 Dec');
+    expect(short('2025-03-02T06:00:00Z')).toBe('2 Mar 2025');
   });
 });

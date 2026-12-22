@@ -50,6 +50,7 @@ import { AiService } from '../ai/ai.service';
 import { ChatService } from '../chat/chat.service';
 import { ChatSearch } from '../chat/chat-search';
 import { ChatSnapshot } from '../chat/events';
+import { lastMessages } from '../chat/last-message';
 import { ComputersService } from '../computers/computers.service';
 import type { Db } from '../db';
 import { assistants, chats, messages, spaces, user } from '../db/schema';
@@ -80,7 +81,7 @@ const spaceView = (row: SpaceRow): SpaceView => ({
 });
 
 // What each assistant's chat holds for the sidebar: the chat, its newest reply and what the person has seen.
-type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'routineSeq' | 'deletedThrough'>;
+type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'routineSeq' | 'deletedThrough' | 'last'>;
 const NO_CHAT: Activity = { chatId: null, newest: null, read: { seq: 0, attempt: 0 } };
 
 const assistantView = (row: AssistantRow, mainId: string | null, activity: Activity = NO_CHAT): AssistantView => ({
@@ -538,12 +539,17 @@ export class AppController {
         { ...reply, ...(needsYou && { needsYou }) } as ReplyMark,
       ]),
     );
+    const last = await lastMessages(
+      this.db,
+      rows.map((row) => row.chatId),
+    );
     for (const row of rows)
       if (row.assistantId)
         found.set(row.assistantId, {
           chatId: row.chatId,
           ...(row.deletedThrough > 0 && { deletedThrough: row.deletedThrough }),
           newest: byChat.get(row.chatId) ?? null,
+          ...(last.has(row.chatId) && { last: last.get(row.chatId) }),
           ...(row.routineSeq > row.deletedThrough && { routineSeq: row.routineSeq }),
           read: {
             seq: row.readSeq,
