@@ -84,17 +84,21 @@ export function LoginAskCard({
                 {ask.reason}
               </p>
               {ask.kept.map((one) => (
-                <p key={one.id}>
-                  {t(one.expired ? 'chat.loginAsk.expired' : 'chat.loginAsk.kept', { name, title: one.title })}{' '}
-                  <Link to={`/settings/space/${ask.spaceId}/vault/${one.id}`}>{t('chat.loginAsk.open')}</Link>
-                  <Button
-                    busy={busy === one.id}
-                    disabled={busy !== null}
-                    onClick={() => void send(one.id, { use: one.id })}
-                  >
-                    {t('chat.loginAsk.use', { title: one.title })}
-                  </Button>
-                </p>
+                <div key={one.id} className="stack-8">
+                  <p>
+                    {t(one.expired ? 'chat.loginAsk.expired' : 'chat.loginAsk.kept', { name, title: one.title })}{' '}
+                    <Link to={`/settings/space/${ask.spaceId}/vault/${one.id}`}>{t('chat.loginAsk.open')}</Link>
+                  </p>
+                  <div>
+                    <Button
+                      busy={busy === one.id}
+                      disabled={busy !== null}
+                      onClick={() => void send(one.id, { use: one.id })}
+                    >
+                      {t('chat.loginAsk.use', { title: one.title })}
+                    </Button>
+                  </div>
+                </div>
               ))}
             </div>
           </div>
