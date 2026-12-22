@@ -1,4 +1,12 @@
-import { ApiKeyInputSchema, apiKeyProblems, NoteInputSchema, noteProblems, type VaultProblems } from '@app/contracts';
+import {
+  ApiKeyInputSchema,
+  apiKeyProblems,
+  LoginInputSchema,
+  loginProblems,
+  NoteInputSchema,
+  noteProblems,
+  type VaultProblems,
+} from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -31,8 +39,8 @@ export function SecretCaught({ name, onSave, onSend }: { name: string; onSave?: 
   );
 }
 
-// Saves what was caught in the vault: as an API key, which assistants can use without seeing it, or as a secure note,
-// which only the person sees.
+// Saves what was caught in the vault: as an API key or a login's password, which assistants can use without seeing it,
+// or as a secure note, which only the person sees.
 export function SaveSecretDialog({
   spaceId,
   value,
@@ -47,9 +55,10 @@ export function SaveSecretDialog({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const ids = useId();
-  const [kind, setKind] = useState<'apiKey' | 'note'>('apiKey');
+  const [kind, setKind] = useState<'apiKey' | 'login' | 'note'>('apiKey');
   const [title, setTitle] = useState('');
   const [address, setAddress] = useState('');
+  const [username, setUsername] = useState('');
   const [secret, setSecret] = useState(value);
   const [peek, setPeek] = useState(false);
   const [problems, setProblems] = useState<VaultProblems>({});
@@ -66,11 +75,15 @@ export function SaveSecretDialog({
     const body =
       kind === 'apiKey'
         ? { title: title.trim(), address: address.trim(), key: secret.trim(), sentAs: 'bearer' as const, note: '' }
-        : { title: title.trim(), text: secret };
+        : kind === 'login'
+          ? { title: title.trim(), address: address.trim(), username: username.trim(), password: secret.trim() }
+          : { title: title.trim(), text: secret };
     const found =
       kind === 'apiKey'
         ? apiKeyProblems(ApiKeyInputSchema.parse(body), false)
-        : noteProblems(NoteInputSchema.parse(body), false);
+        : kind === 'login'
+          ? loginProblems(LoginInputSchema.parse(body), null)
+          : noteProblems(NoteInputSchema.parse(body), false);
     setProblems(found);
     if (Object.keys(found).length > 0) return;
     setBusy(true);
@@ -90,7 +103,7 @@ export function SaveSecretDialog({
         {failed && <Notice tone="error">{failed}</Notice>}
         <fieldset className="plain-fieldset stack-8">
           <legend className="label">{t('chat.secret.saveAs')}</legend>
-          {(['apiKey', 'note'] as const).map((one) => (
+          {(['apiKey', 'login', 'note'] as const).map((one) => (
             <label key={one} className="check">
               <input type="radio" name={`${ids}-kind`} checked={kind === one} onChange={() => setKind(one)} />
               <span>
@@ -108,21 +121,37 @@ export function SaveSecretDialog({
           value={title}
           onChange={setTitle}
         />
-        {kind === 'apiKey' && (
+        {kind !== 'note' && (
           <TextField
             id={`${ids}-address`}
-            label={t('vault.form.address')}
-            hint={t('vault.form.addressHint')}
+            label={kind === 'login' ? t('vault.login.website') : t('vault.form.address')}
+            hint={kind === 'login' ? undefined : t('vault.form.addressHint')}
             problem={problem('address')}
             value={address}
             onChange={setAddress}
             input={{ dir: 'ltr', inputMode: 'url' }}
           />
         )}
+        {kind === 'login' && (
+          <TextField
+            id={`${ids}-username`}
+            label={t('vault.login.username')}
+            problem={null}
+            value={username}
+            onChange={setUsername}
+            input={{ dir: 'ltr', autoCapitalize: 'off', spellCheck: false }}
+          />
+        )}
         <TextField
           id={`${ids}-secret`}
-          label={kind === 'apiKey' ? t('vault.form.key') : t('vault.note.text')}
-          problem={problem(kind === 'apiKey' ? 'key' : 'text')}
+          label={
+            kind === 'apiKey'
+              ? t('vault.form.key')
+              : kind === 'login'
+                ? t('vault.login.password')
+                : t('vault.note.text')
+          }
+          problem={problem(kind === 'apiKey' ? 'key' : kind === 'login' ? 'password' : 'text')}
           value={secret}
           onChange={setSecret}
           input={{ type: peek ? 'text' : 'password', dir: 'ltr', spellCheck: false, className: 'input vault-mono' }}

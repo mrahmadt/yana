@@ -123,6 +123,7 @@ import {
 } from './drafts';
 import { listenToChats } from './events';
 import { KeyAskCard } from './key-ask-card';
+import { LoginAskCard } from './login-ask-card';
 import { Markdown, PictureAddresses } from './markdown';
 import { type Mentionable, useMentionMenu } from './mention-menu';
 import { NeedsYouCard } from './needs-you-card';
@@ -1681,6 +1682,8 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   open_work_add: ListPlus,
   open_work_update: ListChecks,
   vault_ask_key: KeyRound,
+  vault_ask_login: KeyRound,
+  vault_create: KeyRound,
   vault_list: KeyRound,
   vault_contact: KeyRound,
   // Replies saved before the list had variables and contacts.
@@ -1842,7 +1845,7 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
   // A call that waits for the person's approval is a card where its line would be.
   const { call } = props;
   if (call.status === 'waiting' && call.approval && approvals) {
-    const { keyAsk, codeAsk, cardAsk, question } = call.approval;
+    const { keyAsk, loginAsk, codeAsk, cardAsk, question } = call.approval;
     // A new card for each question of a call, so that one never keeps what was typed in the last.
     if (question)
       return (
@@ -1859,6 +1862,15 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
           name={approvals.name}
           reload={approvals.reload}
           shot={props.shot}
+        />
+      );
+    if (loginAsk)
+      return (
+        <LoginAskCard
+          key={call.approval.id}
+          call={{ ...call, approval: { ...call.approval, loginAsk } }}
+          name={approvals.name}
+          reload={approvals.reload}
         />
       );
     if (cardAsk)

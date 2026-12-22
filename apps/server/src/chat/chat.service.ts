@@ -2999,6 +2999,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       action: ask.action,
       ...(ask.detail && { detail: ask.detail }),
       ...(ask.keyAsk && { keyAsk: ask.keyAsk }),
+      ...(ask.loginAsk && { loginAsk: ask.loginAsk }),
       ...(ask.codeAsk && { codeAsk: ask.codeAsk }),
       ...(ask.cardAsk && { cardAsk: ask.cardAsk }),
       ...(ask.needsYou && { needsYou: true as const }),
@@ -3348,8 +3349,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           `Check the answer to “${found.question.fields?.find((each) => each.name === wrong)?.label}”.`,
         );
     }
-    if (decision === 'allow' && found.tool === 'vault_ask_key' && !withKey)
-      throw new BadRequestException('Give the key on the card, or choose a saved one.');
+    if (decision === 'allow' && (found.tool === 'vault_ask_key' || found.tool === 'vault_ask_login') && !withKey)
+      throw new BadRequestException(
+        found.tool === 'vault_ask_key'
+          ? 'Give the key on the card, or choose a saved one.'
+          : 'Give the login on the card.',
+      );
     const always = decision === 'always';
     const toolId = found.pluginToolId;
     if (always && !toolId) throw new BadRequestException('This request can only be allowed once.');

@@ -324,6 +324,13 @@ export default interface Resources {
         "useSaved": "Use {{title}}, saved in your vault",
         "which": "Which key?"
       },
+      "loginAsk": {
+        "expired": "Your vault has {{title}} for this site, but it has expired.",
+        "hint": "It goes straight into your vault. {{name}} uses it to sign in and never sees it.",
+        "kept": "Your vault has {{title}} for this site, but {{name}} may not use it.",
+        "open": "Open it in the vault",
+        "title": "<name>{{name}}</name> needs your login for <host>{{host}}</host>"
+      },
       "mention": {
         "choose": "Use the arrow keys to choose an assistant. Press Enter to put its name in your message.",
         "title": "Assistants to ask"
@@ -372,6 +379,7 @@ export default interface Resources {
         "apiKeyHint": "your assistants can use it, never see it",
         "body": "{{name}} would see it, and it would stay in this chat. Save it in your vault instead: your assistants use a saved API key without ever seeing it.",
         "dialogTitle": "Save in the vault",
+        "loginHint": "your assistants can sign in with it, never see it",
         "noteHint": "only you can see it",
         "placeholder": "[saved in the vault as “{{title}}”]",
         "save": "Save in the vault",
@@ -2591,6 +2599,7 @@ export default interface Resources {
         },
         "imported": "Imported from a file",
         "keyReplaced": "Key replaced by you",
+        "made": "Made by {{detail}}",
         "none": "Nothing yet.",
         "note": "The 20 latest events, uses by your assistants included.",
         "numberReplaced": "Card number replaced by you",
