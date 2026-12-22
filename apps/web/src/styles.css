@@ -5651,17 +5651,19 @@ a.file-row-name:hover {
 }
 
 /* Memory: what to add in one card, with its type and Add on one row; then one card for each type. */
+.memory-add {
+  container-type: inline-size;
+}
+
 .memory-add-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
+  display: grid;
   gap: var(--space-16);
+  justify-items: start;
 }
 
 /* The segments keep their width when the hint below them changes. */
 .memory-add-row > .field {
-  flex: 1 1 16rem;
+  inline-size: 100%;
 }
 
 .memory-add-row .segmented {
@@ -5672,8 +5674,13 @@ a.file-row-name:hover {
   flex-basis: 0;
 }
 
-/* Add stands level with the segments, below their label. */
-@media (min-width: 40rem) {
+/* Where both fit on one row, Add stands level with the segments, below their label. */
+@container (min-width: 22rem) {
+  .memory-add-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
   .memory-add-row > .button {
     margin-block-start: calc(var(--text-label-size) * var(--text-label-line-height) + var(--space-8));
   }
@@ -5690,6 +5697,12 @@ a.file-row-name:hover {
   column-gap: var(--space-12);
   padding-block: var(--space-12);
   border-block-end: 1px solid var(--color-separator);
+}
+
+.memory-group-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
 }
 
 .memory-group .list > li {

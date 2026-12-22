@@ -1,5 +1,6 @@
 import type { AssistantView, MemoryFact, MemoryView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { FileText, SlidersHorizontal } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useOutletContext, useParams } from 'react-router';
@@ -194,7 +195,7 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
 
   return (
     <div className="stack-24">
-      <form className="card stack" onSubmit={add} noValidate>
+      <form className="card stack memory-add" onSubmit={add} noValidate>
         <Field
           label={t('memory.addFact')}
           hint={length > FACT_COUNT_FROM && t('memory.characters', { used: length, max: FACT_MAX })}
@@ -235,10 +236,12 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
         (['preference', 'fact'] as const).map((kind) => {
           const shown = facts.filter((fact) => fact.kind === kind);
           if (shown.length === 0) return null;
+          const Icon = kind === 'preference' ? SlidersHorizontal : FileText;
           return (
             <section key={kind} className="card memory-group" aria-labelledby={`memory-${kind}-title`}>
               <div className="memory-group-head">
-                <h2 id={`memory-${kind}-title`}>
+                <h2 id={`memory-${kind}-title`} className="memory-group-title">
+                  <Icon size={20} aria-hidden="true" />
                   {t(kind === 'preference' ? 'memory.preferences' : 'memory.facts', { count: shown.length })}
                 </h2>
                 <p className="supporting">{t(kind === 'preference' ? 'memory.preferencesHint' : 'memory.factsHint')}</p>
@@ -246,7 +249,7 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
               <ul className="list">
                 {shown.map((fact) => (
                   <li key={fact.id}>
-                    <div className="stack-8 grow">
+                    <div className="tight grow">
                       <span dir="auto">{fact.content}</span>
                       <span className="supporting">
                         {t('memory.factDetails', {
