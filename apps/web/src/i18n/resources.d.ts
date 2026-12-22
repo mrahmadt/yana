@@ -586,7 +586,8 @@ export default interface Resources {
     },
     "memory": {
       "addFact": "Add to memory",
-      "advancedIntro": "{{name}} remembers things about you, from what you tell it and what you ask it to save. Only you can see them. Keep passwords and codes out of memory.",
+      "addFactPlaceholder": "Tell {{name}} something to remember…",
+      "advancedIntro": "{{name}} remembers things about you. Only you can see them. Don’t save passwords or codes.",
       "basicIntro": "{{name}} keeps short notes about you, one to a line, and reads them in every reply. It saves a note when you tell it something lasting, or ask it to remember. Keep passwords and codes out of these notes. Only you can see them.",
       "characters": "{{used}} of {{max}} characters",
       "deleteBody": "{{name}} will no longer know: “{{fact}}”. It may still see it in the earlier part of the chat.",
