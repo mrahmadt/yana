@@ -4202,9 +4202,13 @@ a.file-row-name:hover {
 }
 
 @media (prefers-color-scheme: dark) {
-  .segmented {
+  :root:not([data-theme="light"]) .segmented {
     background: var(--color-canvas);
   }
+}
+
+:root[data-theme="dark"] .segmented {
+  background: var(--color-canvas);
 }
 
 .segment {
