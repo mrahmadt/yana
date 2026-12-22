@@ -512,6 +512,13 @@
       "when": 1797973198392,
       "tag": "0072_plugin_views",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1797975435198,
+      "tag": "0073_plugin_view_calls",
+      "breakpoints": true
     }
   ]
 }
