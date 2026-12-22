@@ -351,7 +351,7 @@ export class PluginsController {
     };
   }
 
-  // Adds the skills of a GitHub address at the commit and folder its preview read, pinned there.
+  // Adds the skills of a GitHub address, and the servers it names (none is connected), at the commit and folder its preview read, pinned there.
   @Post('github')
   async gitHubAdd(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PluginView> {
     const input = parseBody(GitHubAddSchema, body);
@@ -360,7 +360,7 @@ export class PluginsController {
       await this.plugins.create(
         userOf(request),
         { name: read.name, skills: read.skills },
-        { source: read.source, commit: read.commit },
+        { source: read.source, commit: read.commit, servers: read.servers },
       ),
     );
   }

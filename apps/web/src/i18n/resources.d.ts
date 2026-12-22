@@ -794,7 +794,7 @@ export default interface Resources {
       "github": {
         "add": "Add",
         "address": "Address",
-        "addressHint": "A public repository or a folder in it, as https://github.com/owner/repository. Each folder with a SKILL.md becomes a skill.",
+        "addressHint": "A public repository or a folder in it, as https://github.com/owner/repository. Yana reads its skills and the servers it names.",
         "at": "By <name>{{publisher}}</name>, at commit <commit>{{commit}}</commit>",
         "files_one": "{{count}} file beside it",
         "files_other": "{{count}} files beside it",
@@ -825,6 +825,26 @@ export default interface Resources {
       "ofAssistant": {
         "intro": "The plugins {{name}} uses.",
         "open": "Open Plugins"
+      },
+      "package": {
+        "connect": "Connect",
+        "connectLabel": "Connect {{name}}",
+        "connected": "Connected",
+        "give_one": "Give it to this assistant",
+        "give_other": "Give it to these assistants",
+        "later": "Nothing is connected when you add this. You connect each server on the plugin’s page.",
+        "open": "Open",
+        "openLabel": "Open {{name}}",
+        "problem": {
+          "address": "Can’t be used: it needs a public https address and a connection type that Yana supports.",
+          "incomplete": "Can’t be used from here: the package gives no full address. Add it with Server by address.",
+          "local": "Can’t be used: it runs on a computer."
+        },
+        "skills": "Skills",
+        "stay": "These servers stay connected: <names>{{names}}</names>. Remove each on its own page.",
+        "text": "Connect the ones you want to use. Each server is connected once, and every plugin that names it can use it.",
+        "title": "Servers",
+        "without": "Not used yet by <names>{{names}}</names>."
       },
       "parts": {
         "agents": "agents",
@@ -873,6 +893,8 @@ export default interface Resources {
         "title": "Server by address",
         "tools": "Tools"
       },
+      "serverCount_one": "{{count}} server",
+      "serverCount_other": "{{count}} servers",
       "signIn": {
         "action": "Sign in to {{host}}",
         "againTitle": "Sign in again to {{host}}",

@@ -5,13 +5,14 @@ import { withAssistant } from '../app/assistant-settings';
 import { SettingsPage } from '../app/settings-pages';
 import { Notice } from '../components/ui';
 import { usePlugins } from './data';
-import { PluginIcon } from './parts';
+import { PluginIcon, useHolds } from './parts';
 import { UseSwitch } from './plugin-page';
 
 // An assistant's settings: which of the person's plugins this assistant uses. The same choice as on a plugin's page,
 // from the assistant's side.
 export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ assistant }) {
   const { t } = useTranslation();
+  const holds = useHolds();
   const plugins = usePlugins();
   const base = `/s/${assistant.spaceId}/plugins`;
   return (
@@ -33,12 +34,7 @@ export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ as
             <div key={plugin.id} className="plugin-choice">
               <PluginIcon plugin={plugin} small />
               <div className="grow">
-                <UseSwitch
-                  plugin={plugin}
-                  assistantId={assistant.id}
-                  label={plugin.name}
-                  description={t('plugins.skillCount', { count: plugin.skills.length })}
-                />
+                <UseSwitch plugin={plugin} assistantId={assistant.id} label={plugin.name} description={holds(plugin)} />
               </div>
             </div>
           ))}
