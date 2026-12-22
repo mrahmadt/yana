@@ -1270,7 +1270,11 @@
     "chatOf": "Chat of the group {{name}}",
     "message": "Message the group {{name}}",
     "placeholder": "Message the group. Type @ to name who answers.",
-    "emptyHint": "Type @ to name who answers. With no name, {{name}} answers.",
+    "emptyHint": "Type @ to name who answers. With no name, Yana picks who answers.",
+    "emptyHintOne": "Type @ to name who answers. With no name, {{name}} answers.",
+    "everyone": "Every assistant answers, one after another.",
+    "choosing": "Choosing who answers…",
+    "chose": "Yana chose {{names}}.",
     "formerMember": "An assistant that left the group",
     "replyTo": "Reply to {{name}}",
     "replyToFormer": "Reply to an assistant that left the group",
@@ -1940,7 +1944,8 @@
       "draft": "Assistant drafts",
       "about-you": "Help writing About you",
       "describe": "File descriptions",
-      "ask": "Asks from the main assistant"
+      "ask": "Asks from the main assistant",
+      "select": "Choosing who answers in a group"
     },
     "route": {
       "chatgpt": "ChatGPT · OpenAI API rates",

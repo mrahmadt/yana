@@ -504,6 +504,8 @@ export const messages = pgTable(
     assistantId: uuid('assistant_id').references(() => assistants.id, { onDelete: 'set null' }),
     // In a group's chat, a message of the person: the members that answer it, one after another in this order.
     speakers: jsonb('speakers').$type<string[]>(),
+    // Whether Yana chose `speakers`, for a message that named no one.
+    chosen: boolean('chosen'),
     // In a group's chat, a message of the person sent with Reply: the reply it answers, as it was then.
     quote: jsonb('quote').$type<MessageQuote>(),
     text: text('text').notNull().default(''),
@@ -744,7 +746,19 @@ export const aiUsage = pgTable(
     routineId: uuid('routine_id'),
     routineRunId: uuid('routine_run_id'),
     kind: text('kind', {
-      enum: ['reply', 'routine', 'learn', 'memory-save', 'summary', 'embed', 'draft', 'about-you', 'describe', 'ask'],
+      enum: [
+        'reply',
+        'routine',
+        'learn',
+        'memory-save',
+        'summary',
+        'embed',
+        'draft',
+        'about-you',
+        'describe',
+        'ask',
+        'select',
+      ],
     }).notNull(),
     connectionId: uuid('connection_id').references(() => aiConnections.id, { onDelete: 'set null' }),
     model: text('model').notNull(),
