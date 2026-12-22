@@ -34,7 +34,7 @@ export const computerGuide = (screen: boolean, vault = false) =>
   (screen ? COMPUTER_GUIDE.replace(NO_SCREEN, SCREEN_GUIDE) : COMPUTER_GUIDE) + (vault ? `\n${VARIABLES_GUIDE}` : '');
 // Said where the vault's tools are offered: there the commands get its variables.
 const VARIABLES_GUIDE =
-  '- Commands have the vault’s command variables in their environment, as $NAME; vault_list names them. A value shows as [hidden] in results: use it, do not print it.';
+  '- Commands have the vault’s command variables in their environment, as $NAME; vault_list names them. A value shows as [hidden] in results: use it, do not print it. sudo drops them: pass them with sudo -E.';
 const NO_SCREEN =
   '- You cannot see its screen; when a step needs the person on the computer, or the browser tools cannot do it, call computer_needs_you. ';
 const SCREEN_GUIDE =
@@ -169,7 +169,7 @@ export function computerTools(options: {
           `\`${line}\`: result unknown`,
           'unknown',
         );
-      const message = error instanceof Error ? error.message : String(error);
+      const message = options.hide(error instanceof Error ? error.message : String(error));
       return failed(`The command did not run: ${message}`, `\`${line}\` did not run: ${message}`);
     }
     if (result.cwd) cwd = result.cwd;

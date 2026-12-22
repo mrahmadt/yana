@@ -202,7 +202,9 @@ export function modelTools(
         const pending = tool.run(input, { signal: options.signal, callId, step, ...(show && { show }) });
         options.running?.add(pending);
         try {
-          const outcome = await pending;
+          const ran = await pending;
+          // Hidden before it is kept: the saved step is given to the model again as it is when a reply goes on.
+          const outcome = hide ? { ...ran, output: hiddenIn(ran.output, hide) } : ran;
           options.outcomes?.set(callId, { ...outcome, name });
           return outcome;
         } finally {
