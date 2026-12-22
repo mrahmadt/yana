@@ -10,7 +10,7 @@ export function SignOutPage() {
   const asked = useLocation().state?.signOut === true;
   useEffect(() => {
     if (!asked) return;
-    void authClient.signOut().then(() => {
+    void authClient.signOut().finally(() => {
       navigate('/sign-in', { replace: true });
       window.location.reload();
     });
