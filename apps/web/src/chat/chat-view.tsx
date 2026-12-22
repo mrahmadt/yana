@@ -184,12 +184,15 @@ export function ChatView({
   marks,
   chat,
   team,
+  place,
 }: {
   assistant?: AssistantView;
   group?: GroupChat;
   marks: SavedReplyMark[] | undefined;
   chat: ReturnType<typeof useChat>;
   team?: Mentionable[];
+  // Where the chat was left, kept while another tab is open; null is its end.
+  place?: { current: number | null };
 }) {
   const { t, i18n } = useTranslation();
   // Whose chat it is, for what is kept and named by it.
@@ -272,7 +275,8 @@ export function ChatView({
     [],
   );
   const scroller = useRef<HTMLElement>(null);
-  const atEnd = useRef(true);
+  // The person's place in the chat: its end, or where they were before another tab was open.
+  const atEnd = useRef((place?.current ?? null) === null);
   // Where the chat was scrolled to last, to tell the person moving up from the chat growing.
   const lastTop = useRef(0);
   const { me } = useOutletContext<ShellContext>();
@@ -393,7 +397,9 @@ export function ChatView({
         }
       }),
     );
-    if (assistant) void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
+    if (!assistant) return;
+    void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
+    void queryClient.invalidateQueries({ queryKey: ['assistant-counts', assistant.id] });
   }
   const putOnMessage = (file: FileRef) => {
     setAttachProblem(
@@ -471,6 +477,16 @@ export function ChatView({
     const same = element.querySelector<HTMLElement>(`.chat-messages > li[data-id="${held.id}"]`);
     if (same) element.scrollTop += same.getBoundingClientRect().top - held.top;
   }, [oldest]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the tab is opened again.
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    const top = place?.current ?? null;
+    if (!element || top === null) return;
+    element.scrollTop = top;
+    lastTop.current = element.scrollTop;
+    setBehind(true);
+  }, []);
 
   // Follows the chat as it grows while the person reads its end, and leaves them where they are otherwise.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the chat grows.
@@ -709,6 +725,7 @@ export function ChatView({
             lastTop.current = element.scrollTop;
             atEnd.current = near || (atEnd.current && !up);
             setBehind(!atEnd.current);
+            if (place) place.current = atEnd.current ? null : element.scrollTop;
           }}
         >
           {chat.phase === 'loading' && (
@@ -904,6 +921,7 @@ export function ChatView({
               const element = scroller.current;
               if (!element) return;
               atEnd.current = true;
+              if (place) place.current = null;
               element.scrollTop = element.scrollHeight;
               setBehind(false);
             }}
@@ -1080,7 +1098,7 @@ export function ChatView({
           </Button>
         )}
       </form>
-      {fresh && assistant && <Starters onChoose={start} />}
+      {fresh && assistant && <Starters away={draft !== '' || attached.length > 0} onChoose={start} />}
       {results.dialogs}
       <FilePreview
         file={previewing}
@@ -1551,10 +1569,11 @@ const STARTERS = [
 ] as const;
 
 // Ideas for a first message: one puts its beginning in the message box, for the person to finish.
-function Starters({ onChoose }: { onChoose: (text: string) => void }) {
+// They step aside once the box holds something, so that one never replaces what the person wrote.
+function Starters({ away, onChoose }: { away: boolean; onChoose: (text: string) => void }) {
   const { t } = useTranslation();
   return (
-    <ul className="starters" aria-label={t('chat.hello.ideas')}>
+    <ul className={`starters ${away ? 'away' : ''}`} aria-label={t('chat.hello.ideas')}>
       {STARTERS.map(({ key, Icon }) => (
         <li key={key}>
           <button type="button" className="starter" onClick={() => onChoose(t(`chat.hello.${key}.text`))}>
@@ -1998,6 +2017,7 @@ function ReminderAction({ action }: { action: NonNullable<ToolCall['reminder']> 
       await api('POST', `/api/assistants/${action.assistantId}/routines/undo/${action.receiptId}`);
       setUndone(true);
       void client.invalidateQueries({ queryKey: ['routines'] });
+      void client.invalidateQueries({ queryKey: ['assistant-counts', action.assistantId] });
     } catch (cause) {
       setError(errorText(cause));
     } finally {

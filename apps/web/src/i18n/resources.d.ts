@@ -538,7 +538,6 @@ export default interface Resources {
         "unused": "{{name}} hasn’t used these files for 3 months. Keep them or delete them?",
         "unusedHelp": "Keep: {{name}} will not ask about it again. Delete: the file is deleted after you confirm."
       },
-      "open": "Files",
       "openPdf": "Open {{name}} in a new tab",
       "opening": "Opening {{name}}…",
       "pastedName": "Pasted image {{date}} {{time}}.{{ext}}",

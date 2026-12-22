@@ -91,7 +91,10 @@ export function RoutineCard({
     setError(null);
     try {
       await api('POST', `/api/assistants/${assistantId}/routines/proposals/${replyId}/${id}`, { decision: choice });
-      if (choice === 'save') void client.invalidateQueries({ queryKey: ['routines'] });
+      if (choice === 'save') {
+        void client.invalidateQueries({ queryKey: ['routines'] });
+        void client.invalidateQueries({ queryKey: ['assistant-counts', assistantId] });
+      }
     } catch (cause) {
       setError(errorText(cause));
       setBusy(null);

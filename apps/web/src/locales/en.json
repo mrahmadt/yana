@@ -1935,7 +1935,6 @@
     "createAssistant": "Create assistant"
   },
   "files": {
-    "open": "Files",
     "title": "{{name}}’s files",
     "intro": "Files you attach in a chat with {{name}}, or upload here. Use one in the chat to ask {{name}} about it.",
     "describingTo": "{{name}} writes a short description of each new file you add, by sending parts of it (or the picture) to {{model}}. Turn it off in {{name}}’s <settings>settings</settings>. A picture is sent as it is.",
