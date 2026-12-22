@@ -3879,16 +3879,22 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // on replay. Only Try again inherits changes that the model must not make a second time.
     const initialCallIds = run.choices.initialCallIds ?? run.tools.map((call) => call.id);
     const committed = run.from ? [] : run.tools.filter((call) => call.reminder && initialCallIds.includes(call.id));
-    const askedBefore = run.from
-      ? []
-      : run.tools.filter((call) => (call.ask?.background || call.computer?.job) && initialCallIds.includes(call.id));
+    const kept = run.from ? [] : run.tools.filter((call) => initialCallIds.includes(call.id));
+    const askedBefore = kept.filter((call) => call.ask?.background);
+    const jobsBefore = kept.filter((call) => call.computer?.job);
     // Only the reminder note limits the routine tool; both go with the request.
     const retry = committed.length
       ? `Reminder actions from the earlier attempt (do not repeat): ${committed.map(outcome).join('; ')}. List to check the current state.`
       : null;
-    const askedAgain = askedBefore.length
-      ? `Asks and background jobs from the earlier attempt (do not start them again): ${askedBefore.map(outcome).join('; ')}.`
-      : null;
+    const askedAgain =
+      [
+        askedBefore.length &&
+          `Asks from the earlier attempt (do not ask again): ${askedBefore.map(outcome).join('; ')}.`,
+        jobsBefore.length &&
+          `Background jobs from the earlier attempt (do not start them again): ${jobsBefore.map(outcome).join('; ')}.`,
+      ]
+        .filter(Boolean)
+        .join(' ') || null;
     run.effort = run.choices.effort;
     run.images = run.choices.images ?? sight;
     run.pdf = run.choices.pdf ?? pdfRoute;
