@@ -142,6 +142,15 @@ function PlaceDialog({
   const meters = Number(radius);
   const radiusBad = !Number.isInteger(meters) || meters < PLACE_RADIUS_MIN || meters > PLACE_RADIUS_MAX;
 
+  // A point belongs to the text it came from: other text needs a new one. An empty box keeps the saved place's point.
+  const changeWhere = (text: string) => {
+    setWhere(text);
+    setMatches([]);
+    setPoint(
+      !text.trim() && place && place !== 'new' ? { lat: place.lat, lng: place.lng, address: place.address } : null,
+    );
+  };
+
   const find = async () => {
     setFinding('lookup');
     setError(null);
@@ -167,7 +176,9 @@ function PlaceDialog({
     setMatches([]);
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        setPoint({ lat: position.coords.latitude, lng: position.coords.longitude, address: null });
+        const found = { lat: position.coords.latitude, lng: position.coords.longitude, address: null };
+        setPoint(found);
+        setWhere(pointText(found));
         setFinding(null);
       },
       (failure) => {
@@ -227,11 +238,12 @@ function PlaceDialog({
                 {...props}
                 className="input grow"
                 value={where}
-                onChange={(event) => setWhere(event.target.value)}
+                readOnly={finding !== null}
+                onChange={(event) => changeWhere(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
                     event.preventDefault();
-                    if (where.trim()) void find();
+                    if (where.trim() && finding === null) void find();
                   }
                 }}
               />
