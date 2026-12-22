@@ -8,6 +8,7 @@ import {
   isUnread,
   laterRead,
   laterReply,
+  mentionsIn,
   mergeMessages,
   needsYouOf,
   type ReplyMark,
@@ -314,5 +315,29 @@ describe('mergeMessages and a message answered after it waited', () => {
     const answered = { ...waiting, delivery: null };
     expect(mergeMessages([waiting], [answered])[0]?.delivery).toBeNull();
     expect(mergeMessages([answered], [waiting])[0]?.delivery).toBeNull();
+  });
+});
+
+describe('mentionsIn', () => {
+  const labels = ['Nora', 'Travel', 'Travel (2)', 'مها'];
+
+  it('finds the names anywhere in the message, in the order named, each once', () => {
+    expect(mentionsIn('@Travel find a flight, and @nora check my calendar. @Travel, the 14th.', labels)).toEqual([
+      1, 0,
+    ]);
+    expect(mentionsIn('What do you think, @Nora?', labels)).toEqual([0]);
+    expect(mentionsIn('(@Travel) and @مها، من فضلك', labels)).toEqual([1, 3]);
+  });
+
+  it('takes the longest name that fits', () => {
+    expect(mentionsIn('@Travel (2) what about trains?', labels)).toEqual([2]);
+    expect(mentionsIn('@Travel (3) what about trains?', labels)).toEqual([1]);
+  });
+
+  it('leaves out a name inside a longer word, an address and a name that is no member', () => {
+    expect(mentionsIn('@Traveler and @Noras', labels)).toEqual([]);
+    expect(mentionsIn('Write to me@nora.example or omar@Travel', labels)).toEqual([]);
+    expect(mentionsIn('@Money and @ Nora', labels)).toEqual([]);
+    expect(mentionsIn('No names here', labels)).toEqual([]);
   });
 });

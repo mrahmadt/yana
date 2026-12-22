@@ -40,6 +40,8 @@ export function usePluginActions() {
       after(api<PluginView>('POST', `/api/plugins/${id}/accounts`, input)),
     renameAccount: (id: string, accountId: string, label: string) =>
       after(api<PluginView>('PUT', `/api/plugins/${id}/accounts/${accountId}`, { label })),
+    signInAgain: (id: string, accountId: string, signIn: string) =>
+      after(api<PluginView>('PUT', `/api/plugins/${id}/accounts/${accountId}/sign-in`, { signIn })),
     removeAccount: (id: string, accountId: string) =>
       after(api<PluginView>('DELETE', `/api/plugins/${id}/accounts/${accountId}`)),
     // Reads a server again; changes nothing.

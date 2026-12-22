@@ -1,4 +1,4 @@
-import type { Me } from '@app/contracts';
+import type { GroupView, Me } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
@@ -54,6 +54,15 @@ export function useAssistants(spaceId: string | undefined) {
   return useQuery({
     queryKey: ['assistants', spaceId],
     ...sidebarQuery(() => readAssistants(spaceId)),
+    enabled: Boolean(spaceId),
+  });
+}
+
+// A space's groups, oldest first.
+export function useGroups(spaceId: string | undefined) {
+  return useQuery({
+    queryKey: ['groups', spaceId],
+    queryFn: () => api<GroupView[]>('GET', `/api/spaces/${spaceId}/groups`),
     enabled: Boolean(spaceId),
   });
 }

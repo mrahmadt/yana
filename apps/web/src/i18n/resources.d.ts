@@ -88,7 +88,6 @@ export default interface Resources {
       },
       "loading": "Loading settings…",
       "model": {
-        "aboveHighest": "{{level}} (above this server’s highest level)",
         "assistantHint": "Writes {{name}}’s chat replies and runs tasks for you.",
         "assistantTitle": "Assistant model",
         "backgroundHint": "For background work such as chat summaries.",
@@ -99,6 +98,7 @@ export default interface Resources {
         "effortTitle": "Effort",
         "failed": "Couldn’t load the models.",
         "followsDefault": "Follows the default model.",
+        "highest": "This server allows up to {{level}}.",
         "label": "Model",
         "loading": "Loading models…",
         "noConnections": "No AI connection is set up yet. The admin adds one in This server › AI and voice."
@@ -495,6 +495,45 @@ export default interface Resources {
       "viewNamed": "View {{name}}",
       "writtenBy": "Written by {{name}}"
     },
+    "groups": {
+      "cancelReply": "Cancel reply",
+      "chatOf": "Chat of the group {{name}}",
+      "delete": {
+        "action": "Delete group",
+        "body": "The group’s messages are deleted. Its assistants stay, with their memory and their own chats.",
+        "title": "Delete {{name}}?"
+      },
+      "emptyHint": "Type @ to name who answers. With no name, {{name}} answers.",
+      "formerMember": "An assistant that left the group",
+      "gone": "This group no longer exists.",
+      "listOf": "Groups of {{name}}",
+      "loading": "Loading groups…",
+      "message": "Message the group {{name}}",
+      "new": {
+        "assistants": "Assistants",
+        "assistantsHint": "Choose {{min}} to {{max}}.",
+        "create": "Create group",
+        "intro": "A group is one chat with several of your assistants. Each answers as itself.",
+        "name": "Name",
+        "namePlaceholder": "Istanbul trip",
+        "newAssistant": "Make another assistant",
+        "title": "New group",
+        "tooFew": "A group needs at least two assistants, and this space has one."
+      },
+      "noCommands": "A group’s chat has no commands yet.",
+      "placeholder": "Message the group. Type @ to name who answers.",
+      "quoteOf": "{{name}}:",
+      "rename": {
+        "action": "Rename",
+        "title": "Rename group"
+      },
+      "replyTo": "Reply to {{name}}",
+      "replyToFormer": "Reply to an assistant that left the group",
+      "replyingTo": "Replying to {{name}}:",
+      "replyingToFormer": "Replying to an assistant that left the group:",
+      "secret": "The assistants in this group would see it, and it would stay in this chat.",
+      "title": "Groups"
+    },
     "kite": {
       "automatic": "Automatic kite",
       "colours": {
@@ -531,10 +570,6 @@ export default interface Resources {
       "computers": {
         "text": "Your personal computer, your spaces' computers and assistants' own computers, with their size and files.",
         "title": "Computers"
-      },
-      "groups": {
-        "text": "Chat with several of your assistants at once. Each works as in its own chat, and they can ask each other for help.",
-        "title": "Groups"
       },
       "notifications": {
         "text": "What reaches your phone and when.",
@@ -624,7 +659,6 @@ export default interface Resources {
       "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
       "createAssistant": "Create assistant",
       "gettingReady": "Getting ready…",
-      "later": "This comes in a later step.",
       "main": "Main",
       "newAssistant": "New assistant",
       "newAssistantIntro": "A new assistant in {{space}}. Your main assistant can hand it work that fits what it does.",
@@ -705,13 +739,16 @@ export default interface Resources {
         "label": "Label",
         "labelHint": "What you and the assistant call this account. Each account of a server needs its own.",
         "more": "More for {{name}}",
+        "needsSignIn": "Needs you to sign in again",
         "newLabel": "Label for the new account",
         "remove": "Remove account",
-        "removeText": "Its key and its rules are deleted. Assistants can no longer use this account.",
+        "removeText": "Its key or sign-in and its rules are deleted. Assistants can no longer use this account.",
         "removeTitle": "Remove {{name}}?",
         "rename": "Rename",
         "renameTitle": "Rename the account",
-        "text": "Each account has its own key. With two or more, the assistant names the account to use by its label, and every assistant with this server can use all of them.",
+        "signInAgain": "Sign in again",
+        "signedIn": "Signed in",
+        "text": "Each account has its own key or sign-in. With two or more, the assistant names the account to use by its label, and every assistant with this server can use all of them.",
         "title": "Accounts",
         "unlabelled": "Your account"
       },
@@ -811,6 +848,36 @@ export default interface Resources {
         "title": "Server by address",
         "tooMany": "This server offers more than {{count}} tools. Assistants get at most {{count}} server tools in a reply; block the ones you don’t need.",
         "tools": "Tools"
+      },
+      "signIn": {
+        "action": "Sign in to {{host}}",
+        "againTitle": "Sign in again to {{host}}",
+        "backDone": "You’re signed in",
+        "backDoneAt": "You’re signed in to {{host}}",
+        "backDoneText": "You can close this tab and go back to Yana.",
+        "backFailed": "The sign-in did not finish",
+        "backFailedAt": "The sign-in to {{host}} did not finish",
+        "backFailedText": "Close this tab and go back to Yana to see why and try again.",
+        "clientId": "Client ID",
+        "clientIdNeeded": "Give your app’s client ID.",
+        "clientSecret": "Client secret (optional)",
+        "clientSecretHint": "Only if your app has one.",
+        "copied": "Return address copied.",
+        "copyFailed": "Couldn’t copy. Select the address and copy it.",
+        "copyReturn": "Copy the return address",
+        "done": "Signed in.",
+        "failed": "The sign-in did not finish. Try again.",
+        "first": "Sign in first.",
+        "openAgain": "Open the sign-in page again",
+        "ownNeeded": "{{host}} does not let Yana register itself. Register an app there with this return address, then give its client ID.",
+        "ownText": "If you registered an app at {{host}}, give its client ID. Register this return address in it first.",
+        "ownToggle": "Use your own app’s client ID",
+        "paste": "Address the page ended on",
+        "pasteAction": "Finish the sign-in",
+        "pasteHint": "If the tab ends on a page that can’t be reached, copy its whole address from the address bar and paste it here.",
+        "returnAddress": "Return address",
+        "text": "{{host}} asks you to sign in. Yana opens its page in a new tab; after you sign in there, come back here.",
+        "waiting": "Waiting for you to sign in to {{host}} in the other tab."
       },
       "skill": {
         "add": "Add",

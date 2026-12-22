@@ -1,22 +1,24 @@
 import { ACCOUNT_LABEL_MAX, type PluginView } from '@app/contracts';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { LogIn, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { usePluginActions } from './data';
+import { SignInAgain, SignInPanel } from './sign-in';
 
 type Account = NonNullable<PluginView['server']>['accounts'][number];
 
-// A server's accounts: each with its label and whether a key is saved; another can be added with its own key, and each
-// renamed or removed (a server keeps one).
+// A server's accounts: each with its label and whether a key is saved or it is signed in; another can be added with its
+// own key or sign-in, each renamed or removed (a server keeps one), and a signed-in one signed in again.
 export function Accounts({ plugin }: { plugin: PluginView }) {
   const { t } = useTranslation();
   const accounts = plugin.server?.accounts ?? [];
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<Account | null>(null);
   const [removing, setRemoving] = useState<Account | null>(null);
+  const [again, setAgain] = useState<Account | null>(null);
   return (
     <section className="stack">
       <h2>{t('plugins.accounts.title')}</h2>
@@ -27,9 +29,20 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
             <span className="stack-4 grow">
               <span dir="auto">{account.label || t('plugins.accounts.unlabelled')}</span>
               <span className="supporting">
-                {t(account.hasKey ? 'plugins.accounts.keySaved' : 'plugins.accounts.keyNone')}
+                {t(
+                  account.needsSignIn
+                    ? 'plugins.accounts.needsSignIn'
+                    : account.signIn
+                      ? 'plugins.accounts.signedIn'
+                      : account.hasKey
+                        ? 'plugins.accounts.keySaved'
+                        : 'plugins.accounts.keyNone',
+                )}
               </span>
             </span>
+            {account.needsSignIn && (
+              <Button onClick={() => setAgain(account)}>{t('plugins.accounts.signInAgain')}</Button>
+            )}
             <RowMenu
               label={t('plugins.accounts.more', { name: account.label || t('plugins.accounts.unlabelled') })}
               items={[
@@ -38,6 +51,15 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
                   icon: <Pencil size={16} aria-hidden="true" />,
                   onSelect: () => setRenaming(account),
                 },
+                ...(account.signIn && !account.needsSignIn
+                  ? [
+                      {
+                        label: t('plugins.accounts.signInAgain'),
+                        icon: <LogIn size={16} aria-hidden="true" />,
+                        onSelect: () => setAgain(account),
+                      },
+                    ]
+                  : []),
                 ...(accounts.length > 1
                   ? [
                       {
@@ -61,12 +83,14 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
       </div>
       {adding && <AccountDialog plugin={plugin} onClose={() => setAdding(false)} />}
       {renaming && <AccountDialog plugin={plugin} account={renaming} onClose={() => setRenaming(null)} />}
+      {again && <SignInAgain plugin={plugin} accountId={again.id} onClose={() => setAgain(null)} />}
       {removing && <RemoveAccount plugin={plugin} account={removing} onClose={() => setRemoving(null)} />}
     </section>
   );
 }
 
-// Adds an account (a label, the first account's label when it has none, and its key), or renames one.
+// Adds an account (a label, the first account's label when it has none, and its key or, when the server's accounts
+// sign in, its sign-in), or renames one.
 function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; account?: Account; onClose: () => void }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
@@ -74,6 +98,8 @@ function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; accou
   const needsFirst = !account && Boolean(first);
   const [label, setLabel] = useState(account?.label ?? '');
   const [firstLabel, setFirstLabel] = useState('');
+  const signsIn = !account && Boolean(plugin.server?.accounts.some((each) => each.signIn));
+  const [signIn, setSignIn] = useState<string | null>(null);
   const [headerName, setHeaderName] = useState('');
   const [headerValue, setHeaderValue] = useState('');
   const [checked, setChecked] = useState(false);
@@ -85,6 +111,7 @@ function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; accou
     setChecked(true);
     if (!label.trim() || (needsFirst && !firstLabel.trim())) return;
     if (keyed && (!headerName.trim() || !headerValue.trim())) return;
+    if (signsIn && !signIn) return setFailed(t('plugins.signIn.first'));
     setBusy(true);
     setFailed(null);
     try {
@@ -94,6 +121,7 @@ function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; accou
           label,
           ...(needsFirst && { firstLabel }),
           ...(keyed && { header: { name: headerName.trim(), value: headerValue.trim() } }),
+          ...(signIn && { signIn }),
         });
       onClose();
     } catch (error) {
@@ -151,7 +179,15 @@ function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; accou
             />
           )}
         </Field>
-        {!account && (
+        {signsIn &&
+          (signIn ? (
+            <Notice tone="success">
+              <p>{t('plugins.signIn.done')}</p>
+            </Notice>
+          ) : (
+            <SignInPanel address={plugin.server?.address ?? ''} busy={busy} onSignedIn={setSignIn} />
+          ))}
+        {!account && !signsIn && (
           <>
             <Field
               label={t('plugins.server.headerName')}
