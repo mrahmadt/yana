@@ -250,8 +250,9 @@ function Yours({ base, spaceId, onWrite }: { base: string; spaceId: string; onWr
                       ) : (
                         t('plugins.yours.unused')
                       ))}
-                    {updateReady(plugin, catalog) && ' · '}
-                    {updateReady(plugin, catalog) && t('plugins.update.ready')}
+                    {plugin.blocked
+                      ? ` · ${t('plugins.blocked.short')}`
+                      : updateReady(plugin, catalog) && ` · ${t('plugins.update.ready')}`}
                   </span>
                 </span>
               </Link>

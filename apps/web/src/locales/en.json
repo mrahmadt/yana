@@ -2783,6 +2783,10 @@
       },
       "checked": "Read what changed before you update: assistants follow these skills, and their scripts can run on the assistant’s computer.",
       "notReviewed": "Yana has not reviewed this version. Read what changed before you update: assistants follow these skills, and their scripts can run on the assistant’s computer."
+    },
+    "blocked": {
+      "short": "Blocked",
+      "text": "The plugin catalog blocks this plugin, so your assistants do not use it. Nothing was deleted."
     }
   },
   "screen": {

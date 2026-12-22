@@ -88,6 +88,12 @@ function OwnPage({
           </div>
         </div>
       </div>
+      {plugin.blocked && (
+        <Notice tone="error">
+          <p>{t('plugins.blocked.text')}</p>
+          <p dir="auto">{plugin.blocked}</p>
+        </Notice>
+      )}
       <div className="row">
         {editable && (
           <Button onClick={() => setEditing(true)}>
@@ -99,7 +105,7 @@ function OwnPage({
           {t('plugins.remove.action')}
         </Button>
       </div>
-      {plugin.kind === 'github' && <PackageUpdate key={plugin.id} plugin={plugin} />}
+      {plugin.kind === 'github' && !plugin.blocked && <PackageUpdate key={plugin.id} plugin={plugin} />}
       <Assistants plugin={plugin} spaceId={spaceId} spaceName={spaceName} />
       {plugin.servers && <PackageServers plugin={plugin} base={base} spaceId={spaceId} />}
       {plugin.skills.length > 0 && (
@@ -266,7 +272,7 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
         />
       </section>
       <Accounts plugin={plugin} />
-      <CheckAgain plugin={plugin} />
+      {!plugin.blocked && <CheckAgain plugin={plugin} />}
       {server.lastError && (
         <Notice tone="warning">
           <p dir="auto">

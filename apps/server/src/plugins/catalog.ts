@@ -6,6 +6,7 @@ import type { Db } from '../db';
 import { pluginCatalog } from '../db/schema';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
+import { type Blocked, blockedReason, parseBlocked } from './blocked';
 import { serverAddress } from './mcp';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -26,8 +27,16 @@ export function parseCatalog(data: unknown): CatalogPlugin[] | null {
     const address = serverAddress(plugin.server.address)?.href;
     return address ? [{ ...plugin, server: { address } }] : [];
   });
-  const plugins = read.filter((plugin, n) => read.findIndex((each) => each.id === plugin.id) === n);
-  return plugins.length > 0 ? plugins : null;
+  const blocked = parseBlocked(data);
+  const plugins = read.filter(
+    (plugin, n) =>
+      read.findIndex((each) => each.id === plugin.id) === n &&
+      !blockedReason(
+        blocked,
+        'server' in plugin ? { server: plugin.server.address } : { source: plugin.github.address },
+      ),
+  );
+  return read.length > 0 ? plugins : null;
 }
 
 // The catalog of plugins that Yana Cloud publishes, downloaded at first start and then once a day, kept in the database
@@ -38,6 +47,7 @@ export class PluginCatalogService implements OnApplicationShutdown {
   private readonly logger = new Logger('PluginCatalog');
   private off = false;
   private plugins: CatalogPlugin[] | null = null;
+  private blocked: Blocked[] = [];
   private fetchedAt = 0;
   private triedAt = 0;
   private timer: NodeJS.Timeout | undefined;
@@ -55,6 +65,7 @@ export class PluginCatalogService implements OnApplicationShutdown {
     this.fetchImpl = fetchImpl;
     const [row] = await this.db.select().from(pluginCatalog).where(eq(pluginCatalog.id, 1));
     this.plugins = row ? parseCatalog(row.data) : null;
+    this.blocked = parseBlocked(row?.data);
     if (row && this.plugins) this.fetchedAt = row.fetchedAt.getTime();
     this.off = ((await this.settings.get()).plugins as { off?: boolean } | null)?.off === true;
     const tick = () => {
@@ -98,6 +109,11 @@ export class PluginCatalogService implements OnApplicationShutdown {
     return found && 'github' in found ? found.github : undefined;
   }
 
+  // Why the catalog blocks a plugin; undefined when it does not. The last copy holds also while the catalog is off.
+  blockedReason(plugin: { server?: string; source?: string }): string | undefined {
+    return blockedReason(this.blocked, plugin);
+  }
+
   refresh(): Promise<void> {
     this.running ??= this.download().finally(() => {
       this.running = null;
@@ -123,6 +139,7 @@ export class PluginCatalogService implements OnApplicationShutdown {
         .values({ id: 1, data, fetchedAt })
         .onConflictDoUpdate({ target: pluginCatalog.id, set: { data, fetchedAt } });
       this.plugins = plugins;
+      this.blocked = parseBlocked(data);
       this.fetchedAt = fetchedAt.getTime();
     } catch (error) {
       this.logger.warn(
