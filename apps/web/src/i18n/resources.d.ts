@@ -930,6 +930,8 @@ export default interface Resources {
         "check": "Check the server again",
         "checkText": "Assistants use the tools as they were when you added the server. Check the server to see what changed; nothing changes until you accept.",
         "checkTitle": "Changes on the server",
+        "chooseTool_one": "Choose from {{count}} tool",
+        "chooseTool_other": "Choose from {{count}} tools",
         "headerHint": "Only if the server asks for a key: the header that carries it, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
         "headerName": "Key header (optional)",
         "headerValue": "Key",
@@ -949,6 +951,9 @@ export default interface Resources {
         "ruleOnLabel": "What {{name}} does on {{account}}",
         "rules": "Choose what each tool does: Ask first, Allow or Block. With several accounts, choose for each account. An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all, among the first {{max}}.",
         "title": "Server by address",
+        "toolLabel": "Tool to view",
+        "toolLeftOut": "{{name}} · Not offered",
+        "toolRule": "{{name}} · {{rule}}",
         "tools": "Tools"
       },
       "serverCount_one": "{{count}} server",
