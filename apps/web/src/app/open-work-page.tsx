@@ -1,6 +1,6 @@
 import type { AssistantView, OpenWorkItem, OpenWorkView } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { ListTodo, Trash2 } from 'lucide-react';
+import { Bell, CalendarCheck, CalendarDays, ListTodo, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
@@ -54,6 +54,8 @@ export function openWorkChanger(assistantId: string, request: typeof api, reread
     }
   };
 }
+
+const day = (iso: string) => formatDate(iso, { weekday: 'short', day: 'numeric', month: 'short' });
 
 const keyOf = (change: OpenWorkChange) => (change.kind === 'clear' ? 'clear' : change.item.id);
 
@@ -227,23 +229,32 @@ export function OpenWorkList({
             {item.notes}
           </p>
         )}
-        {item.reminder && (
-          <p className="supporting open-work-notes">
-            <Trans
-              i18nKey="openWork.reminder"
-              components={{
-                when: <When reminder={item.reminder} timeZone={timeZone} paused={!item.reminder.enabled} />,
-              }}
-            />
-          </p>
-        )}
-        {item.doneAt && (
-          <p className="supporting open-work-notes">
-            {t('openWork.doneOn', {
-              date: formatDate(item.doneAt, { weekday: 'short', day: 'numeric', month: 'short' }),
-            })}
-          </p>
-        )}
+        <p className="supporting open-work-notes open-work-meta">
+          {item.doneAt ? (
+            <span>
+              <CalendarCheck className="open-work-icon" size={14} aria-hidden="true" />
+              <span>{t('openWork.doneOn', { date: day(item.doneAt) })}</span>
+            </span>
+          ) : (
+            <span>
+              <CalendarDays className="open-work-icon" size={14} aria-hidden="true" />
+              <span>{t('openWork.addedOn', { date: day(item.createdAt) })}</span>
+            </span>
+          )}
+          {item.reminder && (
+            <span>
+              <Bell className="open-work-icon" size={14} aria-hidden="true" />
+              <span>
+                <Trans
+                  i18nKey="openWork.reminder"
+                  components={{
+                    when: <When reminder={item.reminder} timeZone={timeZone} paused={!item.reminder.enabled} />,
+                  }}
+                />
+              </span>
+            </span>
+          )}
+        </p>
         {failedLine(item.id, 'field-error open-work-notes')}
       </div>
       <RowMenu
@@ -286,29 +297,39 @@ export function OpenWorkList({
           </section>
         )
       ) : (
-        <section className="stack-8" aria-labelledby="open-work-open">
-          <h2 id="open-work-open">{t('openWork.open', { count: open.length })}</h2>
+        <section className="card open-work-group" aria-labelledby="open-work-open">
+          <h2 id="open-work-open" className="open-work-head">
+            {t('openWork.open', { count: open.length })}
+          </h2>
           <ul className="list open-work-list">{open.map(row)}</ul>
         </section>
       )}
       {done.length > 0 && (
-        <div id="open-work-done">
-          <Disclosure label={t('openWork.done', { count: done.length })}>
-            <ul className="list open-work-list">{done.map(row)}</ul>
-            <div className="row">
-              <Button
-                id="open-work-clear"
-                variant="danger-outline"
-                disabled={busy}
-                onClick={() => onChange({ kind: 'clear' })}
-              >
-                <Trash2 size={16} aria-hidden="true" />
-                {t('openWork.clearDone')}
-              </Button>
-            </div>
-            {failedLine('clear')}
-            <p className="supporting">{t('openWork.doneLeave')}</p>
-          </Disclosure>
+        <div className="stack-8">
+          <div id="open-work-done" className="card open-work-group">
+            <Disclosure
+              label={t('openWork.done', { count: done.length })}
+              action={(open) =>
+                open && (
+                  <>
+                    <Button
+                      id="open-work-clear"
+                      variant="danger-outline"
+                      disabled={busy}
+                      onClick={() => onChange({ kind: 'clear' })}
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
+                      {t('openWork.clearDone')}
+                    </Button>
+                    {failedLine('clear')}
+                  </>
+                )
+              }
+            >
+              <ul className="list open-work-list">{done.map(row)}</ul>
+            </Disclosure>
+          </div>
+          <p className="supporting">{t('openWork.doneLeave')}</p>
         </div>
       )}
     </SettingsPage>

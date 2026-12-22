@@ -6,7 +6,6 @@ import {
   type ComputerSize,
   type ComputerView,
   EFFORT_LEVELS,
-  type EffortLevel,
   type ModelChoices,
   type ModelRef,
   type Personality,
@@ -14,6 +13,7 @@ import {
   type VoiceList,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Ban, Search, Waypoints } from 'lucide-react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useOutletContext, useParams } from 'react-router';
@@ -23,7 +23,7 @@ import { AssistantMark, Kite, KitePicker, kiteName } from '../components/kite';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog } from '../components/overlay';
 import { PhotoPicker } from '../components/photo-picker';
-import { Button, Field, Notice, Switch } from '../components/ui';
+import { Button, Field, Notice, SegmentedChoice, Switch } from '../components/ui';
 import { type HearVoice, playSound, VoiceSelect } from '../components/voice-select';
 import { ModelFields } from '../setup/step-ai';
 import { PERSONALITY, PersonalityDialog, WritingHelp } from '../setup/step-assistant';
@@ -440,6 +440,8 @@ export const AssistantInstructionsPage = withAssistant(function Instructions({ a
   );
 });
 
+const CHAT_SEARCH_ICONS = { off: Ban, keyword: Search, semantic: Waypoints } as const;
+
 // The models that write its replies and do its background work, and how much work it may do.
 export const AssistantModelPage = withAssistant(function ModelPage({ assistant }) {
   const { t } = useTranslation();
@@ -481,89 +483,100 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
             <p>{t('assistantSettings.model.noConnections')}</p>
           </Notice>
         )}
-        <section className="stack">
-          <h2>{t('assistantSettings.model.assistantTitle')}</h2>
-          <ModelFields
-            label={t('assistantSettings.model.label')}
-            hint={t('assistantSettings.model.assistantHint', { name: assistant.name })}
-            empty={
-              defaultModel
-                ? t('assistantSettings.model.defaultNamed', { name: defaultModel })
-                : t('assistantSettings.model.default')
-            }
-            emptyEffort={t('assistantSettings.model.followsDefault')}
-            connections={connections}
-            value={draft.model}
-            onChange={(model) => setDraft({ ...draft, model })}
-          />
-        </section>
-        <section className="stack">
-          <h2>{t('assistantSettings.model.backgroundTitle')}</h2>
-          <ModelFields
-            label={t('assistantSettings.model.label')}
-            hint={t('assistantSettings.model.backgroundHint')}
-            empty={
-              defaultBackground
-                ? t('assistantSettings.model.defaultNamed', { name: defaultBackground })
-                : t('assistantSettings.model.default')
-            }
-            emptyEffort={t('assistantSettings.model.followsDefault')}
-            connections={connections}
-            value={draft.backgroundModel}
-            onChange={(backgroundModel) => setDraft({ ...draft, backgroundModel })}
-          />
-        </section>
-        <section className="stack">
-          <h2>{t('assistantSettings.model.effortTitle')}</h2>
-          <Field label={t('assistantSettings.model.effortLevel')} hint={levelText(level)}>
-            {(props) => (
-              <select
-                {...props}
-                className="select"
-                value={draft.effortLevel ?? ''}
-                onChange={(event) =>
-                  setDraft({ ...draft, effortLevel: (event.target.value || null) as EffortLevel | null })
-                }
-              >
-                <option value="">
-                  {t('assistantSettings.model.defaultNamed', { name: levelName(defaults.effortLevel) })}
-                </option>
-                {EFFORT_LEVELS.map((item, index) => (
-                  <option key={item} value={item} disabled={index > highest}>
-                    {index > highest
-                      ? t('assistantSettings.model.aboveHighest', { level: levelName(item) })
-                      : levelName(item)}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-        </section>
-        <section className="stack">
-          <h2 id="chat-search-title">{t('assistantSettings.chatSearch.title')}</h2>
-          <fieldset
-            className="plain-fieldset stack-8"
-            aria-labelledby="chat-search-title"
-            aria-describedby={choices.data.semanticChatSearch ? undefined : 'chat-search-unavailable'}
-          >
-            {CHAT_SEARCH_MODES.map((mode) => {
-              const disabled = mode === 'semantic' && !choices.data.semanticChatSearch;
-              return (
-                <label key={mode} className={disabled ? 'choice disabled' : 'choice'}>
-                  <input
-                    type="radio"
-                    name="chat-search"
-                    checked={draft.chatSearch === mode}
-                    disabled={disabled}
-                    onChange={() => setDraft({ ...draft, chatSearch: mode })}
-                  />
-                  <span className="stack-8">
-                    <span className="label">{t(`assistantSettings.chatSearch.${mode}.title`)}</span>
-                    {!disabled && <span className="supporting">{t(`assistantSettings.chatSearch.${mode}.text`)}</span>}
-                  </span>
-                </label>
-              );
-            })}
+        <div className="stack-24 model-settings">
+          <section className="card stack">
+            <h2>{t('assistantSettings.model.assistantTitle')}</h2>
+            <ModelFields
+              pair
+              label={t('assistantSettings.model.label')}
+              hint={t('assistantSettings.model.assistantHint', { name: assistant.name })}
+              empty={
+                defaultModel
+                  ? t('assistantSettings.model.defaultNamed', { name: defaultModel })
+                  : t('assistantSettings.model.default')
+              }
+              emptyEffort={t('assistantSettings.model.followsDefault')}
+              connections={connections}
+              value={draft.model}
+              onChange={(model) => setDraft({ ...draft, model })}
+            />
+          </section>
+          <section className="card stack">
+            <h2>{t('assistantSettings.model.backgroundTitle')}</h2>
+            <ModelFields
+              pair
+              label={t('assistantSettings.model.label')}
+              hint={t('assistantSettings.model.backgroundHint')}
+              empty={
+                defaultBackground
+                  ? t('assistantSettings.model.defaultNamed', { name: defaultBackground })
+                  : t('assistantSettings.model.default')
+              }
+              emptyEffort={t('assistantSettings.model.followsDefault')}
+              connections={connections}
+              value={draft.backgroundModel}
+              onChange={(backgroundModel) => setDraft({ ...draft, backgroundModel })}
+            />
+          </section>
+          <section className="card stack">
+            <h2>{t('assistantSettings.model.effortTitle')}</h2>
+            <SegmentedChoice
+              label={t('assistantSettings.model.effortLevel')}
+              hint={
+                highest < EFFORT_LEVELS.length - 1 ? (
+                  <>
+                    {levelText(level)}{' '}
+                    {t('assistantSettings.model.highest', { level: levelName(defaults.highestLevel) })}
+                  </>
+                ) : (
+                  levelText(level)
+                )
+              }
+              options={[
+                {
+                  value: '',
+                  label: t('assistantSettings.model.defaultNamed', { name: levelName(defaults.effortLevel) }),
+                },
+                ...EFFORT_LEVELS.map((item, index) => ({
+                  value: item,
+                  label: levelName(item),
+                  disabled: index > highest,
+                })),
+              ]}
+              value={draft.effortLevel ?? ''}
+              onChange={(value) => setDraft({ ...draft, effortLevel: value || null })}
+            />
+          </section>
+          <section className="card stack">
+            <h2 id="chat-search-title">{t('assistantSettings.chatSearch.title')}</h2>
+            <fieldset
+              className="choice-cards chat-search-cards"
+              aria-labelledby="chat-search-title"
+              aria-describedby={choices.data.semanticChatSearch ? undefined : 'chat-search-unavailable'}
+            >
+              {CHAT_SEARCH_MODES.map((mode) => {
+                const disabled = mode === 'semantic' && !choices.data.semanticChatSearch;
+                const Icon = CHAT_SEARCH_ICONS[mode];
+                return (
+                  <label key={mode} className={disabled ? 'choice-card disabled' : 'choice-card'}>
+                    <input
+                      type="radio"
+                      name="chat-search"
+                      checked={draft.chatSearch === mode}
+                      disabled={disabled}
+                      onChange={() => setDraft({ ...draft, chatSearch: mode })}
+                    />
+                    <span className="choice-card-text">
+                      <Icon size={20} aria-hidden="true" />
+                      <span className="choice-card-title">{t(`assistantSettings.chatSearch.${mode}.title`)}</span>
+                      {!disabled && (
+                        <span className="supporting">{t(`assistantSettings.chatSearch.${mode}.text`)}</span>
+                      )}
+                    </span>
+                  </label>
+                );
+              })}
+            </fieldset>
             {!choices.data.semanticChatSearch && (
               <p className="supporting" id="chat-search-unavailable">
                 {draft.chatSearch === 'semantic'
@@ -571,8 +584,8 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
                   : t('assistantSettings.chatSearch.unavailable')}
               </p>
             )}
-          </fieldset>
-        </section>
+          </section>
+        </div>
         {error && <Notice tone="error">{error}</Notice>}
         {notice}
         <SaveBar busy={busy} dirty={Object.keys(changes).length > 0} />

@@ -88,7 +88,6 @@ export default interface Resources {
       },
       "loading": "Loading settings…",
       "model": {
-        "aboveHighest": "{{level}} (above this server’s highest level)",
         "assistantHint": "Writes {{name}}’s chat replies and runs tasks for you.",
         "assistantTitle": "Assistant model",
         "backgroundHint": "For background work such as chat summaries.",
@@ -99,6 +98,7 @@ export default interface Resources {
         "effortTitle": "Effort",
         "failed": "Couldn’t load the models.",
         "followsDefault": "Follows the default model.",
+        "highest": "This server allows up to {{level}}.",
         "label": "Model",
         "loading": "Loading models…",
         "noConnections": "No AI connection is set up yet. The admin adds one in This server › AI and voice."
@@ -635,6 +635,7 @@ export default interface Resources {
       "title": "New space"
     },
     "openWork": {
+      "addedOn": "Added {{date}}",
       "announce": {
         "cleared": "Done items cleared",
         "deleted": "Deleted: {{title}}",
