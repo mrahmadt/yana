@@ -28,6 +28,9 @@ import type { SkillLine } from './skills';
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Reader = Db | Tx;
 
+type Origin = (typeof plugins.$inferSelect)['origin'];
+type SkillRows = (OwnPluginInput['skills'][number] & { files?: Record<string, string> })[];
+
 export type Clash = { skill: string; plugin: string };
 export type PluginResult = { plugin: PluginView } | { error: 'full' } | { error: 'clash'; clash: Clash };
 export type AccountResult = { plugin: PluginView } | { error: 'gone' | 'full' | 'firstLabel' | 'taken' | 'last' };
@@ -159,6 +162,7 @@ export class PluginsService {
       name: row.name,
       source: row.source,
       commit: row.commit,
+      ...(row.origin.listed && { listed: true as const }),
       skills: skills
         .filter((skill) => skill.pluginId === row.id)
         .map(({ id, name, description, instructions, files }) => ({ id, name, description, instructions, files })),
@@ -541,8 +545,8 @@ export class PluginsService {
   // limit holds when two are added at once.
   async create(
     userId: string,
-    input: { name: string; skills: (OwnPluginInput['skills'][number] & { files?: Record<string, string> })[] },
-    from?: { source: string; commit: string; servers: PackageServer[] },
+    input: { name: string; skills: SkillRows },
+    from?: { source: string; commit: string; servers: PackageServer[]; origin?: Origin },
   ): Promise<PluginResult> {
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`select 1 from "user" where id = ${userId} for no key update`);
@@ -574,25 +578,66 @@ export class PluginsService {
         .where(and(eq(plugins.id, id), eq(plugins.userId, userId), eq(plugins.kind, 'own')))
         .for('update');
       if (!row) return null;
-      const users = await tx
-        .select({ id: assistantPlugins.assistantId })
-        .from(assistantPlugins)
-        .where(eq(assistantPlugins.pluginId, id));
-      const names = input.skills.map((skill) => skill.name);
-      for (const assistant of users) {
-        const clash = await this.clash(tx, assistant.id, id, names);
-        if (clash) return { error: 'clash' as const, clash };
-      }
-      await tx.delete(pluginSkills).where(and(eq(pluginSkills.pluginId, id), notInArray(pluginSkills.name, names)));
-      for (const skill of input.skills)
-        await tx
-          .insert(pluginSkills)
-          .values({ ...skill, pluginId: id })
-          .onConflictDoUpdate({
-            target: [pluginSkills.pluginId, pluginSkills.name],
-            set: { description: skill.description, instructions: skill.instructions },
-          });
+      const clash = await this.replaceSkills(tx, id, input.skills);
+      if (clash) return { error: 'clash' as const, clash };
       await tx.update(plugins).set({ name: input.name, updatedAt: new Date() }).where(eq(plugins.id, id));
+      return { plugin: (await this.one(userId, id, tx)) as PluginView };
+    });
+  }
+
+  // Puts these skills in place of a plugin's own, changing nothing when one's name is taken on an assistant.
+  private async replaceSkills(tx: Tx, id: string, skills: SkillRows): Promise<Clash | null> {
+    const users = await tx
+      .select({ id: assistantPlugins.assistantId })
+      .from(assistantPlugins)
+      .where(eq(assistantPlugins.pluginId, id));
+    const names = skills.map((skill) => skill.name);
+    for (const assistant of users) {
+      const clash = await this.clash(tx, assistant.id, id, names);
+      if (clash) return clash;
+    }
+    await tx.delete(pluginSkills).where(and(eq(pluginSkills.pluginId, id), notInArray(pluginSkills.name, names)));
+    for (const { name, description, instructions, files = {} } of skills)
+      await tx
+        .insert(pluginSkills)
+        .values({ pluginId: id, name, description, instructions, files })
+        .onConflictDoUpdate({
+          target: [pluginSkills.pluginId, pluginSkills.name],
+          set: { description, instructions, files },
+        });
+    return null;
+  }
+
+  // A package of the person's with all it holds, to compare it with a newer version.
+  async packageOf(userId: string, id: string) {
+    const [row] = await this.db
+      .select()
+      .from(plugins)
+      .where(and(eq(plugins.id, id), eq(plugins.userId, userId), eq(plugins.kind, 'github')));
+    if (!row) return null;
+    return { ...row, skills: await this.db.select().from(pluginSkills).where(eq(pluginSkills.pluginId, id)) };
+  }
+
+  // Takes a newer version of a package. It keeps its name, its assistants, and each skill that keeps its name.
+  async updatePackage(
+    userId: string,
+    id: string,
+    read: { commit: string; skills: SkillRows; servers: PackageServer[] },
+    origin: Origin,
+  ): Promise<PluginResult | null> {
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ id: plugins.id })
+        .from(plugins)
+        .where(and(eq(plugins.id, id), eq(plugins.userId, userId), eq(plugins.kind, 'github')))
+        .for('update');
+      if (!row) return null;
+      const clash = await this.replaceSkills(tx, id, read.skills);
+      if (clash) return { error: 'clash' as const, clash };
+      await tx
+        .update(plugins)
+        .set({ commit: read.commit, servers: read.servers, origin, updatedAt: new Date() })
+        .where(eq(plugins.id, id));
       return { plugin: (await this.one(userId, id, tx)) as PluginView };
     });
   }
@@ -673,7 +718,7 @@ export class PluginsService {
         and(eq(assistantPlugins.pluginId, plugins.id), eq(assistantPlugins.assistantId, assistantId)),
       )
       .where(and(eq(pluginSkills.id, skillId), eq(plugins.userId, userId)));
-    // The version of its files: a skill's files change only with a new commit, which comes as a new plugin.
+    // The version of its files: a skill's files change only with a new commit.
     return row ? { ...row, version: `${row.id}@${row.commit ?? ''}` } : null;
   }
 

@@ -1,6 +1,6 @@
 import type { CatalogPlugin, PluginView } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import { isOf, isSame, matches } from './catalog';
+import { isOf, isSame, matches, updateReady } from './catalog';
 
 const listing = {
   id: 'pages',
@@ -37,6 +37,14 @@ describe('the catalog', () => {
     // At another commit it is still that plugin, but not what the catalog speaks of.
     const other = own({ ...source, commit: 'b'.repeat(40) });
     expect([isOf(other, pack), isSame(other, pack)]).toEqual([true, false]);
+    // Added from the catalog at an earlier commit: still the catalog's, with an update. Another's follows GitHub.
+    const earlier = { ...other, listed: true as const };
+    expect([isSame(earlier, pack), updateReady(earlier, [pack]), updateReady(other, [pack])]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(updateReady({ ...earlier, commit: github.commit }, [pack])).toBe(false);
     expect(isSame(own({ ...source, commit: github.commit }), pack)).toBe(true);
   });
 });

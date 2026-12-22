@@ -1215,6 +1215,8 @@ export const plugins = pgTable(
     // Where it came from (a GitHub address), and the commit it is pinned to. Empty and null for the person's own.
     source: text('source').notNull().default(''),
     commit: text('commit'),
+    // For its updates: the skills it takes when a list named only some, and whether it follows the catalog.
+    origin: jsonb('origin').$type<{ only?: string[]; listed?: true }>().notNull().default({}),
     // The servers a package from GitHub names. The person connects each as a plugin of its own, found by its address.
     servers: jsonb('servers').$type<PackageServer[]>().notNull().default([]),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

@@ -15,6 +15,7 @@ import { isSame, useCatalog } from './catalog';
 import { CatalogPage } from './catalog-page';
 import { usePluginActions, usePlugins } from './data';
 import { PackageServers } from './package-servers';
+import { PackageUpdate } from './package-update';
 import { PluginIcon, TierBadge, ToolList } from './parts';
 import { RemoveDialog } from './plugins-page';
 import { SkillDialog } from './skill-dialog';
@@ -98,6 +99,7 @@ function OwnPage({
           {t('plugins.remove.action')}
         </Button>
       </div>
+      {plugin.kind === 'github' && <PackageUpdate key={plugin.id} plugin={plugin} />}
       <Assistants plugin={plugin} spaceId={spaceId} spaceName={spaceName} />
       {plugin.servers && <PackageServers plugin={plugin} base={base} spaceId={spaceId} />}
       {plugin.skills.length > 0 && (

@@ -5644,6 +5644,33 @@ a.file-row-name:hover {
   white-space: pre-wrap;
 }
 
+/* The old and new text of a skill, line by line. */
+.plugin-diff {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.plugin-diff > p {
+  min-height: 1lh;
+  margin: 0;
+  padding-inline: var(--space-8);
+}
+.plugin-diff-new {
+  background: var(--color-success-soft);
+}
+.plugin-diff-gone {
+  background: var(--color-danger-soft);
+}
+.plugin-diff-new ins {
+  text-decoration: none;
+}
+/* The mark beside the colour; screen readers have words for it. */
+.plugin-diff-new::before {
+  content: "+ " / "";
+}
+.plugin-diff-gone::before {
+  content: "− " / "";
+}
+
 .plugin-facts {
   display: grid;
   grid-template-columns: auto 1fr;
