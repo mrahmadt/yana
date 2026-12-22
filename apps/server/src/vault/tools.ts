@@ -1,4 +1,13 @@
-import { addressProblem, keyAddress, VAULT_SENT_AS, type VaultSentAs, variableNameProblem } from '@app/contracts';
+import { setTimeout } from 'node:timers/promises';
+import {
+  addressProblem,
+  keyAddress,
+  type QuestionAnswer,
+  type Totp,
+  VAULT_SENT_AS,
+  type VaultSentAs,
+  variableNameProblem,
+} from '@app/contracts';
 import { PageError, sendOnce } from '@app/search';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, notExists, sql } from 'drizzle-orm';
@@ -9,7 +18,8 @@ import { approvals, vaultAsks, vaultItemExclusions, vaultItems } from '../db/sch
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { recordEvent } from './events';
-import { openValue } from './seal';
+import { openValue, sealValue } from './seal';
+import { totpCode } from './totp';
 
 // The vault's tools in a chat reply: the API keys the assistant may use, by their names and notes, and a request that
 // the server sends with a key. The key never reaches the model: it is added here and taken out of the answer. A read
@@ -90,18 +100,57 @@ type LoginDetails = {
   more: string[];
   username: string;
   fields: { id: string; label: string; secret: boolean; value: string | null }[];
+  totp?: { digits: number; period: number } | null;
+  backup?: number;
 };
-// A fill_login step of browser_act, as the model wrote it.
-export type LoginStep = { login?: string; field?: string };
-// A value to type for a step: where it may be typed, and what the lines and the history call it.
-export type LoginFill = { id: string; title: string; what: string; value: string; sites: string[]; hidden: boolean };
+type LoginSecrets = { password?: string; fields?: Record<string, string>; totp?: Totp; backup?: string[] };
+// A step of browser_act, as the model wrote it: fill_login and fill_code take their values from here.
+export type VaultStep = {
+  kind: string;
+  login?: string;
+  field?: string;
+  from?: 'authenticator' | 'person' | 'backup';
+  reason?: string;
+};
+export const vaultStep = (step: { kind: string }) => step.kind === 'fill_login' || step.kind === 'fill_code';
+// A value to type for a step: where it may be typed, and what the lines and the history call it. A code has `take`,
+// which counts it as used just before it is sent, and `putBack`, for one that was certainly not typed.
+export type LoginFill = {
+  // The login it is from; null for a code from the person.
+  id: string | null;
+  title: string;
+  // What the history says after the assistant's name, before the site.
+  did: string;
+  value: string;
+  sites: string[];
+  hidden: boolean;
+  code?: true;
+  take?: () => Promise<void>;
+  putBack?: () => Promise<void>;
+};
 // A reply's use of the vault's logins in the browser of the assistant's computer.
+const CODE_FOR = 'type your code into ';
+// Whether a request is a card on which the person types a code.
+export const asksCode = (ask: { tool: string; action: string }) =>
+  ask.tool === 'browser_act' && ask.action.startsWith(CODE_FOR);
+// The most authenticator codes of one login typed in a reply: a wrong key must not lock the account.
+const CODES_MAX = 3;
+// A code with fewer seconds left is not typed: the next one is.
+const CODE_LEFT = 5;
 export type LoginFills = {
-  // The card for a call whose steps fill from a login that asks each time; null when none asks, or when the call
-  // cannot run as it is. `all`: how many steps the call has.
-  card(steps: LoginStep[], all: number): { action: string; detail: string } | null;
-  // The values for a call's fill_login steps, read now, in their order; or why nothing is typed.
-  open(steps: LoginStep[], all: number): Promise<{ fills: LoginFill[] } | { error: string; line: string }>;
+  // The card for a call whose steps fill from a login that asks each time, or type a code from the person or a backup
+  // code; null when none asks, or when the call cannot run as it is. `page`: the address of the page last read.
+  card(
+    steps: VaultStep[],
+    page: string | undefined,
+  ): { action: string; detail: string; codeAsk?: { host: string }; as?: string } | null;
+  // The values for a call's steps, read now, in their order; or why nothing is typed.
+  open(
+    steps: VaultStep[],
+    call: { page: string | undefined; callId?: string; signal: AbortSignal; show?: (line: string) => void },
+  ): Promise<{ fills: LoginFill[] } | { error: string; line: string }>;
+  // The person allowed a login that asks each time: its authenticator codes do not ask again in this reply.
+  allowed(id: string): void;
   // Writes a use into the login's history.
   used(fill: LoginFill, host: string): Promise<void>;
 };
@@ -177,7 +226,8 @@ function under(url: URL, address: string): boolean {
 }
 
 // Takes the vault's values out of a text; `add` hides more values from then on.
-export type Hider = ((text: string) => string) & { add: (values: string[]) => void };
+// `addCode` hides a code also as pages draw it: in groups of three, or each character on its own.
+export type Hider = ((text: string) => string) & { add: (values: string[]) => void; addCode: (code: string) => void };
 
 @Injectable()
 export class VaultTools {
@@ -185,6 +235,9 @@ export class VaultTools {
     @Inject(DB) private readonly db: Db,
     @Inject(SECRET_BOX) private readonly box: SecretBox,
   ) {}
+
+  // The last authenticator code typed from each login: sites refuse a code used twice.
+  private readonly lastCode = new Map<string, string>();
 
   // A function that takes every value of the space's vault out of a text, in any of its forms, for what tools give the
   // model: pages, files, a service's answer. Values are read when the reply or run starts; `add` hides more from then
@@ -212,6 +265,12 @@ export class VaultTools {
     }
     return Object.assign((text: string) => (sorted.length ? hidden(text, sorted) : text), {
       add: (values: string[]) => add(values),
+      addCode: (code: string) => {
+        const plain = code.replace(/[^\p{L}\p{N}]/gu, '');
+        if (plain.length < 6) return;
+        const groups = plain.match(/.{1,3}/gu) ?? [];
+        add([code, plain, groups.join(' '), groups.join('-'), [...plain].join(' '), [...plain].join('\n')]);
+      },
     });
   }
 
@@ -280,8 +339,48 @@ export class VaultTools {
       .orderBy(vaultItems.title);
   }
 
-  // The logins this assistant may sign in with, for the fill_login steps of its browser. Values typed are added to
-  // `hide`. Without `replyId` (no one to answer a card), a login that asks each time is not typed.
+  // The card a call was allowed on, with what the person typed on it, if anything.
+  private async allowedCard(replyId: string, callId: string | undefined) {
+    const [row] = await this.db
+      .select({ id: approvals.id, action: approvals.action, answer: approvals.answer })
+      .from(approvals)
+      .where(
+        and(
+          eq(approvals.messageId, replyId),
+          eq(approvals.callId, callId ?? ''),
+          eq(approvals.tool, 'browser_act'),
+          eq(approvals.state, 'allowed'),
+        ),
+      )
+      .orderBy(desc(approvals.createdAt))
+      .limit(1);
+    return row;
+  }
+
+  // Takes a backup code out of a login, or puts it back first.
+  private async changeBackup(id: string, change: (codes: string[]) => string[]): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ sealed: vaultItems.sealed, details: vaultItems.details })
+        .from(vaultItems)
+        .where(eq(vaultItems.id, id))
+        .for('update');
+      if (!row) return;
+      const secrets = JSON.parse(openValue(this.box, id, row.sealed)) as LoginSecrets;
+      const backup = change(secrets.backup ?? []);
+      await tx
+        .update(vaultItems)
+        .set({
+          sealed: sealValue(this.box, id, JSON.stringify({ ...secrets, backup })),
+          details: { ...(row.details as LoginDetails), backup: backup.length },
+        })
+        .where(eq(vaultItems.id, id));
+    });
+  }
+
+  // The logins this assistant may sign in with, and the codes a site asks for, for the fill_login and fill_code steps
+  // of its browser. Values typed are added to `hide`. Without `replyId` (no one to answer a card), a login that asks
+  // each time is not typed, nor a code that needs the person.
   async logins(options: {
     userId: string;
     spaceId: string;
@@ -293,24 +392,29 @@ export class VaultTools {
     const read = () => this.usable(options.userId, options.spaceId, options.assistantId, ['login']);
     // The logins as the reply began, or as a refused call last read them: the card is decided from them.
     let known = await read();
+    // The logins whose card was allowed in this reply, and how many of each one's codes were typed.
+    const covered = new Set<string>();
+    const codes = new Map<string, number>();
     const find = (rows: typeof known, login: string | undefined) =>
       login === undefined
         ? undefined
         : (rows.find((one) => one.id === login) ?? rows.find((one) => one.title.toLowerCase() === login.toLowerCase()));
     // The field a step names: username and password in any case, else a label as written.
-    const fieldOf = (step: LoginStep) => {
+    const fieldOf = (step: VaultStep) => {
       const written = String(step.field ?? '').trim();
       const lower = written.toLowerCase();
       return lower === 'username' || lower === 'user name' ? 'username' : lower === 'password' ? 'password' : written;
     };
     const said = (field: string) =>
       field === 'username' ? 'the user name' : field === 'password' ? 'the password' : field;
-    const host = (address: string | null) => URL.parse(address ?? '')?.host.replace(/^www\./, '') ?? '';
-    // The one login that asks whose hidden value the steps type, and whether the call holds only its fills. A user
-    // name or another visible field is typed without asking: the list already shows it.
-    const asking = (rows: typeof known, steps: LoginStep[], all: number) => {
+    const host = (address: string | null | undefined) => URL.parse(address ?? '')?.host.replace(/^www\./, '') ?? '';
+    // The one login that asks whose hidden value or code the steps type, and whether the call holds only its fills. A
+    // user name or another visible field is typed without asking: the list already shows it.
+    const asking = (rows: typeof known, all: VaultStep[]) => {
+      const steps = all.filter(vaultStep);
       const found = steps.map((step) => find(rows, step.login));
-      const hidden = (row: (typeof known)[number], step: LoginStep) => {
+      const hidden = (row: (typeof known)[number], step: VaultStep) => {
+        if (step.kind === 'fill_code') return !covered.has(row.id);
         const field = fieldOf(step);
         if (field === 'username') return false;
         const more = (row.details as LoginDetails).fields.find(
@@ -318,23 +422,197 @@ export class VaultTools {
         );
         return field === 'password' || more?.secret !== false;
       };
-      const asks = found.find((row, index) => row?.ask && hidden(row, steps[index] as LoginStep));
+      const asks = found.find((row, index) => row?.ask && hidden(row, steps[index] as VaultStep));
       if (!asks) return null;
-      return { row: asks, alone: steps.length === all && found.every((row) => row?.id === asks.id) };
+      return { row: asks, alone: steps.length === all.length && found.every((row) => row?.id === asks.id) };
+    };
+    // A step that waits for the person's code or uses up a backup code: first in its call, with only clicks and key
+    // presses after it.
+    const single = (steps: VaultStep[]) => {
+      const step = steps.find((one) => one.kind === 'fill_code' && (one.from === 'person' || one.from === 'backup'));
+      if (!step) return null;
+      const alone = steps[0] === step && steps.slice(1).every((one) => one.kind === 'click' || one.kind === 'press');
+      return { step, alone };
+    };
+    const codeCard = (page: string | undefined) =>
+      page && host(page) && /^https?:/.test(page) ? `${CODE_FOR}${host(page)}` : null;
+    const backupCard = (row: (typeof known)[number]) => `use a backup code for ${row.title} on ${host(row.address)}`;
+    const backupLeft = (row: (typeof known)[number]) => (row.details as LoginDetails).backup ?? 0;
+    // Another login has the same title: the id must say which.
+    const twice = (rows: typeof known, row: (typeof known)[number], step: VaultStep) =>
+      row.id !== step.login && rows.filter((one) => one.title.toLowerCase() === row.title.toLowerCase()).length > 1;
+
+    type Opened = Awaited<ReturnType<LoginFills['open']>>;
+    const openSingle = async (
+      { step, alone }: { step: VaultStep; alone: boolean },
+      rows: typeof known,
+      call: Parameters<LoginFills['open']>[1],
+    ): Promise<Opened> => {
+      const line = 'Didn’t type a code';
+      if (options.replyId === undefined)
+        return {
+          error:
+            'This code needs the person, and no one is here to answer in a routine. Say in the report that the site asked for a code.',
+          line: 'Didn’t type a code: it needs you',
+        };
+      if (!alone)
+        return {
+          error:
+            'A code from the person, or a backup code, goes in a call of its own: one fill_code step first, then only click and press steps, such as the click on Verify. Nothing was done.',
+          line,
+        };
+      const allowed = await this.allowedCard(options.replyId, call.callId);
+      if (step.from === 'person') {
+        if (!step.reason?.trim())
+          return { error: 'fill_code from person needs a reason, for the person’s card. Nothing was done.', line };
+        const action = codeCard(call.page);
+        if (!action || !call.page)
+          return {
+            error:
+              'Read the page that asks for the code first (browser_read), so that the card can name its site. Nothing was done.',
+            line,
+          };
+        const answer = allowed?.answer ? this.box.openJson<QuestionAnswer>(allowed.answer) : null;
+        const code = answer?.content?.code;
+        if (allowed?.action === action && typeof code !== 'string')
+          return {
+            error:
+              'The person gave a code, but it is no longer kept: it may have been typed before Yana restarted. Read the page, and ask again if it still wants a code.',
+            line,
+          };
+        if (!allowed || allowed.action !== action || typeof code !== 'string')
+          return {
+            error:
+              'The page changed to another site while the person was asked, so nothing was typed. Read the page, and ask again if it still wants the code.',
+            line,
+          };
+        options.hide.addCode(code);
+        const clear = async () => {
+          await this.db.update(approvals).set({ answer: null }).where(eq(approvals.id, allowed.id));
+        };
+        const fill: LoginFill = {
+          id: null,
+          title: '',
+          did: '',
+          value: code,
+          sites: [new URL(call.page).origin],
+          hidden: true,
+          code: true,
+          take: clear,
+        };
+        return { fills: [fill] };
+      }
+      const row = find(rows, step.login);
+      if (!row) return { error: NO_LOGIN, line: 'Couldn’t find that login in the vault' };
+      if (twice(rows, row, step)) return sameTitle(row);
+      if (!backupLeft(row))
+        return {
+          error: `${row.title} has no backup codes. Nothing was done.`,
+          line: `Couldn’t fill from ${row.title}: it has no backup codes`,
+        };
+      if (allowed?.action !== backupCard(row)) {
+        known = rows;
+        return { error: CHANGED_ITEM, line: `Didn’t use a backup code from ${row.title}: its settings changed` };
+      }
+      const secrets = this.secretsOf(row);
+      if (!secrets) return notOpened(row);
+      const code = secrets.backup?.[0] ?? '';
+      if (!code) return notOpened(row);
+      options.hide.addCode(code);
+      return {
+        fills: [
+          {
+            id: row.id,
+            title: row.title,
+            did: 'used a backup code',
+            value: code,
+            sites: sitesOf(row),
+            hidden: true,
+            code: true,
+            // Out of the login before it is typed, so that no code is tried twice.
+            take: async () => {
+              await this.changeBackup(row.id, (all) => all.filter((one) => one !== code));
+              known = await read();
+            },
+            putBack: async () => {
+              await this.changeBackup(row.id, (all) => [code, ...all]);
+              known = await read();
+            },
+          },
+        ],
+      };
+    };
+    const sitesOf = (row: (typeof known)[number]) =>
+      [row.address ?? '', ...(row.details as LoginDetails).more].filter(Boolean);
+    const sameTitle = (row: (typeof known)[number]) => ({
+      error: `More than one login is called ${row.title}. Pass the id of the one you mean, from vault_list. Nothing was done.`,
+      line: `Didn’t fill: more than one login is called ${row.title}`,
+    });
+    const notOpened = (row: (typeof known)[number]) => ({
+      error: `${row.title} could not be opened. Tell the person to save it again in the vault.`,
+      line: `Couldn’t open ${row.title}`,
+    });
+    // The login's code to type now: one with time left that was not typed before, waited for if need be.
+    const freshCode = async (
+      row: (typeof known)[number],
+      totp: Totp,
+      call: Parameters<LoginFills['open']>[1],
+    ): Promise<{ code: string } | { error: string; line: string }> => {
+      if ((codes.get(row.id) ?? 0) >= CODES_MAX)
+        return {
+          error: `${CODES_MAX} codes from ${row.title} were typed in this reply already. Stop, so that the site does not lock the account: tell the person that the site did not take the codes, and that the authenticator key saved in the vault may be wrong.`,
+          line: `Didn’t type another code from ${row.title}: ${CODES_MAX} were tried`,
+        };
+      for (;;) {
+        if (call.signal.aborted) return { error: 'The reply was stopped, so nothing was done.', line: 'Stopped' };
+        const { code, left } = totpCode(totp);
+        if (left >= CODE_LEFT && this.lastCode.get(row.id) !== code) return { code };
+        call.show?.(`Waiting for a new code from ${row.title}…`);
+        await setTimeout(left * 1000 + 100, undefined, { signal: call.signal }).catch(() => {});
+      }
     };
     return {
-      card: (steps, all) => {
-        const asks = asking(known, steps, all);
-        if (!asks?.alone || options.replyId === undefined) return null;
-        const fields = [...new Set(steps.map((step) => said(fieldOf(step)).replace(/^the /, '')))];
+      card: (steps, page) => {
+        if (options.replyId === undefined) return null;
+        const one = single(steps);
+        if (one) {
+          if (!one.alone) return null;
+          if (one.step.from === 'person') {
+            const action = codeCard(page);
+            const reason = one.step.reason?.trim();
+            return action && reason
+              ? { action, detail: options.hide(reason), codeAsk: { host: host(page) }, as: 'fill_code:person' }
+              : null;
+          }
+          const row = find(known, one.step.login);
+          const left = row ? backupLeft(row) : 0;
+          if (!row || !left || twice(known, row, one.step)) return null;
+          return {
+            action: backupCard(row),
+            detail: `${left} ${left === 1 ? 'code' : 'codes'} left. The one it uses is removed from your vault.`,
+            as: 'fill_code:backup',
+          };
+        }
+        const asks = asking(known, steps);
+        if (!asks?.alone) return null;
+        const fields = [
+          ...new Set(
+            steps.filter((step) => step.kind === 'fill_login').map((step) => said(fieldOf(step)).replace(/^the /, '')),
+          ),
+        ];
+        const code = (asks.row.details as LoginDetails).totp ? 'a code' : null;
         return {
           action: `sign in to ${host(asks.row.address)} with ${asks.row.title}`,
-          detail: `It will fill: ${fields.join(', ')}.`,
+          detail: `It will fill: ${[...fields, ...(code ? [fields.length ? `and ${code} if the site asks` : code] : [])].join(', ')}.`,
         };
       },
-      open: async (steps, all) => {
+      allowed: (id) => void covered.add(id),
+      open: async (all, call) => {
         const rows = await read();
-        const asks = asking(rows, steps, all);
+        const steps = all.filter(vaultStep);
+        const one = single(all);
+        if (one) return openSingle(one, rows, call);
+        const asks = asking(rows, all);
         if (asks) {
           if (options.replyId === undefined)
             return {
@@ -343,7 +621,7 @@ export class VaultTools {
             };
           if (!asks.alone)
             return {
-              error: `${asks.row.title} asks the person each time: send its password in a call that holds only this login’s fill_login steps, then go on in the next call. Nothing was done.`,
+              error: `${asks.row.title} asks the person each time: send its password or code in a call that holds only this login’s fill_login and fill_code steps, then go on in the next call. Nothing was done.`,
               line: `Didn’t sign in with ${asks.row.title} yet: it asks you each time`,
             };
           // Typed only when its card was shown, for the login as it was then.
@@ -351,7 +629,7 @@ export class VaultTools {
           if (
             !before?.ask ||
             before.updatedAt.getTime() !== asks.row.updatedAt.getTime() ||
-            asking(known, steps, all)?.row.id !== asks.row.id
+            asking(known, all)?.row.id !== asks.row.id
           ) {
             known = rows;
             return { error: CHANGED_ITEM, line: `Didn’t sign in with ${asks.row.title}: its settings changed` };
@@ -363,17 +641,40 @@ export class VaultTools {
           if (!row) return { error: NO_LOGIN, line: 'Couldn’t find that login in the vault' };
           const details = row.details as LoginDetails;
           // Two logins with one title: the id says which.
-          if (
-            row.id !== step.login &&
-            rows.filter((one) => one.title.toLowerCase() === row.title.toLowerCase()).length > 1
-          )
-            return {
-              error: `More than one login is called ${row.title}. Pass the id of the one you mean, from vault_list. Nothing was done.`,
-              line: `Didn’t fill: more than one login is called ${row.title}`,
-            };
+          if (twice(rows, row, step)) return sameTitle(row);
           const field = fieldOf(step);
-          const sites = [row.address ?? '', ...details.more].filter(Boolean);
-          const base = { id: row.id, title: row.title, sites };
+          const base = { id: row.id, title: row.title, sites: sitesOf(row) };
+          if (step.kind === 'fill_code') {
+            if (!details.totp)
+              return {
+                error: `${row.title} has no authenticator key, so Yana cannot make its code. If the site sent the person a code, use fill_code with from: person. Nothing was done.`,
+                line: `Couldn’t fill a code from ${row.title}: it has no authenticator key`,
+              };
+            const totp = this.secretsOf(row)?.totp;
+            if (!totp) return notOpened(row);
+            const fresh = await freshCode(row, totp, call);
+            if ('error' in fresh) return fresh;
+            const { code } = fresh;
+            const before = this.lastCode.get(row.id);
+            const count = codes.get(row.id) ?? 0;
+            fills.push({
+              ...base,
+              did: 'typed a code',
+              value: code,
+              hidden: true,
+              code: true,
+              take: async () => {
+                this.lastCode.set(row.id, code);
+                codes.set(row.id, count + 1);
+              },
+              putBack: async () => {
+                if (before === undefined) this.lastCode.delete(row.id);
+                else this.lastCode.set(row.id, before);
+                codes.set(row.id, count);
+              },
+            });
+            continue;
+          }
           const more = details.fields.find((one) => one.label.toLowerCase() === field.toLowerCase());
           const lacks = (what: string) => ({
             line: `Couldn’t fill from ${row.title}: it has no ${what}`,
@@ -384,32 +685,36 @@ export class VaultTools {
             if (!value) return lacks(field === 'username' ? 'user name' : `value for ${field}`);
             fills.push({
               ...base,
-              what: said(field === 'username' ? field : (more?.label ?? field)),
+              did: `typed ${said(field === 'username' ? field : (more?.label ?? field))}`,
               value,
               hidden: false,
             });
             continue;
           }
           if (field !== 'password' && !more) return lacks(`field “${field}”`);
-          let secrets: { password?: string; fields?: Record<string, string> };
-          try {
-            secrets = JSON.parse(openValue(this.box, row.id, row.sealed));
-          } catch {
-            return {
-              error: `${row.title} could not be opened. Tell the person to save it again in the vault.`,
-              line: `Couldn’t open ${row.title}`,
-            };
-          }
+          const secrets = this.secretsOf(row);
+          if (!secrets) return notOpened(row);
           const value = more ? secrets.fields?.[more.id] : secrets.password;
           if (!value) return lacks(more ? `value for ${more.label}` : 'password');
-          fills.push({ ...base, what: said(more ? more.label : 'password'), value, hidden: true });
+          fills.push({ ...base, did: `typed ${said(more ? more.label : 'password')}`, value, hidden: true });
         }
-        options.hide.add(fills.filter((fill) => fill.hidden).map((fill) => fill.value));
+        options.hide.add(fills.filter((fill) => fill.hidden && !fill.code).map((fill) => fill.value));
+        for (const fill of fills) if (fill.code) options.hide.addCode(fill.value);
         return { fills };
       },
-      used: (fill, where) =>
-        recordEvent(this.db, fill.id, 'used', `${options.assistantName}: typed ${fill.what} on ${where}`),
+      used: async (fill, where) => {
+        if (fill.id) await recordEvent(this.db, fill.id, 'used', `${options.assistantName}: ${fill.did} on ${where}`);
+      },
     };
+  }
+
+  // A login's sealed part; null when it cannot be opened.
+  private secretsOf(row: { id: string; sealed: string }): LoginSecrets | null {
+    try {
+      return JSON.parse(openValue(this.box, row.id, row.sealed));
+    } catch {
+      return null;
+    }
   }
 
   // The API keys of the space that this assistant may use.
@@ -513,7 +818,7 @@ export class VaultTools {
         },
       }),
       vault_list: {
-        description: `List what you may use from the vault, never a secret value. ${options.computer ? 'logins: saved sign-ins, with their id, title, sites, user name and the labels of their fields; fill one into a page with fill_login steps of browser_act. ' : ''}keys: API keys, with their id, title, note (when to use it) and the address they are sent to; use one with vault_request. variables: the names of the values your computer_run commands have as environment variables ($NAME). contacts: the person’s details, such as name, email, phone and address, to fill in forms.`,
+        description: `List what you may use from the vault, never a secret value. ${options.computer ? 'logins: saved sign-ins, with their id, title, sites, user name and the labels of their fields; fill one into a page with fill_login steps of browser_act, and its code with fill_code when it has an authenticator or backupCodes. ' : ''}keys: API keys, with their id, title, note (when to use it) and the address they are sent to; use one with vault_request. variables: the names of the values your computer_run commands have as environment variables ($NAME). contacts: the person’s details, such as name, email, phone and address, to fill in forms.`,
         input: KeysInput,
         pending: 'Looking in the vault…',
         run: async (): Promise<ToolOutcome> => {
@@ -567,6 +872,8 @@ export class VaultTools {
                     field.secret ? { label: field.label, hidden: true } : { label: field.label, value: field.value },
                   ),
                 }),
+                ...(details.totp && { authenticator: true }),
+                ...(details.backup && { backupCodes: details.backup }),
                 ...(row.ask && { asksEachTime: true }),
                 ...expires(row),
               };

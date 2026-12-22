@@ -616,7 +616,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         .from(computerRemovals)
         .where(and(eq(computerRemovals.kind, 'assistant'), inArray(computerRemovals.targetId, ids))),
       this.db.select().from(computers).where(inArray(computers.assistantId, ids)),
-      // A Needs you that waits for the person keeps its computer awake.
+      // A card that waits for the person with a page or the screen as it is keeps its computer awake.
       this.db
         .selectDistinct({ id: chats.assistantId })
         .from(approvals)
@@ -624,7 +624,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         .innerJoin(chats, eq(chats.id, messages.chatId))
         .where(
           and(
-            eq(approvals.tool, 'computer_needs_you'),
+            inArray(approvals.tool, ['computer_needs_you', 'browser_act']),
             eq(approvals.state, 'waiting'),
             inArray(chats.assistantId, ids),
           ),

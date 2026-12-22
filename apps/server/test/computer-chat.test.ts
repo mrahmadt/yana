@@ -91,6 +91,8 @@ async function startFakeComputers() {
     holding: false,
     afterRun: undefined as (() => Promise<void>) | undefined,
     envFile: '',
+    // What the next browser call that types a value of the vault answers, over the usual answer.
+    nextFill: undefined as Record<string, unknown> | undefined,
   };
   const server = createServer(async (request, response) => {
     const send = (status: number, body?: unknown) => {
@@ -148,7 +150,9 @@ async function startFakeComputers() {
       state.browsers.push(body);
       // Steps that fill from the vault: all done, on a sign-in page, each field named.
       const steps: { kind: string; hidden?: boolean }[] = body.steps ?? [];
-      if (steps.some((step) => step.kind === 'secret'))
+      const over = state.nextFill;
+      if (steps.some((step) => step.kind === 'secret')) {
+        state.nextFill = undefined;
         return send(200, {
           ok: true,
           url: 'https://www.github.com/login',
@@ -160,7 +164,10 @@ async function startFakeComputers() {
               ? { role: 'textbox', name: step.hidden ? 'Password' : 'Username', ...(step.hidden && { secret: true }) }
               : { role: 'button', name: 'Sign in' },
           ),
+          ...over,
         });
+      }
+      if (body.url) return send(200, { ok: true, url: body.url, title: 'Page', page: 'Hello', completed: 0 });
       return send(200, { ok: true, url: 'https://example.com/', title: 'Example', page: 'Hello', completed: 0 });
     }
     if (action === 'run') {
@@ -266,14 +273,14 @@ async function newChat(name: string) {
       expect(sent.status).toBe(201);
       return sent.json.reply?.id;
     },
-    ended: (id: string) =>
+    ended: (id: string, timeout = 15_000) =>
       vi.waitFor(
         async () => {
           const reply = await replyOf(id);
           if (!reply || reply.status === 'streaming') throw new Error('Still streaming');
           return reply;
         },
-        { timeout: 15_000, interval: 50 },
+        { timeout, interval: 50 },
       ),
   };
 }
@@ -579,7 +586,7 @@ describe('signing in with a login of the vault', () => {
     const mixed = await chat.ended(await chat.send('Sign in.'));
     expect(mixed.tools[0]?.status).toBe('failed');
     expect(told()).toContain(
-      'GitHub asks the person each time: send its password in a call that holds only this login’s fill_login steps',
+      'GitHub asks the person each time: send its password or code in a call that holds only this login’s fill_login and fill_code steps',
     );
     expect(fake.browsers.length).toBe(sent);
 
@@ -652,6 +659,223 @@ describe('signing in with a login of the vault', () => {
     expect(told()).toContain('There is no such login for you');
     expect(fake.browsers.length).toBe(sent);
   });
+});
+
+describe('typing a one-time code', () => {
+  const vaultOf = () => `/api/spaces/${spaceId}/vault`;
+  const SECRET_KEY = 'JBSWY3DPEHPK3PXP';
+  const BACKUP = ['backup-aa11', 'backup-bb22', 'backup-cc33'];
+  const login = {
+    kind: 'login',
+    title: 'Forge',
+    address: 'https://forge.example',
+    more: [],
+    username: 'omar',
+    password: 'Forge!pass-9041',
+    fields: [],
+    totp: SECRET_KEY,
+    backup: BACKUP.join('\n'),
+  };
+  const open = { name: 'browser_open', args: { url: 'https://forge.example/2fa' } };
+  const act = (...steps: Record<string, unknown>[]) => ({ calls: [{ name: 'browser_act', args: { steps } }] });
+  const code = (from: string, extra: Record<string, unknown> = {}) => ({
+    kind: 'fill_code',
+    ref: 'e1',
+    from,
+    ...extra,
+  });
+  const verify = { kind: 'click', ref: 'e2' };
+  const texted = code('person', { reason: 'Forge sent a code to your phone.' });
+  const told = () => ai.requests.at(-1)?.messages.findLast((message) => message.role === 'tool')?.content ?? '';
+  const card = (chat: Awaited<ReturnType<typeof newChat>>, reply: string, not?: string) =>
+    vi.waitFor(
+      async () => {
+        const call = (await chat.replyOf(reply))?.tools.find((one) => one.status === 'waiting' && one.approval);
+        if (!call?.approval || call.approval.id === not) throw new Error('No card yet');
+        return call.approval;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const typed = () => (fake.browsers.at(-1)?.steps as { value: string }[] | undefined)?.[0]?.value ?? '';
+  const saved = async (value: string) => {
+    const rows = await yana.db.pool.query(
+      `select m::text as row from messages m union all select a::text from approvals a
+       union all select output from dbos.operation_outputs where output is not null
+       union all select inputs from dbos.workflow_status where inputs is not null`,
+    );
+    return JSON.stringify(rows.rows).includes(value) || JSON.stringify(ai.requests).includes(value);
+  };
+  let id: string;
+
+  it('types the authenticator’s code without asking, waits for a new one, and stops after three', async () => {
+    const made = await owner.post(vaultOf(), login);
+    expect(made.status).toBe(201);
+    id = made.json.id;
+    const chat = await newChat('Maha');
+    ai.script.push(
+      { calls: [{ name: 'vault_list', args: {} }] },
+      act(code('authenticator', { login: 'Forge' }), verify),
+    );
+    const reply = await chat.ended(await chat.send('Sign in to Forge.'));
+    const listed = ai.requests.at(-1)?.messages.filter((one) => one.role === 'tool')[0]?.content ?? '{}';
+    expect(JSON.parse(listed).logins.find((one: { id: string }) => one.id === id)).toMatchObject({
+      authenticator: true,
+      backupCodes: 3,
+    });
+    expect(reply.tools[1]?.summary).toBe('Filled the code from Forge · Clicked “Sign in”');
+    expect(fake.browsers.at(-1)?.steps).toEqual([
+      expect.objectContaining({ kind: 'secret', hidden: true, code: true, sites: ['https://forge.example'] }),
+      verify,
+    ]);
+    const first = typed();
+    expect(first).toMatch(/^\d{6}$/);
+    expect(await saved(first)).toBe(false);
+
+    // The same code is never sent twice: with a short period, the next call waits for the next one.
+    await owner.patch(`${vaultOf()}/${id}`, {
+      ...login,
+      kind: undefined,
+      backup: undefined,
+      totp: `otpauth://totp/Forge?secret=${SECRET_KEY}&period=15`,
+    });
+    const before = fake.browsers.length;
+    ai.script.push(...['e1', 'e4', 'e5', 'e6'].map((ref) => act(code('authenticator', { login: id, ref }))));
+    const limited = await chat.ended(await chat.send('Again.'), 90_000);
+    const sent = fake.browsers.slice(before).map((one) => (one.steps as { value: string }[])[0]?.value);
+    expect(sent).toHaveLength(3);
+    expect(new Set(sent).size).toBe(3);
+    expect(limited.tools[3]?.summary).toContain('3 were tried');
+    expect(told()).toContain('Stop, so that the site does not lock the account');
+  }, 120_000);
+
+  it('asks the person for a code that a site sent, types it on that site only, and keeps it nowhere', async () => {
+    const chat = await newChat('Nabil');
+    // Without a page read first there is no site to name: no card.
+    ai.script.push(act(texted));
+    expect((await chat.ended(await chat.send('Type a code.'))).tools[0]?.status).toBe('failed');
+    expect(told()).toContain('Read the page that asks for the code first');
+
+    // With steps before it: refused, no card.
+    ai.script.push({ calls: [open] }, act(verify, texted));
+    await chat.ended(await chat.send('Now?'));
+    expect(told()).toContain('in a call of its own');
+
+    ai.script.push({ calls: [open] }, act(texted, verify));
+    const reply = await chat.send('Sign in.');
+    const shown = await card(chat, reply);
+    expect(shown).toMatchObject({ codeAsk: { host: 'forge.example' }, detail: 'Forge sent a code to your phone.' });
+    // The page stays open while the card waits.
+    await yana.db.pool.query(`update computers set last_used_at = now() - interval '1 hour' where assistant_id = $1`, [
+      chat.assistantId,
+    ]);
+    await yana.app.get(ComputersService).tick();
+    expect(fake.computers.get(chat.assistantId)?.running).toBe(true);
+    // A plain Allow has no code; spaces and Arabic digits are taken.
+    expect((await owner.post(`/api/approvals/${shown.id}`, { decision: 'allow' })).status).toBe(400);
+    expect((await owner.post(`/api/approvals/${shown.id}/code`, { code: '  ' })).status).toBe(400);
+    expect((await owner.post(`/api/approvals/${shown.id}/code`, { code: '٧٣٥ 164' })).status).toBe(204);
+    const done = await chat.ended(reply);
+    expect(done.tools[1]?.summary).toBe('Typed your code on forge.example · Clicked “Sign in”');
+    expect(fake.browsers.at(-1)?.steps).toEqual([
+      { kind: 'secret', ref: 'e1', value: '735164', sites: ['https://forge.example'], hidden: true, code: true },
+      verify,
+    ]);
+    expect(await saved('735164')).toBe(false);
+    const left = await yana.db.pool.query('select 1 from approvals where answer is not null');
+    expect(left.rowCount).toBe(0);
+  });
+
+  it('types nothing after Not now, and asks no more in that reply', async () => {
+    const chat = await newChat('Omaima');
+    const sent = fake.browsers.length;
+    ai.script.push({ calls: [open] }, act(texted), act(texted));
+    const reply = await chat.send('Sign in.');
+    await owner.post(`/api/approvals/${(await card(chat, reply)).id}`, { decision: 'deny' });
+    const done = await chat.ended(reply);
+    expect(done.tools.slice(1).map((one) => one.summary)).toEqual(
+      Array(2).fill('No code for forge.example: you chose Not now'),
+    );
+    expect(fake.browsers.length).toBe(sent + 1);
+  });
+
+  it('keeps no code when the reply is stopped after the card', async () => {
+    const chat = await newChat('Rana');
+    ai.script.push({ calls: [open] }, act(texted));
+    const reply = await chat.send('Sign in.');
+    const shown = await card(chat, reply);
+    await Promise.all([
+      owner.post(`/api/approvals/${shown.id}/code`, { code: '880431' }),
+      owner.post(`/api/chats/${chat.chatId}/messages/${reply}/stop`, {}),
+    ]);
+    await chat.ended(reply);
+    await vi.waitFor(async () => {
+      const left = await yana.db.pool.query('select 1 from approvals where answer is not null');
+      expect(left.rowCount).toBe(0);
+    });
+    expect(await saved('880431')).toBe(false);
+  });
+
+  it('asks before a backup code, strikes it from the login, and puts it back when it was not typed', async () => {
+    const chat = await newChat('Rami');
+    const count = async () =>
+      ((await owner.get(vaultOf())).json.items as { id: string; backup?: number }[]).find((one) => one.id === id)
+        ?.backup;
+    const use = act(code('backup', { login: 'Forge' }), verify);
+    ai.script.push(use, use, use);
+    const reply = await chat.send('I lost my phone.');
+    // Refused by the site check: still there.
+    fake.nextFill = { ok: false, completed: 0, uncertain: false, error: 'This box is on another site.' };
+    const first = await card(chat, reply);
+    expect(first).toMatchObject({
+      action: 'use a backup code for Forge on forge.example',
+      detail: '3 codes left. The one it uses is removed from your vault.',
+    });
+    await owner.post(`/api/approvals/${first.id}`, { decision: 'allow' });
+    const second = await card(chat, reply, first.id);
+    expect(await count()).toBe(3);
+    expect(second.detail).toContain('3 codes left');
+    // It may have been typed: gone.
+    fake.nextFill = { ok: false, completed: 0, uncertain: true, error: 'The box did not keep the code.' };
+    await owner.post(`/api/approvals/${second.id}`, { decision: 'allow' });
+    const third = await card(chat, reply, second.id);
+    expect(typed()).toBe(BACKUP[0]);
+    expect(third.detail).toContain('2 codes left');
+    await owner.post(`/api/approvals/${third.id}`, { decision: 'allow' });
+    const done = await chat.ended(reply);
+    expect(typed()).toBe(BACKUP[1]);
+    expect(await count()).toBe(1);
+    expect(done.tools[2]?.summary).toBe('Used a backup code from Forge · Clicked “Sign in”');
+    const history = (await owner.get(`${vaultOf()}/${id}/history`)).json as { field: string }[];
+    expect(history.filter((one) => one.field?.startsWith('Rami: used a backup code on'))).toHaveLength(2);
+    expect(await saved(BACKUP[1] as string)).toBe(false);
+  });
+
+  it('one Allow for a login that asks covers its code in the same reply', async () => {
+    const chat = await newChat('Salma');
+    await owner.put(`${vaultOf()}/${id}/access`, { except: [], ask: true });
+    const both = ['username', 'password'].map((field, at) => ({
+      kind: 'fill_login',
+      ref: `e${at}`,
+      login: 'Forge',
+      field,
+    }));
+    const one = act(code('authenticator', { login: 'Forge' }), verify);
+    ai.script.push(act(...both), one);
+    const reply = await chat.send('Sign in.');
+    const shown = await card(chat, reply);
+    expect(shown.detail).toBe('It will fill: user name, password, and a code if the site asks.');
+    await owner.post(`/api/approvals/${shown.id}`, { decision: 'allow' });
+    const done = await chat.ended(reply, 40_000);
+    expect(done.tools[1]).toMatchObject({ status: 'done', summary: 'Filled the code from Forge · Clicked “Sign in”' });
+    expect(done.tools[1]?.approval).toBeUndefined();
+    // A new reply asks again, for the code alone.
+    ai.script.push(act(code('authenticator', { login: 'Forge' })));
+    const next = await chat.send('Only the code.');
+    const again = await card(chat, next);
+    expect(again.detail).toBe('It will fill: a code.');
+    await owner.post(`/api/approvals/${again.id}`, { decision: 'deny' });
+    await chat.ended(next);
+  }, 90_000);
 });
 
 describe('computer_needs_you', () => {

@@ -1269,6 +1269,15 @@
       "use": "Use this key",
       "notNow": "Not now"
     },
+    "codeAsk": {
+      "title": "<name>{{name}}</name> needs the code for <host>{{host}}</host>",
+      "code": "Code",
+      "hint": "It is typed into {{host}} once and not kept. {{name}} never sees it.",
+      "missing": "Type the code.",
+      "messageCounts": "Sending a message counts as Not now.",
+      "continue": "Continue",
+      "notNow": "Not now"
+    },
     "secret": {
       "title": "This looks like a password or a key",
       "body": "{{name}} would see it, and it would stay in this chat. Save it in your vault instead: your assistants use a saved API key without ever seeing it.",
@@ -1342,15 +1351,18 @@
       "intro": "A group is one chat with several of your assistants. Each answers as itself.",
       "name": "Name",
       "namePlaceholder": "Istanbul trip",
+      "purpose": "What is it for? (optional)",
+      "purposeHint": "A few lines that every assistant in the group reads.",
+      "purposePlaceholder": "Plan our week in Istanbul in March. Keep the whole trip under 8,000 SAR.",
       "assistants": "Assistants",
       "assistantsHint": "Choose {{min}} to {{max}}.",
       "create": "Create group",
       "tooFew": "A group needs at least two assistants, and this space has one.",
       "newAssistant": "Make another assistant"
     },
-    "rename": {
-      "action": "Rename",
-      "title": "Rename group"
+    "edit": {
+      "action": "Edit group",
+      "title": "Edit group"
     },
     "delete": {
       "action": "Delete group",
@@ -2021,7 +2033,7 @@
   "vault": {
     "title": "Vault",
     "intro": "Keys, logins, cards and details that {{name}}’s assistants can use for you without seeing them. Only you can see this vault.",
-    "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts and sign in to sites with your logins, without seeing a password. Authenticator codes and cards come in later versions of Yana; until then they stay sealed here.",
+    "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts and sign in to sites with your logins and their codes, without seeing a password. Cards come in a later version of Yana; until then they stay sealed here.",
     "add": "Add",
     "loading": "Loading the vault…",
     "loadFailed": "Couldn’t load the vault. Check your connection and try again.",
@@ -2280,7 +2292,7 @@
       "removeTotp": "Remove the saved authenticator key",
       "backupKeep_one": "{{count}} code saved: leave empty to keep it",
       "backupKeep_other": "{{count}} codes saved: leave empty to keep them",
-      "backupHint": "One per line. Only you can see them; no assistant uses them.",
+      "backupHint": "One per line. An assistant asks you before it uses one, and never sees it.",
       "removeBackup": "Remove the saved backup codes"
     },
     "import": {

@@ -1,0 +1,1 @@
+ALTER TABLE "groups" ADD COLUMN "purpose" text DEFAULT '' NOT NULL;

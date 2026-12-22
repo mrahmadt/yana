@@ -31,6 +31,8 @@ export type ToolOutcome = {
   image?: ImageRef;
   images?: ImageRef[];
   document?: PdfRef;
+  // The login of the vault whose sign-in the person allowed on this call's card.
+  allowedLogin?: string;
   // The call is not done: a server asks the person first, and `resume` goes on with the answers.
   asks?: ServerAsks;
 };
@@ -54,6 +56,7 @@ export type RunTool = {
     action: string;
     detail?: string;
     keyAsk?: VaultKeyAsk;
+    codeAsk?: { host: string };
     needsYou?: true;
     pluginToolId?: string;
     pluginAccountId?: string;

@@ -103,6 +103,7 @@ import { formatDate } from '../i18n/format';
 import { AboutYouCard } from './about-you-card';
 import { ApprovalCard, Approvals } from './approval-card';
 import { copyText } from './clipboard';
+import { CodeAskCard } from './code-ask-card';
 import { useCommandMenu } from './command-menu';
 import { useCommandResults } from './command-results';
 import { dirOf } from './direction';
@@ -138,8 +139,16 @@ const NEAR_END = 80;
 
 // A group's chat on this screen. Its members, in the group's order, answer under their own names; one that was
 // deleted is not among them. What belongs to one assistant's chat is left out until a group has it: files, commands,
-// saved replies and reading aloud. `read`: the newest reply that the person has seen in it.
-export type GroupChat = { id: string; name: string; spaceId: string; members: AssistantView[]; read: ReadMark };
+// saved replies and reading aloud. `read`: the newest reply that the person has seen in it; `former`: the space's
+// other assistants, which may have been its members and keep their names on what they wrote.
+export type GroupChat = {
+  id: string;
+  name: string;
+  spaceId: string;
+  members: AssistantView[];
+  former?: AssistantView[];
+  read: ReadMark;
+};
 
 // How a reply began, as the message that answers it quotes it: one line.
 function quoteOf(reply: ChatMessage): MessageQuote {
@@ -215,7 +224,8 @@ export function ChatView({
     !chat.messages.some(
       (message) => message.seq > reply.seq && (message.role === 'user' || message.assistantId === reply.assistantId),
     );
-  const writerName = (id: string | null | undefined) => labelOf(id) ?? t('groups.formerMember');
+  const writerName = (id: string | null | undefined) =>
+    labelOf(id) ?? group?.former?.find((assistant) => assistant.id === id)?.name ?? t('groups.formerMember');
   // A sentence about a reply's writer, or the one for a writer that is no longer in the group.
   const replyToLabel = (id: string | null | undefined) => {
     const name = labelOf(id);
@@ -1832,7 +1842,7 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
   // A call that waits for the person's approval is a card where its line would be.
   const { call } = props;
   if (call.status === 'waiting' && call.approval && approvals) {
-    const { keyAsk, question } = call.approval;
+    const { keyAsk, codeAsk, question } = call.approval;
     // A new card for each question of a call, so that one never keeps what was typed in the last.
     if (question)
       return (
@@ -1849,6 +1859,15 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
           name={approvals.name}
           reload={approvals.reload}
           shot={props.shot}
+        />
+      );
+    if (codeAsk)
+      return (
+        <CodeAskCard
+          key={call.approval.id}
+          call={{ ...call, approval: { ...call.approval, codeAsk } }}
+          name={approvals.name}
+          reload={approvals.reload}
         />
       );
     if (keyAsk)
