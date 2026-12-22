@@ -25,7 +25,7 @@ import type { More } from '../chat/attachments';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, fileNotices, files, fileTexts, groups, messageFiles } from '../db/schema';
+import { assistants, fileNotices, files, fileTexts, groupMembers, groups, messageFiles } from '../db/schema';
 import { CONFIG, DB } from '../tokens';
 import { HEIC, heavy, imageTypeOf, isHeic, makeCopies, SIZED_JPEG, SIZED_PNG, THUMBNAIL } from './images';
 import { isPdf, keptText, readPdf, shownPdf } from './pdf';
@@ -45,15 +45,6 @@ const ownedBy = (owner: string | FileOwner) => {
   const whose = ownerOf(owner);
   return 'groupId' in whose ? eq(files.groupId, whose.groupId) : eq(files.assistantId, whose.assistantId);
 };
-// What an owner's assistants find: all of an assistant's files; of a group's, those that a message carried or an
-// assistant wrote (one picked in its box and never sent is in no list that the person could delete it from).
-const foundBy = (owner: string | FileOwner) =>
-  'groupId' in ownerOf(owner)
-    ? and(
-        ownedBy(owner),
-        sql`(${files.origin} = 'assistant' or exists (select 1 from ${messageFiles} where ${messageFiles.fileId} = ${files.id}))`,
-      )
-    : ownedBy(owner);
 // What changes to an owner's files lock on.
 const lockOf = (row: { assistantId: string | null; groupId: string | null }) => row.assistantId ?? row.groupId ?? '';
 // What reads a file (and keeps its text the first time): the service's own connection, or a caller's transaction.
@@ -155,17 +146,31 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return found;
   }
 
-  // A group of this person. Its files are not described, and bring no notice, for now.
-  private async groupOf(userId: string, groupId: string): Promise<void> {
+  // A group of this person. Its files are described while one of its members describes files; they bring no notice,
+  // for now.
+  private async groupOf(userId: string, groupId: string): Promise<{ describeFiles: boolean }> {
     const [found] = await this.db
       .select({ id: groups.id })
       .from(groups)
       .where(and(eq(groups.id, groupId), eq(groups.userId, userId)));
     if (!found) throw new NotFoundException('This group no longer exists');
+    const [describes] = await this.db
+      .select({ id: assistants.id })
+      .from(groupMembers)
+      .innerJoin(assistants, eq(assistants.id, groupMembers.assistantId))
+      .where(and(eq(groupMembers.groupId, groupId), eq(assistants.describeFiles, true)))
+      .limit(1);
+    return { describeFiles: Boolean(describes) };
   }
 
-  // Told when a file of an assistant waits to be described (the describer, once it exists).
-  onWaiting: ((assistantId: string) => void) | null = null;
+  // Told when a file of an owner waits to be described (the describer, once it exists).
+  onWaiting: ((owner: FileOwner) => void) | null = null;
+
+  // Tells the pages that an owner's files changed: an open Files page reads its list again.
+  private changed(userId: string, row: { assistantId: string | null; groupId: string | null }): void {
+    if (row.assistantId) this.events.publish(userId, { type: 'notices', assistantId: row.assistantId, files: true });
+    else if (row.groupId) this.events.publish(userId, { type: 'group-files', groupId: row.groupId });
+  }
 
   // A file of this person: of the assistant (or the group) when one is named.
   async row(userId: string, fileId: string, owner?: string | FileOwner, db: Reader = this.db): Promise<FileRow> {
@@ -177,12 +182,14 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return row;
   }
 
-  async list(userId: string, assistantId: string): Promise<FileView[]> {
-    await this.assistantOf(userId, assistantId);
+  async list(userId: string, owner: string | FileOwner): Promise<FileView[]> {
+    const whose = ownerOf(owner);
+    if ('groupId' in whose) await this.groupOf(userId, whose.groupId);
+    else await this.assistantOf(userId, whose.assistantId);
     const rows = await this.db
       .select()
       .from(files)
-      .where(and(eq(files.userId, userId), eq(files.assistantId, assistantId)))
+      .where(and(eq(files.userId, userId), ownedBy(whose)))
       .orderBy(desc(files.createdAt));
     return rows.map(fileView);
   }
@@ -199,8 +206,10 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   ): Promise<FileView> {
     const whose = ownerOf(owner);
     const assistantId = 'assistantId' in whose ? whose.assistantId : null;
-    const assistant = assistantId ? await this.assistantOf(userId, assistantId) : { describeFiles: false };
-    if ('groupId' in whose) await this.groupOf(userId, whose.groupId);
+    const assistant =
+      'groupId' in whose
+        ? await this.groupOf(userId, whose.groupId)
+        : await this.assistantOf(userId, whose.assistantId);
     if (bytes.length > FILE_MAX_BYTES) throw new BadRequestException(TOO_LARGE);
     const imageType = imageTypeOf(bytes);
     const pdf = !imageType && isPdf(bytes);
@@ -264,12 +273,14 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       throw error;
     }
     if (saved) {
-      if (!assistantId) return fileView(saved);
       // The file is kept: a failure of the notice is logged, never undone into the upload.
-      await this.checkStorage(userId, assistantId).catch((error) =>
-        this.logger.warn(`The storage notice could not be checked: ${error instanceof Error ? error.message : error}`),
-      );
-      if (saved.descriptionState === 'waiting') this.onWaiting?.(assistantId);
+      if (assistantId)
+        await this.checkStorage(userId, assistantId).catch((error) =>
+          this.logger.warn(
+            `The storage notice could not be checked: ${error instanceof Error ? error.message : error}`,
+          ),
+        );
+      if (saved.descriptionState === 'waiting') this.onWaiting?.(whose);
       return fileView(saved);
     }
     // The same upload, at the same moment, won.
@@ -332,10 +343,8 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     // What it held before stays beside it, once: nothing shows it, and it goes with the file.
     await rename(this.pathOf(current), join(this.folderOf(current.id), '.before')).catch(() => undefined);
     await rename(part, this.pathOf(current));
-    if (row.assistantId) {
-      await this.checkStorage(userId, row.assistantId).catch(() => undefined);
-      this.events.publish(userId, { type: 'notices', assistantId: row.assistantId, files: true });
-    }
+    if (row.assistantId) await this.checkStorage(userId, row.assistantId).catch(() => undefined);
+    this.changed(userId, row);
     return fileView(row);
   }
 
@@ -503,8 +512,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     if (!row) throw new NotFoundException(GONE);
     if (changes.keep && row.assistantId) await this.refreshUnused(userId, row.assistantId);
     // Written by the assistant: an open Files page reads its list again, as after a description it wrote by itself.
-    if (changes.description !== undefined && describedBy === 'assistant' && row.assistantId)
-      this.events.publish(userId, { type: 'notices', assistantId: row.assistantId, files: true });
+    if (changes.description !== undefined && describedBy === 'assistant') this.changed(userId, row);
     return fileView(row);
   }
 
@@ -513,7 +521,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     const [row] = await this.db
       .select({ id: files.id })
       .from(files)
-      .where(and(eq(files.userId, userId), foundBy(owner)))
+      .where(and(eq(files.userId, userId), ownedBy(owner)))
       .limit(1);
     return Boolean(row);
   }
@@ -527,7 +535,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     limit: number,
   ): Promise<{ matched: boolean; files: FoundFile[] }> {
     const words = searchWords(query);
-    const own = and(eq(files.userId, userId), foundBy(owner));
+    const own = and(eq(files.userId, userId), ownedBy(owner));
     const found = (rows: { row: FileRow; matchAt: number | null; page?: number }[]) =>
       rows.map(({ row, matchAt, page }) => ({ ...fileView(row), chars: row.chars, matchAt, ...(page && { page }) }));
     if (words.length > 0) {
