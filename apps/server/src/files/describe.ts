@@ -126,6 +126,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
         .where(and(this.waits(), lt(files.createdAt, sql`now() - ${SETTLED}`)));
       let left = HOURLY;
       for (const { assistantId } of waiting) {
+        if (!assistantId) continue;
         if (left <= 0 || this.closing) break;
         left -= await this.kick(assistantId, left, true);
       }
@@ -267,6 +268,9 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
   private async describe(claimed: FileRow): Promise<void> {
     const file = await this.still(claimed);
     if (!file) return;
+    // An assistant's file: a group's is not described, for now.
+    const assistantId = file.assistantId;
+    if (!assistantId) return this.skip(file);
     const name = shownName(file);
     // What goes: the start of its text, or the picture (its sized copy); of a PDF without any text, pictures of its
     // first two pages; of a PDF with little text, page 1's picture beside it. And a line that says how much it is.
@@ -316,12 +320,12 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
     const words = (message?.text ?? '').trim().slice(0, WORDS);
     // Nothing that looks like a secret is sent.
     if ([name, sample, words].some((text) => text && describeSecret(text))) return this.skip(file);
-    let model = await this.modelFor(file.assistantId, pictures.length > 0);
+    let model = await this.modelFor(assistantId, pictures.length > 0);
     // A PDF with little text, where no model sees its page: its text alone.
     if (!model && sample && pictures.length > 0) {
       pictures = [];
       seen = seen.replace(', with a picture of page 1', '');
-      model = await this.modelFor(file.assistantId, false);
+      model = await this.modelFor(assistantId, false);
     }
     if (!model) return this.skip(file);
     // Checked again just before the call.
@@ -359,7 +363,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
         }),
       },
       AbortSignal.timeout(CALL_MS),
-      { kind: 'describe', userId: file.userId, assistantId: file.assistantId },
+      { kind: 'describe', userId: file.userId, assistantId },
     )) {
       if (part.type === 'text') text += part.text;
       // The line is cut here too: a route may not keep to the output limit.
@@ -381,7 +385,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
         ),
       )
       .returning({ id: files.id });
-    if (saved) this.events.publish(file.userId, { type: 'notices', assistantId: file.assistantId, files: true });
+    if (saved) this.events.publish(file.userId, { type: 'notices', assistantId, files: true });
   }
 
   // Whether the assistant describes new files, and with which models (their names): the one for text, and the one for
