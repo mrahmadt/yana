@@ -216,14 +216,16 @@ export function QuestionCard({
             <Button busy={busy === 'decline'} disabled={busy !== null} onClick={() => void answer('decline')}>
               {t('chat.question.decline')}
             </Button>
-            <Button
-              variant="quiet"
-              busy={busy === 'cancel'}
-              disabled={busy !== null}
-              onClick={() => void answer('cancel')}
-            >
-              {t('common.cancel')}
-            </Button>
+            {question.fields && (
+              <Button
+                variant="quiet"
+                busy={busy === 'cancel'}
+                disabled={busy !== null}
+                onClick={() => void answer('cancel')}
+              >
+                {t('common.cancel')}
+              </Button>
+            )}
           </div>
         </form>
       </section>

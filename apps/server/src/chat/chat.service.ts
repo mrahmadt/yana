@@ -3464,9 +3464,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     let pageRoom = 32_000;
     // The space's vault values, taken out of whatever a tool gives the model.
     const vaultHide = await this.vault.hider(space.id);
-    // And the keys of the servers this assistant uses.
+    // And the keys of the servers this assistant uses, with what the person types for a server during the reply.
     const serverSecrets = run.choices.servers?.length ? await this.plugins.serverSecrets(assistant.id) : [];
-    const hide = serverSecrets.length ? (text: string) => hidden(vaultHide(text), serverSecrets) : vaultHide;
+    const hide = (text: string) => hidden(vaultHide(text), serverSecrets);
     const askContext = roster && {
       userId: person.id,
       spaceId: space.id,
@@ -3521,6 +3521,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         used: (text) => {
           pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
         },
+        secrets: serverSecrets,
         held: (question, call) => this.heldQuestion(run, question, call),
       });
     if (servers) run.closeServers = servers.close;

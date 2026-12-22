@@ -103,7 +103,7 @@ export function questionOf(params: unknown, server: string, allowLoopback = fals
 export const typedIn = (question: ServerQuestion, answer: QuestionAnswer): string[] =>
   (question.fields ?? []).flatMap((field) => {
     const value = answer.content?.[field.name];
-    return field.kind === 'text' && typeof value === 'string' && value.length >= 8 ? [value] : [];
+    return field.kind === 'text' && typeof value === 'string' && value.length >= 6 ? [value] : [];
   });
 
 // The answer as the server gets it: the values of the form's own fields, and only when it was sent.

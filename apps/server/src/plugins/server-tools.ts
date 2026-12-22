@@ -134,6 +134,8 @@ export function serverRunTools(options: {
   allowLoopback: boolean;
   maxChars: () => number;
   used: (text: string) => void;
+  // What is taken out of whatever tools give the reply's model. What the person types for a server joins it.
+  secrets?: string[];
   // Asks the person what a server asks while it holds a call open. Without it, servers are not told that Yana takes
   // questions.
   held?: (
@@ -142,6 +144,7 @@ export function serverRunTools(options: {
   ) => Promise<QuestionAnswer>;
 }): { tools: Record<string, RunTool>; close: () => Promise<void> } {
   const connections = new Map<string, Promise<Client>>();
+  const secrets = options.secrets ?? [];
   // The call that runs on each connection (a reply runs one at a time), for the questions its server asks meanwhile.
   const running = new Map<string, (params: unknown) => Promise<ElicitResult>>();
   const connection = (key: string, address: string, access: Access, signal: AbortSignal) => {
@@ -230,11 +233,15 @@ export function serverRunTools(options: {
           `${shown} is no longer available`,
         );
       const opened = account.id ?? choice.pluginId;
-      // What the person typed for the server, taken out of what it says back.
-      const typed = (given?.asks.requests ?? []).flatMap(({ key: each, question }) => {
-        const answer = given?.answers[each];
-        return answer ? typedIn(question, answer) : [];
-      });
+      // What the person did with the server's questions, which is all the model learns of them.
+      let person: 'answered' | 'declined' | 'cancelled' | undefined;
+      const said = (question: ServerQuestion, answer: QuestionAnswer) => {
+        secrets.push(...typedIn(question, answer).filter((each) => !secrets.includes(each)));
+        if (answer.action !== 'accept') person = answer.action === 'decline' ? 'declined' : 'cancelled';
+        else person ??= 'answered';
+      };
+      for (const { key: each, question } of given?.asks.requests ?? [])
+        said(question, given?.answers[each] ?? { action: 'cancel' });
       // The call's own time, which stops while the person answers a question of a server that holds the call open.
       const limit = new AbortController();
       let timer: NodeJS.Timeout | undefined;
@@ -256,9 +263,9 @@ export function serverRunTools(options: {
           if (!question || !options.held || !callId) return { action: 'cancel' };
           clearTimeout(timer);
           try {
-            const said = await options.held({ ...question, held: true }, { tool: choice.name, callId, signal });
-            typed.push(...typedIn(question, said));
-            return answerFor(question, said) as ElicitResult;
+            const reply = await options.held({ ...question, held: true }, { tool: choice.name, callId, signal });
+            said(question, reply);
+            return answerFor(question, reply) as ElicitResult;
           } finally {
             start();
           }
@@ -326,7 +333,7 @@ export function serverRunTools(options: {
         // The server refused this call (as for wrong arguments): its reason goes to the model, and the connection stays.
         if (error instanceof ProtocolError)
           return failed(
-            `${choice.plugin} refused the call: ${hidden(error.message, typed).slice(0, 1_000)}`,
+            `${choice.plugin} refused the call: ${hidden(error.message, secrets).slice(0, 1_000)}`,
             `${shown} refused the call`,
           );
         // A connection that failed is closed, and made again by the next call.
@@ -334,7 +341,7 @@ export function serverRunTools(options: {
         connections.delete(opened);
         void broken?.then((client) => client.close()).catch(() => {});
         const problem = problemOf(error, server.address, Boolean(server.access.auth));
-        const message = hidden(problem.message, typed).replace(/^\S+/, who);
+        const message = hidden(problem.message, secrets).replace(/^\S+/, who);
         await options.noted(choice.pluginId, message).catch(() => {});
         return failed(
           problem.kind === 'signIn' ? `${message} Tell the person.` : `${message} Tell the person; it may work later.`,
@@ -345,11 +352,15 @@ export function serverRunTools(options: {
         running.delete(opened);
       }
       await options.noted(choice.pluginId, null, several ? who : undefined).catch(() => {});
-      const text = cutOutput(hidden(answer.text, typed), Math.max(1_000, options.maxChars()));
+      const text = cutOutput(hidden(answer.text, secrets), Math.max(1_000, options.maxChars()));
       options.used(text);
       return answer.failed
-        ? { output: { error: text }, status: 'failed', summary: `${shown} answered with an error` }
-        : { output: { result: text }, status: 'done', summary: `Used ${shown}` };
+        ? {
+            output: { error: text, ...(person && { person }) },
+            status: 'failed',
+            summary: `${shown} answered with an error`,
+          }
+        : { output: { result: text, ...(person && { person }) }, status: 'done', summary: `Used ${shown}` };
     };
   }
   return {
