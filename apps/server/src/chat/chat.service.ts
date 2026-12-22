@@ -1433,7 +1433,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return rows;
   }
 
-  // The replies since the person's last message, the first of which answers it. Keep going does not add one.
+  // The replies since the person's last message, the first of which answers it.
   private async repliesInARow(tx: Pick<Db, 'select'>, chatId: string): Promise<number> {
     const [found] = await tx
       .select({ n: count() })
@@ -1443,7 +1443,6 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           eq(messages.chatId, chatId),
           eq(messages.role, 'assistant'),
           isNull(messages.routine),
-          isNull(messages.continues),
           sql`${messages.seq} > coalesce((select max(m.seq) from ${messages} m where m.chat_id = ${chatId} and m.role = 'user'), 0)`,
         ),
       );
