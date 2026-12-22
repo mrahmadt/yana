@@ -14,6 +14,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
+import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
 import { OutLink } from '../i18n/links';
 import { SettingsPage, useSaved } from './settings-pages';
@@ -386,18 +387,14 @@ export function ServerPlacesPage() {
               />
             )}
           </Field>
-          {error && <Notice tone="error">{error}</Notice>}
-          {done.notice}
-          <div className="row">
-            <Button type="submit" variant="primary" busy={busy} disabled={!key.trim()}>
-              {t('places.server.save')}
-            </Button>
-            {saved.data.googleKeySaved && (
+          {saved.data.googleKeySaved && (
+            <div>
               <Button variant="danger-outline" disabled={busy} onClick={() => void store(null)}>
                 {t('places.server.remove')}
               </Button>
-            )}
-          </div>
+            </div>
+          )}
+          <SaveBar dirty={!!key.trim()} saved={done.saved} busy={busy} error={error} />
         </form>
       )}
     </SettingsPage>
