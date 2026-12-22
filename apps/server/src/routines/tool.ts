@@ -53,8 +53,9 @@ export const outsideCall = (name: string) =>
   name === 'files_find' ||
   name === 'vault_request' ||
   name.startsWith('computer_') ||
-  // A server's tool (`<slug>__<tool>`): what it gives back comes from outside.
-  name.includes('__');
+  // A server's tool (`<slug>__<tool>`, or one called through `server_tool_use`): what it gives back comes from outside.
+  name.includes('__') ||
+  name === 'server_tool_use';
 
 const refused = (error: string): ToolOutcome => ({
   status: 'failed',

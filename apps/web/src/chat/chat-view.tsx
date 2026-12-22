@@ -49,6 +49,7 @@ import {
   PanelsTopLeft,
   Paperclip,
   Play,
+  Plug,
   Reply as ReplyIcon,
   RotateCcw,
   RotateCw,
@@ -1587,6 +1588,8 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   computer_search: Search,
   ask_assistant: MessagesSquare,
   load_skill: BookOpen,
+  server_tools_find: Search,
+  server_tool_use: Plug,
 };
 
 // The assistant whose chat this is, for the links of its calls (Open work).

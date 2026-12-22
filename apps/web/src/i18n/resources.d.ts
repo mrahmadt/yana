@@ -848,9 +848,8 @@ export default interface Resources {
         },
         "ruleLabel": "What {{name}} does",
         "ruleOnLabel": "What {{name}} does on {{account}}",
-        "rules": "Choose what each tool does: Ask first, Allow or Block. With several accounts, choose for each account. An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. An assistant is offered at most {{count}} server tools in a reply.",
+        "rules": "Choose what each tool does: Ask first, Allow or Block. With several accounts, choose for each account. An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all, among the first {{max}}.",
         "title": "Server by address",
-        "tooMany": "This server offers more than {{count}} tools. Assistants get at most {{count}} server tools in a reply; block the ones you don’t need.",
         "tools": "Tools"
       },
       "signIn": {
