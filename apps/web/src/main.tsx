@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { createBrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { ActivityPage } from './app/activity-page';
+import { AssistantChatPage, AssistantPage, MovedTab } from './app/assistant-page';
 import {
   AssistantComputerPage,
   AssistantInstructionsPage,
@@ -15,7 +16,7 @@ import { FilesPage } from './app/files-page';
 import { GroupPage, NewGroupPage } from './app/groups';
 import { MemoryPage } from './app/memory-page';
 import { OpenWorkPage } from './app/open-work-page';
-import { AssistantPage, NewAssistantPage, SpaceHome } from './app/pages';
+import { NewAssistantPage, SpaceHome } from './app/pages';
 import { PlacesPage, ServerPlacesPage } from './app/places-page';
 import { RoutinesPage } from './app/routines-page';
 import { SavedRepliesPage } from './app/saved-replies-page';
@@ -66,8 +67,13 @@ function App() {
         <Route index element={<SpaceHome />} />
         <Route path="s/:spaceId">
           <Route index element={<SpaceHome />} />
-          <Route path="a/:assistantId" element={<AssistantPage />} />
-          <Route path="a/:assistantId/files" element={<FilesPage />} />
+          <Route path="a/:assistantId" element={<AssistantPage />}>
+            <Route index element={<AssistantChatPage />} />
+            <Route path="files" element={<FilesPage />} />
+            <Route path="open-work" element={<OpenWorkPage />} />
+            <Route path="routines" element={<RoutinesPage />} />
+            <Route path="memory" element={<MemoryPage />} />
+          </Route>
           <Route path="saved-replies" element={<SavedRepliesPage />} />
           <Route path="activity" element={<ActivityPage />} />
           <Route path="new-assistant" element={<NewAssistantPage />} />
@@ -85,9 +91,9 @@ function App() {
             <Route path="model" element={<AssistantModelPage />} />
             <Route path="computer" element={<AssistantComputerPage />} />
             <Route path="plugins" element={<AssistantPluginsPage />} />
-            <Route path="memory" element={<MemoryPage />} />
-            <Route path="open-work" element={<OpenWorkPage />} />
-            <Route path="routines" element={<RoutinesPage />} />
+            <Route path="memory" element={<MovedTab tab="memory" />} />
+            <Route path="open-work" element={<MovedTab tab="open-work" />} />
+            <Route path="routines" element={<MovedTab tab="routines" />} />
           </Route>
           <Route path="space/:spaceId">
             <Route path="details" element={<SpaceDetailsRoute />} />

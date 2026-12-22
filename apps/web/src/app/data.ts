@@ -87,3 +87,10 @@ export function spaceTone(id: string): number {
   for (const char of id) sum = (sum + char.charCodeAt(0)) % 997;
   return sum % 4;
 }
+
+export type AssistantTab = 'files' | 'open-work' | 'routines' | 'memory';
+
+// The address of an assistant's tab. Without its space, the old one in Settings, which finds the space.
+export function assistantTab(spaceId: string | undefined, assistantId: string, tab: AssistantTab): string {
+  return spaceId ? `/s/${spaceId}/a/${assistantId}/${tab}` : `/settings/assistant/${assistantId}/${tab}`;
+}

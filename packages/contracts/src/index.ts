@@ -310,6 +310,9 @@ export type VoiceList = ReadAloudView & { voices: Voice[] };
 // A short sample: `voice` null is the default voice.
 export const VoiceSampleRequestSchema = z.object({ voice: VoiceChoiceSchema.nullable() });
 
+// How many files, open pieces of work and routines an assistant has, for its tabs.
+export type AssistantCounts = { files: number; openWork: number; routines: number };
+
 export type AssistantView = {
   id: string;
   spaceId: string;

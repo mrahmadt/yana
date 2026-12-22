@@ -3,8 +3,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus } from 'lucide-react';
 import { useContext, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { api, errorText } from '../api';
+import { assistantTab } from '../app/data';
 import { modelName, useModelChoices } from '../app/model-names';
 import { NextTimes, RepeatDescription } from '../app/repeat-fields';
 import { Button } from '../components/ui';
@@ -62,6 +63,7 @@ export function RoutineCard({
   active: boolean;
 }) {
   const { t } = useTranslation();
+  const { spaceId } = useParams();
   const chat = useContext(Approvals);
   const client = useQueryClient();
   const titleId = useId();
@@ -75,7 +77,7 @@ export function RoutineCard({
         <span className="row" role="status">
           {t(decision === 'saved' ? 'routines.proposal.saved' : 'routines.proposal.dismissed')}
           {routineId && (
-            <Link to={`/settings/assistant/${assistantId}/routines#${routineId}`}>
+            <Link to={`${assistantTab(spaceId, assistantId, 'routines')}#${routineId}`}>
               {after.name || t('settings.pages.assistant.routines')}
             </Link>
           )}

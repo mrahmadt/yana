@@ -2,6 +2,7 @@ import {
   AboutYouHelpSchema,
   type AboutYouHelpStep,
   AboutYouSchema,
+  type AssistantCounts,
   type AssistantDetail,
   AssistantUpdateSchema,
   type AssistantView,
@@ -53,7 +54,7 @@ import { ChatSnapshot } from '../chat/events';
 import { lastMessages } from '../chat/last-message';
 import { ComputersService } from '../computers/computers.service';
 import type { Db } from '../db';
-import { assistants, chats, messages, spaces, user } from '../db/schema';
+import { assistants, chats, files, messages, openWork, routines, spaces, user } from '../db/schema';
 import { DescribeService } from '../files/describe';
 import { type AuthedRequest, SessionGuard, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
@@ -424,6 +425,18 @@ export class AppController {
   async assistant(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<AssistantDetail> {
     const { row, space } = await this.ownAssistant(request, id);
     return assistantDetail(row, assistantView(row, space.mainAssistantId, (await this.activity([row.id])).get(row.id)));
+  }
+
+  @Get('assistants/:id/counts')
+  @UseGuards(SignedInGuard)
+  async counts(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<AssistantCounts> {
+    const { row } = await this.ownAssistant(request, id);
+    const [ofFiles, ofOpenWork, ofRoutines] = await Promise.all([
+      this.db.$count(files, eq(files.assistantId, row.id)),
+      this.db.$count(openWork, and(eq(openWork.assistantId, row.id), eq(openWork.status, 'open'))),
+      this.db.$count(routines, eq(routines.assistantId, row.id)),
+    ]);
+    return { files: ofFiles, openWork: ofOpenWork, routines: ofRoutines };
   }
 
   // Changes the assistant's settings that are sent; the others stay. Null for the models, the effort level and the
