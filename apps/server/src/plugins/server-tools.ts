@@ -43,6 +43,7 @@ export type ServerChoice = {
 // What a call's view shows, to keep with the reply.
 export type KeptView = {
   pluginId: string;
+  accountId: string | null;
   tool: string;
   page: ViewPage;
   input: Record<string, unknown>;
@@ -336,7 +337,7 @@ export function serverRunTools(options: {
         answer = resultOf(result);
         // A view that cannot be had takes nothing from the call: its text is there.
         if (definition.view && options.keepView && !answer.failed)
-          pluginView = await keptView(client, definition.view, args, result, signal).catch(() => undefined);
+          pluginView = await keptView(client, definition.view, account.id, args, result, signal).catch(() => undefined);
       } catch (error) {
         if (signal.aborted) return failed('The reply was stopped, so this did not finish.', `Stopped: ${shown}`);
         // An older server that needs a page done first: the call is made again after it.
@@ -396,6 +397,7 @@ export function serverRunTools(options: {
     const keptView = async (
       client: Client,
       uri: string,
+      accountId: string | null,
       args: Record<string, unknown>,
       { content, structuredContent, _meta }: Record<string, unknown>,
       signal: AbortSignal,
@@ -404,7 +406,9 @@ export function serverRunTools(options: {
         hidden(text, secrets),
       ) as Pick<KeptView, 'input' | 'result'>;
       const page = fitsView(data) ? await readView(client, uri, signal) : null;
-      return page ? options.keepView?.({ pluginId: choice.pluginId, tool: choice.tool, page, ...data }) : undefined;
+      return page
+        ? options.keepView?.({ pluginId: choice.pluginId, accountId, tool: choice.tool, page, ...data })
+        : undefined;
     };
   }
   return {

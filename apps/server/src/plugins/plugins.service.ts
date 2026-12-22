@@ -13,6 +13,8 @@ import type { Db } from '../db';
 import {
   assistantPlugins,
   assistants,
+  chats,
+  messages,
   pluginAccounts,
   pluginServers,
   pluginSkills,
@@ -96,6 +98,7 @@ export class PluginsService {
         description: pluginTools.description,
         readOnly: pluginTools.readOnly,
         leftOut: pluginTools.leftOut,
+        callers: pluginTools.callers,
       })
       .from(pluginTools)
       .where(inArray(pluginTools.pluginId, ids))
@@ -141,12 +144,13 @@ export class PluginsService {
           },
           tools: tools
             .filter((tool) => tool.pluginId === row.id)
-            .map(({ id, name, description, readOnly, leftOut }) => ({
+            .map(({ id, name, description, readOnly, leftOut, callers }) => ({
               id,
               name,
               description,
               readOnly,
               leftOut,
+              ...(callers === 'views' && { onlyViews: true as const }),
               rules: Object.fromEntries(
                 accounts
                   .filter((account) => account.pluginId === row.id)
@@ -225,6 +229,7 @@ export class PluginsService {
             hash: tool.hash,
             leftOut: tool.leftOut,
             view: tool.view,
+            callers: tool.callers,
           })),
         );
       return { plugin: (await this.one(userId, row.id, tx)) as PluginView };
@@ -250,7 +255,13 @@ export class PluginsService {
       .innerJoin(plugins, eq(plugins.id, pluginTools.pluginId))
       .innerJoin(pluginServers, eq(pluginServers.pluginId, plugins.id))
       .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, plugins.id))
-      .where(and(eq(assistantPlugins.assistantId, assistantId), sql`${pluginTools.leftOut} is null`))
+      .where(
+        and(
+          eq(assistantPlugins.assistantId, assistantId),
+          sql`${pluginTools.leftOut} is null`,
+          ne(pluginTools.callers, 'views'),
+        ),
+      )
       .orderBy(asc(plugins.slug), asc(pluginTools.name));
     const tools = found.flatMap(({ address, ...tool }) =>
       this.catalog.blockedReason({ server: address }) ? [] : [tool],
@@ -313,7 +324,14 @@ export class PluginsService {
       .returning({ id: pluginViewPages.id });
     const [row] = await this.db
       .insert(pluginViews)
-      .values({ messageId, pageId: page?.id ?? '', tool: view.tool, input: view.input, result: view.result })
+      .values({
+        messageId,
+        pageId: page?.id ?? '',
+        tool: view.tool,
+        accountId: view.accountId,
+        input: view.input,
+        result: view.result,
+      })
       .returning({ id: pluginViews.id });
     if (!row) throw new Error('The view was not kept');
     // Pages of the plugin that no reply shows any more: a server may give another page for each call.
@@ -348,6 +366,42 @@ export class PluginsService {
     if (!row) return null;
     this.refuseBlocked({ server: row.address });
     return row;
+  }
+
+  // The tool that a view of this person calls: only one of its own server that the server lets views call, on the
+  // account of the view's own call. Null when there is none, or the account is gone.
+  async viewTool(userId: string, id: string, name: string) {
+    const [row] = await this.db
+      .select({
+        assistantId: chats.assistantId,
+        pluginId: plugins.id,
+        plugin: plugins.name,
+        toolId: pluginTools.id,
+        callers: pluginTools.callers,
+        readOnly: pluginTools.readOnly,
+        accountId: pluginAccounts.id,
+        account: pluginAccounts.label,
+        rule: pluginToolRules.rule,
+      })
+      .from(pluginViews)
+      .innerJoin(messages, eq(messages.id, pluginViews.messageId))
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .innerJoin(pluginAccounts, eq(pluginAccounts.id, pluginViews.accountId))
+      .innerJoin(plugins, eq(plugins.id, pluginAccounts.pluginId))
+      .innerJoin(pluginTools, and(eq(pluginTools.pluginId, plugins.id), eq(pluginTools.name, name)))
+      .leftJoin(
+        pluginToolRules,
+        and(eq(pluginToolRules.toolId, pluginTools.id), eq(pluginToolRules.accountId, pluginAccounts.id)),
+      )
+      .where(
+        and(
+          eq(pluginViews.id, id),
+          eq(plugins.userId, userId),
+          ne(pluginTools.callers, 'assistant'),
+          sql`${pluginTools.leftOut} is null`,
+        ),
+      );
+    return row ? { ...row, rule: row.rule ?? ('ask' as const) } : null;
   }
 
   async viewPage(userId: string, id: string): Promise<ViewPage | null> {
@@ -554,6 +608,7 @@ export class PluginsService {
         readOnly: pluginTools.readOnly,
         view: pluginTools.view,
         leftOut: pluginTools.leftOut,
+        callers: pluginTools.callers,
       })
       .from(pluginTools)
       .where(eq(pluginTools.pluginId, pluginId));
@@ -577,6 +632,7 @@ export class PluginsService {
           readOnly: pluginTools.readOnly,
           view: pluginTools.view,
           leftOut: pluginTools.leftOut,
+          callers: pluginTools.callers,
         })
         .from(pluginTools)
         .where(eq(pluginTools.pluginId, pluginId));
@@ -584,7 +640,7 @@ export class PluginsService {
       if (gone.length > 0) await tx.delete(pluginTools).where(inArray(pluginTools.id, gone));
       for (const tool of read.tools) {
         const before = saved.find((each) => each.name === tool.name);
-        const same = before?.hash === tool.hash && before.readOnly === tool.readOnly;
+        const same = before?.hash === tool.hash && before.readOnly === tool.readOnly && before.callers === tool.callers;
         if (same && before.view === tool.view && before.leftOut === tool.leftOut) continue;
         const values = {
           description: tool.description,
@@ -593,6 +649,7 @@ export class PluginsService {
           hash: tool.hash,
           leftOut: tool.leftOut,
           view: tool.view,
+          callers: tool.callers,
         };
         if (before) {
           await tx.update(pluginTools).set(values).where(eq(pluginTools.id, before.id));

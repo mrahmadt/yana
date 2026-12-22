@@ -14,9 +14,8 @@ const DATA_MAX = 1_000_000;
 // How long a server may take to give the page.
 const PAGE_TIMEOUT_MS = 15_000;
 
-// A tool's view as the server lists it: its page's address on the server; `only`: the tool is for views, not for an
-// assistant.
-export function viewOfTool(meta: unknown): { view: string | null; only: boolean } {
+// A tool's view as the server lists it: its page's address on the server; and who may call the tool.
+export function viewOfTool(meta: unknown): { view: string | null; callers: 'both' | 'assistant' | 'views' } {
   const { ui, 'ui/resourceUri': older } = (meta ?? {}) as Record<string, unknown>;
   const { resourceUri = older, visibility } = (ui ?? {}) as { resourceUri?: unknown; visibility?: unknown };
   return {
@@ -24,7 +23,13 @@ export function viewOfTool(meta: unknown): { view: string | null; only: boolean 
       typeof resourceUri === 'string' && resourceUri.startsWith('ui://') && resourceUri.length <= 500
         ? resourceUri
         : null,
-    only: Array.isArray(visibility) && !visibility.includes('model'),
+    callers: !Array.isArray(visibility)
+      ? 'both'
+      : !visibility.includes('model')
+        ? 'views'
+        : visibility.includes('app')
+          ? 'both'
+          : 'assistant',
   };
 }
 
@@ -44,6 +49,7 @@ export async function readView(client: Client, uri: string, signal: AbortSignal)
   return { html, csp: CspSchema.parse((page._meta?.ui as { csp?: unknown } | undefined)?.csp ?? {}) };
 }
 
+// Whether data is small enough for a view.
 export const fitsView = (data: unknown) => JSON.stringify(data).length <= DATA_MAX;
 
 // An address a view may load from: a host over https or wss, or all hosts under one.

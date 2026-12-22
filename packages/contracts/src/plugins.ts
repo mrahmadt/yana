@@ -62,6 +62,8 @@ export type PluginToolView = {
   description: string;
   readOnly: boolean;
   leftOut: string | null;
+  // Only the server's own views call it, not an assistant.
+  onlyViews?: true;
   id?: string;
   // Its rule on each of the server's accounts, by account id.
   rules?: Record<string, ToolRule>;
@@ -311,6 +313,21 @@ export type PluginViewData = {
   input: Record<string, unknown>;
   result: Record<string, unknown>;
 };
+
+// A tool that a view calls, on its own server and account (`POST /api/plugins/views/:id/call`). `pressed`: the person has
+// just pressed something. `allow`: their answer on the card, when the tool asks first.
+export const ViewCallSchema = z.object({
+  tool: z.string().min(1).max(64),
+  arguments: z.record(z.string(), z.unknown()).default({}),
+  pressed: z.boolean().default(false),
+  allow: z.enum(['once', 'always']).optional(),
+});
+export type ViewCallInput = z.input<typeof ViewCallSchema>;
+// What the call gave; or `ask`: nothing ran, and the person is asked first. `again`: the tool is allowed, but it can
+// change something and nobody pressed; `onlyViews`: no assistant uses it.
+export type ViewCallAnswer =
+  | { result: Record<string, unknown> }
+  | { ask: { account?: string; again?: true; onlyViews?: true } };
 
 // The admin's settings for plugins; only what is given changes. `gitHubKey` null removes the key.
 export const PluginSettingsSchema = z.object({
