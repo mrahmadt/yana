@@ -1,10 +1,9 @@
-import { type PluginToolView, type PluginView, TOOL_RULES, type ToolRule } from '@app/contracts';
+import { type CatalogPlugin, type PluginToolView, type PluginView, TOOL_RULES, type ToolRule } from '@app/contracts';
 import { BadgeCheck, GitBranch, Pencil, Server, Users } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { SpaceMark } from '../app/sidebar';
-import type { CatalogPlugin } from './catalog';
 
 // A plugin without a picture of its own shows its first letter on a soft colour chosen from its id.
 export function PluginIcon({ plugin, small }: { plugin: { id: string; name: string }; small?: boolean }) {
@@ -25,29 +24,23 @@ export function TierBadge({ tier }: { tier: CatalogPlugin['tier'] | 'own' | 'git
   );
 }
 
-// "2 skills · 14 tools"
-export function Contents({ plugin }: { plugin: CatalogPlugin }) {
-  const { t } = useTranslation();
-  const tools = plugin.servers.reduce((sum, server) => sum + server.tools.length, 0);
-  const parts = [
-    plugin.skills.length > 0 && t('plugins.skillCount', { count: plugin.skills.length }),
-    tools > 0 && t('plugins.toolCount', { count: tools }),
-  ].filter(Boolean);
-  return <>{parts.join(' · ')}</>;
-}
-
-// What one of the person's plugins holds: a server's tools, or "2 skills · 4 servers".
+// What a plugin holds: a server's tools, or "2 skills · 4 servers".
 export function useHolds() {
   const { t } = useTranslation();
-  return (plugin: PluginView) =>
-    plugin.tools
-      ? t('plugins.toolCount', { count: plugin.tools.filter((tool) => !tool.leftOut).length })
-      : [
-          plugin.skills.length > 0 && t('plugins.skillCount', { count: plugin.skills.length }),
-          plugin.servers && t('plugins.serverCount', { count: plugin.servers.length }),
-        ]
-          .filter(Boolean)
-          .join(' · ');
+  const of = ({ skills, servers }: { skills: number; servers: number }) =>
+    [
+      skills > 0 && t('plugins.skillCount', { count: skills }),
+      servers > 0 && t('plugins.serverCount', { count: servers }),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  return {
+    of,
+    plugin: (plugin: PluginView) =>
+      plugin.tools
+        ? t('plugins.toolCount', { count: plugin.tools.filter((tool) => !tool.leftOut).length })
+        : of({ skills: plugin.skills.length, servers: plugin.servers?.length ?? 0 }),
+  };
 }
 
 // A server's tools: each with what it does, whether it says it only reads, and why one is left out. With `onRule`, a

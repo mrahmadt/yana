@@ -345,11 +345,41 @@ describe('vault: the assistant reads with a key', () => {
         city: 'Riyadh',
         country: 'SA',
       },
-      { title: 'Office', note: 'Asks the person each time; you cannot read it yet.' },
+      { title: 'Office', note: 'Asks the person each time: read it with vault_contact.' },
     ]);
     const text = toolText();
     for (const absent of ['list-token-value', 'Olaya', 'Wi-Fi', 'the-wifi-password', KEY])
       expect(text).not.toContain(absent);
+  });
+
+  it('reads a contact that asks each time only after Allow on a card', async () => {
+    const home = { kind: 'contact', name: 'Omar Haddad', email: 'omar@example.com', city: 'Riyadh', country: 'SA' };
+    const asking = await owner.post(vault, { ...home, title: 'Villa', street: 'Palm Street 9' });
+    await owner.put(`${vault}/${asking.json.id}/access`, { except: [], ask: true });
+    const chat = await newChat('Asker');
+    ai.script.push({ calls: [{ name: 'vault_contact', args: { contact: 'Villa' } }] }, { text: 'Read.' });
+    const first = await chat.send('Use my Villa address.');
+    const card = await chat.card(first);
+    expect(card).toMatchObject({ action: 'read your contact Villa', detail: 'Name, email, phone and address.' });
+    await owner.post(`/api/approvals/${card.id}`, { decision: 'allow' });
+    await chat.ended(first);
+    expect(JSON.parse(toolResults()[0] ?? '{}').contact).toMatchObject({ title: 'Villa', street: 'Palm Street 9' });
+    // Deny: nothing is read.
+    ai.script.push({ calls: [{ name: 'vault_contact', args: { contact: 'Villa' } }] }, { text: 'Not read.' });
+    const second = await chat.send('Again.');
+    await owner.post(`/api/approvals/${(await chat.card(second)).id}`, { decision: 'deny' });
+    await chat.ended(second);
+    expect(toolText()).not.toContain('Palm Street');
+    // One that does not ask is read at once; one that is not there is said.
+    await owner.put(`${vault}/${asking.json.id}/access`, { except: [], ask: false });
+    ai.script.push(
+      { calls: [{ name: 'vault_contact', args: { contact: 'villa' } }] },
+      { calls: [{ name: 'vault_contact', args: { contact: 'Cabin' } }] },
+      { text: 'Done.' },
+    );
+    await chat.ask('And now.');
+    expect(toolText()).toContain('Palm Street 9');
+    expect(toolText()).toContain('There is no such contact for you');
   });
 
   it('sends a key in its own header or as Basic, and hides the Basic form too', async () => {

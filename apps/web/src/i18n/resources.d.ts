@@ -271,6 +271,7 @@ export default interface Resources {
         "results": "Results",
         "run": "Run command",
         "searching": "Searching this chat…",
+        "showInChat": "Show in chat",
         "title": "Chat commands",
         "today": "Today",
         "tokenHeading": "Tokens",
@@ -748,12 +749,11 @@ export default interface Resources {
       "about": {
         "added": "Added",
         "commit": "Commit",
+        "homepage": "Home page",
         "license": "Licence",
         "source": "Source",
         "sourceLink": "<address>{{address}}</address> ↗",
-        "title": "About",
-        "updated": "Updated",
-        "version": "Version"
+        "title": "About"
       },
       "accounts": {
         "add": "Add another account",
@@ -793,6 +793,29 @@ export default interface Resources {
         "search": "Search plugins"
       },
       "by": "By <name>{{publisher}}</name>",
+      "catalog": {
+        "added": "Added",
+        "again": "Try again",
+        "appHelp": "Make your app first: <page>open the guide at <host>{{host}}</host></page>.",
+        "asks": "Its tools ask you first each time, until you allow them.",
+        "how": {
+          "app": "You connect it with the client ID of an app that you make there, then sign in.",
+          "key": "You connect it with a key that you make there.",
+          "none": "It works without an account.",
+          "self": "You connect it by signing in to your account there."
+        },
+        "keyHelp": "Make a key first: <page>open the page at <host>{{host}}</host></page>.",
+        "loading": "Loading the plugin catalog…",
+        "missing": "Yana could not read the plugin catalog yet. Check this server’s internet connection and try again in a minute.",
+        "needs": {
+          "app": "Needs your own app",
+          "key": "Needs a key",
+          "none": "No account needed",
+          "self": "Needs a sign-in"
+        },
+        "open": "Open",
+        "read": "Read what these skills do before you give them to an assistant: their scripts can run on the assistant’s computer."
+      },
       "github": {
         "add": "Add",
         "address": "Address",
@@ -805,22 +828,11 @@ export default interface Resources {
         "title": "From GitHub"
       },
       "includes": {
-        "account": "It needs an account at the service.",
         "files_one": "{{count}} file",
         "files_other": "{{count}} files",
-        "inComputer": "Runs in the computer",
         "instructions": "Instructions",
-        "reads": "Reads",
-        "runs": {
-          "computer": "This server runs in the assistant’s computer.",
-          "home": "This server is on your home network."
-        },
         "title": "What it includes",
-        "toolsOf_one": "{{name}}: {{count}} tool",
-        "toolsOf_other": "{{name}}: {{count}} tools",
-        "unused": "Parts that Yana does not use: {{parts}}.",
-        "view": "Interactive view",
-        "writes": "Changes"
+        "unused": "Parts that Yana does not use: {{parts}}."
       },
       "list": {
         "back": "Back to the list",
@@ -875,8 +887,6 @@ export default interface Resources {
         "text": "It is deleted, and every assistant stops using it. This cannot be undone.",
         "title": "Remove {{name}}?"
       },
-      "sample": "A sample of the catalog that comes later. It cannot be installed yet.",
-      "samples": "The catalog comes later. These sample plugins show what it will hold; they cannot be installed yet. Write your own skills under Yours.",
       "server": {
         "accept": "Accept the changes",
         "address": "Address",
@@ -974,11 +984,11 @@ export default interface Resources {
         "verified": "Verified"
       },
       "tierText": {
-        "community": "Reviewed for the Yana catalog. Not published by the service itself.",
+        "community": "Not published by the service itself. Yana checked where it comes from, not everything it does.",
         "github": "Added from GitHub. Yana has not reviewed it: read what it does before you give it to an assistant.",
         "own": "You wrote this plugin. It is not in the Yana catalog.",
         "server": "A server you added by its address. Yana has not reviewed it: its tools ask you first until you allow them.",
-        "verified": "Published by the service itself and reviewed for the Yana catalog."
+        "verified": "Published by the service or the company named. Yana checked that, not everything the plugin does."
       },
       "title": "Plugins",
       "toolCount_one": "{{count}} tool",
@@ -2657,7 +2667,7 @@ export default interface Resources {
       "more": "More actions for {{title}}",
       "noMatches": "No items match",
       "noMatchesHint": "Try another word.",
-      "notYet": "Your assistants can use services with your API keys, give your command variables to the commands on their computers, and read your contacts. Logins and cards come in later versions of Yana; until then they stay sealed here, and hidden from your assistants.",
+      "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts and sign in to sites with your logins, without seeing a password. Authenticator codes and cards come in later versions of Yana; until then they stay sealed here.",
       "note": {
         "addTitle": "Add a secure note",
         "detail": "Only you can see it",

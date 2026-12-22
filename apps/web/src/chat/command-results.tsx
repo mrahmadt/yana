@@ -27,6 +27,8 @@ export function useCommandResults(
   deletedThrough: number,
   reset: (preview: ResetPreview) => Promise<void>,
   me: Me,
+  // Show in chat: loads the chat back to a message, and goes to it.
+  inChat: { load: (seq: number, wanted: () => boolean) => Promise<void>; show: (seq: number) => void },
 ) {
   const { t } = useTranslation();
   const [result, setResult] = useState<Result | null>(null);
@@ -166,6 +168,11 @@ export function useCommandResults(
               query={search.query}
               chatId={chatId}
               timeZone={me.user.timeZone ?? undefined}
+              load={inChat.load}
+              onShow={(seq) => {
+                closeDialog();
+                inChat.show(seq);
+              }}
               // A late page belongs only to the search that asked for it.
               onChange={(data) => setResult((current) => (current === search ? { ...search, data } : current))}
             />
