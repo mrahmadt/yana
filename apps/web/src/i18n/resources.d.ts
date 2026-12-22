@@ -931,9 +931,10 @@ export default interface Resources {
         "keyText": "A key is optional. <page>Make one at GitHub</page> that can read public repositories only: everyone on this server reads GitHub with it.",
         "keyTitle": "GitHub key",
         "loading": "Loading plugin settings…",
+        "refused": "GitHub no longer accepts the saved key. It may have expired. Yana reads plugins without it until you enter a new one.",
         "remove": "Remove key",
-        "withKey": "A key is saved. GitHub lets this server read plugins up to 5,000 times an hour.",
-        "withoutKey": "Without a key, GitHub lets this server read plugins about 60 times an hour, for everyone together."
+        "withKey": "A key is saved. GitHub takes up to {{reads}} requests an hour from this server.",
+        "withoutKey": "Without a key, GitHub takes about {{reads}} requests an hour from this server, for everyone together. Reading one plugin takes one or two."
       },
       "signIn": {
         "action": "Sign in to {{host}}",

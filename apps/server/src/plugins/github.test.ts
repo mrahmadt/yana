@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GitHubProblem, gitHubAddress, gitHubFetch, previewGitHub, readGitHub } from './github';
+import { checkGitHubKey, GitHubProblem, gitHubAddress, gitHubFetch, previewGitHub, readGitHub } from './github';
 
 const SHA = 'a'.repeat(40);
 
@@ -322,5 +322,30 @@ describe('the GitHub key', () => {
       [api, null],
       [api, null],
     ]);
+  });
+
+  it('is left out where an organisation does not allow it, but not when the limit is used up', async () => {
+    let left = '4000';
+    const http = (async (_url: string, init?: RequestInit) =>
+      new Headers(init?.headers).has('authorization')
+        ? new Response('', { status: 403, headers: { 'x-ratelimit-remaining': left } })
+        : new Response('')) as typeof fetch;
+    const keyed = gitHubFetch(async () => 'k1', http);
+    expect((await keyed('https://api.github.com/repos/a/b')).status).toBe(200);
+    left = '0';
+    expect((await keyed('https://api.github.com/repos/a/b')).status).toBe(403);
+  });
+
+  it('is checked with GitHub, and refused when it reads private repositories', async () => {
+    const says = (status: number, scopes = '') =>
+      checkGitHubKey(
+        'k1',
+        (async () => new Response('', { status, headers: { 'x-oauth-scopes': scopes } })) as typeof fetch,
+      );
+    expect(await says(200)).toBe('ok');
+    expect(await says(200, 'gist, public_repo')).toBe('ok');
+    expect(await says(200, 'gist, repo')).toBe('private');
+    expect(await says(401)).toBe('refused');
+    expect(await says(500)).toBe('unknown');
   });
 });

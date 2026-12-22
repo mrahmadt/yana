@@ -1355,7 +1355,7 @@ describe('the plugin catalog', () => {
     const turn = (on: boolean) => admin.put('/api/settings/plugins', { catalog: on });
     expect((await turn(false)).status).toBe(204);
     expect(await read()).toEqual({ plugins: null, off: true });
-    expect((await admin.get('/api/settings/plugins')).json).toEqual({ catalog: false, gitHubKey: false });
+    expect((await admin.get('/api/settings/plugins')).json).toEqual({ catalog: false, gitHubKey: 'none' });
     expect(catalog().signIn('https://mcp.acme.example/mcp')?.kind).toBe('app');
     const before = asked.length;
     await catalog().start(http);

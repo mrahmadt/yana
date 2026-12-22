@@ -2728,12 +2728,13 @@
       "catalog": "Plugin catalog",
       "catalogText": "Browse shows the plugins that Yana Cloud lists. Yana reads the list once a day and sends nothing about this server’s people or plugins. When this is off, Browse is hidden, and plugins that people added keep working.",
       "keyTitle": "GitHub key",
-      "withoutKey": "Without a key, GitHub lets this server read plugins about 60 times an hour, for everyone together.",
-      "withKey": "A key is saved. GitHub lets this server read plugins up to 5,000 times an hour.",
+      "withoutKey": "Without a key, GitHub takes about {{reads}} requests an hour from this server, for everyone together. Reading one plugin takes one or two.",
+      "withKey": "A key is saved. GitHub takes up to {{reads}} requests an hour from this server.",
       "keyText": "A key is optional. <page>Make one at GitHub</page> that can read public repositories only: everyone on this server reads GitHub with it.",
       "key": "Key",
       "keySavedHint": "Enter a new key to replace the saved one.",
-      "remove": "Remove key"
+      "remove": "Remove key",
+      "refused": "GitHub no longer accepts the saved key. It may have expired. Yana reads plugins without it until you enter a new one."
     }
   },
   "screen": {

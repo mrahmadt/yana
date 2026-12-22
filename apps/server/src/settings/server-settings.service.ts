@@ -26,6 +26,7 @@ import { SEARCH_ENGINES, type SearchSettings, SearchSettingsSchema, testSearch }
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { AiService } from '../ai/ai.service';
 import { PluginCatalogService } from '../plugins/catalog';
+import { checkGitHubKey } from '../plugins/github';
 import { SetupService } from '../setup/setup.service';
 import { GITHUB_KEY, SettingsStore } from './settings-store';
 
@@ -139,19 +140,21 @@ export class ServerSettingsService {
   }
 
   async plugins(): Promise<PluginSettingsView> {
-    return { catalog: !this.catalog.isOff(), gitHubKey: (await this.settings.secret(GITHUB_KEY)) !== null };
+    const key = await this.settings.secret(GITHUB_KEY);
+    const gitHubKey = !key ? 'none' : (await checkGitHubKey(key)) === 'refused' ? 'refused' : 'saved';
+    return { catalog: !this.catalog.isOff(), gitHubKey };
   }
 
   // A key is saved once GitHub has taken it.
   async savePlugins(input: PluginSettingsInput): Promise<void> {
     if (input.gitHubKey) {
-      const answer = await fetch('https://api.github.com/rate_limit', {
-        headers: { authorization: `Bearer ${input.gitHubKey}`, 'user-agent': 'Yana' },
-        redirect: 'error',
-        signal: AbortSignal.timeout(15_000),
-      }).catch(() => null);
-      if (answer?.status === 401) throw new BadRequestException('GitHub does not accept this key.');
-      if (!answer?.ok) throw new BadRequestException('GitHub could not check this key. Try again later.');
+      const said = await checkGitHubKey(input.gitHubKey);
+      if (said === 'refused') throw new BadRequestException('GitHub does not accept this key.');
+      if (said === 'private')
+        throw new BadRequestException(
+          'This key can also read private repositories. Make one for public repositories only.',
+        );
+      if (said === 'unknown') throw new BadRequestException('GitHub could not check this key. Try again later.');
     }
     if (input.gitHubKey !== undefined) await this.settings.setSecret(GITHUB_KEY, input.gitHubKey);
     if (input.catalog !== undefined) await this.catalog.turn(!input.catalog);

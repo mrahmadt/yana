@@ -290,4 +290,5 @@ export const PluginSettingsSchema = z.object({
     .optional(),
 });
 export type PluginSettingsInput = z.output<typeof PluginSettingsSchema>;
-export type PluginSettingsView = { catalog: boolean; gitHubKey: boolean };
+// `refused`: a key is saved, but GitHub no longer takes it.
+export type PluginSettingsView = { catalog: boolean; gitHubKey: 'none' | 'saved' | 'refused' };
