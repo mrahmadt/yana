@@ -657,6 +657,8 @@ function AddConnectionDialog({
   const { t } = useTranslation();
   const providers = useProviders();
   const [provider, setProvider] = useState<Provider | null>(null);
+  // The provider came from More providers, which is still open after Back.
+  const [fromMore, setFromMore] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [busy, setBusy] = useState(false);
@@ -665,6 +667,7 @@ function AddConnectionDialog({
   useEffect(() => {
     if (!open) {
       setProvider(null);
+      setFromMore(false);
       setApiKey('');
       setBaseUrl('');
       setError(null);
@@ -692,7 +695,14 @@ function AddConnectionDialog({
   const tiles = (shown: (item: Provider) => boolean) => (
     <div className="tiles">
       {providers.data?.filter(shown).map((item) => (
-        <Button key={item.id} className="tile" onClick={() => setProvider(item)}>
+        <Button
+          key={item.id}
+          className="tile"
+          onClick={() => {
+            setProvider(item);
+            setFromMore(item.kind !== 'subscription' && !COMMON.includes(item.id));
+          }}
+        >
           {item.label}
         </Button>
       ))}
@@ -716,7 +726,7 @@ function AddConnectionDialog({
             <h3 className="label">{t('setup.ai.add.groups.apiKey')}</h3>
             {tiles((item) => COMMON.includes(item.id))}
           </div>
-          <Disclosure label={t('setup.ai.add.more')}>
+          <Disclosure label={t('setup.ai.add.more')} startOpen={fromMore}>
             {tiles((item) => item.kind === 'api_key' && !COMMON.includes(item.id))}
             <div className="stack-8">
               <h3 className="label">{t('setup.ai.add.groups.server')}</h3>
