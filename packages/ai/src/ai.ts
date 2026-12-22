@@ -741,6 +741,9 @@ export type ChatTool = {
     input: unknown,
     call: { id: string; step: number; ownRead: boolean },
   ) => Promise<{ allowed: true } | { allowed: false; result: unknown }>;
+  // Given what each call that ran gave, outside its saved step (also when a recovered reply replays it): it may wait,
+  // as for an answer the call needs, and gives the call's result.
+  follow?: (input: unknown, result: unknown, call: { id: string }) => Promise<unknown>;
 };
 
 // What a reply gives, in the order it comes: pieces of its text, its tool calls with what each gave back, and after
@@ -927,7 +930,7 @@ function checked(
 ) {
   return Object.fromEntries(
     Object.entries(tools).map(([name, definition]) => {
-      const approve = chatTools[name]?.approve;
+      const { approve, follow } = chatTools[name] ?? {};
       const inner = definition as { execute?: (input: unknown, options: { toolCallId: string }) => unknown };
       if (!inner.execute) return [name, definition];
       const execute = inner.execute;
@@ -939,7 +942,9 @@ function checked(
             const answer = approve
               ? await approve(input, { id: options.toolCallId, step: step(), ownRead: ownRead() })
               : { allowed: true as const };
-            return answer.allowed ? execute(input, options) : answer.result;
+            if (!answer.allowed) return answer.result;
+            const result = await execute(input, options);
+            return follow ? follow(input, result, { id: options.toolCallId }) : result;
           },
         },
       ];

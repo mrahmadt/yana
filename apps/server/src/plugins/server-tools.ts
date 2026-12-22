@@ -1,9 +1,26 @@
-import { SERVER_TOOLS_FOUND_MAX, SERVER_TOOLS_PER_REPLY, type ToolRule } from '@app/contracts';
-import { type Client, ProtocolError } from '@modelcontextprotocol/client';
+import {
+  type QuestionAnswer,
+  SERVER_TOOLS_FOUND_MAX,
+  SERVER_TOOLS_PER_REPLY,
+  type ServerQuestion,
+  type ToolRule,
+} from '@app/contracts';
+import {
+  type Client,
+  type ElicitResult,
+  isInputRequiredResult,
+  ProtocolError,
+  UrlElicitationRequiredError,
+} from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import { cutOutput } from '../chat/computer-tools';
 import { pendingLine, type RunTool, type ToolOutcome } from '../chat/tools';
+import { hidden } from '../vault/tools';
 import { type Access, connect, MCP_TIMEOUT_MS, offeredName, problemOf, resultOf } from './mcp';
+import { answerFor, questionOf, type ServerAsks, typedIn } from './questions';
+
+// How long a server that holds its call open waits for the person's answer.
+export const HELD_QUESTION_MS = 10 * 60_000;
 
 // An account a reply may use a tool on, with the tool's rule there when the reply began.
 export type ChoiceAccount = { id: string; label: string; rule: ToolRule };
@@ -117,12 +134,26 @@ export function serverRunTools(options: {
   allowLoopback: boolean;
   maxChars: () => number;
   used: (text: string) => void;
+  // Asks the person what a server asks while it holds a call open. Without it, servers are not told that Yana takes
+  // questions.
+  held?: (
+    question: ServerQuestion,
+    call: { tool: string; callId: string; signal: AbortSignal },
+  ) => Promise<QuestionAnswer>;
 }): { tools: Record<string, RunTool>; close: () => Promise<void> } {
   const connections = new Map<string, Promise<Client>>();
+  // The call that runs on each connection (a reply runs one at a time), for the questions its server asks meanwhile.
+  const running = new Map<string, (params: unknown) => Promise<ElicitResult>>();
   const connection = (key: string, address: string, access: Access, signal: AbortSignal) => {
     let open = connections.get(key);
     if (!open) {
-      open = connect(address, access, options.allowLoopback, signal);
+      open = connect(
+        address,
+        access,
+        options.allowLoopback,
+        signal,
+        options.held && (async (params) => (await running.get(key)?.(params)) ?? { action: 'cancel' }),
+      );
       connections.set(key, open);
       open.catch(() => connections.delete(key));
     }
@@ -173,63 +204,152 @@ export function serverRunTools(options: {
           ...(allowed && { again: true as const }),
         };
       },
-      run: async (raw, { signal }) => {
-        if (!definition)
-          return failed(`${label} was removed from your tools. Go on without it.`, `${label} is no longer available`);
-        const { account, args } = which(raw);
-        if (!account)
-          return failed(
-            `Name one of these accounts of ${choice.plugin} in "${key}": ${labels.join(', ')}.`,
-            `${label}: no such account`,
-          );
-        const shown = several ? `${label} (${account.label})` : label;
-        const server = await options.account(choice.pluginId, account.id);
-        if (!server)
-          return failed(
-            `${several ? `The account ${account.label} of ${choice.plugin}` : choice.plugin} was removed, or it is no longer given to you. Go on without it.`,
-            `${shown} is no longer available`,
-          );
-        const opened = account.id ?? choice.pluginId;
-        let answer: { text: string; failed: boolean };
-        try {
-          const client = await connection(opened, server.address, server.access, signal);
-          answer = resultOf(
-            await client.callTool({ name: choice.tool, arguments: args }, { timeout: MCP_TIMEOUT_MS, signal }),
-          );
-        } catch (error) {
-          if (signal.aborted) return failed('The reply was stopped, so this did not finish.', `Stopped: ${shown}`);
-          // The server refused this call (as for wrong arguments): its reason goes to the model, and the connection stays.
-          if (error instanceof ProtocolError)
-            return failed(
-              `${choice.plugin} refused the call: ${error.message.slice(0, 1_000)}`,
-              `${shown} refused the call`,
-            );
-          // A connection that failed is closed, and made again by the next call.
-          const broken = connections.get(opened);
-          connections.delete(opened);
-          void broken?.then((client) => client.close()).catch(() => {});
-          const problem = problemOf(error, server.address, Boolean(server.access.auth));
-          const message = problem.message.replace(
-            /^\S+/,
-            several ? `${choice.plugin} (${account.label})` : choice.plugin,
-          );
-          await options.noted(choice.pluginId, message).catch(() => {});
-          return failed(
-            problem.kind === 'signIn'
-              ? `${message} Tell the person.`
-              : `${message} Tell the person; it may work later.`,
-            `Couldn’t use ${shown}`,
-          );
+      run: (raw, context) => perform(raw, context),
+      resume: (raw, asks, answers, context) => perform(raw, context, { asks, answers }),
+    };
+    // The call itself: a first time, or again with the answers to what its server asked.
+    const perform = async (
+      raw: unknown,
+      { signal, callId }: { signal: AbortSignal; callId?: string },
+      given?: { asks: ServerAsks; answers: Record<string, QuestionAnswer> },
+    ): Promise<ToolOutcome> => {
+      if (!definition)
+        return failed(`${label} was removed from your tools. Go on without it.`, `${label} is no longer available`);
+      const { account, args } = which(raw);
+      if (!account)
+        return failed(
+          `Name one of these accounts of ${choice.plugin} in "${key}": ${labels.join(', ')}.`,
+          `${label}: no such account`,
+        );
+      const shown = several ? `${label} (${account.label})` : label;
+      const who = several ? `${choice.plugin} (${account.label})` : choice.plugin;
+      const server = await options.account(choice.pluginId, account.id);
+      if (!server)
+        return failed(
+          `${several ? `The account ${account.label} of ${choice.plugin}` : choice.plugin} was removed, or it is no longer given to you. Go on without it.`,
+          `${shown} is no longer available`,
+        );
+      const opened = account.id ?? choice.pluginId;
+      // What the person typed for the server, taken out of what it says back.
+      const typed = (given?.asks.requests ?? []).flatMap(({ key: each, question }) => {
+        const answer = given?.answers[each];
+        return answer ? typedIn(question, answer) : [];
+      });
+      // The call's own time, which stops while the person answers a question of a server that holds the call open.
+      const limit = new AbortController();
+      let timer: NodeJS.Timeout | undefined;
+      const start = () => {
+        timer = setTimeout(() => limit.abort(new Error('The call timed out')), MCP_TIMEOUT_MS);
+      };
+      const asked = (questions: (ServerQuestion | null)[]) =>
+        questions.includes(null)
+          ? failed(
+              `${who} asked the person something that Yana cannot show, so the call did not finish. Tell the person.`,
+              `${shown} asked something Yana can’t show`,
+            )
+          : null;
+      let answer: { text: string; failed: boolean };
+      try {
+        const client = await connection(opened, server.address, server.access, signal);
+        running.set(opened, async (params) => {
+          const question = questionOf(params, who, options.allowLoopback);
+          if (!question || !options.held || !callId) return { action: 'cancel' };
+          clearTimeout(timer);
+          try {
+            const said = await options.held({ ...question, held: true }, { tool: choice.name, callId, signal });
+            typed.push(...typedIn(question, said));
+            return answerFor(question, said) as ElicitResult;
+          } finally {
+            start();
+          }
+        });
+        start();
+        const result = await client.callTool(
+          {
+            name: choice.tool,
+            arguments: args,
+            ...(given &&
+              !given.asks.again && {
+                inputResponses: Object.fromEntries(
+                  given.asks.requests.map(({ key: each, question }) => [
+                    each,
+                    answerFor(question, given.answers[each] ?? { action: 'cancel' }),
+                  ]),
+                ),
+                ...(given.asks.state !== undefined && { requestState: given.asks.state }),
+              }),
+          } as Parameters<Client['callTool']>[0],
+          {
+            // The time that counts is `limit`; the SDK's own only has to be longer than a held question.
+            timeout: 2 * HELD_QUESTION_MS + MCP_TIMEOUT_MS,
+            signal: AbortSignal.any([signal, limit.signal]),
+            ...(options.held && { allowInputRequired: true }),
+          },
+        );
+        if (isInputRequiredResult(result)) {
+          const requests = Object.entries(result.inputRequests ?? {}).map(([each, request]) => ({
+            key: each,
+            question:
+              request.method === 'elicitation/create' ? questionOf(request.params, who, options.allowLoopback) : null,
+          }));
+          const refused = asked(requests.map((each) => each.question));
+          if (refused) return refused;
+          return {
+            output: { error: 'The server’s question was not answered.' },
+            status: 'failed',
+            summary: `${shown} asked a question`,
+            asks: {
+              requests: requests as ServerAsks['requests'],
+              ...(result.requestState !== undefined && { state: result.requestState }),
+            },
+          };
         }
-        await options
-          .noted(choice.pluginId, null, several ? `${choice.plugin} (${account.label})` : undefined)
-          .catch(() => {});
-        const text = cutOutput(answer.text, Math.max(1_000, options.maxChars()));
-        options.used(text);
-        return answer.failed
-          ? { output: { error: text }, status: 'failed', summary: `${shown} answered with an error` }
-          : { output: { result: text }, status: 'done', summary: `Used ${shown}` };
-      },
+        answer = resultOf(result);
+      } catch (error) {
+        if (signal.aborted) return failed('The reply was stopped, so this did not finish.', `Stopped: ${shown}`);
+        // An older server that needs a page done first: the call is made again after it.
+        if (error instanceof UrlElicitationRequiredError && options.held) {
+          const requests = error.elicitations.map((each, n) => ({
+            key: String(n),
+            question: questionOf({ ...each, mode: 'url' }, who, options.allowLoopback),
+          }));
+          const refused = asked(requests.map((each) => each.question));
+          if (refused) return refused;
+          if (requests.length > 0)
+            return {
+              output: { error: 'The server’s page was not opened.' },
+              status: 'failed',
+              summary: `${shown} asked a question`,
+              asks: { requests: requests as ServerAsks['requests'], again: true },
+            };
+        }
+        // The server refused this call (as for wrong arguments): its reason goes to the model, and the connection stays.
+        if (error instanceof ProtocolError)
+          return failed(
+            `${choice.plugin} refused the call: ${hidden(error.message, typed).slice(0, 1_000)}`,
+            `${shown} refused the call`,
+          );
+        // A connection that failed is closed, and made again by the next call.
+        const broken = connections.get(opened);
+        connections.delete(opened);
+        void broken?.then((client) => client.close()).catch(() => {});
+        const problem = problemOf(error, server.address, Boolean(server.access.auth));
+        const message = hidden(problem.message, typed).replace(/^\S+/, who);
+        await options.noted(choice.pluginId, message).catch(() => {});
+        return failed(
+          problem.kind === 'signIn' ? `${message} Tell the person.` : `${message} Tell the person; it may work later.`,
+          `Couldn’t use ${shown}`,
+        );
+      } finally {
+        clearTimeout(timer);
+        running.delete(opened);
+      }
+      await options.noted(choice.pluginId, null, several ? who : undefined).catch(() => {});
+      const text = cutOutput(hidden(answer.text, typed), Math.max(1_000, options.maxChars()));
+      options.used(text);
+      return answer.failed
+        ? { output: { error: text }, status: 'failed', summary: `${shown} answered with an error` }
+        : { output: { result: text }, status: 'done', summary: `Used ${shown}` };
     };
   }
   return {
@@ -393,6 +513,11 @@ function finders(
               : `${String((raw as { name?: unknown })?.name ?? 'A tool')} not found`,
           );
         return found.tool.run(found.args, context);
+      },
+      resume: async (raw, asks, answers, context) => {
+        const found = target(raw);
+        if (!found.tool?.resume || !('args' in found)) return failed('No such tool.', 'A tool not found');
+        return found.tool.resume(found.args, asks, answers, context);
       },
     },
   };

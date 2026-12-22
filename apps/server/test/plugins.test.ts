@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ChatMessage, PluginView } from '@app/contracts';
-import { toNodeHandler } from '@modelcontextprotocol/node';
-import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
+import { NodeStreamableHTTPServerTransport, toNodeHandler } from '@modelcontextprotocol/node';
+import { createMcpHandler, inputRequired, McpServer } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createSetupLink } from '../src/setup/links';
@@ -1297,4 +1297,207 @@ describe('a server with more than 20 tools', () => {
     ]);
     expect(pages.calls).toEqual(['create_page:Yes']);
   });
+});
+
+// A server that asks the person during a call. `modern`: the newest protocol, where the question ends the call;
+// otherwise a server with sessions, which holds the call open. `page` asks for a page to be opened.
+async function startAskingMcp(modern: boolean) {
+  const got: unknown[] = [];
+  const form = {
+    message: 'Which room?',
+    requestedSchema: {
+      type: 'object' as const,
+      properties: {
+        room: { type: 'string' as const, title: 'Room' },
+        people: { type: 'integer' as const, minimum: 1 },
+        size: { type: 'string' as const, enum: ['small', 'large'] },
+      },
+      required: ['room', 'people'],
+    },
+  };
+  const page = { message: 'Approve it', url: 'https://example.com/approve' };
+  const build = () => {
+    const server = new McpServer({ name: 'Rooms', version: '1' });
+    for (const [name, question] of [
+      ['book', form],
+      ['page', page],
+    ] as const)
+      server.registerTool(
+        name,
+        { description: name, inputSchema: z.object({ day: z.string() }) },
+        async ({ day }, ctx) => {
+          let answer = ctx.mcpReq.inputResponses?.q as { action: string; content?: { room?: string } } | undefined;
+          if (!modern)
+            answer = (await ctx.mcpReq.elicitInput(
+              'url' in question ? { mode: 'url', elicitationId: 'e', ...question } : { mode: 'form', ...question },
+              { timeout: 60_000 },
+            )) as never;
+          else if (!answer)
+            return inputRequired({
+              inputRequests: {
+                q: 'url' in question ? inputRequired.elicitUrl(question) : inputRequired.elicit(question),
+              },
+              requestState: `state-${day}`,
+            });
+          got.push(answer);
+          return { content: [{ type: 'text', text: `${answer?.action} ${answer?.content?.room ?? ''}` }] };
+        },
+      );
+    return server;
+  };
+  const handler = toNodeHandler(createMcpHandler(build));
+  const sessions = new Map<string, NodeStreamableHTTPServerTransport>();
+  const http = createServer(async (request, response) => {
+    if (modern) return void handler(request, response);
+    let transport = sessions.get(String(request.headers['mcp-session-id']));
+    if (!transport) {
+      const made = new NodeStreamableHTTPServerTransport({
+        sessionIdGenerator: () => crypto.randomUUID(),
+        onsessioninitialized: (id) => void sessions.set(id, made),
+      });
+      transport = made;
+      await build().connect(made);
+    }
+    await transport.handleRequest(request, response);
+  });
+  await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+  return {
+    got,
+    url: `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`,
+    close: () => {
+      http.closeAllConnections();
+      http.close();
+    },
+  };
+}
+
+describe.each([
+  ['newest', true],
+  ['older', false],
+] as const)('a server that asks the person, on the %s protocol', (_, modern) => {
+  let rooms: Awaited<ReturnType<typeof startAskingMcp>>;
+  let assistantId: string;
+  let chat: Awaited<ReturnType<typeof chatOf>>;
+  let book: string;
+  beforeAll(async () => {
+    rooms = await startAskingMcp(modern);
+    const plugin = (await admin.post('/api/plugins/servers', { address: rooms.url })).json as PluginView;
+    assistantId = await newAssistant();
+    await admin.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {});
+    for (const tool of plugin.tools ?? [])
+      await admin.put(`/api/plugins/${plugin.id}/tools/${tool.id}`, {
+        rule: 'allow',
+        accountId: plugin.server?.accounts[0]?.id,
+      });
+    chat = await chatOf(assistantId);
+    ai.script.push({ text: 'Hello.' });
+    await chat.say('Hi');
+    book = toolsOf().find((name) => name.endsWith('__book')) as string;
+  });
+  afterAll(() => rooms?.close());
+  const card = () =>
+    vi.waitFor(
+      async () => {
+        const read = (await admin.get(`/api/assistants/${assistantId}/chat`)).json;
+        const call = [read.activeReply, ...read.messages]
+          .flatMap((message: ChatMessage | null) => message?.tools ?? [])
+          .find((tool: ChatMessage['tools'][number]) => tool.status === 'waiting');
+        if (!call?.approval?.question) throw new Error('No question yet');
+        return call.approval as NonNullable<ChatMessage['tools'][number]['approval']>;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const answer = (id: string, body: unknown, who = admin) => who.post(`/api/approvals/${id}/question`, body);
+  const start = async (name = book) => {
+    rooms.got.length = 0;
+    ai.script.push({ calls: [{ name, args: { day: 'Mon' } }] }, { text: 'Done.' });
+    return chat.send('Book a room');
+  };
+  const told = () => (ai.requests.at(-1)?.messages ?? []).filter((each) => each.role === 'tool').at(-1)?.content ?? '';
+
+  it('shows the form, checks the answer, and gives it to the server only', async () => {
+    const id = await start();
+    const asked = await card();
+    expect(asked.question).toMatchObject({ server: 'Rooms', message: 'Which room?', ...(!modern && { held: true }) });
+    expect(asked.question?.fields).toMatchObject([
+      { name: 'room', label: 'Room', kind: 'text', required: true },
+      { name: 'people', kind: 'number', integer: true, min: 1, required: true },
+      { name: 'size', kind: 'choice', required: false },
+    ]);
+    const good = { action: 'accept', content: { room: 'Cedar Hall 7', people: 6, extra: 'x' } };
+    expect((await answer(asked.id, good, sara)).status).toBe(404);
+    expect((await admin.post(`/api/approvals/${asked.id}`, { decision: 'allow' })).status).toBe(400);
+    expect((await answer(asked.id, { action: 'accept', content: { room: 'Cedar' } })).status).toBe(400);
+    expect((await answer(asked.id, good)).status).toBe(204);
+    expect((await answer(asked.id, good)).status).toBe(409);
+    const ended = await chat.ended(id);
+    expect(ended.status).toBe('complete');
+    expect(ended.tools.at(-1)).toMatchObject({ status: 'done', summary: 'Used book of Rooms' });
+    expect(rooms.got).toEqual([{ action: 'accept', content: { room: 'Cedar Hall 7', people: 6 } }]);
+    // Neither the model, the chat, nor the database keeps what was typed.
+    expect(told()).toMatch(/accept \[hidden\]/);
+    expect(JSON.stringify(ended)).not.toContain('Cedar');
+    const kept = await yana.db.pool.query(
+      `select (select count(*) from approvals where answer is not null)::int as answers,
+        (select count(*) from dbos.operation_outputs where output like '%Cedar Hall%')::int as steps`,
+    );
+    expect(kept.rows).toEqual([{ answers: 0, steps: 0 }]);
+  });
+
+  it('tells the server of Decline, Cancel and a new message; and opens a page', async () => {
+    for (const action of ['decline', 'cancel']) {
+      const id = await start();
+      expect((await answer((await card()).id, { action })).status).toBe(204);
+      await chat.ended(id);
+      expect(rooms.got).toEqual([{ action }]);
+    }
+    const id = await start();
+    await card();
+    // The reply goes on with the call cancelled, and takes the message on.
+    const { chatId } = (await admin.get(`/api/assistants/${assistantId}/chat`)).json;
+    expect((await admin.post(`/api/chats/${chatId}/messages`, { text: 'Never mind' })).status).toBe(201);
+    await vi.waitFor(
+      async () => {
+        const { rows } = await yana.db.pool.query(
+          `select 1 from messages where chat_id = $1 and (status = 'streaming' or delivery = 'waiting')`,
+          [chatId],
+        );
+        if (rows.length > 0) throw new Error('Still writing');
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+    expect((await chat.ended(id)).tools.at(-1)?.approval?.decision).toBe('replaced');
+    ai.script.length = 0;
+    expect(rooms.got).toEqual([{ action: 'cancel' }]);
+
+    const paged = await start(book.replace('__book', '__page'));
+    const asked = await card();
+    expect(asked.question).toMatchObject({ url: 'https://example.com/approve' });
+    expect((await answer(asked.id, { action: 'accept' })).status).toBe(204);
+    await chat.ended(paged);
+    expect(rooms.got).toEqual([{ action: 'accept' }]);
+  });
+
+  it('Stop ends the reply without an answer', async () => {
+    const id = await start();
+    const { id: asked } = await card();
+    ai.script.length = 0;
+    const { chatId } = (await admin.get(`/api/assistants/${assistantId}/chat`)).json;
+    expect((await admin.post(`/api/chats/${chatId}/messages/${id}/stop`, { attempt: 1 })).status).toBe(200);
+    expect((await chat.ended(id)).status).toBe('stopped');
+    expect((await answer(asked, { action: 'cancel' })).status).toBe(409);
+    if (modern) expect(rooms.got).toEqual([]);
+  });
+
+  if (modern)
+    it('waits across a restart, and goes on with the answer once', async () => {
+      const id = await start();
+      const before = await card();
+      await yana.restart();
+      const again = await card();
+      expect(again).toEqual(before);
+      expect((await answer(again.id, { action: 'accept', content: { room: 'Oak', people: 2 } })).status).toBe(204);
+      expect((await chat.ended(id)).status).toBe('complete');
+      expect(rooms.got).toEqual([{ action: 'accept', content: { room: 'Oak', people: 2 } }]);
+    });
 });
