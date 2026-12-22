@@ -14,8 +14,8 @@ const hostOf = (address: string) => URL.parse(address)?.host ?? address;
 export const connectedTo = (server: PackageServer, plugins: PluginView[]) =>
   server.address ? plugins.find((plugin) => plugin.server?.address === server.address) : undefined;
 
-// A server's name and host, or why Yana cannot use it.
-export function PackageServerText({ server }: { server: PackageServer }) {
+// A server's name and host, whether it is connected, or why Yana cannot use it.
+export function PackageServerText({ server, connected }: { server: PackageServer; connected?: boolean }) {
   const { t } = useTranslation();
   return (
     <>
@@ -28,6 +28,7 @@ export function PackageServerText({ server }: { server: PackageServer }) {
         ) : (
           t(`plugins.package.problem.${server.problem ?? 'address'}`)
         )}
+        {connected && ` · ${t('plugins.package.connected')}`}
       </span>
     </>
   );
@@ -52,16 +53,16 @@ export function PackageServers({ plugin, base, spaceId }: { plugin: PluginView; 
           return (
             <li key={`${server.name} ${server.address ?? ''}`}>
               <span className="stack-4 grow">
-                <PackageServerText server={server} />
+                <PackageServerText server={server} connected={connected !== undefined} />
                 {connected && <GiveToo plugin={plugin} server={connected} spaceId={spaceId} />}
               </span>
               {connected ? (
                 <Link
-                  className="button quiet"
+                  className="button"
                   to={`${base}/${connected.id}`}
                   aria-label={t('plugins.package.openLabel', { name: connected.name })}
                 >
-                  {t('plugins.package.connected')}
+                  {t('plugins.package.open')}
                 </Link>
               ) : (
                 server.address && (
