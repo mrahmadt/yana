@@ -37,19 +37,25 @@ type Props = {
   items?: { label: string; onSelect: () => void }[];
   checked?: boolean;
   label?: string;
+  action?: (open: boolean) => ReactNode;
 };
 let drawn: ReactNode = null;
 function Capture(props: Parameters<typeof OpenWorkList>[0]) {
   drawn = OpenWorkList(props);
   return drawn;
 }
-function elements(onChange: (change: OpenWorkChange) => void): ReactElement<Props>[] {
-  renderToStaticMarkup(createElement(Capture, { name: 'Nora', items, onChange }));
+// The Done heading's action is drawn as with Done opened.
+function elements(
+  onChange: (change: OpenWorkChange) => void,
+  props: Partial<Parameters<typeof OpenWorkList>[0]> = {},
+): ReactElement<Props>[] {
+  renderToStaticMarkup(createElement(Capture, { name: 'Nora', items, onChange, ...props }));
   const found: ReactElement<Props>[] = [];
   const walk = (node: ReactNode) => {
     if (Array.isArray(node)) return node.forEach(walk);
     if (!isValidElement<Props>(node)) return;
     found.push(node);
+    walk(node.props.action?.(true));
     walk(node.props.children);
   };
   walk(drawn);
@@ -80,14 +86,20 @@ describe('the Open work page', () => {
     expect(html).toContain('Open · 2');
     expect(html.indexOf('Compare the three laptops')).toBeLessThan(html.indexOf('Plan the Istanbul weekend'));
     expect(html).toContain('Waiting for Omar’s budget.');
+    expect(html).toContain('Added Tue, Dec 15');
     expect(html).toMatch(/<button type="button" class="button tonal disclosure" aria-expanded="false"[^>]*>Done · 1/);
-    // The done group is there, hidden until opened, with its day, Clear done and the 30-day line.
+    // The toggle is the first button of the Done card, where focus goes back to; Clear done shows only once opened.
+    expect(html).toMatch(
+      /<div id="open-work-done"[^>]*>(<div[^>]*>)*<button type="button" class="button tonal disclosure"/,
+    );
+    // The done rows are there, hidden until opened, each with the day it was done and no day added.
     const folded = html.slice(html.indexOf('Done · 1'));
     expect(folded).toMatch(/<div id="[^"]+" hidden="" class="stack">/);
+    expect(folded).not.toContain('Clear done');
     expect(folded).toContain('<li class="done">');
     expect(folded).toContain('Find a gift for Layla');
     expect(folded).toContain('Done Thu, Dec 17');
-    expect(folded).toContain('Clear done');
+    expect(folded).not.toContain('Added');
     expect(folded).toContain('Done items leave this list after 30 days.');
     expect(html.indexOf('Plan the Istanbul weekend')).toBeLessThan(html.indexOf('Find a gift for Layla'));
   });
@@ -107,9 +119,11 @@ describe('the Open work page', () => {
     const row = html.slice(start, html.indexOf('</li>', start));
     expect(row).toContain('<p class="field-error open-work-notes" role="alert">Open work is full.</p>');
     expect(html.split('Open work is full.')).toHaveLength(2);
-    const cleared = draw({ failed: outcomeOf(items, { kind: 'clear' }, { ok: false, line: 'Try again.' }).failed });
-    expect(cleared).toMatch(
-      /id="open-work-clear"[\s\S]*Clear done<\/button><\/div><p class="field-error" role="alert">Try again.<\/p>/,
+    const failedClear = outcomeOf(items, { kind: 'clear' }, { ok: false, line: 'Try again.' }).failed;
+    const done = elements(() => {}, { failed: failedClear }).find((element) => element.props.action);
+    expect(renderToStaticMarkup(done?.props.action?.(false))).toBe('');
+    expect(renderToStaticMarkup(done?.props.action?.(true))).toMatch(
+      /id="open-work-clear"[\s\S]*Clear done<\/button><p class="field-error" role="alert">Try again.<\/p>$/,
     );
   });
 

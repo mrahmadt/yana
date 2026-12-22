@@ -498,12 +498,16 @@ export default interface Resources {
     "groups": {
       "cancelReply": "Cancel reply",
       "chatOf": "Chat of the group {{name}}",
+      "choosing": "Choosing who answers…",
+      "chose": "Yana chose {{names}}.",
       "delete": {
         "action": "Delete group",
         "body": "The group’s messages are deleted. Its assistants stay, with their memory and their own chats.",
         "title": "Delete {{name}}?"
       },
-      "emptyHint": "Type @ to name who answers. With no name, {{name}} answers.",
+      "emptyHint": "Type @ to name who answers. With no name, Yana picks who answers.",
+      "emptyHintOne": "Type @ to name who answers. With no name, {{name}} answers.",
+      "everyone": "Every assistant answers, one after another.",
       "formerMember": "An assistant that left the group",
       "gone": "This group no longer exists.",
       "listOf": "Groups of {{name}}",
@@ -631,6 +635,7 @@ export default interface Resources {
       "title": "New space"
     },
     "openWork": {
+      "addedOn": "Added {{date}}",
       "announce": {
         "cleared": "Done items cleared",
         "deleted": "Deleted: {{title}}",
@@ -2219,6 +2224,7 @@ export default interface Resources {
         "memory-save": "Saving notes",
         "reply": "Replies",
         "routine": "Routine runs",
+        "select": "Choosing who answers in a group",
         "summary": "Chat summaries"
       },
       "lessThan": "Less than {{amount}}",

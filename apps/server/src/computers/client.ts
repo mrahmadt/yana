@@ -31,11 +31,15 @@ export type BrowserStep =
   | { kind: 'click'; ref: string }
   | { kind: 'fill'; ref: string; text: string }
   | { kind: 'type'; ref: string; text: string }
-  | { kind: 'press'; key: string };
+  | { kind: 'press'; key: string }
+  | { kind: 'upload'; ref: string; paths: string[] }
+  | { kind: 'answer'; choice: 'ok' | 'cancel'; text?: string };
 export type BrowserRequest =
   | { tool: 'open'; url: string }
   | { tool: 'read'; query?: string }
-  | { tool: 'act'; steps: BrowserStep[] };
+  | { tool: 'act'; steps: BrowserStep[] }
+  | { tool: 'tabs'; action: 'list' | 'switch' | 'close'; tab?: string };
+export type BrowserTab = { id: string; title: string; url: string; front: boolean };
 export type BrowserAnswer = {
   ok: boolean;
   url?: string;
@@ -47,6 +51,13 @@ export type BrowserAnswer = {
   uncertain?: boolean;
   targets?: ({ role: string; name: string; secret?: true } | null)[];
   started?: true;
+  restarted?: true;
+  notes?: string[];
+  downloads?: { name: string; path: string; size: number; done: boolean }[];
+  question?: { type: string; message: string };
+  saved?: { name: string; path: string; size: number };
+  tabs?: BrowserTab[];
+  tab?: BrowserTab;
 };
 export type ScreenAnswer =
   | { ok: true; picture: string; width: number; height: number; title: string }

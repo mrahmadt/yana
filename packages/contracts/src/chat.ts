@@ -284,6 +284,8 @@ export type ChatMessage = {
   assistantId?: string;
   // In a group's chat, a message of the person sent with Reply.
   quote?: MessageQuote;
+  // In a group's chat, a message of the person that named no one: the members that Yana chose to answer it, in order.
+  chosen?: string[];
   createdAt: string;
 };
 // The reply that a message answers, as it was when the message was sent: its writer (null once deleted) and how it
@@ -321,6 +323,17 @@ export function mentionsIn(text: string, labels: string[]): number[] {
     if (hit && !named.includes(hit.index)) named.push(hit.index);
   }
   return named;
+}
+
+// In a message to a group, "@everyone" asks every member: each answers once.
+export const EVERYONE = 'everyone';
+// The members that a message to a group asks to answer, by their labels: their places in `labels`, in the order asked,
+// each once. "@everyone" asks, at its place, every member not yet named. None: the message names no one.
+export function askedIn(text: string, labels: string[]): number[] {
+  const asked: number[] = [];
+  for (const at of mentionsIn(text, [...labels, EVERYONE]))
+    for (const index of at === labels.length ? labels.keys() : [at]) if (!asked.includes(index)) asked.push(index);
+  return asked;
 }
 
 // Chat and the two menus need only the IDs. A saved reply outlives its chat: only messageId is lost with it.

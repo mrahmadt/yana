@@ -95,7 +95,24 @@ export function handler(service: Computers, secret: string) {
             status: 200,
             body: await service.browser(id, { tool: 'act', steps: request.steps as BrowserStep[] }),
           };
-        return { status: 400, body: { error: 'bad-request', message: 'Send tool: open, read or act, and its fields' } };
+        const tabs = body as { action?: unknown; tab?: unknown };
+        if (
+          request.tool === 'tabs' &&
+          (tabs.action === 'list' || tabs.action === 'switch' || tabs.action === 'close') &&
+          (tabs.tab === undefined || (typeof tabs.tab === 'string' && tabs.tab.length <= 40))
+        )
+          return {
+            status: 200,
+            body: await service.browser(id, {
+              tool: 'tabs',
+              action: tabs.action,
+              ...(typeof tabs.tab === 'string' && { tab: tabs.tab }),
+            }),
+          };
+        return {
+          status: 400,
+          body: { error: 'bad-request', message: 'Send tool: open, read, act or tabs, and its fields' },
+        };
       }
       if (method === 'GET' && action === 'screen-passwords')
         return { status: 200, body: await service.screenPasswords(id) };
