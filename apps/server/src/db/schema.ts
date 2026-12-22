@@ -1263,10 +1263,31 @@ export const pluginAccounts = pgTable(
       .references(() => plugins.id, { onDelete: 'cascade' }),
     label: text('label').notNull().default(''),
     headers: text('headers'),
+    // An account the person signed in to instead (sealed: the client, its tokens and when they expire), and whether a
+    // refresh failed, so that the person must sign in again.
+    signIn: text('sign_in'),
+    needsSignIn: boolean('needs_sign_in').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [uniqueIndex('plugin_accounts_plugin_label_idx').on(table.pluginId, table.label)],
 );
+
+// A sign-in to a server on its way, for ten minutes: its id is the `state` the service sends back, so the return
+// finds it without the person's session (they may come back on another address). Sealed: the client, the PKCE
+// verifier and the discovery of the start; then the tokens, until a server or an account takes them.
+export const pluginSignIns = pgTable('plugin_sign_ins', {
+  id: uuid('id').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  address: text('address').notNull(),
+  redirectUrl: text('redirect_url').notNull(),
+  flow: text('flow').notNull(),
+  tokens: text('tokens'),
+  error: text('error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+});
 
 // What a call of a tool on an account does: runs without asking, or is not allowed. Without a row: asks on the card.
 export const pluginToolRules = pgTable(
