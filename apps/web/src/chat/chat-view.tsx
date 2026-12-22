@@ -66,6 +66,8 @@ import {
   createContext,
   type FormEvent,
   type KeyboardEvent,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -135,6 +137,9 @@ import { RoutineCard } from './routine-card';
 import { SaveSecretDialog, SecretCaught } from './secret-catch';
 import type { useChat } from './use-chat';
 import { type ReadAloud, useReadAloud } from './use-read-aloud';
+
+// Its own part of the app: only a chat with a view loads it.
+const ToolView = lazy(() => import('../plugins/tool-view'));
 
 // How near the end of the chat still counts as reading its end, in pixels.
 const NEAR_END = 80;
@@ -2259,6 +2264,11 @@ function CallLine({
         </div>
       )}
       {pictures.length > 0 && <PagePictures pictures={pictures} folded={picturesShown === 'folded'} />}
+      {call.pluginView && (
+        <Suspense>
+          <ToolView id={call.pluginView} />
+        </Suspense>
+      )}
     </li>
   );
 }

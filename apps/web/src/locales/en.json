@@ -2625,6 +2625,14 @@
       "files_other": "{{count}} files beside it",
       "notReviewed": "Yana has not reviewed these skills. Read what they do before you give them to an assistant: their scripts can run on the assistant’s computer."
     },
+    "view": {
+      "from": "From <name>{{name}}</name>",
+      "title": "{{tool}} of {{name}}",
+      "failed": "The plugin’s view could not be shown.",
+      "linkTitle": "Open this link?",
+      "linkText": "<name>{{name}}</name> wants to open this address in a new tab.",
+      "open": "Open"
+    },
     "server": {
       "title": "Server by address",
       "address": "Address",
