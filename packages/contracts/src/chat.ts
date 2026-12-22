@@ -164,6 +164,8 @@ export type ToolCall = {
   computerNote?: 'rebuilt' | 'updated';
   // A screen tool's picture of the screen after the call, by its id (GET /api/screen-pictures/:id).
   screenPicture?: string;
+  // The view of a server's tool, by its id (GET /api/plugins/views/:id): the server's own page with what the call gave.
+  pluginView?: string;
 };
 
 export type BackgroundState = 'running' | 'done' | 'failed' | 'stopped';

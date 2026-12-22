@@ -28,6 +28,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { ViewCsp } from '../plugins/views';
 
 // Better Auth's tables, with Yana's own fields on the user.
 
@@ -1274,8 +1275,46 @@ export const pluginTools = pgTable(
     readOnly: boolean('read_only').notNull().default(false),
     hash: text('hash').notNull(),
     leftOut: text('left_out'),
+    // The address of its view on the server (`ui://…`), or null.
+    view: text('view'),
   },
   (table) => [uniqueIndex('plugin_tools_plugin_name_idx').on(table.pluginId, table.name)],
+);
+
+// A page that a server gives for views, kept once for all the replies that show it.
+export const pluginViewPages = pgTable(
+  'plugin_view_pages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    pluginId: uuid('plugin_id')
+      .notNull()
+      .references(() => plugins.id, { onDelete: 'cascade' }),
+    hash: text('hash').notNull(),
+    html: text('html').notNull(),
+    // The addresses it may load from, as the server names them.
+    csp: jsonb('csp').$type<ViewCsp>().notNull(),
+  },
+  (table) => [uniqueIndex('plugin_view_pages_plugin_hash_idx').on(table.pluginId, table.hash)],
+);
+
+// The view of one call of a reply: the page, and what the call was given and gave. It goes with the message and with
+// the plugin.
+export const pluginViews = pgTable(
+  'plugin_views',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    messageId: uuid('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    pageId: uuid('page_id')
+      .notNull()
+      .references(() => pluginViewPages.id, { onDelete: 'cascade' }),
+    tool: text('tool').notNull(),
+    input: jsonb('input').$type<Record<string, unknown>>().notNull(),
+    result: jsonb('result').$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('plugin_views_message_idx').on(table.messageId), index('plugin_views_page_idx').on(table.pageId)],
 );
 
 // An account of a server: a label the person types (empty while it is the only one) and the key header sent with

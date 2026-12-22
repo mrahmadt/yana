@@ -31,6 +31,7 @@
     "vite": "8.3.6"
   },
   "dependencies": {
+    "@modelcontextprotocol/ext-apps": "2.2.0",
     "@novnc/novnc": "1.7.0",
     "jsqr": "1.4.0"
   }

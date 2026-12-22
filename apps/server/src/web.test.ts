@@ -111,6 +111,11 @@ describe('serveWeb', () => {
     expect(none.headers.vary).toMatch(/accept-encoding/i);
   });
 
+  it('lets no frame of the page leave this server: a plugin’s view would carry off what it was given', async () => {
+    for (const url of ['/', '/index.html', '/s/home'])
+      expect((await get(url)).headers['content-security-policy']).toBe("frame-src 'self'");
+  });
+
   it('makes the page, unversioned files and unknown addresses check back on every visit', async () => {
     for (const url of ['/', '/settings/account/about-you', '/favicon.svg', '/assets/plain.js']) {
       const response = await get(url, { 'accept-encoding': 'br, gzip' });
