@@ -3587,13 +3587,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
+    // In a group: since the member's own last reply, and not what the other members wrote.
     const newest = before
       .slice(lastReply + 1)
-      .filter((row) => row.role === 'user')
+      .filter((row) => row.role === 'user' && !row.said)
       .map((row) => row.text)
       .join('\n')
       .slice(-4000);
-    const memory = group ? null : await this.memory.forReply(assistant.id, person.id, newest);
+    const memory = await this.memory.forReply(assistant.id, person.id, newest);
     const { limits } = await this.effort(assistant.effortLevel);
     // The AI's own search, when the admin turned it on and the model's route offers it.
     const searchSettings = await this.serverSettings.searchSettings();
@@ -3657,17 +3658,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       computer,
       places: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
       // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
-      openWork:
-        !group && run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
+      openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
       recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
       team:
         !group && space.mainAssistantId === assistant.id
           ? await this.asks.team(person.id, space.id, assistant.id)
           : undefined,
       skills:
-        !group && run.model.window >= OPEN_WORK_MIN_WINDOW
-          ? await this.skillList(assistant.id, run.model.window)
-          : undefined,
+        run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.skillList(assistant.id, run.model.window) : undefined,
       servers: !group && run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.serverChoices(assistant.id) : undefined,
       turn: group ? await this.groupTurn(run, group.names) : undefined,
     }));
@@ -4013,7 +4011,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // The block of the person's newest message: `stored` when an earlier try of the reply decided it, else decided here
     // from the recall (`decide`). Either gives way to the room (fewer facts, then none); the blocks of earlier
     // messages are sent as they are.
-    const own = advanced && !legacyRecall && asked !== undefined;
+    // Not in a group, where several members answer one message, each with its own memory: there a member's facts go
+    // in its own request only.
+    const own = advanced && !legacyRecall && !group && asked !== undefined;
     const stored = own ? (asked.memory ?? null) : null;
     const decide = own && stored === null;
     let candidates: Fact[] = stored ? stored.facts : decide ? recalled : [];
@@ -4044,7 +4044,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const cardKept = kept?.aboutYou
       ? `A card for About you from the earlier attempt stays in this reply ("${kept.aboutYou.content}"): ${outcome(kept)} Do not suggest again in this reply.`
       : null;
-    const block = [legacyRecall ? newBlock(recalled) : '', retry, askedAgain, cardKept].filter(Boolean).join('\n\n');
+    const block = [legacyRecall || (advanced && group) ? newBlock(recalled) : '', retry, askedAgain, cardKept]
+      .filter(Boolean)
+      .join('\n\n');
     // The person's attached files: their content in their messages while in view, a reference line afterwards.
     const attached = await this.attachedFiles(
       run,

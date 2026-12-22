@@ -328,6 +328,8 @@ export class FactsService {
           eq(messages.role, 'assistant'),
           isNull(messages.routine),
           lt(messages.seq, reply.seq),
+          // In a group's chat, the member's own reply before it: it learns from what the person wrote since.
+          reply.assistantId ? eq(messages.assistantId, reply.assistantId) : undefined,
           // A reply that handed its task on to a later one is part of the same exchange.
           sql`not exists (select 1 from messages later where later.continues = ${messages.id})`,
         ),
@@ -346,6 +348,8 @@ export class FactsService {
         ),
       )
       .orderBy(asc(messages.seq));
+    // In a group, where a member may not have answered for long: the newest of them.
+    if (reply.assistantId) said.splice(0, Math.max(0, said.length - GROUP_LEARN_MAX));
     // A turn that looks like it holds a secret, in the person's words or the reply, is not sent to the memory model:
     // what the person wanted kept from it was saved, or refused, by remember in the reply.
     if (said.length > 0 && ![...said.map((message) => message.text), reply.text].some(looksLikeSecret)) {
@@ -361,6 +365,7 @@ export class FactsService {
             eq(messages.role, 'assistant'),
             lt(messages.seq, reply.seq),
             previous ? sql`${messages.seq} > ${previous.seq}` : undefined,
+            reply.assistantId ? eq(messages.assistantId, reply.assistantId) : undefined,
           ),
         );
       const saved = [...earlier.flatMap((row) => row.tools as ToolCall[]), ...(reply.tools as ToolCall[])]
@@ -548,6 +553,9 @@ export class FactsService {
 class Rollback extends Error {}
 
 // What learning after a reply needs: the reply, its try, and what was recalled for it.
+// The most messages of the person that a member of a group learns from after one reply.
+const GROUP_LEARN_MAX = 20;
+
 export type LearnJob = {
   assistantId: string;
   userId: string;
