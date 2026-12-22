@@ -1526,8 +1526,19 @@ a {
     gap: var(--space-8);
   }
 
+  /* The title and the action share a line; the words under them have the whole width. */
   .page-start-words {
-    flex-basis: calc(5 * var(--space-32));
+    display: contents;
+  }
+
+  .page-start h1 {
+    flex: 1 1 calc(5 * var(--space-32));
+    min-inline-size: 0;
+  }
+
+  .page-start .supporting {
+    flex-basis: 100%;
+    order: 1;
   }
 
   .page-start-action {
@@ -4012,7 +4023,6 @@ button.file-card:hover {
   overflow-y: auto;
 }
 
-.saved-head,
 .saved-reader-head {
   min-block-size: calc(var(--control-height) + 2 * var(--space-8));
 }

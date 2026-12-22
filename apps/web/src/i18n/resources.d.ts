@@ -1835,7 +1835,6 @@ export default interface Resources {
         "timeZoneHint": "Routines and times of this space's assistants use it.",
         "yourTimeZone": "Your time zone ({{zone}})"
       },
-      "switchAssistant": "Switch assistant, current: {{name}}",
       "title": "Settings"
     },
     "setup": {

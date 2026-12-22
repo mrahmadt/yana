@@ -33,7 +33,7 @@ export function SavedRepliesPage() {
 // One list for both entry points. Only IDs go in the address; the search stays here while a reply is open.
 function SavedReplies({ space }: { space: SpaceView }) {
   const { t } = useTranslation();
-  const { me, drawerButton } = useOutletContext<ShellContext>();
+  const { me } = useOutletContext<ShellContext>();
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();

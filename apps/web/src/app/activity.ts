@@ -36,6 +36,8 @@ export function activityState(activity: AssistantState): string | null {
 // answer that left the server before an event arrived does not take the event back.
 type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'routineSeq' | 'deletedThrough' | 'last'>;
 const known = new Map<string, Activity>();
+// As much of a message as the server gives for the side menu.
+const LAST_TEXT = 300;
 // The name and space of every assistant a list showed, for notifications once that list has left the cache.
 const named = new Map<string, { name: string; spaceId: string }>();
 
@@ -131,7 +133,7 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
   }
   if (event.type === 'message' && event.message.text && event.message.routine?.kind !== 'ask') {
     const { seq, role, text, createdAt } = event.message;
-    learn(event.assistantId, { last: { seq, role, text, at: createdAt } });
+    learn(event.assistantId, { last: { seq, role, text: text.slice(0, LAST_TEXT), at: createdAt } });
   }
   if (event.type === 'read' || event.type === 'reset') {
     learn(event.assistantId, event);
