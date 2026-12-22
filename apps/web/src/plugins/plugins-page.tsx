@@ -13,7 +13,7 @@ import { catalog, matches } from './catalog';
 import { usePluginActions, usePlugins } from './data';
 import { GitHubDialog } from './github-dialog';
 import { connectedTo } from './package-servers';
-import { Contents, PluginIcon, TierBadge } from './parts';
+import { Contents, PluginIcon, TierBadge, useHolds } from './parts';
 import { ServerDialog } from './server-dialog';
 import { SkillDialog } from './skill-dialog';
 
@@ -179,6 +179,7 @@ function Browse({ base }: { base: string }) {
 
 function Yours({ base, spaceId, onWrite }: { base: string; spaceId: string; onWrite: () => void }) {
   const { t } = useTranslation();
+  const holds = useHolds();
   const plugins = usePlugins();
   const assistants = useAssistants(spaceId);
   const [removing, setRemoving] = useState<PluginView | null>(null);
@@ -214,14 +215,7 @@ function Yours({ base, spaceId, onWrite }: { base: string; spaceId: string; onWr
                     <bdi>{plugin.name}</bdi>
                   </span>
                   <span className="supporting">
-                    {plugin.tools
-                      ? t('plugins.toolCount', { count: plugin.tools.filter((tool) => !tool.leftOut).length })
-                      : [
-                          plugin.skills.length > 0 && t('plugins.skillCount', { count: plugin.skills.length }),
-                          plugin.servers && t('plugins.serverCount', { count: plugin.servers.length }),
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
+                    {holds(plugin)}
                     {assistants.data && ' · '}
                     {assistants.data &&
                       (names.length > 0 ? (

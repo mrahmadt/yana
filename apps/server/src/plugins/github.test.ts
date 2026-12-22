@@ -126,6 +126,7 @@ describe('reading skills from GitHub', () => {
         plain: { type: 'http', url: 'http://mcp.example/mcp' },
         old: { type: 'sse', url: 'https://old.example/sse' },
         files: { command: 'npx', args: ['files'] },
+        'odd\u0000\ud83d': { url: 'https://odd.example/mcp', headers: { 'X\u0000': `\${KEY}` } },
       },
     };
     const { http } = fakeGitHub(
@@ -147,6 +148,7 @@ describe('reading skills from GitHub', () => {
       { name: 'plain', problem: 'address' },
       { name: 'old', problem: 'address' },
       { name: 'files', problem: 'local' },
+      { name: 'odd \ufffd', address: 'https://odd.example/mcp' },
     ]);
   });
 

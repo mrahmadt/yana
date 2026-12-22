@@ -77,7 +77,7 @@ export function GitHubDialog({
             />
           )}
         </Field>
-        {preview && <Preview preview={preview} />}
+        {preview && <Preview preview={preview} only={only !== undefined} />}
         {failed && (
           <Notice tone="error">
             <p>{failed}</p>
@@ -96,7 +96,7 @@ export function GitHubDialog({
   );
 }
 
-function Preview({ preview }: { preview: GitHubPreview }) {
+function Preview({ preview, only }: { preview: GitHubPreview; only: boolean }) {
   const { t } = useTranslation();
   return (
     <section className="stack-8" aria-live="polite">
@@ -140,7 +140,7 @@ function Preview({ preview }: { preview: GitHubPreview }) {
               </li>
             ))}
           </ul>
-          <p className="supporting">{t('plugins.package.later')}</p>
+          {!only && <p className="supporting">{t('plugins.package.later')}</p>}
         </>
       )}
       {preview.unused.length > 0 && (
