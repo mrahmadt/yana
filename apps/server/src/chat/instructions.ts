@@ -204,6 +204,10 @@ export const quotedInGroup = (person: string, name: string | null, text: string)
 // line before the person's words.
 export const givenInGroup = (names: string[]) =>
   `[This message names no one. The app gave it to ${names.join(', then ')}, who answer one after another: each answers only the part that is its own work.]`;
+// A message that the person sent while a member was writing its reply, which joined the turn: a line before the
+// person's words. `name`: that member, null when it is the member whose turn it is.
+export const joinedInGroup = (person: string, name: string | null) =>
+  `[${person} sent this while ${name ?? 'you'} wrote the reply above, which was written without it. It adds to ${person}'s message before it: answer with both in mind.]`;
 // What a member asked another with ask_member, in a line after its reply. `name`: the member asked, null when it is
 // the member whose turn it is.
 export const askedInGroup = (asker: string, name: string | null, question: string) =>

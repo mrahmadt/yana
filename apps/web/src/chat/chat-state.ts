@@ -257,6 +257,7 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
         event.type === 'read' ||
         event.type === 'notices' ||
         event.type === 'computer' ||
+        event.type === 'groups' ||
         event.chatId !== state.chatId
       )
         return state;

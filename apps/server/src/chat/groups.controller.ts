@@ -1,4 +1,4 @@
-import { type ChatView, GroupCreateSchema, GroupNameSchema, type GroupView } from '@app/contracts';
+import { type ChatView, GroupCreateSchema, GroupNameSchema, type GroupView, type ReplyMark } from '@app/contracts';
 import {
   BadRequestException,
   Body,
@@ -17,14 +17,14 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, type SQL } from 'drizzle-orm';
 import type { Db } from '../db';
 import { assistants, chats, groupMembers, groups, messages, spaces } from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { DB } from '../tokens';
 import { ChatService } from './chat.service';
-import { ChatSnapshot } from './events';
+import { ChatEvents, ChatSnapshot } from './events';
 
 const userId = (request: AuthedRequest) => request.user?.id ?? '';
 
@@ -35,6 +35,7 @@ export class GroupsController {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(ChatService) private readonly chat: ChatService,
+    @Inject(ChatEvents) private readonly events: ChatEvents,
   ) {}
 
   @Get('spaces/:id/groups')
@@ -70,6 +71,7 @@ export class GroupsController {
       await tx.insert(chats).values({ userId: owner, groupId: group.id });
       return group.id;
     });
+    this.events.publish(owner, { type: 'groups' });
     return this.one(owner, groupId);
   }
 
@@ -85,7 +87,9 @@ export class GroupsController {
       .update(groups)
       .set({ name })
       .where(and(eq(groups.id, id), eq(groups.userId, owner)));
-    return this.one(owner, id);
+    const group = await this.one(owner, id);
+    this.events.publish(owner, { type: 'groups' });
+    return group;
   }
 
   // Its messages go with it. The assistants, their memory and their own chats stay.
@@ -101,6 +105,7 @@ export class GroupsController {
       .where(and(eq(messages.chatId, group.chatId), eq(messages.status, 'streaming')));
     if (writing) await this.chat.stop(owner, group.chatId, writing.id, writing.attempt);
     await this.db.delete(groups).where(and(eq(groups.id, id), eq(groups.userId, owner)));
+    this.events.publish(owner, { type: 'groups' });
   }
 
   // `before`: the messages before this seq, for Show earlier messages.
@@ -125,7 +130,14 @@ export class GroupsController {
   // Groups with their chat and their members in the order chosen, oldest group first.
   private async views(where: SQL | undefined): Promise<GroupView[]> {
     const rows = await this.db
-      .select({ id: groups.id, spaceId: groups.spaceId, name: groups.name, chatId: chats.id })
+      .select({
+        id: groups.id,
+        spaceId: groups.spaceId,
+        name: groups.name,
+        chatId: chats.id,
+        readSeq: chats.readSeq,
+        readAttempt: chats.readAttempt,
+      })
       .from(groups)
       .innerJoin(chats, eq(chats.groupId, groups.id))
       .where(where)
@@ -141,9 +153,37 @@ export class GroupsController {
         ),
       )
       .orderBy(asc(groupMembers.position));
-    return rows.map((row) => ({
-      ...row,
-      members: members.filter((member) => member.groupId === row.id).map((member) => member.assistantId),
-    }));
+    // Each chat's newest reply.
+    const newest = await this.db
+      .selectDistinctOn([messages.chatId], {
+        chatId: messages.chatId,
+        id: messages.id,
+        seq: messages.seq,
+        attempt: messages.attempt,
+        status: messages.status,
+      })
+      .from(messages)
+      .where(
+        and(
+          inArray(
+            messages.chatId,
+            rows.map((row) => row.chatId),
+          ),
+          eq(messages.role, 'assistant'),
+          isNull(messages.routine),
+        ),
+      )
+      .orderBy(messages.chatId, desc(messages.seq));
+    return rows.map(({ readSeq, readAttempt, ...row }) => {
+      const reply = newest.find((each) => each.chatId === row.chatId);
+      return {
+        ...row,
+        members: members.filter((member) => member.groupId === row.id).map((member) => member.assistantId),
+        newest: reply
+          ? { id: reply.id, seq: reply.seq, attempt: reply.attempt, status: reply.status as ReplyMark['status'] }
+          : null,
+        read: { seq: readSeq, attempt: readAttempt },
+      };
+    });
   }
 }

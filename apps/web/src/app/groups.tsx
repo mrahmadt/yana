@@ -179,6 +179,7 @@ function GroupChatPage({
       name: group.name,
       spaceId: group.spaceId,
       members: group.members.flatMap((id) => assistants.find((assistant) => assistant.id === id) ?? []),
+      read: group.read,
     }),
     [group, assistants],
   );
