@@ -1,9 +1,9 @@
 import { type FormEvent, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { authClient, authErrorText } from '../auth';
 import { Loading } from '../components/loading';
-import { Button, Field, Logo, Notice } from '../components/ui';
+import { Button, Field, Logo, Notice, PasswordInput } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 
 export function SignInPage() {
@@ -78,10 +78,8 @@ export function SignInPage() {
           </Field>
           <Field label={t('signIn.password')}>
             {(props) => (
-              <input
+              <PasswordInput
                 {...props}
-                className="input"
-                type="password"
                 autoComplete="current-password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
@@ -92,7 +90,15 @@ export function SignInPage() {
           <Button type="submit" variant="primary" busy={busy}>
             {t('signIn.submit')}
           </Button>
-          <p className="supporting">{t('signIn.forgot')}</p>
+          <div className="stack-8">
+            <p className="supporting">{t('signIn.forgot')}</p>
+            <p className="supporting">
+              <Trans
+                i18nKey="signIn.forgotAdmin"
+                components={{ code: <code className="server-command" dir="ltr" />, word: <span /> }}
+              />
+            </p>
+          </div>
         </form>
       ) : (
         <form className="stack" onSubmit={verify} noValidate>

@@ -828,6 +828,38 @@ a {
   background: var(--button-tonal-hover-fill);
 }
 
+/* The button sits inside the input's end. */
+.password-field {
+  position: relative;
+}
+
+.password-field > .input {
+  padding-inline-end: var(--control-touch-target);
+}
+
+/* Edge draws an eye of its own. */
+.password-field > .input::-ms-reveal {
+  display: none;
+}
+
+.password-field > .icon-button {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 0;
+  padding: var(--space-4);
+  background-clip: content-box;
+  transform: translateY(-50%);
+}
+
+.server-command {
+  color: var(--color-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.server-command > span {
+  white-space: nowrap;
+}
+
 @media (pointer: coarse) {
   .icon-button {
     inline-size: var(--control-touch-target);

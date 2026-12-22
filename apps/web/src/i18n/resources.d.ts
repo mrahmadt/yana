@@ -388,9 +388,11 @@ export default interface Resources {
       "close": "Close",
       "delete": "Delete",
       "failed": "Something went wrong. Try again.",
+      "hidePassword": "Hide password",
       "loading": "Loading…",
       "notFound": "Not found",
-      "save": "Save"
+      "save": "Save",
+      "showPassword": "Show password"
     },
     "desktop": {
       "connect": {
@@ -2206,6 +2208,7 @@ export default interface Resources {
       "codeTitle": "Enter your code",
       "email": "Email address",
       "forgot": "Forgot your password? Ask the admin of this server to reset it.",
+      "forgotAdmin": "Are you the admin? In Yana’s folder on the server, run <code>docker compose exec server yana <word>reset-password</word></code> followed by your email address.",
       "loading": "Getting sign-in ready…",
       "password": "Password",
       "recoveryHint": "Enter one of the recovery codes you saved. Each code works once.",
