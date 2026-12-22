@@ -1,7 +1,8 @@
-import { type ChatView, GroupCreateSchema, GroupNameSchema, type GroupView, type ReplyMark } from '@app/contracts';
+import { type ChatView, GroupCreateSchema, GroupEditSchema, type GroupView, type ReplyMark } from '@app/contracts';
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
@@ -17,7 +18,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { assistants, chats, groupMembers, groups, messages, spaces } from '../db/schema';
 import { type AuthedRequest, SignedInGuard } from '../guards';
@@ -49,21 +50,19 @@ export class GroupsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ): Promise<GroupView> {
-    const { name, assistantIds } = parseBody(GroupCreateSchema, body);
+    const { name, purpose, assistantIds } = parseBody(GroupCreateSchema, body);
     const owner = userId(request);
     const [space] = await this.db
       .select({ id: spaces.id })
       .from(spaces)
       .where(and(eq(spaces.id, id), eq(spaces.userId, owner)));
     if (!space) throw new NotFoundException('This space no longer exists');
-    // Its members are the person's assistants of this space.
-    const found = await this.db
-      .select({ id: assistants.id })
-      .from(assistants)
-      .where(and(inArray(assistants.id, assistantIds), eq(assistants.userId, owner), eq(assistants.spaceId, id)));
-    if (found.length !== assistantIds.length) throw new BadRequestException('Choose assistants of this space.');
+    await this.ofSpace(owner, id, assistantIds);
     const groupId = await this.db.transaction(async (tx) => {
-      const [group] = await tx.insert(groups).values({ userId: owner, spaceId: id, name }).returning({ id: groups.id });
+      const [group] = await tx
+        .insert(groups)
+        .values({ userId: owner, spaceId: id, name, purpose: purpose ?? '' })
+        .returning({ id: groups.id });
       if (!group) throw new Error('The group was not saved');
       await tx
         .insert(groupMembers)
@@ -75,18 +74,40 @@ export class GroupsController {
     return this.one(owner, groupId);
   }
 
+  // Its name, its purpose, its members: what the body has. The members are given whole, in their order; they change
+  // only while no reply is being written (409), so that no turn is half one group and half another.
   @Patch('groups/:id')
-  async rename(
+  async edit(
     @Req() request: AuthedRequest,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: unknown,
   ): Promise<GroupView> {
-    const { name } = parseBody(GroupNameSchema, body);
+    const { name, purpose, assistantIds } = parseBody(GroupEditSchema, body);
     const owner = userId(request);
-    await this.db
-      .update(groups)
-      .set({ name })
-      .where(and(eq(groups.id, id), eq(groups.userId, owner)));
+    const before = await this.one(owner, id);
+    if (assistantIds) await this.ofSpace(owner, before.spaceId, assistantIds);
+    await this.db.transaction(async (tx) => {
+      if (assistantIds) {
+        await tx.execute(sql`select id from chats where id = ${before.chatId} for update`);
+        const [writing] = await tx
+          .select({ id: messages.id })
+          .from(messages)
+          .where(and(eq(messages.chatId, before.chatId), eq(messages.status, 'streaming')));
+        if (writing)
+          throw new ConflictException(
+            'An assistant is still replying. Change the group’s assistants when it has ended.',
+          );
+        await tx.delete(groupMembers).where(eq(groupMembers.groupId, id));
+        await tx
+          .insert(groupMembers)
+          .values(assistantIds.map((assistantId, position) => ({ groupId: id, assistantId, position })));
+      }
+      if (name !== undefined || purpose !== undefined)
+        await tx
+          .update(groups)
+          .set({ ...(name !== undefined && { name }), ...(purpose !== undefined && { purpose }) })
+          .where(and(eq(groups.id, id), eq(groups.userId, owner)));
+    });
     const group = await this.one(owner, id);
     this.events.publish(owner, { type: 'groups' });
     return group;
@@ -121,6 +142,15 @@ export class GroupsController {
     return this.chat.openGroup(userId(request), id, seq);
   }
 
+  // A group's members are the person's assistants of its space (400 otherwise).
+  private async ofSpace(owner: string, spaceId: string, assistantIds: string[]): Promise<void> {
+    const found = await this.db
+      .select({ id: assistants.id })
+      .from(assistants)
+      .where(and(inArray(assistants.id, assistantIds), eq(assistants.userId, owner), eq(assistants.spaceId, spaceId)));
+    if (found.length !== assistantIds.length) throw new BadRequestException('Choose assistants of this space.');
+  }
+
   private async one(owner: string, id: string): Promise<GroupView> {
     const [group] = await this.views(and(eq(groups.id, id), eq(groups.userId, owner)));
     if (!group) throw new NotFoundException('This group no longer exists');
@@ -134,6 +164,7 @@ export class GroupsController {
         id: groups.id,
         spaceId: groups.spaceId,
         name: groups.name,
+        purpose: groups.purpose,
         chatId: chats.id,
         readSeq: chats.readSeq,
         readAttempt: chats.readAttempt,
