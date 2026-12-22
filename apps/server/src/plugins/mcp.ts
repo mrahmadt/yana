@@ -21,6 +21,9 @@ import { z } from 'zod';
 
 // Each request to a server, at most; a tool's call as well.
 export const MCP_TIMEOUT_MS = 60_000;
+// How long a server that holds its call open waits for the person's answer, and such a call at most.
+export const HELD_QUESTION_MS = 10 * 60_000;
+export const HELD_CALL_MS = 2 * HELD_QUESTION_MS + MCP_TIMEOUT_MS;
 // A tool's schema, at most, in characters: a longer one is left out when the server is added.
 export const SCHEMA_MAX = 8_000;
 // The tools read from one server, at most.
@@ -55,7 +58,7 @@ const blocked = () => Object.assign(new Error('blocked address'), { code: 'EBLOC
 // A fetch that connects only to public addresses: the lookup keeps public ones, and every connection to an address
 // written as numbers (which skips the lookup), redirects too, is checked. `allowLoopback`: the tests' servers on this
 // machine. `timeoutMs`: a whole request ends after it.
-export function guardedFetch(allowLoopback = false, timeoutMs?: number): typeof fetch {
+export function guardedFetch(allowLoopback = false, timeoutMs?: number, silenceMs?: number): typeof fetch {
   const allowed = (address: string) => isPublicAddress(address) || (allowLoopback && /^(127\.|::1$)/.test(address));
   const connector = buildConnector({
     lookup: (hostname, options, callback) =>
@@ -72,6 +75,8 @@ export function guardedFetch(allowLoopback = false, timeoutMs?: number): typeof 
     return !isIP(host) || allowed(host);
   };
   const agent = new Agent({
+    // A held call is silent while the person answers: longer than the five minutes that undici allows.
+    ...(silenceMs && { bodyTimeout: silenceMs, headersTimeout: silenceMs }),
     connect: (options, callback) => {
       if (!numbersOk(options.hostname)) return callback(blocked(), null);
       connector(options, callback);
@@ -124,7 +129,7 @@ export async function connect(
   access: Access,
   allowLoopback = false,
   signal?: AbortSignal,
-  held?: (params: unknown) => Promise<ElicitResult>,
+  held?: (params: unknown, signal: AbortSignal) => Promise<ElicitResult>,
 ): Promise<Client> {
   const open = async (mode: 'auto' | 'legacy') => {
     const client = new Client(
@@ -134,11 +139,12 @@ export async function connect(
         ...(held && { capabilities: { elicitation: { form: {}, url: {} } }, inputRequired: { autoFulfill: false } }),
       },
     );
-    if (held) client.setRequestHandler('elicitation/create', (request) => held(request.params));
+    if (held)
+      client.setRequestHandler('elicitation/create', (request, { mcpReq }) => held(request.params, mcpReq.signal));
     try {
       await client.connect(
         new StreamableHTTPClientTransport(new URL(address), {
-          fetch: guardedFetch(allowLoopback),
+          fetch: guardedFetch(allowLoopback, undefined, held && HELD_CALL_MS),
           requestInit: { headers: access.headers },
           ...(access.auth && { authProvider: access.auth }),
         }),

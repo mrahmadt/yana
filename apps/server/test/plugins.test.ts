@@ -1343,6 +1343,21 @@ async function startAskingMcp(modern: boolean) {
           return { content: [{ type: 'text', text: `${answer?.action} ${answer?.content?.room ?? ''}` }] };
         },
       );
+    // Asks two things at once.
+    if (modern)
+      server.registerTool('two', { description: 'two', inputSchema: z.object({ day: z.string() }) }, async () =>
+        inputRequired({ inputRequests: { a: inputRequired.elicit(form), b: inputRequired.elicit(form) } }),
+      );
+    // Gives up on its question by itself.
+    else
+      server.registerTool(
+        'quick',
+        { description: 'quick', inputSchema: z.object({ day: z.string() }) },
+        async (_, ctx) => {
+          await ctx.mcpReq.elicitInput({ mode: 'form', ...form }, { timeout: 1_500 }).catch(() => {});
+          return { content: [{ type: 'text', text: 'Gave up' }] };
+        },
+      );
     return server;
   };
   const handler = toNodeHandler(createMcpHandler(build));
@@ -1490,6 +1505,32 @@ describe.each([
     expect((await answer(asked, { action: 'cancel' })).status).toBe(409);
     if (modern) expect(rooms.got).toEqual([]);
   });
+
+  if (modern)
+    it('keeps no answer of a call that was stopped at its second question', async () => {
+      const id = await start(book.replace('__book', '__two'));
+      const first = await card();
+      const good = { action: 'accept', content: { room: 'Cedar Hall 7', people: 6 } };
+      expect((await answer(first.id, good)).status).toBe(204);
+      await vi.waitFor(async () => expect((await card()).id).not.toBe(first.id), { timeout: 15_000, interval: 50 });
+      ai.script.length = 0;
+      const { chatId } = (await admin.get(`/api/assistants/${assistantId}/chat`)).json;
+      expect((await admin.post(`/api/chats/${chatId}/messages/${id}/stop`, { attempt: 1 })).status).toBe(200);
+      expect((await chat.ended(id)).status).toBe('stopped');
+      const kept = await yana.db.pool.query('select count(*)::int as n from approvals where answer is not null');
+      expect(kept.rows).toEqual([{ n: 0 }]);
+    });
+  else
+    it('takes the card away when the server gives up on its question', async () => {
+      const id = await start(book.replace('__book', '__quick'));
+      const asked = await card();
+      const ended = await chat.ended(id);
+      expect(ended.tools.at(-1)).toMatchObject({ status: 'done', summary: 'Used quick of Rooms' });
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      expect((await answer(asked.id, { action: 'cancel' })).status).toBe(409);
+      const { messages } = (await admin.get(`/api/assistants/${assistantId}/chat`)).json;
+      expect(messages.find((each: ChatMessage) => each.id === id).tools.at(-1).status).toBe('done');
+    });
 
   if (modern)
     it('waits across a restart, and goes on with the answer once', async () => {

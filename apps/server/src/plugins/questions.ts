@@ -34,6 +34,10 @@ function optionsOf(schema: Raw): { value: string; label: string }[] | null {
   );
 }
 
+// Few and short enough for a card.
+const few = (options: { value: string }[]) =>
+  options.length <= 100 && options.every(({ value }) => value.length <= 200);
+
 function fieldOf(name: string, raw: unknown, required: boolean): QuestionField | null {
   const schema = record(raw);
   const hint = text(schema.description, 500);
@@ -56,7 +60,7 @@ function fieldOf(name: string, raw: unknown, required: boolean): QuestionField |
     };
   if (schema.type === 'array') {
     const options = optionsOf(record(schema.items));
-    if (!options?.length) return null;
+    if (!options?.length || !few(options)) return null;
     return {
       ...base,
       kind: 'choices',
@@ -67,7 +71,10 @@ function fieldOf(name: string, raw: unknown, required: boolean): QuestionField |
   }
   if (schema.type !== 'string') return null;
   const options = optionsOf(schema);
-  if (options) return options.length > 0 ? { ...base, kind: 'choice', options, ...initial(isText) } : null;
+  if (options)
+    return options.length > 0 && few(options)
+      ? { ...base, kind: 'choice', options, ...initial((value) => options.some((each) => each.value === value)) }
+      : null;
   const format = (['email', 'uri', 'date', 'date-time'] as const).find((each) => each === schema.format);
   return {
     ...base,
@@ -85,7 +92,7 @@ export function questionOf(params: unknown, server: string, allowLoopback = fals
   const message = text(raw.message, 2_000);
   if (raw.mode === 'url') {
     const url = URL.parse(String(raw.url ?? ''));
-    if (!url || url.username || url.password) return null;
+    if (!url || url.href.length > 2_000 || url.username || url.password) return null;
     if (url.protocol !== 'https:' && !(allowLoopback && url.protocol === 'http:' && url.hostname === '127.0.0.1'))
       return null;
     return { server, message, url: url.href };
@@ -94,6 +101,7 @@ export function questionOf(params: unknown, server: string, allowLoopback = fals
   const required = Array.isArray(schema.required) ? schema.required : [];
   const entries = Object.entries(record(schema.properties));
   if (entries.length > QUESTION_FIELDS_MAX) return null;
+  if (entries.some(([name]) => name.length > 200)) return null;
   const fields = entries.map(([name, each]) => fieldOf(name, each, required.includes(name)));
   if (fields.some((field) => field === null)) return null;
   return { server, message, fields: fields as QuestionField[] };

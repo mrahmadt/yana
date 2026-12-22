@@ -14,14 +14,18 @@ import { Button, Field } from '../components/ui';
 
 type Typed = Record<string, string | boolean | string[]>;
 
-const firstOf = ({ kind, initial }: QuestionField): Typed[string] =>
-  kind === 'yesno'
-    ? initial === true
-    : kind === 'choices'
-      ? Array.isArray(initial)
-        ? initial
-        : []
-      : String(initial ?? '');
+// A time as its input shows it: in the person's own zone, without one.
+const localTime = (text: string) => {
+  const at = new Date(text);
+  if (Number.isNaN(at.getTime())) return '';
+  return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+};
+
+export function firstOf({ kind, format, initial }: QuestionField): Typed[string] {
+  if (kind === 'yesno') return initial === true;
+  if (kind === 'choices') return Array.isArray(initial) ? initial : [];
+  return format === 'date-time' && typeof initial === 'string' ? localTime(initial) : String(initial ?? '');
+}
 
 // What the form holds as the server takes it: numbers as numbers, a local time with its zone, and nothing for a field
 // left empty.
