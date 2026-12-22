@@ -83,6 +83,8 @@ export type PluginView = {
   name: string;
   source: string;
   commit: string | null;
+  // A package that was added from the catalog, whose versions it follows.
+  listed?: true;
   skills: PluginSkillView[];
   // The servers a package from GitHub names.
   servers?: PackageServer[];
@@ -141,6 +143,28 @@ export type GitHubPreview = {
   unused: string[];
   problems: string[];
 };
+
+// What a newer version of a package changes, before it is taken: the skills and servers that are new, changed or gone, with
+// a skill's text before and after. `listed`: it is the catalog's version, else the newest on GitHub.
+type Change = 'new' | 'changed' | 'gone';
+type SkillText = { description: string; instructions: string };
+export type PluginUpdate = {
+  commit: string;
+  folder: string;
+  listed: boolean;
+  skills: {
+    name: string;
+    change: Change;
+    before?: SkillText;
+    after?: SkillText;
+    files: { path: string; change: Change }[];
+  }[];
+  servers: { server: PackageServer; change: Change }[];
+  problems: string[];
+};
+// To take it: the commit and folder that were shown.
+export const PluginUpdateSchema = GitHubAddSchema.pick({ commit: true, folder: true });
+export type PluginUpdateInput = z.output<typeof PluginUpdateSchema>;
 
 // One header for a key, as a server asks for it.
 const KeyHeaderSchema = z.object({

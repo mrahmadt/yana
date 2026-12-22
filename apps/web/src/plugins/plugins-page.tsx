@@ -9,7 +9,7 @@ import type { ShellContext } from '../app/shell';
 import { ConfirmDialog, RowMenu } from '../components/overlay';
 import { Tabs } from '../components/tabs';
 import { Button, Notice } from '../components/ui';
-import { isOf, matches, useCatalog } from './catalog';
+import { isOf, matches, updateReady, useCatalog } from './catalog';
 import { usePluginActions, usePlugins } from './data';
 import { GitHubDialog } from './github-dialog';
 import { connectedTo } from './package-servers';
@@ -204,6 +204,7 @@ function Yours({ base, spaceId, onWrite }: { base: string; spaceId: string; onWr
   const holds = useHolds();
   const plugins = usePlugins();
   const assistants = useAssistants(spaceId);
+  const catalog = useCatalog().data?.plugins;
   const [removing, setRemoving] = useState<PluginView | null>(null);
   if (plugins.isPending) return null;
   if (plugins.isError)
@@ -249,6 +250,8 @@ function Yours({ base, spaceId, onWrite }: { base: string; spaceId: string; onWr
                       ) : (
                         t('plugins.yours.unused')
                       ))}
+                    {updateReady(plugin, catalog) && ' · '}
+                    {updateReady(plugin, catalog) && t('plugins.update.ready')}
                   </span>
                 </span>
               </Link>

@@ -8,6 +8,8 @@ import {
   OwnPluginSchema,
   PLUGINS_MAX,
   type PluginCatalog,
+  type PluginUpdate,
+  PluginUpdateSchema,
   type PluginView,
   ServerAcceptSchema,
   ServerAddSchema,
@@ -52,6 +54,7 @@ import { type GitHubAddress, GitHubProblem, gitHubAddress, gitHubFetch, previewG
 import { type Access, readServer, ServerProblem, serverAddress, signInOf, toolChanges } from './mcp';
 import { type AccountResult, type Clash, type PluginResult, PluginsService } from './plugins.service';
 import { type SignedIn, SignInService } from './sign-in';
+import { packageChanges } from './update';
 
 const GONE = 'This plugin no longer exists';
 
@@ -384,9 +387,61 @@ export class PluginsController {
       await this.plugins.create(
         userOf(request),
         { name: read.name, skills: read.skills },
-        { source: read.source, commit: read.commit, servers: read.servers },
+        {
+          source: read.source,
+          commit: read.commit,
+          servers: read.servers,
+          origin: this.originOf(read.source, read.commit, input.only),
+        },
       ),
     );
+  }
+
+  // One that is at the catalog's commit follows the catalog from now on.
+  private originOf(source: string, commit: string, only?: string[]) {
+    return {
+      ...(only?.length && { only }),
+      ...(this.catalog.package(source)?.commit === commit && { listed: true as const }),
+    };
+  }
+
+  // What a newer version of a package changes: the catalog's version for one that follows it, else the newest on GitHub.
+  @Post(':id/update/preview')
+  @HttpCode(200)
+  async updatePreview(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<PluginUpdate> {
+    const own = await this.plugins.packageOf(userOf(request), id);
+    if (!own) throw new NotFoundException(GONE);
+    const { only, listed } = own.origin;
+    const at = listed ? this.catalog.package(own.source) : undefined;
+    const read = await fromGitHub(own.source, (parsed) =>
+      readGitHub(parsed, { commit: at?.commit, folder: at?.folder, only }, this.gitHub),
+    );
+    return {
+      commit: read.commit,
+      folder: read.folder,
+      listed: at !== undefined,
+      ...packageChanges(own, read),
+      problems: read.problems,
+    };
+  }
+
+  // Takes the version that was shown.
+  @Post(':id/update')
+  @HttpCode(200)
+  async updatePackage(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<PluginView> {
+    const input = parseBody(PluginUpdateSchema, body);
+    const own = await this.plugins.packageOf(userOf(request), id);
+    if (!own) throw new NotFoundException(GONE);
+    const { only } = own.origin;
+    const read = await fromGitHub(own.source, (parsed) => readGitHub(parsed, { ...input, only }, this.gitHub));
+    const origin = this.originOf(own.source, read.commit, only);
+    const result = await this.plugins.updatePackage(userOf(request), id, read, origin);
+    if (!result) throw new NotFoundException(GONE);
+    return answer(result);
   }
 
   @Put(':id')

@@ -1007,6 +1007,36 @@ export default interface Resources {
       "title": "Plugins",
       "toolCount_one": "{{count}} tool",
       "toolCount_other": "{{count}} tools",
+      "update": {
+        "action": "Update",
+        "check": "Check for update",
+        "checked": "Read what changed before you update: assistants follow these skills, and their scripts can run on the assistant’s computer.",
+        "current": "You have the catalog’s version.",
+        "done": "Updated. Your assistants use this version from their next message.",
+        "files_one": "{{count}} file changed",
+        "files_other": "{{count}} files changed",
+        "later": "Not now",
+        "line": {
+          "gone": "Removed line:",
+          "new": "New line:"
+        },
+        "none": "No changes. You have the newest version.",
+        "notReviewed": "Yana has not reviewed this version. Read what changed before you update: assistants follow these skills, and their scripts can run on the assistant’s computer.",
+        "ready": "Update available",
+        "readyText": "The catalog has another version of this plugin. Nothing changes until you update.",
+        "sameContent": "Nothing that Yana uses has changed in this version.",
+        "see": "See what changed",
+        "server": {
+          "changed": "The server’s address or connection changed. One you connected before stays as it is.",
+          "gone": "No longer part of this plugin. If you connected it, it stays connected.",
+          "new": "New server. You connect it after the update, if you want to use it."
+        },
+        "skipped_one": "{{count}} line without changes",
+        "skipped_other": "{{count}} lines without changes",
+        "text": "Yana does not look for new versions of this plugin by itself.",
+        "textChange": "Changed text",
+        "title": "Updates"
+      },
       "yours": {
         "none": "You have no plugin yet. Write a skill, add one from GitHub, or add a server by its address.",
         "unused": "Not used by an assistant of this space",
