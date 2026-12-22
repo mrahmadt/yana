@@ -60,6 +60,10 @@ describe('PROVIDERS', () => {
       kind: 'server',
     });
   });
+
+  it('names the page to get a key for every provider that needs one', () => {
+    for (const { id, kind, keyUrl } of PROVIDERS) expect(Boolean(keyUrl), id).toBe(kind === 'api_key');
+  });
 });
 
 describe('testModel', () => {
