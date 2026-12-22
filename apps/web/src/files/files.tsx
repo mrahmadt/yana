@@ -29,7 +29,8 @@ export type FileRef = { id: string; name: string; kind: FileKind };
 // The most rows of a CSV file that its preview shows.
 export const PREVIEW_ROWS = 200;
 
-// Router state that puts a file on the next message of an assistant's chat ("Use in chat").
+// Router state that puts a file on the next message of an assistant's chat, or of a group's, by its id
+// ("Use in chat").
 export type AttachState = { attach: FileRef & { assistantId: string } };
 
 export const attachState = (assistantId: string, file: FileRef): AttachState => ({
@@ -46,7 +47,9 @@ export async function uploadFile(
 ): Promise<FileView> {
   if (file.size > FILE_MAX_BYTES) throw new ApiError(i18n.t('files.tooLarge'), 400);
   const path =
-    typeof owner === 'string' ? `/api/assistants/${owner}/files?from=${from}` : `/api/groups/${owner.groupId}/files`;
+    typeof owner === 'string'
+      ? `/api/assistants/${owner}/files?from=${from}`
+      : `/api/groups/${owner.groupId}/files?from=${from}`;
   return api<FileView>('POST', path, file, {
     'content-type': 'application/octet-stream',
     'x-file-name': encodeURIComponent(file.name),

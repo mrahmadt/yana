@@ -79,6 +79,7 @@ function App() {
           <Route path="new-assistant" element={<NewAssistantPage />} />
           <Route path="groups/new" element={<NewGroupPage />} />
           <Route path="g/:groupId" element={<GroupPage />} />
+          <Route path="g/:groupId/files" element={<FilesPage />} />
           <Route path="plugins" element={<PluginsPage />} />
           <Route path="plugins/:pluginId" element={<PluginPage />} />
         </Route>

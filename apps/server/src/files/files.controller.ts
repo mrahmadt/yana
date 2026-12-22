@@ -71,11 +71,23 @@ export class FilesController {
     return this.files.upload(userId(request), id, name, bytes, from);
   }
 
-  // The same for a group: a file attached in its chat's message box. It belongs to the group.
+  // The same for a group: a file attached in its chat's message box, or added on its Files page (`?from=files`). It
+  // belongs to the group.
   @Post('groups/:id/files')
   uploadToGroup(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileView> {
     const { name, bytes } = sent(request);
-    return this.files.upload(userId(request), { groupId: id }, name, bytes, 'chat');
+    const from = (request.query as Record<string, unknown> | undefined)?.from === 'files' ? 'files' : 'chat';
+    return this.files.upload(userId(request), { groupId: id }, name, bytes, from);
+  }
+
+  @Get('groups/:id/files')
+  listOfGroup(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileView[]> {
+    return this.files.list(userId(request), { groupId: id });
+  }
+
+  @Get('groups/:id/describing')
+  describingGroup(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<DescribingView> {
+    return this.describer.describingGroup(userId(request), id);
   }
 
   @Get('files/:id/content')

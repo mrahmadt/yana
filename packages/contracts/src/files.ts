@@ -55,7 +55,13 @@ export const MESSAGE_IMAGES_MAX = 8;
 // Whether an assistant describes new files, and the models it sends them to, by their names: `text` for a text's start,
 // `pictures` for pictures and scans; null where it has none that can. `model`: the same as `text`, kept for a while for
 // pages of before.
-export type DescribingView = { on: boolean; text: string | null; pictures: string | null };
+// `assistant`: for a group's files, the member that writes the descriptions (the first that describes files).
+export type DescribingView = {
+  on: boolean;
+  text: string | null;
+  pictures: string | null;
+  assistant?: { id: string; name: string };
+};
 
 // What Files tells the person in an assistant's chat: its files reached 100 MB, or which it has not used for 3 months.
 export type FileNotice =
