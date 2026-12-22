@@ -324,7 +324,9 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
               mark={
                 <span className="group-mark" aria-hidden="true">
                   {members.length > 0 ? (
-                    members.slice(0, 2).map((item) => <AssistantMark key={item.id} assistant={item} size="small" />)
+                    members
+                      .slice(0, 2)
+                      .map((item) => <AssistantMark key={item.id} assistant={{ ...item, newest: null }} size="small" />)
                   ) : (
                     <UsersRound size={16} />
                   )}

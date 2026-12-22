@@ -29,7 +29,7 @@ export function ActivityPage() {
 // Your routine runs across the space's assistants, newest first. A run opens its routine's History.
 function Activity({ space }: { space: SpaceView }) {
   const { t } = useTranslation();
-  const { me, drawerButton } = useOutletContext<ShellContext>();
+  const { me } = useOutletContext<ShellContext>();
   const [status, setStatus] = useState<Status>('all');
   const [days, setDays] = useState<Days>(7);
   const [search, setSearch] = useState('');

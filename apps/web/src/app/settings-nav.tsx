@@ -149,20 +149,12 @@ function Group({
 }
 
 // The last row of a group: a menu of the other assistants or spaces.
-function Another({
-  label,
-  text,
-  children,
-}: {
-  label: string;
-  text: string;
-  children: (close: () => void) => ReactNode;
-}) {
+function Another({ text, children }: { text: string; children: (close: () => void) => ReactNode }) {
   return (
     <MenuButton
-      label={label}
+      label={text}
       className="nav-row settings-another"
-      placement="down"
+      placement="up"
       trigger={
         <>
           <ChevronsUpDown className="settings-icon" size={16} aria-hidden="true" />
@@ -230,10 +222,7 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
           >
             <Pages base={`/settings/assistant/${assistant.id}`} pages={assistantPages} label={assistant.name} />
             {space && assistants && assistants.length > 1 && (
-              <Another
-                label={t('settings.switchAssistant', { name: assistant.name })}
-                text={t('settings.anotherAssistant')}
-              >
+              <Another text={t('settings.anotherAssistant')}>
                 {(close) => (
                   <>
                     <p className="menu-label">{t('settings.assistantsIn', { name: space.name })}</p>
@@ -263,7 +252,7 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
           <Group {...groupProps('space')} mark={<SpaceMark space={space} />} name={space.name}>
             <Pages base={`/settings/space/${space.id}`} pages={SPACE_PAGES} label={space.name} />
             {me.spaces.length > 1 && (
-              <Another label={t('sidebar.switchSpace', { name: space.name })} text={t('settings.anotherSpace')}>
+              <Another text={t('settings.anotherSpace')}>
                 {(close) => (
                   <>
                     <p className="menu-label">{t('sidebar.yourSpaces')}</p>
