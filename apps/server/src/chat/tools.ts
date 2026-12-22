@@ -1,6 +1,7 @@
 import type { ChatTool, ImageRef, PdfRef } from '@app/ai';
-import type { ChatMessage, MessageFile, ToolCall, VaultKeyAsk } from '@app/contracts';
+import type { ChatMessage, MessageFile, QuestionAnswer, ToolCall, VaultKeyAsk } from '@app/contracts';
 import { z } from 'zod';
+import type { ServerAsks } from '../plugins/questions';
 
 // What a tool did, for the model and for the page. `output` goes to the model only; `summary` is the line the page
 // shows, written so that it never holds what was refused, such as a password.
@@ -30,6 +31,8 @@ export type ToolOutcome = {
   image?: ImageRef;
   images?: ImageRef[];
   document?: PdfRef;
+  // The call is not done: a server asks the person first, and `resume` goes on with the answers.
+  asks?: ServerAsks;
 };
 
 // A tool of a reply, as the chat runs it. `pending` is the line the page shows while it runs.
@@ -66,6 +69,13 @@ export type RunTool = {
     input: unknown,
     context: { signal: AbortSignal; callId?: string; step?: number; show?: (summary: string) => void },
   ): Promise<ToolOutcome>;
+  // Goes on with a call that ended with `asks`, by each question's key.
+  resume?(
+    input: unknown,
+    asks: ServerAsks,
+    answers: Record<string, QuestionAnswer>,
+    context: { signal: AbortSignal; callId?: string },
+  ): Promise<ToolOutcome>;
 };
 
 export const pendingLine = (tool: RunTool | undefined, input: unknown) =>
@@ -80,6 +90,9 @@ export const toolsTextOf = (tools: Record<string, RunTool>) =>
   Object.entries(tools)
     .map(([name, tool]) => JSON.stringify({ name, description: tool.description, schema: z.toJSONSchema(tool.input) }))
     .join('\n');
+
+// How often one call may ask the person, one after another.
+const QUESTION_ROUNDS_MAX = 5;
 
 export const toolFailed = (output: unknown) =>
   Boolean(output && typeof output === 'object' && (output as ToolOutcome).status === 'failed');
@@ -108,6 +121,8 @@ export function modelTools(
       input: unknown,
       call: { id: string; step: number; ownRead: boolean },
     ) => Promise<{ allowed: true } | { allowed: false; result: ToolOutcome }>;
+    // Asks the person what a call's server asked, and goes on with the call: outside its saved step, as `approve`.
+    ask?: (name: string, tool: RunTool, input: unknown, asks: ServerAsks, callId: string) => Promise<ToolOutcome>;
     started?: (name: string) => void;
     // The line of a call that runs, changed by its tool.
     show?: (callId: string, summary: string) => void;
@@ -160,6 +175,20 @@ export function modelTools(
         const refusal = overLimit(name, call);
         if (refusal) return { allowed: false, result: refusal };
         return options.approve ? options.approve(name, tool, input, call) : { allowed: true };
+      },
+      async follow(input, result, { id: callId }) {
+        let outcome = result as ToolOutcome;
+        if (!outcome?.asks) return result;
+        for (let round = 0; outcome.asks && options.ask && round < QUESTION_ROUNDS_MAX; round++)
+          outcome = await options.ask(name, tool, input, outcome.asks, callId);
+        if (outcome.asks)
+          outcome = {
+            output: { error: 'The server kept asking, so this call was ended.' },
+            status: 'failed',
+            summary: 'The server kept asking',
+          };
+        options.outcomes?.set(callId, { ...outcome, name });
+        return outcome;
       },
       async run(input, { id: callId, step }) {
         if (options.legacy) {
