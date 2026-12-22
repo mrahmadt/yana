@@ -183,6 +183,12 @@ export default interface Resources {
         "stopped": "Stopped",
         "stopping": "Stopping…"
       },
+      "cardAsk": {
+        "after": "After this, {{name}} can press the button that pays.",
+        "cvc": "Security code",
+        "hint": "It is not saved with this card. It is typed into {{host}} once and not kept.",
+        "says": "{{name}} says: “{{reason}}”"
+      },
       "chatWith": "Chat with {{name}}",
       "code": "Code",
       "codeAsk": {
@@ -2446,7 +2452,6 @@ export default interface Resources {
         "freeHint": "They don’t ask you first.",
         "freeText": "They use it without asking you.",
         "keepFrom": "Keep it from",
-        "later": "This takes effect when assistants can use this kind of item.",
         "may": "May use it",
         "mayNot": "May not use it",
         "none": "No assistant. It stays in the vault for you.",
@@ -2734,7 +2739,7 @@ export default interface Resources {
       "more": "More actions for {{title}}",
       "noMatches": "No items match",
       "noMatchesHint": "Try another word.",
-      "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts and sign in to sites with your logins and their codes, without seeing a password. Cards come in a later version of Yana; until then they stay sealed here.",
+      "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number.",
       "note": {
         "addTitle": "Add a secure note",
         "detail": "Only you can see it",

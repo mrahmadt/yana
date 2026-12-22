@@ -6,6 +6,7 @@ import { computers } from './computers';
 import { docker } from './docker';
 import { screenUpgrade } from './main';
 import { computerName, homeVolume, installationOf, networkName, sharedVolume } from './names';
+import type { CardDetail } from './secret';
 
 // Against the real Docker of this machine, with the yana-computer:local image built. Run with
 //   COMPUTERS_DOCKER_TEST=1 DOCKER_HOST=unix:///run/user/1000/docker.sock pnpm vitest run --project computers
@@ -317,7 +318,11 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       uncertain: false,
     });
     expect(await service.browser(a, { tool: 'open', url: 'file:///etc/passwd' })).toMatchObject({ ok: false });
-    await run('pkill -x chrome || pkill -x chromium; sleep 2');
+    // Closed for certain before the next call, however long it takes to end.
+    const closed = await run(
+      'pkill -x chrome || pkill -x chromium; for i in $(seq 100); do pgrep -x "chrome|chromium" >/dev/null || break; sleep 0.2; done; pgrep -cx "chrome|chromium"',
+    );
+    expect(closed.output.trim()).toBe('0');
     expect(await service.browser(a, { tool: 'open', url: 'http://127.0.0.1:8765/done.html' })).toMatchObject({
       ok: true,
       started: true,
@@ -549,6 +554,69 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     for (const [step, said] of [
       [code('Tiny', '418295'), 'shorter than the code'],
       [code('Slots', '418295', 'http://127.0.0.1:8774'), 'nothing was typed'],
+    ] as const) {
+      const refused = await service.browser(a, { tool: 'act', steps: [step] });
+      expect(refused).toMatchObject({ ok: false, completed: 0, uncertain: false });
+      expect(refused.error).toContain(said);
+    }
+  });
+
+  it('types a card into boxes, dropdowns and a payment frame, as each asks for it, and shows none of it', async () => {
+    await service.ensure(a, spec);
+    const run = (command: string) =>
+      service.run(a, { runId: randomUUID(), command, cwd: '/home/yana', timeoutSeconds: 30, timeZone: 'UTC' });
+    const options = (list: string[]) => list.map((one) => `<option>${one}</option>`).join('');
+    const shop = `<meta charset="utf-8"><title>Shop</title>
+      <input id=number maxlength=19 aria-label="Number"><input id=short placeholder="MM / YY" aria-label="Short">
+      <input id=long placeholder="MM/YYYY" aria-label="Long"><input id=yy maxlength=2 aria-label="Two">
+      <input id=plain aria-label="Plain">
+      <select id=month aria-label="Month">${options(['Month', 'January (01)', 'August (08)'])}</select>
+      <select id=year aria-label="Year">${options(['Year', '2033', '2034'])}</select>
+      <input id=cvc aria-label="Code"><iframe src="http://localhost:8775/frame.html" title="Other"></iframe>
+      <button id=check>Check</button><input id=out size=90 aria-label=Seen>
+      <script>
+        number.addEventListener('input', () => { number.value = number.value.replace(/\\D/g, '').replace(/(.{4})(?=.)/g, '$1 '); });
+        plain.addEventListener('input', () => { plain.value = plain.value.slice(0, 2); });
+        check.onclick = () => { out.value = [plain.value, number.value.length, short.value, long.value, yy.value, month.value, year.value,
+          cvc.value.length].join(' | '); };
+      </script>`;
+    await run(
+      `mkdir -p ~/shop && cat > ~/shop/index.html <<'EOF'\n${shop}\nEOF\necho '<input aria-label="Framed">' > ~/shop/frame.html
+(setsid python3 -m http.server 8774 -d ~/shop >/dev/null 2>&1 &); (setsid python3 -m http.server 8775 -d ~/shop >/dev/null 2>&1 &); sleep 1`,
+    );
+    const opened = await service.browser(a, { tool: 'open', url: 'http://127.0.0.1:8774/' });
+    const ref = (name: string) =>
+      new RegExp(`"${name}"[^\\n]*ref=(e\\d+)`).exec(opened.page ?? '')?.[1] ?? `no ${name}`;
+    const card = (name: string, detail: CardDetail, value: string, site = 'http://127.0.0.1:8774') => ({
+      kind: 'secret' as const,
+      ref: ref(name),
+      value,
+      sites: [site],
+      hidden: detail === 'number' || detail === 'cvc',
+      card: detail,
+    });
+    const filled = await service.browser(a, {
+      tool: 'act',
+      steps: [
+        card('Number', 'number', '4242424242424242'),
+        card('Short', 'expiry', '08/34'),
+        card('Long', 'expiry', '08/34'),
+        card('Two', 'year', '2034'),
+        card('Plain', 'year', '2034'),
+        card('Month', 'month', '08'),
+        card('Year', 'year', '2034'),
+        card('Code', 'cvc', '917'),
+        { kind: 'click', ref: ref('Check') },
+      ],
+    });
+    expect(filled.error).toBeUndefined();
+    expect(filled.page).toContain('34 | 19 | 08/34 | 08/2034 | 34 | August (08) | 2034 | 3');
+    expect(filled.page).not.toContain('4242 4242');
+    expect(filled.page).not.toContain('917');
+    for (const [step, said] of [
+      [card('Framed', 'number', '4242424242424242'), 'nor a payment company Yana knows'],
+      [card('Number', 'number', '4242424242424242', 'https://other.example'), 'The page is on 127.0.0.1:8774 now'],
+      [card('Month', 'cvc', '917'), 'does not take that detail'],
     ] as const) {
       const refused = await service.browser(a, { tool: 'act', steps: [step] });
       expect(refused).toMatchObject({ ok: false, completed: 0, uncertain: false });

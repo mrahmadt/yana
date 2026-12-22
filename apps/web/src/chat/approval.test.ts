@@ -84,6 +84,31 @@ describe('the approval card', () => {
     expect(html).not.toContain('Allow once');
   });
 
+  it('asks before a payment card is filled in, with a box for a security code that is not saved', () => {
+    const asked = (cvc: boolean) =>
+      inChat(
+        createElement(ToolLine, {
+          call: {
+            ...waiting,
+            name: 'browser_act',
+            approval: {
+              id: 'ap3',
+              action: 'fill in Visa ·· 4242 on shop.example',
+              detail: 'It will type: number, security code.',
+              cardAsk: { host: 'shop.example', reason: '2 tickets, 84 SAR', cvc },
+            },
+          },
+        }),
+      );
+    expect(asked(false)).toContain('<bdi>Nora</bdi> wants to fill in Visa ·· 4242 on shop.example');
+    expect(asked(false)).toContain('Nora says: “2 tickets, 84 SAR”');
+    expect(asked(false)).toContain('After this, Nora can press the button that pays.');
+    expect(asked(false)).toContain('Allow once');
+    expect(asked(false)).not.toContain('<input');
+    expect(asked(true)).toContain('Security code');
+    expect(asked(true)).toContain('typed into shop.example once and not kept');
+  });
+
   it('becomes the call’s ordinary line once answered', () => {
     const allowed = inChat(
       createElement(ToolLine, { call: { ...waiting, status: 'done', summary: 'Ran the practice action' } }),

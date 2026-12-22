@@ -379,6 +379,7 @@ export function computers(
   const savedPdfs = new Map<string, Map<string, SavedPdf>>();
   // ~/Downloads of each computer as its last browser call left it.
   const seenDownloads = new Map<string, { files?: Map<string, number> }>();
+  const typedValues = new Map<string, Map<string, number>>();
 
   // The assistant's browser tools on the computer's Chrome (yana-page in the image, as yana): open an address, read the
   // page, act on it, or work with its tabs. agent-browser's commands go on standard input.
@@ -407,12 +408,15 @@ export function computers(
     savedPdfs.set(assistantId, saved);
     const downloadsSeen = seenDownloads.get(assistantId) ?? {};
     seenDownloads.set(assistantId, downloadsSeen);
+    const typed = typedValues.get(assistantId) ?? new Map<string, number>();
+    typedValues.set(assistantId, typed);
     const page = pageBrowser({
       secret: (targetId, fill) =>
         fillFocused(() => docker.tunnel(container, ['node', '/usr/local/lib/yana/pipe.js', '9222']), targetId, fill, {
           http: options.httpSecrets,
         }),
       saved,
+      typed,
       downloadsSeen,
       front: () => json('front', 45_000),
       restart: () => json('restart', 45_000),
