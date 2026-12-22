@@ -43,8 +43,9 @@ export function useHolds() {
   };
 }
 
-// A server's tools: each with what it does, whether it says it only reads, and why one is left out. With `onRule`, a
-// saved tool that is offered has its rule on each account beside it: Ask first, Allow or Block.
+// A server's tools, in a menu since there may be many: the chosen one with what it does, whether it says it only reads,
+// and why it is left out. With `onRule`, a saved tool that is offered has its rule on each account beside it: Ask
+// first, Allow or Block.
 export function ToolList({
   tools,
   accounts = [],
@@ -56,8 +57,21 @@ export function ToolList({
 }) {
   const { t } = useTranslation();
   const [failed, setFailed] = useState<{ name: string; text: string } | null>(null);
+  const [chosen, setChosen] = useState('');
   if (tools.length === 0) return <p className="supporting">{t('plugins.server.noTools')}</p>;
   const several = accounts.length > 1;
+  const tool = tools.length === 1 ? tools[0] : tools.find((one) => one.name === chosen);
+  const ruledOn = (one: PluginToolView) => Boolean(onRule && one.rules && !one.leftOut && accounts.length > 0);
+  // A tool in the menu, with its rule when there is one account.
+  const option = (one: PluginToolView) => {
+    if (one.leftOut) return t('plugins.server.toolLeftOut', { name: one.name });
+    const account = !several && ruledOn(one) && accounts[0];
+    if (!account) return one.name;
+    return t('plugins.server.toolRule', {
+      name: one.name,
+      rule: t(`plugins.server.rule.${one.rules?.[account.id] ?? 'ask'}`),
+    });
+  };
   const select = (tool: PluginToolView, account: { id: string; label: string }) => (
     <select
       className="select plugin-rule"
@@ -81,12 +95,27 @@ export function ToolList({
       ))}
     </select>
   );
+  const ruled = tool && ruledOn(tool);
   return (
-    <ul className="list">
-      {tools.map((tool) => {
-        const ruled = Boolean(onRule && tool.rules && !tool.leftOut && accounts.length > 0);
-        return (
-          <li key={tool.name}>
+    <div className="stack-8">
+      {tools.length > 1 && (
+        <select
+          className="select"
+          aria-label={t('plugins.server.toolLabel')}
+          value={tool?.name ?? ''}
+          onChange={(event) => setChosen(event.target.value)}
+        >
+          <option value="">{t('plugins.server.chooseTool', { count: tools.length })}</option>
+          {tools.map((one) => (
+            <option key={one.name} value={one.name}>
+              {option(one)}
+            </option>
+          ))}
+        </select>
+      )}
+      {tool && (
+        <ul className="list">
+          <li>
             <span className="stack-4 grow">
               <code className="plugin-tool">{tool.name}</code>
               {tool.description && (
@@ -120,8 +149,8 @@ export function ToolList({
             </span>
             {ruled && !several && accounts[0] && select(tool, accounts[0])}
           </li>
-        );
-      })}
-    </ul>
+        </ul>
+      )}
+    </div>
   );
 }

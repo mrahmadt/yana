@@ -26,6 +26,7 @@ import { parseBody } from '../http';
 import { DB } from '../tokens';
 import { ChatService } from './chat.service';
 import { ChatEvents, ChatSnapshot } from './events';
+import { lastMessages } from './last-message';
 
 const userId = (request: AuthedRequest) => request.user?.id ?? '';
 
@@ -205,6 +206,10 @@ export class GroupsController {
         ),
       )
       .orderBy(messages.chatId, desc(messages.seq));
+    const last = await lastMessages(
+      this.db,
+      rows.map((row) => row.chatId),
+    );
     return rows.map(({ readSeq, readAttempt, ...row }) => {
       const reply = newest.find((each) => each.chatId === row.chatId);
       return {
@@ -214,6 +219,7 @@ export class GroupsController {
           ? { id: reply.id, seq: reply.seq, attempt: reply.attempt, status: reply.status as ReplyMark['status'] }
           : null,
         read: { seq: readSeq, attempt: readAttempt },
+        ...(last.has(row.chatId) && { last: last.get(row.chatId) }),
       };
     });
   }
