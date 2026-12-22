@@ -153,6 +153,9 @@ async function startFakeComputers() {
       state.runs.push(body);
       await state.afterRun?.();
       // `printenv NAME` prints the variable as the command got it, plain and in base64.
+      // `cd-to NAME` ends in that folder of the home.
+      const folder = /^cd-to (\S+)$/.exec(body.command)?.[1];
+      if (folder) return send(200, { code: 0, output: '', outputBytes: 0, cwd: `/home/yana/${folder}`, ended: 'done' });
       const printed = /^printenv (\w+)$/.exec(body.command)?.[1];
       if (printed) {
         const value: string = body.env?.[printed] ?? '';
@@ -427,6 +430,13 @@ describe('the vault’s variables in commands', () => {
     ai.script.push({ calls: [{ name: 'computer_run', args: { command: `echo ${CHANGED}` } }] });
     const third = await chat.ended(await chat.send('Echo it.'));
     expect(third.tools[0]).toMatchObject({ summary: 'Ran `echo [hidden]`', computer: { command: 'echo [hidden]' } });
+    // A folder named after a value: the model reads [hidden], and the next command still starts in the real folder.
+    ai.script.push(
+      { calls: [{ name: 'computer_run', args: { command: `cd-to ${CHANGED}` } }] },
+      { calls: [{ name: 'computer_run', args: { command: 'ls' } }] },
+    );
+    await chat.ended(await chat.send('Go to the folder.'));
+    expect(fake.runs.at(-1)).toMatchObject({ command: 'ls', cwd: `/home/yana/${CHANGED}` });
   });
 
   it('gives no variables to the file tools', async () => {
