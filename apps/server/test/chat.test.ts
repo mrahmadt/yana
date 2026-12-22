@@ -4145,6 +4145,8 @@ describe('assistant states', () => {
     await page.ended(reply.id);
     const done = await listed();
     expect(done.newest).toMatchObject({ status: 'complete' });
+    // The side menu's line: the newest message with words.
+    expect(done.last).toMatchObject({ seq: reply.seq, role: 'assistant', text: expect.stringMatching(/./) });
     expect(isUnread(done.newest, done.read)).toBe(true);
 
     // Seen: other pages are told, and it is no longer news.

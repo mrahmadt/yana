@@ -48,6 +48,36 @@ describe('assistant activity', () => {
     expect(withEvents([asked])[0]?.routineSeq ?? 0).toBe(0);
   });
 
+  it('keeps the newest message of each chat for the side menu, and drops it with a reset', () => {
+    const client = new QueryClient();
+    const said = assistant({
+      id: 'said',
+      chatId: 'c-said',
+      last: { seq: 4, role: 'assistant', text: 'Old.', at: '1' },
+    });
+    client.setQueryData(['assistants', 's1'], [said]);
+    const last = () => client.getQueryData<AssistantView[]>(['assistants', 's1'])?.[0]?.last;
+    const message = { id: 'u5', seq: 5, role: 'user' as const, text: 'Hello', status: 'complete' as const, attempt: 1 };
+    const rest = { error: null, tools: [], sources: [], continuable: false, delivery: null, createdAt: '2' };
+    const tell = (over: object) =>
+      heard(client, {
+        type: 'message',
+        chatId: 'c-said',
+        assistantId: 'said',
+        message: { ...message, ...rest, ...over },
+      });
+    tell({});
+    expect(last()).toEqual({ seq: 5, role: 'user', text: 'Hello', at: '2' });
+    // A reply that has no words yet does not take its place; one that arrives late does not either.
+    tell({ id: 'r6', seq: 6, role: 'assistant', text: '', status: 'streaming' });
+    tell({ id: 'r3', seq: 3, role: 'assistant', text: 'Late.' });
+    expect(last()?.text).toBe('Hello');
+    tell({ id: 'r6', seq: 6, role: 'assistant', text: 'Hi.' });
+    expect(last()).toMatchObject({ seq: 6, role: 'assistant', text: 'Hi.' });
+    heard(client, { type: 'reset', chatId: 'c-said', assistantId: 'said', deletedThrough: 6, keep: 0 });
+    expect(last()).toBeUndefined();
+  });
+
   it('shows and clears the computer Problem mark of one assistant in the lists', () => {
     const client = new QueryClient();
     client.setQueryData(['assistants', 's1'], [assistant({ id: 'a1' }), assistant({ id: 'a2', isMain: false })]);
