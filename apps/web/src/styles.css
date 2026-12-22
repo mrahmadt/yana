@@ -2680,6 +2680,12 @@ a {
   max-block-size: min(28dvh, calc(var(--command-room, 100dvh) - var(--space-16)));
 }
 
+@media (max-width: 47.99rem) {
+  .chat.fresh .command-list {
+    max-block-size: min(50dvh, calc(var(--command-room, 100dvh) - var(--space-16)));
+  }
+}
+
 .command-help {
   padding: 0;
   margin: 0;
