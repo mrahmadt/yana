@@ -786,7 +786,7 @@ export function ChatView({
                             ...(chat.summary?.throughSeq === message.seq
                               ? [
                                   <li key="summary" className="chat-divider">
-                                    {t('chat.summarized', { name: ownerName })}
+                                    {group ? t('groups.summarized') : t('chat.summarized', { name: ownerName })}
                                   </li>,
                                 ]
                               : []),
