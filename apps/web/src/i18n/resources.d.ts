@@ -834,7 +834,8 @@ export default interface Resources {
         "give_one": "Give it to this assistant",
         "give_other": "Give it to these assistants",
         "later": "Nothing is connected when you add this. You connect each server on the plugin’s page.",
-        "openLabel": "Connected: open {{name}}",
+        "open": "Open",
+        "openLabel": "Open {{name}}",
         "problem": {
           "address": "Can’t be used: it needs a public https address and a connection type that Yana supports.",
           "incomplete": "Can’t be used from here: the package gives no full address. Add it with Server by address.",

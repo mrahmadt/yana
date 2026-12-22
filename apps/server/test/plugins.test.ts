@@ -6,6 +6,7 @@ import { NodeStreamableHTTPServerTransport, toNodeHandler } from '@modelcontextp
 import { createMcpHandler, inputRequired, McpServer } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { PluginsService } from '../src/plugins/plugins.service';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -1296,6 +1297,37 @@ describe('a server with more than 20 tools', () => {
       ['failed', undefined],
     ]);
     expect(pages.calls).toEqual(['create_page:Yes']);
+  });
+});
+
+describe('a package from GitHub', () => {
+  it('keeps the servers it names, with or without a skill, and leaves a connected one when it is removed', async () => {
+    const pages = await startMcp();
+    try {
+      const { id: userId } = (await admin.get('/api/me')).json.user;
+      const service = yana.app.get(PluginsService);
+      const from = { source: 'https://github.com/a/b', commit: 'a'.repeat(40) };
+      const servers = [
+        { name: 'pages', address: pages.url },
+        { name: 'files', problem: 'local' as const },
+      ];
+      const made = await service.create(userId, { name: 'Work', skills: [] }, { ...from, servers });
+      const { id } = (made as { plugin: PluginView }).plugin;
+      const read = async () => (await admin.get('/api/plugins')).json as PluginView[];
+      expect((await read()).find((each) => each.id === id)).toMatchObject({ kind: 'github', skills: [], servers });
+      // Its own plugins and servers name none.
+      const server = (await admin.post('/api/plugins/servers', { address: pages.url })).json as PluginView;
+      expect(server.servers).toBeUndefined();
+      expect(server.server?.address).toBe(servers[0]?.address);
+      const assistantId = await newAssistant();
+      expect((await admin.put(`/api/plugins/${id}/assistants/${assistantId}`, {})).status).toBeLessThan(300);
+      expect((await admin.request('DELETE', `/api/plugins/${id}`)).status).toBeLessThan(300);
+      const left = await read();
+      expect(left.some((each) => each.id === id)).toBe(false);
+      expect(left.some((each) => each.id === server.id)).toBe(true);
+    } finally {
+      pages.close();
+    }
   });
 });
 
