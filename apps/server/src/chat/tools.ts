@@ -57,6 +57,7 @@ export type RunTool = {
     detail?: string;
     keyAsk?: VaultKeyAsk;
     codeAsk?: { host: string };
+    cardAsk?: { host: string; reason: string; cvc: boolean };
     needsYou?: true;
     pluginToolId?: string;
     pluginAccountId?: string;

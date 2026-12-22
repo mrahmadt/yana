@@ -103,7 +103,8 @@ export type ToolCall = {
   // instead (`POST /api/spaces/:spaceId/vault/asks/:id`), which goes to the vault and never into the chat.
   // `needsYou`: the assistant asks the person to do a step on its computer (`detail`: why); allowed is I'm done, denied
   // is Skip. `codeAsk`: the card asks for a one-time code for a site (`detail`: why), which is typed there and kept
-  // nowhere (`POST /api/approvals/:id/code`).
+  // nowhere (`POST /api/approvals/:id/code`). `cardAsk`: the card asks before a payment card is filled in on a site;
+  // `reason`: the assistant's words; `cvc`: it also takes the security code, which is not saved, on the same address.
   approval?: {
     id: string;
     action: string;
@@ -111,6 +112,7 @@ export type ToolCall = {
     decision?: ApprovalDecision;
     keyAsk?: VaultKeyAsk;
     codeAsk?: { host: string };
+    cardAsk?: { host: string; reason: string; cvc: boolean };
     needsYou?: true;
     // A plugin tool's card: `always`, it may also be allowed for every use; `again`, the tool is allowed, and asks
     // again because the reply has read outside material.

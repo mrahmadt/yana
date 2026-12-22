@@ -386,7 +386,8 @@ describe('vault: API keys', () => {
     const code = (await value('totp')).json;
     const expected = totpCode({ secret, algorithm: 'SHA1', digits: 6, period: 30 });
     expect(code.value).toMatch(/^\d{6}$/);
-    if (expected.left > 2) expect(code.value).toBe(expected.code);
+    // Not compared when the code may have changed between the two.
+    if (expected.left > 2 && expected.left < 28) expect(code.value).toBe(expected.code);
     expect(code.left).toBeGreaterThan(0);
     expect(code.left).toBeLessThanOrEqual(30);
     expect((await value('totp', { again: true })).status).toBe(200);

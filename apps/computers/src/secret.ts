@@ -13,12 +13,27 @@ export type SecretFill = {
   hidden: boolean;
   // A one-time code: goes into any text, number, phone or password box, or one character into each box of a group.
   code?: boolean;
+  // A detail of a payment card: the page itself must be on the sites, and the box may also be in a frame of a payment
+  // company. The expiry comes as MM/YY, the month as MM and the year as YYYY; the box gets it as it wants it.
+  card?: CardDetail;
 };
+export const CARD_DETAILS = ['number', 'expiry', 'month', 'year', 'cvc', 'name', 'postal_code'] as const;
+export type CardDetail = (typeof CARD_DETAILS)[number];
+// The companies whose frames hold the card boxes of other sites: a frame on one of these, or on a host under it.
+const PAYMENT_FRAMES = [
+  'https://js.stripe.com',
+  'https://assets.braintreegateway.com',
+  'https://checkout.pci.shopifyinc.com',
+  'https://adyen.com',
+  'https://checkout.com',
+  'https://squarecdn.com',
+  'https://tap.company',
+];
 export type SecretResult =
   | { ok: true }
   | {
       ok: false;
-      reason: 'https' | 'site' | 'focus' | 'kind' | 'locked' | 'notKept' | 'option' | 'depth' | 'short';
+      reason: 'https' | 'site' | 'focus' | 'kind' | 'locked' | 'notKept' | 'option' | 'depth' | 'short' | 'page';
       host?: string;
     };
 
@@ -99,8 +114,57 @@ const FILL_CODE = `async function (value, events) {
   return { ok: false, reason: 'notKept' };
 }`;
 
+// Types a detail of a card into a box, or picks it in a dropdown, in the form the box asks for. The number and the
+// security code are drawn as dots.
+const FILL_CARD = `function (value, card, events) {
+  const [month, year] = card === 'expiry' ? [value.slice(0, 2), '20' + value.slice(3)] : [value, value];
+  if (this.disabled || this.readOnly) return { ok: false, reason: 'locked' };
+  if (this.tagName === 'SELECT') {
+    const at = (text) => text.trim().toLowerCase();
+    const names = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+    const name = names[Number(month) - 1] || '';
+    const fits = (text) => {
+      const words = at(text).split(/[^\\p{L}\\p{N}]+/u).filter(Boolean);
+      if (card === 'month') return words.some((one) => Number(one) === Number(month) || one === name || one === name.slice(0, 3) || (one === 'sept' && Number(month) === 9));
+      if (card === 'year') return words.some((one) => one === year || one === year.slice(2));
+      if (card === 'expiry')
+        return words.length === 2 && Number(words[0]) === Number(month) && [year, year.slice(2)].includes(words[1]);
+      return at(text) === at(value);
+    };
+    if (card === 'number' || card === 'cvc') return { ok: false, reason: 'kind' };
+    const options = Array.from(this.options).filter((one) => !one.disabled);
+    const option = options.find((one) => fits(one.text)) || options.find((one) => fits(one.value));
+    if (!option) return { ok: false, reason: 'option' };
+    this.value = option.value;
+    events(this);
+    return { ok: true };
+  }
+  const type = String(this.type).toLowerCase();
+  if (this.tagName !== 'INPUT' || !['text', 'tel', 'number', 'password', 'search', 'month'].includes(type))
+    return { ok: false, reason: 'kind' };
+  const hint = [this.placeholder, this.getAttribute('aria-label'), ...Array.from(this.labels || []).map((one) => one.textContent)].join(' ');
+  const long = /y{4}/i.test(hint);
+  let text = value;
+  if (card === 'expiry') text = type === 'month' ? year + '-' + month : long ? month + '/' + year : value;
+  if (card === 'year' && !long && (this.maxLength === 2 || /(^|[^y])yy([^y]|$)/i.test(hint))) text = year.slice(2);
+  if (this.maxLength > 0 && text.length > this.maxLength) text = text.replace(/[^\\p{L}\\p{N}]/gu, '');
+  if (this.maxLength > 0 && text.length > this.maxLength) return { ok: false, reason: 'short' };
+  if (card === 'number' || card === 'cvc') this.style.setProperty('-webkit-text-security', 'disc', 'important');
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  const plain = (one) => one.replace(/[^\\p{L}\\p{N}]/gu, '').toLowerCase();
+  // A year box that does not say its form may keep two digits only.
+  for (const one of card === 'year' && text.length === 4 ? [text, text.slice(2)] : [text]) {
+    set.call(this, one);
+    events(this);
+    if (plain(this.value) === plain(one)) return { ok: true };
+  }
+  set.call(this, '');
+  events(this);
+  return { ok: false, reason: 'notKept' };
+}`;
+
 // Runs in the field's frame, with the focused element as \`this\`. One step: the site, the field, the value.
-const FILL = `async function (sites, value, hidden, http, code) {
+const FILL = `async function (sites, value, hidden, http, code, card) {
   const host = location.host;
   if (!(${SECURE})(http)) return { ok: false, reason: 'https', host };
   if (!(${ON_SITE})(location.href, sites)) return { ok: false, reason: 'site', host };
@@ -108,6 +172,7 @@ const FILL = `async function (sites, value, hidden, http, code) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   };
+  if (card) return (${FILL_CARD}).call(this, value, card, events);
   if (code) return (${FILL_CODE}).call(this, value, events);
   if (this.tagName === 'SELECT') {
     if (hidden) return { ok: false, reason: 'kind' };
@@ -140,7 +205,7 @@ const FILL = `async function (sites, value, hidden, http, code) {
   }
   return { ok: true };
 }`;
-const TOP = `(${SECURE})`;
+const TOP = (http: boolean) => `({ secure: (${SECURE})(${http}), url: location.href })`;
 
 type Answer = {
   id?: number;
@@ -255,10 +320,13 @@ export async function fillFocused(
       if (depth === 0) {
         const top = await call<Remote>(
           'Runtime.evaluate',
-          { expression: `${TOP}(${http})`, contextId, returnByValue: true },
+          { expression: TOP(http), contextId, returnByValue: true },
           sessionId,
         );
-        if (top.result.value !== true) return { ok: false, reason: 'https' };
+        const { secure, url } = (top.result.value ?? {}) as { secure?: boolean; url?: string };
+        if (secure !== true) return { ok: false, reason: 'https' };
+        if (fill.card && !onSite(url ?? '', fill.sites))
+          return { ok: false, reason: 'page', host: URL.parse(url ?? '')?.host };
       }
       const focused = await call<Remote>('Runtime.evaluate', { expression: FOCUSED, contextId }, sessionId);
       const objectId = focused.result.objectId;
@@ -281,11 +349,12 @@ export async function fillFocused(
           objectId,
           functionDeclaration: FILL,
           arguments: [
-            { value: fill.sites },
+            { value: fill.card ? [...fill.sites, ...PAYMENT_FRAMES] : fill.sites },
             { value: fill.value },
             { value: fill.hidden },
             { value: http },
             { value: fill.code === true },
+            { value: fill.card ?? null },
           ],
           returnByValue: true,
           awaitPromise: true,

@@ -107,7 +107,7 @@ import { outsideCall, routineTool } from '../routines/tool';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
-import { asksCode, hidden, VaultTools } from '../vault/tools';
+import { asksCode, hidden, takesCode, VaultTools } from '../vault/tools';
 import {
   cutAtLeast,
   documentsSent,
@@ -2965,6 +2965,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...(ask.detail && { detail: ask.detail }),
       ...(ask.keyAsk && { keyAsk: ask.keyAsk }),
       ...(ask.codeAsk && { codeAsk: ask.codeAsk }),
+      ...(ask.cardAsk && { cardAsk: ask.cardAsk }),
       ...(ask.needsYou && { needsYou: true as const }),
       ...(ask.pluginToolId && !ask.again && { always: true as const }),
       ...(ask.again && { again: true as const }),
@@ -3302,9 +3303,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(approvals.id, approvalId), eq(chats.userId, userId)));
     if (!found) throw new NotFoundException('This request no longer exists');
-    const code = asksCode(found);
-    if (code && decision !== 'deny' && !answer) throw new BadRequestException('Type the code on its card.');
-    if (!code && Boolean(found.question) !== Boolean(answer))
+    if (asksCode(found) && decision !== 'deny' && !answer) throw new BadRequestException('Type the code on its card.');
+    if (!takesCode(found) && Boolean(found.question) !== Boolean(answer))
       throw new BadRequestException('Answer the question on its card.');
     if (found.question && answer?.action === 'accept') {
       const [wrong] = Object.keys(questionProblems(found.question.fields ?? [], answer.content ?? {}));
