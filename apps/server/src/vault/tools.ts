@@ -306,10 +306,19 @@ export class VaultTools {
     const said = (field: string) =>
       field === 'username' ? 'the user name' : field === 'password' ? 'the password' : field;
     const host = (address: string | null) => URL.parse(address ?? '')?.host.replace(/^www\./, '') ?? '';
-    // The one login that asks among the steps, when the call holds only its fills.
+    // The one login that asks whose hidden value the steps type, and whether the call holds only its fills. A user
+    // name or another visible field is typed without asking: the list already shows it.
     const asking = (rows: typeof known, steps: LoginStep[], all: number) => {
       const found = steps.map((step) => find(rows, step.login));
-      const asks = found.find((row) => row?.ask);
+      const hidden = (row: (typeof known)[number], step: LoginStep) => {
+        const field = fieldOf(step);
+        if (field === 'username') return false;
+        const more = (row.details as LoginDetails).fields.find(
+          (one) => one.label.toLowerCase() === field.toLowerCase(),
+        );
+        return field === 'password' || more?.secret !== false;
+      };
+      const asks = found.find((row, index) => row?.ask && hidden(row, steps[index] as LoginStep));
       if (!asks) return null;
       return { row: asks, alone: steps.length === all && found.every((row) => row?.id === asks.id) };
     };
@@ -334,7 +343,7 @@ export class VaultTools {
             };
           if (!asks.alone)
             return {
-              error: `${asks.row.title} asks the person each time: send its fill_login steps in a call of their own, with no other steps, then go on in the next call. Nothing was done.`,
+              error: `${asks.row.title} asks the person each time: send its password in a call that holds only this login’s fill_login steps, then go on in the next call. Nothing was done.`,
               line: `Didn’t sign in with ${asks.row.title} yet: it asks you each time`,
             };
           // Typed only when its card was shown, for the login as it was then.
