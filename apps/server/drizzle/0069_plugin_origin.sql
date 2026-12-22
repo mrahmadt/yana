@@ -1,1 +1,0 @@
-ALTER TABLE "plugins" ADD COLUMN "origin" jsonb DEFAULT '{}'::jsonb NOT NULL;
