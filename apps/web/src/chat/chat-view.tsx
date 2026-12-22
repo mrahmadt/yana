@@ -124,6 +124,7 @@ import { Markdown, PictureAddresses } from './markdown';
 import { type Mentionable, useMentionMenu } from './mention-menu';
 import { NeedsYouCard } from './needs-you-card';
 import { readPaste } from './paste';
+import { QuestionCard } from './question-card';
 import { replyPieces } from './reply-pieces';
 import { replyTime } from './reply-time';
 import { RoutineCard } from './routine-card';
@@ -1729,7 +1730,16 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
   // A call that waits for the person's approval is a card where its line would be.
   const { call } = props;
   if (call.status === 'waiting' && call.approval && approvals) {
-    const { keyAsk } = call.approval;
+    const { keyAsk, question } = call.approval;
+    // A new card for each question of a call, so that one never keeps what was typed in the last.
+    if (question)
+      return (
+        <QuestionCard
+          key={call.approval.id}
+          call={{ ...call, approval: { ...call.approval, question } }}
+          reload={approvals.reload}
+        />
+      );
     if (call.approval.needsYou)
       return (
         <NeedsYouCard
