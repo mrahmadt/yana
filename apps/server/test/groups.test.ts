@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { ChatEvent, ChatMessage, GroupView } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SummaryService } from '../src/chat/summary';
+import { FactsService } from '../src/memory/facts';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -17,13 +18,28 @@ const GUIDE = 'Rules of Guide: show me the city.';
 const SELECTOR = 'You choose which assistants answer';
 // And the request that writes the summary of a long chat.
 const SUMMARY = 'You write the summary of';
+// And the request that learns from an exchange, with Advanced memory.
+const LEARN = 'Extract lasting memories about the person';
 
 type Ask = { assistant: string; question: string };
-type Step = { text: string; asks?: Ask[] } | { hold: true } | { fail: number };
+type Call = { name: string; args: Record<string, unknown> };
+type Step = { text: string; asks?: Ask[]; calls?: Call[] } | { hold: true } | { fail: number };
 type Request = {
   messages: { role: string; content: string }[];
   tools?: { function: { name: string } }[];
 };
+
+// An embedding by words: texts that share words are near each other.
+function embeddingOf(text: string): number[] {
+  const vector = Array.from({ length: 32 }, () => 0);
+  for (const word of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    let hash = 0;
+    for (const char of word) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 32;
+    vector[hash] = (vector[hash] ?? 0) + 1;
+  }
+  const length = Math.hypot(...vector) || 1;
+  return vector.map((value) => value / length);
+}
 
 // A model server that speaks the OpenAI chat API. Each assistant, told apart by its instructions, takes the next step
 // of its own script: text (with the members it asks, which it follows with its next step), a failure, or a hold that never answers until `drop`. With an empty script: "Done.". The
@@ -37,6 +53,7 @@ async function startFakeAi() {
       [GUIDE, []],
       [SELECTOR, []],
       [SUMMARY, []],
+      [LEARN, []],
     ]),
     requests: [] as { who: string; body: Request }[],
     held: false,
@@ -57,7 +74,7 @@ async function startFakeAi() {
   const server: Server = createServer((request, response) => {
     if (request.url === '/v1/models') {
       response.setHeader('content-type', 'application/json');
-      response.end(JSON.stringify({ data: [{ id: 'test-model' }] }));
+      response.end(JSON.stringify({ data: [{ id: 'test-model' }, { id: 'text-embedding-test' }] }));
       return;
     }
     let body = '';
@@ -66,8 +83,20 @@ async function startFakeAi() {
     });
     request.on('end', () => {
       const parsed = JSON.parse(body);
+      if (request.url === '/v1/embeddings') {
+        const inputs: string[] = Array.isArray(parsed.input) ? parsed.input : [parsed.input];
+        response.setHeader('content-type', 'application/json');
+        response.end(
+          JSON.stringify({
+            object: 'list',
+            data: inputs.map((input, index) => ({ object: 'embedding', index, embedding: embeddingOf(input) })),
+            usage: { prompt_tokens: 1, total_tokens: 1 },
+          }),
+        );
+        return;
+      }
       const system = String(parsed.messages?.[0]?.content ?? '');
-      const who = [NORA, TRAVEL, MONEY, GUIDE, SELECTOR, SUMMARY].find((rules) => system.includes(rules)) ?? '';
+      const who = [NORA, TRAVEL, MONEY, GUIDE, SELECTOR, SUMMARY, LEARN].find((rules) => system.includes(rules)) ?? '';
       if (who) state.requests.push({ who, body: parsed });
       const next = who ? state.scripts.get(who)?.shift() : undefined;
       if (next && 'fail' in next) {
@@ -90,14 +119,15 @@ async function startFakeAi() {
         return;
       }
       answer(next);
-      function answer(next: { text: string; asks?: Ask[] } | undefined) {
+      function answer(next: { text: string; asks?: Ask[]; calls?: Call[] } | undefined) {
         send(response, { role: 'assistant', content: next ? next.text : who ? 'Done.' : 'ok' });
-        if (next?.asks) {
-          const calls = next.asks.map((ask, index) => ({
+        const made = [...(next?.asks ?? []).map((args) => ({ name: 'ask_member', args })), ...(next?.calls ?? [])];
+        if (made.length > 0) {
+          const calls = made.map((call, index) => ({
             index,
             id: `call-${state.requests.length}-${index}`,
             type: 'function',
-            function: { name: 'ask_member', arguments: JSON.stringify(ask) },
+            function: { name: call.name, arguments: JSON.stringify(call.args) },
           }));
           send(response, { tool_calls: calls }, 'tool_calls');
         } else send(response, {}, 'stop');
@@ -1360,5 +1390,140 @@ describe('a long group chat', () => {
     expect(system).toContain('<summary>\n2026-12-22: Omar asked forty questions');
     expect(readBy(MONEY)).not.toContain('Question 0 ');
     expect(readBy(MONEY)).toContain('@Money are you there?');
+  });
+});
+
+describe('what each member knows in a group', () => {
+  const systemOf = (who: string) => requestsOf(who).at(-1)?.messages[0]?.content ?? '';
+  const notesOf = async (id: string) =>
+    (await yana.db.pool.query('select content from memory_notes where assistant_id = $1', [id])).rows[0]?.content ?? '';
+  const memoryIs = async (memory: Record<string, unknown>) =>
+    expect((await owner.put('/api/settings/memory', memory)).status).toBe(204);
+  afterAll(() => memoryIs({ mode: 'off' }));
+
+  it('is its own notes and open work, which it changes for itself only', async () => {
+    const know = await group('Know', [travel, money]);
+    await memoryIs({ mode: 'basic' });
+    for (const [id, notes] of [
+      [travel, '- Omar is vegetarian.'],
+      [money, '- Omar saves 1,000 SAR a month.'],
+    ])
+      await yana.db.pool.query(
+        'insert into memory_notes (assistant_id, user_id, content) select id, user_id, $2 from assistants where id = $1',
+        [id, notes],
+      );
+    await yana.db.pool.query(
+      `insert into open_work (assistant_id, user_id, title) select id, user_id, 'Book the Istanbul hotel' from assistants where id = $1`,
+      [travel],
+    );
+    script(
+      TRAVEL,
+      {
+        text: 'Noted.',
+        calls: [
+          { name: 'remember', args: { content: 'Flies only in the morning.' } },
+          { name: 'open_work_add', args: { title: 'Send the flight times', notes: 'From the group chat "Know".' } },
+        ],
+      },
+      { text: '' },
+    );
+    script(MONEY, { text: 'Fine.' });
+    expect((await say('@Travel @Money I only fly in the morning.', know.chatId)).status).toBe(201);
+    await quiet(know.chatId);
+    expect(await newest(2, know.chatId)).toEqual([
+      [travel, 'complete', 'Noted.'],
+      [money, 'complete', 'Fine.'],
+    ]);
+    const first = requestsOf(TRAVEL).at(-2);
+    const system = first?.messages[0]?.content ?? '';
+    expect(system).toContain('Omar is vegetarian.');
+    expect(system).toContain('Book the Istanbul hotel');
+    expect(system).not.toContain('1,000 SAR');
+    expect(system).toContain('Your memory is your own');
+    expect(system).toContain('it comes from the group chat "Know"');
+    expect(toolNames(first)).toEqual(expect.arrayContaining(['remember', 'open_work_add', 'ask_member']));
+    expect(systemOf(MONEY)).toContain('Omar saves 1,000 SAR a month.');
+    expect(systemOf(MONEY)).not.toContain('vegetarian');
+    expect(systemOf(MONEY)).not.toContain('Book the Istanbul hotel');
+    // What Travel saved is Travel's.
+    expect(await notesOf(travel)).toContain('Flies only in the morning.');
+    expect(await notesOf(money)).toBe('- Omar saves 1,000 SAR a month.');
+    const { rows } = await yana.db.pool.query(
+      `select assistant_id as "assistantId", title from open_work where title = 'Send the flight times'`,
+    );
+    expect(rows).toEqual([{ assistantId: travel, title: 'Send the flight times' }]);
+    // And the reply shows what it did.
+    const shown: ChatMessage[] = (await owner.get(`/api/groups/${know.id}/chat`)).json.messages;
+    expect(shown.at(-2)?.tools.map((call) => [call.name, call.status])).toEqual([
+      ['remember', 'done'],
+      ['open_work_add', 'done'],
+    ]);
+  });
+
+  it('is its own saved facts, learned from the person’s messages and given in its own request only', async () => {
+    const recall = await group('Recall', [travel, money]);
+    const { rows } = await yana.db.pool.query('select id from ai_connections');
+    const connectionId = rows[0].id as string;
+    await memoryIs({
+      mode: 'advanced',
+      memoryModel: { connectionId, model: 'test-model' },
+      embeddingModel: { connectionId, model: 'text-embedding-test' },
+    });
+    const facts = yana.app.get(FactsService);
+    const factsOf = async (id: string) =>
+      (await yana.db.pool.query('select content from memory_facts where assistant_id = $1', [id])).rows.map(
+        (row) => row.content,
+      );
+    for (const table of ['memory_facts', 'memory_notes'])
+      await yana.db.pool.query(`delete from ${table} where assistant_id = any($1)`, [[travel, money]]);
+    const learned = {
+      text: JSON.stringify({
+        doNotSave: false,
+        facts: [{ content: 'Is allergic to peanuts', kind: 'fact', replaces: null }],
+      }),
+    };
+    script(LEARN, learned, learned);
+    script(TRAVEL, { text: 'Travel heard it.' });
+    script(MONEY, { text: 'Money heard it.' });
+    expect((await say('@Travel @Money I am allergic to peanuts.', recall.chatId)).status).toBe(201);
+    await quiet(recall.chatId);
+    await vi.waitFor(async () => {
+      for (const id of [travel, money]) {
+        await facts.settled(id);
+        expect(await factsOf(id)).toEqual(['Is allergic to peanuts']);
+      }
+    });
+    // Each learned from the person's message, and not from what the other wrote.
+    const prompts = requestsOf(LEARN).map((each) => JSON.parse(each.messages[1]?.content ?? '{}'));
+    expect(prompts).toHaveLength(2);
+    for (const prompt of prompts)
+      expect(prompt.messages.map((each: { text: string }) => each.text)).toEqual([
+        '@Travel @Money I am allergic to peanuts.',
+      ]);
+    expect(prompts.map((prompt) => prompt.assistantReply).sort()).toEqual(['Money heard it.', 'Travel heard it.']);
+    ai.scripts.get(LEARN)?.splice(0);
+
+    // Its facts come with the person's newest message, once, in its own request; the message itself keeps none.
+    script(LEARN, { text: '{"doNotSave":false,"facts":[]}' }, { text: '{"doNotSave":false,"facts":[]}' });
+    await yana.db.pool.query(
+      `update memory_facts set content = 'Is allergic to peanuts, says Money' where assistant_id = $1`,
+      [money],
+    );
+    expect((await say('@Travel @Money peanuts at dinner, allergic?', recall.chatId)).status).toBe(201);
+    await quiet(recall.chatId);
+    const turns = (who: string) => JSON.stringify(turnsOf(requestsOf(who).at(-1)));
+    expect(turns(TRAVEL).split('<memory>')).toHaveLength(2);
+    expect(turns(TRAVEL)).toContain('Is allergic to peanuts');
+    expect(turns(TRAVEL)).not.toContain('says Money');
+    expect(turns(MONEY).split('<memory>')).toHaveLength(2);
+    expect(turns(MONEY)).toContain('Is allergic to peanuts, says Money');
+    const kept = await yana.db.pool.query(`select 1 from messages where chat_id = $1 and memory is not null`, [
+      recall.chatId,
+    ]);
+    expect(kept.rows).toHaveLength(0);
+    await vi.waitFor(async () => {
+      for (const id of [travel, money]) await facts.settled(id);
+    });
+    ai.scripts.get(LEARN)?.splice(0);
   });
 });

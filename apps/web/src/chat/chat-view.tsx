@@ -739,23 +739,33 @@ export function ChatView({
                                       <bdi>{writerName(message.assistantId)}</bdi>
                                     </p>
                                   )}
-                                  <Reply
-                                    message={message}
-                                    name={group ? writerName(message.assistantId) : ownerName}
-                                    current={message === newest && !onItsWay}
-                                    onRetry={
-                                      (group ? retryable(message) : message === newest) && !chat.busy
-                                        ? () => void chat.retry(message)
-                                        : undefined
+                                  {/* In a group, a reply's lines link to the pages of the member that wrote it. */}
+                                  <ChatAssistant.Provider
+                                    value={
+                                      group
+                                        ? (group.members.find((member) => member.id === message.assistantId)?.id ??
+                                          null)
+                                        : (assistant?.id ?? null)
                                     }
-                                    onKeepGoing={
-                                      message === newest && message.continuable
-                                        ? () => void chat.keepGoing(message)
-                                        : undefined
-                                    }
-                                    busy={chat.busy}
-                                    onSnooze={(choice) => chat.snooze(message, choice)}
-                                  />
+                                  >
+                                    <Reply
+                                      message={message}
+                                      name={group ? writerName(message.assistantId) : ownerName}
+                                      current={message === newest && !onItsWay}
+                                      onRetry={
+                                        (group ? retryable(message) : message === newest) && !chat.busy
+                                          ? () => void chat.retry(message)
+                                          : undefined
+                                      }
+                                      onKeepGoing={
+                                        message === newest && message.continuable
+                                          ? () => void chat.keepGoing(message)
+                                          : undefined
+                                      }
+                                      busy={chat.busy}
+                                      onSnooze={(choice) => chat.snooze(message, choice)}
+                                    />
+                                  </ChatAssistant.Provider>
                                   {message.id === lastReply && <p className="message-note">{t('groups.lastReply')}</p>}
                                   {message.status !== 'streaming' &&
                                     message.tools.some((call) => call.name === 'ask_assistant') &&
