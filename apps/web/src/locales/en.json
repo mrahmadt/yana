@@ -2581,7 +2581,7 @@
       "title_other": "{{count}} plugins in this repository’s list",
       "search": "Search this list",
       "from": "Kept in <name>{{from}}</name>",
-      "elsewhere": "Can’t be added: it isn’t kept in a GitHub repository.",
+      "elsewhere": "Can’t be added: Yana can’t read it from GitHub.",
       "view": "View",
       "viewLabel": "View {{name}}",
       "none": "No plugin in this list matches.",

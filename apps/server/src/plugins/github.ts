@@ -92,6 +92,11 @@ const asText = (bytes: Uint8Array) => {
   }
 };
 
+// The file lists read last, by commit, which never change: GitHub counts each one against the reads an hour it allows
+// the whole server, and looking through a repository's plugins asks for the same one each time.
+const TREES_KEPT = 10;
+const trees = new WeakMap<Fetch, Map<string, TreeEntry[]>>();
+
 // The files at an address: `at` its commit and folder, or the branch's newest commit.
 async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fetch) {
   const { owner, repo } = address;
@@ -132,13 +137,22 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
   }
   if (!COMMIT.test(sha)) throw new GitHubProblem('GitHub gave no commit for this address.');
 
-  const treeResponse = await api(`/git/trees/${sha}?recursive=1`);
-  if (!treeResponse.ok) throw new GitHubProblem(`GitHub answered ${treeResponse.status} for the files.`);
-  const tree = (await treeResponse.json()) as { tree?: TreeEntry[]; truncated?: boolean };
-  if (tree.truncated) throw new GitHubProblem('This repository is too large for Yana to read.');
+  const kept = trees.get(http) ?? new Map<string, TreeEntry[]>();
+  trees.set(http, kept);
+  const key = `${owner}/${repo}/${sha}`;
+  let tree = kept.get(key);
+  if (!tree) {
+    const response = await api(`/git/trees/${sha}?recursive=1`);
+    if (!response.ok) throw new GitHubProblem(`GitHub answered ${response.status} for the files.`);
+    const read = (await response.json()) as { tree?: TreeEntry[]; truncated?: boolean };
+    if (read.truncated) throw new GitHubProblem('This repository is too large for Yana to read.');
+    tree = read.tree ?? [];
+    kept.set(key, tree);
+    for (const oldest of kept.keys()) if (kept.size > TREES_KEPT) kept.delete(oldest);
+  }
   const prefix = folder ? `${folder}/` : '';
   // Files only: no folder entries, links or submodules.
-  const entries = (tree.tree ?? []).filter(
+  const entries = tree.filter(
     (entry) =>
       entry.type === 'blob' &&
       (entry.mode === '100644' || entry.mode === '100755') &&
@@ -312,7 +326,9 @@ async function readPlugin(
       problems[0] ??
         (servers.length > 0
           ? 'Yana cannot use the servers of this package, and it has no skill.'
-          : 'No skill or server was found here: a skill is a folder with a SKILL.md file.'),
+          : at?.name
+            ? 'This plugin has no skill or server, the two parts of a plugin that Yana uses.'
+            : 'No skill or server was found here: a skill is a folder with a SKILL.md file.'),
     );
   const source = `https://github.com/${owner}/${repo}${address.ref.length ? `/tree/${address.ref.map(encodeURIComponent).join('/')}` : ''}`;
   return {

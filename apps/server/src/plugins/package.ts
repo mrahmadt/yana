@@ -1,4 +1,4 @@
-import type { GitHubListed, PackageServer } from '@app/contracts';
+import { type GitHubAddressInput, GitHubAddressSchema, type GitHubListed, type PackageServer } from '@app/contracts';
 import { plain, serverAddress } from './mcp';
 
 // A plugin package's own files, in the layouts of the apps that define them: its manifest, with the name it goes by,
@@ -72,15 +72,25 @@ export const LIST_FILES = [
 ];
 export const LISTED_MAX = 1_000;
 
-const PART = /^[A-Za-z0-9._-]+$/;
+const PART = /^(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
 const textOf = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 // "./plugins/a/" as "plugins/a"; null for a path that leaves its folder.
 const inner = (path: string) => {
   const parts = path.split('/').filter((part) => part && part !== '.');
   return parts.includes('..') ? null : parts.join('/');
 };
-const address = (repository: string, ref: string, folder: string) =>
-  `https://github.com/${repository}${ref || folder ? `/tree/${[ref || 'HEAD', folder].filter(Boolean).join('/').split('/').map(encodeURIComponent).join('/')}` : ''}`;
+// What reads a listed plugin; null when its place cannot be asked for: too long, or not proper text.
+function pickOf(
+  repository: string,
+  ref: string,
+  folder: string,
+  rest: Omit<GitHubAddressInput, 'address'>,
+): GitHubAddressInput | null {
+  const tree = ref || folder ? ['tree', ...(ref || 'HEAD').split('/'), ...folder.split('/').filter(Boolean)] : [];
+  if (tree.some((part) => !part.isWellFormed() || part === '.' || part === '..')) return null;
+  const address = ['https://github.com', repository, ...tree.map(encodeURIComponent)].join('/');
+  return GitHubAddressSchema.safeParse({ ...rest, address }).data ?? null;
+}
 
 // The plugins a list names. Each is a folder of this repository (`here`), read at the same commit, or a repository on
 // GitHub, at the commit the list gives when it gives one.
@@ -106,8 +116,8 @@ export function listedPlugins(
     if (path === null) return [{ ...listed, from: '', pick: null }];
     if (local) {
       const folder = [here.folder, path].filter(Boolean).join('/');
-      const pick = { ...picked, address: address(here.repository, here.ref, folder), commit: here.commit, folder };
-      return [{ ...listed, from: '', pick }];
+      const at = { ...picked, commit: here.commit, folder };
+      return [{ ...listed, from: '', pick: pickOf(here.repository, here.ref, folder, at) }];
     }
     const [owner = '', repo = '', ...rest] = remote
       .replace(/^https:\/\/github\.com\//, '')
@@ -115,13 +125,8 @@ export function listedPlugins(
       .split('/');
     if (!PART.test(owner) || !PART.test(repo) || rest.length > 0) return [{ ...listed, from: '', pick: null }];
     const commit = /^[0-9a-f]{40}$/.exec(textOf(source.sha))?.[0];
-    const at = address(`${owner}/${repo}`, textOf(source.ref), path);
-    return [
-      {
-        ...listed,
-        from: `${owner}/${repo}`,
-        pick: { ...picked, address: at, ...(commit && { commit, folder: path }) },
-      },
-    ];
+    const from = `${owner}/${repo}`;
+    const at = { ...picked, ...(commit && { commit, folder: path }) };
+    return [{ ...listed, from, pick: pickOf(from, textOf(source.ref), path, at) }];
   });
 }
