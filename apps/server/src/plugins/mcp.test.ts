@@ -1,8 +1,11 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
+  connect,
   guardedFetch,
   offeredName,
   problemOf,
@@ -105,6 +108,31 @@ describe('server tools', () => {
       const failed = await guardedFetch(true)(`http://127.0.0.1:${port}/`).catch((error) => error);
       expect(failed?.cause?.code).toBe('EBLOCKED');
     } finally {
+      http.close();
+    }
+  });
+
+  it('connects on the newest protocol, and on the older one to a server that fails on the question which it speaks', async () => {
+    const handler = toNodeHandler(createMcpHandler(() => new McpServer({ name: 'S', version: '1' })));
+    let old = false;
+    const http = createServer(async (request, response) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk as Buffer);
+      const body = Buffer.concat(chunks).toString();
+      if (old && body.includes('server/discover')) return void response.writeHead(500).end();
+      await handler(request, response, body ? JSON.parse(body) : undefined);
+    });
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    const address = `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`;
+    try {
+      for (const version of ['2026-07-28', '2025-11-25']) {
+        old = version === '2025-11-25';
+        const client = await connect(address, { headers: {} }, true);
+        expect(client.getNegotiatedProtocolVersion()).toBe(version);
+        await client.close();
+      }
+    } finally {
+      http.closeAllConnections();
       http.close();
     }
   });
