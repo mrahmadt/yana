@@ -311,6 +311,7 @@ export type GroupView = {
   members: string[];
   newest: ReplyMark | null;
   read: ReadMark;
+  last?: LastMessage;
 };
 export const GROUP_MEMBERS_MIN = 2;
 export const GROUP_MEMBERS_MAX = 5;
@@ -418,6 +419,15 @@ export type ChatToolEvent = { type: 'tool'; chatId: string; messageId: string; a
 export type ReplyMark = { id: string; seq: number; attempt: number; status: ChatMessage['status']; needsYou?: boolean };
 // The newest try of a reply that the person has seen in its chat; 0 and 0 before any.
 export type ReadMark = { seq: number; attempt: number; routineSeq?: number };
+// A chat's newest message, for the side menu: the start of its text (Markdown) and when it was written. In a group,
+// `assistantId` is the member that wrote it.
+export type LastMessage = {
+  seq: number;
+  role: ChatMessage['role'];
+  text: string;
+  at: string;
+  assistantId?: string;
+};
 // Mark as read and Save both name the try of a reply that the person saw.
 export const ReplyReferenceSchema = ReplyAttemptSchema.extend({ messageId: z.uuid() });
 

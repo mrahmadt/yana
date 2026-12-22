@@ -34,7 +34,7 @@ export function activityState(activity: AssistantState): string | null {
 
 // What the events have said of each assistant since the page opened. A list that is loaded is merged with it, so an
 // answer that left the server before an event arrived does not take the event back.
-type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'routineSeq' | 'deletedThrough'>;
+type Activity = Pick<AssistantView, 'chatId' | 'newest' | 'read' | 'routineSeq' | 'deletedThrough' | 'last'>;
 const known = new Map<string, Activity>();
 // The name and space of every assistant a list showed, for notifications once that list has left the cache.
 const named = new Map<string, { name: string; spaceId: string }>();
@@ -43,12 +43,14 @@ function mergeActivity(current: Activity, next: Partial<Activity>): Activity {
   const deletedThrough = Math.max(current.deletedThrough ?? 0, next.deletedThrough ?? 0);
   const newest = next.newest ? laterReply(current.newest, next.newest) : current.newest;
   const routineSeq = Math.max(current.routineSeq ?? 0, next.routineSeq ?? 0);
+  const last = next.last && next.last.seq >= (current.last?.seq ?? 0) ? next.last : current.last;
   return {
     chatId: current.chatId ?? next.chatId ?? null,
     deletedThrough,
     newest: newest && newest.seq > deletedThrough ? newest : null,
     routineSeq: routineSeq > deletedThrough ? routineSeq : 0,
     read: next.read ? laterRead(current.read, next.read) : current.read,
+    last: last && last.seq > deletedThrough ? last : undefined,
   };
 }
 
@@ -105,9 +107,9 @@ export function sawReply(queryClient: QueryClient, assistantId: string, read: Re
 
 // Exported for tests.
 export function heard(queryClient: QueryClient, event: ChatEvent) {
-  // A group was made, renamed, deleted or seen, or a reply in one ended: the lists of groups read again.
+  // A group was made, renamed, deleted or seen, or a message in one was sent or ended: the lists of groups read again.
   if (event.type === 'groups' || event.type === 'group-message') {
-    if (event.type === 'groups' || (event.message.role === 'assistant' && event.message.status !== 'streaming'))
+    if (event.type === 'groups' || event.message.status !== 'streaming')
       void queryClient.invalidateQueries({ queryKey: ['groups'] });
     return;
   }
@@ -126,6 +128,10 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     }
     void queryClient.invalidateQueries({ queryKey: ['computer', event.assistantId] });
     return;
+  }
+  if (event.type === 'message' && event.message.text && event.message.routine?.kind !== 'ask') {
+    const { seq, role, text, createdAt } = event.message;
+    learn(event.assistantId, { last: { seq, role, text, at: createdAt } });
   }
   if (event.type === 'read' || event.type === 'reset') {
     learn(event.assistantId, event);
@@ -170,7 +176,7 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     update(queryClient, assistantId);
     if (needsYou) tellAbout(queryClient, assistantId, 'needs-you');
     return;
-  } else return;
+  } else if (event.type !== 'message') return;
   update(queryClient, event.assistantId);
 }
 
