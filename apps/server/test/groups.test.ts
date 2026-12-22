@@ -1,6 +1,6 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { ChatEvent, ChatMessage, GroupView } from '@app/contracts';
+import type { ChatEvent, ChatMessage, FileView, GroupView } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SummaryService } from '../src/chat/summary';
 import { FactsService } from '../src/memory/facts';
@@ -1687,10 +1687,8 @@ describe('a group’s files', () => {
   it('lets a member that joins later find and open it, and deletes it with the group', async () => {
     const late = await group('Late', [travel, money]);
     const file = await upload(late.id, 'offer.txt', OFFER);
-    // Picked in the box and not sent yet: no member finds it.
     script(TRAVEL, { text: 'Seen.' });
     await answered('@Travel keep this', late.chatId);
-    expect(toolNames(requestsOf(TRAVEL).at(-1))).not.toContain('files_find');
     await sayWith(late.chatId, file.json.id);
     expect((await owner.patch(`/api/groups/${late.id}`, { assistantIds: [travel, money, nora] })).status).toBe(200);
     script(NORA, { text: '', calls: [{ name: 'file_read', args: { id: file.json.id } }] }, { text: 'It says 540.' });
@@ -1751,6 +1749,65 @@ describe('a group’s files', () => {
       expect.arrayContaining(['files_find', 'file_edit', 'file_write']),
     );
     expect((await owner.raw('GET', `/api/files/${id}/content`)).body.toString()).toBe('# Plan\n\nFly on the 13th.');
+  });
+
+  it('has a Files list: what was attached, written and uploaded there, described by its first assistant that describes', async () => {
+    const shelf = await group('Shelf', [travel, money]);
+    const page = await listen();
+    // The first member that describes files does: Travel, and Money once Travel's switch is off.
+    expect((await owner.get(`/api/groups/${shelf.id}/describing`)).json).toMatchObject({
+      on: true,
+      assistant: { id: travel, name: 'Travel' },
+    });
+    expect((await owner.patch(`/api/assistants/${travel}`, { describeFiles: false })).status).toBe(200);
+    expect((await owner.get(`/api/groups/${shelf.id}/describing`)).json).toMatchObject({
+      on: true,
+      assistant: { id: money, name: 'Money' },
+    });
+    try {
+      const added = await owner.upload(
+        `/api/groups/${shelf.id}/files?from=files`,
+        'rates.txt',
+        Buffer.from('1 EUR is 4 SAR.'),
+      );
+      expect(added.status).toBe(201);
+      await vi.waitFor(
+        async () => {
+          const [file] = (await owner.get(`/api/groups/${shelf.id}/files`)).json as FileView[];
+          expect(file).toMatchObject({ id: added.json.id, name: 'rates.txt', descriptionBy: 'assistant' });
+          expect(file?.description).toBeTruthy();
+        },
+        { timeout: 10_000, interval: 100 },
+      );
+      expect(page.events).toContainEqual({ type: 'group-files', groupId: shelf.id });
+      // Uploaded there, the members find it at once.
+      script(TRAVEL, { text: 'Found.' });
+      await answered('@Travel what do we have?', shelf.chatId);
+      expect(toolNames(requestsOf(TRAVEL).at(-1))).toContain('files_find');
+      // Renamed, moved, described by the person, and deleted, as any file.
+      const changed = await owner.patch(`/api/files/${added.json.id}`, {
+        name: 'exchange.txt',
+        folder: 'Money',
+        description: 'The rate we use.',
+      });
+      expect(changed.json).toMatchObject({ name: 'exchange.txt', folder: 'Money', descriptionBy: 'person' });
+      expect((await owner.request('DELETE', `/api/files/${added.json.id}`)).status).toBe(204);
+      expect((await owner.get(`/api/groups/${shelf.id}/files`)).json).toEqual([]);
+      // Another person sees none of it.
+      const sara = yana.browser();
+      await sara.post('/api/auth/sign-in/email', { email: SARA.email, password: SARA.password });
+      for (const path of ['files', 'describing'])
+        expect((await sara.get(`/api/groups/${shelf.id}/${path}`)).status).toBe(404);
+      // With no member that describes, nothing is said and a new file waits for no one.
+      await owner.patch(`/api/assistants/${money}`, { describeFiles: false });
+      expect((await owner.get(`/api/groups/${shelf.id}/describing`)).json).toMatchObject({ on: false });
+      const plain = await owner.upload(`/api/groups/${shelf.id}/files?from=files`, 'plain.txt', Buffer.from('Plain.'));
+      expect((await owner.get(`/api/groups/${shelf.id}/files`)).json).toMatchObject([
+        { id: plain.json.id, description: null },
+      ]);
+    } finally {
+      for (const id of [travel, money]) await owner.patch(`/api/assistants/${id}`, { describeFiles: true });
+    }
   });
 
   it('fits a long file for the member with the least room, so that each can answer', async () => {

@@ -7,7 +7,7 @@ import {
   type SpaceView,
 } from '@app/contracts';
 import { useQueryClient } from '@tanstack/react-query';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Folder, Pencil, Trash2 } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
@@ -259,6 +259,11 @@ function GroupChatPage({
         <RowMenu
           label={t('pages.optionsFor', { name: group.name })}
           items={[
+            {
+              label: t('files.open'),
+              icon: <Folder size={18} aria-hidden="true" />,
+              onSelect: () => navigate(`/s/${group.spaceId}/g/${group.id}/files`),
+            },
             {
               label: t('groups.edit.action'),
               icon: <Pencil size={18} aria-hidden="true" />,
