@@ -1254,4 +1254,47 @@ describe('a server with more than 20 tools', () => {
     await chat.say('Find it again');
     expect(JSON.stringify(lastResult())).not.toMatch(/create_page/);
   });
+
+  it('after a restart, keeps the waiting card and the earlier Deny of a tool, and runs the call once', async () => {
+    pages.calls.length = 0;
+    const plugin = (await admin.post('/api/plugins/servers', { address: pages.url })).json as PluginView;
+    const assistantId = await newAssistant();
+    await admin.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {});
+    const chat = await chatOf(assistantId);
+    ai.script.push({ calls: [{ name: 'server_tools_find', args: { query: 'create page' } }] }, { text: 'Found it.' });
+    await chat.say('Find how to make a page');
+    const create = lastResult().tools[0].name as string;
+    const use = (name: string, title: string) => ({
+      calls: [{ name: 'server_tool_use', args: { name, arguments: { title } } }],
+    });
+    const other = create.replace('create_page', 'tool3');
+    ai.script.push(use(other, 'No'), use(create, 'Yes'), use(other, 'Again'), { text: 'Done.' });
+    const sent = await chat.send('Make pages');
+    const denied = await waitingCard(assistantId);
+    expect(denied.approval?.action).toBe('use tool3 of Pages');
+    await admin.post(`/api/approvals/${denied.approval?.id}`, { decision: 'deny' });
+    const next = () =>
+      vi.waitFor(
+        async () => {
+          const each = await waitingCard(assistantId);
+          if (each.approval?.action !== 'use create_page of Pages') throw new Error('Not yet');
+          return each;
+        },
+        { timeout: 15_000, interval: 50 },
+      );
+    const before = await next();
+    await yana.restart();
+    const again = await next();
+    expect(again.approval).toEqual(before.approval);
+    await admin.post(`/api/approvals/${again.approval?.id}`, { decision: 'allow' });
+    // tool3 was denied before the restart: its second call gets no card.
+    const ended = await chat.ended(sent);
+    expect(ended.status).toBe('complete');
+    expect(ended.tools.map((tool) => [tool.status, tool.approval?.decision])).toEqual([
+      ['failed', 'denied'],
+      ['done', 'allowed'],
+      ['failed', undefined],
+    ]);
+    expect(pages.calls).toEqual(['create_page:Yes']);
+  });
 });
