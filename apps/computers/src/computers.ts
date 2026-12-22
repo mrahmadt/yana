@@ -25,6 +25,8 @@ export type RunSpec = {
   command: string;
   cwd: string;
   timeoutSeconds: number;
+  // Goes on as a background job when it is not done after `timeoutSeconds`, for at most JOB_SECONDS.
+  job?: boolean;
   timeZone: string;
   env?: Record<string, string>;
 };
@@ -45,9 +47,17 @@ const userEnv = (timeZone: string) => [
   `TZ=${timeZone}`,
 ];
 
-export type RunEnd = 'done' | 'timedout' | 'stopped' | 'toolarge';
+// `running`: it was not done in its time and goes on as a job, named by its `runId`.
+export type RunEnd = 'done' | 'timedout' | 'stopped' | 'toolarge' | 'running';
 export type RunResult = { code: number; output: string; outputBytes: number; cwd: string | null; ended: RunEnd };
-const ENDS = new Set<string>(['done', 'timedout', 'stopped', 'toolarge']);
+const ENDS = new Set<string>(['done', 'timedout', 'stopped', 'toolarge', 'running']);
+// How long a background job may run in all.
+const JOB_SECONDS = 24 * 3600;
+// How a background job is. `lost`: the computer restarted under it.
+export type JobState = { id: string; state: RunEnd | 'lost'; code: number; outputBytes: number };
+export type JobRequest = { op: 'state' | 'read' | 'stop' | 'remove'; ids: string[] };
+// The end of a job's output that a read gives.
+const JOB_READ_BYTES = 100_000;
 
 const GIB = 1024 ** 3;
 // Memory kept back for Yana itself and the system.
@@ -318,7 +328,14 @@ export function computers(
       try {
         answer = await docker.exec(
           name,
-          ['yana-run', spec.runId, spec.cwd, String(spec.timeoutSeconds), spec.command],
+          [
+            'yana-run',
+            spec.runId,
+            spec.cwd,
+            String(spec.timeoutSeconds),
+            spec.command,
+            ...(spec.job ? [String(JOB_SECONDS)] : []),
+          ],
           {
             user: 'yana',
             // The computer's own names come last, so that no vault variable takes their place.
@@ -340,6 +357,31 @@ export function computers(
     } finally {
       signal?.removeEventListener('abort', stop);
     }
+  }
+
+  // The background jobs of a computer: how they are, the end of one's output, stop, and removal of what is kept of ended
+  // ones. A computer that is not running has none: `asleep`.
+  async function jobs(assistantId: string, request: JobRequest): Promise<{ jobs: JobState[]; output?: string }> {
+    const name = computerName(assistantId);
+    if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    const asYana = async (args: string[]) =>
+      (await docker.exec(name, ['yana-job', ...args], { user: 'yana', timeoutMs: 30_000 })).output;
+    if (request.op === 'stop') for (const id of request.ids) await docker.exec(name, ['yana-run-stop', id]);
+    if (request.op === 'remove') {
+      await asYana(['remove', ...request.ids]);
+      return { jobs: [] };
+    }
+    const text = await asYana(
+      request.op === 'read' ? ['read', request.ids[0] ?? '', String(JOB_READ_BYTES)] : ['state', ...request.ids],
+    );
+    const lines = request.op === 'read' ? [text.slice(0, text.indexOf('\n'))] : text.trim().split('\n');
+    const found = lines.map((line): JobState => {
+      const [id = '', state = '', code, size] = line.split(' ');
+      if (!request.ids.includes(id) || !(ENDS.has(state) || state === 'lost'))
+        throw new ComputerError('docker', `The computer gave no answer: ${line.slice(0, 200)}`);
+      return { id, state: state as JobState['state'], code: Number(code), outputBytes: Number(size) };
+    });
+    return { jobs: found, ...(request.op === 'read' && { output: text.slice(text.indexOf('\n') + 1) }) };
   }
 
   // One of the file tools (yana-file in the image), as yana. Its answer is the program's JSON: `ok` with the result, or
@@ -477,6 +519,7 @@ export function computers(
     run,
     file,
     screen,
+    jobs,
     screenAct,
     screenPasswords,
     browser,

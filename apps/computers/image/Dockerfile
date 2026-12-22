@@ -33,12 +33,14 @@ COPY chrome-policy.json /etc/chromium/policies/managed/yana.json
 COPY start.sh /usr/local/bin/yana-start
 COPY run.sh /usr/local/bin/yana-run
 COPY run-stop.sh /usr/local/bin/yana-run-stop
+COPY job.sh /usr/local/bin/yana-job
 COPY file.py /usr/local/bin/yana-file
 COPY screen.py /usr/local/bin/yana-screen
 COPY browser-start.sh /usr/local/bin/yana-browser-start
 COPY page.py /usr/local/bin/yana-page
 COPY pipe.js /usr/local/lib/yana/pipe.js
-RUN chmod 755 /usr/local/bin/yana-start /usr/local/bin/yana-run /usr/local/bin/yana-run-stop /usr/local/bin/yana-file \
+RUN chmod 755 /usr/local/bin/yana-start /usr/local/bin/yana-run /usr/local/bin/yana-run-stop /usr/local/bin/yana-job \
+  /usr/local/bin/yana-file \
   /usr/local/bin/yana-screen /usr/local/bin/yana-browser-start /usr/local/bin/yana-page
 WORKDIR /home/yana
 # tini signals only the start script, which closes the browser before the desktop.
