@@ -318,7 +318,11 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       uncertain: false,
     });
     expect(await service.browser(a, { tool: 'open', url: 'file:///etc/passwd' })).toMatchObject({ ok: false });
-    await run('pkill -x chrome || pkill -x chromium; sleep 2');
+    // Closed for certain before the next call, however long it takes to end.
+    const closed = await run(
+      'pkill -x chrome || pkill -x chromium; for i in $(seq 100); do pgrep -x "chrome|chromium" >/dev/null || break; sleep 0.2; done; pgrep -cx "chrome|chromium"',
+    );
+    expect(closed.output.trim()).toBe('0');
     expect(await service.browser(a, { tool: 'open', url: 'http://127.0.0.1:8765/done.html' })).toMatchObject({
       ok: true,
       started: true,
