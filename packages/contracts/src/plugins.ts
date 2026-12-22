@@ -80,7 +80,8 @@ export type PluginView = {
     address: string;
     // Its accounts, oldest first: the label the person typed (empty while it is the only one) and whether a key is
     // saved.
-    accounts: { id: string; label: string; hasKey: boolean }[];
+    // `signIn`: the person signed in to it rather than giving a key; `needsSignIn`: its sign-in expired.
+    accounts: { id: string; label: string; hasKey: boolean; signIn: boolean; needsSignIn: boolean }[];
     serverName: string;
     lastError: string | null;
     lastErrorAt: string | null;
@@ -132,11 +133,21 @@ const KeyHeaderSchema = z.object({
 export const ServerAddSchema = z.object({
   address: z.string().trim().min(1).max(500),
   header: KeyHeaderSchema.optional(),
+  // A finished sign-in to use instead of a key.
+  signIn: z.uuid().optional(),
 });
 export type ServerAddInput = z.output<typeof ServerAddSchema>;
 
-// What a server holds, before it is added: its name and tools. `more`: it has more tools than Yana reads.
-export type ServerPreview = { name: string; address: string; tools: PluginToolView[]; more: boolean };
+// What a server holds, before it is added: its name and tools. `more`: it has more tools than Yana reads. `signIn`:
+// it asks for a sign-in first (its tools are read after it); `selfRegister`: Yana can register itself there, else the
+// person brings their own app's client ID.
+export type ServerPreview = {
+  name: string;
+  address: string;
+  tools: PluginToolView[];
+  more: boolean;
+  signIn?: { selfRegister: boolean };
+};
 
 // The server tools a reply offers, at most.
 export const SERVER_TOOLS_PER_REPLY = 20;
@@ -166,7 +177,25 @@ const AccountLabelSchema = z
 export const AccountAddSchema = z.object({
   label: AccountLabelSchema,
   header: KeyHeaderSchema.optional(),
+  signIn: z.uuid().optional(),
   firstLabel: AccountLabelSchema.optional(),
 });
 export type AccountAddInput = z.output<typeof AccountAddSchema>;
 export const AccountRenameSchema = z.object({ label: AccountLabelSchema });
+
+// A sign-in to a server: its address, and the person's own app when they bring one (the client secret only for apps
+// that have one).
+export const SignInStartSchema = z.object({
+  address: z.string().trim().min(1).max(500),
+  client: z
+    .object({ id: z.string().trim().min(1).max(500), secret: z.string().trim().max(2_000).optional() })
+    .optional(),
+});
+export type SignInStartInput = z.output<typeof SignInStartSchema>;
+// The page to open, and whether the person pastes the address it ends on (no public address to come back to).
+export type SignInStart = { id: string; link: string; paste: boolean };
+export type SignInStatus = { state: 'waiting' | 'done' | 'failed'; error: string | null };
+// Where services send the person back, to register in their own app.
+export type SignInReturn = { address: string; paste: boolean };
+export const SignInPasteSchema = z.object({ address: z.string().trim().min(1).max(4_000) });
+export const SignInAgainSchema = z.object({ signIn: z.uuid() });

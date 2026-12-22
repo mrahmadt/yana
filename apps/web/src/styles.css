@@ -888,6 +888,19 @@ a {
   inline-size: 100%;
 }
 
+/* A Disclosure with an action: the toggle at the start, the action at the end. */
+.disclosure-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.disclosure-head > .disclosure {
+  inline-size: auto;
+}
+
 /* A show/hide control in words, with no box, for secondary detail inside a reply (Clarity: Text toggle). It takes
    the size of the text around it. */
 .text-toggle {
@@ -1747,6 +1760,77 @@ a {
 
 .message > * + * {
   margin-block-start: var(--space-8);
+}
+
+/* A group's chat */
+
+/* A group's members, as small kites one beside the other. */
+.group-marks {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-4);
+}
+
+/* Smaller in a page's header and above a reply. */
+.marks-compact .assistant-mark,
+.reply-writer .assistant-mark {
+  inline-size: var(--space-24);
+  block-size: var(--space-24);
+}
+
+/* Who wrote a reply: its kite and its name above it. */
+.reply-writer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-weight: var(--text-label-weight);
+}
+
+/* What a message answers: the reply's writer and its first words, on one line above the bubble or in the box. */
+.message-quote {
+  display: flex;
+  gap: var(--space-8);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding-inline-start: var(--space-8);
+  border-inline-start: 2px solid var(--color-control-border);
+  color: var(--color-ink-muted);
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+}
+
+.message-quote-name {
+  flex: none;
+  max-inline-size: 60%;
+  overflow: hidden;
+  font-weight: var(--text-label-weight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-quote > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-reply {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.composer-reply .message-quote {
+  flex: 1;
+}
+
+.choice-card > .assistant-mark {
+  align-self: center;
+}
+
+/* The list's name sits at the list's edge, as a field's label does. */
+.choice-cards > legend {
+  padding: 0;
 }
 
 /* Under a reply: copy, bookmark, read aloud and the time. The icons are quiet until used. */
@@ -2639,6 +2723,18 @@ a {
   color: var(--color-ink);
   font: inherit;
   resize: none;
+}
+
+/* A group's longer hint in the empty box keeps to one line, and ends in three dots where the box is narrow. Chromium
+   draws the dots only when the box asks for them too; what is written in the box wraps as before. */
+.hint-one-line {
+  text-overflow: ellipsis;
+}
+
+.hint-one-line::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* What an assistant writes: Markdown, whose blocks get their spacing and shapes here. */
@@ -4090,6 +4186,116 @@ a.file-row-name:hover {
   font-weight: var(--text-label-weight);
 }
 
+.choice-card.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Segmented choice: a radio group drawn as segments that share the row and wrap when they do not fit. */
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-subtle);
+}
+
+@media (prefers-color-scheme: dark) {
+  .segmented {
+    background: var(--color-canvas);
+  }
+}
+
+.segment {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--control-height);
+  padding: var(--space-4) var(--space-12);
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-control) - var(--space-4));
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  line-height: var(--text-label-line-height);
+  color: var(--color-ink-muted);
+  text-align: center;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .segment {
+    min-block-size: var(--control-touch-target);
+  }
+}
+
+@media (hover: hover) {
+  .segment:not(:has(input:checked, input:disabled)):hover {
+    background: var(--button-quiet-hover-fill);
+    color: var(--button-quiet-hover-ink);
+  }
+}
+
+.segment:has(input:checked) {
+  border-color: var(--color-ink);
+  background: var(--color-selection);
+  color: var(--color-ink);
+}
+
+.segment:has(input:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-gap);
+}
+
+.segment:has(input:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.segment:not(:has(input:checked, input:disabled)):active {
+  background: var(--button-tonal-pressed-fill);
+  color: var(--button-tonal-pressed-ink);
+}
+
+@media (forced-colors: active) {
+  .segment:has(input:checked) {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+    outline-color: CanvasText;
+  }
+
+  .segment:has(input:disabled:not(:checked)) {
+    color: GrayText;
+    opacity: 1;
+  }
+}
+
+/* The Model and effort page: model and reasoning effort side by side, chat search cards in a row, where they fit. */
+.model-settings {
+  container: model-settings / inline-size;
+}
+
+.model-pair {
+  display: grid;
+  gap: var(--space-16);
+}
+
+@container model-settings (min-width: 32rem) {
+  .model-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+@container model-settings (min-width: 36rem) {
+  .chat-search-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .routine-summary {
   display: grid;
   margin: 0;
@@ -4846,6 +5052,63 @@ a.file-row-name:hover {
 .open-work-list > li.done .open-work-title {
   color: var(--color-ink-muted);
   font-weight: var(--text-body-weight);
+  text-decoration: line-through;
+}
+
+/* Each group is one card: its heading row, then the rows under a separator. */
+.card.open-work-group {
+  padding-block: 0;
+}
+
+.open-work-head,
+.open-work-group .disclosure-head {
+  padding-block: var(--space-8);
+}
+
+.open-work-head {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--control-height);
+  box-sizing: content-box;
+}
+
+@media (pointer: coarse) {
+  .open-work-head {
+    min-block-size: var(--control-touch-target);
+  }
+}
+
+.card.open-work-group .stack {
+  gap: 0;
+}
+
+.open-work-group .open-work-list {
+  border-block-start: 1px solid var(--color-separator);
+}
+
+/* A failed Clear done: its line under the heading row, by the button. */
+.open-work-group .disclosure-head > .field-error {
+  inline-size: 100%;
+}
+
+/* The day it was added or done, and its reminder, each with its icon. */
+.open-work-meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-16);
+  row-gap: var(--space-4);
+}
+
+.open-work-meta > span {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+/* One line high, so the icon sits on the first line when the words wrap. */
+.open-work-icon {
+  flex: none;
+  block-size: 1lh;
 }
 
 /* A Copy button keeps its word whole; the field beside it gives up the room. */
