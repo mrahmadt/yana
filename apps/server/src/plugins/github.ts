@@ -65,6 +65,40 @@ export function gitHubAddress(text: string): GitHubAddress | null {
 }
 
 type Fetch = typeof fetch;
+
+const NOT_FOUND = 'No repository, branch or folder was found at this address. Is it public?';
+
+// Requests to GitHub with the admin's key, when there is one, on its API only: that is what GitHub counts, and a file that
+// only the key can read stays unread. When GitHub refuses the key itself (an old one, or one that an organisation does not
+// allow), the read goes without it; a used up limit is no such refusal.
+export function gitHubFetch(key: () => Promise<string | null>, http: Fetch = fetch): Fetch {
+  return (async (url: string, init?: RequestInit) => {
+    const found = url.startsWith('https://api.github.com/') ? await key() : null;
+    if (!found) return http(url, init);
+    const response = await http(url, { ...init, headers: { ...init?.headers, authorization: `Bearer ${found}` } });
+    const refused =
+      response.status === 401 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') !== '0');
+    return refused ? http(url, { ...init, signal: AbortSignal.timeout(FETCH_TIMEOUT) }) : response;
+  }) as Fetch;
+}
+
+// What GitHub says of a key. `private`: a classic key that also reads private repositories, which everyone on the server
+// would then learn of. This request does not count against the limit.
+export async function checkGitHubKey(
+  key: string,
+  http: Fetch = fetch,
+): Promise<'ok' | 'refused' | 'private' | 'unknown'> {
+  const answer = await http('https://api.github.com/rate_limit', {
+    headers: { authorization: `Bearer ${key}`, 'user-agent': 'Yana' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => null);
+  if (answer?.status === 401) return 'refused';
+  if (!answer?.ok) return 'unknown';
+  const scopes = (answer.headers.get('x-oauth-scopes') ?? '').split(',').map((scope) => scope.trim());
+  return scopes.includes('repo') ? 'private' : 'ok';
+}
+
 type TreeEntry = { path: string; mode: string; type: string; size?: number };
 
 // The parts of a package that Yana does not use, by the names the plugin layouts give them.
@@ -109,7 +143,9 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
       throw new GitHubProblem('GitHub could not be reached. Try again later.');
     });
     if (response.status === 403 || response.status === 429)
-      throw new GitHubProblem('GitHub refused for now: it allows a few reads an hour without a key. Try again later.');
+      throw new GitHubProblem(
+        'GitHub refused for now: it limits how much this server may read in an hour. Try again later, or ask the admin to add or check the GitHub key in the plugin settings.',
+      );
     return response;
   };
   // The commit: the one given (Add, after the preview), or the branch's. A branch with "/" in its name is tried by its
@@ -133,7 +169,7 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
       branch = address.ref.length > 0 ? ref.join('/') : '';
       break;
     }
-    if (!sha) throw new GitHubProblem('No repository, branch or folder was found at this address. Is it public?');
+    if (!sha) throw new GitHubProblem(NOT_FOUND);
   }
   if (!COMMIT.test(sha)) throw new GitHubProblem('GitHub gave no commit for this address.');
 
@@ -167,6 +203,8 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
     ).catch(() => {
       throw new GitHubProblem('GitHub could not be reached. Try again later.');
     });
+    // Listed, but not there without the key: a private repository, of which nothing is said.
+    if (response.status === 404) throw new GitHubProblem(NOT_FOUND);
     if (!response.ok) throw new GitHubProblem(`GitHub answered ${response.status} for ${path}.`);
     return new Uint8Array(await response.arrayBuffer());
   };

@@ -156,6 +156,8 @@ export const serverSettings = pgTable('server_settings', {
   effort: jsonb('effort'),
   // Computer settings: the size of new computers, sleep after idle, browser protection.
   computers: jsonb('computers'),
+  // Plugin settings: whether the catalog is off.
+  plugins: jsonb('plugins'),
   updatedAt: timestamp('updated_at')
     .defaultNow()
     .$onUpdate(() => new Date())

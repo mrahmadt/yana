@@ -45,9 +45,10 @@ import type { Auth } from '../auth';
 import type { Config } from '../config';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
+import { GITHUB_KEY, SettingsStore } from '../settings/settings-store';
 import { AUTH, CONFIG } from '../tokens';
 import { PluginCatalogService } from './catalog';
-import { type GitHubAddress, GitHubProblem, gitHubAddress, previewGitHub, readGitHub } from './github';
+import { type GitHubAddress, GitHubProblem, gitHubAddress, gitHubFetch, previewGitHub, readGitHub } from './github';
 import { type Access, readServer, ServerProblem, serverAddress, signInOf, toolChanges } from './mcp';
 import { type AccountResult, type Clash, type PluginResult, PluginsService } from './plugins.service';
 import { type SignedIn, SignInService } from './sign-in';
@@ -96,8 +97,11 @@ export class PluginsController {
     @Inject(PluginsService) private readonly plugins: PluginsService,
     @Inject(SignInService) private readonly signIns: SignInService,
     @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
+    @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
+
+  private readonly gitHub = gitHubFetch(() => this.settings.secret(GITHUB_KEY));
 
   private get loopback() {
     return this.config.WEB_ALLOW_LOOPBACK === true;
@@ -359,7 +363,7 @@ export class PluginsController {
     const { address, ...at } = parseBody(GitHubAddressSchema, body);
     // A plugin picked from a list is read as one, also when its repository has a list too.
     const picked = at.commit || at.name ? at : null;
-    const read = await fromGitHub(address, (parsed) => previewGitHub(parsed, picked));
+    const read = await fromGitHub(address, (parsed) => previewGitHub(parsed, picked, this.gitHub));
     if ('plugins' in read) return read;
     return {
       ...read,
@@ -375,7 +379,7 @@ export class PluginsController {
   @Post('github')
   async gitHubAdd(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PluginView> {
     const input = parseBody(GitHubAddSchema, body);
-    const read = await fromGitHub(input.address, (parsed) => readGitHub(parsed, input));
+    const read = await fromGitHub(input.address, (parsed) => readGitHub(parsed, input, this.gitHub));
     return answer(
       await this.plugins.create(
         userOf(request),
