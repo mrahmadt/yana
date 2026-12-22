@@ -1,4 +1,11 @@
-import { type OwnPluginInput, PLUGINS_MAX, type PluginView, type QuestionAnswer, type ToolRule } from '@app/contracts';
+import {
+  type OwnPluginInput,
+  type PackageServer,
+  PLUGINS_MAX,
+  type PluginView,
+  type QuestionAnswer,
+  type ToolRule,
+} from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../db';
@@ -155,6 +162,7 @@ export class PluginsService {
       skills: skills
         .filter((skill) => skill.pluginId === row.id)
         .map(({ id, name, description, instructions, files }) => ({ id, name, description, instructions, files })),
+      ...(row.servers.length > 0 && { servers: row.servers }),
       assistants: uses.filter((use) => use.pluginId === row.id).map((use) => use.assistantId),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
@@ -534,7 +542,7 @@ export class PluginsService {
   async create(
     userId: string,
     input: { name: string; skills: (OwnPluginInput['skills'][number] & { files?: Record<string, string> })[] },
-    from?: { source: string; commit: string },
+    from?: { source: string; commit: string; servers: PackageServer[] },
   ): Promise<PluginResult> {
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`select 1 from "user" where id = ${userId} for no key update`);
@@ -548,9 +556,10 @@ export class PluginsService {
         .values({ userId, kind: from ? 'github' : 'own', name: input.name, ...from })
         .returning();
       if (!row) throw new Error('The plugin was not saved');
-      await tx
-        .insert(pluginSkills)
-        .values(input.skills.map((skill) => ({ ...skill, files: skill.files ?? {}, pluginId: row.id })));
+      if (input.skills.length > 0)
+        await tx
+          .insert(pluginSkills)
+          .values(input.skills.map((skill) => ({ ...skill, files: skill.files ?? {}, pluginId: row.id })));
       return { plugin: (await this.one(userId, row.id, tx)) as PluginView };
     });
   }
