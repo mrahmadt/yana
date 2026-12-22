@@ -7,6 +7,7 @@ import { SettingsPage, useSaved } from '../app/settings-pages';
 import { Loading } from '../components/loading';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, Switch } from '../components/ui';
+import { formatNumber } from '../i18n/format';
 import { OutLink } from '../i18n/links';
 
 const NEW_KEY = 'https://github.com/settings/personal-access-tokens/new';
@@ -49,10 +50,12 @@ export function PluginSettingsPage() {
       title={t('settings.pages.server.plugins')}
       intro={t('plugins.settings.intro')}
     >
-      {saved.isError ? (
-        <Notice tone="error">{errorText(saved.error)}</Notice>
-      ) : !saved.data ? (
-        <Loading label={t('plugins.settings.loading')} page />
+      {!saved.data ? (
+        saved.isError ? (
+          <Notice tone="error">{errorText(saved.error)}</Notice>
+        ) : (
+          <Loading label={t('plugins.settings.loading')} page />
+        )
       ) : (
         <div className="stack-24">
           <div className="stack-8">
@@ -79,16 +82,22 @@ export function PluginSettingsPage() {
           >
             <div className="stack-8">
               <h2>{t('plugins.settings.keyTitle')}</h2>
-              <p className="supporting">
-                {t(saved.data.gitHubKey ? 'plugins.settings.withKey' : 'plugins.settings.withoutKey')}
-              </p>
+              {saved.data.gitHubKey === 'refused' ? (
+                <Notice tone="error">{t('plugins.settings.refused')}</Notice>
+              ) : (
+                <p className="supporting">
+                  {saved.data.gitHubKey === 'saved'
+                    ? t('plugins.settings.withKey', { reads: formatNumber(5000) })
+                    : t('plugins.settings.withoutKey', { reads: formatNumber(60) })}
+                </p>
+              )}
               <p className="supporting">
                 <Trans i18nKey="plugins.settings.keyText" components={{ page: <OutLink href={NEW_KEY} /> }} />
               </p>
             </div>
             <Field
               label={t('plugins.settings.key')}
-              hint={saved.data.gitHubKey ? t('plugins.settings.keySavedHint') : undefined}
+              hint={saved.data.gitHubKey !== 'none' ? t('plugins.settings.keySavedHint') : undefined}
             >
               {(props) => (
                 <input
@@ -103,7 +112,7 @@ export function PluginSettingsPage() {
                 />
               )}
             </Field>
-            {saved.data.gitHubKey && (
+            {saved.data.gitHubKey !== 'none' && (
               <div>
                 <Button
                   variant="danger-outline"
