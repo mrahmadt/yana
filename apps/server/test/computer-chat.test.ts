@@ -578,8 +578,16 @@ describe('signing in with a login of the vault', () => {
     ai.script.push({ calls: [{ name: 'browser_act', args: { steps: signIn } }] });
     const mixed = await chat.ended(await chat.send('Sign in.'));
     expect(mixed.tools[0]?.status).toBe('failed');
-    expect(told()).toContain('GitHub asks the person each time: send its fill_login steps in a call of their own');
+    expect(told()).toContain(
+      'GitHub asks the person each time: send its password in a call that holds only this login’s fill_login steps',
+    );
     expect(fake.browsers.length).toBe(sent);
+
+    // The user name alone is typed without a card, with other steps too: the list shows it already.
+    ai.script.push({ calls: [{ name: 'browser_act', args: { steps: [signIn[0], signIn[2]] } }] });
+    expect((await chat.ended(await chat.send('Type my user name.'))).tools[0]?.status).toBe('done');
+    expect(fake.browsers.length).toBe(sent + 1);
+    sent = fake.browsers.length;
 
     // Alone: the card, then the typing after Allow.
     ai.script.push({ calls: [{ name: 'browser_act', args: { steps: fills } }] });
