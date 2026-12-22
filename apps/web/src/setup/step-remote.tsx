@@ -155,6 +155,8 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings, justSaved = fa
         : await call('save', 'PUT', '/api/remote', { mode: 'local' });
     if (next) {
       setChanging(false);
+      // The address as the server keeps it.
+      if (next.mode === 'custom') setCustomUrl(next.customUrl ?? '');
       if (!viaCloud) onNext();
     }
   };

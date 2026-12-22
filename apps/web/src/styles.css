@@ -3174,7 +3174,11 @@ a {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-8) var(--space-16);
+  row-gap: var(--space-8);
+}
+
+.save-bar-row [role="status"] > * {
+  margin-inline-start: var(--space-16);
 }
 
 @media (max-width: 47.99rem) {

@@ -36,6 +36,7 @@ import { AppShell } from './app/shell';
 import { ServerUsagePage, SpaceUsagePage } from './app/usage-page';
 import { VaultRoute } from './app/vault-page';
 import { SignInPage } from './pages/sign-in';
+import { SignOutPage } from './pages/sign-out';
 import { AssistantPluginsPage } from './plugins/assistant-plugins';
 import { PluginPage } from './plugins/plugin-page';
 import { PluginsPage } from './plugins/plugins-page';
@@ -57,6 +58,7 @@ function App() {
     <Routes>
       <Route path="/setup" element={<SetupPage />} />
       <Route path="/sign-in" element={<SignInPage />} />
+      <Route path="/sign-out" element={<SignOutPage />} />
       <Route path="/plugin-sign-in" element={<SignInBackPage />} />
       <Route element={<AppShell />}>
         <Route index element={<SpaceHome />} />
@@ -135,10 +137,10 @@ function App() {
           <Route path="server">
             <Route path="people" element={<PeoplePage />} />
             <Route path="details" element={<ServerDetailsPage />} />
-            <Route path="ai" element={<StepPage step="ai" />} />
-            <Route path="memory" element={<StepPage step="memory" />} />
-            <Route path="search" element={<StepPage step="search" />} />
-            <Route path="remote" element={<StepPage step="remote" />} />
+            <Route path="ai" element={<StepPage key="ai" step="ai" />} />
+            <Route path="memory" element={<StepPage key="memory" step="memory" />} />
+            <Route path="search" element={<StepPage key="search" step="search" />} />
+            <Route path="remote" element={<StepPage key="remote" step="remote" />} />
             <Route path="effort" element={<EffortPage />} />
             <Route path="computers" element={<ComputerSettingsPage />} />
             <Route path="places" element={<ServerPlacesPage />} />
