@@ -54,6 +54,21 @@ export function handler(service: Computers, secret: string) {
           };
         return { status: 200, body: await service.run(id, spec, signal) };
       }
+      if (method === 'POST' && action === 'jobs') {
+        const { op, ids } = (body ?? {}) as { op?: unknown; ids?: unknown };
+        if (
+          !(op === 'state' || op === 'read' || op === 'stop' || op === 'remove') ||
+          !Array.isArray(ids) ||
+          !ids.every(isId) ||
+          ids.length < 1 ||
+          ids.length > (op === 'read' ? 1 : 200)
+        )
+          return {
+            status: 400,
+            body: { error: 'bad-request', message: 'Send op: state, read, stop or remove, and ids' },
+          };
+        return { status: 200, body: await service.jobs(id, { op, ids }) };
+      }
       if (method === 'POST' && action === 'file') {
         if (Buffer.byteLength(JSON.stringify(body)) > 120_000)
           return {
@@ -190,7 +205,15 @@ function parseRun(body: unknown): RunSpec | null {
   if (typeof env !== 'object' || Array.isArray(env)) return null;
   for (const [key, one] of Object.entries(env))
     if (!/^[A-Z][A-Z0-9_]*$/.test(key) || typeof one !== 'string' || one.includes('\0')) return null;
-  return { runId: value.runId, command, cwd, timeoutSeconds: Number(timeoutSeconds), timeZone, env };
+  return {
+    runId: value.runId,
+    command,
+    cwd,
+    timeoutSeconds: Number(timeoutSeconds),
+    timeZone,
+    env,
+    ...(value.job === true && { job: true }),
+  };
 }
 
 const FILE_OPS = new Set(['read', 'write', 'edit', 'list', 'search']);

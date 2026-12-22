@@ -1244,6 +1244,19 @@
       "stopping": "Stopping…",
       "stopped": "Stopped"
     },
+    "job": {
+      "finished": "Finished in the background: {{command}}",
+      "failed": "Didn’t succeed in the background: {{command}}",
+      "lost": "Lost in the background: {{command}}",
+      "lostWhy": "The computer stopped or restarted before it was done",
+      "done": "Finished",
+      "notDone": "Didn’t succeed",
+      "stopLabel": "Stop this background job",
+      "outputSoFar": "Its output when it went to the background",
+      "justStarted": "less than a minute",
+      "minutes": "{{minutes}} min",
+      "hours": "{{hours}} h {{minutes}} min"
+    },
     "askedCount_one": "Asked {{count}} assistant",
     "askedCount_other": "Asked {{count}} assistants",
     "answeringNow": "Answering now…",
@@ -1807,6 +1820,8 @@
       },
       "start": "Start",
       "stop": "Stop",
+      "jobs_one": "{{count}} background job is running. Stopping, restarting or rebuilding the computer ends it.",
+      "jobs_other": "{{count}} background jobs are running. Stopping, restarting or rebuilding the computer ends them.",
       "loading": "Loading the computer…",
       "alwaysOn": "Always on",
       "alwaysOnText": "The computer does not go to sleep when it is not used, so long jobs and servers keep running. It keeps its memory all the time.",
