@@ -14,7 +14,8 @@ import {
 } from '../db/schema';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
-import { type Headers, type ServerTool, slugFor } from './mcp';
+import { type Access, type Headers, type ServerTool, slugFor } from './mcp';
+import { type SignedIn, SignInService } from './sign-in';
 import type { SkillLine } from './skills';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -33,6 +34,7 @@ export class PluginsService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(SECRET_BOX) private readonly box: SecretBox,
+    @Inject(SignInService) private readonly signIns: SignInService,
   ) {}
 
   // `id`: only that plugin.
@@ -79,6 +81,8 @@ export class PluginsService {
         pluginId: pluginAccounts.pluginId,
         label: pluginAccounts.label,
         hasKey: sql<boolean>`${pluginAccounts.headers} is not null`,
+        signIn: sql<boolean>`${pluginAccounts.signIn} is not null`,
+        needsSignIn: pluginAccounts.needsSignIn,
       })
       .from(pluginAccounts)
       .where(inArray(pluginAccounts.pluginId, ids))
@@ -103,7 +107,7 @@ export class PluginsService {
             address: server.address,
             accounts: accounts
               .filter((account) => account.pluginId === row.id)
-              .map(({ id, label, hasKey }) => ({ id, label, hasKey })),
+              .map(({ id, label, hasKey, signIn, needsSignIn }) => ({ id, label, hasKey, signIn, needsSignIn })),
             serverName: server.serverName,
             lastError: server.lastError,
             lastErrorAt: server.lastErrorAt?.toISOString() ?? null,
@@ -160,7 +164,7 @@ export class PluginsService {
   // A server plugin, with the tools read from it. Under the person's row lock, as `create`.
   async addServer(
     userId: string,
-    input: { name: string; address: string; headers: Headers | null; tools: ServerTool[] },
+    input: { name: string; address: string; headers: Headers | null; signIn?: SignedIn; tools: ServerTool[] },
   ): Promise<PluginResult> {
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`select 1 from "user" where id = ${userId} for no key update`);
@@ -176,9 +180,11 @@ export class PluginsService {
         .returning();
       if (!row) throw new Error('The plugin was not saved');
       await tx.insert(pluginServers).values({ pluginId: row.id, address: input.address, serverName: input.name });
-      await tx
-        .insert(pluginAccounts)
-        .values({ pluginId: row.id, headers: input.headers ? this.box.sealJson(input.headers) : null });
+      await tx.insert(pluginAccounts).values({
+        pluginId: row.id,
+        headers: input.headers ? this.box.sealJson(input.headers) : null,
+        signIn: input.signIn ? this.box.sealJson(input.signIn) : null,
+      });
       if (input.tools.length > 0)
         await tx.insert(pluginTools).values(
           input.tools.map((tool) => ({
@@ -263,9 +269,19 @@ export class PluginsService {
 
   // An account of a server as a call reaches it (no id: its oldest): only while the server is the person's and the
   // assistant uses it. Null otherwise.
-  async accountFor(userId: string, assistantId: string, pluginId: string, accountId: string | null) {
+  async accountFor(
+    userId: string,
+    assistantId: string,
+    pluginId: string,
+    accountId: string | null,
+  ): Promise<{ address: string; access: Access } | null> {
     const [row] = await this.db
-      .select({ address: pluginServers.address, headers: pluginAccounts.headers })
+      .select({
+        id: pluginAccounts.id,
+        address: pluginServers.address,
+        headers: pluginAccounts.headers,
+        signIn: sql<boolean>`${pluginAccounts.signIn} is not null`,
+      })
       .from(pluginAccounts)
       .innerJoin(pluginServers, eq(pluginServers.pluginId, pluginAccounts.pluginId))
       .innerJoin(plugins, eq(plugins.id, pluginAccounts.pluginId))
@@ -283,17 +299,33 @@ export class PluginsService {
       .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id))
       .limit(1);
     if (!row) return null;
-    return { address: row.address, headers: row.headers ? this.box.openJson<Headers>(row.headers) : {} };
+    return { address: row.address, access: await this.accessOf(row) };
   }
 
-  // The key values of the accounts of the servers an assistant uses, to take out of what tools give the model.
+  // How a connection to an account proves who it is: its key, or its sign-in (refreshed when due).
+  private async accessOf(row: { id: string; headers: string | null; signIn: boolean }): Promise<Access> {
+    if (row.signIn) return (await this.signIns.accountAccess(row.id)) ?? { headers: {} };
+    return { headers: row.headers ? this.box.openJson<Headers>(row.headers) : {} };
+  }
+
+  // The key values and tokens of the accounts of the servers an assistant uses, to take out of what tools give the
+  // model.
   async serverSecrets(assistantId: string): Promise<string[]> {
     const rows = await this.db
-      .select({ headers: pluginAccounts.headers })
+      .select({ headers: pluginAccounts.headers, signIn: pluginAccounts.signIn })
       .from(pluginAccounts)
       .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, pluginAccounts.pluginId))
       .where(eq(assistantPlugins.assistantId, assistantId));
     return rows.flatMap((row) => {
+      if (row.signIn)
+        try {
+          const { tokens, client } = this.box.openJson<SignedIn>(row.signIn);
+          return [tokens.access_token, tokens.refresh_token, client.client_secret].filter(
+            (value): value is string => typeof value === 'string' && value.length >= 8,
+          );
+        } catch {
+          return [];
+        }
       if (!row.headers) return [];
       try {
         return Object.values(this.box.openJson<Headers>(row.headers)).flatMap((value) => [
@@ -306,11 +338,16 @@ export class PluginsService {
     });
   }
 
-  // A server of the person's, to read again: its address, and the key of its oldest account. Null when it is not
+  // A server of the person's, to read again: its address, and the access of its oldest account. Null when it is not
   // theirs.
-  async ownServer(userId: string, pluginId: string) {
+  async ownServer(userId: string, pluginId: string): Promise<{ address: string; access: Access } | null> {
     const [row] = await this.db
-      .select({ address: pluginServers.address, headers: pluginAccounts.headers })
+      .select({
+        id: pluginAccounts.id,
+        address: pluginServers.address,
+        headers: pluginAccounts.headers,
+        signIn: sql<boolean>`${pluginAccounts.signIn} is not null`,
+      })
       .from(pluginServers)
       .innerJoin(plugins, eq(plugins.id, pluginServers.pluginId))
       .innerJoin(pluginAccounts, eq(pluginAccounts.pluginId, pluginServers.pluginId))
@@ -318,7 +355,21 @@ export class PluginsService {
       .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id))
       .limit(1);
     if (!row) return null;
-    return { address: row.address, headers: row.headers ? this.box.openJson<Headers>(row.headers) : {} };
+    return { address: row.address, access: await this.accessOf(row) };
+  }
+
+  // A new sign-in of an account (its sign-in expired, or it had a key): its key is no longer sent.
+  async signInAgain(userId: string, pluginId: string, accountId: string, signIn: SignedIn): Promise<AccountResult> {
+    return this.db.transaction(async (tx) => {
+      const accounts = await this.accountsLocked(tx, userId, pluginId);
+      if (!accounts?.some((account) => account.id === accountId)) return { error: 'gone' as const };
+      await tx
+        .update(pluginAccounts)
+        .set({ signIn: this.box.sealJson(signIn), headers: null, needsSignIn: false })
+        .where(eq(pluginAccounts.id, accountId));
+      await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
+      return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
+    });
   }
 
   // A server's accounts, oldest first, under the plugin's row lock; null when it is not the person's.
@@ -341,7 +392,7 @@ export class PluginsService {
   async addAccount(
     userId: string,
     pluginId: string,
-    input: { label: string; headers: Headers | null; firstLabel?: string },
+    input: { label: string; headers: Headers | null; signIn?: SignedIn; firstLabel?: string },
   ): Promise<AccountResult> {
     return this.db.transaction(async (tx) => {
       const accounts = await this.accountsLocked(tx, userId, pluginId);
@@ -358,6 +409,7 @@ export class PluginsService {
         pluginId,
         label: input.label,
         headers: input.headers ? this.box.sealJson(input.headers) : null,
+        signIn: input.signIn ? this.box.sealJson(input.signIn) : null,
       });
       await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
       return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
