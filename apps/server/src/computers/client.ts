@@ -34,6 +34,7 @@ export type RunResult = {
 };
 
 export type ScreenAction = { action: string } & Record<string, unknown>;
+export type CardDetail = 'number' | 'expiry' | 'month' | 'year' | 'cvc' | 'name' | 'postal_code';
 // The browser tools' requests and answers (the computer service's browser.ts).
 export type BrowserStep =
   | { kind: 'click'; ref: string }
@@ -43,7 +44,15 @@ export type BrowserStep =
   | { kind: 'upload'; ref: string; paths: string[] }
   | { kind: 'answer'; choice: 'ok' | 'cancel'; text?: string }
   // A value of the vault, typed by the computer service into the field; never written by the model.
-  | { kind: 'secret'; ref: string; value: string; sites: string[]; hidden: boolean };
+  | {
+      kind: 'secret';
+      ref: string;
+      value: string;
+      sites: string[];
+      hidden: boolean;
+      code?: boolean;
+      card?: CardDetail;
+    };
 export type BrowserRequest =
   | { tool: 'open'; url: string }
   | { tool: 'read'; query?: string }

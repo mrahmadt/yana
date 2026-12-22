@@ -623,7 +623,6 @@ function ItemPage({
         ) : (
           <>
             <Who item={item} assistants={assistants} spaceName={spaceName} />
-            {item.kind !== 'apiKey' && <p className="supporting">{t('vault.access.later')}</p>}
           </>
         )}
       </section>
@@ -1156,7 +1155,7 @@ function Who({ item, assistants, spaceName }: { item: VaultItem; assistants: Ass
             ? t('vault.access.allExcept', { names: names(kept) })
             : t('vault.access.none')}
       </p>
-      <p>{item.ask ? t('vault.access.askText') : t('vault.access.freeText')}</p>
+      <p>{item.ask || item.kind === 'card' ? t('vault.access.askText') : t('vault.access.freeText')}</p>
     </>
   );
 }
@@ -1254,23 +1253,26 @@ function AccessDialog({
             </fieldset>
           )}
         </fieldset>
-        <fieldset className="plain-fieldset stack-8">
-          <legend className="label">{t('vault.access.when')}</legend>
-          <label className="choice">
-            <input type="radio" name={`${ids}-ask`} checked={!ask} onChange={() => setAsk(false)} />
-            <span className="tight">
-              <span className="label">{t('vault.access.free')}</span>
-              <span className="supporting">{t('vault.access.freeHint')}</span>
-            </span>
-          </label>
-          <label className="choice">
-            <input type="radio" name={`${ids}-ask`} checked={ask} onChange={() => setAsk(true)} />
-            <span className="tight">
-              <span className="label">{t('vault.access.ask')}</span>
-              <span className="supporting">{t('vault.access.askHint')}</span>
-            </span>
-          </label>
-        </fieldset>
+        {/* A card asks every time, whatever is chosen here. */}
+        {item.kind !== 'card' && (
+          <fieldset className="plain-fieldset stack-8">
+            <legend className="label">{t('vault.access.when')}</legend>
+            <label className="choice">
+              <input type="radio" name={`${ids}-ask`} checked={!ask} onChange={() => setAsk(false)} />
+              <span className="tight">
+                <span className="label">{t('vault.access.free')}</span>
+                <span className="supporting">{t('vault.access.freeHint')}</span>
+              </span>
+            </label>
+            <label className="choice">
+              <input type="radio" name={`${ids}-ask`} checked={ask} onChange={() => setAsk(true)} />
+              <span className="tight">
+                <span className="label">{t('vault.access.ask')}</span>
+                <span className="supporting">{t('vault.access.askHint')}</span>
+              </span>
+            </label>
+          </fieldset>
+        )}
         <div className="row spread vault-foot">
           <button type="button" className="button quiet" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
