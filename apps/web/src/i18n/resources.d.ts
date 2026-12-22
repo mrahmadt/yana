@@ -35,6 +35,8 @@ export default interface Resources {
       "computer": {
         "alwaysOn": "Always on",
         "alwaysOnText": "The computer does not go to sleep when it is not used, so long jobs and servers keep running. It keeps its memory all the time.",
+        "jobs_one": "{{count}} background job is running. Stopping, restarting or rebuilding the computer ends it.",
+        "jobs_other": "{{count}} background jobs are running. Stopping, restarting or rebuilding the computer ends them.",
         "loading": "Loading the computer…",
         "off": {
           "docker": "Computers are off on this server: Docker is not running.",
@@ -310,6 +312,19 @@ export default interface Resources {
       "deviceSampleFailed": "This device could not read the sample.",
       "exitCode": "Exit code {{code}}",
       "failed": "This reply failed.",
+      "job": {
+        "done": "Finished",
+        "failed": "Didn’t succeed in the background: {{command}}",
+        "finished": "Finished in the background: {{command}}",
+        "hours": "{{hours}} h {{minutes}} min",
+        "justStarted": "less than a minute",
+        "lost": "Lost in the background: {{command}}",
+        "lostWhy": "The computer stopped or restarted before it was done",
+        "minutes": "{{minutes}} min",
+        "notDone": "Didn’t succeed",
+        "outputSoFar": "Its output when it went to the background",
+        "stopLabel": "Stop this background job"
+      },
       "joined": "Added to the current task",
       "jumpToLatest": "Jump to latest",
       "keepGoing": "Keep going",

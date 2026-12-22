@@ -6,7 +6,7 @@ import {
   Logger,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, asc, eq, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
@@ -15,6 +15,7 @@ import {
   assistants,
   chats,
   computerCalls,
+  computerJobs,
   computerRemovals,
   computers,
   messages,
@@ -31,6 +32,8 @@ import {
   type ComputerClient,
   ComputerServiceError,
   computerClient,
+  type JobAnswer,
+  type JobOp,
   type RunResult,
   type RunSpec,
   type ScreenAction,
@@ -122,7 +125,11 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     if (row?.state === 'problem') return { ...base, state: 'problem', problem: row.problem };
     const live = await this.client.one(assistantId).catch(() => null);
     if (!live) return { ...base, state: 'off', off: 'unreachable' };
-    return { ...base, state: !live.exists ? 'none' : live.running ? 'ready' : 'asleep' };
+    const [running] = await this.db
+      .select({ n: count() })
+      .from(computerJobs)
+      .where(and(eq(computerJobs.assistantId, assistantId), eq(computerJobs.status, 'running')));
+    return { ...base, state: !live.exists ? 'none' : live.running ? 'ready' : 'asleep', jobs: running?.n ?? 0 };
   }
 
   // Makes or wakes the assistant's computer and waits until it is ready. A start that fails for a lasting reason is
@@ -289,6 +296,11 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
           }),
       signal,
     );
+  }
+
+  // The background jobs on the assistant's computer. It is not woken for them: asleep, it has none.
+  jobs(assistantId: string, op: JobOp, ids: string[]): Promise<JobAnswer> {
+    return this.need().jobs(assistantId, op, ids);
   }
 
   // One of the file tools on the assistant's computer: the program's answer, `ok` with the result or `ok: false` with
@@ -606,7 +618,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     const { sleepAfterMinutes } = await this.serverSettings.computers();
     const idleBefore = Date.now() - sleepAfterMinutes * MINUTE_MS;
     const ids = listed.map((each) => each.assistantId);
-    const [known, waiting, rows, needed] = await Promise.all([
+    const [known, waiting, rows, needed, jobs] = await Promise.all([
       this.db
         .select({ id: assistants.id, enabled: assistants.computer, alwaysOn: assistants.alwaysOn })
         .from(assistants)
@@ -629,8 +641,13 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
             inArray(chats.assistantId, ids),
           ),
         ),
+      // So does a background job that runs.
+      this.db
+        .selectDistinct({ id: computerJobs.assistantId })
+        .from(computerJobs)
+        .where(and(eq(computerJobs.status, 'running'), inArray(computerJobs.assistantId, ids))),
     ]);
-    const needsYou = new Set(needed.map((row) => row.id));
+    const needsYou = new Set([...needed, ...jobs].map((row) => row.id));
     const assistantsById = new Map(known.map((row) => [row.id, row]));
     const removing = new Set(waiting.map((row) => row.id));
     const rowsById = new Map(rows.map((row) => [row.assistantId, row]));
