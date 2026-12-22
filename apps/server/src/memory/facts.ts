@@ -1,6 +1,6 @@
 import type { MemorySettings, ModelRef, ToolCall } from '@app/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, asc, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AiService, type UsageMeta } from '../ai/ai.service';
 import type { Db } from '../db';
@@ -329,7 +329,9 @@ export class FactsService {
           isNull(messages.routine),
           lt(messages.seq, reply.seq),
           // In a group's chat, the member's own reply before it: it learns from what the person wrote since.
+          // Not one that failed: what the person wrote before it is still to be learned from.
           reply.assistantId ? eq(messages.assistantId, reply.assistantId) : undefined,
+          reply.assistantId ? ne(messages.status, 'failed') : undefined,
           // A reply that handed its task on to a later one is part of the same exchange.
           sql`not exists (select 1 from messages later where later.continues = ${messages.id})`,
         ),
