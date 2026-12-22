@@ -26,7 +26,7 @@ export function SaveBar({
   onSave?: () => void;
 }) {
   const { t } = useTranslation();
-  // The app's own redirects replace the page, as after a delete or signing out: they are not held.
+  // The app's own redirects replace the page, as after a delete: they are not held.
   const blocker = useBlocker(
     ({ currentLocation, nextLocation, historyAction }) =>
       dirty && historyAction !== 'REPLACE' && currentLocation.pathname !== nextLocation.pathname,

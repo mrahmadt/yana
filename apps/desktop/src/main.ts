@@ -88,6 +88,23 @@ app.on('web-contents-created', (_event, contents) => {
     openOutside(url);
     return { action: 'deny' };
   });
+  // The page has unsaved changes (its save bar). Electron shows no question of its own: it would refuse to quit, reload
+  // or change the server without a word.
+  contents.on('will-prevent-unload', (event) => {
+    const window = BrowserWindow.fromWebContents(contents);
+    if (!window) return;
+    const choice = dialog.showMessageBoxSync(window, {
+      type: 'question',
+      message: text('saveBar.leaveTitle'),
+      detail: text('saveBar.leaveText'),
+      buttons: [text('saveBar.discard'), text('saveBar.keep')],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    // Here preventDefault lets the page go.
+    if (choice === 0) event.preventDefault();
+    else quitting = false;
+  });
   contents.on('will-attach-webview', (event) => event.preventDefault());
 });
 
@@ -201,22 +218,6 @@ function openWindow(first?: ConnectStart, hidden = false): void {
         mainWindow.setFullScreen(false);
       } else mainWindow.hide();
     }
-  });
-  // The page has unsaved changes (its save bar). Electron shows no question of its own: it would refuse to quit, reload
-  // or change the server without a word.
-  mainWindow.webContents.on('will-prevent-unload', (event) => {
-    if (!mainWindow) return;
-    const choice = dialog.showMessageBoxSync(mainWindow, {
-      type: 'question',
-      message: text('saveBar.leaveTitle'),
-      detail: text('saveBar.leaveText'),
-      buttons: [text('saveBar.discard'), text('saveBar.keep')],
-      defaultId: 1,
-      cancelId: 1,
-    });
-    // Here preventDefault lets the page go.
-    if (choice === 0) event.preventDefault();
-    else quitting = false;
   });
   // The server did not load (off, another network, a wrong certificate): the app's page says so and offers Retry.
   mainWindow.webContents.on('did-fail-load', (_event, code, _description, address, isMainFrame) => {

@@ -25,7 +25,6 @@ import {
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
-import { authClient } from '../auth';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { MenuButton } from '../components/overlay';
@@ -63,11 +62,7 @@ export function AccountMenu({ me }: { me: Me }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [theme, setTheme] = useState<Theme>(savedTheme);
-  const signOut = async () => {
-    await authClient.signOut();
-    navigate('/sign-in', { replace: true });
-    window.location.reload();
-  };
+  const signOut = () => navigate('/sign-out', { state: { signOut: true } });
   return (
     <MenuButton
       label={t('sidebar.accountMenu', { name: me.user.name })}
