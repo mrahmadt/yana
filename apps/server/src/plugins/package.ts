@@ -17,6 +17,9 @@ type Raw = Record<string, unknown>;
 const record = (value: unknown): Raw | null =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Raw) : null;
 
+// A name on one line, as the database takes it (no half of a character, which JSON can hold).
+const nameOf = (text: string) => plain(text.toWellFormed(), 63).toWellFormed();
+
 // The JSON object in a file's text; null when it holds none.
 export function objectIn(text: string | null): Raw | null {
   try {
@@ -28,7 +31,7 @@ export function objectIn(text: string | null): Raw | null {
 
 export function packageName(manifest: Raw | null): string {
   const name = [manifest?.displayName, manifest?.name].find((each) => typeof each === 'string' && each.trim());
-  return typeof name === 'string' ? plain(name, 64) : '';
+  return typeof name === 'string' ? nameOf(name) : '';
 }
 
 // A server as Yana can use it: its address, and the header it takes a key in when the package leaves the key to the
@@ -37,7 +40,7 @@ export function packageName(manifest: Raw | null): string {
 // it comes back to another app's address.
 function serverOf(name: string, raw: unknown): PackageServer {
   const server = record(raw) ?? {};
-  const shown = plain(name, 64);
+  const shown = nameOf(name);
   if (server.type === 'stdio' || typeof server.command === 'string') return { name: shown, problem: 'local' };
   const text = typeof server.url === 'string' ? server.url.trim() : '';
   if (!text || text.includes('${')) return { name: shown, problem: 'incomplete' };
@@ -45,7 +48,7 @@ function serverOf(name: string, raw: unknown): PackageServer {
   if (!address) return { name: shown, problem: 'address' };
   const keyed = Object.entries(record(server.headers) ?? {}).filter(([, value]) => String(value).includes('${'));
   const header = keyed.length === 1 ? keyed[0]?.[0] : undefined;
-  return { name: shown, address: address.href, ...(header && { header: header.slice(0, 100) }) };
+  return { name: shown, address: address.href, ...(header && /^[A-Za-z0-9-]{1,100}$/.test(header) && { header }) };
 }
 
 // The servers of a package, each address once.

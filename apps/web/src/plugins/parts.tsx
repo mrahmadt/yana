@@ -1,4 +1,4 @@
-import { type PluginToolView, TOOL_RULES, type ToolRule } from '@app/contracts';
+import { type PluginToolView, type PluginView, TOOL_RULES, type ToolRule } from '@app/contracts';
 import { BadgeCheck, GitBranch, Pencil, Server, Users } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -34,6 +34,20 @@ export function Contents({ plugin }: { plugin: CatalogPlugin }) {
     tools > 0 && t('plugins.toolCount', { count: tools }),
   ].filter(Boolean);
   return <>{parts.join(' · ')}</>;
+}
+
+// What one of the person's plugins holds: a server's tools, or "2 skills · 4 servers".
+export function useHolds() {
+  const { t } = useTranslation();
+  return (plugin: PluginView) =>
+    plugin.tools
+      ? t('plugins.toolCount', { count: plugin.tools.filter((tool) => !tool.leftOut).length })
+      : [
+          plugin.skills.length > 0 && t('plugins.skillCount', { count: plugin.skills.length }),
+          plugin.servers && t('plugins.serverCount', { count: plugin.servers.length }),
+        ]
+          .filter(Boolean)
+          .join(' · ');
 }
 
 // A server's tools: each with what it does, whether it says it only reads, and why one is left out. With `onRule`, a
