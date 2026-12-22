@@ -228,7 +228,19 @@ export const NoteInputSchema = z.object({
 export type NoteInput = z.input<typeof NoteInputSchema>;
 
 // Names the computer itself needs; a variable must not replace them.
-const SYSTEM_VARIABLES = new Set(['PATH', 'HOME', 'USER', 'SHELL', 'PWD', 'LANG', 'TERM', 'TMPDIR', 'HOSTNAME']);
+const SYSTEM_VARIABLES = new Set([
+  'PATH',
+  'HOME',
+  'USER',
+  'SHELL',
+  'PWD',
+  'LANG',
+  'TERM',
+  'TMPDIR',
+  'HOSTNAME',
+  'TZ',
+  'DISPLAY',
+]);
 
 // The problem with a command variable's name, or null.
 export function variableNameProblem(name: string): VaultProblem | null {

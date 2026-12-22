@@ -90,6 +90,7 @@ async function startFakeComputers() {
     dropped: 0,
     holding: false,
     afterRun: undefined as (() => Promise<void>) | undefined,
+    envFile: '',
   };
   const server = createServer(async (request, response) => {
     const send = (status: number, body?: unknown) => {
@@ -119,6 +120,18 @@ async function startFakeComputers() {
     }
     if (action === 'file') {
       state.files.push(body);
+      // A file that holds a value of the vault, read back.
+      if (body.op === 'read' && String(body.path).endsWith('.env'))
+        return send(200, {
+          ok: true,
+          path: body.path,
+          kind: 'text',
+          lines: `1\tTOKEN=${state.envFile}`,
+          from: 1,
+          to: 1,
+          totalLines: 1,
+          version: 'v1',
+        });
       return send(200, { ok: true, path: body.path, created: true, bytes: 5, version: 'v1' });
     }
     if (action === 'screen-act') {
@@ -399,6 +412,17 @@ describe('the vault’s variables in commands', () => {
     );
     expect(rows.rows.length).toBeGreaterThan(4);
     for (const value of [TOKEN, CHANGED, NOTION, btoa(CHANGED)]) expect(JSON.stringify(rows.rows)).not.toContain(value);
+    // A file read back that holds the value: hidden for the model and in the saved step.
+    fake.envFile = CHANGED;
+    ai.script.push({ calls: [{ name: 'computer_read', args: { path: '.env' } }] });
+    await chat.ended(await chat.send('Read the .env file.'));
+    const read = ai.requests.at(-1)?.messages.findLast((message) => message.role === 'tool')?.content ?? '';
+    expect(read).toContain('TOKEN=[hidden]');
+    const steps = await yana.db.pool.query(
+      `select count(*)::int as n from dbos.operation_outputs where output like $1`,
+      [`%${CHANGED}%`],
+    );
+    expect(steps.rows[0].n).toBe(0);
     // A value the model writes into a command itself is hidden in the command's line.
     ai.script.push({ calls: [{ name: 'computer_run', args: { command: `echo ${CHANGED}` } }] });
     const third = await chat.ended(await chat.send('Echo it.'));
