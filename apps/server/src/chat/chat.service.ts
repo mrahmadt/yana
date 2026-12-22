@@ -26,7 +26,7 @@ import type {
   SummaryMark,
   ToolCall,
 } from '@app/contracts';
-import { teamLabels as labelsOf, MESSAGE_IMAGES_MAX, mentionsIn, QUOTE_MAX } from '@app/contracts';
+import { askedIn, teamLabels as labelsOf, MESSAGE_IMAGES_MAX, QUOTE_MAX } from '@app/contracts';
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
@@ -80,6 +80,7 @@ import { drawPages } from '../files/pdf';
 import { type Fact, FactsService, factLine, type LearnJob } from '../memory/facts';
 import { MemoryService } from '../memory/memory.service';
 import { charsOf, NOTES_MAX_CHARS } from '../memory/notes';
+import { looksLikeSecret } from '../memory/secret-like';
 import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/open-work.service';
 import { openWorkTools } from '../open-work/tools';
 import { PlacesService } from '../places/places.service';
@@ -149,6 +150,7 @@ import {
   dayOf,
   FORMER_MEMBER,
   fitConversation,
+  givenInGroup,
   instructionsFor,
   MEMORY_GUIDE,
   type OpenWorkLine,
@@ -163,6 +165,7 @@ import {
 } from './instructions';
 import { messageView } from './message-view';
 import { practiceTools } from './practice-tool';
+import { chosenIn, SELECTOR_HISTORY, selectorRequest } from './selector';
 import {
   multiplierOf,
   newestLines,
@@ -559,6 +562,10 @@ const openable = (call: { name: string; status: string; links?: { url: string }[
 // For the database: a text that may hold a web address, written out or as a dot between two characters.
 const MAY_HOLD_ADDRESS = '(://|[^[:space:]]\\.[^[:space:]])';
 
+// Choosing who answers a group's message: how long the choice may take before the member that answered last answers,
+// and its output, with room for a model that thinks first.
+const SELECT_MS = 6000;
+const SELECT_OUTPUT_TOKENS = 800;
 // PostgreSQL's code for a row that breaks a unique index, here the one reply in progress of a chat.
 const isUniqueViolation = (error: unknown) => kindOf(error) === '23505';
 // Two transitions of one chat at once, as Send and Keep going from two tabs: one is refused as still replying.
@@ -756,7 +763,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (replyTo && !saved.groupId) throw new BadRequestException('Only a message to a group answers a reply.');
     if (saved.groupId && fileIds.length > 0) throw new BadRequestException('A group’s chat takes no files yet.');
     // In a group: who answers, the first of them now and each of the others when the one before it ends.
-    const turns = saved.groupId ? await this.turns(saved.id, saved.groupId, text, replyTo) : null;
+    const turns = saved.groupId ? await this.turns(saved, saved.groupId, text, replyTo) : null;
     const chat = turnOf(saved, turns?.speakers[0]);
     if (!chat) throw new BadRequestException(NO_MEMBERS);
     const model = await this.model(chat);
@@ -828,7 +835,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         const saved = await tx
           .insert(messages)
           .values([
-            { chatId: chat.id, role: 'user', text, ...(turns && { speakers: turns.speakers, quote: turns.quote }) },
+            {
+              chatId: chat.id,
+              role: 'user',
+              text,
+              ...(turns && { speakers: turns.speakers, quote: turns.quote, chosen: turns.chosen || null }),
+            },
             {
               id: run.id,
               chatId: chat.id,
@@ -1978,22 +1990,24 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // A group's members, in their order.
   private membersOf(groupId: string, db: Reader = this.db) {
     return db
-      .select({ id: assistants.id, name: assistants.name })
+      .select({ id: assistants.id, name: assistants.name, about: assistants.about })
       .from(groupMembers)
       .innerJoin(assistants, eq(assistants.id, groupMembers.assistantId))
       .where(eq(groupMembers.groupId, groupId))
       .orderBy(asc(groupMembers.position));
   }
 
-  // Who answers a message to a group, in order: the members it names with "@"; else the writer of the reply it
-  // answers (Reply); else the member that answered last, or the first member where none has. `quote`: that reply.
+  // Who answers a message to a group, in order: the members it names with "@" ("@everyone": all of them); else the
+  // writer of the reply it answers (Reply); else the members that Yana chooses (`chosen`); else the member that
+  // answered last, or the first member where none has. `quote`: the reply it answers.
   private async turns(
-    chatId: string,
+    chat: SavedChat,
     groupId: string,
     text: string,
     replyTo?: string,
-  ): Promise<{ speakers: string[]; quote: MessageQuote | null }> {
+  ): Promise<{ speakers: string[]; quote: MessageQuote | null; chosen: boolean }> {
     const members = await this.membersOf(groupId);
+    const labels = labelsOf(members.map((member) => member.name));
     let quote: MessageQuote | null = null;
     if (replyTo) {
       const [row] = await this.db
@@ -2004,17 +2018,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           status: messages.status,
         })
         .from(messages)
-        .where(and(eq(messages.id, replyTo), eq(messages.chatId, chatId), isNull(messages.routine)));
+        .where(and(eq(messages.id, replyTo), eq(messages.chatId, chat.id), isNull(messages.routine)));
       if (row?.role !== 'assistant' || row.status === 'streaming' || !row.text.trim())
         throw new BadRequestException('The reply that this message answers is no longer in the chat.');
       quote = { messageId: replyTo, assistantId: row.assistantId, text: excerpt(row.text) };
     }
-    const named = mentionsIn(text, labelsOf(members.map((member) => member.name))).flatMap(
-      (at) => members[at]?.id ?? [],
-    );
-    if (named.length > 0) return { speakers: named, quote };
+    const named = askedIn(text, labels).flatMap((at) => members[at]?.id ?? []);
+    if (named.length > 0) return { speakers: named, quote, chosen: false };
     const writer = members.find((member) => member.id === quote?.assistantId);
-    if (writer) return { speakers: [writer.id], quote };
+    if (writer) return { speakers: [writer.id], quote, chosen: false };
     const [last] =
       members.length > 0
         ? await this.db
@@ -2022,7 +2034,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             .from(messages)
             .where(
               and(
-                eq(messages.chatId, chatId),
+                eq(messages.chatId, chat.id),
                 eq(messages.role, 'assistant'),
                 inArray(
                   messages.assistantId,
@@ -2034,7 +2046,92 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             .limit(1)
         : [];
     const speaker = last?.id ?? members[0]?.id;
-    return { speakers: speaker ? [speaker] : [], quote };
+    if (!speaker) return { speakers: [], quote, chosen: false };
+    const chosen =
+      members.length > 1
+        ? await this.select(
+            chat,
+            members.map((member, at) => ({ ...member, name: labels[at] ?? member.name })),
+            text,
+            speaker,
+            Boolean(last?.id),
+          )
+        : [];
+    return chosen.length > 0
+      ? { speakers: chosen, quote, chosen: true }
+      : { speakers: [speaker], quote, chosen: false };
+  }
+
+  // The members that one small model call chooses to answer a message to a group, in order: asked of the background
+  // model of `otherwise`, the member that answers when this chooses none (`answeredLast`: it answered last), at its
+  // lowest effort. It reads each member's name and About, the chat's newest messages (none that looks like a secret)
+  // and the message. None when it cannot be asked, does not answer in time or names no member.
+  private async select(
+    chat: SavedChat,
+    members: { id: string; name: string; about: string }[],
+    text: string,
+    otherwise: string,
+    answeredLast: boolean,
+  ): Promise<string[]> {
+    // A message that looks like a secret goes only to the member that answers it.
+    if (looksLikeSecret(text)) return [];
+    try {
+      const ref = (await this.ai.assistantModels(otherwise)).background;
+      if (!ref) return [];
+      const { firstName } = await this.participants(chat.id, otherwise);
+      const newest = await this.db
+        .select({ role: messages.role, text: messages.text, assistantId: messages.assistantId })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.chatId, chat.id),
+            isNull(messages.routine),
+            ne(messages.status, 'streaming'),
+            ne(messages.text, ''),
+          ),
+        )
+        .orderBy(desc(messages.seq))
+        .limit(SELECTOR_HISTORY);
+      const history = newest
+        .reverse()
+        .filter((row) => !looksLikeSecret(row.text))
+        .map((row) => ({
+          who:
+            row.role === 'user'
+              ? firstName
+              : (members.find((member) => member.id === row.assistantId)?.name ?? FORMER_MEMBER),
+          text: row.text,
+        }));
+      const answer = await this.ai.generate(
+        { ...ref, effort: (await this.ai.lowestEffort(ref)) ?? null },
+        {
+          ...selectorRequest({
+            person: firstName,
+            members,
+            history,
+            message: text,
+            otherwise: members.find((member) => member.id === otherwise)?.name ?? '',
+            answeredLast,
+          }),
+          maxOutputTokens: SELECT_OUTPUT_TOKENS,
+          timeoutMs: SELECT_MS,
+        },
+        { kind: 'select', userId: chat.userId, assistantId: otherwise, chatId: chat.id },
+      );
+      const chosen = chosenIn(
+        answer.text,
+        members.map((member) => member.name),
+      ).flatMap((at) => members[at]?.id ?? []);
+      // As when a model that thinks first spent its output before it answered.
+      if (chosen.length === 0)
+        this.logger.warn(
+          `Who answers a group's message was not chosen: the answer named no member (${answer.finishReason})`,
+        );
+      return chosen;
+    } catch (error) {
+      this.logger.warn(`Who answers a group's message could not be chosen: ${kindOf(error)}`);
+      return [];
+    }
   }
 
   // In a group, the member that answers after this reply: the next of those that the person's message asked, that is
@@ -3018,13 +3115,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     );
     // In a group, only its own replies are the assistant's side of the conversation: what another member answered
     // reads as a message to it, under that member's name (`said`). A message sent with Reply says which reply it
-    // answers.
+    // answers, and one that Yana gave to several members says to whom.
     const memberName = (id: string | null) => group?.names.get(id ?? '') ?? FORMER_MEMBER;
     const before: ((typeof read)[number] & { said?: true })[] = group
       ? read.flatMap((row) => {
-          if (row.role === 'user' && row.quote) {
-            const writer = row.quote.assistantId === run.assistantId ? null : memberName(row.quote.assistantId);
-            return [{ ...row, text: `${quotedInGroup(firstName, writer, row.quote.text)}\n${row.text}` }];
+          if (row.role === 'user' && (row.quote || row.chosen)) {
+            const lines: string[] = [];
+            if (row.quote) {
+              const writer = row.quote.assistantId === run.assistantId ? null : memberName(row.quote.assistantId);
+              lines.push(quotedInGroup(firstName, writer, row.quote.text));
+            }
+            // The members that Yana chose for it, those still in the group, when they are several.
+            const given = row.chosen ? (row.speakers ?? []).flatMap((id) => group.names.get(id) ?? []) : [];
+            if (given.length > 1) lines.push(givenInGroup(given));
+            return [{ ...row, text: [...lines, row.text].join('\n') }];
           }
           if (row.role !== 'assistant' || row.routine || row.assistantId === run.assistantId) return [row];
           if ((row.status !== 'complete' && row.status !== 'stopped') || !row.text.trim()) return [];
