@@ -1696,10 +1696,12 @@ describe('a group’s files', () => {
       expect.arrayContaining(['files_find', 'file_read', 'file_share']),
     );
     expect(readBy(NORA)).toContain(OFFER);
-    // Her own chat has no file tools from it.
-    const own = (await owner.get(`/api/assistants/${nora}/chat?spaceId=${spaceId}`)).json.chatId;
-    await answered('hello', own);
-    expect(toolNames(requestsOf(NORA).at(-1))).not.toContain('file_read');
+    // Her own files are not the group's: she cannot open one of them here.
+    const own = (await owner.get(`/api/assistants/${nora}/files`)).json[0].id as string;
+    script(NORA, { text: '', calls: [{ name: 'file_read', args: { id: own } }] }, { text: 'Not here.' });
+    const tried = await answered('@Nora and your own plan?', late.chatId);
+    const { rows: calls } = await yana.db.pool.query('select tools from messages where id = $1', [tried?.id]);
+    expect(calls[0].tools).toMatchObject([{ name: 'file_read', status: 'failed' }]);
     expect((await owner.request('DELETE', `/api/groups/${late.id}`)).status).toBeLessThan(300);
     const { rows } = await yana.db.pool.query('select 1 from files where id = $1', [file.json.id]);
     expect(rows).toEqual([]);
