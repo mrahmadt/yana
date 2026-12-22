@@ -205,7 +205,7 @@ const turnOf = (chat: SavedChat, member?: string | null): ChatRow | null => {
   const assistantId = chat.assistantId ?? member;
   return assistantId ? { ...chat, assistantId } : null;
 };
-const NO_MEMBERS = 'This group has no assistants any more. Delete it, and make a new one.';
+const NO_MEMBERS = 'This group has no assistants any more. Add assistants to it with Edit group, or delete it.';
 // How a reply began, for the message that answers it: one line.
 const excerpt = (text: string) => {
   const line = text.replace(/\s+/g, ' ').trim();
