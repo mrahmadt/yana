@@ -1,4 +1,5 @@
 import {
+  type GitHubList,
   type GitHubPreview,
   PLUGIN_NAME_MAX,
   PLUGIN_SKILLS_MAX,
@@ -10,15 +11,27 @@ import {
   type SkillInput,
   skillNameOf,
 } from '@app/contracts';
-import { MANIFESTS, objectIn, PACKAGE_SERVERS_MAX, packageName, packageServers, SERVER_FILES } from './package';
+import {
+  LIST_FILES,
+  LISTED_MAX,
+  listedPlugins,
+  MANIFESTS,
+  objectIn,
+  PACKAGE_SERVERS_MAX,
+  packageName,
+  packageServers,
+  SERVER_FILES,
+} from './package';
 
-// Reads a plugin package (skills, and the servers it names) from a GitHub repository at one commit, with no git client: GitHub's API for the commit and the file
-// tree (about two requests, of the 60 an hour GitHub allows without a key), and its raw host for the files. Only these
-// two hosts, built here from the address's owner and repository; a redirect is not followed.
-
+// Reads a plugin package (skills, and the servers it names) from a GitHub repository at one commit, with no git
+// client: GitHub's API for the commit and the file tree (about two requests, of the 60 an hour GitHub allows without
+// a key), and its raw host for the files. Only these two hosts, built here from the address's owner and repository;
+// a redirect is not followed.
 export const GITHUB_FILE_MAX = 100_000;
 export const GITHUB_TOTAL_MAX = 1_000_000;
 export const GITHUB_FILES_MAX = 200;
+// A repository's list of plugins, which can hold hundreds.
+const GITHUB_LIST_MAX = 1_000_000;
 
 // Each request to GitHub, at most, in milliseconds.
 const FETCH_TIMEOUT = 15_000;
@@ -64,12 +77,23 @@ const UNUSED: [RegExp, string][] = [
   [/\/\.?mcp\.json$/, 'servers'],
 ];
 
-// `at`: the commit and folder that a preview read, to add exactly that; null to read the branch's newest commit.
-export async function readGitHub(
-  address: GitHubAddress,
-  at: { commit: string; folder: string } | null,
-  http: Fetch = fetch,
-): Promise<GitHubRead> {
+// What to read exactly: the commit and folder of a preview or a list (without them, the address's newest), with the name
+// and the skills a list gives.
+export type GitHubAt = { commit?: string; folder?: string; name?: string; only?: string[] };
+
+// Text, or null for bytes that are not UTF-8 or hold a NUL (which the database does not keep).
+const decoder = new TextDecoder('utf-8', { fatal: true });
+const asText = (bytes: Uint8Array) => {
+  try {
+    const decoded = decoder.decode(bytes);
+    return decoded.includes('\0') ? null : decoded;
+  } catch {
+    return null;
+  }
+};
+
+// The files at an address: `at` its commit and folder, or the branch's newest commit.
+async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fetch) {
   const { owner, repo } = address;
   const api = async (path: string) => {
     const response = await http(`https://api.github.com/repos/${owner}/${repo}${path}`, {
@@ -87,6 +111,7 @@ export async function readGitHub(
   // first one, two and three parts; the rest of the address is the folder.
   let sha = at?.commit ?? null;
   let folder = at?.folder ?? '';
+  let branch = '';
   if (folder.split('/').some((part) => part === '..' || part === '.' || part === '') && folder !== '')
     throw new GitHubProblem('This folder is not allowed.');
   if (!sha) {
@@ -100,6 +125,7 @@ export async function readGitHub(
       if (!response.ok) throw new GitHubProblem(`GitHub answered ${response.status}.`);
       sha = String(((await response.json()) as { sha?: unknown }).sha ?? '');
       folder = address.ref.slice(ref.length).join('/');
+      branch = address.ref.length > 0 ? ref.join('/') : '';
       break;
     }
     if (!sha) throw new GitHubProblem('No repository, branch or folder was found at this address. Is it public?');
@@ -120,22 +146,6 @@ export async function readGitHub(
       !entry.path.split('/').includes('..'),
   );
   const inside = entries.map((entry) => ({ ...entry, path: entry.path.slice(prefix.length) }));
-  const unused = [
-    ...new Set(UNUSED.filter(([pattern]) => inside.some((entry) => pattern.test(entry.path))).map(([, name]) => name)),
-  ];
-  const roots = inside
-    .filter((entry) => entry.path === 'SKILL.md' || entry.path.endsWith('/SKILL.md'))
-    .map((entry) => entry.path.slice(0, -'SKILL.md'.length))
-    .sort();
-
-  const problems: string[] = [];
-  if (roots.length > PLUGIN_SKILLS_MAX) {
-    problems.push(`Only the first ${PLUGIN_SKILLS_MAX} of ${roots.length} skills are taken.`);
-    roots.length = PLUGIN_SKILLS_MAX;
-  }
-  // Each file belongs to the deepest skill folder that holds it.
-  const ownerOf = (path: string) =>
-    roots.filter((root) => path.startsWith(root)).sort((a, b) => b.length - a.length)[0];
   const raw = async (path: string) => {
     const response = await http(
       `https://raw.githubusercontent.com/${owner}/${repo}/${sha}/${`${prefix}${path}`.split('/').map(encodeURIComponent).join('/')}`,
@@ -146,16 +156,73 @@ export async function readGitHub(
     if (!response.ok) throw new GitHubProblem(`GitHub answered ${response.status} for ${path}.`);
     return new Uint8Array(await response.arrayBuffer());
   };
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  // Text, or null for bytes that are not UTF-8 or hold a NUL (which the database does not keep).
-  const asText = (bytes: Uint8Array) => {
-    try {
-      const decoded = decoder.decode(bytes);
-      return decoded.includes('\0') ? null : decoded;
-    } catch {
-      return null;
-    }
-  };
+  return { sha, folder, branch, inside, raw };
+}
+
+// What an address holds: the plugins its repository lists, to pick one, or else the plugin there. `at`: only the plugin.
+export async function previewGitHub(
+  address: GitHubAddress,
+  at: GitHubAt | null,
+  http: Fetch = fetch,
+): Promise<GitHubRead | GitHubList> {
+  const opened = await openGitHub(address, at, http);
+  return (at ? null : await listIn(address, opened)) ?? readPlugin(address, at, opened);
+}
+
+export async function readGitHub(
+  address: GitHubAddress,
+  at: GitHubAt | null,
+  http: Fetch = fetch,
+): Promise<GitHubRead> {
+  return readPlugin(address, at, await openGitHub(address, at, http));
+}
+
+type Opened = Awaited<ReturnType<typeof openGitHub>>;
+
+// The longest list the folder has: a repository may keep one for each app. Null when it has none, or its only plugin is
+// the folder itself.
+async function listIn(
+  address: GitHubAddress,
+  { sha, folder, branch, inside, raw }: Opened,
+): Promise<GitHubList | null> {
+  const here = { repository: `${address.owner}/${address.repo}`, ref: branch, commit: sha, folder };
+  let plugins: GitHubList['plugins'] = [];
+  for (const path of LIST_FILES) {
+    const file = inside.find((entry) => entry.path === path);
+    if (!file || (file.size ?? 0) > GITHUB_LIST_MAX) continue;
+    const listed = listedPlugins(objectIn(asText(await raw(path))), here);
+    if (listed.length > plugins.length) plugins = listed;
+  }
+  const [first] = plugins;
+  if (!first || (plugins.length === 1 && first.from === '' && (!first.pick || first.pick.folder === folder)))
+    return null;
+  return { publisher: address.owner, plugins: plugins.slice(0, LISTED_MAX), more: plugins.length > LISTED_MAX };
+}
+
+// The plugin in a folder: its skills with the text files beside them, and the servers it names.
+async function readPlugin(
+  address: GitHubAddress,
+  at: GitHubAt | null,
+  { sha, folder, inside, raw }: Opened,
+): Promise<GitHubRead> {
+  const { owner, repo } = address;
+  const unused = [
+    ...new Set(UNUSED.filter(([pattern]) => inside.some((entry) => pattern.test(entry.path))).map(([, name]) => name)),
+  ];
+  const roots = inside
+    .filter((entry) => entry.path === 'SKILL.md' || entry.path.endsWith('/SKILL.md'))
+    .map((entry) => entry.path.slice(0, -'SKILL.md'.length))
+    .filter((root) => !at?.only?.length || at.only.some((path) => root.startsWith(`${path}/`)))
+    .sort();
+
+  const problems: string[] = [];
+  if (roots.length > PLUGIN_SKILLS_MAX) {
+    problems.push(`Only the first ${PLUGIN_SKILLS_MAX} of ${roots.length} skills are taken.`);
+    roots.length = PLUGIN_SKILLS_MAX;
+  }
+  // Each file belongs to the deepest skill folder that holds it.
+  const ownerOf = (path: string) =>
+    roots.filter((root) => path.startsWith(root)).sort((a, b) => b.length - a.length)[0];
   // The package's own files: its manifest, and its list of servers (in the manifest, or in the file it names).
   const own = async (path: string | undefined) => {
     const file = inside.find((entry) => entry.path === path);
@@ -249,7 +316,10 @@ export async function readGitHub(
     );
   const source = `https://github.com/${owner}/${repo}${address.ref.length ? `/tree/${address.ref.map(encodeURIComponent).join('/')}` : ''}`;
   return {
-    name: packageName(manifest) || (folder ? (folder.split('/').pop() ?? repo) : repo).slice(0, PLUGIN_NAME_MAX),
+    name:
+      packageName({ name: at?.name }) ||
+      packageName(manifest) ||
+      (folder ? (folder.split('/').pop() ?? repo) : repo).slice(0, PLUGIN_NAME_MAX),
     publisher: owner,
     source,
     commit: sha,
