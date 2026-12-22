@@ -1350,11 +1350,13 @@ describe('the plugin catalog', () => {
 
   it('offers the sign-in of a server that lists its tools to anybody, and adds what its link needs', async () => {
     const open = await startMcp();
-    const signed = await startSignInMcp({ register: false, expiresIn: 3600 });
+    const signed = await startSignInMcp({ register: true, expiresIn: 3600 });
     const said = vi.spyOn(yana.app.get(PluginCatalogService), 'signIn').mockReturnValue(entry.signIn as CatalogSignIn);
     try {
       const preview = await admin.post('/api/plugins/servers/preview', { address: open.url });
       expect(preview.json).toMatchObject({ tools: [], signIn: { selfRegister: false } });
+      const own = await admin.post('/api/plugins/servers/preview', { address: signed.url });
+      expect(own.json.signIn).toEqual({ selfRegister: false });
       const started = await admin.post('/api/plugins/sign-in', { address: signed.url, client: { id: 'own-client' } });
       const link = new URL(started.json.link);
       expect(link.searchParams.get('access_type')).toBe('offline');

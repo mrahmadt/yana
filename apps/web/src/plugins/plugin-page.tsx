@@ -11,7 +11,7 @@ import { Button, Notice, Switch } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { OutLink } from '../i18n/links';
 import { Accounts } from './accounts';
-import { isOf, useCatalog } from './catalog';
+import { isSame, useCatalog } from './catalog';
 import { CatalogPage } from './catalog-page';
 import { usePluginActions, usePlugins } from './data';
 import { PackageServers } from './package-servers';
@@ -35,10 +35,10 @@ export function PluginPage() {
       </Link>
     </div>
   );
-  const entry = catalog.data?.plugins?.find((item) => item.id === pluginId);
-  if (entry) return <CatalogPage entry={entry} back={back} base={base} />;
   if (plugins.isPending) return null;
   const own = plugins.data?.find((item) => item.id === pluginId);
+  const entry = catalog.data?.plugins?.find((item) => item.id === pluginId);
+  if (!own && entry) return <CatalogPage entry={entry} back={back} base={base} />;
   // Removed here a moment ago: the page is leaving.
   if (!own && (plugins.isFetching || catalog.isPending)) return null;
   if (!own)
@@ -70,7 +70,7 @@ function OwnPage({
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const entry = useCatalog().data?.plugins?.find((each) => isOf(plugin, each));
+  const entry = useCatalog().data?.plugins?.find((each) => isSame(plugin, each));
   // Changing is for a plugin of one skill, as New skill makes them.
   const editable = plugin.kind === 'own' && plugin.skills.length === 1;
   return (

@@ -119,7 +119,9 @@ export function GitHubDialog({
             />
           )}
         </Field>
-        {preview && <Preview preview={preview} only={only !== undefined} picked={picked !== null} />}
+        {preview && (
+          <Preview preview={preview} only={only !== undefined} picked={picked !== null} listed={start !== undefined} />
+        )}
         {failed && !(list && !preview) && (
           <Notice tone="error">
             <p>{failed}</p>
@@ -264,7 +266,17 @@ function PluginList({
 }
 
 // `picked`: it was opened from a list, whose button is gone, so the focus goes to its name.
-function Preview({ preview, only, picked }: { preview: GitHubPreview; only: boolean; picked: boolean }) {
+function Preview({
+  preview,
+  only,
+  picked,
+  listed,
+}: {
+  preview: GitHubPreview;
+  only: boolean;
+  picked: boolean;
+  listed: boolean;
+}) {
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -337,7 +349,7 @@ function Preview({ preview, only, picked }: { preview: GitHubPreview; only: bool
       )}
       {preview.skills.length > 0 && (
         <Notice>
-          <p>{t('plugins.github.notReviewed')}</p>
+          <p>{t(listed ? 'plugins.catalog.read' : 'plugins.github.notReviewed')}</p>
         </Notice>
       )}
     </section>

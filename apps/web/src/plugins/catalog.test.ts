@@ -1,6 +1,6 @@
 import type { CatalogPlugin, PluginView } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import { isOf, matches } from './catalog';
+import { isOf, isSame, matches } from './catalog';
 
 const listing = {
   id: 'pages',
@@ -34,6 +34,9 @@ describe('the catalog', () => {
     expect(isOf(own({ name: 'Pages', server: at('https://evil.example/mcp') }), server)).toBe(false);
     const source = { kind: 'github' as const, source: github.address };
     expect(isOf(own({ ...source, commit: github.commit }), pack)).toBe(true);
-    expect(isOf(own({ ...source, commit: 'b'.repeat(40) }), pack)).toBe(false);
+    // At another commit it is still that plugin, but not what the catalog speaks of.
+    const other = own({ ...source, commit: 'b'.repeat(40) });
+    expect([isOf(other, pack), isSame(other, pack)]).toEqual([true, false]);
+    expect(isSame(own({ ...source, commit: github.commit }), pack)).toBe(true);
   });
 });
