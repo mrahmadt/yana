@@ -5693,7 +5693,7 @@ a.file-row-name:hover {
 .memory-group-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   column-gap: var(--space-12);
   padding-block: var(--space-12);
   border-block-end: 1px solid var(--color-separator);
