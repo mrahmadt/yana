@@ -29,8 +29,10 @@ export function PluginsPage() {
   const [named, setNamed] = useState<PackageServer | null>(null);
   const navigate = useNavigate();
   const plugins = usePlugins();
+  const noCatalog = useCatalog().data?.off === true;
   if (!space) return null;
   const base = `/s/${space.id}/plugins`;
+  const yours = <Yours base={base} spaceId={space.id} onWrite={() => setWriting(true)} />;
   const tab = params.get('tab') === 'browse' ? 'browse' : 'yours';
   return (
     <div className="plugins-page stack-24">
@@ -51,26 +53,26 @@ export function PluginsPage() {
           </Button>
         </div>
       </div>
-      <Tabs
-        label={t('plugins.title')}
-        tabs={[
-          {
-            id: 'yours',
-            label: plugins.data
-              ? t('plugins.tabs.yours', { count: plugins.data.length })
-              : t('plugins.tabs.yoursPlain'),
-          },
-          { id: 'browse', label: t('plugins.tabs.browse') },
-        ]}
-        selected={tab}
-        onSelect={(id) => setParams(id === 'browse' ? { tab: id } : {}, { replace: true })}
-      >
-        {tab === 'browse' ? (
-          <Browse base={base} />
-        ) : (
-          <Yours base={base} spaceId={space.id} onWrite={() => setWriting(true)} />
-        )}
-      </Tabs>
+      {noCatalog ? (
+        yours
+      ) : (
+        <Tabs
+          label={t('plugins.title')}
+          tabs={[
+            {
+              id: 'yours',
+              label: plugins.data
+                ? t('plugins.tabs.yours', { count: plugins.data.length })
+                : t('plugins.tabs.yoursPlain'),
+            },
+            { id: 'browse', label: t('plugins.tabs.browse') },
+          ]}
+          selected={tab}
+          onSelect={(id) => setParams(id === 'browse' ? { tab: id } : {}, { replace: true })}
+        >
+          {tab === 'browse' ? <Browse base={base} /> : yours}
+        </Tabs>
+      )}
       {writing && (
         <SkillDialog onClose={() => setWriting(false)} onSaved={(plugin) => navigate(`${base}/${plugin.id}`)} />
       )}
