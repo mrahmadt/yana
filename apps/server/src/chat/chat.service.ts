@@ -5205,7 +5205,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             : await this.endReply(run, end);
         if (!ended.ended) return null;
         // Files that came with the messages it answered are described now that it has ended, however it ended.
-        void this.describer.kick(run.assistantId);
+        void this.describer.kick(filesOf(run));
         const rows = await this.db
           .select()
           .from(messages)

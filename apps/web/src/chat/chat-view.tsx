@@ -406,7 +406,7 @@ export function ChatView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the page is opened with a file.
   useEffect(() => {
     const waiting = (location.state as Partial<AttachState> | null)?.attach;
-    if (!waiting || waiting.assistantId !== assistant?.id) return;
+    if (!waiting || waiting.assistantId !== owner?.id) return;
     putOnMessage({ id: waiting.id, name: waiting.name, kind: waiting.kind });
     navigate(location.pathname, { replace: true, state: null });
   }, [location.state]);
