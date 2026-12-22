@@ -11,6 +11,7 @@ import { Markdown } from '../chat/markdown';
 import { Kite } from '../components/kite';
 import { Loading } from '../components/loading';
 import { ConfirmDialog } from '../components/overlay';
+import { PageHead } from '../components/page-head';
 import { Button, Field, Notice } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { useAssistants } from './data';
@@ -32,7 +33,7 @@ export function SavedRepliesPage() {
 // One list for both entry points. Only IDs go in the address; the search stays here while a reply is open.
 function SavedReplies({ space }: { space: SpaceView }) {
   const { t } = useTranslation();
-  const { me, drawerButton } = useOutletContext<ShellContext>();
+  const { me } = useOutletContext<ShellContext>();
   const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
@@ -96,16 +97,8 @@ function SavedReplies({ space }: { space: SpaceView }) {
   const empty = !replies.some((reply) => !assistantId || reply.assistantId === assistantId);
   return (
     <div className="saved-page">
-      <header className="page-head chat-head saved-head">
-        {drawerButton}
-        <div className="chat-title">
-          <h1>{t('savedReplies.title')}</h1>
-          <div className="supporting chat-subtitle">
-            <bdi className="nav-name">{space.name}</bdi>
-          </div>
-        </div>
-      </header>
-      <div className="saved-content stack-8">
+      <div className="saved-content stack-24">
+        <PageHead title={t('savedReplies.title')} />
         {replies.length > 0 && (
           <Field label={t('savedReplies.search')}>
             {(props) => (

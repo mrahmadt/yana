@@ -113,7 +113,8 @@ Honor browser zoom and native text scaling; these are defaults, not fixed height
 - Spacing steps: `--space-4` to `--space-48`. Use 24 between sections, 16 between field groups, 8 between related
   controls and 4 to 8 between a label and its supporting text.
 - Gutters: `compact` below 360 wide, `narrow` from 360, `wide` on large screens.
-- Content widths: `auth` for sign-in and sign-up, `form` for settings and editors, `reading` for reading and chat,
+- Content widths: `auth` for sign-in and sign-up, `form` for editors on their own, `reading` for pages, settings,
+  reading and chat,
   `wide` for wide lists and workspaces. Use a named width; do not invent a max-width per page. Widths exclude the
   gutters, and controls fill the available width. Native screens use matching adaptive widths.
 - Corners: `control` for controls, `card` for file and data cards, `dialog` for dialogs and approval shells, `bubble`
@@ -175,7 +176,9 @@ Icons come from one family, Lucide, on every platform.
 | Segmented choice | `SegmentedChoice` in `apps/web/src/components/ui.tsx`. One of a few short options (up to about four) shown side by side as segments that share the row, for a setting saved with its form. A radio group with a visible label: arrow keys move the choice; the chosen segment has the `selection` fill and an `ink` border; segments wrap when they do not fit. A disabled option says why in the hint. A hint that changes with the choice is announced. For longer options with a description, use choice cards. |
 | Tabs and navigation | Visible and announced selected state, clear focus, predictable back. `Tabs` in `apps/web/src/components/tabs.tsx` groups related views in equal segments. Tab enters on the selected view. Left and Right follow the visual order; Home and End select the first and last views. |
 | Menu | Labeled trigger, risky actions grouped last, keyboard and touch support. A small setting (the theme) can be one row of icon segments, each with an accessible name and a tooltip; choosing one keeps the menu open. |
-| Page header | One title, optional useful context, one primary action, clearly lesser secondary actions. |
+| Page header | `PageHead` in `apps/web/src/components/page-head.tsx`. The start of every page but a chat: one `page-title`, at most one short line under it, and the main action at the end. Always in the page's own column, never in a bar above it. |
+| Side menu | `apps/web/src/app/sidebar.tsx`. Chats first: each row has its picture, name and time, with the newest message, or what the assistant is doing, under them. + beside a heading makes a new one. The other places are one row of small tiles, and Settings is beside the person's name. |
+| Settings menu | `apps/web/src/app/settings-nav.tsx`. Four groups, always all in view; one is open, the one of the page that is open. |
 | List row | Identity, label, optional detail or status, one main tap target and a ⋯ menu. Long text wraps. |
 | Notice | Information, success, warning or error, each with its own role colors. Says what to do next. |
 | Status and progress | Words plus a non-color sign. A percentage only with real progress data. |

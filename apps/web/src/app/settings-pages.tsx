@@ -24,6 +24,7 @@ import { api, errorText } from '../api';
 import { authClient, authErrorText } from '../auth';
 import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
+import { PageHead } from '../components/page-head';
 import { PhotoPicker } from '../components/photo-picker';
 import { same } from '../components/same';
 import { SaveBar } from '../components/save-bar';
@@ -66,15 +67,11 @@ export function SettingsPage({
   const Icon = group === 'server' ? Server : group === 'space' ? House : group === 'assistant' ? Bot : UserRound;
   return (
     <div className="page stack-24">
-      <span className="scope">
+      <span className="scope settings-scope">
         <Icon size={14} aria-hidden="true" />
         {groupName} · {groupCaption(group)}
       </span>
-      <div className="row spread">
-        <h1>{title}</h1>
-        {action}
-      </div>
-      {intro && <p className="supporting">{intro}</p>}
+      <PageHead title={title} intro={intro} action={action} />
       {children}
     </div>
   );
