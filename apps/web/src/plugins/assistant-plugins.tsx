@@ -34,7 +34,12 @@ export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ as
             <div key={plugin.id} className="plugin-choice">
               <PluginIcon plugin={plugin} small />
               <div className="grow">
-                <UseSwitch plugin={plugin} assistantId={assistant.id} label={plugin.name} description={holds(plugin)} />
+                <UseSwitch
+                  plugin={plugin}
+                  assistantId={assistant.id}
+                  label={plugin.name}
+                  description={holds.plugin(plugin)}
+                />
               </div>
             </div>
           ))}

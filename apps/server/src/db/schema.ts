@@ -430,6 +430,13 @@ export const modelCatalog = pgTable('model_catalog', {
   fetchedAt: timestamp('fetched_at').notNull(),
 });
 
+// The last copy of the plugin catalog that Yana Cloud publishes, as it came.
+export const pluginCatalog = pgTable('plugin_catalog', {
+  id: integer('id').primaryKey().default(1),
+  data: jsonb('data').notNull(),
+  fetchedAt: timestamp('fetched_at').notNull(),
+});
+
 // A group: several assistants of one space in one chat with the person.
 export const groups = pgTable('groups', {
   id: uuid('id').primaryKey().defaultRandom(),

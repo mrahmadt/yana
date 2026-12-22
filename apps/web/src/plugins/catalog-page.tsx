@@ -1,0 +1,119 @@
+import type { CatalogPlugin } from '@app/contracts';
+import { useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
+import { Link, useNavigate } from 'react-router';
+import { Button } from '../components/ui';
+import { OutLink } from '../i18n/links';
+import { isOf } from './catalog';
+import { usePlugins } from './data';
+import { GitHubDialog } from './github-dialog';
+import { PluginIcon, TierBadge, useHolds } from './parts';
+import { ServerDialog } from './server-dialog';
+
+// One plugin of the catalog: what it is, how it connects, and the button that adds it, or opens it once added.
+export function CatalogPage({ entry, back, base }: { entry: CatalogPlugin; back: React.ReactNode; base: string }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const plugins = usePlugins();
+  const holds = useHolds();
+  const [adding, setAdding] = useState(false);
+  const added = plugins.data?.find((plugin) => isOf(plugin, entry));
+  const close = () => setAdding(false);
+  const open = (plugin: { id: string }) => navigate(`${base}/${plugin.id}`);
+  return (
+    <div className="page stack-24">
+      {back}
+      <div className="plugin-head">
+        <PluginIcon plugin={entry} />
+        <div className="stack-8">
+          <h1>
+            <bdi>{entry.name}</bdi>
+          </h1>
+          <div className="row">
+            <span className="supporting">
+              <Trans i18nKey="plugins.by" values={{ publisher: entry.publisher }} components={{ name: <bdi /> }} />
+            </span>
+            <TierBadge tier={entry.tier} />
+          </div>
+        </div>
+      </div>
+      <div className="stack-8">
+        <p dir="auto">{entry.summary}</p>
+        <p className="supporting">
+          {'server' in entry ? t(`plugins.catalog.how.${entry.signIn.kind}`) : holds.of(entry.holds)}
+        </p>
+      </div>
+      <div className="row">
+        {added ? (
+          <>
+            <Link className="button" to={`${base}/${added.id}`}>
+              {t('plugins.catalog.open')}
+            </Link>
+            <span className="supporting">{t('plugins.catalog.added')}</span>
+          </>
+        ) : (
+          <Button variant="primary" disabled={!plugins.data} onClick={() => setAdding(true)}>
+            {t('server' in entry ? 'plugins.package.connect' : 'plugins.github.add')}
+          </Button>
+        )}
+      </div>
+      <section className="stack-8">
+        <h2>{t('plugins.about.title')}</h2>
+        <dl className="plugin-facts">
+          <dt>{t('plugins.about.homepage')}</dt>
+          <dd>
+            <Address href={entry.homepage} />
+          </dd>
+          {'server' in entry ? (
+            <>
+              <dt>{t('plugins.server.address')}</dt>
+              <dd>
+                <code dir="ltr">{entry.server.address}</code>
+              </dd>
+            </>
+          ) : (
+            <>
+              <dt>{t('plugins.about.source')}</dt>
+              <dd>
+                <Address href={entry.github.address} />
+              </dd>
+              <dt>{t('plugins.about.commit')}</dt>
+              <dd>
+                <code>{entry.github.commit.slice(0, 7)}</code>
+              </dd>
+              {entry.license && (
+                <>
+                  <dt>{t('plugins.about.license')}</dt>
+                  <dd>{entry.license}</dd>
+                </>
+              )}
+            </>
+          )}
+        </dl>
+      </section>
+      {adding &&
+        ('server' in entry ? (
+          <ServerDialog
+            named={{ name: entry.name, address: entry.server.address }}
+            how={entry.signIn}
+            onClose={close}
+            onAdded={open}
+          />
+        ) : (
+          <GitHubDialog start={{ ...entry.github, name: entry.name }} onClose={close} onAdded={open} />
+        ))}
+    </div>
+  );
+}
+
+function Address({ href }: { href: string }) {
+  return (
+    <OutLink href={href}>
+      <Trans
+        i18nKey="plugins.about.sourceLink"
+        values={{ address: href.replace(/^https:\/\//, '') }}
+        components={{ address: <bdi /> }}
+      />
+    </OutLink>
+  );
+}

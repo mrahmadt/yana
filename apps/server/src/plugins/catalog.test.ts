@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { parseCatalog } from './catalog';
+
+const listing = {
+  id: 'pages',
+  name: 'Pages',
+  summary: 'Read and write pages.',
+  category: 'Notes',
+  publisher: 'Acme',
+  tier: 'verified',
+  homepage: 'https://acme.example',
+};
+const server = { ...listing, signIn: { kind: 'self' }, server: { address: 'https://MCP.acme.example' } };
+const github = { address: 'https://github.com/acme/tools/tree/main/work', commit: 'a'.repeat(40), folder: 'work' };
+
+describe('the plugin catalog', () => {
+  it('reads servers and packages, and leaves out what it does not know, so that the catalog can grow', () => {
+    const plugins = parseCatalog({
+      format: 1,
+      later: true,
+      plugins: [
+        { ...server, stars: 5 },
+        { ...listing, id: 'work', github, holds: { skills: 2, servers: 1 } },
+        { ...server, id: 'new-way', signIn: { kind: 'passkey' } },
+        { ...server, id: 'script', homepage: 'javascript:alert(1)' },
+        { ...server, id: 'plain', server: { address: 'http://mcp.acme.example' } },
+        { ...server, name: 'A second with its id' },
+        null,
+      ],
+    });
+    expect(plugins?.map((plugin) => plugin.id)).toEqual(['pages', 'work']);
+    expect(plugins?.[0]).toMatchObject({ name: 'Pages', server: { address: 'https://mcp.acme.example/' } });
+    expect(plugins?.[0]).not.toHaveProperty('stars');
+  });
+
+  it('refuses a file of another form, or with nothing it can read', () => {
+    for (const data of [null, [], 'x', { format: 2, plugins: [server] }, { format: 1 }, { format: 1, plugins: [{}] }])
+      expect(parseCatalog(data)).toBeNull();
+  });
+});
