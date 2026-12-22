@@ -113,6 +113,9 @@ export async function listOpenAiStyleModels(request: ListRequest, kind: ModelKin
   // OpenRouter lists its speech-to-text models only when asked for them.
   const query: Record<string, string> =
     kind === 'transcription' && request.provider === 'openrouter' ? { output_modalities: 'transcription' } : {};
+  // Listing models also checks the key, but OpenRouter's list is open to anyone: it is asked about the key itself.
+  if (kind === 'chat' && request.provider === 'openrouter')
+    await getModelList(`${request.baseUrl}/key`, headers, request.label, request.options);
   const body = await getModelList(modelsUrl(request.baseUrl, query), headers, request.label, request.options);
   const items = Array.isArray(body) ? body : isRecord(body) ? body.data : undefined;
   if (!Array.isArray(items)) throw unreadable(request.label);

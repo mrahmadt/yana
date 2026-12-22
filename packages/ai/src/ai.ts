@@ -22,7 +22,6 @@ import { chatGptLanguageModel, listChatGptModels } from './chatgpt';
 import { copilotApi, copilotLanguageModel, listCopilotModels } from './copilot';
 import { compatibleBody, withAnthropicEffort, withGoogleEffort, withOpenAiEffort } from './effort';
 import { AiError, isRecord, toAiError } from './errors';
-import { getModelList } from './http';
 import {
   hasTranscription,
   listAnthropicModels,
@@ -100,14 +99,6 @@ export async function listModels(
     default:
       return listOpenAiStyleModels(request, kind);
   }
-}
-
-// Fails when the provider refuses the key. Listing models tells for every provider but OpenRouter, whose list is open.
-export async function checkKey(credential: KeyCredential, options: AiOptions = {}): Promise<void> {
-  await listModels(credential, 'chat', options);
-  if (credential.provider !== 'openrouter') return;
-  const { baseUrl, apiKey } = resolve(credential);
-  await getModelList(`${baseUrl}/key`, { authorization: `Bearer ${apiKey}` }, labelOf(credential), options);
 }
 
 export async function languageModel(
