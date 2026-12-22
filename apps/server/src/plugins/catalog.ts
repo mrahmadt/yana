@@ -90,6 +90,14 @@ export class PluginCatalogService implements OnApplicationShutdown {
     return found && 'server' in found ? found.signIn : undefined;
   }
 
+  // The commit and folder the catalog gives for a package's address, while the catalog is on.
+  package(source: string): { commit: string; folder: string } | undefined {
+    const found = this.off
+      ? undefined
+      : this.plugins?.find((plugin) => 'github' in plugin && plugin.github.address === source);
+    return found && 'github' in found ? found.github : undefined;
+  }
+
   refresh(): Promise<void> {
     this.running ??= this.download().finally(() => {
       this.running = null;

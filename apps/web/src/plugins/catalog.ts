@@ -30,6 +30,11 @@ export function isOf(plugin: PluginView, entry: CatalogPlugin): boolean {
     : plugin.kind === 'github' && plugin.source === entry.github.address;
 }
 
-// Whether what the catalog says of an entry holds for the person's plugin: a package only at the catalog's commit.
+// Whether what the catalog says of an entry holds for the person's plugin: a package only at a commit of the catalog.
 export const isSame = (plugin: PluginView, entry: CatalogPlugin): boolean =>
-  isOf(plugin, entry) && ('server' in entry || plugin.commit === entry.github.commit);
+  isOf(plugin, entry) && ('server' in entry || plugin.listed === true || plugin.commit === entry.github.commit);
+
+// Whether the catalog has another version of a package that follows it.
+export const updateReady = (plugin: PluginView, entries: CatalogPlugin[] | null | undefined): boolean =>
+  plugin.listed === true &&
+  Boolean(entries?.some((entry) => 'github' in entry && isOf(plugin, entry) && plugin.commit !== entry.github.commit));

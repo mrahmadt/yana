@@ -5,6 +5,8 @@ import type {
   GitHubList,
   GitHubPreview,
   OwnPluginInput,
+  PluginUpdate,
+  PluginUpdateInput,
   PluginView,
   ServerAddInput,
   ServerCheck,
@@ -32,6 +34,10 @@ export function usePluginActions() {
     previewGitHub: (input: GitHubAddressInput) =>
       api<GitHubPreview | GitHubList>('POST', '/api/plugins/github/preview', input),
     addGitHub: (input: GitHubAddInput) => after(api<PluginView>('POST', '/api/plugins/github', input)),
+    // What a newer version of a package changes; changes nothing.
+    checkPackage: (id: string) => api<PluginUpdate>('POST', `/api/plugins/${id}/update/preview`, {}),
+    updatePackage: (id: string, input: PluginUpdateInput) =>
+      after(api<PluginView>('POST', `/api/plugins/${id}/update`, input)),
     // Reads what a server holds; changes nothing.
     previewServer: (input: ServerAddInput) => api<ServerPreview>('POST', '/api/plugins/servers/preview', input),
     addServer: (input: ServerAddInput) => after(api<PluginView>('POST', '/api/plugins/servers', input)),
