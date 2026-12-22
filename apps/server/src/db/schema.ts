@@ -1,4 +1,12 @@
-import type { HookFilter, LocalMinute, Reminder, Repeat, RoutineFailure, RoutineMessage } from '@app/contracts';
+import type {
+  HookFilter,
+  LocalMinute,
+  MessageQuote,
+  Reminder,
+  Repeat,
+  RoutineFailure,
+  RoutineMessage,
+} from '@app/contracts';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
@@ -494,6 +502,10 @@ export const messages = pgTable(
     role: text('role', { enum: ['user', 'assistant'] }).notNull(),
     // In a group's chat: the member that writes a reply. Null in a private chat, and once that assistant is deleted.
     assistantId: uuid('assistant_id').references(() => assistants.id, { onDelete: 'set null' }),
+    // In a group's chat, a message of the person: the members that answer it, one after another in this order.
+    speakers: jsonb('speakers').$type<string[]>(),
+    // In a group's chat, a message of the person sent with Reply: the reply it answers, as it was then.
+    quote: jsonb('quote').$type<MessageQuote>(),
     text: text('text').notNull().default(''),
     routine: jsonb('routine').$type<RoutineMessage>(),
     // A reply is `streaming` while it is written. It ends as complete, stopped (by the person) or failed.
@@ -1237,10 +1249,31 @@ export const pluginAccounts = pgTable(
       .references(() => plugins.id, { onDelete: 'cascade' }),
     label: text('label').notNull().default(''),
     headers: text('headers'),
+    // An account the person signed in to instead (sealed: the client, its tokens and when they expire), and whether a
+    // refresh failed, so that the person must sign in again.
+    signIn: text('sign_in'),
+    needsSignIn: boolean('needs_sign_in').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [uniqueIndex('plugin_accounts_plugin_label_idx').on(table.pluginId, table.label)],
 );
+
+// A sign-in to a server on its way, for ten minutes: its id is the `state` the service sends back, so the return
+// finds it without the person's session (they may come back on another address). Sealed: the client, the PKCE
+// verifier and the discovery of the start; then the tokens, until a server or an account takes them.
+export const pluginSignIns = pgTable('plugin_sign_ins', {
+  id: uuid('id').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  address: text('address').notNull(),
+  redirectUrl: text('redirect_url').notNull(),
+  flow: text('flow').notNull(),
+  tokens: text('tokens'),
+  error: text('error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+});
 
 // What a call of a tool on an account does: runs without asking, or is not allowed. Without a row: asks on the card.
 export const pluginToolRules = pgTable(

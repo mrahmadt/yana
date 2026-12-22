@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import {
   guardedFetch,
@@ -92,6 +94,18 @@ describe('server tools', () => {
     const fetch = guardedFetch();
     for (const address of ['http://127.0.0.1:9/', 'http://[::1]:9/', 'http://localhost:9/', 'http://10.1.2.3/'])
       await expect(fetch(address), address).rejects.toThrow();
+  });
+
+  it('does not follow a redirect to an address that is not public', async () => {
+    const http = createServer((_request, response) => response.writeHead(302, { location: 'http://10.1.2.3/' }).end());
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    try {
+      const port = (http.address() as AddressInfo).port;
+      const failed = await guardedFetch(true)(`http://127.0.0.1:${port}/`).catch((error) => error);
+      expect(failed?.cause?.code).toBe('EBLOCKED');
+    } finally {
+      http.close();
+    }
   });
 
   it('finds new, changed and gone tools, and names what was read the same whatever its order', () => {

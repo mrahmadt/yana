@@ -13,6 +13,7 @@ import { ChatService } from './chat/chat.service';
 import { ChatSearch } from './chat/chat-search';
 import { ChatCommands } from './chat/commands';
 import { ChatEvents } from './chat/events';
+import { GroupsController } from './chat/groups.controller';
 import { SummaryService } from './chat/summary';
 import { ComputersController } from './computers/computers.controller';
 import { ComputersService } from './computers/computers.service';
@@ -31,8 +32,9 @@ import { OpenWorkService } from './open-work/open-work.service';
 import { PlaceRoutinesController, PlacesController, PlacesSettingsController } from './places/places.controller';
 import { PlacesService } from './places/places.service';
 import { PlaceTriggers } from './places/triggers';
-import { PluginsController } from './plugins/plugins.controller';
+import { PluginsController, SignInBackController } from './plugins/plugins.controller';
 import { PluginsService } from './plugins/plugins.service';
+import { SignInService } from './plugins/sign-in';
 import { RemoteAccessController } from './remote/remote.controller';
 import { RemoteAccessService } from './remote/remote.service';
 import { RoutineActivityController } from './routines/activity.controller';
@@ -81,9 +83,11 @@ export class AppModule {
         SnoozeController,
         AboutYouSuggestionsController,
         ChatController,
+        GroupsController,
         MemoryController,
         OpenWorkController,
         PluginsController,
+        SignInBackController,
         FilesController,
         ComputersController,
         PlacesController,
@@ -138,6 +142,7 @@ export class AppModule {
         PlacesService,
         PlaceTriggers,
         PluginsService,
+        SignInService,
         AboutYouSuggestions,
         FactsService,
         SessionGuard,
