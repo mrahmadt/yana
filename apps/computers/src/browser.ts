@@ -5,6 +5,9 @@
 
 // One answer of agent-browser's batch, in the order of the commands.
 export type AbResult = { success: boolean; error: string | null; result: Record<string, unknown> | null };
+
+import type { SecretFill, SecretResult } from './secret';
+
 // The tab in front of the computer's Chrome, whether Chrome had to be started, and whether a Chrome that did not answer
 // was restarted.
 export type Front = {
@@ -22,6 +25,8 @@ export type Files = {
 export type SavedPdf = { name: string; path: string; size: number };
 
 export type Page = {
+  // Types a value of the vault into the field that has the focus in the tab `targetId` (secret.ts).
+  secret?(targetId: string, fill: SecretFill): Promise<SecretResult>;
   front(): Promise<Front>;
   // Ends Chrome and starts it again on the same profile.
   restart(): Promise<Front>;
@@ -41,7 +46,9 @@ export type BrowserStep =
   | { kind: 'type'; ref: string; text: string }
   | { kind: 'press'; key: string }
   | { kind: 'upload'; ref?: string; paths: string[] }
-  | { kind: 'answer'; choice: 'ok' | 'cancel'; text?: string };
+  | { kind: 'answer'; choice: 'ok' | 'cancel'; text?: string }
+  // A value of the vault, which the main server adds; the model never writes this step.
+  | ({ kind: 'secret'; ref: string } & SecretFill);
 
 // A file that arrived in ~/Downloads during a call; `done` false while Chrome still downloads it.
 export type Download = { name: string; path: string; size: number; done: boolean };
@@ -112,6 +119,32 @@ export const OUT_OF_TIME = 'The steps took too long, so the rest were not done. 
 export const NO_QUESTION = 'The page is not asking a question, so there is nothing to answer.';
 export const NOT_FILE_FIELD =
   'That element does not take files, and the page has no single file field it could mean, so nothing was attached. Use a file field’s number if the page lists one; otherwise attach the file on the screen, or call computer_needs_you.';
+export const NO_SECRETS = 'This computer cannot fill from the vault.';
+// Why a value of the vault was not typed. Never the value.
+export function secretRefusal(
+  result: Extract<SecretResult, { ok: false }>,
+  fill: { sites: string[]; hidden: boolean },
+) {
+  const hosts = fill.sites.map((site) => URL.parse(site)?.host ?? site).join(', ');
+  switch (result.reason) {
+    case 'https':
+      return 'This page is not on HTTPS, so nothing was typed from the vault.';
+    case 'site':
+      return `This page is on ${result.host || 'another site'}, and the login is for ${hosts}, so nothing was typed. Do not type it another way. If this is the right site, tell the person to add its address to the login in the vault.`;
+    case 'kind':
+      return fill.hidden
+        ? 'A hidden value such as a password is typed only into a password box, and this is not one. Nothing was typed.'
+        : 'This value is typed into a text, email or phone box or a dropdown, and this is not one. Nothing was typed.';
+    case 'locked':
+      return 'The field is read-only or disabled, so nothing was typed.';
+    case 'notKept':
+      return 'The field did not keep the value, so it was cleared. Read the page before trying again.';
+    case 'option':
+      return 'The dropdown has no option with the saved value, so nothing was chosen.';
+    default:
+      return 'The field could not take the focus, so nothing was typed. Read the page and try its number again.';
+  }
+}
 export const LAST_TAB = 'This is the last tab, so it was not closed.';
 export const RESTARTED = 'The browser did not answer, so it was restarted; its tabs were opened again.';
 export const questionText = (question: Question) =>
@@ -171,6 +204,15 @@ export function wrongSteps(steps: unknown): string | null {
     const at = `Step ${index + 1}`;
     if (!step || typeof step !== 'object') return `${at} must be an object.`;
     const { kind, ref, text, key, paths, choice } = step as Record<string, unknown>;
+    if (kind === 'secret') {
+      const { value, sites, hidden } = step as Record<string, unknown>;
+      if (typeof ref !== 'string' || !/^e\d+$/.test(ref)) return `${at} needs ref, an element number as e12.`;
+      if (typeof value !== 'string' || !value || value.length > 20_000 || typeof hidden !== 'boolean')
+        return `${at} cannot be filled from the vault.`;
+      if (!Array.isArray(sites) || !sites.length || sites.some((site) => typeof site !== 'string'))
+        return `${at} cannot be filled from the vault.`;
+      continue;
+    }
     if (!['click', 'fill', 'type', 'press', 'upload', 'answer'].includes(String(kind)))
       return `${at} needs kind: click, fill, type, press, upload or answer.`;
     if (kind === 'answer') {
@@ -540,7 +582,7 @@ export function pageBrowser(page: Page) {
     return (list?.result?.tabs ?? []) as AbTab[];
   }
 
-  type Attached = { url: string; title: string; tabs: AbTab[]; question: Question | null };
+  type Attached = { id: string; url: string; title: string; tabs: AbTab[]; question: Question | null };
 
   // The tab in front, with agent-browser moved onto it; Chrome is restarted once when agent-browser cannot reach it.
   // Alerts are closed (and noted); a question the page asks is returned.
@@ -566,7 +608,7 @@ export function pageBrowser(page: Page) {
       const wanted = tabs.find((tab) => tab.targetId === shown.id);
       if (wanted?.tabId) await batch([['tab', wanted.tabId]]);
     }
-    return { url: shown.url, title: shown.title, tabs, question: await question() };
+    return { id: shown.id, url: shown.url, title: shown.title, tabs, question: await question() };
   }
 
   // The page's open question, after closing any alerts (each noted).
@@ -945,6 +987,16 @@ export function pageBrowser(page: Page) {
           if (big) throw new Settled(`${big.path} is larger than 100 MB, so nothing was attached.`);
           uncertain = true;
           await batch([['upload', field, ...paths.map((file) => file.path)]]);
+        } else if (step.kind === 'secret') {
+          const { node, secret } = await control(step.ref, true);
+          targets.push({ role: node.role, name: node.name, ...(secret && { secret: true as const }) });
+          if (!page.secret) throw new Settled(NO_SECRETS);
+          await batch([['focus', `@${step.ref}`]]);
+          uncertain = true;
+          const { value, sites, hidden } = step;
+          const filled = await page.secret(attached.id, { value, sites, hidden });
+          if (!filled.ok) throw new Settled(secretRefusal(filled, step));
+          typed = true;
         } else {
           const { node, secret } = await control(step.ref, step.kind !== 'click');
           targets.push({ role: node.role, name: node.name, ...(secret && { secret: true as const }) });

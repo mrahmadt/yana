@@ -41,7 +41,9 @@ export type BrowserStep =
   | { kind: 'type'; ref: string; text: string }
   | { kind: 'press'; key: string }
   | { kind: 'upload'; ref: string; paths: string[] }
-  | { kind: 'answer'; choice: 'ok' | 'cancel'; text?: string };
+  | { kind: 'answer'; choice: 'ok' | 'cancel'; text?: string }
+  // A value of the vault, typed by the computer service into the field; never written by the model.
+  | { kind: 'secret'; ref: string; value: string; sites: string[]; hidden: boolean };
 export type BrowserRequest =
   | { tool: 'open'; url: string }
   | { tool: 'read'; query?: string }

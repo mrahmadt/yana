@@ -11,7 +11,11 @@
     "check": "tsc --noEmit",
     "dev": "node --conditions=development --import @swc-node/register/esm-register src/main.ts"
   },
+  "dependencies": {
+    "ws": "8.23.1"
+  },
   "devDependencies": {
-    "@swc-node/register": "1.12.1"
+    "@swc-node/register": "1.12.1",
+    "@types/ws": "8.18.2"
   }
 }
