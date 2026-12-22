@@ -144,7 +144,7 @@ export function SegmentedChoice<T extends string>({
         ))}
       </div>
       {hint && (
-        <p id={`${id}-hint`} className="supporting">
+        <p id={`${id}-hint`} className="supporting" aria-live="polite">
           {hint}
         </p>
       )}
