@@ -458,7 +458,7 @@ describe('a turn in a group’s chat', () => {
     await answered('@Nora Anything to add?');
     const inGroup = toolNames(requestsOf(NORA).at(-1));
     expect([...inGroup].sort()).toEqual(
-      ['ask_member', ...alone.filter((name) => /^(web_|open_work_|remember$)/.test(name))].sort(),
+      ['ask_member', ...alone.filter((name) => /^(web_|open_work_|remember$|file_write$)/.test(name))].sort(),
     );
     expect(requestsOf(NORA).at(-1)?.messages[0]?.content).not.toContain('The other assistants of this space');
   });
@@ -1733,7 +1733,7 @@ describe('a group’s files', () => {
       { text: 'The plan is in the file.' },
     );
     const wrote = await answered('@Travel write the plan as a file', desk.chatId);
-    expect(systemOfGroup(TRAVEL)).toContain("saved in this group's files");
+    expect(systemOfGroup(TRAVEL)).toContain("goes to this group's files");
     const { rows } = await yana.db.pool.query('select tools from messages where id = $1', [wrote?.id]);
     expect(rows[0].tools).toMatchObject([{ name: 'file_write', status: 'done', file: { name: 'plan.md' } }]);
     const id = rows[0].tools[0].file.id as string;
