@@ -3,7 +3,6 @@ import {
   type ChatGptAttempt,
   type CopilotAttempt,
   type Credential,
-  checkKey,
   effortLevelsFor,
   embedTexts,
   finishChatGptSignIn,
@@ -259,7 +258,7 @@ export class AiService {
       throw new BadRequestException('This connection has no API key');
     const next: Credential = { ...credential(), apiKey };
     try {
-      await checkKey(next);
+      await listModels(next, 'chat');
     } catch (error) {
       throw new BadRequestException(aiErrorMessage(error));
     }

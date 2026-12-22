@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkKey, listModels } from './ai';
+import { listModels } from './ai';
 import { AiError } from './errors';
 import { json, stubFetch } from './test-helpers';
 
@@ -149,21 +149,17 @@ describe('listModels', () => {
     await expect(listModels({ provider: 'openai' }, 'chat')).rejects.toMatchObject({ code: 'auth' });
     await expect(listModels({ provider: 'nope', apiKey: 'k' }, 'chat')).rejects.toBeInstanceOf(AiError);
   });
-});
 
-describe('checkKey', () => {
-  it('asks OpenRouter about the key itself, because its model list is open to anyone', async () => {
-    const { fetch, calls } = stubFetch((call) =>
+  it('refuses a wrong OpenRouter key, though its model list is open to anyone', async () => {
+    const { fetch } = stubFetch((call) =>
       call.url.endsWith('/models')
-        ? json({ data: [] })
+        ? json({ data: [{ id: 'some/model' }] })
         : call.headers.get('authorization') === 'Bearer good'
           ? json({ data: {} })
           : json({ error: { message: 'User not found.' } }, 401),
     );
-    await checkKey({ provider: 'openrouter', apiKey: 'good' }, { fetch });
-    expect(calls.at(-1)?.url).toBe('https://openrouter.ai/api/v1/key');
-    await expect(checkKey({ provider: 'openrouter', apiKey: 'bad' }, { fetch })).rejects.toMatchObject({
-      code: 'auth',
-    });
+    const list = (apiKey: string) => listModels({ provider: 'openrouter', apiKey }, 'chat', { fetch });
+    expect(await list('good')).toHaveLength(1);
+    await expect(list('bad')).rejects.toMatchObject({ code: 'auth' });
   });
 });
