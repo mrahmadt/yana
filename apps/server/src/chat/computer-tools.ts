@@ -488,7 +488,7 @@ export function computerTools(options: {
     kind: z
       .enum(['click', 'fill', 'type', 'press', 'upload', 'answer', 'fill_login'])
       .describe(
-        'fill_login: fills a field from a login saved in the vault, which you never see: give ref, login and field. Use it for every user name and password of a saved login. click: a real mouse click on the element (also ticks a checkbox or picks a radio button). fill: replaces the text of a field, or picks the option with that label in a dropdown. type: clicks into the field and types key by key, for fields that ignore fill (code boxes, search boxes that suggest as you type). press: a key on the focused element, as Enter, Escape, Tab, Control+a. upload: attaches files of your computer to a file field (never click a file field). answer: answers the question the page asks in its own dialog.',
+        'fill_login: fills a field from a login saved in the vault, which you never see: give ref, login and field. Use it for every user name and password of a saved login. For a login marked asksEachTime, send its fill_login steps in a call of their own; the person allows it on a card. click: a real mouse click on the element (also ticks a checkbox or picks a radio button). fill: replaces the text of a field, or picks the option with that label in a dropdown. type: clicks into the field and types key by key, for fields that ignore fill (code boxes, search boxes that suggest as you type). press: a key on the focused element, as Enter, Escape, Tab, Control+a. upload: attaches files of your computer to a file field (never click a file field). answer: answers the question the page asks in its own dialog.',
       ),
     ref: z
       .string()
@@ -746,17 +746,17 @@ export function computerTools(options: {
           const fills = new Map<Step, LoginFill>();
           const wanted = steps.filter((step) => step.kind === 'fill_login');
           if (wanted.length) {
-            const refused = (error: string): ToolOutcome => ({
+            const refused = (error: string, line = 'Couldn’t fill from the vault'): ToolOutcome => ({
               output: { error },
               status: 'failed',
-              summary: `${stepsLine(steps, [])}: not done`,
+              summary: clean(options.hide(line)),
             });
             if (!options.logins)
               return refused('The vault is not available in this chat, so fill_login cannot be used.');
             if (wanted.some((step) => !step.ref || !step.login?.trim() || !step.field?.trim()))
               return refused('A fill_login step needs ref, login and field. Nothing was done.');
             const opened = await options.logins.open(wanted, steps.length);
-            if ('error' in opened) return refused(opened.error);
+            if ('error' in opened) return refused(opened.error, opened.line);
             wanted.forEach((step, index) => {
               const fill = opened.fills[index] as LoginFill;
               fills.set(step, fill);
