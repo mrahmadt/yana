@@ -142,7 +142,7 @@ export function secretRefusal(
         ? 'A hidden value such as a password is typed only into a password box, and this is not one. Nothing was typed.'
         : 'This value is typed into a text, email or phone box or a dropdown, and this is not one. Nothing was typed.';
     case 'short':
-      return 'This box is shorter than the code, so nothing was typed. If the site shows one box for each digit and this is not the first, use the first; else call computer_needs_you.';
+      return 'This box is shorter than the code, so nothing was typed. If the site shows a box for each digit, use the first, and check that the code has as many digits as there are boxes; else call computer_needs_you.';
     case 'locked':
       return 'The field is read-only or disabled, so nothing was typed.';
     case 'notKept':

@@ -490,7 +490,8 @@ export function computerTools(options: {
   let page: string | undefined;
   const seePage = (outcome: ToolOutcome) => {
     const { address } = (outcome.output ?? {}) as { address?: unknown };
-    if (typeof address === 'string' && URL.canParse(address)) page = address;
+    // The kept outcome has the vault's values hidden: an address that holds one is the one the call itself set.
+    if (typeof address === 'string' && !address.includes('[hidden]') && URL.canParse(address)) page = address;
   };
   const stepInput = z.object({
     kind: z
@@ -572,7 +573,7 @@ export function computerTools(options: {
         return `filled ${named(target, step)} from ${clean(options.hide(step.login ?? 'the vault'))}`;
       case 'fill_code':
         return step.from === 'person'
-          ? `typed your code on ${page ? where(new URL(page).origin) : 'the page'}`
+          ? `typed your code on ${step.login ?? 'the page'}`
           : `${step.from === 'backup' ? 'used a backup code' : 'filled the code'} from ${clean(options.hide(step.login ?? 'the vault'))}`;
       case 'answer': {
         const given =
@@ -638,6 +639,7 @@ export function computerTools(options: {
       if (code === 'lost' && request.tool === 'act') return failed(LOST, `${lines.failed}: result unknown`);
       return failed(error instanceof Error ? error.message : String(error));
     }
+    if (result.answer.url && URL.canParse(result.answer.url)) page = result.answer.url;
     return done(result.answer, result.handedBack);
   }
   // A page's question, for the model; the computer service names it too when steps were left.
@@ -819,8 +821,8 @@ export function computerTools(options: {
             wanted.forEach((step, index) => {
               const fill = opened.fills[index] as LoginFill;
               fills.set(step, fill);
-              // The lines name the login by its title.
-              if (fill.id) step.login = fill.title;
+              // The lines name the login by its title, and a code of the person by the site it was typed on.
+              step.login = fill.id ? fill.title : where(fill.sites[0] ?? '');
             });
             // The sign-in card of a login covers its code later in the reply.
             if (asked && !asked.as) allowedLogin = opened.fills[0]?.id ?? undefined;

@@ -502,6 +502,7 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     const form = `<meta charset="utf-8"><title>Code</title>
       <div id=moves>${boxes('Move')}</div><div id=state>${boxes('State')}</div>
       <div id=slots><input id=one maxlength=6 autocomplete=one-time-code aria-label=Slots></div>
+      <div id=near><input maxlength=4 size=4 aria-label=Pin><input size=2 aria-label=Day><input size=2 aria-label=Month><input size=2 aria-label=Year></div>
       <input id=tiny maxlength=4 aria-label=Tiny><input id=dash maxlength=8 aria-label=Dash>
       <button id=check>Check</button><input id=out size=90 aria-label=Seen>
       <script>
@@ -514,6 +515,7 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
         const sum = (list) => list.map((one) => (one * 7) % 10).join('');
         check.onclick = () => { out.value = 'moves ' + sum(moves.map((b) => b.value)) + ' state ' + sum(kept) +
           ' slots ' + sum([...one.value]) + ' dash ' + dash.value.length + ' tiny ' + tiny.value.length +
+          ' near ' + [...document.querySelectorAll('#near input')].map((b) => b.value.length).join('') +
           ' dots ' + getComputedStyle(one).webkitTextSecurity + ' ' + getComputedStyle(moves[3]).webkitTextSecurity; };
       </script>`;
     await run(
@@ -537,13 +539,13 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
         code('State 1', '418-295'),
         code('Slots', '418295'),
         code('Dash', 'abcd-1234'),
+        code('Pin', '7391'),
         { kind: 'click', ref: ref('Check') },
       ],
     });
-    expect(filled).toMatchObject({ ok: true, completed: 5 });
+    expect(filled).toMatchObject({ ok: true, completed: 6 });
     // Each digit times 7, its last digit: 4 1 8 2 9 5 gives 8 7 6 4 3 5.
-    expect(filled.page).toContain('moves 876435 state 876435 slots 876435 dash 8 tiny 0 dots disc disc');
-    console.log(filled.page);
+    expect(filled.page).toContain('moves 876435 state 876435 slots 876435 dash 8 tiny 0 near 4000 dots disc disc');
     for (const [step, said] of [
       [code('Tiny', '418295'), 'shorter than the code'],
       [code('Slots', '418295', 'http://127.0.0.1:8774'), 'nothing was typed'],

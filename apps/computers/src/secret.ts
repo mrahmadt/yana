@@ -72,7 +72,7 @@ const FILL_CODE = `async function (value, events) {
   };
   const plain = (text) => text.replace(/[^\\p{L}\\p{N}]/gu, '');
   const characters = Array.from(plain(value));
-  const single = (el) => el.maxLength === 1 || el.getBoundingClientRect().width <= 80;
+  const single = (el) => el.maxLength === 1 || (el.maxLength < 1 && el.getBoundingClientRect().width <= 80);
   let boxes = null;
   for (let el = this.parentElement, up = 0; el && up < 6 && !boxes; el = el.parentElement, up++) {
     const inside = Array.from(el.querySelectorAll('input')).filter((one) => takes(one) && one.getClientRects().length);
