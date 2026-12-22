@@ -149,8 +149,10 @@ export type ServerPreview = {
   signIn?: { selfRegister: boolean };
 };
 
-// The server tools a reply offers, at most.
+// The server tools a reply offers directly, at most; above it, it finds and calls them through two tools, up to
+// SERVER_TOOLS_FOUND_MAX. Changing either changes the tools of a reply that runs across the upgrade: use a DBOS patch.
 export const SERVER_TOOLS_PER_REPLY = 20;
+export const SERVER_TOOLS_FOUND_MAX = 200;
 
 // What reading a server again found, against its saved tools: new, changed and gone ones. `seen` names what was read,
 // for Accept to save exactly that.
