@@ -134,7 +134,13 @@ export function VariableForm({
         <TextField
           id={id('value')}
           label={item ? t('vault.variable.valueKeep') : t('vault.variable.value')}
-          hint={item ? t('vault.variable.valueKeepHint', { hint: item.hint }) : t('vault.variable.valueHint')}
+          hint={
+            draft.value && draft.value.length < 6
+              ? t('vault.variable.valueShort')
+              : item
+                ? t('vault.variable.valueKeepHint', { hint: item.hint })
+                : t('vault.variable.valueHint')
+          }
           problem={problem('value')}
           value={draft.value}
           onChange={(value) => set({ value })}

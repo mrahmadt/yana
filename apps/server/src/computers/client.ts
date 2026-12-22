@@ -16,7 +16,15 @@ export class ComputerServiceError extends Error {
 export type ComputerStatus = { docker: boolean; image: boolean; machine: { cpus: number; memoryGb: number } | null };
 export type ComputerListed = { assistantId: string; spaceId: string; running: boolean; memoryGb: number };
 export type ComputerSpec = { spaceId: string; cpus: number; memoryGb: number; timeZone: string };
-export type RunSpec = { runId: string; command: string; cwd: string; timeoutSeconds: number; timeZone: string };
+export type RunSpec = {
+  runId: string;
+  command: string;
+  cwd: string;
+  timeoutSeconds: number;
+  timeZone: string;
+  // The vault's variables for this command, by name.
+  env?: Record<string, string>;
+};
 export type RunResult = {
   code: number;
   output: string;

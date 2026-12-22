@@ -350,7 +350,7 @@ export function instructionsFor(input: {
     input.web ? webGuide(input.addressRule !== false) : '',
     input.vault ? (input.work ? VAULT_WORK_GUIDE : VAULT_GUIDE) : '',
     input.files ? FILES_GUIDE : '',
-    input.computer ? computerGuide(input.computer === 'screen') : '',
+    input.computer ? computerGuide(input.computer === 'screen', input.vault) : '',
     input.routines ? ROUTINE_GUIDE : '',
     input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,
     input.team?.length ? ASK_GUIDE : '',

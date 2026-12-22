@@ -1617,6 +1617,8 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   open_work_add: ListPlus,
   open_work_update: ListChecks,
   vault_ask_key: KeyRound,
+  vault_list: KeyRound,
+  // Replies saved before the list had variables and contacts.
   vault_keys: KeyRound,
   vault_request: KeyRound,
   computer_run: SquareTerminal,

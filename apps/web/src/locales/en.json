@@ -2009,7 +2009,7 @@
   "vault": {
     "title": "Vault",
     "intro": "Keys, logins, cards and details that {{name}}’s assistants can use for you without seeing them. Only you can see this vault.",
-    "notYet": "Your assistants can now use services with your API keys. In a chat they read at once and ask you before a change; a routine only reads. Logins, cards and the rest come in later versions of Yana; until then they stay sealed here, and hidden from your assistants.",
+    "notYet": "Your assistants can use services with your API keys, give your command variables to the commands on their computers, and read your contacts. Logins and cards come in later versions of Yana; until then they stay sealed here, and hidden from your assistants.",
     "add": "Add",
     "loading": "Loading the vault…",
     "loadFailed": "Couldn’t load the vault. Check your connection and try again.",
@@ -2369,6 +2369,7 @@
       "valueHint": "It is sealed as soon as you save.",
       "valueKeep": "New value (optional)",
       "valueKeepHint": "Leave it empty to keep the saved value, which ends in {{hint}}.",
+      "valueShort": "Shorter than 6 characters: it is not hidden if a command prints it.",
       "namesOnly": "Your assistants learn the name, never the value. Their commands can read the value.",
       "detail": "For commands on the assistant’s computer",
       "onComputer": "On the assistant’s computer",
