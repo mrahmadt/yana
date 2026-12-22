@@ -1205,7 +1205,7 @@ describe('a message sent to a group while a reply is written', () => {
       ['user', 'complete', 'And one more thing.'],
       [nora, 'complete', 'Yes, and that too.'],
     ]);
-    expect(readBy(NORA)).toContain('[Omar sent this while you wrote the reply above');
+    expect(readBy(NORA)).toContain('[Omar sent this while you wrote your reply above');
   });
 
   it('lets the member that the writer asked answer it', async () => {
@@ -1218,6 +1218,7 @@ describe('a message sent to a group while a reply is written', () => {
     await quiet(band.chatId);
     expect(await since('@Nora how do I cross?')).toEqual(['@Nora how do I cross?', nora, 'In the evening.', travel]);
     expect(readBy(TRAVEL)).toContain('In the evening.');
+    expect(requestsOf(TRAVEL).at(-1)?.messages[0]?.content).toContain('asked you a question');
   });
 
   it('is kept and not answered after Stop, and the others answer it when the writer fails', async () => {

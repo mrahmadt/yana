@@ -2285,14 +2285,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (!round) return undefined;
     const others = [...names].filter(([id]) => id !== run.assistantId).map(([id, label]) => ({ id, label }));
     // Whose question it answers: the newest reply that asked it, since its own last one.
-    const since = round.replies.slice(
-      round.replies.findLastIndex((reply) => reply.assistantId === run.assistantId) + 1,
-    );
+    const own = round.replies.findLastIndex((reply) => reply.assistantId === run.assistantId);
+    // With the reply that the person's message joined, which may have asked it, while it has not answered since.
+    const since = [...(own < 0 && round.written ? [round.written] : []), ...round.replies.slice(own + 1)];
     const asker = since.findLast((reply) => reply.status === 'complete' && reply.asked.includes(run.assistantId));
-    const own: GroupReply = { assistantId: run.assistantId, status: 'complete', asked: [] };
+    const mine: GroupReply = { assistantId: run.assistantId, status: 'complete', asked: [] };
     return {
       others,
-      waiting: groupQueue(round.speakers, [...round.replies, own]).filter((id) => names.has(id)),
+      waiting: groupQueue(round.speakers, [...round.replies, mine]).filter((id) => names.has(id)),
       // Alone in the group, it has no one to ask.
       room: others.length > 0 ? groupRoom(round.speakers, round.replies, run.assistantId) : 0,
       last: round.replies.length + 1 >= GROUP_REPLIES_MAX,
@@ -2308,7 +2308,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     db: Reader,
     chatId: string,
     seq: number,
-  ): Promise<{ speakers: string[]; replies: GroupReply[] } | null> {
+  ): Promise<{ speakers: string[]; replies: GroupReply[]; written?: GroupReply } | null> {
     const [asked] = await db
       .select({ seq: messages.seq, speakers: messages.speakers, delivery: messages.delivery })
       .from(messages)
@@ -2317,6 +2317,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .limit(1);
     if (!asked) return null;
     let speakers = asked.speakers ?? [];
+    // The reply that was being written when the message was sent.
+    let joinedTo: GroupReply | undefined;
     // A message that joined the turn (sent while a reply was written, with any others sent then): the members that
     // still waited answer first, then those that these messages name or Yana chose for them; with none of either,
     // the member that was writing.
@@ -2350,6 +2352,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         )
         .orderBy(asc(messages.seq));
       const before = await this.roundOf(db, chatId, written.seq + 1);
+      joinedTo = before?.replies.at(-1);
       const waited =
         before && before.replies.length < GROUP_REPLIES_MAX ? groupQueue(before.speakers, before.replies) : [];
       const named = [...new Set(sent.flatMap((each) => each.speakers ?? []))].filter((id) => !waited.includes(id));
@@ -2371,6 +2374,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .orderBy(asc(messages.seq));
     return {
       speakers,
+      ...(joinedTo && { written: joinedTo }),
       replies: replies.map((reply) => ({
         assistantId: reply.assistantId,
         status: reply.status,
@@ -3517,8 +3521,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           if (row.role === 'user' && (row.quote || row.chosen || row.delivery === 'joined')) {
             const lines: string[] = [];
             if (row.delivery === 'joined') {
+              // A reply that failed is not in the request: then the message reads as any other.
               const written = read.slice(0, at).findLast((each) => each.role === 'assistant' && !each.routine);
-              if (written)
+              if (written?.status === 'complete')
                 lines.push(
                   joinedInGroup(
                     firstName,
