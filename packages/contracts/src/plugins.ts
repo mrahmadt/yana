@@ -67,6 +67,16 @@ export type PluginToolView = {
   rules?: Record<string, ToolRule>;
 };
 
+// A server that a package from GitHub names: its address, and the header it takes a key in, when the package says so; or
+// why Yana cannot use it. It is no connection: the person connects it as a server by address, and every package that
+// names the address shares that one.
+export type PackageServer = {
+  name: string;
+  address?: string;
+  header?: string;
+  problem?: 'local' | 'incomplete' | 'address';
+};
+
 export type PluginView = {
   id: string;
   kind: 'own' | 'github' | 'server';
@@ -74,6 +84,8 @@ export type PluginView = {
   source: string;
   commit: string | null;
   skills: PluginSkillView[];
+  // The servers a package from GitHub names.
+  servers?: PackageServer[];
   // A server plugin's address, whether it is sent a key, the name the server gives itself and the last error a call
   // met; its tools.
   server?: {
@@ -100,7 +112,7 @@ export const GitHubAddSchema = GitHubAddressSchema.extend({
   folder: z.string().max(500),
 });
 
-// What a GitHub address holds, before it is added: its skills (without their text), the parts Yana does not use, and
+// What a GitHub address holds, before it is added: its skills (without their text), the servers it names, the parts Yana does not use, and
 // what was left out and why.
 export type GitHubPreview = {
   name: string;
@@ -109,6 +121,7 @@ export type GitHubPreview = {
   commit: string;
   folder: string;
   skills: { name: string; description: string; files: string[] }[];
+  servers: PackageServer[];
   unused: string[];
   problems: string[];
 };

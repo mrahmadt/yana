@@ -13,6 +13,7 @@ import { OutLink } from '../i18n/links';
 import { Accounts } from './accounts';
 import { type CatalogPlugin, catalog } from './catalog';
 import { usePluginActions, usePlugins } from './data';
+import { PackageServers } from './package-servers';
 import { PluginIcon, TierBadge, ToolList } from './parts';
 import { RemoveDialog } from './plugins-page';
 import { SkillDialog } from './skill-dialog';
@@ -125,9 +126,10 @@ function OwnPage({
         </Button>
       </div>
       <Assistants plugin={plugin} spaceId={spaceId} spaceName={spaceName} />
+      {plugin.servers && <PackageServers plugin={plugin} base={base} spaceId={spaceId} />}
       {plugin.skills.length > 0 && (
         <section className="stack">
-          <h2>{t('plugins.includes.title')}</h2>
+          <h2>{t(plugin.servers ? 'plugins.package.skills' : 'plugins.includes.title')}</h2>
           <ul className="list">
             {plugin.skills.map((skill) => (
               <li key={skill.id}>
