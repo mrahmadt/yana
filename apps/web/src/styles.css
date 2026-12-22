@@ -1737,6 +1737,14 @@ a {
   text-align: start;
 }
 
+/* The message that Show in chat went to, for a moment. */
+.message.found {
+  scroll-margin-block-start: var(--space-24);
+  border-radius: var(--radius-control);
+  background: var(--color-selection);
+  box-shadow: 0 0 0 var(--space-8) var(--color-selection);
+}
+
 /* Show earlier messages, and the line under the newest message that a summary covers. */
 .chat-earlier {
   display: flex;
