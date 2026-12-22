@@ -176,6 +176,22 @@ describe('FileBody', () => {
     );
   });
 
+  it('shows an HTML file as its page, in a frame where no script runs and nothing loads', () => {
+    const html = render({ id: 'f', name: 'report.html', kind: 'code', text: '<h1>Report</h1>', truncated: false });
+    expect(html).toContain(
+      '<iframe class="file-page" title="report.html" sandbox="allow-popups allow-popups-to-escape-sandbox"',
+    );
+    expect(html).not.toContain('allow-scripts');
+    expect(html).toContain('default-src &#x27;none&#x27;');
+    expect(html).toContain('&lt;h1&gt;Report&lt;/h1&gt;');
+    // A link to a place in the page stays in its frame.
+    expect(render({ id: 'f', name: 'r.html', kind: 'code', text: '<a href="#s">x</a>', truncated: false })).toContain(
+      '&lt;a target=&quot;_self&quot; href=&quot;#s&quot;&gt;',
+    );
+    // A long one that came cut is shown as its source.
+    expect(render({ id: 'f', name: 'report.html', kind: 'code', text: '<h1>', truncated: true })).toContain('<pre');
+  });
+
   it('formats Markdown', () => {
     expect(render({ id: 'f', name: 'a.md', kind: 'markdown', text: '# Plan\n\n**now**', truncated: false })).toContain(
       '<strong>now</strong>',

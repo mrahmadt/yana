@@ -3719,6 +3719,15 @@ button.file-card:hover {
   overflow-x: auto;
 }
 
+/* An HTML file shown as its page. */
+.file-page {
+  flex: none;
+  inline-size: 100%;
+  block-size: calc(100dvh - 4 * var(--space-48));
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-card);
+}
+
 .file-table table {
   border-collapse: collapse;
   font-size: var(--text-supporting-size);
