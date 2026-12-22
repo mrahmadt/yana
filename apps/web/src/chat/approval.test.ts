@@ -62,6 +62,28 @@ describe('the approval card', () => {
     expect(html).not.toContain('class="typing"');
   });
 
+  it('asks for a code with a box the phone can fill, and names the site', () => {
+    const html = inChat(
+      createElement(ToolLine, {
+        call: {
+          ...waiting,
+          name: 'browser_act',
+          approval: {
+            id: 'ap2',
+            action: 'type your code into github.com',
+            detail: 'GitHub sent a code to your phone.',
+            codeAsk: { host: 'github.com' },
+          },
+        },
+      }),
+    );
+    expect(html).toContain('<bdi>Nora</bdi> needs the code for <bdi dir="ltr">github.com</bdi>');
+    expect(html).toContain('GitHub sent a code to your phone.');
+    expect(html).toContain('autoComplete="one-time-code"');
+    expect(html).toContain('>Not now</button>');
+    expect(html).not.toContain('Allow once');
+  });
+
   it('becomes the call’s ordinary line once answered', () => {
     const allowed = inChat(
       createElement(ToolLine, { call: { ...waiting, status: 'done', summary: 'Ran the practice action' } }),
