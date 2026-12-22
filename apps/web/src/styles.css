@@ -5663,6 +5663,13 @@ a.file-row-name:hover {
 .plugin-diff-new ins {
   text-decoration: none;
 }
+/* The mark beside the colour; screen readers have words for it. */
+.plugin-diff-new::before {
+  content: "+ " / "";
+}
+.plugin-diff-gone::before {
+  content: "− " / "";
+}
 
 .plugin-facts {
   display: grid;
