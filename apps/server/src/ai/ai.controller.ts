@@ -4,6 +4,7 @@ import {
   ChatGptFinishSchema,
   ModelRefSchema,
   ModelWindowSchema,
+  ReplaceKeySchema,
   VoiceSampleSchema,
 } from '@app/contracts';
 import {
@@ -62,6 +63,12 @@ export class AiController {
   @Post('connections/:id/refresh')
   refresh(@Param('id', ParseUUIDPipe) id: string) {
     return this.changed(this.ai.refresh(id));
+  }
+
+  // A new API key for the same connection, so that every choice of its models stays.
+  @Put('connections/:id/key')
+  replaceKey(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.changed(this.ai.replaceKey(id, parseBody(ReplaceKeySchema, body).apiKey));
   }
 
   // The voices that a connection can read aloud with.

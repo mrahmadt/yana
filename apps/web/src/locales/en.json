@@ -682,6 +682,20 @@
         "refresh": "Refresh models",
         "remove": "Remove"
       },
+      "replaceKey": {
+        "action": "Replace key",
+        "title": "Replace the API key of {{name}}",
+        "label": "New API key",
+        "hint": "Yana checks the new key before it saves it. The models you chose stay.",
+        "confirm": "Replace key"
+      },
+      "remove": {
+        "title": "Remove {{name}}?",
+        "default": "The default model uses this connection. Assistants that use the default model stop answering until you choose another one.",
+        "other": "Assistants and settings that use its models go back to their defaults.",
+        "again": "To use it again later, you connect it again.",
+        "confirm": "Remove connection"
+      },
       "windows": {
         "title": "Context windows",
         "intro": "How many tokens each model of your server can read at once. Enter it when your server holds less than Yana assumes, so that long chats are summarized in time. Leave it empty for the server's own figure, or 32,000.",
