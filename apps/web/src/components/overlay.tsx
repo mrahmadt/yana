@@ -285,6 +285,7 @@ export function ConfirmDialog({
   title,
   body,
   confirmLabel,
+  cancelLabel,
   variant = 'danger',
   className,
   busy,
@@ -295,6 +296,8 @@ export function ConfirmDialog({
   title: string;
   body: ReactNode;
   confirmLabel: string;
+  // Instead of Cancel.
+  cancelLabel?: string;
   variant?: 'primary' | 'danger';
   className?: string;
   busy?: boolean;
@@ -308,7 +311,7 @@ export function ConfirmDialog({
         <div className="stack-8">{body}</div>
         <div className="row spread">
           <button type="button" className="button quiet" onClick={onClose} disabled={busy}>
-            {t('common.cancel')}
+            {cancelLabel ?? t('common.cancel')}
           </button>
           <button
             type="button"

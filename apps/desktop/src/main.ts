@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 import {
   app,
   BrowserWindow,
+  dialog,
   type IpcMainInvokeEvent,
   ipcMain,
   net,
@@ -21,6 +22,7 @@ import { closeNotes, showNote } from './notes';
 import { MIN_HEIGHT, MIN_WIDTH, placeWindow } from './place';
 import { allowPermission, linkTarget, noteOf, pageFile, serverOrigin } from './rules';
 import { readSettings, writeSettings } from './settings';
+import { text } from './text';
 import { createTray } from './tray';
 
 // Yana Desktop: the web screens of the person's own Yana server in a window of their own. The app's own pages (which
@@ -199,6 +201,22 @@ function openWindow(first?: ConnectStart, hidden = false): void {
         mainWindow.setFullScreen(false);
       } else mainWindow.hide();
     }
+  });
+  // The page has unsaved changes (its save bar). Electron shows no question of its own: it would refuse to quit, reload
+  // or change the server without a word.
+  mainWindow.webContents.on('will-prevent-unload', (event) => {
+    if (!mainWindow) return;
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'question',
+      message: text('saveBar.leaveTitle'),
+      detail: text('saveBar.leaveText'),
+      buttons: [text('saveBar.discard'), text('saveBar.keep')],
+      defaultId: 1,
+      cancelId: 1,
+    });
+    // Here preventDefault lets the page go.
+    if (choice === 0) event.preventDefault();
+    else quitting = false;
   });
   // The server did not load (off, another network, a wrong certificate): the app's page says so and offers Retry.
   mainWindow.webContents.on('did-fail-load', (_event, code, _description, address, isMainFrame) => {

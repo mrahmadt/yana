@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useTranslation } from 'react-i18next';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { createBrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { ActivityPage } from './app/activity-page';
 import {
   AssistantComputerPage,
@@ -53,131 +54,132 @@ function App() {
   const account = t('settings.groups.account');
   const server = t('settings.groups.server');
   return (
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/setup" element={<SetupPage />} />
-          <Route path="/sign-in" element={<SignInPage />} />
-          <Route path="/plugin-sign-in" element={<SignInBackPage />} />
-          <Route element={<AppShell />}>
-            <Route index element={<SpaceHome />} />
-            <Route path="s/:spaceId">
-              <Route index element={<SpaceHome />} />
-              <Route path="a/:assistantId" element={<AssistantPage />} />
-              <Route path="a/:assistantId/files" element={<FilesPage />} />
-              <Route path="saved-replies" element={<SavedRepliesPage />} />
-              <Route path="activity" element={<ActivityPage />} />
-              <Route path="new-assistant" element={<NewAssistantPage />} />
-              <Route path="groups/new" element={<NewGroupPage />} />
-              <Route path="g/:groupId" element={<GroupPage />} />
-              <Route path="plugins" element={<PluginsPage />} />
-              <Route path="plugins/:pluginId" element={<PluginPage />} />
-            </Route>
-            <Route path="settings">
-              <Route index element={<Navigate to="account/profile" replace />} />
-              <Route path="assistant/:assistantId">
-                <Route index element={<Navigate to="profile" replace />} />
-                <Route path="profile" element={<AssistantProfilePage />} />
-                <Route path="instructions" element={<AssistantInstructionsPage />} />
-                <Route path="model" element={<AssistantModelPage />} />
-                <Route path="computer" element={<AssistantComputerPage />} />
-                <Route path="plugins" element={<AssistantPluginsPage />} />
-                <Route path="memory" element={<MemoryPage />} />
-                <Route path="open-work" element={<OpenWorkPage />} />
-                <Route path="routines" element={<RoutinesPage />} />
-              </Route>
-              <Route path="space/:spaceId">
-                <Route path="details" element={<SpaceDetailsRoute />} />
-                <Route path="about-you" element={<SpaceAboutYouPage />} />
-                <Route path="vault" element={<VaultRoute />} />
-                <Route path="vault/:itemId" element={<VaultRoute />} />
-                <Route path="usage" element={<SpaceUsagePage />} />
-              </Route>
-              <Route path="account">
-                <Route path="profile" element={<ProfilePage />} />
-                <Route path="security" element={<SecurityPage />} />
-                <Route path="two-step" element={<Navigate to="../security" replace />} />
-                <Route path="about-you" element={<AboutYouPage />} />
-                <Route path="places" element={<PlacesPage />} />
-                <Route
-                  path="approvals"
-                  element={
-                    <LaterPage
-                      group="account"
-                      groupName={account}
-                      title={t('later.approvals.title')}
-                      text={t('later.approvals.text')}
-                    />
-                  }
-                />
-                <Route
-                  path="notifications"
-                  element={
-                    <LaterPage
-                      group="account"
-                      groupName={account}
-                      title={t('later.notifications.title')}
-                      text={t('later.notifications.text')}
-                    />
-                  }
-                />
-                <Route
-                  path="computers"
-                  element={
-                    <LaterPage
-                      group="account"
-                      groupName={account}
-                      title={t('later.computers.title')}
-                      text={t('later.computers.text')}
-                    />
-                  }
-                />
-              </Route>
-              <Route path="server">
-                <Route path="people" element={<PeoplePage />} />
-                <Route path="details" element={<ServerDetailsPage />} />
-                <Route path="ai" element={<StepPage step="ai" />} />
-                <Route path="memory" element={<StepPage step="memory" />} />
-                <Route path="search" element={<StepPage step="search" />} />
-                <Route path="remote" element={<StepPage step="remote" />} />
-                <Route path="effort" element={<EffortPage />} />
-                <Route path="computers" element={<ComputerSettingsPage />} />
-                <Route path="places" element={<ServerPlacesPage />} />
-                <Route
-                  path="backups"
-                  element={
-                    <LaterPage
-                      group="server"
-                      groupName={server}
-                      title={t('later.backups.title')}
-                      text={t('later.backups.text')}
-                    />
-                  }
-                />
-                <Route
-                  path="updates"
-                  element={
-                    <LaterPage
-                      group="server"
-                      groupName={server}
-                      title={t('later.updates.title')}
-                      text={t('later.updates.text')}
-                    />
-                  }
-                />
-                <Route path="usage" element={<ServerUsagePage />} />
-              </Route>
-            </Route>
+    <Routes>
+      <Route path="/setup" element={<SetupPage />} />
+      <Route path="/sign-in" element={<SignInPage />} />
+      <Route path="/plugin-sign-in" element={<SignInBackPage />} />
+      <Route element={<AppShell />}>
+        <Route index element={<SpaceHome />} />
+        <Route path="s/:spaceId">
+          <Route index element={<SpaceHome />} />
+          <Route path="a/:assistantId" element={<AssistantPage />} />
+          <Route path="a/:assistantId/files" element={<FilesPage />} />
+          <Route path="saved-replies" element={<SavedRepliesPage />} />
+          <Route path="activity" element={<ActivityPage />} />
+          <Route path="new-assistant" element={<NewAssistantPage />} />
+          <Route path="groups/new" element={<NewGroupPage />} />
+          <Route path="g/:groupId" element={<GroupPage />} />
+          <Route path="plugins" element={<PluginsPage />} />
+          <Route path="plugins/:pluginId" element={<PluginPage />} />
+        </Route>
+        <Route path="settings">
+          <Route index element={<Navigate to="account/profile" replace />} />
+          <Route path="assistant/:assistantId">
+            <Route index element={<Navigate to="profile" replace />} />
+            <Route path="profile" element={<AssistantProfilePage />} />
+            <Route path="instructions" element={<AssistantInstructionsPage />} />
+            <Route path="model" element={<AssistantModelPage />} />
+            <Route path="computer" element={<AssistantComputerPage />} />
+            <Route path="plugins" element={<AssistantPluginsPage />} />
+            <Route path="memory" element={<MemoryPage />} />
+            <Route path="open-work" element={<OpenWorkPage />} />
+            <Route path="routines" element={<RoutinesPage />} />
           </Route>
-        </Routes>
-      </BrowserRouter>
-    </QueryClientProvider>
+          <Route path="space/:spaceId">
+            <Route path="details" element={<SpaceDetailsRoute />} />
+            <Route path="about-you" element={<SpaceAboutYouPage />} />
+            <Route path="vault" element={<VaultRoute />} />
+            <Route path="vault/:itemId" element={<VaultRoute />} />
+            <Route path="usage" element={<SpaceUsagePage />} />
+          </Route>
+          <Route path="account">
+            <Route path="profile" element={<ProfilePage />} />
+            <Route path="security" element={<SecurityPage />} />
+            <Route path="two-step" element={<Navigate to="../security" replace />} />
+            <Route path="about-you" element={<AboutYouPage />} />
+            <Route path="places" element={<PlacesPage />} />
+            <Route
+              path="approvals"
+              element={
+                <LaterPage
+                  group="account"
+                  groupName={account}
+                  title={t('later.approvals.title')}
+                  text={t('later.approvals.text')}
+                />
+              }
+            />
+            <Route
+              path="notifications"
+              element={
+                <LaterPage
+                  group="account"
+                  groupName={account}
+                  title={t('later.notifications.title')}
+                  text={t('later.notifications.text')}
+                />
+              }
+            />
+            <Route
+              path="computers"
+              element={
+                <LaterPage
+                  group="account"
+                  groupName={account}
+                  title={t('later.computers.title')}
+                  text={t('later.computers.text')}
+                />
+              }
+            />
+          </Route>
+          <Route path="server">
+            <Route path="people" element={<PeoplePage />} />
+            <Route path="details" element={<ServerDetailsPage />} />
+            <Route path="ai" element={<StepPage step="ai" />} />
+            <Route path="memory" element={<StepPage step="memory" />} />
+            <Route path="search" element={<StepPage step="search" />} />
+            <Route path="remote" element={<StepPage step="remote" />} />
+            <Route path="effort" element={<EffortPage />} />
+            <Route path="computers" element={<ComputerSettingsPage />} />
+            <Route path="places" element={<ServerPlacesPage />} />
+            <Route
+              path="backups"
+              element={
+                <LaterPage
+                  group="server"
+                  groupName={server}
+                  title={t('later.backups.title')}
+                  text={t('later.backups.text')}
+                />
+              }
+            />
+            <Route
+              path="updates"
+              element={
+                <LaterPage
+                  group="server"
+                  groupName={server}
+                  title={t('later.updates.title')}
+                  text={t('later.updates.text')}
+                />
+              }
+            />
+            <Route path="usage" element={<ServerUsagePage />} />
+          </Route>
+        </Route>
+      </Route>
+    </Routes>
   );
 }
+
+// One route holds the whole app: leaving a form with unsaved changes can only be held in a router made this way.
+const router = createBrowserRouter([{ path: '*', element: <App /> }]);
 
 await startI18n();
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
   </StrictMode>,
 );

@@ -11,6 +11,13 @@
     "showPassword": "Show password",
     "hidePassword": "Hide password"
   },
+  "saveBar": {
+    "unsaved": "Unsaved changes",
+    "leaveTitle": "Discard your changes?",
+    "leaveText": "You have not saved the changes on this page. If you leave now, they are lost.",
+    "keep": "Keep editing",
+    "discard": "Discard changes"
+  },
   "app": {
     "starting": "Loading"
   },
@@ -117,7 +124,6 @@
     "notes": "Notes",
     "characters": "{{used}} of {{max}} characters",
     "notesPlaceholder": "No notes yet. {{name}} adds them as you chat.",
-    "unsaved": "Unsaved changes",
     "addFact": "Add to memory",
     "addFactPlaceholder": "Tell {{name}} something to remember…",
     "kind": "Type",
@@ -792,7 +798,6 @@
       "localSaved": "Remote access is off. Use the local address on the server’s network to continue.",
       "customSaved": "This Cloud address is no longer in use. Open your own HTTPS address to continue.",
       "unconfirmed": "The connection closed before Yana could confirm the change. Check the setting at the local address.",
-      "saveMethod": "Save access method",
       "localAddress": "Local address",
       "localAlways": "Always works on the same network as this server.",
       "saveContinue": "Save and continue",
@@ -1463,7 +1468,6 @@
       "reset": "Reset to Yana defaults",
       "yanaDefault": "Yana default: {{value}}",
       "wholeNumber": "Enter a whole number from {{min}} to {{max}}.",
-      "save": "Save effort settings",
       "fields": {
         "turns": "Turns per reply",
         "computerTurns": "Turns when using the computer",
@@ -1499,8 +1503,7 @@
       "emailHintMember": "You sign in with it. Ask the admin to change it.",
       "timeZone": "Time zone",
       "timeZoneHint": "Used for times and routines, unless a space chooses another.",
-      "serverTimeZone": "The server's time zone ({{zone}})",
-      "save": "Save profile"
+      "serverTimeZone": "The server's time zone ({{zone}})"
     },
     "security": {
       "password": {
@@ -1540,7 +1543,6 @@
       "length": "{{length}} of 8000 characters",
       "draftInBox": "The draft is in the box. Save to keep it.",
       "undo": "Undo",
-      "unsaved": "Unsaved changes",
       "help": {
         "title": "A few questions about you",
         "intro": "I'll ask up to 10 short questions and write a draft of your notes. Skip any question, or finish whenever you like.",
@@ -1623,7 +1625,6 @@
       "sleep": "Sleep after this many minutes without use",
       "sleepHint": "Between 5 and 60. Sleeping computers keep their files and wake in a few seconds.",
       "sleepBad": "Enter a whole number from 5 to 60.",
-      "save": "Save settings",
       "machines": {
         "title": "Machines",
         "text": "Other servers that run computers for this one can be added once computers are built."
@@ -2459,7 +2460,6 @@
       "key": "Google Maps API key",
       "keyHint": "A key with the Geocoding API turned on. Google bills its use to your Google Cloud account.",
       "keySavedHint": "A key is saved. Enter a new one to replace it.",
-      "save": "Save key",
       "remove": "Remove key"
     }
   },

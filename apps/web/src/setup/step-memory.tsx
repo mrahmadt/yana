@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
+import { same } from '../components/same';
+import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 import { ModelFields, ModelSelect, useConnections } from './step-ai';
@@ -18,7 +20,7 @@ const OFF = 'off' as const;
 
 const MODES: Mode[] = ['basic', 'advanced'];
 
-export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
+export function MemoryStep({ onNext, onBack, onLater, inSettings, justSaved = false }: StepProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const connections = useConnections();
@@ -26,6 +28,8 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     queryKey: ['settings', 'memory'],
     queryFn: () => api<{ memory: MemorySettings | null }>('GET', '/api/settings/memory'),
   });
+  // A choice made here; until then the page shows what is saved, or what is suggested.
+  const [touched, setTouched] = useState(false);
   const [mode, setMode] = useState<Mode>('basic');
   const [memoryModel, setMemoryModel] = useState<ModelRef | null>(null);
   const [embeddingModel, setEmbeddingModel] = useState<ModelRef | null>(null);
@@ -65,14 +69,17 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const hasEmbeddings = list.some((connection) => connection.embeddingModels.length > 0);
   const ready = mode === 'basic' || mode === 'off' || (mode === 'advanced' && memoryModel && embeddingModel);
 
+  const body = mode === 'advanced' ? { mode, memoryModel, embeddingModel } : { mode };
+  const differs = !same(body, memory);
+
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
-      const body = mode === 'advanced' ? { mode, memoryModel, embeddingModel } : { mode };
       await api('PUT', '/api/settings/memory', body);
       // Whether the assistants' Memory pages show follows the mode.
       await queryClient.invalidateQueries({ queryKey: ['me'] });
+      await queryClient.invalidateQueries({ queryKey: ['settings', 'memory'] });
       onNext();
     } catch (cause) {
       setError(errorText(cause));
@@ -85,7 +92,7 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     return <Loading label={t('setup.memory.loading')} page />;
 
   return (
-    <div className="stack-24">
+    <div className="stack-24" onChange={() => setTouched(true)}>
       <p className="supporting">{t('setup.memory.intro')}</p>
       <fieldset className="plain-fieldset stack-8">
         <legend className="visually-hidden">{t('setup.memory.legend')}</legend>
@@ -132,18 +139,26 @@ export function MemoryStep({ onNext, onBack, onLater, inSettings }: StepProps) {
           </div>
         ))}
 
-      {error && <Notice tone="error">{error}</Notice>}
-      <StepFooter onBack={onBack} later={onLater}>
-        <Button variant="primary" onClick={save} busy={busy} disabled={!ready}>
-          {mode === 'basic'
-            ? inSettings
-              ? t('common.save')
-              : t('setup.memory.saveAndContinue')
-            : inSettings
-              ? t('setup.memory.testAndSave')
-              : t('setup.memory.testAndContinue')}
-        </Button>
-      </StepFooter>
+      {inSettings ? (
+        <SaveBar
+          dirty={touched && differs}
+          saved={justSaved}
+          busy={busy}
+          error={error}
+          disabled={!differs || !ready}
+          label={mode === 'advanced' ? t('setup.memory.testAndSave') : undefined}
+          onSave={save}
+        />
+      ) : (
+        <>
+          {error && <Notice tone="error">{error}</Notice>}
+          <StepFooter onBack={onBack} later={onLater}>
+            <Button variant="primary" onClick={save} busy={busy} disabled={!ready}>
+              {mode === 'basic' ? t('setup.memory.saveAndContinue') : t('setup.memory.testAndContinue')}
+            </Button>
+          </StepFooter>
+        </>
+      )}
     </div>
   );
 }
