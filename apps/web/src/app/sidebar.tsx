@@ -238,12 +238,29 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
       {Boolean(groups.data?.length) && (
         <nav className="stack-8" aria-label={t('groups.listOf', { name: space.name })}>
           <p className="nav-section">{t('groups.title')}</p>
-          {groups.data?.map((group) => (
-            <NavLink key={group.id} to={`${base}/g/${group.id}`} className="nav-row">
-              <UsersRound size={16} aria-hidden="true" />
-              <span className="nav-name">{group.name}</span>
-            </NavLink>
-          ))}
+          {groups.data?.map((group) => {
+            const to = `${base}/g/${group.id}`;
+            // The chat that is open says it has been seen as soon as it is.
+            const unread = pathname !== to && isUnread(group.newest, group.read);
+            return (
+              <NavLink
+                key={group.id}
+                to={to}
+                className="nav-row"
+                aria-label={[group.name, unread && t('sidebar.state.newReply')]
+                  .filter(Boolean)
+                  .join(t('sidebar.listSeparator'))}
+              >
+                <UsersRound size={16} aria-hidden="true" />
+                <span className="nav-name">{group.name}</span>
+                {unread && (
+                  <span className="end" aria-hidden="true">
+                    <span className="unread-dot" />
+                  </span>
+                )}
+              </NavLink>
+            );
+          })}
         </nav>
       )}
       <div className="grow" />
