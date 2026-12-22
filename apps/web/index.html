@@ -7,6 +7,13 @@
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Yana</title>
+    <!-- The theme the person chose (src/theme.ts), set before the first paint. -->
+    <script>
+      {
+        const theme = localStorage.getItem('yana.theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme);
+      }
+    </script>
   </head>
   <body>
     <div id="root">
