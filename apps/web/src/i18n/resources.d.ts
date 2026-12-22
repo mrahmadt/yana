@@ -2173,6 +2173,12 @@ export default interface Resources {
         "working": "working"
       },
       "switchSpace": "Switch space, current: {{name}}",
+      "theme": {
+        "auto": "Auto",
+        "dark": "Dark",
+        "light": "Light",
+        "title": "Theme"
+      },
       "yourSpaces": "Your spaces"
     },
     "signIn": {
