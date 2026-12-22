@@ -1772,13 +1772,17 @@ export default interface Resources {
           "checking": "Checking the connection and reading its models…",
           "connect": "Connect",
           "connectTo": "Connect {{name}}",
+          "getKey": "Get a key from {{name}} ↗",
           "groups": {
             "apiKey": "API key",
             "server": "Your own model server",
             "subscription": "Use a plan you pay for"
           },
+          "keyKept": "The key is stored encrypted on this server.",
+          "more": "More providers",
           "serverAddress": "Server address",
-          "serverAddressHint": "An OpenAI-compatible address, such as http://192.168.1.20:11434/v1."
+          "serverAddressHint": "An OpenAI-compatible address, such as http://192.168.1.20:11434/v1.",
+          "subscriptionHint": "Sign in with your plan. No API key needed."
         },
         "addConnection": "Add a connection",
         "chatgpt": {
@@ -1824,12 +1828,14 @@ export default interface Resources {
         "loading": "Loading AI connections…",
         "models": {
           "assistant": "Default assistant model",
+          "assistantEffort": "Reasoning effort of the default model",
           "assistantHint": "New assistants and their routines use this model.",
           "background": "Background work",
           "backgroundHint": "Memory and conversation summaries. A small, fast model keeps costs down.",
           "choose": "Choose a model",
           "judge": "Safety check",
           "judgeHint": "When someone lets assistants act on their own (Auto), this model checks which actions are safe.",
+          "more": "More settings",
           "recommended": "Recommended ({{name}})",
           "recommendedNone": "Recommended (none of your connections offers a trusted model yet)",
           "sameAsAssistant": "Same as the assistant model",
