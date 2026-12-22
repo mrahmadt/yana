@@ -123,7 +123,7 @@ export const NO_SECRETS = 'This computer cannot fill from the vault.';
 // Why a value of the vault was not typed. Never the value.
 export function secretRefusal(
   result: Extract<SecretResult, { ok: false }>,
-  fill: { sites: string[]; hidden: boolean },
+  fill: { sites: string[]; hidden: boolean; code?: boolean },
 ) {
   const hosts = fill.sites.map((site) => URL.parse(site)?.host ?? site).join(', ');
   switch (result.reason) {
@@ -132,9 +132,13 @@ export function secretRefusal(
     case 'site':
       return `This page is on ${result.host || 'another site'}, and the login is for ${hosts}, so nothing was typed. Do not type it another way. If this is the right site, tell the person to add its address to the login in the vault.`;
     case 'kind':
+      if (fill.code)
+        return 'A code is typed into a text, number, phone or password box, and this is not one. Nothing was typed.';
       return fill.hidden
         ? 'A hidden value such as a password is typed only into a password box, and this is not one. Nothing was typed.'
         : 'This value is typed into a text, email or phone box or a dropdown, and this is not one. Nothing was typed.';
+    case 'short':
+      return 'This box is shorter than the code, so nothing was typed. If the site shows one box for each digit and this is not the first, use the first; else call computer_needs_you.';
     case 'locked':
       return 'The field is read-only or disabled, so nothing was typed.';
     case 'notKept':
@@ -205,9 +209,15 @@ export function wrongSteps(steps: unknown): string | null {
     if (!step || typeof step !== 'object') return `${at} must be an object.`;
     const { kind, ref, text, key, paths, choice } = step as Record<string, unknown>;
     if (kind === 'secret') {
-      const { value, sites, hidden } = step as Record<string, unknown>;
+      const { value, sites, hidden, code } = step as Record<string, unknown>;
       if (typeof ref !== 'string' || !/^e\d+$/.test(ref)) return `${at} needs ref, an element number as e12.`;
-      if (typeof value !== 'string' || !value || value.length > 20_000 || typeof hidden !== 'boolean')
+      if (
+        typeof value !== 'string' ||
+        !value ||
+        value.length > 20_000 ||
+        typeof hidden !== 'boolean' ||
+        !['undefined', 'boolean'].includes(typeof code)
+      )
         return `${at} cannot be filled from the vault.`;
       if (!Array.isArray(sites) || !sites.length || sites.some((site) => typeof site !== 'string'))
         return `${at} cannot be filled from the vault.`;
@@ -993,8 +1003,8 @@ export function pageBrowser(page: Page) {
           if (!page.secret) throw new Settled(NO_SECRETS);
           await batch([['focus', `@${step.ref}`]]);
           uncertain = true;
-          const { value, sites, hidden } = step;
-          const filled = await page.secret(attached.id, { value, sites, hidden });
+          const { value, sites, hidden, code } = step;
+          const filled = await page.secret(attached.id, { value, sites, hidden, ...(code && { code }) });
           if (!filled.ok) throw new Settled(secretRefusal(filled, step));
           typed = true;
         } else {

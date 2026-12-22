@@ -11,12 +11,14 @@ export type SecretFill = {
   sites: string[];
   // A hidden value goes only into a password box; a visible one into a text, email or phone box, or a dropdown.
   hidden: boolean;
+  // A one-time code: goes into any text, number, phone or password box, or one character into each box of a group.
+  code?: boolean;
 };
 export type SecretResult =
   | { ok: true }
   | {
       ok: false;
-      reason: 'https' | 'site' | 'focus' | 'kind' | 'locked' | 'notKept' | 'option' | 'depth';
+      reason: 'https' | 'site' | 'focus' | 'kind' | 'locked' | 'notKept' | 'option' | 'depth' | 'short';
       host?: string;
     };
 
@@ -54,8 +56,51 @@ const FOCUSED = `(() => {
   return el;
 })()`;
 
+// Types a one-time code. A site with a box for each character shows as many boxes as the code is long: each gets its
+// own, with a pause between them, because a page may handle one before it can take the next. A filled box is drawn as
+// dots, so that a picture of the screen does not show the code.
+const FILL_CODE = `async function (value, events) {
+  const takes = (el) =>
+    el.tagName === 'INPUT' && ['text', 'tel', 'number', 'password'].includes(String(el.type).toLowerCase());
+  if (!takes(this)) return { ok: false, reason: 'kind' };
+  if (this.readOnly || this.disabled) return { ok: false, reason: 'locked' };
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  const put = (el, text) => {
+    el.style.setProperty('-webkit-text-security', 'disc', 'important');
+    set.call(el, text);
+    events(el);
+  };
+  const plain = (text) => text.replace(/[^\\p{L}\\p{N}]/gu, '');
+  const characters = Array.from(plain(value));
+  const single = (el) => el.maxLength === 1 || el.getBoundingClientRect().width <= 80;
+  let boxes = null;
+  for (let el = this.parentElement, up = 0; el && up < 6 && !boxes; el = el.parentElement, up++) {
+    const inside = Array.from(el.querySelectorAll('input')).filter((one) => takes(one) && one.getClientRects().length);
+    if (inside.length > characters.length) break;
+    if (inside.length > 1 && inside.length === characters.length && inside.every(single)) boxes = inside;
+  }
+  if (boxes) {
+    for (const [index, box] of boxes.entries()) {
+      if (index) await new Promise((done) => setTimeout(done, 30));
+      if (!box.isConnected || box.readOnly || box.disabled) return { ok: false, reason: 'notKept' };
+      box.focus();
+      put(box, characters[index]);
+    }
+    if (boxes.every((box, index) => box.value.toLowerCase() === characters[index].toLowerCase())) return { ok: true };
+    for (const box of boxes) put(box, '');
+    return { ok: false, reason: 'notKept' };
+  }
+  // A box too short for the code with its dashes may take it without them.
+  const text = this.maxLength > 0 && value.length > this.maxLength ? characters.join('') : value;
+  if (this.maxLength > 0 && text.length > this.maxLength) return { ok: false, reason: 'short' };
+  put(this, text);
+  if (plain(this.value).toLowerCase() === plain(text).toLowerCase()) return { ok: true };
+  put(this, '');
+  return { ok: false, reason: 'notKept' };
+}`;
+
 // Runs in the field's frame, with the focused element as \`this\`. One step: the site, the field, the value.
-const FILL = `function (sites, value, hidden, http) {
+const FILL = `async function (sites, value, hidden, http, code) {
   const host = location.host;
   if (!(${SECURE})(http)) return { ok: false, reason: 'https', host };
   if (!(${ON_SITE})(location.href, sites)) return { ok: false, reason: 'site', host };
@@ -63,6 +108,7 @@ const FILL = `function (sites, value, hidden, http) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   };
+  if (code) return (${FILL_CODE}).call(this, value, events);
   if (this.tagName === 'SELECT') {
     if (hidden) return { ok: false, reason: 'kind' };
     if (this.disabled) return { ok: false, reason: 'locked' };
@@ -234,8 +280,15 @@ export async function fillFocused(
         {
           objectId,
           functionDeclaration: FILL,
-          arguments: [{ value: fill.sites }, { value: fill.value }, { value: fill.hidden }, { value: http }],
+          arguments: [
+            { value: fill.sites },
+            { value: fill.value },
+            { value: fill.hidden },
+            { value: http },
+            { value: fill.code === true },
+          ],
           returnByValue: true,
+          awaitPromise: true,
         },
         sessionId,
       );
