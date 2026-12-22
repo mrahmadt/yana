@@ -1263,7 +1263,7 @@
     "screenPictureGone": "This picture of the screen is no longer kept.",
     "question": {
       "title": "<server>{{server}}</server> asks you",
-      "formText": "Your answers go to this server only. The assistant is told that you answered, not what you wrote.",
+      "formText": "Yana sends your answers to this server, not to the assistant. The server’s reply may repeat them.",
       "pageText": "Open the page, do what it asks, then come back and press Done.",
       "noPasswords": "Don’t type passwords here.",
       "messageCounts": "Sending a message counts as Cancel.",

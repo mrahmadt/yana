@@ -1436,6 +1436,7 @@ describe.each([
     expect(rooms.got).toEqual([{ action: 'accept', content: { room: 'Cedar Hall 7', people: 6 } }]);
     // Neither the model, the chat, nor the database keeps what was typed.
     expect(told()).toMatch(/accept \[hidden\]/);
+    expect(told()).toContain('answered');
     expect(JSON.stringify(ended)).not.toContain('Cedar');
     const kept = await yana.db.pool.query(
       `select (select count(*) from approvals where answer is not null)::int as answers,
@@ -1450,6 +1451,7 @@ describe.each([
       expect((await answer((await card()).id, { action })).status).toBe(204);
       await chat.ended(id);
       expect(rooms.got).toEqual([{ action }]);
+      expect(told()).toContain(action === 'decline' ? 'declined' : 'cancelled');
     }
     const id = await start();
     await card();

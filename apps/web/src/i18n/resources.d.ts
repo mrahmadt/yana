@@ -327,7 +327,7 @@ export default interface Resources {
         "choose": "Choose…",
         "decline": "Decline",
         "done": "Done",
-        "formText": "Your answers go to this server only. The assistant is told that you answered, not what you wrote.",
+        "formText": "Yana sends your answers to this server, not to the assistant. The server’s reply may repeat them.",
         "invalid": "Check this answer.",
         "messageCounts": "Sending a message counts as Cancel.",
         "missing": "Answer this.",
