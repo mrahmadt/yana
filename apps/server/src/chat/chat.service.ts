@@ -3490,8 +3490,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       run.chatId,
       run.assistantId,
     );
-    // In a group's chat, a turn has the assistant's own instructions and the web. Its memory, open work, routines,
-    // files, vault, computer, places, cards and asks are not there yet: each comes with its step.
+    // In a group's chat, a turn has the assistant's own instructions, memory, open work and skills, and the web. Its
+    // routines, files, vault, computer, places, cards and asks of its team are not there.
     const group = run.groupId ? await this.groupOf(run.groupId) : null;
     const multiplier = await this.multiplier(run.chatId, run.model.ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * multiplier);
@@ -3587,13 +3587,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
-    // In a group: since the member's own last reply, and not what the other members wrote.
-    const newest = before
-      .slice(lastReply + 1)
-      .filter((row) => row.role === 'user' && !row.said)
-      .map((row) => row.text)
-      .join('\n')
-      .slice(-4000);
+    // In a group: since the member's own last reply, and not what the other members wrote; when it answers again
+    // with nothing new from the person (asked by a member, or tried again), the person's newest message.
+    const said = before.filter((row) => row.role === 'user' && !row.said);
+    const newest = (
+      said
+        .filter((row) => row.seq > (before[lastReply]?.seq ?? 0))
+        .map((row) => row.text)
+        .join('\n') || (group ? (said.at(-1)?.text ?? '') : '')
+    ).slice(-4000);
     const memory = await this.memory.forReply(assistant.id, person.id, newest);
     const { limits } = await this.effort(assistant.effortLevel);
     // The AI's own search, when the admin turned it on and the model's route offers it.
@@ -4240,7 +4242,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       await this.db.update(chats).set({ searchThrough: fitted.throughSeq }).where(eq(chats.id, run.chatId));
     if (assistant.chatSearch === 'semantic' && mode === 'advanced' && (summary || fitted.throughSeq))
       this.search.schedule(assistant.id);
-    // In a group, the member whose reply this is; memory has no part in a group's chat yet.
+    // In a group, the member whose reply this is; memory has no part in a group's summary.
     run.summary = {
       chatId: run.chatId,
       userId: person.id,
