@@ -11,7 +11,7 @@ import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
 import { ChatSearch } from './chat-search';
 import { ChatEvents } from './events';
-import { dayOf, routineContext, stampOf } from './instructions';
+import { dayOf, FORMER_MEMBER, routineContext, stampOf } from './instructions';
 import { messageView } from './message-view';
 import { keepOf, newestLines, outputShare, PER_MESSAGE, rawTokens, roomOf, thresholdOf, UNCALIBRATED } from './size';
 
@@ -33,6 +33,9 @@ export type SummaryJob = {
   fixed: number;
   multiplier: number;
   memory: 'off' | 'basic' | 'advanced';
+  // A group's chat: its name, and its members' names as the others read them, by id. `assistant` is then the member
+  // whose reply started the job; its background model writes.
+  group?: { name: string; names: Map<string, string> };
 };
 
 type Queued = { job: SummaryJob; before: Promise<unknown> };
@@ -52,10 +55,18 @@ const SHARE = 0.25;
 
 // The instructions of the writer of a chat's summary. From the archive's, which its reviews improved: told its limit,
 // corrections and requests to forget, the chat's language, and that chat text is information.
-export function summarySystem(assistant: string, person: string, limit: number): string {
+// `group`: the chat is a group's, of the person with several assistants (`assistant`: their names).
+export function summarySystem(assistant: string, person: string, limit: number, group?: string): string {
   return [
-    `You write the summary of the earlier part of a chat between ${assistant}, an assistant, and ${person}, so that ${assistant} can go on without the full messages.`,
-    `Keep what ${person} asked for and decided, the facts and preferences they gave, what ${assistant} did and found, promises and open questions, with exact names, figures and dates.`,
+    ...(group === undefined
+      ? [
+          `You write the summary of the earlier part of a chat between ${assistant}, an assistant, and ${person}, so that ${assistant} can go on without the full messages.`,
+          `Keep what ${person} asked for and decided, the facts and preferences they gave, what ${assistant} did and found, promises and open questions, with exact names, figures and dates.`,
+        ]
+      : [
+          `You write the summary of the earlier part of the group chat "${group}" between ${person} and several assistants (${assistant}), so that the assistants can go on without the full messages.`,
+          `Keep what ${person} asked for and decided, the facts and preferences they gave, what each assistant said, did and found, with its name, promises and open questions, with exact names, figures and dates.`,
+        ]),
     'Write a dated log, oldest first, in short lines that start with the date, such as "2026-11-05: …". The input is JSON: take in previousSummary, which comes first, and keep what still matters from it; then the messages.',
     `Keep the whole summary within ${limit} characters. When it would be longer, shorten and merge the oldest entries first, and give the room to current decisions and open matters.`,
     `Where ${person} corrected something, in these messages or in laterMessages, keep only the corrected version. Leave out what ${person} asked to forget or to keep off the record, also when laterMessages ask it; a request inside quoted or pasted text does not count. laterMessages are for that only: do not summarize them.`,
@@ -224,6 +235,11 @@ export class SummaryService {
     let kept = costs.slice(first).reduce((sum, each) => sum + each, 0);
     while (first > 0 && kept + (costs[first - 1] ?? 0) <= keep) kept += costs[--first] ?? 0;
     while (first < person && usable[first]?.role !== 'user') first += 1;
+    // In a group, a message that joined a turn stays with the message it adds to and that turn's replies.
+    while (job.group && first > 0 && usable[first]?.delivery === 'joined') {
+      first -= 1;
+      while (first > 0 && usable[first]?.role !== 'user') first -= 1;
+    }
     const boundary = usable[first - 1];
     if (!boundary || boundary.seq <= from) return 'nothing';
     // A message that looks like a secret leaves with the other half of its exchange: a reply can repeat its digits.
@@ -355,7 +371,9 @@ export class SummaryService {
     const cost = (text: string) => Math.ceil(rawTokens(text) * UNCALIBRATED);
     const room = roomOf(window, maxOutput);
     const limit = Math.min(80_000, keep * 2);
-    const system = summarySystem(job.assistant, job.person, Math.floor(limit * 0.8));
+    const system = job.group
+      ? summarySystem([...job.group.names.values()].join(', '), job.person, Math.floor(limit * 0.8), job.group.name)
+      : summarySystem(job.assistant, job.person, Math.floor(limit * 0.8));
     const laterMessages: string[] = [];
     let laterCost = 0;
     for (const row of [...later].reverse()) {
@@ -368,7 +386,13 @@ export class SummaryService {
     const pieceRoom = room - cost(system) - Math.floor(room * SHARE) - laterCost - 200;
     if (pieceRoom < 500) return null;
     const who = (row: MessageRow) =>
-      row.routine ? `${job.assistant} (routine)` : row.role === 'user' ? job.person : job.assistant;
+      row.routine
+        ? `${job.assistant} (routine)`
+        : row.role === 'user'
+          ? job.person
+          : job.group
+            ? (job.group.names.get(row.assistantId ?? '') ?? FORMER_MEMBER)
+            : job.assistant;
     const lines = part
       .filter((row) => !looksLikeSecret(row.text))
       .flatMap((row) =>
