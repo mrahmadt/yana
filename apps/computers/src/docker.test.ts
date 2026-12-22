@@ -397,6 +397,8 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       <label>User <input id=user type=email></label><label>Password <input id=pw type=password></label>
       <label>Region <select id=region><option>Jeddah<option>Riyadh</select></label>
       <label>Locked <input id=locked type=password readonly></label>
+      <label>Code <input id=code oninput="this.value = this.value.toUpperCase()"></label>
+      <label>Short <input id=short type=password oninput="this.value = this.value.slice(0, 4)"></label>
       <pin-box></pin-box><button id=check>Check</button><label>Seen <input id=out size=90></label></form>
       <script>
         const seen = [];
@@ -447,11 +449,17 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       [secret(ref('Password'), 'omar@example.com', false), 'text, email or phone box'],
       [secret(ref('Region'), 'Dammam', false), 'no option'],
       [secret(ref('Locked'), PASSWORD, true), 'read-only'],
+      [secret(ref('Short'), PASSWORD, true), 'did not keep the value'],
     ] as const) {
       const refused = await service.browser(a, { tool: 'act', steps: [step] });
       expect(refused).toMatchObject({ ok: false, completed: 0, uncertain: false });
       expect(refused.error).toContain(said);
     }
+
+    // A visible field that formats its text keeps it; a password box that cut the value was cleared.
+    const formatted = await service.browser(a, { tool: 'act', steps: [secret(ref('Code'), 'ab-12 cd', false)] });
+    expect(formatted).toMatchObject({ ok: true, completed: 1 });
+    expect(formatted.page).toContain('AB-12 CD');
 
     // The same form on another address: refused, with the address named.
     const other = await service.browser(a, { tool: 'open', url: 'http://127.0.0.1:8772/form.html' });

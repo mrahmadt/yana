@@ -84,7 +84,10 @@ const FILL = `function (sites, value, hidden, http) {
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
   set.call(this, value);
   events(this);
-  if (this.value !== value) {
+  // A visible field that formats its text (capitals, spaces, dashes) has kept it when its letters and digits are the
+  // same; a hidden value must be kept as it is.
+  const letters = (text) => text.replace(/[^\\p{L}\\p{N}]/gu, '').toLowerCase();
+  if (hidden ? this.value !== value : letters(this.value) !== letters(value)) {
     set.call(this, '');
     events(this);
     return { ok: false, reason: 'notKept' };

@@ -479,7 +479,7 @@ describe('signing in with a login of the vault', () => {
     ],
   };
   const fill = (field: string, ref: string, name = 'GitHub') => ({ kind: 'fill_login', ref, login: name, field });
-  const signIn = [fill('username', 'e1'), fill('password', 'e2'), { kind: 'click', ref: 'e3' }];
+  const signIn = [fill('Username', 'e1'), fill('Password', 'e2'), { kind: 'click', ref: 'e3' }];
   const card = (chat: Awaited<ReturnType<typeof newChat>>, id: string) =>
     vi.waitFor(
       async () => {
