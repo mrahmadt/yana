@@ -1090,3 +1090,168 @@ describe('servers with a sign-in', () => {
     expect((await admin.get(`/api/plugins/sign-in/${wrong.id}`)).json).toMatchObject({ state: 'failed' });
   });
 });
+
+// A server with `count` tools: `create_page` and `tool<n>`, each saying what it was given.
+async function startManyMcp(count: number) {
+  const calls: string[] = [];
+  const handler = toNodeHandler(
+    createMcpHandler(() => {
+      const server = new McpServer({ name: 'Pages', version: '1.0.0' });
+      for (let n = 0; n < count; n++) {
+        const name = n === 0 ? 'create_page' : `tool${n}`;
+        server.registerTool(
+          name,
+          {
+            description: n === 0 ? 'Creates a page in a workspace' : `Does thing ${n}`,
+            inputSchema: z.object({ title: z.string() }),
+          },
+          async ({ title }) => {
+            calls.push(`${name}:${title}`);
+            return { content: [{ type: 'text', text: `${name} made ${title}` }] };
+          },
+        );
+      }
+      return server;
+    }),
+  );
+  const http = createServer((request, response) => void handler(request, response));
+  await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+  return {
+    calls,
+    url: `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`,
+    close: () => {
+      http.closeAllConnections();
+      http.close();
+    },
+  };
+}
+
+describe('a server with more than 20 tools', () => {
+  let pages: Awaited<ReturnType<typeof startManyMcp>>;
+  beforeAll(async () => {
+    pages = await startManyMcp(25);
+  });
+  afterAll(() => pages?.close());
+  // What the newest tool call gave the model (earlier replies' calls are sent as their lines).
+  const lastResult = () =>
+    JSON.parse(
+      (ai.requests.at(-1)?.messages ?? []).filter((message) => message.role === 'tool').at(-1)?.content ?? 'null',
+    );
+  const cardsOf = async (assistantId: string): Promise<ChatMessage['tools']> => {
+    const chat = (await admin.get(`/api/assistants/${assistantId}/chat`)).json;
+    return [chat.activeReply, ...chat.messages].flatMap((message) => message?.tools ?? []);
+  };
+  const waitingCard = (assistantId: string) =>
+    vi.waitFor(
+      async () => {
+        const card = (await cardsOf(assistantId)).find((tool) => tool.status === 'waiting');
+        if (!card) throw new Error('No card yet');
+        return card;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+
+  it('offers a finder and a caller; a call asks as the tool itself, and Always allow and Deny count for that tool only', async () => {
+    const plugin = (await admin.post('/api/plugins/servers', { address: pages.url })).json as PluginView;
+    expect(plugin.tools).toHaveLength(25);
+    const assistantId = await newAssistant();
+    await admin.put(`/api/plugins/${plugin.id}/assistants/${assistantId}`, {});
+    const chat = await chatOf(assistantId);
+    ai.script.push({ text: 'Hello.' });
+    await chat.say('Hi');
+    expect(toolsOf().filter((name) => name.includes('__'))).toEqual([]);
+    expect(toolsOf()).toEqual(expect.arrayContaining(['server_tools_find', 'server_tool_use']));
+
+    // Find, then use: the card names the real tool; Always allow covers it for the rest of the reply.
+    ai.script.push({ calls: [{ name: 'server_tools_find', args: { query: 'create page' } }] }, { text: 'Found it.' });
+    await chat.say('Find how to make a page');
+    const found = lastResult();
+    expect(found.tools[0]).toMatchObject({ server: 'Pages', input: { required: ['title'] } });
+    const create = found.tools[0].name as string;
+    expect(create).toMatch(/__create_page$/);
+
+    ai.script.push(
+      { calls: [{ name: 'server_tool_use', args: { name: create, arguments: { title: 'One' } } }] },
+      { calls: [{ name: 'server_tool_use', args: { name: create, arguments: { title: 'Two' } } }] },
+      {
+        calls: [
+          {
+            name: 'server_tool_use',
+            args: { name: create.replace('create_page', 'tool3'), arguments: { title: 'Three' } },
+          },
+        ],
+      },
+      {
+        calls: [
+          {
+            name: 'server_tool_use',
+            args: { name: create.replace('create_page', 'tool4'), arguments: { title: 'Four' } },
+          },
+        ],
+      },
+      { text: 'Done.' },
+    );
+    const sent = await chat.send('Make pages');
+    const card = await waitingCard(assistantId);
+    expect(card.approval?.action).toBe('use create_page of Pages');
+    expect(card.approval?.always).toBe(true);
+    await admin.post(`/api/approvals/${card.approval?.id}`, { decision: 'always' });
+    // After that first result (outside material), the allowed tool asks again, as a direct one does.
+    const again = await vi.waitFor(
+      async () => {
+        const each = await waitingCard(assistantId);
+        if (each.id === card.id) throw new Error('Not yet');
+        return each;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+    expect(again.approval).toMatchObject({ action: 'use create_page of Pages', again: true });
+    await admin.post(`/api/approvals/${again.approval?.id}`, { decision: 'allow' });
+    // tool3 asks: it is another tool.
+    const third = await vi.waitFor(
+      async () => {
+        const each = await waitingCard(assistantId);
+        if (each.approval?.action !== 'use tool3 of Pages') throw new Error('Not yet');
+        return each;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+    await admin.post(`/api/approvals/${third.approval?.id}`, { decision: 'deny' });
+    // tool4 still asks: a Deny counts for tool3 only.
+    const fourth = await vi.waitFor(
+      async () => {
+        const each = await waitingCard(assistantId);
+        if (each.approval?.action !== 'use tool4 of Pages') throw new Error('Not yet');
+        return each;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+    await admin.post(`/api/approvals/${fourth.approval?.id}`, { decision: 'allow' });
+    await chat.ended(sent);
+    expect(pages.calls).toEqual(['create_page:One', 'create_page:Two', 'tool4:Four']);
+    const saved = (await admin.get('/api/plugins')).json.find((each: PluginView) => each.id === plugin.id);
+    expect(Object.values(saved.tools.find((tool: { name: string }) => tool.name === 'create_page').rules)).toEqual([
+      'allow',
+    ]);
+
+    // Wrong arguments: no card, and the model is told what does not fit.
+    ai.script.push(
+      { calls: [{ name: 'server_tool_use', args: { name: create, arguments: { name: 'x' } } }] },
+      { text: 'Oops.' },
+    );
+    await chat.say('Make one more');
+    expect(JSON.stringify(lastResult())).toMatch(/do not fit .*title/);
+
+    // A blocked tool is not found.
+    await admin.put(
+      `/api/plugins/${plugin.id}/tools/${saved.tools.find((tool: { name: string }) => tool.name === 'create_page').id}`,
+      {
+        rule: 'block',
+        accountId: saved.server.accounts[0].id,
+      },
+    );
+    ai.script.push({ calls: [{ name: 'server_tools_find', args: { query: 'create page' } }] }, { text: 'None.' });
+    await chat.say('Find it again');
+    expect(JSON.stringify(lastResult())).not.toMatch(/create_page/);
+  });
+});

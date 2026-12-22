@@ -2599,7 +2599,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       return { allowed: true };
     }
     const denied = (how: keyof typeof NOT_ALLOWED) => {
-      run.deniedTools.add(name);
+      run.deniedTools.add(ask.as ?? name);
       if (ask.needsYou)
         return refuse({
           output: skippedResult(SKIPPED[how].reason, how === 'message'),
@@ -2612,7 +2612,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         summary: NOT_ALLOWED[how].line(ask.action),
       });
     };
-    if (run.deniedTools.has(name)) return denied('earlier');
+    if (run.deniedTools.has(ask.as ?? name)) return denied('earlier');
     const seq = run.approvalSeq++;
     const opened = await savedOnce(`approval:${seq}`, () => this.openApproval(run, seq, call.id, name, ask));
     // A message of the person waits: it counts as Deny, without a card. A reply that has ended asks no one.
@@ -2670,7 +2670,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const after = await state();
     show(after);
     if (after?.state === 'allowed') {
-      if (after.always) run.alwaysTools = new Set([...(run.alwaysTools ?? []), `${name}:${ask.pluginAccountId ?? ''}`]);
+      if (after.always)
+        run.alwaysTools = new Set([...(run.alwaysTools ?? []), `${ask.as ?? name}:${ask.pluginAccountId ?? ''}`]);
       runs();
       await this.checkpoint(run);
       return { allowed: true };
