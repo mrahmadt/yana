@@ -1560,3 +1560,91 @@ describe('what each member knows in a group', () => {
     ai.scripts.get(LEARN)?.splice(0);
   });
 });
+
+describe('a group that is changed', () => {
+  const systemOf = (who: string) => requestsOf(who).at(-1)?.messages[0]?.content ?? '';
+
+  it('has a purpose that every member reads, until it is taken away', async () => {
+    const made = await owner.post(`/api/spaces/${spaceId}/groups`, {
+      name: 'Plans',
+      purpose: '  Plan the Istanbul week under 8,000 SAR.  ',
+      assistantIds: [travel, money],
+    });
+    expect(made.status).toBe(201);
+    expect(made.json.purpose).toBe('Plan the Istanbul week under 8,000 SAR.');
+    await answered('@Travel @Money begin', made.json.chatId);
+    for (const who of [TRAVEL, MONEY])
+      expect(systemOf(who)).toContain(
+        'What the group chat "Plans" is for, written by Omar. Every assistant in it reads it:\nPlan the Istanbul week under 8,000 SAR.',
+      );
+    const edited = await owner.patch(`/api/groups/${made.json.id}`, { purpose: '' });
+    expect(edited.json).toMatchObject({ name: 'Plans', purpose: '', members: [travel, money] });
+    await answered('@Travel and now?', made.json.chatId);
+    expect(systemOf(TRAVEL)).not.toContain('is for, written by');
+    expect((await owner.patch(`/api/groups/${made.json.id}`, { purpose: 'p'.repeat(501) })).status).toBe(400);
+    expect((await owner.patch(`/api/groups/${made.json.id}`, {})).status).toBe(400);
+  });
+
+  it('takes a new member, which reads the chat so far, and lets one go, whose replies stay', async () => {
+    const crew = await group('Crew', [travel, money]);
+    const page = await listen();
+    script(TRAVEL, { text: 'Fly on the 12th.' });
+    await answered('@Travel when do I fly?', crew.chatId);
+    const added = await owner.patch(`/api/groups/${crew.id}`, { assistantIds: [travel, money, nora] });
+    expect(added.status).toBe(200);
+    expect(added.json.members).toEqual([travel, money, nora]);
+    await vi.waitFor(() => expect(page.events.some((event) => event.type === 'groups')).toBe(true));
+    script(NORA, { text: 'Hello, I am new here.' });
+    expect(await answered('@Nora welcome', crew.chatId)).toMatchObject({ assistantId: nora, status: 'complete' });
+    expect(readBy(NORA)).toContain('<reply from="Travel">\nFly on the 12th.\n</reply>');
+
+    const left = await owner.patch(`/api/groups/${crew.id}`, { assistantIds: [money, nora] });
+    expect(left.json.members).toEqual([money, nora]);
+    script(MONEY, { text: 'Money here.' });
+    script(NORA, { text: 'Nora here.' });
+    const requests = requestsOf(TRAVEL).length;
+    expect((await say('@everyone who is here?', crew.chatId)).status).toBe(201);
+    await quiet(crew.chatId);
+    expect(await newest(2, crew.chatId)).toEqual([
+      [money, 'complete', 'Money here.'],
+      [nora, 'complete', 'Nora here.'],
+    ]);
+    expect(requestsOf(TRAVEL).length).toBe(requests);
+    // What it wrote stays in the chat, and the others read it without its name.
+    expect(readBy(NORA)).toContain('<reply from="An assistant that left the group">\nFly on the 12th.\n</reply>');
+    expect(systemOf(NORA)).not.toContain('Travel');
+    const shown: ChatMessage[] = (await owner.get(`/api/groups/${crew.id}/chat`)).json.messages;
+    expect(shown.find((message) => message.text === 'Fly on the 12th.')?.assistantId).toBe(travel);
+    // And it can come back.
+    expect((await owner.patch(`/api/groups/${crew.id}`, { assistantIds: [money, nora, travel] })).status).toBe(200);
+    script(TRAVEL, { text: 'Back again.' });
+    expect(await answered('@Travel are you back?', crew.chatId)).toMatchObject({
+      assistantId: travel,
+      text: 'Back again.',
+    });
+  });
+
+  it('keeps its members while a reply is written, and takes only the person’s assistants of its space', async () => {
+    const firm = await group('Firm', [travel, money]);
+    script(TRAVEL, { hold: true });
+    const sent = await say('@Travel a long one', firm.chatId);
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    const refused = await owner.patch(`/api/groups/${firm.id}`, { assistantIds: [money, nora] });
+    expect(refused.status).toBe(409);
+    expect(refused.json.message).toContain('still replying');
+    // Its name and purpose change meanwhile.
+    expect((await owner.patch(`/api/groups/${firm.id}`, { name: 'Firmer', purpose: 'Stay.' })).status).toBe(200);
+    await owner.post(`/api/chats/${firm.chatId}/messages/${sent.json.reply.id}/stop`, { attempt: 1 });
+    ai.drop();
+    await quiet(firm.chatId);
+    for (const assistantIds of [[travel], [travel, travel], [travel, '00000000-0000-4000-8000-000000000000']])
+      expect((await owner.patch(`/api/groups/${firm.id}`, { assistantIds })).status).toBe(400);
+    expect(
+      (await owner.get(`/api/spaces/${spaceId}/groups`)).json.find((each: GroupView) => each.id === firm.id),
+    ).toMatchObject({
+      name: 'Firmer',
+      purpose: 'Stay.',
+      members: [travel, money],
+    });
+  });
+});

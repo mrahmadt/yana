@@ -2,6 +2,7 @@ import {
   type AssistantView,
   GROUP_MEMBERS_MAX,
   GROUP_MEMBERS_MIN,
+  GROUP_PURPOSE_MAX,
   type GroupView,
   type SpaceView,
 } from '@app/contracts';
@@ -32,7 +33,70 @@ function GroupMarks({ members }: { members: AssistantView[] }) {
   );
 }
 
-// A new group: its name and 2 to 5 of the space's assistants.
+// What the group is for: a few lines that every assistant in it reads.
+function PurposeField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const { t } = useTranslation();
+  return (
+    <Field label={t('groups.new.purpose')} hint={t('groups.new.purposeHint')}>
+      {(props) => (
+        <textarea
+          {...props}
+          className="textarea"
+          rows={3}
+          maxLength={GROUP_PURPOSE_MAX}
+          placeholder={t('groups.new.purposePlaceholder')}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+    </Field>
+  );
+}
+
+// The space's assistants to choose a group's from, in the order chosen.
+function AssistantChoices({
+  list,
+  chosen,
+  onChange,
+  disabled,
+}: {
+  list: AssistantView[];
+  chosen: string[];
+  onChange: (ids: string[]) => void;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <fieldset className="choice-cards" disabled={disabled}>
+      <legend className="label">{t('groups.new.assistants')}</legend>
+      <p className="supporting">{t('groups.new.assistantsHint', { min: GROUP_MEMBERS_MIN, max: GROUP_MEMBERS_MAX })}</p>
+      {list.map((assistant) => {
+        const on = chosen.includes(assistant.id);
+        return (
+          <label key={assistant.id} className="choice-card">
+            <input
+              type="checkbox"
+              checked={on}
+              disabled={!on && chosen.length >= GROUP_MEMBERS_MAX}
+              onChange={() => onChange(on ? chosen.filter((id) => id !== assistant.id) : [...chosen, assistant.id])}
+            />
+            <AssistantMark assistant={{ ...assistant, newest: null }} size="small" />
+            <span className="choice-card-text">
+              <bdi className="choice-card-title">{assistant.name}</bdi>
+              {assistant.about.trim() && (
+                <span className="supporting" dir="auto">
+                  {assistant.about.trim().split('\n')[0]}
+                </span>
+              )}
+            </span>
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+}
+
+// A new group: its name, what it is for and 2 to 5 of the space's assistants.
 export function NewGroupPage() {
   const { t } = useTranslation();
   const { space } = useOutletContext<ShellContext>();
@@ -40,6 +104,7 @@ export function NewGroupPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [name, setName] = useState('');
+  const [purpose, setPurpose] = useState('');
   // In the order chosen: the first answers a new group's first message that names no one.
   const [chosen, setChosen] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -55,6 +120,7 @@ export function NewGroupPage() {
     try {
       const group = await api<GroupView>('POST', `/api/spaces/${space.id}/groups`, {
         name: name.trim(),
+        purpose: purpose.trim(),
         assistantIds: chosen,
       });
       await queryClient.invalidateQueries({ queryKey: ['groups', space.id] });
@@ -88,36 +154,8 @@ export function NewGroupPage() {
               />
             )}
           </Field>
-          <fieldset className="choice-cards" disabled={busy}>
-            <legend className="label">{t('groups.new.assistants')}</legend>
-            <p className="supporting">
-              {t('groups.new.assistantsHint', { min: GROUP_MEMBERS_MIN, max: GROUP_MEMBERS_MAX })}
-            </p>
-            {list.map((assistant) => {
-              const on = chosen.includes(assistant.id);
-              return (
-                <label key={assistant.id} className="choice-card">
-                  <input
-                    type="checkbox"
-                    checked={on}
-                    disabled={!on && chosen.length >= GROUP_MEMBERS_MAX}
-                    onChange={() =>
-                      setChosen((ids) => (on ? ids.filter((id) => id !== assistant.id) : [...ids, assistant.id]))
-                    }
-                  />
-                  <AssistantMark assistant={{ ...assistant, newest: null }} size="small" />
-                  <span className="choice-card-text">
-                    <bdi className="choice-card-title">{assistant.name}</bdi>
-                    {assistant.about.trim() && (
-                      <span className="supporting" dir="auto">
-                        {assistant.about.trim().split('\n')[0]}
-                      </span>
-                    )}
-                  </span>
-                </label>
-              );
-            })}
-          </fieldset>
+          <PurposeField value={purpose} onChange={setPurpose} />
+          <AssistantChoices list={list} chosen={chosen} onChange={setChosen} disabled={busy} />
           {error && <Notice tone="error">{error}</Notice>}
           <div className="row">
             <Button
@@ -172,18 +210,20 @@ function GroupChatPage({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const chat = useChat(group.id, space.id, true);
-  // Its members as the space lists them now, in the group's order; one that was deleted is not among them.
+  // Its members as the space lists them now, in the group's order; one that was deleted is not among them. `former`:
+  // the space's other assistants, whose earlier replies here keep their names.
   const shown: GroupChat = useMemo(
     () => ({
       id: group.id,
       name: group.name,
       spaceId: group.spaceId,
       members: group.members.flatMap((id) => assistants.find((assistant) => assistant.id === id) ?? []),
+      former: assistants.filter((assistant) => !group.members.includes(assistant.id)),
       read: group.read,
     }),
     [group, assistants],
   );
-  const [renaming, setRenaming] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -220,9 +260,9 @@ function GroupChatPage({
           label={t('pages.optionsFor', { name: group.name })}
           items={[
             {
-              label: t('groups.rename.action'),
+              label: t('groups.edit.action'),
               icon: <Pencil size={18} aria-hidden="true" />,
-              onSelect: () => setRenaming(true),
+              onSelect: () => setEditing(true),
             },
             {
               label: t('groups.delete.action'),
@@ -235,7 +275,7 @@ function GroupChatPage({
       </header>
       {problem && <Notice tone="error">{problem}</Notice>}
       <ChatView group={shown} marks={undefined} chat={chat} />
-      <RenameGroup group={group} open={renaming} onClose={() => setRenaming(false)} />
+      {editing && <EditGroup group={group} assistants={assistants} onClose={() => setEditing(false)} />}
       <ConfirmDialog
         open={deleting}
         title={t('groups.delete.title', { name: group.name })}
@@ -249,16 +289,29 @@ function GroupChatPage({
   );
 }
 
-function RenameGroup({ group, open, onClose }: { group: GroupView; open: boolean; onClose: () => void }) {
+// A group's name, what it is for and its assistants, changed together.
+function EditGroup({
+  group,
+  assistants,
+  onClose,
+}: {
+  group: GroupView;
+  assistants: AssistantView[];
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [name, setName] = useState(group.name);
+  const [purpose, setPurpose] = useState(group.purpose);
+  // Those that are still the space's assistants, in the group's order.
+  const members = group.members.filter((id) => assistants.some((assistant) => assistant.id === id));
+  const [chosen, setChosen] = useState(members);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const close = () => {
-    setName(group.name);
-    setError(null);
-    onClose();
+  const changed = {
+    ...(name.trim() !== group.name && { name: name.trim() }),
+    ...(purpose.trim() !== group.purpose && { purpose: purpose.trim() }),
+    ...(chosen.join() !== members.join() && { assistantIds: chosen }),
   };
 
   const submit = async (event: FormEvent) => {
@@ -266,18 +319,17 @@ function RenameGroup({ group, open, onClose }: { group: GroupView; open: boolean
     setBusy(true);
     setError(null);
     try {
-      await api<GroupView>('PATCH', `/api/groups/${group.id}`, { name: name.trim() });
+      await api<GroupView>('PATCH', `/api/groups/${group.id}`, changed);
       await queryClient.invalidateQueries({ queryKey: ['groups', group.spaceId] });
       onClose();
     } catch (cause) {
       setError(errorText(cause));
-    } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Dialog open={open} title={t('groups.rename.title')} onClose={close} busy={busy}>
+    <Dialog open title={t('groups.edit.title')} onClose={onClose} busy={busy}>
       <form className="stack" onSubmit={submit} noValidate>
         <Field label={t('groups.new.name')}>
           {(props) => (
@@ -290,12 +342,19 @@ function RenameGroup({ group, open, onClose }: { group: GroupView; open: boolean
             />
           )}
         </Field>
+        <PurposeField value={purpose} onChange={setPurpose} />
+        <AssistantChoices list={assistants} chosen={chosen} onChange={setChosen} disabled={busy} />
         {error && <Notice tone="error">{error}</Notice>}
         <div className="row spread">
-          <Button variant="quiet" onClick={close} disabled={busy}>
+          <Button variant="quiet" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" variant="primary" busy={busy} disabled={!name.trim() || name.trim() === group.name}>
+          <Button
+            type="submit"
+            variant="primary"
+            busy={busy}
+            disabled={!name.trim() || chosen.length < GROUP_MEMBERS_MIN || Object.keys(changed).length === 0}
+          >
             {t('common.save')}
           </Button>
         </div>

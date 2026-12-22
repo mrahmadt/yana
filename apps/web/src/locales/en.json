@@ -1342,15 +1342,18 @@
       "intro": "A group is one chat with several of your assistants. Each answers as itself.",
       "name": "Name",
       "namePlaceholder": "Istanbul trip",
+      "purpose": "What is it for? (optional)",
+      "purposeHint": "A few lines that every assistant in the group reads.",
+      "purposePlaceholder": "Plan our week in Istanbul in March. Keep the whole trip under 8,000 SAR.",
       "assistants": "Assistants",
       "assistantsHint": "Choose {{min}} to {{max}}.",
       "create": "Create group",
       "tooFew": "A group needs at least two assistants, and this space has one.",
       "newAssistant": "Make another assistant"
     },
-    "rename": {
-      "action": "Rename",
-      "title": "Rename group"
+    "edit": {
+      "action": "Edit group",
+      "title": "Edit group"
     },
     "delete": {
       "action": "Delete group",

@@ -310,7 +310,7 @@ export function instructionsFor(input: {
   // The skills the reply lists, with load_skill.
   skills?: SkillList;
   // A turn in a group's chat: the group's name and the names of its other members.
-  group?: { name: string; others: string[] } & GroupTurn;
+  group?: { name: string; purpose?: string; others: string[] } & GroupTurn;
   addressRule?: boolean;
 }): string {
   const { assistant, person, zone } = input;
@@ -385,6 +385,8 @@ export function instructionsFor(input: {
     own && `${INSTRUCTIONS_LEAD}\n${own}`,
     input.team?.length ? teamBlock(input.team) : '',
     about && `About ${person}, written by ${person}. Every assistant of ${person} reads it:\n${about}`,
+    input.group?.purpose?.trim() &&
+      `What the group chat ${JSON.stringify(input.group.name)} is for, written by ${person}. Every assistant in it reads it:\n${input.group.purpose.trim()}`,
     spaceAbout &&
       `About ${person} in the space “${input.space}”, written by ${person}. Only the assistants of this space read it:\n${spaceAbout}`,
     // After what stays the same, so that a new summary leaves the start of the instructions as it was.

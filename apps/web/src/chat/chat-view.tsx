@@ -138,8 +138,16 @@ const NEAR_END = 80;
 
 // A group's chat on this screen. Its members, in the group's order, answer under their own names; one that was
 // deleted is not among them. What belongs to one assistant's chat is left out until a group has it: files, commands,
-// saved replies and reading aloud. `read`: the newest reply that the person has seen in it.
-export type GroupChat = { id: string; name: string; spaceId: string; members: AssistantView[]; read: ReadMark };
+// saved replies and reading aloud. `read`: the newest reply that the person has seen in it; `former`: the space's
+// other assistants, which may have been its members and keep their names on what they wrote.
+export type GroupChat = {
+  id: string;
+  name: string;
+  spaceId: string;
+  members: AssistantView[];
+  former?: AssistantView[];
+  read: ReadMark;
+};
 
 // How a reply began, as the message that answers it quotes it: one line.
 function quoteOf(reply: ChatMessage): MessageQuote {
@@ -215,7 +223,8 @@ export function ChatView({
     !chat.messages.some(
       (message) => message.seq > reply.seq && (message.role === 'user' || message.assistantId === reply.assistantId),
     );
-  const writerName = (id: string | null | undefined) => labelOf(id) ?? t('groups.formerMember');
+  const writerName = (id: string | null | undefined) =>
+    labelOf(id) ?? group?.former?.find((assistant) => assistant.id === id)?.name ?? t('groups.formerMember');
   // A sentence about a reply's writer, or the one for a writer that is no longer in the group.
   const replyToLabel = (id: string | null | undefined) => {
     const name = labelOf(id);

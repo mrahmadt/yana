@@ -3475,11 +3475,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // A group's name, and its members' names as the others read them (a name that two share gets its place).
   private async groupOf(groupId: string) {
-    const [group] = await this.db.select({ name: groups.name }).from(groups).where(eq(groups.id, groupId));
+    const [group] = await this.db
+      .select({ name: groups.name, purpose: groups.purpose })
+      .from(groups)
+      .where(eq(groups.id, groupId));
     const members = await this.membersOf(groupId);
     const labels = labelsOf(members.map((member) => member.name));
     return {
       name: group?.name ?? '',
+      purpose: group?.purpose ?? '',
       names: new Map(members.map((member, index) => [member.id, labels[index] ?? ''])),
     };
   }
@@ -3990,6 +3994,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         ...(group && {
           group: {
             name: group.name,
+            purpose: group.purpose,
             others: [...group.names].filter(([id]) => id !== assistant.id).map(([, name]) => name),
             ...(turn && {
               ask: withTools && turn.room > 0,
