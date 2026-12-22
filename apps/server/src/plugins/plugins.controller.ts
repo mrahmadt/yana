@@ -23,13 +23,17 @@ import {
   SignInStartSchema,
   type SignInStatus,
   ToolRuleSchema,
+  type ViewCallAnswer,
+  ViewCallSchema,
 } from '@app/contracts';
+import { ProtocolError } from '@modelcontextprotocol/client';
 import {
   BadRequestException,
   Body,
   ConflictException,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   Inject,
@@ -52,11 +56,21 @@ import { GITHUB_KEY, SettingsStore } from '../settings/settings-store';
 import { AUTH, CONFIG } from '../tokens';
 import { PluginCatalogService } from './catalog';
 import { type GitHubAddress, GitHubProblem, gitHubAddress, gitHubFetch, previewGitHub, readGitHub } from './github';
-import { type Access, readServer, ServerProblem, serverAddress, signInOf, toolChanges } from './mcp';
+import {
+  type Access,
+  connect,
+  MCP_TIMEOUT_MS,
+  problemOf,
+  readServer,
+  ServerProblem,
+  serverAddress,
+  signInOf,
+  toolChanges,
+} from './mcp';
 import { type AccountResult, type Clash, type PluginResult, PluginsService } from './plugins.service';
 import { type SignedIn, SignInService } from './sign-in';
 import { packageChanges } from './update';
-import { viewPolicy } from './views';
+import { fitsView, viewPolicy } from './views';
 
 const GONE = 'This plugin no longer exists';
 const VIEW_GONE = 'This view is no longer kept';
@@ -130,7 +144,13 @@ export class PluginsController {
         name: read.name,
         address: url,
         more: read.more,
-        tools: read.tools.map(({ name, description, readOnly, leftOut }) => ({ name, description, readOnly, leftOut })),
+        tools: read.tools.map(({ name, description, readOnly, leftOut, callers }) => ({
+          name,
+          description,
+          readOnly,
+          leftOut,
+          ...(callers === 'views' && { onlyViews: true as const }),
+        })),
       };
     } catch (error) {
       if (error instanceof ServerProblem && error.kind === 'refused' && !input.header && !input.signIn) {
@@ -357,7 +377,6 @@ export class PluginsController {
     return this.catalog.read();
   }
 
-  // A plugin the person writes.
   // A view of a server's tool in one of the person's chats.
   @Get('views/:viewId')
   async view(@Req() request: AuthedRequest, @Param('viewId', ParseUUIDPipe) id: string): Promise<PluginViewData> {
@@ -385,6 +404,59 @@ export class PluginsController {
       .send(page.html);
   }
 
+  // A call from a view, under the rules of the assistant's calls: Block refuses, Ask first asks, Allow runs. An allowed
+  // tool that can change something also asks when nobody pressed, since a view runs again whenever its chat is opened.
+  @Post('views/:viewId/call')
+  @HttpCode(200)
+  async viewCall(
+    @Req() request: AuthedRequest,
+    @Param('viewId', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<ViewCallAnswer> {
+    const input = parseBody(ViewCallSchema, body);
+    const tool = await this.plugins.viewTool(userOf(request), id, input.tool);
+    // Null too when the assistant no longer uses the plugin, or the catalog blocks it.
+    const server =
+      tool?.assistantId &&
+      (await this.plugins.accountFor(userOf(request), tool.assistantId, tool.pluginId, tool.accountId));
+    if (!tool || !server) throw new NotFoundException('This view cannot use that tool');
+    if (tool.rule === 'block') throw new ForbiddenException('You blocked this tool');
+    const allowed = tool.rule === 'allow';
+    if (!input.allow && !(allowed && (tool.readOnly || input.pressed)))
+      return {
+        ask: {
+          ...(tool.account && { account: tool.account }),
+          ...(allowed && { again: true as const }),
+          ...(tool.callers === 'views' && { onlyViews: true as const }),
+        },
+      };
+    if (input.allow === 'always')
+      await this.plugins.setRule(userOf(request), tool.pluginId, tool.toolId, tool.accountId, 'allow');
+    const who = tool.account ? `${tool.plugin} (${tool.account})` : tool.plugin;
+    try {
+      const client = await connect(server.address, server.access, this.loopback);
+      try {
+        const { content, structuredContent, _meta, isError } = await client.callTool(
+          { name: input.tool, arguments: input.arguments },
+          { timeout: MCP_TIMEOUT_MS },
+        );
+        await this.plugins.noteServer(tool.pluginId, null, tool.account ? who : undefined);
+        const result = { content, structuredContent, _meta, isError };
+        if (!fitsView(result)) throw new BadRequestException('The answer is too large for a view');
+        return { result };
+      } finally {
+        await client.close().catch(() => {});
+      }
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
+      const message = problemOf(error, server.address, Boolean(server.access.auth)).message.replace(/^\S+/, who);
+      // Shown on the plugin, as after an assistant's call; not when the server only refused this call.
+      if (!(error instanceof ProtocolError)) await this.plugins.noteServer(tool.pluginId, message);
+      throw new BadRequestException(message);
+    }
+  }
+
+  // A plugin the person writes.
   @Post()
   async create(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PluginView> {
     return answer(await this.plugins.create(userOf(request), parseBody(OwnPluginSchema, body)));

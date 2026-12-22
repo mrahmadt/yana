@@ -1304,6 +1304,10 @@ export const pluginTools = pgTable(
     leftOut: text('left_out'),
     // The address of its view on the server (`ui://…`), or null.
     view: text('view'),
+    // Who may call it, as the server says: an assistant, its views, or both.
+    callers: text('callers', { enum: ['both', 'assistant', 'views'] })
+      .notNull()
+      .default('both'),
   },
   (table) => [uniqueIndex('plugin_tools_plugin_name_idx').on(table.pluginId, table.name)],
 );
@@ -1337,6 +1341,8 @@ export const pluginViews = pgTable(
       .notNull()
       .references(() => pluginViewPages.id, { onDelete: 'cascade' }),
     tool: text('tool').notNull(),
+    // The account of the call, for the tools that the view calls. Without it, the view only shows.
+    accountId: uuid('account_id').references(() => pluginAccounts.id, { onDelete: 'set null' }),
     input: jsonb('input').$type<Record<string, unknown>>().notNull(),
     result: jsonb('result').$type<Record<string, unknown>>().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

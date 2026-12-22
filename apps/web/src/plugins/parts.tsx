@@ -123,6 +123,7 @@ export function ToolList({
                   {tool.description}
                 </span>
               )}
+              {tool.onlyViews && <span className="supporting">{t('plugins.server.onlyViews')}</span>}
               {tool.readOnly && <span className="supporting">{t('plugins.server.readOnly')}</span>}
               {tool.leftOut && (
                 <span className="supporting">

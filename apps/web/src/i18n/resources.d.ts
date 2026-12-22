@@ -959,6 +959,7 @@ export default interface Resources {
         "noChanges": "No changes. The tools are as you added them.",
         "noTools": "This server has no tools.",
         "notReviewed": "Yana has not reviewed this server. Its tools ask you first each time, until you allow them.",
+        "onlyViews": "Only the plugin’s own views use it.",
         "readOnly": "Says it only reads.",
         "rule": {
           "allow": "Allow",
@@ -1092,6 +1093,10 @@ export default interface Resources {
         "title": "Updates"
       },
       "view": {
+        "again": "You allowed this tool. It asks again because it can change something and you have not just pressed anything in the view.",
+        "alwaysText": "Always allow also lets your assistants use this tool without asking. You can change this in Plugins.",
+        "ask": "<name>{{name}}</name> wants to use {{tool}}",
+        "askOn": "<name>{{name}}</name> wants to use {{tool}} on {{account}}",
         "failed": "The plugin’s view could not be shown.",
         "from": "From <name>{{name}}</name>",
         "linkText": "<name>{{name}}</name> wants to open this address in a new tab.",
