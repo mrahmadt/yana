@@ -12,7 +12,7 @@ import {
   toolChanges,
   toolHash,
 } from './mcp';
-import { chooseServerTools, serverRunTools } from './server-tools';
+import { chooseServerTools, FIND_TOOL, serverRunTools, USE_TOOL } from './server-tools';
 
 describe('server tools', () => {
   it('leaves out an input a provider may refuse', () => {
@@ -39,7 +39,7 @@ describe('server tools', () => {
     expect(slugFor('Linear Issues!', [])).toBe('linearissues');
     expect(slugFor('Linear', ['linear', 'linear2'])).toBe('linear3');
     expect(slugFor('مهام', [])).toBe('server');
-    const rows = Array.from({ length: 25 }, (_, n) => ({
+    const rows = Array.from({ length: 205 }, (_, n) => ({
       id: `t${n}`,
       pluginId: 'p',
       plugin: 'P',
@@ -51,7 +51,7 @@ describe('server tools', () => {
       several: false,
     }));
     const chosen = chooseServerTools(rows);
-    expect(chosen).toHaveLength(20);
+    expect(chosen).toHaveLength(200);
     expect(chosen.slice(0, 2).map((each) => each.name)).toEqual(['p__same_name', 'p__same_name_2']);
   });
 
@@ -170,6 +170,72 @@ describe('server tools', () => {
     });
     const outcome = await tools.p__t?.run({}, { signal: new AbortController().signal });
     expect(outcome?.summary).toBe('t of P is no longer available');
+  });
+
+  it('above 20 tools, offers a finder and a caller that asks and checks as the tool itself', async () => {
+    const choices = Array.from({ length: 25 }, (_, n) => ({
+      name: `p__tool${n}`,
+      toolId: `id${n}`,
+      pluginId: 'p',
+      plugin: 'Pages',
+      tool: n === 7 ? 'create_page' : `tool${n}`,
+      hash: 'h',
+      rule: n === 7 ? ('allow' as const) : ('ask' as const),
+      readOnly: false,
+    }));
+    const definitions = new Map(
+      choices.map((each, n) => [
+        each.toolId,
+        {
+          description: n === 7 ? 'Creates a page in a workspace' : `Does thing ${n}`,
+          schema: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] },
+        },
+      ]),
+    );
+    const { tools } = serverRunTools({
+      choices,
+      definitions,
+      account: async () => null,
+      noted: async () => {},
+      allowLoopback: false,
+      maxChars: () => 10_000,
+      used: () => {},
+    });
+    expect(Object.keys(tools).sort()).toEqual([FIND_TOOL, USE_TOOL].sort());
+    expect(tools[FIND_TOOL]?.description).toMatch(/Pages \(25 tools\)/);
+    const signal = new AbortController().signal;
+    const found = await tools[FIND_TOOL]?.run({ query: 'create a page' }, { signal });
+    const first = (found?.output as { tools: { name: string; input: { required: string[] } }[] } | undefined)?.tools[0];
+    expect(first?.name).toBe('p__tool7');
+    expect(first?.input.required).toEqual(['title']);
+    expect((await tools[FIND_TOOL]?.run({ query: 'zebra' }, { signal }))?.summary).toBe('Found no tools');
+
+    const quiet = { outside: false, always: new Set<string>() };
+    // An allowed tool runs without a card; an asking one asks, named as itself, for Always allow and Deny.
+    expect(tools[USE_TOOL]?.approval?.({ name: 'p__tool7', arguments: { title: 'x' } }, quiet)).toBeNull();
+    expect(tools[USE_TOOL]?.approval?.({ name: 'p__tool3', arguments: { title: 'x' } }, quiet)).toMatchObject({
+      action: 'use tool3 of Pages',
+      pluginToolId: 'id3',
+      as: 'p__tool3',
+    });
+    expect(
+      tools[USE_TOOL]?.approval?.(
+        { name: 'p__tool3', arguments: { title: 'x' } },
+        { outside: false, always: new Set(['p__tool3:']) },
+      ),
+    ).toBeNull();
+    // A wrong name or wrong arguments: no card, and the call says why.
+    expect(tools[USE_TOOL]?.approval?.({ name: 'p__nope', arguments: {} }, quiet)).toBeNull();
+    expect((await tools[USE_TOOL]?.run({ name: 'p__nope' }, { signal }))?.output).toEqual({
+      error: `There is no tool named "p__nope". Find it with ${FIND_TOOL}.`,
+    });
+    expect(
+      JSON.stringify((await tools[USE_TOOL]?.run({ name: 'p__tool3', arguments: {} }, { signal }))?.output),
+    ).toMatch(/do not fit p__tool3: title/);
+    // A right call runs the tool's own (here its account is gone).
+    expect((await tools[USE_TOOL]?.run({ name: 'p__tool3', arguments: { title: 'x' } }, { signal }))?.summary).toBe(
+      'tool3 of Pages is no longer available',
+    );
   });
 
   it('with two accounts, takes the account by its label, asks per account, and refuses another label', async () => {

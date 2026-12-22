@@ -55,6 +55,9 @@ export type RunTool = {
     pluginToolId?: string;
     pluginAccountId?: string;
     again?: true;
+    // The tool the card is about when another tool calls it (`server_tool_use`): "Always allow" and an earlier Deny
+    // count for it, not for the tool that called it.
+    as?: string;
   } | null;
   completed?: (outcome: ToolOutcome) => void;
   // `signal`: aborts when the reply is stopped; `callId`: identifies a call across steps of the reply.

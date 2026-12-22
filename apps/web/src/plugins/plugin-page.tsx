@@ -383,20 +383,12 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
   const server = plugin.server;
-  const offered = (plugin.tools ?? []).filter(
-    (tool) => !tool.leftOut && Object.values(tool.rules ?? {}).some((rule) => rule !== 'block'),
-  ).length;
   if (!server) return null;
   return (
     <>
       <section className="stack">
         <h2>{t('plugins.server.tools')}</h2>
         <p className="supporting">{t('plugins.server.rules', { count: SERVER_TOOLS_PER_REPLY })}</p>
-        {offered > SERVER_TOOLS_PER_REPLY && (
-          <Notice tone="warning">
-            <p>{t('plugins.server.tooMany', { count: SERVER_TOOLS_PER_REPLY })}</p>
-          </Notice>
-        )}
         <ToolList
           tools={plugin.tools ?? []}
           accounts={server.accounts}

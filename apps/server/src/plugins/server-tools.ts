@@ -2,7 +2,7 @@ import { SERVER_TOOLS_PER_REPLY, type ToolRule } from '@app/contracts';
 import { type Client, ProtocolError } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import { cutOutput } from '../chat/computer-tools';
-import type { RunTool, ToolOutcome } from '../chat/tools';
+import { pendingLine, type RunTool, type ToolOutcome } from '../chat/tools';
 import { type Access, connect, MCP_TIMEOUT_MS, offeredName, problemOf, resultOf } from './mcp';
 
 // An account a reply may use a tool on, with the tool's rule there when the reply began.
@@ -25,8 +25,15 @@ export type ServerChoice = {
   several?: boolean;
 };
 
+// Above SERVER_TOOLS_PER_REPLY, a reply offers these two instead of the server tools: one finds tools, one calls one.
+export const FIND_TOOL = 'server_tools_find';
+export const USE_TOOL = 'server_tool_use';
+// The most tools a reply can reach through them, and the most one search gives.
+export const SERVER_TOOLS_FOUND_MAX = 200;
+const FOUND_PER_SEARCH = 8;
+
 // The tools a reply offers, from the assistant's usable server tools (by slug, then name): at most
-// SERVER_TOOLS_PER_REPLY, each under a name unique in the reply.
+// SERVER_TOOLS_FOUND_MAX, each under a name unique in the reply.
 export function chooseServerTools(
   rows: {
     id: string;
@@ -42,7 +49,7 @@ export function chooseServerTools(
 ): ServerChoice[] {
   const chosen: ServerChoice[] = [];
   for (const row of rows) {
-    if (chosen.length >= SERVER_TOOLS_PER_REPLY) break;
+    if (chosen.length >= SERVER_TOOLS_FOUND_MAX) break;
     let name = offeredName(row.slug, row.name);
     for (let n = 2; chosen.some((each) => each.name === name); n++)
       name = `${offeredName(row.slug, row.name).slice(0, 60)}_${n}`;
@@ -100,7 +107,9 @@ const shownInput = (input: unknown) => {
 // assistant's; with no account id, the server's oldest. With two or more accounts, a call names one by its label.
 // A call asks the person first, unless its tool is allowed on that account (by its rule, or "Always allow" earlier in
 // the reply) and either says it only reads or comes before any outside material: after that, an allowed tool asks
-// again. Connections are made per account when a call first needs one, and closed after the reply.
+// again. Connections are made per account when a call first needs one, and closed after the reply. Above
+// SERVER_TOOLS_PER_REPLY choices, the model finds them with FIND_TOOL and calls them with USE_TOOL, each call as the
+// tool's own would run.
 export function serverRunTools(options: {
   choices: ServerChoice[];
   definitions: Map<string, { description: string; schema: Record<string, unknown>; hash?: string }>;
@@ -225,11 +234,139 @@ export function serverRunTools(options: {
     };
   }
   return {
-    tools,
+    tools: options.choices.length > SERVER_TOOLS_PER_REPLY ? finders(options.choices, tools, options.maxChars) : tools,
     close: async () => {
       const open = [...connections.values()];
       connections.clear();
       await Promise.all(open.map((each) => each.then((client) => client.close()).catch(() => {})));
+    },
+  };
+}
+
+// The words of a text, for finding tools: lowercase, split at anything but letters and digits (so `add_note` gives
+// "add" and "note").
+const wordsOf = (text: string) =>
+  text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length > 1);
+
+// The two tools that stand for many: FIND_TOOL ranks the reply's server tools by the words of a query (in the name
+// first, then the description) and gives each one's name and input; USE_TOOL calls one by that name, with the same
+// card, rules and checks as the tool itself.
+function finders(
+  choices: ServerChoice[],
+  tools: Record<string, RunTool>,
+  maxChars: () => number,
+): Record<string, RunTool> {
+  const servers = new Map<string, number>();
+  for (const choice of choices) servers.set(choice.plugin, (servers.get(choice.plugin) ?? 0) + 1);
+  const listed = [...servers].map(([plugin, count]) => `${plugin} (${count} tool${count === 1 ? '' : 's'})`).join(', ');
+  const shape = (tool: RunTool) => {
+    try {
+      return z.toJSONSchema(tool.input, { io: 'input', unrepresentable: 'any' });
+    } catch {
+      return {};
+    }
+  };
+  // A call of USE_TOOL as the tool's own: the tool, and its arguments as that tool reads them (or why not).
+  const target = (raw: unknown) => {
+    const { name, arguments: args } = (raw ?? {}) as { name?: unknown; arguments?: unknown };
+    const choice = choices.find((each) => each.name === name);
+    const tool = choice && tools[choice.name];
+    if (!choice || !tool) return { error: `There is no tool named "${String(name)}". Find it with ${FIND_TOOL}.` };
+    const parsed = tool.input.safeParse(args ?? {});
+    if (!parsed.success)
+      return {
+        choice,
+        tool,
+        error: `The arguments do not fit ${choice.name}: ${parsed.error.issues
+          .slice(0, 5)
+          .map((issue) => `${issue.path.join('.') || 'arguments'}: ${issue.message}`)
+          .join('; ')}. Its input is in what ${FIND_TOOL} gave.`,
+      };
+    return { choice, tool, args: parsed.data };
+  };
+  return {
+    [FIND_TOOL]: {
+      description: `Finds tools of your servers: ${listed}. Give words of what you need; it gives up to ${FOUND_PER_SEARCH} tools with their names and input. Then call one with ${USE_TOOL}.`,
+      input: z.object({
+        query: z.string().describe('Words of what the tool should do, as "create page" or "send email".'),
+        server: z.string().optional().describe('Only the tools of this server, by its name.'),
+      }),
+      pending: 'Finding tools…',
+      run: async (raw) => {
+        const { query, server } = raw as { query: string; server?: string };
+        const words = wordsOf(query);
+        const only = server?.trim().toLowerCase();
+        const ranked = choices
+          .filter((choice) => !only || choice.plugin.toLowerCase() === only)
+          .map((choice, order) => {
+            const tool = tools[choice.name];
+            const name = new Set(wordsOf(choice.tool));
+            const about = new Set(wordsOf(tool?.description ?? ''));
+            const score = words.reduce(
+              (sum, word) =>
+                sum +
+                (name.has(word) ? 3 : [...name].some((each) => each.startsWith(word)) ? 2 : 0) +
+                (about.has(word) ? 1 : 0),
+              0,
+            );
+            return { choice, tool, score, order };
+          })
+          .filter((each) => each.score > 0 && each.tool)
+          .sort((a, b) => b.score - a.score || a.order - b.order)
+          .slice(0, FOUND_PER_SEARCH);
+        if (ranked.length === 0)
+          return {
+            output: { tools: [], note: `No tool matched. Try other words. The servers: ${listed}.` },
+            status: 'done',
+            summary: 'Found no tools',
+          };
+        const found = ranked.map(({ choice, tool }) => ({
+          name: choice.name,
+          server: choice.plugin,
+          description: (tool as RunTool).description.slice(0, 1_000),
+          input: shape(tool as RunTool),
+        }));
+        let text = JSON.stringify(found);
+        // Within the room of a tool's answer: the last ones go first.
+        while (found.length > 1 && text.length > Math.max(4_000, maxChars())) {
+          found.pop();
+          text = JSON.stringify(found);
+        }
+        return {
+          output: { tools: found },
+          status: 'done',
+          summary: `Found ${found.length} tool${found.length === 1 ? '' : 's'}`,
+        };
+      },
+    },
+    [USE_TOOL]: {
+      description: `Calls a tool of your servers by its name from ${FIND_TOOL}, with its arguments.`,
+      input: z.object({
+        name: z.string().describe(`The tool's name, as ${FIND_TOOL} gave it.`),
+        arguments: z.record(z.string(), z.unknown()).optional().describe('The tool’s arguments, as its input says.'),
+      }),
+      pending: (raw) => {
+        const found = target(raw);
+        return (found.tool && pendingLine(found.tool, found.args ?? {})) || 'Using a server tool…';
+      },
+      approval: (raw, call) => {
+        const found = target(raw);
+        if (!found.tool || !('args' in found)) return null;
+        const ask = found.tool.approval?.(found.args, call) ?? null;
+        return ask && { ...ask, as: found.choice.name };
+      },
+      run: async (raw, context) => {
+        const found = target(raw);
+        if (!found.tool || !('args' in found))
+          return failed(
+            found.error ?? 'No such tool.',
+            `${String((raw as { name?: unknown })?.name ?? 'A tool')} not found`,
+          );
+        return found.tool.run(found.args, context);
+      },
     },
   };
 }
