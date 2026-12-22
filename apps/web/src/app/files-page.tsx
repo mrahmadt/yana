@@ -45,6 +45,7 @@ import {
   viewAddress,
 } from '../files/files';
 import { formatBytes, formatDate } from '../i18n/format';
+import { useGroups } from './data';
 
 // The folders of a list of files, by name, with how many files each holds.
 export function foldersOf(files: FileView[]): { name: string; count: number }[] {
@@ -57,24 +58,32 @@ export function foldersOf(files: FileView[]): { name: string; count: number }[] 
 export const inFolder = (files: FileView[], folder: string | null) =>
   folder === null ? files : files.filter((file) => file.folder === folder);
 
-// An assistant's files: what was attached in its chat or uploaded here.
+// An assistant's files: what was attached in its chat or uploaded here. Or a group's (`groupId` in the address): what
+// was attached in its chat, what its assistants wrote there and what was uploaded here. `assistantId` below is the
+// owner's id, the group's then.
 export function FilesPage() {
   const { t } = useTranslation();
-  const { spaceId = '', assistantId = '' } = useParams();
+  const { spaceId = '', assistantId: ownId = '', groupId = '' } = useParams();
+  const assistantId = groupId || ownId;
+  const base = groupId ? `/api/groups/${groupId}` : `/api/assistants/${assistantId}`;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const assistant = useQuery({
-    queryKey: ['assistant', assistantId],
-    queryFn: () => api<AssistantDetail>('GET', `/api/assistants/${assistantId}`),
+    queryKey: ['assistant', ownId],
+    queryFn: () => api<AssistantDetail>('GET', `/api/assistants/${ownId}`),
+    enabled: !groupId,
   });
+  const groups = useGroups(groupId ? spaceId : undefined);
+  const group = groups.data?.find((each) => each.id === groupId);
   const files = useQuery({
     queryKey: ['files', assistantId],
-    queryFn: () => api<FileView[]>('GET', `/api/assistants/${assistantId}/files`),
+    queryFn: () => api<FileView[]>('GET', `${base}/files`),
   });
-  // Whether the assistant describes new files, and with which model: said above the list while it does.
+  // Whether the assistant describes new files, and with which model: said above the list while it does. In a group,
+  // the first of its assistants that describes files does.
   const describing = useQuery({
     queryKey: ['describing', assistantId],
-    queryFn: () => api<Describing>('GET', `/api/assistants/${assistantId}/describing`),
+    queryFn: () => api<Describing>('GET', `${base}/describing`),
   });
   // A description written meanwhile: the list is read again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: listens for as long as the page is open.
@@ -83,7 +92,7 @@ export function FilesPage() {
       listenToChats({
         onOpen: () => {},
         onEvent: (event) => {
-          if (filesChanged(event, assistantId))
+          if (filesChanged(event, assistantId) || (event.type === 'group-files' && event.groupId === groupId))
             void queryClient.invalidateQueries({ queryKey: ['files', assistantId] });
         },
       }),
@@ -102,15 +111,21 @@ export function FilesPage() {
   const [deleting, setDeleting] = useState<FileView | null>(null);
   const [removing, setRemoving] = useState(false);
   const reload = () => queryClient.invalidateQueries({ queryKey: ['files', assistantId] });
-  const chat = `/s/${spaceId}/a/${assistantId}`;
+  const chat = groupId ? `/s/${spaceId}/g/${groupId}` : `/s/${spaceId}/a/${assistantId}`;
 
-  if (assistant.isPending || files.isPending) return <Loading shape="rows" label={t('files.loading')} page />;
-  if (!assistant.data || !files.data)
-    return <Notice tone="error">{(assistant.error ?? files.error)?.message ?? t('common.notFound')}</Notice>;
-  const name = assistant.data.name;
+  if ((groupId ? groups.isPending : assistant.isPending) || files.isPending)
+    return <Loading shape="rows" label={t('files.loading')} page />;
+  const owner = groupId ? group : assistant.data;
+  if (!owner || !files.data)
+    return (
+      <Notice tone="error">{(assistant.error ?? groups.error ?? files.error)?.message ?? t('common.notFound')}</Notice>
+    );
+  const name = owner.name;
   // Never missing while the assistant describes: until the server says with which models (or if it cannot), the line
-  // shows without them. Uploading never waits for it.
-  const notice = describingNotice(describing.data, assistant.data.describeFiles);
+  // shows without them. Uploading never waits for it. A group says it once the server named the assistant that does.
+  const notice = describingNotice(describing.data, groupId ? false : assistant.data?.describeFiles);
+  // Who writes the descriptions: the assistant, or in a group the one the server named.
+  const describer = groupId ? describing.data?.assistant : { id: assistantId, name };
 
   const folders = foldersOf(files.data);
   // A folder that emptied is no longer a choice.
@@ -127,7 +142,7 @@ export function FilesPage() {
     await runLimited(
       picked.map((file) => async () => {
         try {
-          await uploadFile(assistantId, file, 'files');
+          await uploadFile(groupId ? { groupId } : assistantId, file, 'files');
         } catch (cause) {
           failed.push({ name: file.name, reason: errorText(cause) });
         }
@@ -180,7 +195,7 @@ export function FilesPage() {
             </Link>
           }
           title={t('files.title', { name })}
-          intro={t('files.intro', { name })}
+          intro={groupId ? t('files.groupIntro') : t('files.intro', { name })}
           action={
             <>
               <Button variant="primary" busy={uploading} onClick={() => picker.current?.click()}>
@@ -202,7 +217,7 @@ export function FilesPage() {
             </>
           }
         />
-        {notice && <DescribingLine assistantId={assistantId} name={name} {...notice} />}
+        {notice && describer && <DescribingLine assistantId={describer.id} name={describer.name} {...notice} />}
         {error && <Notice tone="error">{error}</Notice>}
         {refused.length > 0 && (
           <Notice tone="error">
@@ -234,7 +249,7 @@ export function FilesPage() {
                 onSave={(description) => change(file, { description })}
                 onMove={() => setMoving(file)}
                 onRename={() => setRenaming(file)}
-                assistantName={name}
+                assistantName={groupId ? undefined : name}
               />
             ))}
           </ul>
@@ -261,7 +276,7 @@ export function FilesPage() {
       <ConfirmDialog
         open={deleting !== null}
         title={t('files.deleteTitle', { name: deleting?.name ?? '' })}
-        body={<p>{t('files.deleteBody', { assistant: name })}</p>}
+        body={<p>{groupId ? t('files.groupDeleteBody') : t('files.deleteBody', { assistant: name })}</p>}
         confirmLabel={t('files.deleteConfirm')}
         busy={removing}
         onClose={() => setDeleting(null)}
@@ -281,7 +296,7 @@ export function FileRow({
   onSave,
   onMove,
   onRename,
-  assistantName = '',
+  assistantName,
 }: {
   file: FileView;
   onView: () => void;
@@ -366,7 +381,9 @@ export function FileRow({
               {file.description}
             </span>
             {file.descriptionBy === 'assistant' && (
-              <span className="file-description-by">{t('files.writtenBy', { name: assistantName })}</span>
+              <span className="file-description-by">
+                {assistantName ? t('files.writtenBy', { name: assistantName }) : t('files.writtenByAssistant')}
+              </span>
             )}
           </p>
         ) : (
