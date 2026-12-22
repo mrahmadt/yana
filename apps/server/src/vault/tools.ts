@@ -348,7 +348,11 @@ export class VaultTools {
             };
           // Typed only when its card was shown, for the login as it was then.
           const before = find(known, asks.row.id);
-          if (!before?.ask || before.updatedAt.getTime() !== asks.row.updatedAt.getTime()) {
+          if (
+            !before?.ask ||
+            before.updatedAt.getTime() !== asks.row.updatedAt.getTime() ||
+            asking(known, steps, all)?.row.id !== asks.row.id
+          ) {
             known = rows;
             return { error: CHANGED_ITEM, line: `Didn’t sign in with ${asks.row.title}: its settings changed` };
           }
