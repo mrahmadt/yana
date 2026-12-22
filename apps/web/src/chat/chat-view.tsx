@@ -498,7 +498,35 @@ export function ChatView({
     if (!saving) setCaught(null);
   }, [draft]);
 
-  const results = useCommandResults(chat.chatId, assistant, chat.deletedThrough, chat.reset, me);
+  // The message that Show in chat goes to: marked for a moment, and focused, so that a screen reader reads from it.
+  const [found, setFound] = useState<{ seq: number } | null>(null);
+  useEffect(() => {
+    if (!found) return;
+    const element = scroller.current;
+    const message = element?.querySelector<HTMLElement>('.chat-messages > .found');
+    if (!element || !message) return;
+    atEnd.current = false;
+    message.tabIndex = -1;
+    message.focus({ preventScroll: true });
+    // Pictures above it that load late do not push it away, until the person moves the chat. Safari does not hold the
+    // place by itself.
+    const observer = new ResizeObserver(() => message.scrollIntoView({ block: 'start' }));
+    if (message.parentElement) observer.observe(message.parentElement);
+    const moves = ['wheel', 'touchmove', 'pointerdown', 'keydown'];
+    const release = () => observer.disconnect();
+    for (const move of moves) element.addEventListener(move, release, { passive: true });
+    const timer = setTimeout(() => setFound(null), 3000);
+    return () => {
+      clearTimeout(timer);
+      release();
+      for (const move of moves) element.removeEventListener(move, release);
+    };
+  }, [found]);
+
+  const results = useCommandResults(chat.chatId, assistant, chat.deletedThrough, chat.reset, me, {
+    load: chat.loadBack,
+    show: (seq) => setFound({ seq }),
+  });
   const pickerMenu = useCommandMenu(
     box,
     // A group's chat has no commands yet.
@@ -688,7 +716,11 @@ export function ChatView({
                       <PictureAddresses.Provider value={pictures}>
                         <ol ref={followList} className="chat-messages">
                           {chat.messages.flatMap((message) => [
-                            <li key={message.id} data-id={message.id} className={`message ${message.role}`}>
+                            <li
+                              key={message.id}
+                              data-id={message.id}
+                              className={`message ${message.role}${message.seq === found?.seq ? ' found' : ''}`}
+                            >
                               {message.role === 'user' ? (
                                 <>
                                   {message.quote && (

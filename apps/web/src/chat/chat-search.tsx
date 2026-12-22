@@ -1,6 +1,6 @@
 import type { AssistantView, ChatMatches } from '@app/contracts';
 import { ChevronLeft, ChevronRight, List, Search, UserRound } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { AssistantMark } from '../components/kite';
@@ -57,18 +57,23 @@ export function ChatSearch({
   query,
   data,
   timeZone,
+  load,
+  onShow,
   onChange,
 }: Results & {
   assistant: AssistantView;
   chatId: string;
   timeZone?: string;
+  // Loads the chat back to a message; `onShow` then goes to it.
+  load: (seq: number, wanted: () => boolean) => Promise<void>;
+  onShow: (seq: number) => void;
   onChange: (page: ChatMatches) => void;
 }) {
   const { t } = useTranslation();
   const amount = useMatchCount(data);
   const [index, setIndex] = useState(0);
   const [listing, setListing] = useState(false);
-  const [loading, setLoading] = useState<'list' | 'reader' | null>(null);
+  const [loading, setLoading] = useState<'list' | 'reader' | 'show' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const list = useRef<HTMLOListElement>(null);
   const row = useRef<HTMLButtonElement>(null);
@@ -153,6 +158,27 @@ export function ChatSearch({
       if (from === 'reader' && next.matches.length) {
         setIndex((current) => (current === index ? current + 1 : current));
       }
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setLoading(null);
+    }
+  }
+
+  // Closing the search while the chat loads leaves the person where they are.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  async function show(seq: number) {
+    setLoading('show');
+    setError(null);
+    try {
+      await load(seq, () => open.current);
+      if (open.current) onShow(seq);
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -253,6 +279,9 @@ export function ChatSearch({
               onClick={(event) => (last ? void earlier('reader', event.currentTarget) : step(index + 1))}
             >
               {loading !== 'reader' && <ChevronRight size={20} className="flip-rtl" aria-hidden="true" />}
+            </Button>
+            <Button busy={loading === 'show'} disabled={!!loading} onClick={() => void show(selected.seq)}>
+              {t('chat.commands.showInChat')}
             </Button>
           </div>
         </div>
