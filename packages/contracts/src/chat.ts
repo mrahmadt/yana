@@ -139,6 +139,8 @@ export type ToolCall = {
     assistantId: string;
     name: string;
     answer?: string;
+    // In a group (`ask_member`): the question that hands the next turn to the member asked.
+    question?: string;
     direct?: true;
     left?: true;
     background?: { id: string; state: BackgroundState };
@@ -327,6 +329,8 @@ export function mentionsIn(text: string, labels: string[]): number[] {
 
 // In a message to a group, "@everyone" asks every member: each answers once.
 export const EVERYONE = 'everyone';
+// The most replies that one message of the person gets in a group, its members' asks of each other included.
+export const GROUP_REPLIES_MAX = 6;
 // The members that a message to a group asks to answer, by their labels: their places in `labels`, in the order asked,
 // each once. "@everyone" asks, at its place, every member not yet named. None: the message names no one.
 export function askedIn(text: string, labels: string[]): number[] {

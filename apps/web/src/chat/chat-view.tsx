@@ -3,6 +3,7 @@ import {
   askedIn,
   type ChatMessage,
   EVERYONE,
+  GROUP_REPLIES_MAX,
   isCommandDraft,
   isUnread,
   MESSAGE_FILES_MAX,
@@ -299,6 +300,13 @@ export function ChatView({
     [ownerName, chat.reload, chat.take],
   );
   const onItsWay = sending && (newest?.seq ?? 0) <= sending.after ? sending : null;
+  // In a group, the last reply that the person's newest message gets: a line under it says so.
+  const lastReply = (() => {
+    if (!group || onItsWay) return null;
+    const replies = chat.messages.slice(chat.messages.findLastIndex((message) => message.role === 'user') + 1);
+    const last = replies[GROUP_REPLIES_MAX - 1];
+    return last && last.status !== 'streaming' ? last.id : null;
+  })();
   // A message on its way to a group that names no one and answers no reply: Yana is choosing who answers it.
   const choosing =
     onItsWay &&
@@ -727,6 +735,7 @@ export function ChatView({
                                     busy={chat.busy}
                                     onSnooze={(choice) => chat.snooze(message, choice)}
                                   />
+                                  {message.id === lastReply && <p className="message-note">{t('groups.lastReply')}</p>}
                                   {message.status !== 'streaming' &&
                                     message.tools.some((call) => call.name === 'ask_assistant') &&
                                     chat.chatId && <AskCost chatId={chat.chatId} message={message} />}
@@ -1221,6 +1230,11 @@ export function Reply({
             {piece.calls.map((call) =>
               call.aboutYou ? (
                 <AboutYouCard key={call.aboutYou.id} card={call.aboutYou} />
+              ) : call.ask?.question ? (
+                // Stopped or failed, the reply asked no one.
+                message.status === 'stopped' || message.status === 'failed' ? null : (
+                  <MemberAsk key={call.id} name={name} ask={call.ask} />
+                )
               ) : call.proposal && message.status !== 'streaming' ? (
                 <RoutineCard
                   key={call.proposal.id}
@@ -1342,7 +1356,7 @@ function shortTask(task: string): string {
 }
 
 // What the main assistant asked, folded to three lines when long.
-function AskTask({ task }: { task: string }) {
+function AskTask({ task, label }: { task: string; label?: string }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -1352,8 +1366,30 @@ function AskTask({ task }: { task: string }) {
       <p id={id} className={long && !open ? 'folded' : undefined} dir="auto">
         {task}
       </p>
-      {long && <TextToggle label={t('chat.wholeTask')} expanded={open} controls={id} onClick={() => setOpen(!open)} />}
+      {long && (
+        <TextToggle label={label ?? t('chat.wholeTask')} expanded={open} controls={id} onClick={() => setOpen(!open)} />
+      )}
     </div>
+  );
+}
+
+// In a group: the member that wrote the reply (`name`) asked another, which answers next.
+function MemberAsk({ name, ask }: { name: string; ask: NonNullable<ToolCall['ask']> }) {
+  const { t } = useTranslation();
+  return (
+    <li className="tool-line">
+      <span className="tool-line-head">
+        <MessagesSquare size={16} aria-hidden="true" />
+        <span>
+          <Trans
+            i18nKey="groups.asked"
+            values={{ name, asked: ask.name }}
+            components={{ name: <bdi />, asked: <bdi /> }}
+          />
+        </span>
+      </span>
+      <AskTask task={ask.question ?? ''} label={t('groups.wholeQuestion')} />
+    </li>
   );
 }
 
