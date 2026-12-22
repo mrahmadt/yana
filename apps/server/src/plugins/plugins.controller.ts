@@ -3,6 +3,7 @@ import {
   AccountRenameSchema,
   GitHubAddressSchema,
   GitHubAddSchema,
+  type GitHubList,
   type GitHubPreview,
   OwnPluginSchema,
   PLUGINS_MAX,
@@ -44,7 +45,7 @@ import type { Config } from '../config';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { AUTH, CONFIG } from '../tokens';
-import { GitHubProblem, gitHubAddress, readGitHub } from './github';
+import { type GitHubAddress, GitHubProblem, gitHubAddress, previewGitHub, readGitHub } from './github';
 import { type Access, readServer, ServerProblem, serverAddress, signInOf, toolChanges } from './mcp';
 import { type AccountResult, type Clash, type PluginResult, PluginsService } from './plugins.service';
 import { type SignedIn, SignInService } from './sign-in';
@@ -339,8 +340,12 @@ export class PluginsController {
   // What a GitHub address holds, read at its newest commit, before it is added.
   @Post('github/preview')
   @HttpCode(200)
-  async gitHubPreview(@Body() body: unknown): Promise<GitHubPreview> {
-    const read = await readFrom(parseBody(GitHubAddressSchema, body).address, null);
+  async gitHubPreview(@Body() body: unknown): Promise<GitHubPreview | GitHubList> {
+    const { address, ...at } = parseBody(GitHubAddressSchema, body);
+    // A plugin picked from a list is read as one, also when its repository has a list too.
+    const picked = at.commit || at.name ? at : null;
+    const read = await fromGitHub(address, (parsed) => previewGitHub(parsed, picked));
+    if ('plugins' in read) return read;
     return {
       ...read,
       skills: read.skills.map((skill) => ({
@@ -351,16 +356,16 @@ export class PluginsController {
     };
   }
 
-  // Adds the skills of a GitHub address at the commit and folder its preview read, pinned there.
+  // Adds the skills of a GitHub address, and the servers it names (none is connected), at the commit and folder its preview read, pinned there.
   @Post('github')
   async gitHubAdd(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PluginView> {
     const input = parseBody(GitHubAddSchema, body);
-    const read = await readFrom(input.address, { commit: input.commit, folder: input.folder });
+    const read = await fromGitHub(input.address, (parsed) => readGitHub(parsed, input));
     return answer(
       await this.plugins.create(
         userOf(request),
         { name: read.name, skills: read.skills },
-        { source: read.source, commit: read.commit },
+        { source: read.source, commit: read.commit, servers: read.servers },
       ),
     );
   }
@@ -412,14 +417,14 @@ export class PluginsController {
 
 const userOf = (request: AuthedRequest) => request.user?.id ?? '';
 
-async function readFrom(text: string, at: { commit: string; folder: string } | null) {
+async function fromGitHub<T>(text: string, read: (address: GitHubAddress) => Promise<T>): Promise<T> {
   const address = gitHubAddress(text);
   if (!address)
     throw new BadRequestException(
       'Enter the address of a GitHub repository or folder, as https://github.com/owner/repository.',
     );
   try {
-    return await readGitHub(address, at);
+    return await read(address);
   } catch (error) {
     if (error instanceof GitHubProblem) throw new BadRequestException(error.message);
     throw error;

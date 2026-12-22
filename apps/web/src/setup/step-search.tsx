@@ -4,15 +4,19 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
+import { same } from '../components/same';
+import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
-export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
+export function SearchStep({ onNext, onBack, onLater, inSettings, justSaved = false }: StepProps) {
   const { t } = useTranslation();
   const view = useQuery({
     queryKey: ['settings', 'search'],
     queryFn: () => api<SearchSettingsView>('GET', '/api/settings/search'),
   });
+  // A choice made here; until then the page shows what is saved, or the default engines.
+  const [touched, setTouched] = useState(false);
   const [engine, setEngine] = useState('keenable');
   const [backupEngine, setBackupEngine] = useState('parallel');
   const [searxngUrl, setSearxngUrl] = useState('');
@@ -45,6 +49,17 @@ export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     useModelSearch,
   });
 
+  const { keys: newKeys, ...choices } = body();
+  const differs =
+    Object.keys(newKeys).length > 0 ||
+    !settings ||
+    !same(choices, {
+      engine: settings.engine,
+      backupEngine: settings.backupEngine,
+      searxngUrl: settings.searxngUrl,
+      useModelSearch: settings.useModelSearch,
+    });
+
   const test = async () => {
     setBusy('test');
     setError(null);
@@ -63,6 +78,8 @@ export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     setError(null);
     try {
       await api('PUT', '/api/settings/search', body());
+      setKeys({});
+      await view.refetch();
       onNext();
     } catch (cause) {
       setError(errorText(cause));
@@ -74,7 +91,7 @@ export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   const label = (id: string) => engines.find((item) => item.id === id)?.label ?? id;
 
   return (
-    <div className="stack-24">
+    <div className="stack-24" onChange={() => setTouched(true)}>
       <p className="supporting">{t('setup.search.intro')}</p>
       <div className="stack">
         <Field label={t('setup.search.engine')}>
@@ -187,12 +204,25 @@ export function SearchStep({ onNext, onBack, onLater, inSettings }: StepProps) {
         )}
         {result && !result.ok && <Notice tone="error">{result.message}</Notice>}
       </div>
-      {error && <Notice tone="error">{error}</Notice>}
-      <StepFooter onBack={onBack} later={onLater}>
-        <Button variant="primary" onClick={save} busy={busy === 'save'}>
-          {inSettings ? t('common.save') : t('setup.search.saveAndContinue')}
-        </Button>
-      </StepFooter>
+      {inSettings ? (
+        <SaveBar
+          dirty={touched && differs}
+          saved={justSaved}
+          busy={busy === 'save'}
+          error={error}
+          disabled={!differs}
+          onSave={save}
+        />
+      ) : (
+        <>
+          {error && <Notice tone="error">{error}</Notice>}
+          <StepFooter onBack={onBack} later={onLater}>
+            <Button variant="primary" onClick={save} busy={busy === 'save'}>
+              {t('setup.search.saveAndContinue')}
+            </Button>
+          </StepFooter>
+        </>
+      )}
     </div>
   );
 }

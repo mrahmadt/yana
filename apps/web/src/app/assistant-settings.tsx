@@ -23,6 +23,8 @@ import { AssistantMark, Kite, KitePicker, kiteName } from '../components/kite';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog } from '../components/overlay';
 import { PhotoPicker } from '../components/photo-picker';
+import { same } from '../components/same';
+import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, SegmentedChoice, Switch } from '../components/ui';
 import { type HearVoice, playSound, VoiceSelect } from '../components/voice-select';
 import { ModelFields } from '../setup/step-ai';
@@ -66,25 +68,14 @@ function useSave(assistant: AssistantDetail) {
       setBusy(false);
     }
   };
-  return { save, busy, error, notice: saved.notice };
+  return { save, busy, error, saved: saved.saved };
 }
 
 // The fields of `next` that differ from `before`.
 function changed<T extends object>(before: T, next: T): Partial<T> {
   return Object.fromEntries(
-    Object.entries(next).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key as keyof T])),
+    Object.entries(next).filter(([key, value]) => !same(value, before[key as keyof T])),
   ) as Partial<T>;
-}
-
-function SaveBar({ busy, dirty, disabled }: { busy: boolean; dirty: boolean; disabled?: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <div className="save-bar">
-      <Button type="submit" variant="primary" busy={busy} disabled={!dirty || disabled}>
-        {t('common.save')}
-      </Button>
-    </div>
-  );
 }
 
 function Page({ assistant, title, children }: { assistant: AssistantDetail; title: string; children: ReactNode }) {
@@ -116,13 +107,16 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
   const defaultVoice = me.readAloud.voice?.provider === voices.provider ? me.readAloud.voice : null;
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const { save, busy, error, notice } = useSave(assistant);
+  const { save, ...bar } = useSave(assistant);
   const changes = changed(before, draft);
+  const dirty = Object.keys(changes).length > 0;
   const space = me.spaces.find((item) => item.id === assistant.spaceId);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    void save({ ...changes, ...(changes.name !== undefined && { name: changes.name.trim() }) });
+    const next = { ...draft, name: draft.name.trim() };
+    setDraft(next);
+    void save(changed(before, next));
   };
   const act = async (method: string, path: string, after?: () => void) => {
     setActionError(null);
@@ -206,9 +200,7 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
             }
           />
         )}
-        {error && <Notice tone="error">{error}</Notice>}
-        {notice}
-        <SaveBar busy={busy} dirty={Object.keys(changes).length > 0} disabled={!draft.name.trim()} />
+        <SaveBar {...bar} dirty={dirty} disabled={!dirty || !draft.name.trim()} />
       </form>
 
       <DescribeFiles assistant={assistant} />
@@ -284,7 +276,9 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
         onClose={() => setDeleting(false)}
         onConfirm={() => {
           setDeleting(false);
-          void act('DELETE', `/api/assistants/${assistant.id}`, () => navigate(`/s/${assistant.spaceId}`));
+          void act('DELETE', `/api/assistants/${assistant.id}`, () =>
+            navigate(`/s/${assistant.spaceId}`, { replace: true }),
+          );
         }}
       />
     </Page>
@@ -339,8 +333,9 @@ export const AssistantInstructionsPage = withAssistant(function Instructions({ a
   const [draft, setDraft] = useState(before);
   const [aboutBusy, setAboutBusy] = useState(false);
   const [aboutError, setAboutError] = useState<string | null>(null);
-  const { save, busy, error, notice } = useSave(assistant);
+  const { save, ...bar } = useSave(assistant);
   const changes = changed(before, draft);
+  const dirty = Object.keys(changes).length > 0;
   const aiReady = Boolean(assistant.model ?? choices.data?.defaults.model);
 
   const rewriteAbout = async () => {
@@ -368,10 +363,9 @@ export const AssistantInstructionsPage = withAssistant(function Instructions({ a
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          void save({
-            ...(changes.instructions !== undefined && { instructions: draft.instructions.trim() }),
-            ...(changes.about !== undefined && { about: draft.about.trim() }),
-          });
+          const next = { instructions: draft.instructions.trim(), about: draft.about.trim() };
+          setDraft(next);
+          void save(changed(before, next));
         }}
       >
         <div className="stack">
@@ -432,9 +426,7 @@ export const AssistantInstructionsPage = withAssistant(function Instructions({ a
             <p>{t('assistantSettings.instructions.noAi')}</p>
           </Notice>
         )}
-        {error && <Notice tone="error">{error}</Notice>}
-        {notice}
-        <SaveBar busy={busy} dirty={Object.keys(changes).length > 0} />
+        <SaveBar {...bar} dirty={dirty} />
       </form>
     </Page>
   );
@@ -453,8 +445,9 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
     chatSearch: assistant.chatSearch,
   };
   const [draft, setDraft] = useState(before);
-  const { save, busy, error, notice } = useSave(assistant);
+  const { save, ...bar } = useSave(assistant);
   const changes = changed(before, draft);
+  const dirty = Object.keys(changes).length > 0;
 
   if (choices.isPending) return <Loading label={t('assistantSettings.model.loading')} page />;
   if (!choices.data)
@@ -586,9 +579,7 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
             )}
           </section>
         </div>
-        {error && <Notice tone="error">{error}</Notice>}
-        {notice}
-        <SaveBar busy={busy} dirty={Object.keys(changes).length > 0} />
+        <SaveBar {...bar} dirty={dirty} />
       </form>
     </Page>
   );

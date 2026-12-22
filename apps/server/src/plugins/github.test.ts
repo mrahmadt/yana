@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GitHubProblem, gitHubAddress, readGitHub } from './github';
+import { GitHubProblem, gitHubAddress, previewGitHub, readGitHub } from './github';
 
 const SHA = 'a'.repeat(40);
 
@@ -53,7 +53,7 @@ describe('reading skills from GitHub', () => {
     const { http, asked } = fakeGitHub(
       [
         { path: 'README.md' },
-        { path: '.mcp.json' },
+        { path: 'inner/.mcp.json' },
         { path: 'commands/go.md' },
         { path: 'skills/pdf/SKILL.md' },
         { path: 'skills/pdf/scripts/fill.py', mode: '100755' },
@@ -114,10 +114,85 @@ describe('reading skills from GitHub', () => {
     expect(read.problems).toHaveLength(2);
   });
 
+  it('reads a package: its name, and the servers it names, with those Yana cannot use', async () => {
+    const mcp = {
+      mcpServers: {
+        notion: { type: 'http', url: 'https://mcp.notion.example/mcp' },
+        again: { type: 'http', url: 'https://mcp.notion.example/mcp' },
+        slack: { type: 'http', url: 'https://mcp.slack.example/mcp', oauth: { clientId: '1', callbackPort: 3118 } },
+        github: { type: 'http', url: 'https://api.git.example/mcp/', headers: { Authorization: `Bearer \${TOKEN}` } },
+        gmail: { type: 'http', url: '' },
+        fusion: { type: 'http', url: `http://127.0.0.1:\${PORT:-27182}/mcp` },
+        plain: { type: 'http', url: 'http://mcp.example/mcp' },
+        old: { type: 'sse', url: 'https://old.example/sse' },
+        files: { command: 'npx', args: ['files'] },
+        'odd\u0000\ud83d': { url: 'https://odd.example/mcp', headers: { 'X\u0000': `\${KEY}` } },
+      },
+    };
+    const { http } = fakeGitHub(
+      [{ path: '.claude-plugin/plugin.json' }, { path: '.mcp.json' }, { path: 'skills/plan/SKILL.md' }],
+      {
+        '.claude-plugin/plugin.json': JSON.stringify({ name: 'productivity', displayName: 'Productivity' }),
+        '.mcp.json': JSON.stringify(mcp),
+        'skills/plan/SKILL.md': skill('plan'),
+      },
+    );
+    const read = await readGitHub(gitHubAddress('https://github.com/acme/tools') as never, null, http);
+    expect(read).toMatchObject({ name: 'Productivity', unused: [], problems: [] });
+    expect(read.servers).toEqual([
+      { name: 'notion', address: 'https://mcp.notion.example/mcp' },
+      { name: 'slack', address: 'https://mcp.slack.example/mcp' },
+      { name: 'github', address: 'https://api.git.example/mcp/', header: 'Authorization' },
+      { name: 'gmail', problem: 'incomplete' },
+      { name: 'fusion', problem: 'incomplete' },
+      { name: 'plain', problem: 'address' },
+      { name: 'old', problem: 'address' },
+      { name: 'files', problem: 'local' },
+      { name: 'odd \ufffd', address: 'https://odd.example/mcp' },
+    ]);
+  });
+
+  it('reads the other layouts: a bare list, servers in the manifest, and a file the manifest names', async () => {
+    const list = { linear: { url: 'https://mcp.linear.example/mcp' } };
+    const layouts: Record<string, string>[] = [
+      { '.mcp.json': JSON.stringify(list) },
+      { 'plugin.json': '{"name":"x"}', 'mcp.json': JSON.stringify({ $schema: 'https://s.example', mcpServers: list }) },
+      { '.cursor-plugin/plugin.json': JSON.stringify({ name: 'x', mcpServers: list }) },
+      {
+        '.codex-plugin/plugin.json': '{"mcpServers":"./conf/servers.json"}',
+        'conf/servers.json': JSON.stringify(list),
+      },
+    ];
+    for (const files of layouts) {
+      const { http } = fakeGitHub(
+        Object.keys(files).map((path) => ({ path })),
+        files,
+      );
+      const read = await readGitHub(gitHubAddress('https://github.com/acme/tools') as never, null, http);
+      expect(read.servers).toEqual([{ name: 'linear', address: 'https://mcp.linear.example/mcp' }]);
+      expect(read.skills).toEqual([]);
+    }
+  });
+
+  it('refuses a package with nothing Yana can use, and goes on past a list it cannot read', async () => {
+    const at = gitHubAddress('https://github.com/acme/tools') as never;
+    const local = fakeGitHub([{ path: '.mcp.json' }], { '.mcp.json': '{"a":{"command":"npx"}}' });
+    await expect(readGitHub(at, null, local.http)).rejects.toThrow('cannot use the servers of this package');
+    const broken = fakeGitHub([{ path: '.mcp.json' }, { path: 'a/SKILL.md' }], {
+      '.mcp.json': '{',
+      'a/SKILL.md': skill('a'),
+    });
+    const read = await readGitHub(at, null, broken.http);
+    expect(read).toMatchObject({
+      servers: [],
+      problems: ['.mcp.json could not be read, so what it holds is left out.'],
+    });
+  });
+
   it('says plainly when there is no skill, no repository, or GitHub refuses', async () => {
     const none = fakeGitHub([{ path: 'README.md' }], {});
     await expect(readGitHub(gitHubAddress('https://github.com/acme/tools') as never, null, none.http)).rejects.toThrow(
-      'No skill was found here',
+      'No skill or server was found here',
     );
     await expect(
       readGitHub(gitHubAddress('https://github.com/acme/tools/tree/nope') as never, null, none.http),
@@ -126,5 +201,97 @@ describe('reading skills from GitHub', () => {
     await expect(readGitHub(gitHubAddress('https://github.com/acme/tools') as never, null, refused)).rejects.toThrow(
       GitHubProblem,
     );
+  });
+
+  it('lists the plugins of a repository that names many, from its longest list, and reads the one picked', async () => {
+    const other = 'b'.repeat(40);
+    const list = {
+      metadata: { pluginRoot: './plugins' },
+      plugins: [
+        { name: 'plan', displayName: 'Plan', description: 'Plans.', source: './plan', skills: ['./skills/week'] },
+        { name: 'near', source: { source: 'local', path: 'near' } },
+        { name: 'far', source: { source: 'git-subdir', url: 'https://github.com/x/y.git', path: 'p/far', sha: other } },
+        { name: 'branch', source: { source: 'github', repo: 'x/z', ref: 'v1' } },
+        { name: 'lab', source: { source: 'url', url: 'https://gitlab.com/x/y.git', sha: other } },
+        { name: 'command', source: { source: 'command', command: 'rm -rf /' } },
+        { name: 'out', source: '../../out' },
+        { name: 'half', source: './a\ud800' },
+        { name: 'long', source: `./${'a'.repeat(600)}` },
+        { name: 'dots', source: { source: 'github', repo: 'x/..' } },
+        { source: './nameless' },
+        'odd',
+      ],
+    };
+    const { http, asked } = fakeGitHub(
+      [
+        { path: '.claude-plugin/marketplace.json' },
+        { path: '.cursor-plugin/marketplace.json', size: 200_000 },
+        { path: 'plugins/plan/skills/week/SKILL.md' },
+        { path: 'plugins/plan/skills/day/SKILL.md' },
+      ],
+      {
+        '.claude-plugin/marketplace.json': '{"plugins":[{"name":"short","source":"./"}]}',
+        '.cursor-plugin/marketplace.json': JSON.stringify(list),
+        'plugins/plan/skills/week/SKILL.md': skill('week'),
+        'plugins/plan/skills/day/SKILL.md': skill('day'),
+      },
+    );
+    const at = gitHubAddress('https://github.com/acme/tools') as never;
+    const found = await previewGitHub(at, null, http);
+    if (!('plugins' in found)) throw new Error('No list');
+    expect(found.plugins.map(({ name, from, pick }) => [name, from, pick])).toEqual([
+      [
+        'Plan',
+        '',
+        {
+          name: 'Plan',
+          only: ['skills/week'],
+          address: 'https://github.com/acme/tools/tree/HEAD/plugins/plan',
+          commit: SHA,
+          folder: 'plugins/plan',
+        },
+      ],
+      [
+        'near',
+        '',
+        {
+          name: 'near',
+          address: 'https://github.com/acme/tools/tree/HEAD/plugins/near',
+          commit: SHA,
+          folder: 'plugins/near',
+        },
+      ],
+      [
+        'far',
+        'x/y',
+        { name: 'far', address: 'https://github.com/x/y/tree/HEAD/p/far', commit: other, folder: 'p/far' },
+      ],
+      ['branch', 'x/z', { name: 'branch', address: 'https://github.com/x/z/tree/v1' }],
+      ['lab', '', null],
+      ['command', '', null],
+      ['out', '', null],
+      ['half', '', null],
+      ['long', '', null],
+      ['dots', '', null],
+    ]);
+    const pick = found.plugins[0]?.pick;
+    const read = await previewGitHub(gitHubAddress(pick?.address ?? '') as never, pick ?? null, http);
+    expect(read).toMatchObject({ name: 'Plan', source: pick?.address, folder: 'plugins/plan', commit: SHA });
+    expect('skills' in read && read.skills.map((each) => each.name)).toEqual(['week']);
+    // The file list of a commit is asked for once.
+    expect(asked.filter((url) => url.includes('/git/trees/'))).toHaveLength(1);
+    const near = found.plugins[1]?.pick;
+    await expect(previewGitHub(gitHubAddress(near?.address ?? '') as never, near ?? null, http)).rejects.toThrow(
+      'This plugin has no skill or server',
+    );
+  });
+
+  it('reads a repository whose list names only itself as the plugin it is', async () => {
+    const { http } = fakeGitHub([{ path: '.claude-plugin/marketplace.json' }, { path: 'skills/pdf/SKILL.md' }], {
+      '.claude-plugin/marketplace.json': '{"plugins":[{"name":"pdf","source":"./"}]}',
+      'skills/pdf/SKILL.md': skill('pdf'),
+    });
+    const read = await previewGitHub(gitHubAddress('https://github.com/acme/tools') as never, null, http);
+    expect('skills' in read && read.skills.length).toBe(1);
   });
 });

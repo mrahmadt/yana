@@ -1,4 +1,4 @@
-import type { PluginView } from '@app/contracts';
+import type { PackageServer, PluginView } from '@app/contracts';
 import { GitBranch, Plus, Server, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -12,7 +12,8 @@ import { Button, Notice } from '../components/ui';
 import { catalog, matches } from './catalog';
 import { usePluginActions, usePlugins } from './data';
 import { GitHubDialog } from './github-dialog';
-import { Contents, PluginIcon, TierBadge } from './parts';
+import { connectedTo } from './package-servers';
+import { Contents, PluginIcon, TierBadge, useHolds } from './parts';
 import { ServerDialog } from './server-dialog';
 import { SkillDialog } from './skill-dialog';
 
@@ -24,6 +25,8 @@ export function PluginsPage() {
   const [writing, setWriting] = useState(false);
   const [fromGitHub, setFromGitHub] = useState(false);
   const [byAddress, setByAddress] = useState(false);
+  // The one server of a package that is nothing else.
+  const [named, setNamed] = useState<PackageServer | null>(null);
   const navigate = useNavigate();
   const plugins = usePlugins();
   if (!space) return null;
@@ -75,7 +78,24 @@ export function PluginsPage() {
         <ServerDialog onClose={() => setByAddress(false)} onAdded={(plugin) => navigate(`${base}/${plugin.id}`)} />
       )}
       {fromGitHub && (
-        <GitHubDialog onClose={() => setFromGitHub(false)} onAdded={(plugin) => navigate(`${base}/${plugin.id}`)} />
+        <GitHubDialog
+          onClose={() => setFromGitHub(false)}
+          onAdded={(plugin) => navigate(`${base}/${plugin.id}`)}
+          onServer={(server) => {
+            // Connected before: its page, not a second connection.
+            const connected = connectedTo(server, plugins.data ?? []);
+            if (connected) return navigate(`${base}/${connected.id}`);
+            setFromGitHub(false);
+            setNamed(server);
+          }}
+        />
+      )}
+      {named && (
+        <ServerDialog
+          named={named}
+          onClose={() => setNamed(null)}
+          onAdded={(plugin) => navigate(`${base}/${plugin.id}`)}
+        />
       )}
     </div>
   );
@@ -159,6 +179,7 @@ function Browse({ base }: { base: string }) {
 
 function Yours({ base, spaceId, onWrite }: { base: string; spaceId: string; onWrite: () => void }) {
   const { t } = useTranslation();
+  const holds = useHolds();
   const plugins = usePlugins();
   const assistants = useAssistants(spaceId);
   const [removing, setRemoving] = useState<PluginView | null>(null);
@@ -194,9 +215,7 @@ function Yours({ base, spaceId, onWrite }: { base: string; spaceId: string; onWr
                     <bdi>{plugin.name}</bdi>
                   </span>
                   <span className="supporting">
-                    {plugin.tools
-                      ? t('plugins.toolCount', { count: plugin.tools.filter((tool) => !tool.leftOut).length })
-                      : t('plugins.skillCount', { count: plugin.skills.length })}
+                    {holds(plugin)}
                     {assistants.data && ' · '}
                     {assistants.data &&
                       (names.length > 0 ? (
@@ -245,6 +264,9 @@ export function RemoveDialog({
 }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
+  const plugins = usePlugins().data ?? [];
+  // The servers it names that are connected: they stay, as other plugins may use them.
+  const stay = (plugin.servers ?? []).flatMap((server) => connectedTo(server, plugins)?.name ?? []);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   return (
@@ -255,6 +277,15 @@ export function RemoveDialog({
       body={
         <>
           <p>{t('plugins.remove.text')}</p>
+          {stay.length > 0 && (
+            <p>
+              <Trans
+                i18nKey="plugins.package.stay"
+                values={{ names: stay.join(t('sidebar.listSeparator')) }}
+                components={{ names: <bdi /> }}
+              />
+            </p>
+          )}
           {failed && (
             <Notice tone="error">
               <p>{failed}</p>

@@ -67,6 +67,16 @@ export type PluginToolView = {
   rules?: Record<string, ToolRule>;
 };
 
+// A server that a package from GitHub names: its address, and the header it takes a key in, when the package says so; or
+// why Yana cannot use it. It is no connection: the person connects it as a server by address, and every package that
+// names the address shares that one.
+export type PackageServer = {
+  name: string;
+  address?: string;
+  header?: string;
+  problem?: 'local' | 'incomplete' | 'address';
+};
+
 export type PluginView = {
   id: string;
   kind: 'own' | 'github' | 'server';
@@ -74,6 +84,8 @@ export type PluginView = {
   source: string;
   commit: string | null;
   skills: PluginSkillView[];
+  // The servers a package from GitHub names.
+  servers?: PackageServer[];
   // A server plugin's address, whether it is sent a key, the name the server gives itself and the last error a call
   // met; its tools.
   server?: {
@@ -93,14 +105,30 @@ export type PluginView = {
   updatedAt: string;
 };
 
-// A GitHub address to read skills from, and, to add them, the commit and folder its preview read.
-export const GitHubAddressSchema = z.object({ address: z.string().trim().min(1).max(500) });
-export const GitHubAddSchema = GitHubAddressSchema.extend({
-  commit: z.string().regex(/^[0-9a-f]{40}$/),
-  folder: z.string().max(500),
+// One plugin of a repository's list, as it was picked: the name the list gives it, and the skills it takes when the
+// list names only some of its folder's.
+const PickSchema = z.object({
+  name: z.string().trim().max(PLUGIN_NAME_MAX).optional(),
+  only: z.array(z.string().max(500)).max(200).optional(),
 });
+const CommitSchema = z.string().regex(/^[0-9a-f]{40}$/);
 
-// What a GitHub address holds, before it is added: its skills (without their text), the parts Yana does not use, and
+// A GitHub address to read a plugin from, with the commit and folder when a list gives them; and, to add it, the commit
+// and folder its preview read.
+export const GitHubAddressSchema = PickSchema.extend({
+  address: z.string().trim().min(1).max(500),
+  commit: CommitSchema.optional(),
+  folder: z.string().max(500).optional(),
+});
+export type GitHubAddressInput = z.output<typeof GitHubAddressSchema>;
+export const GitHubAddSchema = GitHubAddressSchema.extend({ commit: CommitSchema, folder: z.string().max(500) });
+export type GitHubAddInput = z.output<typeof GitHubAddSchema>;
+
+// A repository that lists many plugins, to pick one: `pick` reads it; null when it is not on GitHub.
+export type GitHubListed = { name: string; description: string; from: string; pick: GitHubAddressInput | null };
+export type GitHubList = { publisher: string; plugins: GitHubListed[]; more: boolean };
+
+// What a GitHub address holds, before it is added: its skills (without their text), the servers it names, the parts Yana does not use, and
 // what was left out and why.
 export type GitHubPreview = {
   name: string;
@@ -109,6 +137,7 @@ export type GitHubPreview = {
   commit: string;
   folder: string;
   skills: { name: string; description: string; files: string[] }[];
+  servers: PackageServer[];
   unused: string[];
   problems: string[];
 };

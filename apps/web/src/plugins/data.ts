@@ -1,5 +1,8 @@
 import type {
   AccountAddInput,
+  GitHubAddInput,
+  GitHubAddressInput,
+  GitHubList,
   GitHubPreview,
   OwnPluginInput,
   PluginView,
@@ -25,10 +28,10 @@ export function usePluginActions() {
   return {
     create: (input: OwnPluginInput) => after(api<PluginView>('POST', '/api/plugins', input)),
     update: (id: string, input: OwnPluginInput) => after(api<PluginView>('PUT', `/api/plugins/${id}`, input)),
-    // Reads what a GitHub address holds; changes nothing.
-    previewGitHub: (address: string) => api<GitHubPreview>('POST', '/api/plugins/github/preview', { address }),
-    addGitHub: (input: { address: string; commit: string; folder: string }) =>
-      after(api<PluginView>('POST', '/api/plugins/github', input)),
+    // Reads what a GitHub address holds, a plugin or a list of them; changes nothing.
+    previewGitHub: (input: GitHubAddressInput) =>
+      api<GitHubPreview | GitHubList>('POST', '/api/plugins/github/preview', input),
+    addGitHub: (input: GitHubAddInput) => after(api<PluginView>('POST', '/api/plugins/github', input)),
     // Reads what a server holds; changes nothing.
     previewServer: (input: ServerAddInput) => api<ServerPreview>('POST', '/api/plugins/servers/preview', input),
     addServer: (input: ServerAddInput) => after(api<PluginView>('POST', '/api/plugins/servers', input)),
