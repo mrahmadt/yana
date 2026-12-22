@@ -123,6 +123,7 @@ import {
 } from './drafts';
 import { listenToChats } from './events';
 import { KeyAskCard } from './key-ask-card';
+import { LoginAskCard } from './login-ask-card';
 import { Markdown, PictureAddresses } from './markdown';
 import { type Mentionable, useMentionMenu } from './mention-menu';
 import { NeedsYouCard } from './needs-you-card';
@@ -139,8 +140,8 @@ import { type ReadAloud, useReadAloud } from './use-read-aloud';
 const NEAR_END = 80;
 
 // A group's chat on this screen. Its members, in the group's order, answer under their own names; one that was
-// deleted is not among them. What belongs to one assistant's chat is left out until a group has it: files, commands,
-// saved replies and reading aloud. `read`: the newest reply that the person has seen in it; `former`: the space's
+// deleted is not among them. Its files are its own. What belongs to one assistant's chat is left out until a group
+// has it: commands, saved replies and reading aloud. `read`: the newest reply that the person has seen in it; `former`: the space's
 // other assistants, which may have been its members and keep their names on what they wrote.
 export type GroupChat = {
   id: string;
@@ -353,10 +354,11 @@ export function ChatView({
 
   const queryClient = useQueryClient();
 
-  // Files picked in the box are added to the assistant's Files at once, three at a time, and wait there for the
-  // message. Each chip shows how its own upload went.
+  // Files picked in the box are added to the assistant's Files at once (in a group's chat, to the group's), three at
+  // a time, and wait there for the message. Each chip shows how its own upload went.
   async function attach(picked: File[]) {
-    if (!assistant || picked.length === 0) return;
+    const to = assistant?.id ?? (group && { groupId: group.id });
+    if (!to || picked.length === 0) return;
     const {
       attached: next,
       added,
@@ -380,14 +382,14 @@ export function ChatView({
         const file = picked[from[index] ?? -1];
         if (!file) return;
         try {
-          const view = await uploadFile(assistant.id, file, 'chat');
+          const view = await uploadFile(to, file, 'chat');
           setAttached((list) => settleUpload(list, chip.key, view));
         } catch (cause) {
           setAttached((list) => settleUpload(list, chip.key, { error: errorText(cause) }));
         }
       }),
     );
-    void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
+    if (assistant) void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
   }
   const putOnMessage = (file: FileRef) => {
     setAttachProblem(
@@ -975,18 +977,16 @@ export function ChatView({
             ))}
           </ul>
         )}
-        {assistant && (
-          <button
-            type="button"
-            className="icon-button composer-attach"
-            aria-label={t('files.attach')}
-            title={t('files.attach')}
-            disabled={chat.phase !== 'ready'}
-            onClick={() => picker.current?.click()}
-          >
-            <Paperclip size={18} aria-hidden="true" />
-          </button>
-        )}
+        <button
+          type="button"
+          className="icon-button composer-attach"
+          aria-label={t('files.attach')}
+          title={t('files.attach')}
+          disabled={chat.phase !== 'ready'}
+          onClick={() => picker.current?.click()}
+        >
+          <Paperclip size={18} aria-hidden="true" />
+        </button>
         <input
           ref={picker}
           type="file"
@@ -1647,11 +1647,15 @@ function ReplyActions({
   );
 }
 
-// The files that a reply shared with the person, in the order it shared them.
+// The files that a reply gave the person, each once, in the order it first gave them: the ones it shared, and the
+// ones it wrote or changed (under the name they have after the last of these).
+const GIVES = ['file_share', 'file_write', 'file_edit'];
 export function sharedFiles(message: ChatMessage): MessageFile[] {
-  return message.tools.flatMap((call) =>
-    call.name === 'file_share' && call.status === 'done' && call.file ? [call.file] : [],
-  );
+  const given = new Map<string, MessageFile>();
+  // One that was deleted since has no id: its card stays, as removed.
+  for (const call of message.tools)
+    if (GIVES.includes(call.name) && call.status === 'done' && call.file) given.set(call.file.id ?? call.id, call.file);
+  return [...given.values()];
 }
 
 // The words of a call about a file ("Read handbook.txt"): the file's name keeps its own direction, so that an Arabic
@@ -1679,9 +1683,13 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   files_find: FolderSearch,
   file_read: FileText,
   file_share: FileText,
+  file_write: FilePen,
+  file_edit: FilePen,
   open_work_add: ListPlus,
   open_work_update: ListChecks,
   vault_ask_key: KeyRound,
+  vault_ask_login: KeyRound,
+  vault_create: KeyRound,
   vault_list: KeyRound,
   vault_contact: KeyRound,
   // Replies saved before the list had variables and contacts.
@@ -1843,7 +1851,7 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
   // A call that waits for the person's approval is a card where its line would be.
   const { call } = props;
   if (call.status === 'waiting' && call.approval && approvals) {
-    const { keyAsk, codeAsk, cardAsk, question } = call.approval;
+    const { keyAsk, loginAsk, codeAsk, cardAsk, question } = call.approval;
     // A new card for each question of a call, so that one never keeps what was typed in the last.
     if (question)
       return (
@@ -1860,6 +1868,15 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
           name={approvals.name}
           reload={approvals.reload}
           shot={props.shot}
+        />
+      );
+    if (loginAsk)
+      return (
+        <LoginAskCard
+          key={call.approval.id}
+          call={{ ...call, approval: { ...call.approval, loginAsk } }}
+          name={approvals.name}
+          reload={approvals.reload}
         />
       );
     if (cardAsk)

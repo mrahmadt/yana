@@ -74,7 +74,9 @@ async function startFakeAi() {
   const server: Server = createServer((request, response) => {
     if (request.url === '/v1/models') {
       response.setHeader('content-type', 'application/json');
-      response.end(JSON.stringify({ data: [{ id: 'test-model' }, { id: 'text-embedding-test' }] }));
+      response.end(
+        JSON.stringify({ data: [{ id: 'test-model' }, { id: 'small-model' }, { id: 'text-embedding-test' }] }),
+      );
       return;
     }
     let body = '';
@@ -456,7 +458,7 @@ describe('a turn in a group’s chat', () => {
     await answered('@Nora Anything to add?');
     const inGroup = toolNames(requestsOf(NORA).at(-1));
     expect([...inGroup].sort()).toEqual(
-      ['ask_member', ...alone.filter((name) => /^(web_|open_work_|remember$)/.test(name))].sort(),
+      ['ask_member', ...alone.filter((name) => /^(web_|open_work_|remember$|file_write$)/.test(name))].sort(),
     );
     expect(requestsOf(NORA).at(-1)?.messages[0]?.content).not.toContain('The other assistants of this space');
   });
@@ -488,7 +490,7 @@ describe('a turn in a group’s chat', () => {
     for (const action of ['retry', 'continue'])
       expect((await owner.post(`/api/chats/${chatId}/messages/${reply}/${action}`, { attempt: 1 })).status).toBe(409);
     expect((await say('@Travel read this', chatId, { files: ['00000000-0000-4000-8000-000000000000'] })).status).toBe(
-      400,
+      404,
     );
     expect((await rowsOf()).length).toBe(before);
   });
@@ -1648,5 +1650,150 @@ describe('a group that is changed', () => {
       purpose: 'Stay.',
       members: [travel, money],
     });
+  });
+});
+
+describe('a group’s files', () => {
+  const upload = (groupId: string, name: string, text: string) =>
+    owner.upload(`/api/groups/${groupId}/files`, name, Buffer.from(text));
+  const OFFER = 'The hotel in Karakoy costs 540 SAR a night.';
+  const systemOfGroup = (who: string) => requestsOf(who).at(-1)?.messages[0]?.content ?? '';
+
+  it('takes a file that belongs to the group, and every member that answers reads it', async () => {
+    const shared = await group('Shared', [travel, money]);
+    const file = await upload(shared.id, 'offer.txt', OFFER);
+    expect(file.status).toBe(201);
+    script(TRAVEL, { text: 'Near the ferry.' });
+    script(MONEY, { text: 'It fits.' });
+    const sent = await say('@Travel @Money look at this', shared.chatId, { files: [file.json.id] });
+    expect(sent.status).toBe(201);
+    expect(sent.json.message.files).toEqual([{ id: file.json.id, name: 'offer.txt', kind: 'text' }]);
+    await quiet(shared.chatId);
+    for (const who of [TRAVEL, MONEY]) expect(readBy(who)).toContain(`<file name="offer.txt">`);
+    for (const who of [TRAVEL, MONEY]) expect(readBy(who)).toContain(OFFER);
+    // It is in no assistant's Files, and an assistant's own chat does not take it; a group takes no assistant's file.
+    for (const id of [travel, money]) expect((await owner.get(`/api/assistants/${id}/files`)).json).toEqual([]);
+    const own = (await owner.get(`/api/assistants/${travel}/chat?spaceId=${spaceId}`)).json.chatId;
+    expect((await say('here', own, { files: [file.json.id] })).status).toBe(404);
+    const mine = await owner.upload(`/api/assistants/${travel}/files`, 'mine.txt', Buffer.from('Only for Travel.'));
+    expect((await say('@Travel and this', shared.chatId, { files: [mine.json.id] })).status).toBe(404);
+    await owner.request('DELETE', `/api/files/${mine.json.id}`);
+    // Another person's group takes nothing.
+    const sara = yana.browser();
+    await sara.post('/api/auth/sign-in/email', { email: SARA.email, password: SARA.password });
+    expect((await sara.upload(`/api/groups/${shared.id}/files`, 'x.txt', Buffer.from('x'))).status).toBe(404);
+  });
+
+  it('lets a member that joins later find and open it, and deletes it with the group', async () => {
+    const late = await group('Late', [travel, money]);
+    const file = await upload(late.id, 'offer.txt', OFFER);
+    // Picked in the box and not sent yet: no member finds it.
+    script(TRAVEL, { text: 'Seen.' });
+    await answered('@Travel keep this', late.chatId);
+    expect(toolNames(requestsOf(TRAVEL).at(-1))).not.toContain('files_find');
+    await sayWith(late.chatId, file.json.id);
+    expect((await owner.patch(`/api/groups/${late.id}`, { assistantIds: [travel, money, nora] })).status).toBe(200);
+    script(NORA, { text: '', calls: [{ name: 'file_read', args: { id: file.json.id } }] }, { text: 'It says 540.' });
+    expect(await answered('@Nora what does the offer say?', late.chatId)).toMatchObject({ text: 'It says 540.' });
+    expect(toolNames(requestsOf(NORA).at(-1))).toEqual(
+      expect.arrayContaining(['files_find', 'file_read', 'file_share']),
+    );
+    expect(readBy(NORA)).toContain(OFFER);
+    // Her own files are not the group's: she cannot open one of them here.
+    const own = (await owner.get(`/api/assistants/${nora}/files`)).json[0].id as string;
+    script(NORA, { text: '', calls: [{ name: 'file_read', args: { id: own } }] }, { text: 'Not here.' });
+    const tried = await answered('@Nora and your own plan?', late.chatId);
+    const { rows: calls } = await yana.db.pool.query('select tools from messages where id = $1', [tried?.id]);
+    expect(calls[0].tools).toMatchObject([{ name: 'file_read', status: 'failed' }]);
+    expect((await owner.request('DELETE', `/api/groups/${late.id}`)).status).toBeLessThan(300);
+    const { rows } = await yana.db.pool.query('select 1 from files where id = $1', [file.json.id]);
+    expect(rows).toEqual([]);
+    expect((await owner.get(`/api/files/${file.json.id}/content`)).status).toBe(404);
+
+    async function sayWith(chat: string, id: string) {
+      script(TRAVEL, { text: 'Kept.' });
+      expect((await say('@Travel the offer', chat, { files: [id] })).status).toBe(201);
+      await quiet(chat);
+    }
+  });
+
+  it('keeps a file that a member writes as the group’s, for the others to open', async () => {
+    const desk = await group('Desk', [travel, money]);
+    script(
+      TRAVEL,
+      {
+        text: '',
+        calls: [
+          {
+            name: 'file_write',
+            args: { name: 'plan.md', description: 'The plan of the trip.', content: '# Plan\n\nFly on the 12th.' },
+          },
+        ],
+      },
+      { text: 'The plan is in the file.' },
+    );
+    const wrote = await answered('@Travel write the plan as a file', desk.chatId);
+    expect(systemOfGroup(TRAVEL)).toContain("goes to this group's files");
+    const { rows } = await yana.db.pool.query('select tools from messages where id = $1', [wrote?.id]);
+    expect(rows[0].tools).toMatchObject([{ name: 'file_write', status: 'done', file: { name: 'plan.md' } }]);
+    const id = rows[0].tools[0].file.id as string;
+    expect((await owner.get(`/api/assistants/${travel}/files`)).json).toEqual([]);
+    const { rows: kept } = await yana.db.pool.query('select group_id, assistant_id from files where id = $1', [id]);
+    expect(kept).toEqual([{ group_id: desk.id, assistant_id: null }]);
+    // Money finds it and changes a part of it.
+    script(
+      MONEY,
+      { text: '', calls: [{ name: 'file_edit', args: { id, find: 'the 12th', replace: 'the 13th' } }] },
+      { text: 'Changed.' },
+    );
+    await answered('@Money make it the 13th', desk.chatId);
+    expect(toolNames(requestsOf(MONEY).at(-1))).toEqual(
+      expect.arrayContaining(['files_find', 'file_edit', 'file_write']),
+    );
+    expect((await owner.raw('GET', `/api/files/${id}/content`)).body.toString()).toBe('# Plan\n\nFly on the 13th.');
+  });
+
+  it('fits a long file for the member with the least room, so that each can answer', async () => {
+    const windows = (large: number | null, small: number | null) =>
+      yana.db.pool.query(
+        `update ai_connections set models = (select jsonb_agg(case m->>'id' when 'test-model' then m || jsonb_build_object('contextWindow', $1::int) when 'small-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m), limits = '{}'::jsonb`,
+        [large, small],
+      );
+    const { rows } = await yana.db.pool.query('select id from ai_connections limit 1');
+    await yana.db.pool.query(`update assistants set model = $2::jsonb where id = $1`, [
+      money,
+      JSON.stringify({ connectionId: rows[0].id, model: 'small-model' }),
+    ]);
+    await windows(128_000, 16_000);
+    try {
+      const mixed = await group('Mixed', [travel, money]);
+      const lines = Array.from({ length: 3000 }, (_, at) => `Line ${at}: the plan for day ${at} of the long trip.`);
+      const file = await upload(mixed.id, 'plan.txt', ['FIRST LINE', ...lines, 'LAST LINE'].join('\n'));
+      script(TRAVEL, { text: 'Travel read it.' });
+      script(MONEY, { text: 'Money read it.' });
+      // Travel answers first: alone, its model would take the whole file.
+      expect((await say('@Travel @Money read this plan', mixed.chatId, { files: [file.json.id] })).status).toBe(201);
+      await quiet(mixed.chatId);
+      expect(await newest(2, mixed.chatId)).toEqual([
+        [travel, 'complete', 'Travel read it.'],
+        [money, 'complete', 'Money read it.'],
+      ]);
+      for (const who of [TRAVEL, MONEY]) {
+        expect(readBy(who)).toContain('FIRST LINE');
+        expect(readBy(who)).not.toContain('LAST LINE');
+        expect(readBy(who)).toContain('The file goes on');
+        expect(toolNames(requestsOf(who).at(-1))).toContain('file_read');
+      }
+      // Sent to the large model alone, the same file goes whole.
+      const alone = await group('Alone', [travel, nora]);
+      const whole = await upload(alone.id, 'plan.txt', ['FIRST LINE', ...lines, 'LAST LINE'].join('\n'));
+      script(TRAVEL, { text: 'All of it.' });
+      expect((await say('@Travel read this plan', alone.chatId, { files: [whole.json.id] })).status).toBe(201);
+      await quiet(alone.chatId);
+      expect(readBy(TRAVEL)).toContain('LAST LINE');
+    } finally {
+      await yana.db.pool.query(`update assistants set model = null where id = $1`, [money]);
+      await windows(null, null);
+    }
   });
 });

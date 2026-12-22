@@ -850,9 +850,9 @@ export const files = pgTable(
     userId: text('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
-    assistantId: uuid('assistant_id')
-      .notNull()
-      .references(() => assistants.id, { onDelete: 'cascade' }),
+    // Whose it is: an assistant's, or a group's (`groupId`), which every member of the group reads. One of the two.
+    assistantId: uuid('assistant_id').references(() => assistants.id, { onDelete: 'cascade' }),
+    groupId: uuid('group_id').references(() => groups.id, { onDelete: 'cascade' }),
     // The original name, as shown.
     name: text('name').notNull(),
     // For the icon and the preview: text, markdown, csv, json, code, image or pdf.
@@ -888,8 +888,8 @@ export const files = pgTable(
     descriptionTries: integer('description_tries').notNull().default(0),
     descriptionClaimedAt: timestamp('description_claimed_at', { withTimezone: true }),
     descriptionMessageId: uuid('description_message_id').references(() => messages.id, { onDelete: 'set null' }),
-    // Where it was added: in Files, or in the chat's message box.
-    origin: text('origin', { enum: ['files', 'chat'] })
+    // Where it was added: in Files, or in the chat's message box; 'assistant': written by an assistant in a reply.
+    origin: text('origin', { enum: ['files', 'chat', 'assistant'] })
       .notNull()
       .default('files'),
     // When the person viewed, downloaded or used it in the chat, or the assistant read it.
@@ -900,6 +900,11 @@ export const files = pgTable(
     index('files_owner_idx').on(table.userId, table.assistantId, table.createdAt),
     // The same bytes under the same name are the same file: an upload that is retried gives it back.
     uniqueIndex('files_same_idx').on(table.userId, table.assistantId, table.name, table.sha256),
+    index('files_group_idx').on(table.groupId, table.createdAt),
+    uniqueIndex('files_group_same_idx')
+      .on(table.groupId, table.name, table.sha256)
+      .where(sql`${table.groupId} is not null`),
+    check('files_one_owner', sql`(${table.assistantId} is null) <> (${table.groupId} is null)`),
   ],
 );
 

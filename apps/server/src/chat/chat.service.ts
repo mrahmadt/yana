@@ -83,7 +83,7 @@ import {
   user,
 } from '../db/schema';
 import { DescribeService } from '../files/describe';
-import { FilesService, type Reader, shownName } from '../files/files.service';
+import { type FileOwner, FilesService, type Reader, shownName } from '../files/files.service';
 import { heavy } from '../files/images';
 import { drawPages } from '../files/pdf';
 import { type Fact, FactsService, factLine, type LearnJob } from '../memory/facts';
@@ -153,7 +153,7 @@ import {
   workflowState,
 } from './durable';
 import { ChatEvents } from './events';
-import { cannotSee, fileTools, noToolImages, pagePicture } from './file-tools';
+import { cannotSee, fileTools, fileWriteTool, noToolImages, pagePicture } from './file-tools';
 import { askedBy, askMemberTool, type GroupReply, groupQueue, groupRoom, type SavedTurn } from './group-asks';
 import {
   ABOUT_YOU_GUIDE,
@@ -205,6 +205,9 @@ const turnOf = (chat: SavedChat, member?: string | null): ChatRow | null => {
   const assistantId = chat.assistantId ?? member;
   return assistantId ? { ...chat, assistantId } : null;
 };
+// Whose files a chat's replies read: the assistant's own, or in a group's chat the group's (never a member's own).
+const filesOf = (chat: { assistantId: string; groupId: string | null }): FileOwner =>
+  chat.groupId ? { groupId: chat.groupId } : { assistantId: chat.assistantId };
 const NO_MEMBERS = 'This group has no assistants any more. Add assistants to it with Edit group, or delete it.';
 // How a reply began, for the message that answers it: one line.
 const excerpt = (text: string) => {
@@ -273,6 +276,8 @@ type Run = {
     initialCallIds?: string[];
     ownSearch: boolean;
     fileTools?: boolean;
+    // Whether the reply can write files (file_write): with a window where the guide and the tool fit.
+    writeFiles?: boolean;
     images?: { sees: boolean; tools: boolean };
     pdf?: { message: boolean; tool: boolean };
     practice?: boolean;
@@ -772,8 +777,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // Saves the person's message and starts the reply to it. While a reply is being written, the message waits for it
   // instead (`reply` is null): it joins that reply's task at its next step boundary, or is answered when it ends.
   // In a group's chat the message says who answers (`turns`); `replyTo`: the reply it answers, sent with Reply.
-  // There, for now, a message brings no files and does not wait for
-  // a reply that is being written.
+  // Files there are the group's: they are fitted for every member, so that each can read what goes with the message.
   async send(
     userId: string,
     chatId: string,
@@ -783,20 +787,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   ): Promise<{ message: ChatMessage; reply: ChatMessage | null }> {
     const saved = await this.saved(userId, chatId);
     if (replyTo && !saved.groupId) throw new BadRequestException('Only a message to a group answers a reply.');
-    if (saved.groupId && fileIds.length > 0) throw new BadRequestException('A group’s chat takes no files yet.');
     // In a group: who answers, the first of them now and each of the others when the one before it ends.
     const turns = saved.groupId ? await this.turns(saved, saved.groupId, text, replyTo) : null;
     const chat = turnOf(saved, turns?.speakers[0]);
     if (!chat) throw new BadRequestException(NO_MEMBERS);
     const model = await this.model(chat);
-    const attached = await Promise.all(fileIds.map((id) => this.files.row(userId, id, chat.assistantId)));
+    const attached = await Promise.all(fileIds.map((id) => this.files.row(userId, id, filesOf(chat))));
     if (attached.filter((row) => row.kind === 'image').length > MESSAGE_IMAGES_MAX)
       throw new BadRequestException(TOO_MANY_IMAGES);
-    const sees = attached.length > 0 && (await this.ai.seesImages(model.ref));
-    // Whether a PDF can go as itself on this route.
-    const pdfRoute = attached.length > 0 && (await this.ai.takesPdf(model.ref)).message;
     // Decided again under the chat's lock below, so two sends at once cannot together exceed the model's room.
-    let plan = attached.length > 0 ? await this.fitFiles(chat, model, attached, text, sees, pdfRoute) : [];
+    const fit = attached.length > 0 ? await this.fitter(saved, chat, model, attached, text) : null;
+    let plan = fit ? await fit() : [];
     // The rows of the message's files, in order, and their cards; the name is the one shown now, kept for good.
     const fileRows = (messageId: string) =>
       attached.map((row, position) => ({
@@ -820,7 +821,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     try {
       rows = await this.transact(async (tx, client) => {
         await tx.execute(sql`select id from chats where id = ${chat.id} for update`);
-        if (attached.length > 0) plan = await this.fitFiles(chat, model, attached, text, sees, pdfRoute, tx);
+        if (fit) plan = await fit(tx);
         const [writing] = await tx
           .select({ id: messages.id, workflowId: messages.workflowId, assistantId: messages.assistantId })
           .from(messages)
@@ -915,7 +916,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       throw new InternalServerErrorException('The message could not be saved. Try again.');
     }
     // Files used now drop off an open card of unused files.
-    if (attached.length > 0) await this.files.refreshUnused(userId, chat.assistantId);
+    if (attached.length > 0 && !chat.groupId) await this.files.refreshUnused(userId, chat.assistantId);
     const message = rows.find((row) => row.role === 'user');
     const reply = rows.find((row) => row.id === run.id);
     if (message?.delivery === 'waiting') {
@@ -931,6 +932,42 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     this.publish(chat, message, card);
     this.start(run, chat, reply);
     return { message: view(message, card), reply: view(reply) };
+  }
+
+  // How a message's files are fitted (`fitFiles`). In a group's chat every member may answer it, each with its own
+  // model: the files are fitted for each, and what goes with the message is what fits them all (the least of each
+  // file; a PDF as itself only where every member's route takes it).
+  private async fitter(saved: SavedChat, chat: ChatRow, model: Model, rows: FileRow[], text: string) {
+    const readers = [{ chat, model }];
+    if (saved.groupId)
+      for (const member of await this.membersOf(saved.groupId)) {
+        const other = member.id === chat.assistantId ? null : turnOf(saved, member.id);
+        // A member that cannot answer now (no model) reads the files when it can, by their names.
+        const its = other && (await this.model(other).catch(() => null));
+        if (other && its) readers.push({ chat: other, model: its });
+      }
+    const sights = await Promise.all(
+      readers.map(async (each) => ({
+        ...each,
+        sees: await this.ai.seesImages(each.model.ref),
+        pdfRoute: (await this.ai.takesPdf(each.model.ref)).message,
+      })),
+    );
+    return async (db?: Reader) => {
+      const plans: Awaited<ReturnType<ChatService['fitFiles']>>[] = [];
+      for (const each of sights)
+        plans.push(await this.fitFiles(each.chat, each.model, rows, text, each.sees, each.pdfRoute, db));
+      return rows.map((_, at) => {
+        const each = plans.map((plan) => plan[at] ?? { end: null, included: false });
+        const included = each.every((one) => one.included);
+        const ends = each.flatMap((one) => (one.end === null ? [] : [one.end]));
+        return {
+          end: included && ends.length > 0 ? Math.min(...ends) : null,
+          included,
+          ...(included && each.every((one) => one.form === 'pdf') && { form: 'pdf' as const }),
+        };
+      });
+    };
   }
 
   // How much of each file goes with a message, decided once, before it is saved. A line that names each file is
@@ -1002,7 +1039,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const other =
         each.included &&
         each.file &&
-        (await this.files.row(chat.userId, each.file, chat.assistantId, db).catch(() => null));
+        (await this.files.row(chat.userId, each.file, filesOf(chat), db).catch(() => null));
       if (other && other.kind === 'image') {
         others += photoLine(each.name, other.id, !sees);
         if (sees) otherImages += imageTokens({ width: other.width ?? 0, height: other.height ?? 0 });
@@ -2872,7 +2909,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           | { partRead?: boolean; id: string; name: string; start: number; end: number; note?: string }
           | undefined;
         if (read?.partRead) {
-          const row = await this.files.row(run.userId, read.id, run.assistantId).catch(() => null);
+          const row = await this.files.row(run.userId, read.id, filesOf(run)).catch(() => null);
           const text = row && (await this.files.textOf(row).catch(() => null));
           if (!row || typeof text !== 'string') return { text: `${read.name} has since been deleted.`, images: [] };
           const end = Math.min(read.end, text.length);
@@ -2964,6 +3001,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       action: ask.action,
       ...(ask.detail && { detail: ask.detail }),
       ...(ask.keyAsk && { keyAsk: ask.keyAsk }),
+      ...(ask.loginAsk && { loginAsk: ask.loginAsk }),
       ...(ask.codeAsk && { codeAsk: ask.codeAsk }),
       ...(ask.cardAsk && { cardAsk: ask.cardAsk }),
       ...(ask.needsYou && { needsYou: true as const }),
@@ -3313,8 +3351,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           `Check the answer to “${found.question.fields?.find((each) => each.name === wrong)?.label}”.`,
         );
     }
-    if (decision === 'allow' && found.tool === 'vault_ask_key' && !withKey)
-      throw new BadRequestException('Give the key on the card, or choose a saved one.');
+    if (decision === 'allow' && (found.tool === 'vault_ask_key' || found.tool === 'vault_ask_login') && !withKey)
+      throw new BadRequestException(
+        found.tool === 'vault_ask_key'
+          ? 'Give the key on the card, or choose a saved one.'
+          : 'Give the login on the card.',
+      );
     const always = decision === 'always';
     const toolId = found.pluginToolId;
     if (always && !toolId) throw new BadRequestException('This request can only be allowed once.');
@@ -3446,7 +3488,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   private async hydrate(run: Run, saved: { turns: string; blocks: Block[] }): Promise<ChatTurn[]> {
     let json = saved.turns;
     for (const [index, ref] of saved.blocks.entries()) {
-      const row = await this.files.row(run.userId, ref.fileId, run.assistantId).catch(() => null);
+      const row = await this.files.row(run.userId, ref.fileId, filesOf(run)).catch(() => null);
       const text = row && (await this.files.textOf(row).catch(() => null));
       let block = ref.gone;
       if (row && typeof text === 'string') {
@@ -3635,7 +3677,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // What the reply chose is saved in its workflow once: after a restart it goes on with the same limits and the
     // same search, also when the settings changed or the route's refusal was forgotten.
     // The file tools, while the assistant has a file: decided with the other choices, so a recovered reply has the same.
-    const hasFiles = !group && (await this.files.any(person.id, assistant.id));
+    const hasFiles = await this.files.any(person.id, filesOf(run));
     const asked = before.findLast((row) => row.role === 'user' && !row.said);
     const task = new Set<string>();
     for (let at = run.continues; at && !task.has(at); ) {
@@ -3669,6 +3711,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const startedBy = followUp ? before.findLast((row) => answersNotice(row) && row.seq > answered) : asked;
     run.choices ??= await savedOnce('choices', async () => ({
       fileTools: hasFiles,
+      writeFiles: run.model.window >= OPEN_WORK_MIN_WINDOW,
       reminderAt: group ? undefined : startedBy?.createdAt.toISOString(),
       initialCallIds: run.tools.map((call) => call.id),
       images: sight,
@@ -3924,10 +3967,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               },
             }),
         })),
+      ...(run.choices.writeFiles && fileWriteTool({ userId: person.id, owner: filesOf(run), files: this.files })),
       ...(run.choices.fileTools &&
         fileTools({
           userId: person.id,
-          assistantId: assistant.id,
+          owner: filesOf(run),
           files: this.files,
           images: run.images,
           // A PDF as itself counts as its pages do, and fits when that leaves the page reads' room (in tokens).
@@ -3976,7 +4020,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                 });
               await tx.update(files).set({ lastUsedAt: new Date() }).where(eq(files.id, row.id));
             });
-            await this.files.refreshUnused(run.userId, run.assistantId);
+            if (!run.groupId) await this.files.refreshUnused(run.userId, run.assistantId);
           },
         })),
     };
@@ -4005,7 +4049,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         // The request without tools has no web either.
         web: withTools,
         vault: withTools && Boolean(run.choices?.vault),
-        files: withTools && Boolean(run.choices?.fileTools),
+        files: withTools && Boolean(run.choices?.fileTools) && (group ? 'group' : true),
+        writeFiles: withTools && Boolean(run.choices?.writeFiles) && (group ? 'group' : true),
         computer:
           withTools && Boolean(run.choices?.computer) && (run.images?.sees && run.images.tools ? 'screen' : true),
         routines: withTools && Boolean(run.choices?.reminderAt),
@@ -4570,13 +4615,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     run.files ??= await savedOnce('files', async () => {
       if (occurrences.length === 0) return { kept: [], leaving: [] };
       const previous = before.findLast((row) => row.role === 'assistant' && row.id !== run.id && row.endedAt);
-      const newest = before.findLast((row) => row.role === 'user' && row.seq > answered);
+      const newest = before.findLast((row) => row.role === 'user' && !('said' in row) && row.seq > answered);
+      // In a group the chat was quiet since the last reply of any member, not only of this one.
+      const last = run.groupId
+        ? before.findLast((row) => row.id !== run.id && row.assistantId && row.endedAt)
+        : previous;
       const decided = inView(occurrences, {
         answered,
         replies: exchangesOf(before, run.id, task),
-        quiet: Boolean(
-          previous?.endedAt && newest && newest.createdAt.getTime() - previous.endedAt.getTime() >= QUIET_MS,
-        ),
+        quiet: Boolean(last?.endedAt && newest && newest.createdAt.getTime() - last.endedAt.getTime() >= QUIET_MS),
         modelChanged: Boolean(previous?.model && previous.model !== model),
       });
       await this.leave(decided.leaving);
@@ -4592,7 +4639,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const pagesOf = new Map<string, ImageRef[]>();
       for (const each of occurrences)
         if (kept.has(each.id) && each.fileId && each.included !== false) {
-          const file = await this.files.row(run.userId, each.fileId, run.assistantId).catch(() => null);
+          const file = await this.files.row(run.userId, each.fileId, filesOf(run)).catch(() => null);
           // A picture is kept as a reference: its bytes are read as the request is sent.
           if (file?.kind === 'image') {
             pictures.set(each.id, {
@@ -4908,7 +4955,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const key = `${file.fileId}:${'cost' in file ? 'pdf' : (page ?? 'sized')}`;
     let found = run.imageBytes.get(key);
     const row =
-      found === undefined ? await this.files.row(run.userId, file.fileId, run.assistantId).catch(() => null) : null;
+      found === undefined ? await this.files.row(run.userId, file.fileId, filesOf(run)).catch(() => null) : null;
     if (found === undefined && !row) return { text: fileReference(file.name, true), gone: true };
     if (found === undefined && row) {
       if ('cost' in file) {
@@ -4979,7 +5026,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           calls.push(call);
           continue;
         }
-        const file = await this.files.row(run.userId, kept.fileId, run.assistantId).catch(() => null);
+        const file = await this.files.row(run.userId, kept.fileId, filesOf(run)).catch(() => null);
         if (!file) {
           calls.push({ ...call, output: { error: `${kept.name} has since been deleted.` } });
           continue;

@@ -1,8 +1,9 @@
 import type { AssistantView, ChatMessage, ToolCall } from '@app/contracts';
 import { stateOf } from '@app/contracts';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
 import { activityState, activityWords, heard, readAssistants, withEvents } from '../app/activity';
@@ -107,6 +108,48 @@ describe('the approval card', () => {
     expect(asked(false)).not.toContain('<input');
     expect(asked(true)).toContain('Security code');
     expect(asked(true)).toContain('typed into shop.example once and not kept');
+  });
+
+  it('asks for a login, and names one of the site that the assistant may not use', () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(
+          MemoryRouter,
+          null,
+          createElement(
+            Approvals.Provider,
+            { value: { name: 'Nora', reload: nothing } },
+            createElement(ToolLine, {
+              call: {
+                ...waiting,
+                name: 'vault_ask_login',
+                approval: {
+                  id: 'ap4',
+                  action: 'save your login for shop.example in your vault',
+                  loginAsk: {
+                    spaceId: 's1',
+                    title: 'Shop',
+                    address: 'https://www.shop.example',
+                    username: 'omar',
+                    reason: 'To open your orders.',
+                    kept: [{ id: 'v1', title: 'My shop', expired: false }],
+                  },
+                },
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    expect(html).toContain('<bdi>Nora</bdi> needs your login for <bdi dir="ltr">shop.example</bdi>');
+    expect(html).toContain('value="omar"');
+    expect(html).toContain('type="password"');
+    expect(html).toContain('Your vault has My shop for this site, but Nora may not use it.');
+    expect(html).toContain('href="/settings/space/s1/vault/v1"');
+    expect(html).toContain('Use My shop');
+    expect(html).toContain('Save to the vault');
   });
 
   it('becomes the call’s ordinary line once answered', () => {

@@ -1,5 +1,5 @@
 import type { ChatTool, ImageRef, PdfRef } from '@app/ai';
-import type { ChatMessage, MessageFile, QuestionAnswer, ToolCall, VaultKeyAsk } from '@app/contracts';
+import type { ChatMessage, MessageFile, QuestionAnswer, ToolCall, VaultKeyAsk, VaultLoginAsk } from '@app/contracts';
 import { z } from 'zod';
 import type { ServerAsks } from '../plugins/questions';
 
@@ -56,6 +56,7 @@ export type RunTool = {
     action: string;
     detail?: string;
     keyAsk?: VaultKeyAsk;
+    loginAsk?: VaultLoginAsk;
     codeAsk?: { host: string };
     cardAsk?: { host: string; reason: string; cvc: boolean };
     needsYou?: true;

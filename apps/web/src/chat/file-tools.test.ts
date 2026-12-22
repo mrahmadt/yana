@@ -61,6 +61,12 @@ describe('a shared file under a reply', () => {
     expect(sharedFiles(reply([call({ status: 'running' }), call({ id: 'c2', file: undefined })]))).toEqual([]);
     expect(sharedFiles(reply([call({ name: 'file_read' })]))).toEqual([]);
   });
+
+  it('shows a file that the reply wrote and then changed once, under its newest name', () => {
+    const wrote = call({ name: 'file_write', file: { id: 'f2', name: 'report.md', kind: 'markdown' } });
+    const changed = call({ id: 'c2', name: 'file_edit', file: { id: 'f2', name: 'report.md', kind: 'markdown' } });
+    expect(sharedFiles(reply([wrote, changed]))).toEqual([{ id: 'f2', name: 'report.md', kind: 'markdown' }]);
+  });
 });
 
 describe('the line of a file read', () => {
