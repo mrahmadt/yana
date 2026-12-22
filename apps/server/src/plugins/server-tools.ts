@@ -14,10 +14,11 @@ import {
 } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import { cutOutput } from '../chat/computer-tools';
-import { pendingLine, type RunTool, type ToolOutcome } from '../chat/tools';
+import { hiddenIn, pendingLine, type RunTool, type ToolOutcome } from '../chat/tools';
 import { hidden } from '../vault/tools';
 import { type Access, connect, HELD_CALL_MS, MCP_TIMEOUT_MS, offeredName, problemOf, resultOf } from './mcp';
 import { answerFor, questionOf, type ServerAsks, typedIn } from './questions';
+import { fitsView, readView, type ViewPage } from './views';
 
 // An account a reply may use a tool on, with the tool's rule there when the reply began.
 export type ChoiceAccount = { id: string; label: string; rule: ToolRule };
@@ -37,6 +38,15 @@ export type ServerChoice = {
   accounts?: ChoiceAccount[];
   // The server has two accounts or more: a call names one, also when the tool is blocked on all but one.
   several?: boolean;
+};
+
+// What a call's view shows, to keep with the reply.
+export type KeptView = {
+  pluginId: string;
+  tool: string;
+  page: ViewPage;
+  input: Record<string, unknown>;
+  result: Record<string, unknown>;
 };
 
 // Above SERVER_TOOLS_PER_REPLY, a reply offers these two instead of the server tools: one finds tools, one calls one.
@@ -125,7 +135,10 @@ const shownInput = (input: unknown) => {
 // tool's own would run.
 export function serverRunTools(options: {
   choices: ServerChoice[];
-  definitions: Map<string, { description: string; schema: Record<string, unknown>; hash?: string }>;
+  definitions: Map<
+    string,
+    { description: string; schema: Record<string, unknown>; hash?: string; view?: string | null }
+  >;
   account: (pluginId: string, accountId: string | null) => Promise<{ address: string; access: Access } | null>;
   noted: (pluginId: string, error: string | null, of?: string) => Promise<void>;
   allowLoopback: boolean;
@@ -139,6 +152,8 @@ export function serverRunTools(options: {
     question: ServerQuestion,
     call: { tool: string; callId: string; signal: AbortSignal },
   ) => Promise<QuestionAnswer>;
+  // Keeps the view of a call and gives its id. Without it, no view is read.
+  keepView?: (view: KeptView) => Promise<string>;
 }): { tools: Record<string, RunTool>; close: () => Promise<void> } {
   const connections = new Map<string, Promise<Client>>();
   const secrets = options.secrets ?? [];
@@ -254,6 +269,7 @@ export function serverRunTools(options: {
             )
           : null;
       let answer: { text: string; failed: boolean };
+      let pluginView: string | undefined;
       try {
         const client = await connection(opened, server.address, server.access, signal);
         running.set(opened, async (params, asking) => {
@@ -318,6 +334,9 @@ export function serverRunTools(options: {
           };
         }
         answer = resultOf(result);
+        // A view that cannot be had takes nothing from the call: its text is there.
+        if (definition.view && options.keepView && !answer.failed)
+          pluginView = await keptView(client, definition.view, args, result, signal).catch(() => undefined);
       } catch (error) {
         if (signal.aborted) return failed('The reply was stopped, so this did not finish.', `Stopped: ${shown}`);
         // An older server that needs a page done first: the call is made again after it.
@@ -367,7 +386,25 @@ export function serverRunTools(options: {
             status: 'failed',
             summary: `${shown} answered with an error`,
           }
-        : { output: { result: text, ...(person && { person }) }, status: 'done', summary: `Used ${shown}` };
+        : {
+            output: { result: text, ...(person && { person }) },
+            status: 'done',
+            summary: `Used ${shown}`,
+            ...(pluginView && { pluginView }),
+          };
+    };
+    const keptView = async (
+      client: Client,
+      uri: string,
+      args: Record<string, unknown>,
+      { content, structuredContent, _meta }: Record<string, unknown>,
+      signal: AbortSignal,
+    ) => {
+      const data = hiddenIn({ input: args, result: { content, structuredContent, _meta } }, (text) =>
+        hidden(text, secrets),
+      ) as Pick<KeptView, 'input' | 'result'>;
+      const page = fitsView(data) ? await readView(client, uri, signal) : null;
+      return page ? options.keepView?.({ pluginId: choice.pluginId, tool: choice.tool, page, ...data }) : undefined;
     };
   }
   return {

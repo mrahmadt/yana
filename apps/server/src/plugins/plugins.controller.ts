@@ -11,6 +11,7 @@ import {
   type PluginUpdate,
   PluginUpdateSchema,
   type PluginView,
+  type PluginViewData,
   ServerAcceptSchema,
   ServerAddSchema,
   type ServerCheck,
@@ -55,8 +56,10 @@ import { type Access, readServer, ServerProblem, serverAddress, signInOf, toolCh
 import { type AccountResult, type Clash, type PluginResult, PluginsService } from './plugins.service';
 import { type SignedIn, SignInService } from './sign-in';
 import { packageChanges } from './update';
+import { viewPolicy } from './views';
 
 const GONE = 'This plugin no longer exists';
+const VIEW_GONE = 'This view is no longer kept';
 
 const clashText = (clash: Clash) =>
   `The skill ${clash.skill} is also in ${clash.plugin}, which this assistant uses. Rename one of them, or take ${clash.plugin} away from the assistant first.`;
@@ -355,6 +358,33 @@ export class PluginsController {
   }
 
   // A plugin the person writes.
+  // A view of a server's tool in one of the person's chats.
+  @Get('views/:viewId')
+  async view(@Req() request: AuthedRequest, @Param('viewId', ParseUUIDPipe) id: string): Promise<PluginViewData> {
+    const view = await this.plugins.shownView(userOf(request), id);
+    if (!view) throw new NotFoundException(VIEW_GONE);
+    const { plugin, tool, input, result } = view;
+    return { plugin, tool, input, result };
+  }
+
+  // Its page, sealed also when it is opened by itself.
+  @Get('views/:viewId/page')
+  async viewPage(
+    @Req() request: AuthedRequest,
+    @Param('viewId', ParseUUIDPipe) id: string,
+    @Res() reply: FastifyReply,
+  ) {
+    const page = await this.plugins.viewPage(userOf(request), id);
+    if (!page) throw new NotFoundException(VIEW_GONE);
+    return reply
+      .header('content-type', 'text/html; charset=utf-8')
+      .header('content-security-policy', viewPolicy(page.csp))
+      .header('x-content-type-options', 'nosniff')
+      .header('referrer-policy', 'no-referrer')
+      .header('cache-control', 'private, no-store')
+      .send(page.html);
+  }
+
   @Post()
   async create(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PluginView> {
     return answer(await this.plugins.create(userOf(request), parseBody(OwnPluginSchema, body)));
