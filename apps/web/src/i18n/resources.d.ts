@@ -489,6 +489,7 @@ export default interface Resources {
       "attach": "Attach a file",
       "attachedList_one": "{{count}} file for the message",
       "attachedList_other": "{{count}} files for the message",
+      "backTo": "Back to {{name}}",
       "cannotSee": "{{name}}’s current model can’t see pictures. It stays in Files.",
       "cannotSeeElsewhere": "{{name}}’s current model can’t see pictures. It stays in Files, and you can choose a model that can in <settings>Settings</settings>.",
       "createAndMove": "Create and move",

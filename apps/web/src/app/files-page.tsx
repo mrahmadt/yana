@@ -8,6 +8,7 @@ import {
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowLeft,
   Check,
   Download,
   Eye,
@@ -183,6 +184,19 @@ export function FilesPage() {
     <div className="files-page">
       <div className="files-content stack-24">
         <PageHead
+          // An assistant's files are a tab beside its chat; a group's are opened from its menu.
+          back={
+            groupId && (
+              <Link
+                to={chat}
+                className="icon-button"
+                aria-label={t('files.backTo', { name })}
+                title={t('files.backTo', { name })}
+              >
+                <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
+              </Link>
+            )
+          }
           title={t('files.title', { name })}
           intro={groupId ? t('files.groupIntro') : t('files.intro', { name })}
           action={

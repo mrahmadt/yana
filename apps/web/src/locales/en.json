@@ -1937,6 +1937,7 @@
   "files": {
     "title": "{{name}}’s files",
     "intro": "Files you attach in a chat with {{name}}, or upload here. Use one in the chat to ask {{name}} about it.",
+    "backTo": "Back to {{name}}",
     "groupIntro": "Files you attach in this group, files its assistants write here, and files you upload here. Every assistant in the group reads them; they are not in any assistant’s own Files.",
     "groupDeleteBody": "The file is deleted for good. Messages that used it will show “File removed”. What the assistants already wrote stays.",
     "writtenByAssistant": "Written by an assistant",
