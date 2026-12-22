@@ -414,6 +414,7 @@ export class PluginsController {
   async updatePreview(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<PluginUpdate> {
     const own = await this.plugins.packageOf(userOf(request), id);
     if (!own) throw new NotFoundException(GONE);
+    this.plugins.refuseBlocked({ source: own.source });
     const { only, listed } = own.origin;
     const at = listed ? this.catalog.package(own.source) : undefined;
     const read = await fromGitHub(own.source, (parsed) =>
@@ -439,6 +440,7 @@ export class PluginsController {
     const input = parseBody(PluginUpdateSchema, body);
     const own = await this.plugins.packageOf(userOf(request), id);
     if (!own) throw new NotFoundException(GONE);
+    this.plugins.refuseBlocked({ source: own.source });
     const { only } = own.origin;
     const read = await fromGitHub(own.source, (parsed) => readGitHub(parsed, { ...input, only }, this.gitHub));
     const origin = this.originOf(own.source, read.commit, only);
