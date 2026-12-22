@@ -5,6 +5,7 @@ import type {
   Connection,
   CopilotPoll,
   CopilotStart,
+  MemorySettings,
   Model,
   ModelRef,
   ModelTestResult,
@@ -185,6 +186,10 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     queryKey: ['ai', 'defaults'],
     queryFn: () => api<AiDefaultsView>('GET', '/api/ai/defaults'),
   });
+  const memory = useQuery({
+    queryKey: ['settings', 'memory'],
+    queryFn: () => api<{ memory: MemorySettings | null }>('GET', '/api/settings/memory'),
+  }).data?.memory;
   const [draft, setDraft] = useState<Partial<AiDefaults>>({});
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -218,6 +223,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     setError(null);
     try {
       await api('PUT', '/api/ai/defaults', current);
+      await changed();
       onNext();
     } catch (cause) {
       setError(errorText(cause));
@@ -247,6 +253,10 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
                   key={connection.id}
                   connection={connection}
                   isDefault={stored?.assistantModel.connectionId === connection.id}
+                  forMemory={
+                    memory?.mode === 'advanced' &&
+                    [memory.memoryModel, memory.embeddingModel].some((ref) => ref.connectionId === connection.id)
+                  }
                   onChanged={changed}
                 />
               ))}
@@ -324,14 +334,16 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   );
 }
 
-// `isDefault`: the server's default model is one of this connection's.
+// `isDefault`: the server's default model is one of this connection's. `forMemory`: Advanced memory uses one of them.
 function ConnectionRow({
   connection,
   isDefault,
+  forMemory,
   onChanged,
 }: {
   connection: Connection;
   isDefault: boolean;
+  forMemory: boolean;
   onChanged: () => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -405,6 +417,7 @@ function ConnectionRow({
         body={
           <>
             <p>{isDefault ? t('setup.ai.remove.default') : t('setup.ai.remove.other')}</p>
+            {forMemory && <p>{t('setup.ai.remove.memory')}</p>}
             <p>{t('setup.ai.remove.again')}</p>
           </>
         }

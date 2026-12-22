@@ -3,6 +3,7 @@ import {
   type ChatGptAttempt,
   type CopilotAttempt,
   type Credential,
+  checkKey,
   effortLevelsFor,
   embedTexts,
   finishChatGptSignIn,
@@ -250,7 +251,7 @@ export class AiService {
     return speaker?.provider === choice.voice.provider ? choice : { kind: 'automatic' as const };
   }
 
-  // Reads the models with the new key first, so a key that does not work leaves the connection as it was.
+  // Checks the new key first, so a key that does not work leaves the connection as it was.
   async replaceKey(id: string, apiKey: string): Promise<Connection> {
     if (!apiKey) throw new BadRequestException('Enter the API key');
     const { row, credential, save } = await this.credential(id);
@@ -258,7 +259,7 @@ export class AiService {
       throw new BadRequestException('This connection has no API key');
     const next: Credential = { ...credential(), apiKey };
     try {
-      await listModels(next, 'chat');
+      await checkKey(next);
     } catch (error) {
       throw new BadRequestException(aiErrorMessage(error));
     }
