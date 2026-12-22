@@ -304,6 +304,7 @@ export type GroupView = {
   id: string;
   spaceId: string;
   name: string;
+  purpose: string;
   chatId: string;
   members: string[];
   newest: ReplyMark | null;
@@ -311,14 +312,28 @@ export type GroupView = {
 };
 export const GROUP_MEMBERS_MIN = 2;
 export const GROUP_MEMBERS_MAX = 5;
-export const GroupNameSchema = z.strictObject({ name: z.string().trim().min(1, 'Enter a name').max(80) });
-export const GroupCreateSchema = GroupNameSchema.extend({
-  assistantIds: z
-    .array(z.uuid())
-    .min(GROUP_MEMBERS_MIN, `Choose at least ${GROUP_MEMBERS_MIN} assistants`)
-    .max(GROUP_MEMBERS_MAX, `Choose at most ${GROUP_MEMBERS_MAX} assistants`)
-    .refine((ids) => new Set(ids).size === ids.length, 'Each assistant once'),
+// What a group is for, in the person's words: a few lines that every member reads.
+export const GROUP_PURPOSE_MAX = 500;
+const groupName = z.string().trim().min(1, 'Enter a name').max(80);
+const groupPurpose = z.string().trim().max(GROUP_PURPOSE_MAX);
+const groupAssistants = z
+  .array(z.uuid())
+  .min(GROUP_MEMBERS_MIN, `Choose at least ${GROUP_MEMBERS_MIN} assistants`)
+  .max(GROUP_MEMBERS_MAX, `Choose at most ${GROUP_MEMBERS_MAX} assistants`)
+  .refine((ids) => new Set(ids).size === ids.length, 'Each assistant once');
+export const GroupCreateSchema = z.strictObject({
+  name: groupName,
+  purpose: groupPurpose.optional(),
+  assistantIds: groupAssistants,
 });
+// A change of a group: any of its name, its purpose and its members (all of them, in their order).
+export const GroupEditSchema = z
+  .strictObject({
+    name: groupName.optional(),
+    purpose: groupPurpose.optional(),
+    assistantIds: groupAssistants.optional(),
+  })
+  .refine((edit) => Object.values(edit).some((value) => value !== undefined), 'Nothing to change');
 
 // The members that a message to a group names with "@", by their labels (`teamLabels`): their places in `labels`, in
 // the order named, each once. A name counts in any case, the longest that fits, when "@" does not follow a word (as in

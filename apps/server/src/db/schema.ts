@@ -449,6 +449,8 @@ export const groups = pgTable('groups', {
     .notNull()
     .references(() => spaces.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
+  // What it is for, in the person's words: every member reads it. Empty for none.
+  purpose: text('purpose').notNull().default(''),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 

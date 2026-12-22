@@ -484,6 +484,13 @@
       "when": 1797950025301,
       "tag": "0068_plugin_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797952028186,
+      "tag": "0069_group_purpose",
+      "breakpoints": true
     }
   ]
 }

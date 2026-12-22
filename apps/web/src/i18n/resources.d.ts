@@ -526,6 +526,10 @@ export default interface Resources {
         "body": "The group’s messages are deleted. Its assistants stay, with their memory and their own chats.",
         "title": "Delete {{name}}?"
       },
+      "edit": {
+        "action": "Edit group",
+        "title": "Edit group"
+      },
       "emptyHint": "Type @ to name who answers. With no name, Yana picks who answers.",
       "emptyHintOne": "Type @ to name who answers. With no name, {{name}} answers.",
       "everyone": "Every assistant answers, one after another.",
@@ -543,16 +547,15 @@ export default interface Resources {
         "name": "Name",
         "namePlaceholder": "Istanbul trip",
         "newAssistant": "Make another assistant",
+        "purpose": "What is it for? (optional)",
+        "purposeHint": "A few lines that every assistant in the group reads.",
+        "purposePlaceholder": "Plan our week in Istanbul in March. Keep the whole trip under 8,000 SAR.",
         "title": "New group",
         "tooFew": "A group needs at least two assistants, and this space has one."
       },
       "noCommands": "A group’s chat has no commands yet.",
       "placeholder": "Message the group. Type @ to name who answers.",
       "quoteOf": "{{name}}:",
-      "rename": {
-        "action": "Rename",
-        "title": "Rename group"
-      },
       "replyTo": "Reply to {{name}}",
       "replyToFormer": "Reply to an assistant that left the group",
       "replyingTo": "Replying to {{name}}:",
