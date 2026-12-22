@@ -244,7 +244,9 @@ export function MenuButton({
       onKeyDown={(event) => {
         if (event.key === 'Escape') close();
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-          const all = [...(wrapper.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+          const all = [
+            ...(wrapper.current?.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]') ?? []),
+          ];
           const index = all.indexOf(document.activeElement as HTMLElement);
           all[(index + (event.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
           event.preventDefault();
@@ -269,7 +271,7 @@ export function MenuButton({
       </button>
       {open && (
         <div id={menuId} role="menu" className={`menu ${placement === 'auto' ? side : placement}`}>
-          {children(() => setOpen(false))}
+          {children(close)}
         </div>
       )}
     </div>
