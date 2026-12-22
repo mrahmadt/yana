@@ -20,18 +20,27 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { More } from '../chat/attachments';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { assistants, fileNotices, files, fileTexts, messageFiles } from '../db/schema';
+import { assistants, fileNotices, files, fileTexts, groups, messageFiles } from '../db/schema';
 import { CONFIG, DB } from '../tokens';
 import { HEIC, heavy, imageTypeOf, isHeic, makeCopies, SIZED_JPEG, SIZED_PNG, THUMBNAIL } from './images';
 import { isPdf, keptText, readPdf, shownPdf } from './pdf';
 import { cleanName, diskName, kindOf, mediaTypeOf, textOf } from './text';
 
 type FileRow = typeof files.$inferSelect;
+// Whose a file is: an assistant's, or a group's, which every member of the group reads.
+export type FileOwner = { assistantId: string } | { groupId: string };
+const ownerOf = (owner: string | FileOwner): FileOwner => (typeof owner === 'string' ? { assistantId: owner } : owner);
+const ownedBy = (owner: string | FileOwner) => {
+  const whose = ownerOf(owner);
+  return 'groupId' in whose ? eq(files.groupId, whose.groupId) : eq(files.assistantId, whose.assistantId);
+};
+// What changes to an owner's files lock on.
+const lockOf = (row: { assistantId: string | null; groupId: string | null }) => row.assistantId ?? row.groupId ?? '';
 // What reads a file (and keeps its text the first time): the service's own connection, or a caller's transaction.
 export type Reader = Pick<Db, 'select' | 'insert'>;
 
@@ -84,7 +93,7 @@ export function searchWords(query: string): string[] {
 }
 const likeOf = (word: string) => `%${word.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
 
-// The assistants' files: originals on the files volume, one folder per file named by its id, and a row each. Every
+// The assistants' files, and the groups': originals on the files volume, one folder per file named by its id, and a row each. Every
 // question is asked for one person, and every file is reached through its owner.
 @Injectable()
 export class FilesService implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -130,21 +139,24 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return found;
   }
 
+  // A group of this person. Its files are not described, and bring no notice, for now.
+  private async groupOf(userId: string, groupId: string): Promise<void> {
+    const [found] = await this.db
+      .select({ id: groups.id })
+      .from(groups)
+      .where(and(eq(groups.id, groupId), eq(groups.userId, userId)));
+    if (!found) throw new NotFoundException('This group no longer exists');
+  }
+
   // Told when a file of an assistant waits to be described (the describer, once it exists).
   onWaiting: ((assistantId: string) => void) | null = null;
 
-  // A file of this person: of the assistant when one is named.
-  async row(userId: string, fileId: string, assistantId?: string, db: Reader = this.db): Promise<FileRow> {
+  // A file of this person: of the assistant (or the group) when one is named.
+  async row(userId: string, fileId: string, owner?: string | FileOwner, db: Reader = this.db): Promise<FileRow> {
     const [row] = await db
       .select()
       .from(files)
-      .where(
-        and(
-          eq(files.id, fileId),
-          eq(files.userId, userId),
-          assistantId === undefined ? undefined : eq(files.assistantId, assistantId),
-        ),
-      );
+      .where(and(eq(files.id, fileId), eq(files.userId, userId), owner === undefined ? undefined : ownedBy(owner)));
     if (!row) throw new NotFoundException(GONE);
     return row;
   }
@@ -164,12 +176,15 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   // `origin`: added in Files, or in the chat's message box, where it is described only once a message carries it.
   async upload(
     userId: string,
-    assistantId: string,
+    owner: string | FileOwner,
     rawName: string,
     bytes: Buffer,
     origin: 'files' | 'chat' = 'files',
   ): Promise<FileView> {
-    const assistant = await this.assistantOf(userId, assistantId);
+    const whose = ownerOf(owner);
+    const assistantId = 'assistantId' in whose ? whose.assistantId : null;
+    const assistant = assistantId ? await this.assistantOf(userId, assistantId) : { describeFiles: false };
+    if ('groupId' in whose) await this.groupOf(userId, whose.groupId);
     if (bytes.length > FILE_MAX_BYTES) throw new BadRequestException(TOO_LARGE);
     const imageType = imageTypeOf(bytes);
     const pdf = !imageType && isPdf(bytes);
@@ -178,7 +193,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       throw new BadRequestException(isHeic(bytes) ? HEIC : looksLikeText(bytes) ? NOT_UTF8 : NOT_TEXT);
     const name = cleanName(rawName);
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    const same = await this.same(userId, assistantId, name, sha256);
+    const same = await this.same(userId, whose, name, sha256);
     if (same) return fileView(same);
     const copies = imageType ? await makeCopies(bytes) : null;
     // A PDF: its text by page and its thumbnail, read from a copy of the bytes (the original stays as it came).
@@ -205,7 +220,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
           .values({
             id,
             userId,
-            assistantId,
+            ...whose,
             name,
             kind,
             mediaType: imageType ?? (pdf ? 'application/pdf' : mediaTypeOf(textKind, decoded?.encoding ?? 'utf-8')),
@@ -231,6 +246,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       throw error;
     }
     if (saved) {
+      if (!assistantId) return fileView(saved);
       // The file is kept: a failure of the notice is logged, never undone into the upload.
       await this.checkStorage(userId, assistantId).catch((error) =>
         this.logger.warn(`The storage notice could not be checked: ${error instanceof Error ? error.message : error}`),
@@ -240,23 +256,16 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     }
     // The same upload, at the same moment, won.
     await rm(folder, { recursive: true, force: true });
-    const won = await this.same(userId, assistantId, name, sha256);
+    const won = await this.same(userId, whose, name, sha256);
     if (!won) throw new NotFoundException(GONE);
     return fileView(won);
   }
 
-  private async same(userId: string, assistantId: string, name: string, sha256: string) {
+  private async same(userId: string, owner: FileOwner, name: string, sha256: string) {
     const [row] = await this.db
       .select()
       .from(files)
-      .where(
-        and(
-          eq(files.userId, userId),
-          eq(files.assistantId, assistantId),
-          eq(files.name, name),
-          eq(files.sha256, sha256),
-        ),
-      );
+      .where(and(eq(files.userId, userId), ownedBy(owner), eq(files.name, name), eq(files.sha256, sha256)));
     return row;
   }
 
@@ -364,20 +373,23 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   }
 
   // A change that the person (or the assistant, for a name and a folder) makes to a file. A folder that differs from
-  // one in use only by letter case is that folder: its spelling is resolved under a lock of the assistant, so two at
+  // one in use only by letter case is that folder: its spelling is resolved under a lock of its owner, so two at
   // once cannot make two spellings.
   async update(
     userId: string,
     fileId: string,
     changes: { description?: string; name?: string; folder?: string; keep?: true },
-    assistantId?: string,
+    owner?: string | FileOwner,
     // Who writes the description: the person (in Files), or the assistant (with file_organize). Either way the file
     // is then described, and an assistant's description that waits gives way.
     describedBy: 'person' | 'assistant' = 'person',
   ): Promise<FileView> {
-    const current = await this.row(userId, fileId, assistantId);
+    const current = await this.row(userId, fileId, owner);
+    const whose: FileOwner = current.groupId
+      ? { groupId: current.groupId }
+      : { assistantId: current.assistantId ?? '' };
     const row = await this.db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${current.assistantId}))`);
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${lockOf(current)}))`);
       let folder: string | null | undefined;
       if (changes.folder !== undefined) {
         const wanted = changes.folder.trim();
@@ -386,13 +398,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
           const [same] = await tx
             .selectDistinct({ folder: files.folder })
             .from(files)
-            .where(
-              and(
-                eq(files.userId, userId),
-                eq(files.assistantId, current.assistantId),
-                sql`lower(${files.folder}) = lower(${wanted})`,
-              ),
-            )
+            .where(and(eq(files.userId, userId), ownedBy(whose), sql`lower(${files.folder}) = lower(${wanted})`))
             .limit(1);
           folder = same?.folder ?? wanted;
         }
@@ -417,19 +423,19 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       return updated;
     });
     if (!row) throw new NotFoundException(GONE);
-    if (changes.keep) await this.refreshUnused(userId, row.assistantId);
+    if (changes.keep && row.assistantId) await this.refreshUnused(userId, row.assistantId);
     // Written by the assistant: an open Files page reads its list again, as after a description it wrote by itself.
-    if (changes.description !== undefined && describedBy === 'assistant')
+    if (changes.description !== undefined && describedBy === 'assistant' && row.assistantId)
       this.events.publish(userId, { type: 'notices', assistantId: row.assistantId, files: true });
     return fileView(row);
   }
 
-  // Whether the assistant has any file: its file tools are offered only then.
-  async any(userId: string, assistantId: string): Promise<boolean> {
+  // Whether the assistant (or the group) has any file: its file tools are offered only then.
+  async any(userId: string, owner: string | FileOwner): Promise<boolean> {
     const [row] = await this.db
       .select({ id: files.id })
       .from(files)
-      .where(and(eq(files.userId, userId), eq(files.assistantId, assistantId)))
+      .where(and(eq(files.userId, userId), ownedBy(owner)))
       .limit(1);
     return Boolean(row);
   }
@@ -438,12 +444,12 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   // one in the text. Without words, or when nothing matches, the newest. `matched` says which it is.
   async find(
     userId: string,
-    assistantId: string,
+    owner: string | FileOwner,
     query: string,
     limit: number,
   ): Promise<{ matched: boolean; files: FoundFile[] }> {
     const words = searchWords(query);
-    const own = and(eq(files.userId, userId), eq(files.assistantId, assistantId));
+    const own = and(eq(files.userId, userId), ownedBy(owner));
     const found = (rows: { row: FileRow; matchAt: number | null; page?: number }[]) =>
       rows.map(({ row, matchAt, page }) => ({ ...fileView(row), chars: row.chars, matchAt, ...(page && { page }) }));
     if (words.length > 0) {
@@ -504,7 +510,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       .returning({ id: files.id, assistantId: files.assistantId });
     if (!row) throw new NotFoundException(GONE);
     await rm(this.folderOf(row.id), { recursive: true, force: true });
-    await this.refreshUnused(userId, row.assistantId);
+    if (row.assistantId) await this.refreshUnused(userId, row.assistantId);
   }
 
   // Which of these files still exist.
@@ -596,11 +602,13 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
         .from(files)
         .where(
           and(
+            isNotNull(files.assistantId),
             eq(files.keep, false),
             sql`coalesce(${files.lastUsedAt}, ${files.createdAt}) < now() - interval '3 months'`,
           ),
         );
       for (const { userId, assistantId } of owners) {
+        if (!assistantId) continue;
         const made = await this.db.transaction(async (tx) => {
           await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${assistantId}))`);
           const [recent] = await tx
