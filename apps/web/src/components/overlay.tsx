@@ -145,13 +145,15 @@ export function RowMenu({ label, items, disabled }: { label: string; items: Menu
 export function Disclosure({
   label,
   action,
+  startOpen = false,
   children,
 }: {
   label: string;
+  startOpen?: boolean;
   action?: (open: boolean) => ReactNode;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const id = useId();
   const toggle = (
     <button

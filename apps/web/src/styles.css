@@ -4355,7 +4355,7 @@ a.file-row-name:hover {
   background: transparent;
 }
 
-/* The Model and effort page: model and reasoning effort side by side, chat search cards in a row, where they fit. */
+/* The Model and effort page, and More settings of AI and voice: model and reasoning effort side by side, chat search cards in a row, where they fit. */
 .model-settings {
   container: model-settings / inline-size;
 }
