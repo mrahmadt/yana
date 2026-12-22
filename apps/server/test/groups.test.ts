@@ -434,8 +434,8 @@ describe('a turn in a group’s chat', () => {
     );
   });
 
-  it('has the assistant’s own instructions and the web only, for now', async () => {
-    // In its own chat Nora has her notes, a file and the others to ask: none of them in the group yet.
+  it('has the assistant’s own instructions, memory and open work, and the web; not its files or its team', async () => {
+    // In its own chat Nora has her notes, a file and the others to ask: in the group, her notes and open work only.
     expect((await owner.put('/api/settings/memory', { mode: 'basic' })).status).toBe(204);
     expect((await owner.upload(`/api/assistants/${nora}/files`, 'plan.txt', Buffer.from('The plan.'))).status).toBe(
       201,
@@ -455,7 +455,9 @@ describe('a turn in a group’s chat', () => {
     expect(alone).toEqual(expect.arrayContaining(['ask_assistant', 'remember', 'file_read', 'open_work_add']));
     await answered('@Nora Anything to add?');
     const inGroup = toolNames(requestsOf(NORA).at(-1));
-    expect(inGroup).toEqual(['ask_member', ...alone.filter((name) => name.startsWith('web_'))]);
+    expect([...inGroup].sort()).toEqual(
+      ['ask_member', ...alone.filter((name) => /^(web_|open_work_|remember$)/.test(name))].sort(),
+    );
     expect(requestsOf(NORA).at(-1)?.messages[0]?.content).not.toContain('The other assistants of this space');
   });
 
@@ -1458,6 +1460,37 @@ describe('what each member knows in a group', () => {
       ['remember', 'done'],
       ['open_work_add', 'done'],
     ]);
+  });
+
+  it('is its own skills, which it loads as in its own chat', async () => {
+    const skilled = await group('Skilled', [travel, money]);
+    const plugin = await owner.post('/api/plugins', {
+      name: 'Trips',
+      skills: [
+        { name: 'packing-list', description: 'When the person asks what to pack.', instructions: 'List ten things.' },
+      ],
+    });
+    expect(plugin.status).toBe(201);
+    expect((await owner.put(`/api/plugins/${plugin.json.id}/assistants/${travel}`, {})).status).toBe(204);
+    script(
+      TRAVEL,
+      { text: '', calls: [{ name: 'load_skill', args: { name: 'packing-list' } }] },
+      { text: 'Ten things.' },
+    );
+    script(MONEY, { text: 'No cost.' });
+    expect((await say('@Travel @Money what do I pack?', skilled.chatId)).status).toBe(201);
+    await quiet(skilled.chatId);
+    expect(await newest(2, skilled.chatId)).toEqual([
+      [travel, 'complete', 'Ten things.'],
+      [money, 'complete', 'No cost.'],
+    ]);
+    expect(requestsOf(TRAVEL).at(-1)?.messages[0]?.content).toContain(
+      '- packing-list: When the person asks what to pack.',
+    );
+    expect(JSON.stringify(requestsOf(TRAVEL).at(-1)?.messages)).toContain('List ten things.');
+    expect(systemOf(MONEY)).not.toContain('packing-list');
+    expect(toolNames(requestsOf(MONEY).at(-1))).not.toContain('load_skill');
+    await owner.request('DELETE', `/api/plugins/${plugin.json.id}/assistants/${travel}`);
   });
 
   it('is its own saved facts, learned from the person’s messages and given in its own request only', async () => {
