@@ -72,7 +72,7 @@ export function ModelSelect({
   list?: List;
   empty: string;
   // The label of a saved model that no connection offers any more, so it shows until another is chosen.
-  missing?: string;
+  missing?: string | null;
   id?: string;
   disabled?: boolean;
 }) {
@@ -125,7 +125,7 @@ export function ModelFields({
   onChange: (value: ModelRef | null) => void;
   // What the effort follows while no model is chosen.
   emptyEffort?: string;
-  missing?: string;
+  missing?: string | null;
   disabled?: boolean;
   // Model and reasoning effort side by side where there is room.
   pair?: boolean;
@@ -263,6 +263,8 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
 
   if (connections.isPending || saved.isPending) return <Loading label={t('setup.ai.loading')} page />;
   const differs = !same(current, stored);
+  // A saved model that its connection no longer offers shows by its id, so that another can be chosen.
+  const missing = (ref: ModelRef | null) => ref && t('setup.ai.effort.unavailable', { name: ref.model });
   // More settings starts open when one of them was changed, so that the change is seen.
   const customized =
     !!stored &&
@@ -329,6 +331,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
                   connections={list}
                   value={current.assistantModel}
                   empty={t('setup.ai.models.choose')}
+                  missing={missing(current.assistantModel)}
                   onChange={(value) => value && edit({ assistantModel: value })}
                 />
               )}
@@ -348,6 +351,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
                 label={t('setup.ai.models.background')}
                 hint={t('setup.ai.models.backgroundHint')}
                 empty={t('setup.ai.models.sameAsAssistant')}
+                missing={missing(current.backgroundModel)}
                 connections={list}
                 value={current.backgroundModel}
                 onChange={(value) => edit({ backgroundModel: value })}
@@ -361,6 +365,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false 
                     ? t('setup.ai.models.recommended', { name: recommendedName })
                     : t('setup.ai.models.recommendedNone')
                 }
+                missing={missing(current.judgeModel)}
                 connections={list}
                 value={current.judgeModel}
                 onChange={(value) => edit({ judgeModel: value })}
@@ -955,6 +960,11 @@ function VoiceSection({
   const { t } = useTranslation();
   const speakers = connections.filter((connection) => connection.speech);
   const dictation = value.dictation.kind === 'model' ? key(value.dictation.model) : 'device';
+  // As for the other models: a saved one that is no longer offered shows by its id.
+  const goneDictation =
+    value.dictation.kind === 'model' && !findModel(connections, value.dictation.model, 'transcriptionModels')
+      ? value.dictation.model
+      : null;
   const readAloud = value.readAloud.kind === 'connection' ? value.readAloud.connectionId : value.readAloud.kind;
   const device = value.readAloud.kind === 'device';
   // The connection whose voices the default is chosen from: the one chosen, or for Automatic the first that can speak.
@@ -1009,6 +1019,11 @@ function VoiceSection({
               }}
             >
               <option value="device">{t('setup.ai.voice.dictationDevice')}</option>
+              {goneDictation && (
+                <option value={key(goneDictation)}>
+                  {t('setup.ai.effort.unavailable', { name: goneDictation.model })}
+                </option>
+              )}
               {connections
                 .filter((connection) => connection.transcriptionModels.length > 0)
                 .map((connection) => (
