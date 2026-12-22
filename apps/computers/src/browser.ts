@@ -6,7 +6,7 @@
 // One answer of agent-browser's batch, in the order of the commands.
 export type AbResult = { success: boolean; error: string | null; result: Record<string, unknown> | null };
 
-import type { SecretFill, SecretResult } from './secret';
+import { CARD_DETAILS, type CardDetail, type SecretFill, type SecretResult } from './secret';
 
 // The tab in front of the computer's Chrome, whether Chrome had to be started, and whether a Chrome that did not answer
 // was restarted.
@@ -27,6 +27,9 @@ export type SavedPdf = { name: string; path: string; size: number };
 export type Page = {
   // Types a value of the vault into the field that has the focus in the tab `targetId` (secret.ts).
   secret?(targetId: string, fill: SecretFill): Promise<SecretResult>;
+  // The hidden values typed into this computer's pages, which no read shows: a box in another site's frame is not
+  // among those the page's own state names.
+  typed?: Set<string>;
   front(): Promise<Front>;
   // Ends Chrome and starts it again on the same profile.
   restart(): Promise<Front>;
@@ -119,29 +122,38 @@ export const OUT_OF_TIME = 'The steps took too long, so the rest were not done. 
 export const NO_QUESTION = 'The page is not asking a question, so there is nothing to answer.';
 export const NOT_FILE_FIELD =
   'That element does not take files, and the page has no single file field it could mean, so nothing was attached. Use a file field’s number if the page lists one; otherwise attach the file on the screen, or call computer_needs_you.';
+// A value without the spaces and dashes a box may add to it.
+const plainText = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '');
 export const NO_SECRETS = 'This computer cannot fill from the vault.';
 // Why a value of the vault was not typed. Never the value.
 const CODE_NOT_KEPT =
   'The box did not keep the code. The site may have taken it already: read the page before trying again.';
 export function secretRefusal(
   result: Extract<SecretResult, { ok: false }>,
-  fill: { sites: string[]; hidden: boolean; code?: boolean },
+  fill: { sites: string[]; hidden: boolean; code?: boolean; card?: CardDetail },
 ) {
   const hosts = fill.sites.map((site) => URL.parse(site)?.host ?? site).join(', ');
   switch (result.reason) {
     case 'https':
       return 'This page is not on HTTPS, so nothing was typed from the vault.';
+    case 'page':
+      return `The page is on ${result.host || 'another site'} now, and the person allowed the card for ${hosts}, so nothing was typed. Read the page, and ask again if it is the right one.`;
     case 'site':
+      if (fill.card)
+        return `This box belongs to ${result.host || 'another site'}, which is neither the page’s site nor a payment company Yana knows, so nothing was typed. Do not type it another way: call computer_needs_you.`;
       if (fill.code)
         return `This box is on ${result.host || 'another site'}, and the code is for ${hosts}, so nothing was typed. Do not type it another way. Read the page again; if the box is inside a part of the page from another site, call computer_needs_you.`;
       return `This page is on ${result.host || 'another site'}, and the login is for ${hosts}, so nothing was typed. Do not type it another way. If this is the right site, tell the person to add its address to the login in the vault.`;
     case 'kind':
+      if (fill.card) return 'This box or dropdown does not take that detail of a card. Nothing was typed.';
       if (fill.code)
         return 'A code is typed into a text, number, phone or password box, and this is not one. Nothing was typed.';
       return fill.hidden
         ? 'A hidden value such as a password is typed only into a password box, and this is not one. Nothing was typed.'
         : 'This value is typed into a text, email or phone box or a dropdown, and this is not one. Nothing was typed.';
     case 'short':
+      if (fill.card)
+        return 'This box is too short for that detail, so nothing was typed. If the site splits it over several boxes, call computer_needs_you.';
       return 'This box is shorter than the code, so nothing was typed. If the site shows a box for each digit, use the first, and check that the code has as many digits as there are boxes; else call computer_needs_you.';
     case 'locked':
       return 'The field is read-only or disabled, so nothing was typed.';
@@ -213,14 +225,15 @@ export function wrongSteps(steps: unknown): string | null {
     if (!step || typeof step !== 'object') return `${at} must be an object.`;
     const { kind, ref, text, key, paths, choice } = step as Record<string, unknown>;
     if (kind === 'secret') {
-      const { value, sites, hidden, code } = step as Record<string, unknown>;
+      const { value, sites, hidden, code, card } = step as Record<string, unknown>;
       if (typeof ref !== 'string' || !/^e\d+$/.test(ref)) return `${at} needs ref, an element number as e12.`;
       if (
         typeof value !== 'string' ||
         !value ||
         value.length > 20_000 ||
         typeof hidden !== 'boolean' ||
-        !['undefined', 'boolean'].includes(typeof code)
+        !['undefined', 'boolean'].includes(typeof code) ||
+        (card !== undefined && !CARD_DETAILS.includes(card as CardDetail))
       )
         return `${at} cannot be filled from the vault.`;
       if (!Array.isArray(sites) || !sites.length || sites.some((site) => typeof site !== 'string'))
@@ -671,7 +684,8 @@ export function pageBrowser(page: Page) {
           continue;
         }
         let value = node.value;
-        if (value !== null && (masked.has(value) || /^•+$/.test(value))) value = null;
+        if (value !== null && (masked.has(value) || page.typed?.has(plainText(value)) || /^•+$/.test(value)))
+          value = null;
         let line = `${'  '.repeat(depth)}- ${node.role}`;
         if (node.name) line += ` ${JSON.stringify(node.name.slice(0, 100))}`;
         line += ` [${node.attrs}]${node.extra}`;
@@ -1007,8 +1021,15 @@ export function pageBrowser(page: Page) {
           if (!page.secret) throw new Settled(NO_SECRETS);
           await batch([['focus', `@${step.ref}`]]);
           uncertain = true;
-          const { value, sites, hidden, code } = step;
-          const filled = await page.secret(attached.id, { value, sites, hidden, ...(code && { code }) });
+          const { value, sites, hidden, code, card } = step;
+          if (hidden) page.typed?.add(plainText(value));
+          const filled = await page.secret(attached.id, {
+            value,
+            sites,
+            hidden,
+            ...(code && { code }),
+            ...(card && { card }),
+          });
           // A site may take a code as its last character arrives and clear the box: it may have been used.
           if (!filled.ok && code && filled.reason === 'notKept') throw new Error(CODE_NOT_KEPT);
           if (!filled.ok) throw new Settled(secretRefusal(filled, step));

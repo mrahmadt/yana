@@ -13,6 +13,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, notExists, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RunTool, ToolOutcome } from '../chat/tools';
+import type { CardDetail } from '../computers/client';
 import type { Db } from '../db';
 import { approvals, vaultAsks, vaultItemExclusions, vaultItems } from '../db/schema';
 import type { SecretBox } from '../secret-box';
@@ -111,8 +112,11 @@ export type VaultStep = {
   field?: string;
   from?: 'authenticator' | 'person' | 'backup';
   reason?: string;
+  // fill_card: the card's id or title, and which detail of it.
+  card?: string;
+  detail?: CardDetail;
 };
-export const vaultStep = (step: { kind: string }) => step.kind === 'fill_login' || step.kind === 'fill_code';
+export const vaultStep = (step: { kind: string }) => ['fill_login', 'fill_code', 'fill_card'].includes(step.kind);
 // A value to type for a step: where it may be typed, and what the lines and the history call it. A code has `take`,
 // which counts it as used just before it is sent, and `putBack`, for one that was certainly not typed.
 export type LoginFill = {
@@ -125,6 +129,7 @@ export type LoginFill = {
   sites: string[];
   hidden: boolean;
   code?: true;
+  card?: CardDetail;
   take?: () => Promise<void>;
   putBack?: () => Promise<void>;
 };
@@ -133,6 +138,25 @@ const CODE_FOR = 'type your code into ';
 // Whether a request is a card on which the person types a code.
 export const asksCode = (ask: { tool: string; action: string }) =>
   ask.tool === 'browser_act' && ask.action.startsWith(CODE_FOR);
+const CARD_FOR = 'fill in ';
+// Whether what the person types on the card goes with the answer: a code, or a payment card's security code.
+export const takesCode = (ask: { tool: string; action: string }) =>
+  asksCode(ask) || (ask.tool === 'browser_act' && ask.action.startsWith(CARD_FOR));
+const NO_CARD = 'There is no such card for you. Call vault_list to see the cards you may use, and pass a card’s id.';
+const BRANDS: Record<string, string> = { visa: 'Visa', mastercard: 'Mastercard', amex: 'American Express' };
+export const CARD_WORDS: Record<CardDetail, string> = {
+  number: 'number',
+  expiry: 'expiry',
+  month: 'expiry month',
+  year: 'expiry year',
+  cvc: 'security code',
+  name: 'name',
+  postal_code: 'postal code',
+};
+type CardDetails = { brand: string; expiry: string; name: string; cvc: boolean; contactId?: string | null };
+// A card as the person knows it: Visa ·· 4242.
+const cardName = (row: { title: string; hint: string; details: unknown }) =>
+  `${BRANDS[(row.details as CardDetails).brand] ?? row.title} ·· ${row.hint}`;
 // The most authenticator codes of one login typed in a reply: a wrong key must not lock the account.
 const CODES_MAX = 3;
 // A code with fewer seconds left is not typed: the next one is.
@@ -143,7 +167,13 @@ export type LoginFills = {
   card(
     steps: VaultStep[],
     page: string | undefined,
-  ): { action: string; detail: string; codeAsk?: { host: string }; as?: string } | null;
+  ): {
+    action: string;
+    detail: string;
+    codeAsk?: { host: string };
+    cardAsk?: { host: string; reason: string; cvc: boolean };
+    as?: string;
+  } | null;
   // The values for a call's steps, read now, in their order; or why nothing is typed.
   open(
     steps: VaultStep[],
@@ -193,7 +223,9 @@ function valueForms(kind: string, opened: string): string[] {
     if (kind === 'card') {
       const number = String(secrets.number ?? '');
       const groups = number.match(/.{1,4}/g) ?? [];
-      return [number, groups.join(' '), groups.join('-')];
+      // American Express prints 4, 6 and 5 digits.
+      const amex = number.length === 15 ? [number.replace(/^(.{4})(.{6})/, '$1 $2 ')] : [];
+      return [number, groups.join(' '), groups.join('-'), ...amex];
     }
     if (kind === 'login')
       return [
@@ -301,7 +333,7 @@ export class VaultTools {
     userId: string,
     spaceId: string,
     assistantId: string,
-    kinds: ('apiKey' | 'variable' | 'contact' | 'login')[],
+    kinds: ('apiKey' | 'variable' | 'contact' | 'login' | 'card')[],
   ) {
     return this.db
       .select({
@@ -314,6 +346,7 @@ export class VaultTools {
         ask: vaultItems.ask,
         expiresOn: vaultItems.expiresOn,
         sealed: vaultItems.sealed,
+        hint: vaultItems.hint,
         updatedAt: vaultItems.updatedAt,
       })
       .from(vaultItems)
@@ -392,6 +425,8 @@ export class VaultTools {
     const read = () => this.usable(options.userId, options.spaceId, options.assistantId, ['login']);
     // The logins as the reply began, or as a refused call last read them: the card is decided from them.
     let known = await read();
+    const readCards = () => this.usable(options.userId, options.spaceId, options.assistantId, ['card']);
+    let knownCards = await readCards();
     // The logins whose card was allowed in this reply, and how many of each one's codes were typed.
     const covered = new Set<string>();
     const codes = new Map<string, number>();
@@ -443,6 +478,117 @@ export class VaultTools {
       row.id !== step.login && rows.filter((one) => one.title.toLowerCase() === row.title.toLowerCase()).length > 1;
 
     type Opened = Awaited<ReturnType<LoginFills['open']>>;
+    // A call that fills in a payment card: only its fill_card steps, for one card. `row`: the card, when there is one.
+    const paying = (rows: typeof knownCards, steps: VaultStep[]) => {
+      const wanted = steps.filter((step) => step.kind === 'fill_card');
+      const named = wanted[0]?.card;
+      if (!wanted.length) return null;
+      const row = find(rows, named);
+      return {
+        row,
+        alone: wanted.length === steps.length && wanted.every((step) => find(rows, step.card)?.id === row?.id),
+        reason: wanted.find((step) => step.reason?.trim())?.reason?.trim(),
+        twice: Boolean(row && twice(rows, row, { ...wanted[0], kind: 'fill_card', login: named })),
+        // The code must be asked for on the card.
+        cvc: wanted.some((step) => step.detail === 'cvc') && !(row?.details as CardDetails | undefined)?.cvc,
+      };
+    };
+    const payCard = (row: (typeof knownCards)[number], page: string | undefined) =>
+      page && host(page) && /^https?:/.test(page) ? `${CARD_FOR}${cardName(row)} on ${host(page)}` : null;
+    const openCard = async (
+      steps: VaultStep[],
+      rows: typeof knownCards,
+      call: Parameters<LoginFills['open']>[1],
+    ): Promise<Opened> => {
+      const pay = paying(rows, steps);
+      const line = 'Didn’t fill in a card';
+      if (!pay?.row) return { error: NO_CARD, line: 'Couldn’t find that card in the vault' };
+      const { row } = pay;
+      const name = cardName(row);
+      if (options.replyId === undefined)
+        return {
+          error: 'A card is filled in only when the person allows it, and no one is here to answer in a routine.',
+          line: `Didn’t fill in ${name}: it asks each time`,
+        };
+      if (!pay.alone)
+        return {
+          error:
+            'Fill in a card in a call that holds only its fill_card steps, all of them together: the person allows them on one card. Press the next button in the call after. Nothing was done.',
+          line,
+        };
+      if (pay.twice)
+        return {
+          error: `More than one card is called ${row.title}. Pass the id, from vault_list. Nothing was done.`,
+          line,
+        };
+      if (!pay.reason)
+        return {
+          error: 'fill_card needs a reason: what is bought, and the price if you know it. Nothing was done.',
+          line,
+        };
+      const action = payCard(row, call.page);
+      if (!action || !call.page)
+        return { error: 'Read the page with the card boxes first (browser_read). Nothing was done.', line };
+      const allowed = await this.allowedCard(options.replyId, call.callId);
+      const before = knownCards.find((one) => one.id === row.id);
+      if (allowed?.action !== action || before?.updatedAt.getTime() !== row.updatedAt.getTime()) {
+        knownCards = rows;
+        return {
+          error:
+            'The card in the vault or the page’s site changed while the person was asked, so nothing was typed. Read the page, and try once more: the person is asked again.',
+          line: `Didn’t fill in ${name}: something changed`,
+        };
+      }
+      const details = row.details as CardDetails;
+      let secrets: { number?: string; cvc?: string };
+      try {
+        secrets = JSON.parse(openValue(this.box, row.id, row.sealed));
+      } catch {
+        return notOpened(row);
+      }
+      const given = allowed.answer ? this.box.openJson<QuestionAnswer>(allowed.answer).content?.code : undefined;
+      const fills: LoginFill[] = [];
+      for (const step of steps) {
+        const detail = step.detail as CardDetail;
+        const [month = '', year = ''] = details.expiry.split('/');
+        const value =
+          detail === 'number'
+            ? secrets.number
+            : detail === 'cvc'
+              ? (secrets.cvc ?? (typeof given === 'string' ? given : undefined))
+              : detail === 'expiry'
+                ? details.expiry
+                : detail === 'month'
+                  ? month
+                  : detail === 'year'
+                    ? `20${year}`
+                    : detail === 'name'
+                      ? details.name
+                      : await this.postalOf(options.spaceId, details.contactId);
+        if (!value)
+          return {
+            error: `${name} has no ${CARD_WORDS[detail]}${detail === 'postal_code' ? ': it has no billing contact with one' : ''}. Nothing was typed. ${detail === 'cvc' ? 'Try again: the person can type it on the card.' : 'Ask the person, or fill the other boxes only.'}`,
+            line: `Couldn’t fill in ${name}: it has no ${CARD_WORDS[detail]}`,
+          };
+        fills.push({
+          id: row.id,
+          title: name,
+          did: `typed the ${CARD_WORDS[detail]}`,
+          value,
+          sites: [new URL(call.page).origin],
+          hidden: detail === 'number' || detail === 'cvc',
+          card: detail,
+          ...(detail === 'cvc' &&
+            given !== undefined && {
+              take: async () => {
+                await this.db.update(approvals).set({ answer: null }).where(eq(approvals.id, allowed.id));
+              },
+            }),
+        });
+      }
+      options.hide.add(valueForms('card', JSON.stringify(secrets)));
+      return { fills };
+    };
     const openSingle = async (
       { step, alone }: { step: VaultStep; alone: boolean },
       rows: typeof known,
@@ -574,6 +720,18 @@ export class VaultTools {
     return {
       card: (steps, page) => {
         if (options.replyId === undefined) return null;
+        const pay = paying(knownCards, steps);
+        if (pay) {
+          const action = pay.row && payCard(pay.row, page);
+          if (!action || !pay.alone || !pay.reason || pay.twice) return null;
+          const words = [...new Set(steps.map((step) => CARD_WORDS[step.detail as CardDetail]))];
+          return {
+            action,
+            detail: `It will type: ${words.join(', ')}.`,
+            cardAsk: { host: host(page), reason: options.hide(pay.reason), cvc: pay.cvc },
+            as: 'fill_card',
+          };
+        }
         const one = single(steps);
         if (one) {
           if (!one.alone) return null;
@@ -608,6 +766,7 @@ export class VaultTools {
       },
       allowed: (id) => void covered.add(id),
       open: async (all, call) => {
+        if (all.some((step) => step.kind === 'fill_card')) return openCard(all, await readCards(), call);
         const rows = await read();
         const steps = all.filter(vaultStep);
         const one = single(all);
@@ -706,6 +865,16 @@ export class VaultTools {
         if (fill.id) await recordEvent(this.db, fill.id, 'used', `${options.assistantName}: ${fill.did} on ${where}`);
       },
     };
+  }
+
+  // The postal code of a card's billing contact.
+  private async postalOf(spaceId: string, contactId: string | null | undefined): Promise<string> {
+    if (!contactId) return '';
+    const [row] = await this.db
+      .select({ details: vaultItems.details })
+      .from(vaultItems)
+      .where(and(eq(vaultItems.id, contactId), eq(vaultItems.spaceId, spaceId), eq(vaultItems.kind, 'contact')));
+    return (row?.details as { postal?: string } | undefined)?.postal ?? '';
   }
 
   // A login's sealed part; null when it cannot be opened.
@@ -818,7 +987,7 @@ export class VaultTools {
         },
       }),
       vault_list: {
-        description: `List what you may use from the vault, never a secret value. ${options.computer ? 'logins: saved sign-ins, with their id, title, sites, user name and the labels of their fields; fill one into a page with fill_login steps of browser_act, and its code with fill_code when it has an authenticator or backupCodes. ' : ''}keys: API keys, with their id, title, note (when to use it) and the address they are sent to; use one with vault_request. variables: the names of the values your computer_run commands have as environment variables ($NAME). contacts: the person’s details, such as name, email, phone and address, to fill in forms.`,
+        description: `List what you may use from the vault, never a secret value. ${options.computer ? 'logins: saved sign-ins, with their id, title, sites, user name and the labels of their fields; fill one into a page with fill_login steps of browser_act, and its code with fill_code when it has an authenticator or backupCodes. cards: payment cards, with the last four digits; fill one in with fill_card steps, which ask the person every time. ' : ''}keys: API keys, with their id, title, note (when to use it) and the address they are sent to; use one with vault_request. variables: the names of the values your computer_run commands have as environment variables ($NAME). contacts: the person’s details, such as name, email, phone and address, to fill in forms.`,
         input: KeysInput,
         pending: 'Looking in the vault…',
         run: async (): Promise<ToolOutcome> => {
@@ -826,7 +995,7 @@ export class VaultTools {
             'apiKey',
             'variable',
             'contact',
-            ...(options.computer ? (['login'] as const) : []),
+            ...(options.computer ? (['login', 'card'] as const) : []),
           ]);
           const expires = (row: (typeof rows)[number]) => row.expiresOn && { expires: row.expiresOn };
           const keys = rows
@@ -878,16 +1047,32 @@ export class VaultTools {
                 ...expires(row),
               };
             });
+          const cards = rows
+            .filter((row) => row.kind === 'card')
+            .map((row) => {
+              const details = row.details as CardDetails;
+              return {
+                id: row.id,
+                title: row.title,
+                ...(row.note && { note: row.note }),
+                card: cardName(row),
+                expiry: details.expiry,
+                ...(details.name && { name: details.name }),
+                securityCode: details.cvc ? 'saved' : 'not saved: the person types it on the card',
+                ...(details.contactId && { billingContact: true }),
+              };
+            });
           const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
           const found = [
             keys.length && count(keys.length, 'key'),
             variables.length && count(variables.length, 'variable'),
             contacts.length && count(contacts.length, 'contact'),
           ].filter(Boolean);
+          if (cards.length) found.unshift(count(cards.length, 'card'));
           if (logins.length) found.unshift(count(logins.length, 'login'));
           return {
             output: {
-              ...(options.computer && { logins }),
+              ...(options.computer && { logins, cards }),
               keys,
               variables,
               contacts,

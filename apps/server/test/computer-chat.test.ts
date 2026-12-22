@@ -878,6 +878,134 @@ describe('typing a one-time code', () => {
   }, 90_000);
 });
 
+describe('filling in a payment card', () => {
+  const vaultOf = () => `/api/spaces/${spaceId}/vault`;
+  const NUMBER = '4242424242424242';
+  const open = { name: 'browser_open', args: { url: 'https://shop.example/checkout' } };
+  const box = (detail: string, ref: string, extra: Record<string, unknown> = {}) => ({
+    kind: 'fill_card',
+    ref,
+    card: 'My Visa',
+    detail,
+    ...extra,
+  });
+  const all = [
+    box('number', 'e1', { reason: 'Two tickets, 84 SAR.' }),
+    box('month', 'e2'),
+    box('year', 'e3'),
+    box('cvc', 'e4'),
+    box('name', 'e5'),
+    box('postal_code', 'e6'),
+  ];
+  const act = (steps: Record<string, unknown>[]) => ({ calls: [{ name: 'browser_act', args: { steps } }] });
+  const told = () => ai.requests.at(-1)?.messages.findLast((message) => message.role === 'tool')?.content ?? '';
+  const card = (chat: Awaited<ReturnType<typeof newChat>>, reply: string, not?: string) =>
+    vi.waitFor(
+      async () => {
+        const call = (await chat.replyOf(reply))?.tools.find((one) => one.status === 'waiting' && one.approval);
+        if (!call?.approval || call.approval.id === not) throw new Error('No card yet');
+        return call.approval;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  let id: string;
+  const item = { title: 'My Visa', expiry: '08/34', name: 'Omar Haddad' };
+
+  it('asks every time, types each detail after Allow, and keeps the number from the assistant', async () => {
+    const contact = await owner.post(vaultOf(), { kind: 'contact', title: 'Home', name: 'Omar', postal: '12345' });
+    const contactId = contact.json.id;
+    const made = await owner.post(vaultOf(), { kind: 'card', ...item, number: NUMBER, cvc: '917', contactId });
+    expect(made.status).toBe(201);
+    id = made.json.id;
+    const chat = await newChat('Tala');
+    ai.script.push({ calls: [{ name: 'vault_list', args: {} }] });
+    await chat.ended(await chat.send('Which cards do I have?'));
+    expect(JSON.parse(told()).cards).toEqual([
+      {
+        id,
+        title: 'My Visa',
+        card: 'Visa ·· 4242',
+        expiry: '08/34',
+        name: 'Omar Haddad',
+        securityCode: 'saved',
+        billingContact: true,
+      },
+    ]);
+
+    ai.script.push({ calls: [open] }, act(all));
+    const reply = await chat.send('Buy two tickets.');
+    const shown = await card(chat, reply);
+    expect(shown).toMatchObject({
+      action: 'fill in Visa ·· 4242 on shop.example',
+      detail: 'It will type: number, expiry month, expiry year, security code, name, postal code.',
+      cardAsk: { host: 'shop.example', reason: 'Two tickets, 84 SAR.', cvc: false },
+    });
+    expect((await owner.post(`/api/approvals/${shown.id}`, { decision: 'allow' })).status).toBe(204);
+    const done = await chat.ended(reply);
+    const sites = ['https://shop.example'];
+    expect(fake.browsers.at(-1)?.steps).toEqual([
+      { kind: 'secret', ref: 'e1', value: NUMBER, sites, hidden: true, card: 'number' },
+      { kind: 'secret', ref: 'e2', value: '08', sites, hidden: false, card: 'month' },
+      { kind: 'secret', ref: 'e3', value: '2034', sites, hidden: false, card: 'year' },
+      { kind: 'secret', ref: 'e4', value: '917', sites, hidden: true, card: 'cvc' },
+      { kind: 'secret', ref: 'e5', value: 'Omar Haddad', sites, hidden: false, card: 'name' },
+      { kind: 'secret', ref: 'e6', value: '12345', sites, hidden: false, card: 'postal_code' },
+    ]);
+    expect(done.tools[1]?.summary).toBe(
+      'Filled the number, expiry month, expiry year, security code, name and postal code from Visa ·· 4242',
+    );
+    const rows = await yana.db.pool.query(
+      `select m::text as row from messages m union all select a::text from approvals a
+       union all select output from dbos.operation_outputs where output is not null`,
+    );
+    for (const text of [JSON.stringify(rows.rows), JSON.stringify(ai.requests)]) expect(text).not.toContain(NUMBER);
+
+    // Allowed a moment ago: it asks again. Not now: nothing is typed.
+    const sent = fake.browsers.length;
+    ai.script.push({ calls: [open] }, act(all));
+    const next = await chat.send('Two more.');
+    await owner.post(`/api/approvals/${(await card(chat, next)).id}`, { decision: 'deny' });
+    expect((await chat.ended(next)).tools[1]?.summary).toBe('Not allowed: fill in Visa ·· 4242 on shop.example');
+    expect(fake.browsers.length).toBe(sent + 1);
+  });
+
+  it('refuses without a card in the chat what it cannot ask for', async () => {
+    const chat = await newChat('Usama');
+    for (const [steps, said] of [
+      [[...all, { kind: 'click', ref: 'e9' }], 'only its fill_card steps'],
+      [all.slice(1), 'needs a reason'],
+      [[{ ...all[0], card: 'Amex' }], 'There is no such card'],
+      [[{ ...all[0], detail: undefined }], 'needs ref, card and detail'],
+    ] as const) {
+      const sent = fake.browsers.length;
+      ai.script.push({ calls: [open] }, act([...steps]));
+      const reply = await chat.ended(await chat.send('Pay.'));
+      expect(reply.tools[1]?.status).toBe('failed');
+      expect(told()).toContain(said);
+      expect(fake.browsers.length).toBe(sent + 1);
+    }
+  });
+
+  it('takes a security code that is not saved on the card, and asks again when the card has changed', async () => {
+    const chat = await newChat('Widad');
+    expect((await owner.patch(`${vaultOf()}/${id}`, { ...item, clear: ['cvc'] })).status).toBe(200);
+    ai.script.push({ calls: [open] }, act(all.slice(0, 4)), act(all.slice(0, 4)));
+    const reply = await chat.send('Pay.');
+    const first = await card(chat, reply);
+    expect(first.cardAsk?.cvc).toBe(true);
+    const sent = fake.browsers.length;
+    expect((await owner.patch(`${vaultOf()}/${id}`, { ...item, expiry: '09/35' })).status).toBe(200);
+    await owner.post(`/api/approvals/${first.id}/code`, { code: '6041' });
+    const second = await card(chat, reply, first.id);
+    expect(fake.browsers.length).toBe(sent);
+    await owner.post(`/api/approvals/${second.id}/code`, { code: '6042' });
+    await chat.ended(reply);
+    const steps = fake.browsers.at(-1)?.steps as { value: string }[];
+    expect(steps.map((step) => step.value)).toEqual([NUMBER, '09', '2035', '6042']);
+    expect((await yana.db.pool.query('select 1 from approvals where answer is not null')).rowCount).toBe(0);
+  });
+});
+
 describe('computer_needs_you', () => {
   const waitingCard = (chat: Awaited<ReturnType<typeof newChat>>, id: string) =>
     vi.waitFor(
