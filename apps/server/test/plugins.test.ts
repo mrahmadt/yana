@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import type { CatalogSignIn, ChatMessage, PluginView } from '@app/contracts';
 import { NodeStreamableHTTPServerTransport, toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, inputRequired, McpServer } from '@modelcontextprotocol/server';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { Config } from '../src/config';
@@ -537,6 +538,143 @@ describe('servers by address', () => {
     } finally {
       notes.down = false;
     }
+  });
+});
+
+describe('views of server tools', () => {
+  // `board` has a view, `move` is for views only, `broken` names a page the server does not have.
+  async function startBoards() {
+    const state = { html: '<!doctype html><p>Board</p>' };
+    const handler = toNodeHandler(
+      createMcpHandler(() => {
+        const server = new McpServer({ name: 'Boards', version: '1.0.0' });
+        const add = (name: string, ui: Record<string, unknown>) =>
+          server.registerTool(
+            name,
+            { description: `Does ${name}`, inputSchema: z.object({ week: z.string() }), _meta: { ui } },
+            async ({ week }) => ({
+              content: [{ type: 'text', text: `Tasks of ${week}` }],
+              structuredContent: { week, key: 'view-key-123' },
+              _meta: { extra: 1 },
+            }),
+          );
+        add('board', { resourceUri: 'ui://boards/main' });
+        add('move', { resourceUri: 'ui://boards/main', visibility: ['app'] });
+        add('broken', { resourceUri: 'ui://boards/none' });
+        server.registerResource('main', 'ui://boards/main', { mimeType: 'text/html;profile=mcp-app' }, async (uri) => {
+          return {
+            contents: [
+              {
+                uri: uri.href,
+                mimeType: 'text/html;profile=mcp-app',
+                text: state.html,
+                _meta: { ui: { csp: { connectDomains: ['https://api.boards.example', "'self'"] } } },
+              },
+            ],
+          };
+        });
+        return server;
+      }),
+    );
+    const http = createServer((request, response) => void handler(request, response));
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    return Object.assign(state, {
+      url: `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`,
+      close: () => {
+        http.closeAllConnections();
+        http.close();
+      },
+    });
+  }
+  let boards: Awaited<ReturnType<typeof startBoards>>;
+  beforeAll(async () => {
+    boards = await startBoards();
+  });
+  afterAll(() => boards?.close());
+
+  it('keeps a call’s view with the reply, sealed, for its person only, until the plugin or the message goes', async () => {
+    const nora = await newAssistant();
+    const plugin = (
+      await admin.post('/api/plugins/servers', {
+        address: boards.url,
+        header: { name: 'x-api-key', value: 'view-key-123' },
+      })
+    ).json as PluginView;
+    const tool = (name: string) => plugin.tools?.find((each) => each.name === name);
+    expect(tool('board')?.leftOut).toBeNull();
+    expect(tool('move')?.leftOut).toBe('It is for the server’s own views.');
+    const account = plugin.server?.accounts[0]?.id;
+    for (const name of ['board', 'broken'])
+      await admin.put(`/api/plugins/${plugin.id}/tools/${tool(name)?.id}`, { rule: 'allow', accountId: account });
+    await admin.put(`/api/plugins/${plugin.id}/assistants/${nora}`, {});
+    const chat = await chatOf(nora);
+    ai.script.push(
+      {
+        calls: [
+          { name: 'boards__board', args: { week: 'one' } },
+          { name: 'boards__broken', args: { week: 'two' } },
+        ],
+      },
+      { text: 'Here is your board.' },
+    );
+    const reply = await chat.say('Show my board');
+    expect(toolsOf()).not.toContain('boards__move');
+    const [board, broken] = reply.tools;
+    expect(board).toMatchObject({ status: 'done', pluginView: expect.any(String) });
+    // A page that cannot be had takes nothing from the call.
+    expect(broken).toMatchObject({ status: 'done', summary: 'Used broken of Boards' });
+    expect(broken?.pluginView).toBeUndefined();
+
+    const path = `/api/plugins/views/${board?.pluginView}`;
+    const view = await admin.get(path);
+    expect(view.json).toMatchObject({
+      plugin: 'Boards',
+      tool: 'board',
+      input: { week: 'one' },
+      result: {
+        content: [{ type: 'text', text: 'Tasks of one' }],
+        structuredContent: { week: 'one' },
+        _meta: { extra: 1 },
+      },
+    });
+    expect(JSON.stringify(view.json)).not.toContain('view-key-123');
+    const page = await admin.raw('GET', `${path}/page`);
+    expect(page.headers['content-type']).toBe('text/html; charset=utf-8');
+    const policy = String(page.headers['content-security-policy']);
+    expect(policy).toMatch(/^sandbox allow-scripts allow-forms; default-src 'none';/);
+    expect(policy).toContain('connect-src https://api.boards.example;');
+    for (const at of [path, `${path}/page`]) {
+      expect((await sara.get(at)).status).toBe(404);
+      expect((await yana.browser().get(at)).status).toBe(401);
+    }
+
+    // The page is kept once, however often it is shown.
+    ai.script.push({ calls: [{ name: 'boards__board', args: { week: 'three' } }] }, { text: 'Again.' });
+    const again = (await chat.say('And the next')).tools[0]?.pluginView;
+    expect(again).not.toBe(board?.pluginView);
+    const pages = await yana.db.db.execute(sql`select 1 from plugin_view_pages where plugin_id = ${plugin.id}`);
+    expect(pages.rows).toHaveLength(1);
+
+    // A server added before views: accepting its views keeps the rules, and a tool for views only is taken away.
+    await yana.db.db.execute(sql`update plugin_tools set view = null, left_out = null where plugin_id = ${plugin.id}`);
+    const check = (await admin.post(`/api/plugins/${plugin.id}/check`)).json;
+    expect(check.changes.map((each: { name: string }) => each.name)).toEqual(['board', 'broken', 'move']);
+    const accepted = (await admin.post(`/api/plugins/${plugin.id}/accept`, { seen: check.seen })).json as PluginView;
+    expect(accepted.tools?.find((each) => each.name === 'board')?.rules).toEqual({ [account as string]: 'allow' });
+    expect(accepted.tools?.find((each) => each.name === 'move')?.leftOut).toBe('It is for the server’s own views.');
+
+    // A page that no reply shows any more goes with the next view.
+    boards.html = '<!doctype html><p>New board</p>';
+    await yana.db.db.execute(sql`delete from plugin_views`);
+    ai.script.push({ calls: [{ name: 'boards__board', args: { week: 'four' } }] }, { text: 'New.' });
+    const newest = (await chat.say('Once more')).tools[0]?.pluginView;
+    const kept = await yana.db.db.execute(sql`select html from plugin_view_pages where plugin_id = ${plugin.id}`);
+    expect(kept.rows).toEqual([{ html: boards.html }]);
+    const last = `/api/plugins/views/${newest}`;
+    expect((await admin.get(last)).status).toBe(200);
+
+    expect((await admin.request('DELETE', `/api/plugins/${plugin.id}`)).status).toBe(204);
+    expect((await admin.get(last)).status).toBe(404);
   });
 });
 

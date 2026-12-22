@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   type OwnPluginInput,
   type PackageServer,
@@ -18,13 +19,17 @@ import {
   plugins,
   pluginToolRules,
   pluginTools,
+  pluginViewPages,
+  pluginViews,
 } from '../db/schema';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { PluginCatalogService } from './catalog';
 import { type Access, type Headers, type ServerTool, slugFor } from './mcp';
+import type { KeptView } from './server-tools';
 import { type SignedIn, SignInService } from './sign-in';
 import type { SkillLine } from './skills';
+import type { ViewPage } from './views';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Reader = Db | Tx;
@@ -219,6 +224,7 @@ export class PluginsService {
             readOnly: tool.readOnly,
             hash: tool.hash,
             leftOut: tool.leftOut,
+            view: tool.view,
           })),
         );
       return { plugin: (await this.one(userId, row.id, tx)) as PluginView };
@@ -280,7 +286,7 @@ export class PluginsService {
 
   // The saved description and schema of server tools, by id.
   async toolDefinitions(ids: string[], db: Pick<Db, 'select'> = this.db) {
-    type Definition = { description: string; schema: Record<string, unknown>; hash: string };
+    type Definition = { description: string; schema: Record<string, unknown>; hash: string; view: string | null };
     if (ids.length === 0) return new Map<string, Definition>();
     const rows = await db
       .select({
@@ -288,12 +294,70 @@ export class PluginsService {
         description: pluginTools.description,
         schema: pluginTools.schema,
         hash: pluginTools.hash,
+        view: pluginTools.view,
       })
       .from(pluginTools)
       .where(inArray(pluginTools.id, ids));
-    return new Map<string, Definition>(
-      rows.map((row) => [row.id, { description: row.description, schema: row.schema, hash: row.hash }]),
-    );
+    return new Map<string, Definition>(rows.map(({ id, ...definition }) => [id, definition]));
+  }
+
+  // Keeps the view of a reply's call; its page once, however many calls show it.
+  async keepView(messageId: string, view: KeptView): Promise<string> {
+    const csp = JSON.stringify(view.page.csp);
+    const hash = createHash('sha256').update(`${csp}\n${view.page.html}`).digest('hex');
+    const [page] = await this.db
+      .insert(pluginViewPages)
+      .values({ pluginId: view.pluginId, hash, html: view.page.html, csp: view.page.csp })
+      // Nothing changes, but the row is given back.
+      .onConflictDoUpdate({ target: [pluginViewPages.pluginId, pluginViewPages.hash], set: { hash } })
+      .returning({ id: pluginViewPages.id });
+    const [row] = await this.db
+      .insert(pluginViews)
+      .values({ messageId, pageId: page?.id ?? '', tool: view.tool, input: view.input, result: view.result })
+      .returning({ id: pluginViews.id });
+    if (!row) throw new Error('The view was not kept');
+    // Pages of the plugin that no reply shows any more: a server may give another page for each call.
+    await this.db
+      .delete(pluginViewPages)
+      .where(
+        and(
+          eq(pluginViewPages.pluginId, view.pluginId),
+          sql`not exists (select 1 from ${pluginViews} where ${pluginViews.pageId} = ${pluginViewPages.id})`,
+        ),
+      );
+    return row.id;
+  }
+
+  // A view in a chat of this person: gone with its message or its plugin, and not shown while the catalog blocks the
+  // plugin.
+  async shownView(userId: string, id: string) {
+    const [row] = await this.db
+      .select({
+        plugin: plugins.name,
+        address: pluginServers.address,
+        tool: pluginViews.tool,
+        input: pluginViews.input,
+        result: pluginViews.result,
+        pageId: pluginViews.pageId,
+      })
+      .from(pluginViews)
+      .innerJoin(pluginViewPages, eq(pluginViewPages.id, pluginViews.pageId))
+      .innerJoin(plugins, eq(plugins.id, pluginViewPages.pluginId))
+      .innerJoin(pluginServers, eq(pluginServers.pluginId, plugins.id))
+      .where(and(eq(pluginViews.id, id), eq(plugins.userId, userId)));
+    if (!row) return null;
+    this.refuseBlocked({ server: row.address });
+    return row;
+  }
+
+  async viewPage(userId: string, id: string): Promise<ViewPage | null> {
+    const view = await this.shownView(userId, id);
+    if (!view) return null;
+    const [page] = await this.db
+      .select({ html: pluginViewPages.html, csp: pluginViewPages.csp })
+      .from(pluginViewPages)
+      .where(eq(pluginViewPages.id, view.pageId));
+    return page ?? null;
   }
 
   // An account of a server as a call reaches it (no id: its oldest): only while the server is the person's, the
@@ -488,6 +552,8 @@ export class PluginsService {
         description: pluginTools.description,
         hash: pluginTools.hash,
         readOnly: pluginTools.readOnly,
+        view: pluginTools.view,
+        leftOut: pluginTools.leftOut,
       })
       .from(pluginTools)
       .where(eq(pluginTools.pluginId, pluginId));
@@ -504,24 +570,34 @@ export class PluginsService {
         .for('update');
       if (!owned) return null;
       const saved = await tx
-        .select({ id: pluginTools.id, name: pluginTools.name, hash: pluginTools.hash, readOnly: pluginTools.readOnly })
+        .select({
+          id: pluginTools.id,
+          name: pluginTools.name,
+          hash: pluginTools.hash,
+          readOnly: pluginTools.readOnly,
+          view: pluginTools.view,
+          leftOut: pluginTools.leftOut,
+        })
         .from(pluginTools)
         .where(eq(pluginTools.pluginId, pluginId));
       const gone = saved.filter((tool) => !read.tools.some((each) => each.name === tool.name)).map((tool) => tool.id);
       if (gone.length > 0) await tx.delete(pluginTools).where(inArray(pluginTools.id, gone));
       for (const tool of read.tools) {
         const before = saved.find((each) => each.name === tool.name);
-        if (before?.hash === tool.hash && before.readOnly === tool.readOnly) continue;
+        const same = before?.hash === tool.hash && before.readOnly === tool.readOnly;
+        if (same && before.view === tool.view && before.leftOut === tool.leftOut) continue;
         const values = {
           description: tool.description,
           schema: tool.schema,
           readOnly: tool.readOnly,
           hash: tool.hash,
           leftOut: tool.leftOut,
+          view: tool.view,
         };
         if (before) {
           await tx.update(pluginTools).set(values).where(eq(pluginTools.id, before.id));
-          await tx.delete(pluginToolRules).where(eq(pluginToolRules.toolId, before.id));
+          // Another view changes nothing that a call does.
+          if (!same) await tx.delete(pluginToolRules).where(eq(pluginToolRules.toolId, before.id));
         } else await tx.insert(pluginTools).values({ ...values, pluginId, name: tool.name });
       }
       await tx.update(pluginServers).set({ serverName: read.name }).where(eq(pluginServers.pluginId, pluginId));
