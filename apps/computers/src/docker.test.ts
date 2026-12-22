@@ -132,6 +132,7 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     expect(
       (await withEnv('echo "$DEPLOY_TOKEN|$MANY_LINES|$HOME"; sudo sh -c \'echo "sudo:$DEPLOY_TOKEN"\'')).output,
     ).toBe('tok_valueForThisCommand|one\ntwo "three"|/home/yana\nsudo:\n');
+    expect((await withEnv('sudo -E sh -c \'echo "$DEPLOY_TOKEN"\'')).output).toBe('tok_valueForThisCommand\n');
     expect((await run('echo "[$DEPLOY_TOKEN]"')).output).toBe('[]\n');
     // While it runs, the value is on no command line and in no file of the computer.
     const running = withEnv('sleep 4');

@@ -1091,7 +1091,8 @@ export function computerTools(options: {
       pending: (value) => `Running \`${lineOf(String((value as { command?: unknown })?.command ?? ''))}\`…`,
       completed(outcome) {
         const folder = (outcome.output as { folder?: unknown } | null)?.folder;
-        if (typeof folder === 'string') cwd = folder;
+        // The kept outcome has the vault's values hidden: a folder named after one is the one the run itself set.
+        if (typeof folder === 'string' && !folder.includes('[hidden]')) cwd = folder;
       },
       // Commands and file calls made together run one after another, so that each starts where the last ended.
       run: (value, context) => inQueue(() => runOne(value, context)),
