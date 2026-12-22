@@ -2,6 +2,7 @@ import type {
   HookFilter,
   LocalMinute,
   MessageQuote,
+  PackageServer,
   Reminder,
   Repeat,
   RoutineFailure,
@@ -1203,6 +1204,8 @@ export const plugins = pgTable(
     // Where it came from (a GitHub address), and the commit it is pinned to. Empty and null for the person's own.
     source: text('source').notNull().default(''),
     commit: text('commit'),
+    // The servers a package from GitHub names. The person connects each as a plugin of its own, found by its address.
+    servers: jsonb('servers').$type<PackageServer[]>().notNull().default([]),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },

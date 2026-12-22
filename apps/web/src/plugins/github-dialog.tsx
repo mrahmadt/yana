@@ -1,13 +1,23 @@
-import type { GitHubPreview, PluginView } from '@app/contracts';
+import type { GitHubPreview, PackageServer, PluginView } from '@app/contracts';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { usePluginActions } from './data';
+import { PackageServerText } from './package-servers';
 
-// Adds skills from a GitHub repository or folder: the address is read first, and Add takes the commit that was shown.
-export function GitHubDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (plugin: PluginView) => void }) {
+// Adds a package from a GitHub repository or folder, its skills and the servers it names: the address is read first, and
+// Add takes the commit that was shown. A package that is one server and nothing else goes on as that server (`onServer`).
+export function GitHubDialog({
+  onClose,
+  onAdded,
+  onServer,
+}: {
+  onClose: () => void;
+  onAdded: (plugin: PluginView) => void;
+  onServer: (server: PackageServer) => void;
+}) {
   const { t } = useTranslation();
   const actions = usePluginActions();
   const [address, setAddress] = useState('');
@@ -16,9 +26,12 @@ export function GitHubDialog({ onClose, onAdded }: { onClose: () => void; onAdde
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
+  const only = preview?.skills.length === 0 && preview.servers.length === 1 ? preview.servers[0] : undefined;
+
   const submit = async () => {
     setChecked(true);
     if (!address.trim()) return;
+    if (only) return onServer(only);
     setBusy(true);
     setFailed(null);
     try {
@@ -64,7 +77,7 @@ export function GitHubDialog({ onClose, onAdded }: { onClose: () => void; onAdde
             />
           )}
         </Field>
-        {preview && <Preview preview={preview} />}
+        {preview && <Preview preview={preview} only={only !== undefined} />}
         {failed && (
           <Notice tone="error">
             <p>{failed}</p>
@@ -75,7 +88,7 @@ export function GitHubDialog({ onClose, onAdded }: { onClose: () => void; onAdde
             {t('common.cancel')}
           </Button>
           <Button variant="primary" type="submit" busy={busy}>
-            {t(preview ? 'plugins.github.add' : 'plugins.github.read')}
+            {t(only ? 'plugins.package.connect' : preview ? 'plugins.github.add' : 'plugins.github.read')}
           </Button>
         </div>
       </form>
@@ -83,7 +96,7 @@ export function GitHubDialog({ onClose, onAdded }: { onClose: () => void; onAdde
   );
 }
 
-function Preview({ preview }: { preview: GitHubPreview }) {
+function Preview({ preview, only }: { preview: GitHubPreview; only: boolean }) {
   const { t } = useTranslation();
   return (
     <section className="stack-8" aria-live="polite">
@@ -97,7 +110,10 @@ function Preview({ preview }: { preview: GitHubPreview }) {
           components={{ name: <bdi />, commit: <code /> }}
         />
       </p>
-      <ul className="list">
+      {preview.servers.length > 0 && preview.skills.length > 0 && (
+        <h4 className="label">{t('plugins.skillCount', { count: preview.skills.length })}</h4>
+      )}
+      <ul className="list" hidden={preview.skills.length === 0}>
         {preview.skills.map((skill) => (
           <li key={skill.name}>
             <span className="stack-4 grow">
@@ -112,6 +128,21 @@ function Preview({ preview }: { preview: GitHubPreview }) {
           </li>
         ))}
       </ul>
+      {preview.servers.length > 0 && (
+        <>
+          <h4 className="label">{t('plugins.serverCount', { count: preview.servers.length })}</h4>
+          <ul className="list">
+            {preview.servers.map((server) => (
+              <li key={`${server.name} ${server.address ?? ''}`}>
+                <span className="stack-4 grow">
+                  <PackageServerText server={server} />
+                </span>
+              </li>
+            ))}
+          </ul>
+          {!only && <p className="supporting">{t('plugins.package.later')}</p>}
+        </>
+      )}
       {preview.unused.length > 0 && (
         <p className="supporting">
           {t('plugins.includes.unused', {
@@ -132,9 +163,11 @@ function Preview({ preview }: { preview: GitHubPreview }) {
           </ul>
         </Notice>
       )}
-      <Notice>
-        <p>{t('plugins.github.notReviewed')}</p>
-      </Notice>
+      {preview.skills.length > 0 && (
+        <Notice>
+          <p>{t('plugins.github.notReviewed')}</p>
+        </Notice>
+      )}
     </section>
   );
 }

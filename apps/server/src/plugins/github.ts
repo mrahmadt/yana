@@ -10,8 +10,9 @@ import {
   type SkillInput,
   skillNameOf,
 } from '@app/contracts';
+import { MANIFESTS, objectIn, PACKAGE_SERVERS_MAX, packageName, packageServers, SERVER_FILES } from './package';
 
-// Reads skills from a GitHub repository at one commit, with no git client: GitHub's API for the commit and the file
+// Reads a plugin package (skills, and the servers it names) from a GitHub repository at one commit, with no git client: GitHub's API for the commit and the file
 // tree (about two requests, of the 60 an hour GitHub allows without a key), and its raw host for the files. Only these
 // two hosts, built here from the address's owner and repository; a redirect is not followed.
 
@@ -59,7 +60,8 @@ const UNUSED: [RegExp, string][] = [
   [/(^|\/)hooks(\/|\.json$)/, 'hooks'],
   [/(^|\/)agents\//, 'agents'],
   [/(^|\/)rules\//, 'rules'],
-  [/(^|\/)\.mcp\.json$/, 'servers'],
+  // Those of the package itself are read; these belong to folders inside it.
+  [/\/\.?mcp\.json$/, 'servers'],
 ];
 
 // `at`: the commit and folder that a preview read, to add exactly that; null to read the branch's newest commit.
@@ -125,7 +127,6 @@ export async function readGitHub(
     .filter((entry) => entry.path === 'SKILL.md' || entry.path.endsWith('/SKILL.md'))
     .map((entry) => entry.path.slice(0, -'SKILL.md'.length))
     .sort();
-  if (roots.length === 0) throw new GitHubProblem('No skill was found here: a skill is a folder with a SKILL.md file.');
 
   const problems: string[] = [];
   if (roots.length > PLUGIN_SKILLS_MAX) {
@@ -155,6 +156,26 @@ export async function readGitHub(
       return null;
     }
   };
+  // The package's own files: its manifest, and its list of servers (in the manifest, or in the file it names).
+  const own = async (path: string | undefined) => {
+    const file = inside.find((entry) => entry.path === path);
+    if (!file) return null;
+    const read = (file.size ?? 0) > GITHUB_FILE_MAX ? null : objectIn(asText(await raw(file.path)));
+    if (!read) problems.push(`${file.path} could not be read, so what it holds is left out.`);
+    return read;
+  };
+  const present = (path: string) => inside.some((entry) => entry.path === path);
+  const manifest = await own(MANIFESTS.find(present));
+  const named = manifest?.mcpServers;
+  const servers = packageServers(
+    named && typeof named === 'object'
+      ? { mcpServers: named }
+      : await own(typeof named === 'string' ? named.replace(/^\.\//, '') : SERVER_FILES.find(present)),
+  );
+  if (servers.length > PACKAGE_SERVERS_MAX) {
+    problems.push(`Only the first ${PACKAGE_SERVERS_MAX} of ${servers.length} servers are taken.`);
+    servers.length = PACKAGE_SERVERS_MAX;
+  }
   let total = 0;
   let count = 0;
   const skills: GitHubSkill[] = [];
@@ -219,15 +240,22 @@ export async function readGitHub(
       );
     skills.push({ name, description: body.description, instructions: body.instructions, files });
   }
-  if (skills.length === 0) throw new GitHubProblem(problems[0] ?? 'No skill could be taken from here.');
+  if (skills.length === 0 && !servers.some((server) => server.address))
+    throw new GitHubProblem(
+      problems[0] ??
+        (servers.length > 0
+          ? 'Yana cannot use the servers of this package, and it has no skill.'
+          : 'No skill or server was found here: a skill is a folder with a SKILL.md file.'),
+    );
   const source = `https://github.com/${owner}/${repo}${address.ref.length ? `/tree/${address.ref.map(encodeURIComponent).join('/')}` : ''}`;
   return {
-    name: (folder ? (folder.split('/').pop() ?? repo) : repo).slice(0, PLUGIN_NAME_MAX),
+    name: packageName(manifest) || (folder ? (folder.split('/').pop() ?? repo) : repo).slice(0, PLUGIN_NAME_MAX),
     publisher: owner,
     source,
     commit: sha,
     folder,
     skills,
+    servers,
     unused,
     problems,
   };

@@ -1,4 +1,4 @@
-import type { PluginView, ServerPreview } from '@app/contracts';
+import type { PackageServer, PluginView, ServerPreview } from '@app/contracts';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorText } from '../api';
@@ -9,12 +9,21 @@ import { ToolList } from './parts';
 import { SignInPanel } from './sign-in';
 
 // Adds a remote MCP server by its address, with one header for a key when it needs one, or a sign-in when it asks for
-// one. The server is read first; Add reads it again and keeps its tools as they are then.
-export function ServerDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (plugin: PluginView) => void }) {
+// one. The server is read first; Add reads it again and keeps its tools as they are then. `named`: one that a package
+// names, whose address stays as it is.
+export function ServerDialog({
+  named,
+  onClose,
+  onAdded,
+}: {
+  named?: PackageServer;
+  onClose: () => void;
+  onAdded: (plugin: PluginView) => void | Promise<void>;
+}) {
   const { t } = useTranslation();
   const actions = usePluginActions();
-  const [address, setAddress] = useState('');
-  const [headerName, setHeaderName] = useState('');
+  const [address, setAddress] = useState(named?.address ?? '');
+  const [headerName, setHeaderName] = useState(named?.header ?? '');
   const [headerValue, setHeaderValue] = useState('');
   const [preview, setPreview] = useState<ServerPreview | null>(null);
   // A finished sign-in, once the server asked for one.
@@ -22,7 +31,8 @@ export function ServerDialog({ onClose, onAdded }: { onClose: () => void; onAdde
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const keyed = headerName.trim() !== '' || headerValue.trim() !== '';
+  // The header a package names is no key by itself: without a value the server is asked as it is.
+  const keyed = (headerName.trim() !== '' && headerName !== named?.header) || headerValue.trim() !== '';
   const keyMissing = checked && keyed && (!headerName.trim() || !headerValue.trim());
   const changed = () => {
     setPreview(null);
@@ -43,7 +53,7 @@ export function ServerDialog({ onClose, onAdded }: { onClose: () => void; onAdde
     };
     try {
       if (!preview) setPreview(await actions.previewServer(input));
-      else if (!needsSignIn) onAdded(await actions.addServer(input));
+      else if (!needsSignIn) await onAdded(await actions.addServer(input));
     } catch (error) {
       setFailed(errorText(error));
     } finally {
@@ -52,7 +62,12 @@ export function ServerDialog({ onClose, onAdded }: { onClose: () => void; onAdde
   };
 
   return (
-    <Dialog open busy={busy} title={t('plugins.server.title')} onClose={onClose}>
+    <Dialog
+      open
+      busy={busy}
+      title={named ? t('plugins.package.connectLabel', { name: named.name }) : t('plugins.server.title')}
+      onClose={onClose}
+    >
       <form
         className="stack"
         onSubmit={(event) => {
@@ -62,7 +77,7 @@ export function ServerDialog({ onClose, onAdded }: { onClose: () => void; onAdde
       >
         <Field
           label={t('plugins.server.address')}
-          hint={t('plugins.server.addressHint')}
+          hint={named ? undefined : t('plugins.server.addressHint')}
           error={checked && !address.trim() ? t('plugins.skill.required') : null}
         >
           {(props) => (
@@ -75,6 +90,7 @@ export function ServerDialog({ onClose, onAdded }: { onClose: () => void; onAdde
               autoCapitalize="none"
               maxLength={500}
               disabled={busy}
+              readOnly={named !== undefined}
               value={address}
               onChange={(event) => {
                 setAddress(event.target.value);
