@@ -14,7 +14,7 @@ const socket = (process.env.DOCKER_HOST ?? 'unix:///var/run/docker.sock').replac
 
 describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
   const api = docker(socket);
-  const service = computers(api, installationOf(`test-${randomUUID()}`));
+  const service = computers(api, installationOf(`test-${randomUUID()}`), undefined, { httpSecrets: true });
   const space = randomUUID();
   const a = randomUUID();
   const b = randomUUID();
@@ -386,6 +386,98 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     // A Chrome that does not answer is restarted, its tabs opened again.
     await run('pkill -STOP -o -x chrome || pkill -STOP -o -x chromium');
     expect(await service.browser(a, { tool: 'read' })).toMatchObject({ ok: true, restarted: true });
+  });
+
+  it('types a value of the vault into the focused field, from outside the computer, with the site checked', async () => {
+    await service.ensure(a, spec);
+    const run = (command: string) =>
+      service.run(a, { runId: randomUUID(), command, cwd: '/home/yana', timeoutSeconds: 30, timeZone: 'UTC' });
+    const PASSWORD = 'S3cret!vault-pass';
+    const form = `<meta charset="utf-8"><title>Sign in</title><form onsubmit="return false">
+      <label>User <input id=user type=email></label><label>Password <input id=pw type=password></label>
+      <label>Region <select id=region><option>Jeddah<option>Riyadh</select></label>
+      <label>Locked <input id=locked type=password readonly></label>
+      <pin-box></pin-box><button id=check>Check</button><label>Seen <input id=out size=90></label></form>
+      <script>
+        const seen = [];
+        for (const name of ['input', 'change']) pw.addEventListener(name, () => seen.push(name));
+        customElements.define('pin-box', class extends HTMLElement { connectedCallback() {
+          this.attachShadow({ mode: 'open' }).innerHTML = '<label>PIN <input id=pin type=password></label>'; } });
+        check.onclick = () => { out.value =
+          'user ' + user.value + ' pw ' + pw.value.length + ' region ' + region.value + ' pin ' +
+          document.querySelector('pin-box').shadowRoot.getElementById('pin').value.length + ' events ' + seen.join(','); };
+      </script>`;
+    const write = (name: string, html: string) => `cat > ~/login/${name} <<'EOF'\n${html}\nEOF\n`;
+    await run(
+      `mkdir -p ~/login && ${write('form.html', form)}${write('mid.html', '<title>Mid</title><iframe src="form.html" width=900 height=300></iframe>')}${write('index.html', '<title>Top</title><h1>Welcome</h1><iframe src="mid.html" width=950 height=350></iframe>')}${write('outer.html', '<title>Outer</title><iframe src="http://127.0.0.1:8771/form.html" width=900 height=300></iframe>')}(setsid python3 -m http.server 8771 -d ~/login >/dev/null 2>&1 &); (setsid python3 -m http.server 8772 -d ~/login >/dev/null 2>&1 &); sleep 1`,
+    );
+    const sites = ['http://127.0.0.1:8771'];
+    const refs = (page: string | undefined) => (name: string) =>
+      new RegExp(`"${name}"[^\\n]*ref=(e\\d+)`).exec(page ?? '')?.[1] ?? `no ${name}`;
+    const secret = (ref: string, value: string, hidden: boolean) => ({
+      kind: 'secret' as const,
+      ref,
+      value,
+      sites,
+      hidden,
+    });
+
+    // Two frames down, and through an open shadow root.
+    const opened = await service.browser(a, { tool: 'open', url: 'http://127.0.0.1:8771/' });
+    let ref = refs(opened.page);
+    const filled = await service.browser(a, {
+      tool: 'act',
+      steps: [
+        secret(ref('User'), 'omar@example.com', false),
+        secret(ref('Password'), PASSWORD, true),
+        secret(ref('Region'), 'riyadh', false),
+        secret(ref('PIN'), '4711', true),
+        { kind: 'click', ref: ref('Check') },
+      ],
+    });
+    expect(filled).toMatchObject({ ok: true, completed: 5 });
+    expect(filled.targets?.[1]).toMatchObject({ name: 'Password', secret: true });
+    expect(filled.page).toContain('user omar@example.com pw 17 region Riyadh pin 4 events input,change');
+    expect(filled.page).not.toContain(PASSWORD);
+
+    // The wrong kind of box, and a box that cannot be typed into: nothing is typed.
+    ref = refs(filled.page);
+    for (const [step, said] of [
+      [secret(ref('User'), PASSWORD, true), 'only into a password box'],
+      [secret(ref('Password'), 'omar@example.com', false), 'text, email or phone box'],
+      [secret(ref('Region'), 'Dammam', false), 'no option'],
+      [secret(ref('Locked'), PASSWORD, true), 'read-only'],
+    ] as const) {
+      const refused = await service.browser(a, { tool: 'act', steps: [step] });
+      expect(refused).toMatchObject({ ok: false, completed: 0, uncertain: false });
+      expect(refused.error).toContain(said);
+    }
+
+    // The same form on another address: refused, with the address named.
+    const other = await service.browser(a, { tool: 'open', url: 'http://127.0.0.1:8772/form.html' });
+    const wrong = await service.browser(a, {
+      tool: 'act',
+      steps: [secret(refs(other.page)('Password'), PASSWORD, true), { kind: 'click', ref: refs(other.page)('Check') }],
+    });
+    expect(wrong).toMatchObject({ ok: false, completed: 0, uncertain: false });
+    expect(wrong.error).toContain('This page is on 127.0.0.1:8772, and the login is for 127.0.0.1:8771');
+    const still = await service.browser(a, { tool: 'act', steps: [{ kind: 'click', ref: refs(wrong.page)('Check') }] });
+    expect(still.page).toContain(' pw 0 ');
+
+    // A frame of the login's site inside a page of another site (a process of its own in Chrome).
+    const outer = await service.browser(a, { tool: 'open', url: 'http://localhost:8771/outer.html' });
+    const inFrame = await service.browser(a, {
+      tool: 'act',
+      steps: [secret(refs(outer.page)('Password'), PASSWORD, true), { kind: 'click', ref: refs(outer.page)('Check') }],
+    });
+    expect(inFrame).toMatchObject({ ok: true, completed: 2 });
+    expect(inFrame.page).toContain(' pw 17 ');
+
+    // The value is on no command line and in no file of the computer.
+    const looked = await run(
+      'ps -eo args | grep -c "S3cret[!]vault"; sudo grep -rl "S3cret[!]vault" /tmp /home/yana /run 2>/dev/null | wc -l',
+    );
+    expect(looked.output).toBe('0\n0\n');
   });
 
   it('removes everything of an assistant, then the space folder', async () => {
