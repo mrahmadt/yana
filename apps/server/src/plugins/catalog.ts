@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { pluginCatalog } from '../db/schema';
+import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
 import { serverAddress } from './mcp';
 
@@ -35,6 +36,7 @@ export function parseCatalog(data: unknown): CatalogPlugin[] | null {
 @Injectable()
 export class PluginCatalogService implements OnApplicationShutdown {
   private readonly logger = new Logger('PluginCatalog');
+  private off = false;
   private plugins: CatalogPlugin[] | null = null;
   private fetchedAt = 0;
   private triedAt = 0;
@@ -45,6 +47,7 @@ export class PluginCatalogService implements OnApplicationShutdown {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(SettingsStore) private readonly settings: SettingsStore,
   ) {}
 
   // Loads the saved copy and starts the refresh timer. The first download runs in the background.
@@ -53,16 +56,30 @@ export class PluginCatalogService implements OnApplicationShutdown {
     const [row] = await this.db.select().from(pluginCatalog).where(eq(pluginCatalog.id, 1));
     this.plugins = row ? parseCatalog(row.data) : null;
     if (row && this.plugins) this.fetchedAt = row.fetchedAt.getTime();
+    this.off = ((await this.settings.get()).plugins as { off?: boolean } | null)?.off === true;
     const tick = () => {
-      if (Date.now() - this.fetchedAt >= DAY_MS) void this.refresh();
+      if (!this.off && Date.now() - this.fetchedAt >= DAY_MS) void this.refresh();
     };
     tick();
     this.timer = setInterval(tick, HOUR_MS);
     this.timer.unref();
   }
 
+  isOff(): boolean {
+    return this.off;
+  }
+
+  // Off: nothing is downloaded and Browse shows nothing. Plugins that people added stay, and the last copy still says
+  // how their servers sign in.
+  async turn(off: boolean): Promise<void> {
+    await this.settings.update({ plugins: { off } });
+    this.off = off;
+    if (!off && Date.now() - this.fetchedAt >= DAY_MS) void this.refresh();
+  }
+
   // What Browse shows. Without a copy the download is tried now, at most once a minute.
   async read(): Promise<PluginCatalog> {
+    if (this.off) return { plugins: null, off: true };
     if (!this.plugins && (this.running || Date.now() - this.triedAt >= MINUTE_MS)) await this.refresh();
     return { plugins: this.plugins };
   }

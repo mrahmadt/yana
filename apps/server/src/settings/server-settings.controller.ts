@@ -2,6 +2,7 @@ import {
   ComputerSettingsSchema,
   EffortSettingsSchema,
   MemorySettingsSchema,
+  PluginSettingsSchema,
   SearchSettingsInputSchema,
   type ServerUsage,
   UsagePeriodSchema,
@@ -57,6 +58,17 @@ export class ServerSettingsController {
   @HttpCode(204)
   async saveComputers(@Body() body: unknown) {
     await this.service.saveComputers(parseBody(ComputerSettingsSchema, body));
+  }
+
+  @Get('plugins')
+  plugins() {
+    return this.service.plugins();
+  }
+
+  @Put('plugins')
+  @HttpCode(204)
+  async savePlugins(@Body() body: unknown) {
+    await this.service.savePlugins(parseBody(PluginSettingsSchema, body));
   }
 
   @Get('search')

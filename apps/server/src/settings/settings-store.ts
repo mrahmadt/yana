@@ -6,6 +6,8 @@ import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 
 export type SettingsRow = typeof serverSettings.$inferSelect;
+// The name of the sealed GitHub key that plugins are read with.
+export const GITHUB_KEY = 'plugins.github';
 type SettingsUpdate = Partial<Omit<typeof serverSettings.$inferInsert, 'id'>>;
 
 // The server's settings row and its sealed secrets.
