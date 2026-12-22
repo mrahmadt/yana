@@ -1230,7 +1230,7 @@ describe('background jobs', () => {
     expect(fake.runs.at(-1)).toMatchObject({ job: true, timeoutSeconds: 3 });
     expect(reply.tools[0]).toMatchObject({
       status: 'done',
-      summary: 'Running in the background: `long build`',
+      summary: 'In the background: `long build`',
       computer: { exitCode: null, output: 'started\n', job: { state: 'running' } },
     });
     expect(told()).toContain('You get a new turn with its result');
@@ -1309,6 +1309,38 @@ describe('background jobs', () => {
     const lost = await followUp(chat);
     expect(lost.notice).toMatchObject({ jobId: next.id, ended: 'lost', exitCode: null });
     expect(ai.requests.at(-1)?.messages.at(-1)?.content).toContain('was lost');
+    expect(ai.requests.at(-1)?.messages.at(-1)?.content).toContain('ask whether to run it again');
+  });
+
+  it('tells each of two jobs that end together once, also when one stops as it is looked at', async () => {
+    const chat = await newChat('Fares');
+    ai.script.push({
+      calls: ['long a', 'long b', 'long c'].map((command) => ({
+        name: 'computer_run',
+        args: { command, background: true },
+      })),
+    });
+    const reply = await chat.ended(await chat.send('Start them.'));
+    const [a, b, c] = reply.tools.map((call) => call.computer?.job?.id ?? '');
+    setJob(a ?? '', { state: 'done', code: 0, output: 'one' });
+    setJob(b ?? '', { state: 'done', code: 0, output: 'two' });
+    const [stopped] = await Promise.all([owner.post(`/api/computer-jobs/${c}/stop`), look()]);
+    expect(stopped.status).toBe(204);
+    await look();
+    await vi.waitFor(
+      async () => {
+        const list = await all(chat);
+        if (list.at(-1)?.routine || list.at(-1)?.status === 'streaming') throw new Error('Not answered yet');
+        const told = list.flatMap((message) => (message.routine?.kind === 'job' ? [message.routine.command] : []));
+        expect(told.toSorted()).toEqual(['long a', 'long b']);
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+    expect((await chat.replyOf(reply.id))?.tools.map((call) => call.computer?.job?.state)).toEqual([
+      'done',
+      'done',
+      'stopped',
+    ]);
   });
 });
 
