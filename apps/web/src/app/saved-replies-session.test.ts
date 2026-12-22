@@ -13,6 +13,9 @@ vi.mock('../hooks', () => ({
   useSetupStatus: () => ({ data: { state: 'finished' } }),
 }));
 
+// The account menu reads the saved theme.
+vi.stubGlobal('localStorage', { getItem: () => null });
+
 beforeAll(() => startI18n(['en']));
 
 it('never renders cached saved replies for a new sign-in while the new account is loading or mismatched', () => {
