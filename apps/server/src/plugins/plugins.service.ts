@@ -1,4 +1,4 @@
-import { type OwnPluginInput, PLUGINS_MAX, type PluginView, type ToolRule } from '@app/contracts';
+import { type OwnPluginInput, PLUGINS_MAX, type PluginView, type QuestionAnswer, type ToolRule } from '@app/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../db';
@@ -307,6 +307,10 @@ export class PluginsService {
     if (row.signIn) return (await this.signIns.accountAccess(row.id)) ?? { headers: {} };
     return { headers: row.headers ? this.box.openJson<Headers>(row.headers) : {} };
   }
+
+  // The person's answer to a server's question, as it waits in the database.
+  sealAnswer = (answer: QuestionAnswer): string => this.box.sealJson(answer);
+  openAnswer = (sealed: string): QuestionAnswer => this.box.openJson<QuestionAnswer>(sealed);
 
   // The key values and tokens of the accounts of the servers an assistant uses, to take out of what tools give the
   // model.
