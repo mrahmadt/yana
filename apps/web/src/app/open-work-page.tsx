@@ -309,19 +309,21 @@ export function OpenWorkList({
           <div id="open-work-done" className="card open-work-group">
             <Disclosure
               label={t('openWork.done', { count: done.length })}
-              action={
-                <>
-                  <Button
-                    id="open-work-clear"
-                    variant="danger-outline"
-                    disabled={busy}
-                    onClick={() => onChange({ kind: 'clear' })}
-                  >
-                    <Trash2 size={16} aria-hidden="true" />
-                    {t('openWork.clearDone')}
-                  </Button>
-                  {failedLine('clear')}
-                </>
+              action={(open) =>
+                open && (
+                  <>
+                    <Button
+                      id="open-work-clear"
+                      variant="danger-outline"
+                      disabled={busy}
+                      onClick={() => onChange({ kind: 'clear' })}
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
+                      {t('openWork.clearDone')}
+                    </Button>
+                    {failedLine('clear')}
+                  </>
+                )
               }
             >
               <ul className="list open-work-list">{done.map(row)}</ul>

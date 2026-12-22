@@ -4822,8 +4822,7 @@ a.file-row-name:hover {
 }
 
 @media (pointer: coarse) {
-  .open-work-item > .check,
-  .open-work-head {
+  .open-work-item > .check {
     min-block-size: var(--control-touch-target);
   }
 }
@@ -4855,6 +4854,12 @@ a.file-row-name:hover {
   align-items: center;
   min-block-size: var(--control-height);
   box-sizing: content-box;
+}
+
+@media (pointer: coarse) {
+  .open-work-head {
+    min-block-size: var(--control-touch-target);
+  }
 }
 
 .card.open-work-group .stack {
