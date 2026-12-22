@@ -65,6 +65,17 @@ export function gitHubAddress(text: string): GitHubAddress | null {
 }
 
 type Fetch = typeof fetch;
+// Requests to GitHub with the admin's key, when there is one, on its API only: that is what GitHub counts, and a file that
+// only the key can read stays unread. A key that GitHub no longer takes is left out, as if there was none.
+export function gitHubFetch(key: () => Promise<string | null>, http: Fetch = fetch): Fetch {
+  return (async (url: string, init?: RequestInit) => {
+    const found = url.startsWith('https://api.github.com/') ? await key() : null;
+    if (!found) return http(url, init);
+    const response = await http(url, { ...init, headers: { ...init?.headers, authorization: `Bearer ${found}` } });
+    return response.status === 401 ? http(url, init) : response;
+  }) as Fetch;
+}
+
 type TreeEntry = { path: string; mode: string; type: string; size?: number };
 
 // The parts of a package that Yana does not use, by the names the plugin layouts give them.
@@ -109,7 +120,9 @@ async function openGitHub(address: GitHubAddress, at: GitHubAt | null, http: Fet
       throw new GitHubProblem('GitHub could not be reached. Try again later.');
     });
     if (response.status === 403 || response.status === 429)
-      throw new GitHubProblem('GitHub refused for now: it allows a few reads an hour without a key. Try again later.');
+      throw new GitHubProblem(
+        'GitHub refused for now: it limits how much this server may read in an hour. Try again later, or ask the admin to add a GitHub key in the plugin settings.',
+      );
     return response;
   };
   // The commit: the one given (Add, after the preview), or the branch's. A branch with "/" in its name is tried by its

@@ -80,6 +80,7 @@ export const SERVER_PAGES: Page[] = [
   { path: 'search', label: 'settings.pages.server.search', icon: Globe },
   { path: 'effort', label: 'settings.pages.server.effort', icon: Gauge },
   { path: 'computers', label: 'settings.pages.server.computers', icon: Laptop },
+  { path: 'plugins', label: 'settings.pages.server.plugins', icon: Blocks },
   { path: 'places', label: 'settings.pages.server.places', icon: MapPin },
   { path: 'remote', label: 'settings.pages.server.remote', icon: RadioTower },
   { path: 'backups', label: 'settings.pages.server.backups', icon: DatabaseBackup },
