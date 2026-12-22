@@ -85,6 +85,8 @@ export type PluginView = {
   commit: string | null;
   // A package that was added from the catalog, whose versions it follows.
   listed?: true;
+  // Why the catalog blocks it: assistants do not use it.
+  blocked?: string;
   skills: PluginSkillView[];
   // The servers a package from GitHub names.
   servers?: PackageServer[];

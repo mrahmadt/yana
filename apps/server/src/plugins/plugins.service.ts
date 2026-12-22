@@ -6,7 +6,7 @@ import {
   type QuestionAnswer,
   type ToolRule,
 } from '@app/contracts';
-import { Inject, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import {
@@ -21,6 +21,7 @@ import {
 } from '../db/schema';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
+import { PluginCatalogService } from './catalog';
 import { type Access, type Headers, type ServerTool, slugFor } from './mcp';
 import { type SignedIn, SignInService } from './sign-in';
 import type { SkillLine } from './skills';
@@ -45,7 +46,16 @@ export class PluginsService {
     @Inject(DB) private readonly db: Db,
     @Inject(SECRET_BOX) private readonly box: SecretBox,
     @Inject(SignInService) private readonly signIns: SignInService,
+    @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
   ) {}
+
+  // Why the catalog blocks a plugin of a person: a package by its place on GitHub, a server by its address.
+  private blocked(row: { kind: string; source: string }, server?: string | null): string | undefined {
+    return this.catalog.blockedReason({
+      ...(row.kind === 'github' && { source: row.source }),
+      ...(server && { server }),
+    });
+  }
 
   // `id`: only that plugin.
   async list(userId: string, db: Reader = this.db, id?: string): Promise<PluginView[]> {
@@ -110,8 +120,10 @@ export class PluginsService {
       : [];
     return rows.map((row) => {
       const server = servers.find((each) => each.pluginId === row.id);
+      const blocked = this.blocked(row, server?.address);
       return {
         ...this.view(row, skills, uses),
+        ...(blocked && { blocked }),
         ...(server && {
           server: {
             address: server.address,
@@ -217,9 +229,10 @@ export class PluginsService {
   // server's accounts it is not blocked on (oldest first) and its rule there. A tool blocked on every account is left
   // out.
   async serverTools(assistantId: string, db: Pick<Db, 'select'> = this.db) {
-    const tools = await db
+    const found = await db
       .select({
         id: pluginTools.id,
+        address: pluginServers.address,
         pluginId: plugins.id,
         plugin: plugins.name,
         slug: plugins.slug,
@@ -229,9 +242,13 @@ export class PluginsService {
       })
       .from(pluginTools)
       .innerJoin(plugins, eq(plugins.id, pluginTools.pluginId))
+      .innerJoin(pluginServers, eq(pluginServers.pluginId, plugins.id))
       .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, plugins.id))
       .where(and(eq(assistantPlugins.assistantId, assistantId), sql`${pluginTools.leftOut} is null`))
       .orderBy(asc(plugins.slug), asc(pluginTools.name));
+    const tools = found.flatMap(({ address, ...tool }) =>
+      this.catalog.blockedReason({ server: address }) ? [] : [tool],
+    );
     if (tools.length === 0) return [];
     const accounts = await db
       .select({ id: pluginAccounts.id, pluginId: pluginAccounts.pluginId, label: pluginAccounts.label })
@@ -279,8 +296,8 @@ export class PluginsService {
     );
   }
 
-  // An account of a server as a call reaches it (no id: its oldest): only while the server is the person's and the
-  // assistant uses it. Null otherwise.
+  // An account of a server as a call reaches it (no id: its oldest): only while the server is the person's, the
+  // assistant uses it and the catalog does not block it. Null otherwise.
   async accountFor(
     userId: string,
     assistantId: string,
@@ -310,7 +327,7 @@ export class PluginsService {
       )
       .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id))
       .limit(1);
-    if (!row) return null;
+    if (!row || this.catalog.blockedReason({ server: row.address })) return null;
     return { address: row.address, access: await this.accessOf(row) };
   }
 
@@ -371,7 +388,14 @@ export class PluginsService {
       .orderBy(asc(pluginAccounts.createdAt), asc(pluginAccounts.id))
       .limit(1);
     if (!row) return null;
+    this.refuseBlocked({ server: row.address });
     return { address: row.address, access: await this.accessOf(row) };
+  }
+
+  // Refuses, with why, what the catalog blocks.
+  refuseBlocked(plugin: { server?: string; source?: string }): void {
+    const reason = this.catalog.blockedReason(plugin);
+    if (reason) throw new ForbiddenException(`The plugin catalog blocks this plugin. ${reason}`);
   }
 
   // A new sign-in of an account (its sign-in expired, or it had a key): its key is no longer sent.
@@ -693,12 +717,20 @@ export class PluginsService {
 
   // The skills an assistant uses, by name then id, as the instructions list them.
   async skillLines(assistantId: string, db: Pick<Db, 'select'> = this.db): Promise<SkillLine[]> {
-    return db
-      .select({ id: pluginSkills.id, name: pluginSkills.name, description: pluginSkills.description })
+    const rows = await db
+      .select({
+        id: pluginSkills.id,
+        name: pluginSkills.name,
+        description: pluginSkills.description,
+        kind: plugins.kind,
+        source: plugins.source,
+      })
       .from(pluginSkills)
+      .innerJoin(plugins, eq(plugins.id, pluginSkills.pluginId))
       .innerJoin(assistantPlugins, eq(assistantPlugins.pluginId, pluginSkills.pluginId))
       .where(eq(assistantPlugins.assistantId, assistantId))
       .orderBy(asc(pluginSkills.name), asc(pluginSkills.id));
+    return rows.flatMap(({ kind, source, ...line }) => (this.blocked({ kind, source }) ? [] : [line]));
   }
 
   // One skill as an assistant loads it: only while the skill's plugin is the person's and the assistant uses it.
@@ -707,6 +739,8 @@ export class PluginsService {
       .select({
         id: pluginSkills.id,
         commit: plugins.commit,
+        kind: plugins.kind,
+        source: plugins.source,
         name: pluginSkills.name,
         instructions: pluginSkills.instructions,
         files: pluginSkills.files,
@@ -718,8 +752,9 @@ export class PluginsService {
         and(eq(assistantPlugins.pluginId, plugins.id), eq(assistantPlugins.assistantId, assistantId)),
       )
       .where(and(eq(pluginSkills.id, skillId), eq(plugins.userId, userId)));
+    if (!row || this.blocked(row)) return null;
     // The version of its files: a skill's files change only with a new commit.
-    return row ? { ...row, version: `${row.id}@${row.commit ?? ''}` } : null;
+    return { ...row, version: `${row.id}@${row.commit ?? ''}` };
   }
 
   // A skill of another plugin of the assistant with one of these names.

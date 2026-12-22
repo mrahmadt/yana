@@ -796,6 +796,10 @@ export default interface Resources {
         "title": "Assistants"
       },
       "back": "Back to Plugins",
+      "blocked": {
+        "short": "Blocked",
+        "text": "The plugin catalog blocks this plugin, so your assistants do not use it. Nothing was deleted."
+      },
       "browse": {
         "all": "All categories",
         "category": "Category",
