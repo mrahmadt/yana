@@ -20,7 +20,7 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { More } from '../chat/attachments';
 import { ChatEvents } from '../chat/events';
 import type { Config } from '../config';
@@ -152,7 +152,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     return found;
   }
 
-  // A group of this person. Its files are described while one of its members describes files;
+  // A group of this person. Its files are described while one of its members describes files.
   private async groupOf(userId: string, groupId: string): Promise<{ describeFiles: boolean }> {
     const [found] = await this.db
       .select({ id: groups.id })
@@ -210,7 +210,6 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     origin: 'files' | 'chat' | 'assistant' = 'files',
   ): Promise<FileView> {
     const whose = ownerOf(owner);
-    const assistantId = 'assistantId' in whose ? whose.assistantId : null;
     const assistant =
       'groupId' in whose
         ? await this.groupOf(userId, whose.groupId)
