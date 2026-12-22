@@ -175,7 +175,11 @@ describe('GitHub Copilot connection', () => {
       system: '',
       messages: [
         { role: 'user' as const, content: 'Remember x' },
-        { role: 'assistant' as const, content: '', tools: [{ name: 'remember', result: 'Saved to memory: x' }] },
+        {
+          role: 'assistant' as const,
+          content: '',
+          tools: [{ name: 'remember', input: { content: 'x' }, result: 'Saved to memory: x' }],
+        },
         { role: 'user' as const, content: 'Thanks' },
       ],
       tools: { remember: { description: 'Save.', input: z.object({ content: z.string() }), run: async () => ({}) } },

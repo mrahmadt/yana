@@ -654,16 +654,54 @@ describe('streamReply', () => {
     expect(names(calls[1])).toEqual(['web_search', 'web_fetch']);
   });
 
-  it('gives earlier tool calls as calls when tools are offered, and leaves them out when not', async () => {
+  it('tells earlier tool calls in words when tools are offered, and leaves them out when not', async () => {
     const { fetch, calls } = stubFetch(() => textReply('Yes.'));
     const messages = [
       { role: 'user' as const, content: 'Remember x' },
       {
         role: 'assistant' as const,
         content: 'Saved.',
-        tools: [{ id: 'c1', name: 'remember', result: 'Saved to memory: x' }],
+        tools: [
+          { id: 'c1', name: 'remember', result: 'Saved to memory: x' },
+          { id: 'c2', name: 'web_fetch', result: 'Read example.com' },
+        ],
       },
       { role: 'user' as const, content: 'Did you?' },
+    ];
+    const remember = { description: 'Save.', input: z.object({ content: z.string() }), run: async () => ({}) };
+    for await (const _ of streamReply(server, 'test-model', { system: '', messages, tools: { remember } }, { fetch })) {
+    }
+    // Never as a call with an empty input, which a model copies.
+    expect(bodyOf(calls[0]).messages).toEqual([
+      { role: 'system', content: '' },
+      { role: 'user', content: 'Remember x' },
+      {
+        role: 'assistant',
+        content:
+          '(What I did with my tools then; their inputs and full results are not kept:\n- remember: Saved to memory: x\n- web_fetch: Read example.com)\n\nSaved.',
+      },
+      { role: 'user', content: 'Did you?' },
+    ]);
+    for await (const _ of streamReply(server, 'test-model', { system: '', messages }, { fetch })) {
+    }
+    expect(bodyOf(calls[1]).messages).toEqual([
+      { role: 'system', content: '' },
+      { role: 'user', content: 'Remember x' },
+      { role: 'assistant', content: 'Saved.' },
+      { role: 'user', content: 'Did you?' },
+    ]);
+  });
+
+  it('gives an earlier call as a call when its input was kept', async () => {
+    const { fetch, calls } = stubFetch(() => textReply('Yes.'));
+    const messages = [
+      { role: 'user' as const, content: 'Remember x' },
+      {
+        role: 'assistant' as const,
+        content: '',
+        tools: [{ name: 'remember', input: { content: 'x' }, result: '{"ok":true}' }],
+      },
+      { role: 'user' as const, content: 'Go on' },
     ];
     const remember = { description: 'Save.', input: z.object({ content: z.string() }), run: async () => ({}) };
     for await (const _ of streamReply(server, 'test-model', { system: '', messages, tools: { remember } }, { fetch })) {
@@ -674,19 +712,12 @@ describe('streamReply', () => {
       {
         role: 'assistant',
         content: null,
-        tool_calls: [{ id: 'y00000000', type: 'function', function: { name: 'remember', arguments: '{}' } }],
+        tool_calls: [
+          { id: 'y00000000', type: 'function', function: { name: 'remember', arguments: '{"content":"x"}' } },
+        ],
       },
-      { role: 'tool', tool_call_id: 'y00000000', content: 'Saved to memory: x' },
-      { role: 'assistant', content: 'Saved.' },
-      { role: 'user', content: 'Did you?' },
-    ]);
-    for await (const _ of streamReply(server, 'test-model', { system: '', messages }, { fetch })) {
-    }
-    expect(bodyOf(calls[1]).messages).toEqual([
-      { role: 'system', content: '' },
-      { role: 'user', content: 'Remember x' },
-      { role: 'assistant', content: 'Saved.' },
-      { role: 'user', content: 'Did you?' },
+      { role: 'tool', tool_call_id: 'y00000000', content: '{"ok":true}' },
+      { role: 'user', content: 'Go on' },
     ]);
   });
 
