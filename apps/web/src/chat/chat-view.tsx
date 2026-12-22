@@ -830,7 +830,7 @@ export function ChatView({
                                       message.tools.some((call) => call.name === 'ask_assistant') &&
                                       chat.chatId && <AskCost chatId={chat.chatId} message={message} />}
                                     {/* A background ask's end: its answer is folded in its line, which has its own links. */}
-                                    {message.routine?.kind !== 'answered' && (
+                                    {message.routine?.kind !== 'answered' && message.routine?.kind !== 'job' && (
                                       <ReplyActions
                                         message={message}
                                         scope={group ? null : { userId: me.user.id, spaceId }}
@@ -1125,7 +1125,9 @@ export function Reply({
   };
   // A background ask that ended shows as its line, with the answer folded under it, not as text of its own.
   const answered = message.routine?.kind === 'answered' ? message.routine : null;
-  const pieces = answered ? [] : replyPieces(message.text, message.tools);
+  // So does a background job, with its command and the end of its output.
+  const job = message.routine?.kind === 'job' ? message.routine : null;
+  const pieces = answered || job ? [] : replyPieces(message.text, message.tools);
   const { shownWith, folded } = pictureGalleries(message);
   // For a Needs you card: the newest picture of the screen that the reply took before it.
   const shots = new Map<string, string>();
@@ -1284,6 +1286,27 @@ export function Reply({
             }}
           />
           {answered.failed && <li className="tool-line-query supporting">{answered.failed}</li>}
+        </ul>
+      )}
+      {job && (
+        <ul className="tool-lines">
+          <CallLine
+            call={{
+              id: job.jobId,
+              name: 'computer_run',
+              offset: 0,
+              status: 'done',
+              summary: t(
+                job.ended === 'lost'
+                  ? 'chat.job.lost'
+                  : job.ended || job.exitCode !== 0
+                    ? 'chat.job.failed'
+                    : 'chat.job.finished',
+                { command: `\`${shortTask(job.command)}\`` },
+              ),
+              computer: { command: job.command, exitCode: job.exitCode, output: job.output, ended: job.ended },
+            }}
+          />
         </ul>
       )}
       {message.routine?.kind === 'work' && (
@@ -1709,6 +1732,7 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   vault_keys: KeyRound,
   vault_request: KeyRound,
   computer_run: SquareTerminal,
+  computer_jobs: SquareTerminal,
   screen_look: Eye,
   screen_act: MousePointerClick,
   browser_open: Globe,
@@ -1965,6 +1989,26 @@ function ReminderAction({ action }: { action: NonNullable<ToolCall['reminder']> 
   );
 }
 
+// How long a background job has run, kept up to date.
+function JobTime({ since }: { since: string }) {
+  const { t } = useTranslation();
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 20_000);
+    return () => clearInterval(timer);
+  }, []);
+  const minutes = Math.max(0, Math.floor((now - Date.parse(since)) / 60_000));
+  return (
+    <>
+      {minutes < 1
+        ? t('chat.job.justStarted')
+        : minutes < 60
+          ? t('chat.job.minutes', { minutes })
+          : t('chat.job.hours', { hours: Math.floor(minutes / 60), minutes: minutes % 60 })}
+    </>
+  );
+}
+
 function CallLine({
   call,
   pictures: picturesShown = 'open',
@@ -1976,7 +2020,8 @@ function CallLine({
   // A call that was not allowed (denied, stopped, replaced by a message, expired) is not an error: a muted sign says so.
   // So is an assistant that the person chose not to wait for. A server may finish its call though the person declined
   // its question.
-  const background = call.ask?.background;
+  const job = call.computer?.job;
+  const background = call.ask?.background ?? job;
   const refused = Boolean(
     (call.approval?.decision &&
       !(call.approval.question && call.status === 'done') &&
@@ -1987,7 +2032,7 @@ function CallLine({
   );
   // A command that ran but did not succeed is marked as a failure, though the reply goes on.
   const command = call.status === 'running' ? undefined : call.computer;
-  const commandFailed = Boolean(command && (command.exitCode !== 0 || command.ended));
+  const commandFailed = Boolean(command && !job && (command.exitCode !== 0 || command.ended));
   // A file the assistant wrote or edited on its computer opens to what changed.
   const changed = call.status === 'done' ? call.computerFile : undefined;
   // A screen tool's picture: under the line for a look, behind Screen for actions.
@@ -2056,7 +2101,10 @@ function CallLine({
     setStopping(true);
     setStopProblem(null);
     try {
-      await api('POST', `/api/background-asks/${encodeURIComponent(background.id)}/stop`);
+      await api(
+        'POST',
+        job ? `/api/computer-jobs/${job.id}/stop` : `/api/background-asks/${encodeURIComponent(background.id)}/stop`,
+      );
     } catch (cause) {
       setStopProblem(errorText(cause));
     } finally {
@@ -2122,12 +2170,20 @@ function CallLine({
           )}
           {background?.state === 'running' && (
             <>
+              {job && (
+                <>
+                  {' · '}
+                  <JobTime since={job.startedAt} />
+                </>
+              )}
               {' · '}
               <button
                 type="button"
                 className="link-button"
                 disabled={stopping}
-                aria-label={t('chat.background.stopLabel', { name: call.ask?.name ?? '' })}
+                aria-label={
+                  job ? t('chat.job.stopLabel') : t('chat.background.stopLabel', { name: call.ask?.name ?? '' })
+                }
                 onClick={() => void stopBackground()}
               >
                 {stopping ? t('chat.background.stopping') : t('chat.background.stop')}
@@ -2144,6 +2200,12 @@ function CallLine({
             <>
               {' · '}
               {t('chat.background.stopped')}
+            </>
+          )}
+          {job && (job.state === 'done' || job.state === 'failed') && (
+            <>
+              {' · '}
+              {t(job.state === 'done' ? 'chat.job.done' : 'chat.job.notDone')}
             </>
           )}
           {call.ask && !call.ask.left && spaceId && (
@@ -2244,7 +2306,9 @@ function CallLine({
                   command.ended === 'stopped' && t('chat.commandStopped'),
                   command.ended === 'toolarge' && t('chat.commandTooLarge'),
                   command.ended === 'unknown' && t('chat.commandUnknown'),
-                  command.exitCode === null && !command.ended && t('chat.commandNotRun'),
+                  command.ended === 'lost' && t('chat.job.lostWhy'),
+                  job && t('chat.job.outputSoFar'),
+                  command.exitCode === null && !command.ended && !job && t('chat.commandNotRun'),
                 ]
                   .filter(Boolean)
                   .join(' · ')}

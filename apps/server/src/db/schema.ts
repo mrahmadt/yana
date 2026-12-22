@@ -294,6 +294,33 @@ export const computerCalls = pgTable(
   (table) => [primaryKey({ columns: [table.workflowId, table.callId] })],
 );
 
+// A command that goes on in the background of an assistant's computer; its end is a notice in the chat, which the
+// assistant's follow-up answers. `id` is the command's run id there. Ended ones are kept a day, with their output there.
+export const computerJobs = pgTable(
+  'computer_jobs',
+  {
+    id: uuid('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    assistantId: uuid('assistant_id')
+      .notNull()
+      .references(() => assistants.id, { onDelete: 'cascade' }),
+    // The reply that started it, and the call's line in it.
+    replyId: uuid('reply_id').notNull(),
+    callId: text('call_id').notNull(),
+    // With the space's vault values taken out.
+    command: text('command').notNull(),
+    status: text('status', { enum: ['running', 'done', 'failed', 'stopped'] })
+      .notNull()
+      .default('running'),
+    exitCode: integer('exit_code'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (table) => [index('computer_jobs_assistant_status_idx').on(table.assistantId, table.status)],
+);
+
 // A reminder follows the space's clock: 09:00 stays 09:00 if the space changes time zone.
 export const routines = pgTable(
   'routines',

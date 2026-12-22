@@ -15,7 +15,8 @@ const socket = (process.env.DOCKER_HOST ?? 'unix:///var/run/docker.sock').replac
 
 describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
   const api = docker(socket);
-  const service = computers(api, installationOf(`test-${randomUUID()}`), undefined, { httpSecrets: true });
+  const installation = installationOf(`test-${randomUUID()}`);
+  const service = computers(api, installation, undefined, { httpSecrets: true });
   const space = randomUUID();
   const a = randomUUID();
   const b = randomUUID();
@@ -89,6 +90,67 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     );
     expect(edit.output.trim()).toBe('from-a\nfrom-b');
   });
+
+  it('goes on with a command as a background job: its end, its output, Stop, and what a restart loses', async () => {
+    await service.ensure(a, spec);
+    const run = (command: string, timeoutSeconds = 1) => {
+      const runId = randomUUID();
+      return service
+        .run(a, {
+          runId,
+          command,
+          cwd: '/home/yana',
+          timeoutSeconds,
+          timeZone: 'UTC',
+          job: true,
+          env: { WORD: 'kept' },
+        })
+        .then((result) => ({ ...result, runId }));
+    };
+    const jobs = async (op: 'state' | 'read' | 'stop' | 'remove', ...ids: string[]) => service.jobs(a, { op, ids });
+    const until = async (id: string, state: string) => {
+      for (let i = 0; i < 160; i++) {
+        const [one] = (await jobs('state', id)).jobs;
+        if (one?.state === state) return one;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      throw new Error(`It is not ${state}`);
+    };
+    // Done in its time: a command as any other, with nothing kept.
+    const quick = await run('echo hi; exit 3', 20);
+    expect(quick).toMatchObject({ code: 3, ended: 'done', output: 'hi\n' });
+    expect((await jobs('state', quick.runId)).jobs[0]?.state).toBe('lost');
+
+    const slow = await run('echo start; sleep 20; echo "end $WORD"; exit 5');
+    expect(slow).toMatchObject({ ended: 'running', output: 'start\n' });
+    const stopped = await run('echo one; sudo sleep 401 & sleep 402');
+    expect(stopped.ended).toBe('running');
+    // The service that started them is gone: another one reads them.
+    const other = computers(docker(socket), installation);
+    expect(
+      (await other.jobs(a, { op: 'state', ids: [slow.runId, stopped.runId] })).jobs.map((one) => one.state),
+    ).toEqual(['running', 'running']);
+    expect(await until(slow.runId, 'done')).toMatchObject({ code: 5 });
+    expect(await jobs('read', slow.runId)).toMatchObject({
+      jobs: [{ state: 'done', code: 5 }],
+      output: 'start\nend kept\n',
+    });
+    await jobs('stop', stopped.runId);
+    await until(stopped.runId, 'stopped');
+    const left = await run('pgrep -c -f "sleep 40[1-2]" || true', 20);
+    expect(left.output.trim()).toBe('0');
+    // Stop after its end changes nothing.
+    await jobs('stop', slow.runId);
+    expect((await jobs('state', slow.runId)).jobs[0]?.state).toBe('done');
+    await jobs('remove', slow.runId, stopped.runId);
+    expect((await jobs('state', slow.runId)).jobs[0]?.state).toBe('lost');
+
+    const lost = await run('sleep 403');
+    await service.stop(a);
+    await expect(jobs('state', lost.runId)).rejects.toMatchObject({ code: 'asleep' });
+    await service.ensure(a, spec);
+    expect((await jobs('state', lost.runId)).jobs[0]?.state).toBe('lost');
+  }, 120_000);
 
   it('runs commands: exit code, folder, time zone, sudo, time limit, Stop and long output', async () => {
     const run = (command: string, more: { cwd?: string; timeoutSeconds?: number } = {}, signal?: AbortSignal) =>
