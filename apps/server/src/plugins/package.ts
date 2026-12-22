@@ -18,7 +18,7 @@ const record = (value: unknown): Raw | null =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Raw) : null;
 
 // A name on one line, as the database takes it (no half of a character, which JSON can hold).
-const nameOf = (text: string) => plain(text.toWellFormed(), 63).toWellFormed();
+const nameOf = (text: string) => plain(text.toWellFormed(), 64).toWellFormed();
 
 // The JSON object in a file's text; null when it holds none.
 export function objectIn(text: string | null): Raw | null {
