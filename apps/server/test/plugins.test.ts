@@ -1414,6 +1414,8 @@ describe('the plugin catalog', () => {
         ['servers', { address: pages.url }],
         ['sign-in', { address: pages.url }],
         [`${server.id}/check`, {}],
+        [`${pack.id}/update/preview`, {}],
+        [`${pack.id}/update`, { commit: 'b'.repeat(40), folder: 'mail' }],
       ] as const) {
         const refused = await admin.post(`/api/plugins/${path}`, body);
         expect([refused.status, refused.json.message]).toEqual([
