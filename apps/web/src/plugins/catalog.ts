@@ -1,46 +1,16 @@
-import sample from './sample-catalog.json';
+import type { CatalogPlugin, PluginCatalog, PluginView } from '@app/contracts';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../api';
 
-// Sample plugins in the shape a catalog entry will have, to show what the catalog will hold until it comes from Yana
-// Cloud. They cannot be installed. Every word about a plugin comes from this file; the screens name no plugin,
-// provider or service.
-
-// A way to connect an account of a server. The screens read only whether a server needs one.
-export type SignInWay = { kind: string };
-
-// `view`: the tool's result shows as an interactive view in the chat.
-export type Tool = { name: string; description: string; writes: boolean; view?: boolean };
-
-export type Server = {
-  id: string;
-  name: string;
-  // Where it runs: on the internet, on the home network, or inside the assistant's computer.
-  runs: 'remote' | 'home' | 'computer';
-  // Empty: the server needs no account.
-  signIn: SignInWay[];
-  tools: Tool[];
-};
-
-export type Skill = { name: string; description: string; needsComputer?: boolean; instructions?: string };
-
-export type CatalogPlugin = {
-  id: string;
-  name: string;
-  summary: string;
-  description: string;
-  publisher: string;
-  category: string;
-  tier: 'verified' | 'community';
-  version: string;
-  updated: string;
-  source: string;
-  license: string;
-  skills: Skill[];
-  servers: Server[];
-  // Parts of the package that Yana does not use.
-  unused?: ('commands' | 'hooks' | 'agents' | 'rules')[];
-};
-
-export const catalog = sample as { plugins: CatalogPlugin[] };
+// The catalog that this server read from Yana Cloud. Every word about a plugin comes from it; the screens name no
+// plugin, provider or service.
+export function useCatalog() {
+  return useQuery({
+    queryKey: ['plugin-catalog'],
+    queryFn: () => api<PluginCatalog>('GET', '/api/plugins/catalog'),
+    staleTime: 10 * 60_000,
+  });
+}
 
 // Browse: the words the person typed and the category chosen ('' for all).
 export function matches(plugin: CatalogPlugin, words: string, category: string): boolean {
@@ -51,3 +21,15 @@ export function matches(plugin: CatalogPlugin, words: string, category: string):
     .split(/\s+/)
     .every((word) => text.includes(word));
 }
+
+// Whether one of the person's plugins is this one of the catalog: by its server's address or its place on GitHub, never
+// by its name. The commit may be an earlier one of the catalog.
+export function isOf(plugin: PluginView, entry: CatalogPlugin): boolean {
+  return 'server' in entry
+    ? plugin.server?.address === entry.server.address
+    : plugin.kind === 'github' && plugin.source === entry.github.address;
+}
+
+// Whether what the catalog says of an entry holds for the person's plugin: a package only at the catalog's commit.
+export const isSame = (plugin: PluginView, entry: CatalogPlugin): boolean =>
+  isOf(plugin, entry) && ('server' in entry || plugin.commit === entry.github.commit);

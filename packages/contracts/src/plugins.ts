@@ -230,3 +230,49 @@ export type SignInStatus = { state: 'waiting' | 'done' | 'failed'; error: string
 export type SignInReturn = { address: string; paste: boolean };
 export const SignInPasteSchema = z.object({ address: z.string().trim().min(1).max(4_000) });
 export const SignInAgainSchema = z.object({ signIn: z.uuid() });
+
+const HttpsSchema = z.url({ protocol: /^https$/ }).max(500);
+
+// How a person connects a server of the catalog: `self`: by signing in, as Yana registers itself there; `app`: with the
+// client ID of an app they make as `url` tells; `key`: with a key they make at `url`, sent in `header` after `prefix`;
+// `none`: nothing. `link`: what the sign-in link needs besides the standard, as some services give a lasting sign-in only
+// when asked for one.
+const LinkSchema = z.record(z.string().regex(/^[a-z_]{1,40}$/), z.string().max(200)).optional();
+const CatalogSignInSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('self'), link: LinkSchema }),
+  z.object({ kind: z.literal('app'), url: HttpsSchema, link: LinkSchema }),
+  z.object({
+    kind: z.literal('key'),
+    url: HttpsSchema,
+    header: z.string().regex(/^[A-Za-z0-9-]{1,100}$/),
+    prefix: z.string().max(40).optional(),
+  }),
+  z.object({ kind: z.literal('none') }),
+]);
+export type CatalogSignIn = z.output<typeof CatalogSignInSchema>;
+
+const ListingSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{1,64}$/),
+  name: z.string().min(1).max(PLUGIN_NAME_MAX),
+  summary: z.string().min(1).max(300),
+  category: z.string().min(1).max(40),
+  publisher: z.string().min(1).max(64),
+  // `verified`: the server's address or the repository is the publisher's own.
+  tier: z.enum(['verified', 'community']),
+  homepage: HttpsSchema,
+});
+
+// A plugin of the catalog that Yana Cloud publishes: one server by its address, or a package on GitHub at one commit.
+// Fields that this Yana does not know are ignored.
+export const CatalogPluginSchema = z.union([
+  ListingSchema.extend({ signIn: CatalogSignInSchema, server: z.object({ address: HttpsSchema }) }),
+  ListingSchema.extend({
+    license: z.string().max(64).optional(),
+    github: GitHubAddSchema.pick({ address: true, commit: true, folder: true }),
+    holds: z.object({ skills: z.int().min(0), servers: z.int().min(0) }),
+  }),
+]);
+export type CatalogPlugin = z.output<typeof CatalogPluginSchema>;
+
+// Null: this server has no copy of the catalog yet.
+export type PluginCatalog = { plugins: CatalogPlugin[] | null };

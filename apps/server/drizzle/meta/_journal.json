@@ -470,6 +470,13 @@
       "when": 1797939587217,
       "tag": "0066_plugin_package_servers",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797946427815,
+      "tag": "0067_plugin_catalog",
+      "breakpoints": true
     }
   ]
 }

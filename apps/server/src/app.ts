@@ -13,6 +13,7 @@ import type { Auth } from './auth';
 import type { Config } from './config';
 import type { Db } from './db';
 import { UPLOAD_PATH } from './files/files.controller';
+import { PluginCatalogService } from './plugins/catalog';
 import { QuietExceptionFilter } from './quiet-errors';
 import { RemoteAccessService } from './remote/remote.service';
 import { acceptHooks, RoutineHooks } from './routines/hooks';
@@ -100,6 +101,7 @@ export async function createApp(config: Config, db: Db): Promise<NestFastifyAppl
   await app.get(SettingsStore).ensure(config.SERVER_NAME);
   await remote.start();
   if (config.MODEL_CATALOG !== 'off') await app.get(ModelCatalogService).start(config.MODEL_CATALOG_SOURCE);
+  await app.get(PluginCatalogService).start();
   app.enableShutdownHooks();
   await app.init();
   // The reply service has launched the shared durable runtime.

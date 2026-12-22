@@ -7,6 +7,7 @@ import {
   type GitHubPreview,
   OwnPluginSchema,
   PLUGINS_MAX,
+  type PluginCatalog,
   type PluginView,
   ServerAcceptSchema,
   ServerAddSchema,
@@ -45,6 +46,7 @@ import type { Config } from '../config';
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { AUTH, CONFIG } from '../tokens';
+import { PluginCatalogService } from './catalog';
 import { type GitHubAddress, GitHubProblem, gitHubAddress, previewGitHub, readGitHub } from './github';
 import { type Access, readServer, ServerProblem, serverAddress, signInOf, toolChanges } from './mcp';
 import { type AccountResult, type Clash, type PluginResult, PluginsService } from './plugins.service';
@@ -93,6 +95,7 @@ export class PluginsController {
   constructor(
     @Inject(PluginsService) private readonly plugins: PluginsService,
     @Inject(SignInService) private readonly signIns: SignInService,
+    @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
     @Inject(CONFIG) private readonly config: Config,
   ) {}
 
@@ -109,6 +112,10 @@ export class PluginsController {
     const url = this.addressOf(input.address);
     try {
       const read = await this.readServer(userOf(request), url, input);
+      // A server may list its tools to anybody and ask for a sign-in only when one is used: the catalog knows.
+      const kind = !input.header && !input.signIn && this.catalog.signIn(url)?.kind;
+      if (kind === 'self' || kind === 'app')
+        return { name: read.name, address: url, tools: [], more: false, signIn: { selfRegister: kind === 'self' } };
       return {
         name: read.name,
         address: url,
@@ -118,6 +125,8 @@ export class PluginsController {
     } catch (error) {
       if (error instanceof ServerProblem && error.kind === 'refused' && !input.header && !input.signIn) {
         const signIn = await signInOf(url, this.loopback);
+        // The catalog knows a service that offers registration and then refuses it.
+        if (signIn && this.catalog.signIn(url)?.kind === 'app') signIn.selfRegister = false;
         if (signIn) return { name: URL.parse(url)?.host ?? url, address: url, tools: [], more: false, signIn };
       }
       throw asRequestError(error);
@@ -329,6 +338,12 @@ export class PluginsController {
   @Get()
   list(@Req() request: AuthedRequest): Promise<PluginView[]> {
     return this.plugins.list(userOf(request));
+  }
+
+  // The plugins that Browse shows.
+  @Get('catalog')
+  catalogRead(): Promise<PluginCatalog> {
+    return this.catalog.read();
   }
 
   // A plugin the person writes.
