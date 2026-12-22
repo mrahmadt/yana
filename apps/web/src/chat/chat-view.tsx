@@ -1813,10 +1813,14 @@ function CallLine({
 }) {
   const { t } = useTranslation();
   // A call that was not allowed (denied, stopped, replaced by a message, expired) is not an error: a muted sign says so.
-  // So is an assistant that the person chose not to wait for.
+  // So is an assistant that the person chose not to wait for. A server may finish its call though the person declined
+  // its question.
   const background = call.ask?.background;
   const refused = Boolean(
-    (call.approval?.decision && call.approval.decision !== 'allowed' && call.approval.decision !== 'always') ||
+    (call.approval?.decision &&
+      !(call.approval.question && call.status === 'done') &&
+      call.approval.decision !== 'allowed' &&
+      call.approval.decision !== 'always') ||
       call.ask?.left ||
       background?.state === 'stopped',
   );

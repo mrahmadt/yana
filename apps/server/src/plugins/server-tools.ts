@@ -16,11 +16,8 @@ import { z } from 'zod';
 import { cutOutput } from '../chat/computer-tools';
 import { pendingLine, type RunTool, type ToolOutcome } from '../chat/tools';
 import { hidden } from '../vault/tools';
-import { type Access, connect, MCP_TIMEOUT_MS, offeredName, problemOf, resultOf } from './mcp';
+import { type Access, connect, HELD_CALL_MS, MCP_TIMEOUT_MS, offeredName, problemOf, resultOf } from './mcp';
 import { answerFor, questionOf, type ServerAsks, typedIn } from './questions';
-
-// How long a server that holds its call open waits for the person's answer.
-export const HELD_QUESTION_MS = 10 * 60_000;
 
 // An account a reply may use a tool on, with the tool's rule there when the reply began.
 export type ChoiceAccount = { id: string; label: string; rule: ToolRule };
@@ -146,7 +143,7 @@ export function serverRunTools(options: {
   const connections = new Map<string, Promise<Client>>();
   const secrets = options.secrets ?? [];
   // The call that runs on each connection (a reply runs one at a time), for the questions its server asks meanwhile.
-  const running = new Map<string, (params: unknown) => Promise<ElicitResult>>();
+  const running = new Map<string, (params: unknown, signal: AbortSignal) => Promise<ElicitResult>>();
   const connection = (key: string, address: string, access: Access, signal: AbortSignal) => {
     let open = connections.get(key);
     if (!open) {
@@ -155,7 +152,7 @@ export function serverRunTools(options: {
         access,
         options.allowLoopback,
         signal,
-        options.held && (async (params) => (await running.get(key)?.(params)) ?? { action: 'cancel' }),
+        options.held && (async (params, asking) => (await running.get(key)?.(params, asking)) ?? { action: 'cancel' }),
       );
       connections.set(key, open);
       open.catch(() => connections.delete(key));
@@ -244,6 +241,7 @@ export function serverRunTools(options: {
         said(question, given?.answers[each] ?? { action: 'cancel' });
       // The call's own time, which stops while the person answers a question of a server that holds the call open.
       const limit = new AbortController();
+      const over = new AbortController();
       let timer: NodeJS.Timeout | undefined;
       const start = () => {
         timer = setTimeout(() => limit.abort(new Error('The call timed out')), MCP_TIMEOUT_MS);
@@ -258,16 +256,24 @@ export function serverRunTools(options: {
       let answer: { text: string; failed: boolean };
       try {
         const client = await connection(opened, server.address, server.access, signal);
-        running.set(opened, async (params) => {
+        running.set(opened, async (params, asking) => {
           const question = questionOf(params, who, options.allowLoopback);
           if (!question || !options.held || !callId) return { action: 'cancel' };
           clearTimeout(timer);
           try {
-            const reply = await options.held({ ...question, held: true }, { tool: choice.name, callId, signal });
+            const reply = await options.held(
+              { ...question, held: true },
+              {
+                tool: choice.name,
+                callId,
+                // The card goes when the server no longer asks, or its call has ended.
+                signal: AbortSignal.any([signal, asking, over.signal]),
+              },
+            );
             said(question, reply);
             return answerFor(question, reply) as ElicitResult;
           } finally {
-            start();
+            if (!over.signal.aborted) start();
           }
         });
         start();
@@ -288,7 +294,7 @@ export function serverRunTools(options: {
           } as Parameters<Client['callTool']>[0],
           {
             // The time that counts is `limit`; the SDK's own only has to be longer than a held question.
-            timeout: 2 * HELD_QUESTION_MS + MCP_TIMEOUT_MS,
+            timeout: HELD_CALL_MS,
             signal: AbortSignal.any([signal, limit.signal]),
             ...(options.held && { allowInputRequired: true }),
           },
@@ -348,6 +354,7 @@ export function serverRunTools(options: {
           `Couldn’t use ${shown}`,
         );
       } finally {
+        over.abort();
         clearTimeout(timer);
         running.delete(opened);
       }

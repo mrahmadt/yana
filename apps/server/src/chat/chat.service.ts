@@ -93,9 +93,10 @@ import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/ope
 import { openWorkTools } from '../open-work/tools';
 import { PlacesService } from '../places/places.service';
 import { placesTools } from '../places/tools';
+import { HELD_QUESTION_MS } from '../plugins/mcp';
 import { PluginsService } from '../plugins/plugins.service';
 import type { ServerAsks } from '../plugins/questions';
-import { chooseServerTools, HELD_QUESTION_MS, type ServerChoice, serverRunTools } from '../plugins/server-tools';
+import { chooseServerTools, type ServerChoice, serverRunTools } from '../plugins/server-tools';
 import { copySkillFiles } from '../plugins/skill-copy';
 import { loadSkillTool, type SkillList, skillsBlock, skillsThatFit } from '../plugins/skills';
 import { kindOf } from '../quiet-errors';
@@ -1657,6 +1658,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         await client.query('rollback');
         return { ended: false, next: null, people: [] };
       }
+      // An answer to a server that its call never went on with.
+      await tx.update(approvals).set({ answer: null }).where(eq(approvals.messageId, run.id));
       // However it ended, no request of it waits any more: its workflow wakes (and runs nothing more).
       await this.closeIn(client, eq(approvals.messageId, run.id), 'denied', 'stop');
       const waiting = await tx
@@ -2422,6 +2425,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .update(approvals)
           .set({ state: 'denied', how: 'stop', decidedAt: new Date() })
           .where(and(eq(approvals.messageId, run.id), eq(approvals.state, 'waiting')));
+        await this.db.update(approvals).set({ answer: null }).where(eq(approvals.messageId, run.id));
         await this.db
           .update(messages)
           .set({ delivery: null })
@@ -2926,7 +2930,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .update(approvals)
       .set({ state: 'expired', how: 'expired', decidedAt: new Date() })
       .where(and(eq(approvals.id, opened.id), eq(approvals.state, 'waiting')));
-    const row = await this.showQuestion(run, name, call.callId, opened.id, question);
+    const [row] = await this.db.select({ answer: approvals.answer }).from(approvals).where(eq(approvals.id, opened.id));
+    // A call that ended meanwhile keeps the line it ended with.
+    if (run.tools.find((each) => each.id === call.callId)?.status === 'waiting')
+      await this.showQuestion(run, name, call.callId, opened.id, question);
     await this.db.update(approvals).set({ answer: null }).where(eq(approvals.id, opened.id));
     return row?.answer ? this.plugins.openAnswer(row.answer) : { action: 'cancel' };
   }
