@@ -24,6 +24,8 @@ describe('groupQueue', () => {
     expect(groupQueue(['t', 'c'], [reply('t', ['m'], 'failed')])).toEqual(['c']);
     expect(groupQueue(['t'], [reply('t', ['m'], 'stopped')])).toEqual([]);
     expect(groupQueue(['t'], [reply('t', ['t'])])).toEqual([]);
+    // Stop ends those that waited, also when a failed reply is tried again after it.
+    expect(groupQueue(['t', 'm', 'c'], [reply('t', [], 'failed'), reply('m', [], 'stopped'), reply('t')])).toEqual([]);
   });
 });
 
