@@ -10,7 +10,8 @@ import { Button } from '../components/ui';
 import { answerAndReload } from './approval-card';
 
 // A card on which the assistant asks the person for a site's login. It goes straight to the vault; the chat and the
-// assistant get only the saved login's id. A login of the site that the assistant may not use is named, with its page.
+// assistant get only the saved login's id. A login of the site that the assistant may not use is named, with its page:
+// once that is changed there, it can be used from here.
 export function LoginAskCard({
   call,
   name,
@@ -27,9 +28,22 @@ export function LoginAskCard({
   const [username, setUsername] = useState(ask.username);
   const [password, setPassword] = useState('');
   const [peek, setPeek] = useState(false);
-  const [busy, setBusy] = useState<'save' | 'deny' | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const host = URL.parse(ask.address)?.host.replace(/^www\./, '') ?? ask.address;
+
+  const send = async (how: string, answer: { login: LoginInput } | { use: string }) => {
+    setError(null);
+    setBusy(how);
+    try {
+      await api('POST', `/api/spaces/${ask.spaceId}/vault/asks/${call.approval.id}`, answer);
+      void queryClient.invalidateQueries({ queryKey: ['vault', ask.spaceId] });
+      reload();
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : errorText(cause));
+      setBusy(null);
+    }
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -40,15 +54,7 @@ export function LoginAskCard({
       setError(t(`vault.problems.${problem}`));
       return;
     }
-    setBusy('save');
-    try {
-      await api('POST', `/api/spaces/${ask.spaceId}/vault/asks/${call.approval.id}`, { login });
-      void queryClient.invalidateQueries({ queryKey: ['vault', ask.spaceId] });
-      reload();
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : errorText(cause));
-      setBusy(null);
-    }
+    await send('save', { login });
   };
 
   const notNow = async () => {
@@ -81,6 +87,13 @@ export function LoginAskCard({
                 <p key={one.id}>
                   {t(one.expired ? 'chat.loginAsk.expired' : 'chat.loginAsk.kept', { name, title: one.title })}{' '}
                   <Link to={`/settings/space/${ask.spaceId}/vault/${one.id}`}>{t('chat.loginAsk.open')}</Link>
+                  <Button
+                    busy={busy === one.id}
+                    disabled={busy !== null}
+                    onClick={() => void send(one.id, { use: one.id })}
+                  >
+                    {t('chat.loginAsk.use', { title: one.title })}
+                  </Button>
                 </p>
               ))}
             </div>

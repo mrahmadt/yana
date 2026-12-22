@@ -1280,7 +1280,8 @@
       "hint": "It goes straight into your vault. {{name}} uses it to sign in and never sees it.",
       "kept": "Your vault has {{title}} for this site, but {{name}} may not use it.",
       "expired": "Your vault has {{title}} for this site, but it has expired.",
-      "open": "Open it in the vault"
+      "open": "Change it in the vault",
+      "use": "Use {{title}}"
     },
     "codeAsk": {
       "title": "<name>{{name}}</name> needs the code for <host>{{host}}</host>",

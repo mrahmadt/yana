@@ -35,7 +35,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, ne } from 'drizzle-orm';
 import { ChatService } from '../chat/chat.service';
 import type { Db } from '../db';
 import {
@@ -53,7 +53,7 @@ import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
-import { addItem, columns, contactOf, sameLogin, variableFree, variableTaken } from './add';
+import { addItem, columns, contactOf, sameLogin, usableBy, variableFree, variableTaken } from './add';
 import { recordEvent } from './events';
 import { type Prepared, pick, prepare, type Row, view } from './kinds';
 import { openValue, sealValue } from './seal';
@@ -277,7 +277,7 @@ export class VaultController {
     const userId = await this.owner(request, spaceId);
     const answer = parseBody(VaultKeyAnswerSchema, body);
     const [ask] = await this.db
-      .select({ id: approvals.id, tool: approvals.tool })
+      .select({ id: approvals.id, tool: approvals.tool, assistantId: assistants.id })
       .from(approvals)
       .innerJoin(messages, eq(messages.id, approvals.messageId))
       .innerJoin(chats, eq(chats.id, messages.chatId))
@@ -292,7 +292,8 @@ export class VaultController {
         ),
       );
     if (!ask) throw new ConflictException('This request no longer waits for an answer.');
-    if ('login' in answer !== (ask.tool === 'vault_ask_login'))
+    const forLogin = ask.tool === 'vault_ask_login';
+    if ('key' in answer ? forLogin : 'login' in answer && !forLogin)
       throw new BadRequestException('This is not what the card asks for.');
     let itemId: string;
     if ('login' in answer) {
@@ -307,7 +308,17 @@ export class VaultController {
       const [found] = await this.db
         .select({ id: vaultItems.id })
         .from(vaultItems)
-        .where(and(this.mine(userId, spaceId, answer.use), eq(vaultItems.kind, 'apiKey')));
+        .where(
+          and(
+            this.mine(userId, spaceId, answer.use),
+            eq(vaultItems.kind, forLogin ? 'login' : 'apiKey'),
+            forLogin ? usableBy(this.db, ask.assistantId) : undefined,
+          ),
+        );
+      if (!found && forLogin)
+        throw new ConflictException(
+          'This login is still kept from the assistant or expired. Change that in the vault first.',
+        );
       if (!found) throw new NotFoundException('This item is no longer in the vault');
       itemId = found.id;
     } else itemId = (await this.add(request, spaceId, { ...answer.key, kind: 'apiKey' })).id;

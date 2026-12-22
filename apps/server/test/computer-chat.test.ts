@@ -1073,7 +1073,7 @@ describe('saving in the vault from the chat', () => {
       });
     expect((await owner.post(`/api/approvals/${shown.id}`, { decision: 'allow' })).status).toBe(400);
     expect((await answer({ username: 'omar' })).status).toBe(400);
-    expect((await owner.post(`${vaultOf()}/asks/${shown.id}`, { use: shown.id })).status).toBe(400);
+    expect((await owner.post(`${vaultOf()}/asks/${shown.id}`, { use: shown.id })).status).toBe(409);
     expect((await answer({ username: 'omar', password: PASSWORD })).status).toBe(200);
     const done = await chat.ended(reply);
     expect(done.tools.map((one) => one.status)).toEqual(['done', 'done']);
@@ -1092,8 +1092,13 @@ describe('saving in the vault from the chat', () => {
       login: { title: 'Tickets', address: 'https://tickets.example', username: 'OMAR', password: 'other-1234' },
     });
     expect(twice.status).toBe(409);
-    await owner.post(`/api/approvals/${kept.id}`, { decision: 'deny' });
-    await chat.ended(next);
+    // Once the person lets the assistant use it, the same card goes on with it.
+    const use = () => owner.post(`${vaultOf()}/asks/${kept.id}`, { use: saved?.id });
+    expect((await use()).status).toBe(409);
+    await owner.put(`${vaultOf()}/${saved?.id}/access`, { except: [], ask: false });
+    expect((await use()).status).toBe(200);
+    expect((await chat.ended(next)).tools[0]).toMatchObject({ status: 'done', summary: 'Got Tickets from your vault' });
+    expect(told()).toContain(String(saved?.id));
   });
 
   it('makes a login and a variable with values no one sees, and never changes a saved one', async () => {
@@ -1135,7 +1140,7 @@ describe('saving in the vault from the chat', () => {
     expect(history.at(-1)).toMatchObject({ what: 'added', field: 'Ziad' });
 
     // The same user name on the same site, a variable's name that is taken, and a name a computer needs.
-    ai.script.push(create({ ...account, username: 'Omar@Example.com' }));
+    ai.script.push(create({ ...account, address: 'https://www.forum.example', username: 'Omar@Example.com' }));
     expect((await chat.ended(await chat.send('Once more.'))).tools[0]?.status).toBe('failed');
     expect(told()).toContain('already has this user name for this site: Forum');
     ai.script.push(create({ kind: 'variable', name: 'APP_SECRET' }), {
