@@ -1,5 +1,5 @@
 import { type PluginView, SERVER_TOOLS_FOUND_MAX, SERVER_TOOLS_PER_REPLY, type ServerCheck } from '@app/contracts';
-import { ArrowLeft, LayoutDashboard, Monitor, Pencil } from 'lucide-react';
+import { ArrowLeft, Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
@@ -11,20 +11,21 @@ import { Button, Notice, Switch } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { OutLink } from '../i18n/links';
 import { Accounts } from './accounts';
-import { type CatalogPlugin, catalog } from './catalog';
+import { isSame, useCatalog } from './catalog';
+import { CatalogPage } from './catalog-page';
 import { usePluginActions, usePlugins } from './data';
 import { PackageServers } from './package-servers';
 import { PluginIcon, TierBadge, ToolList } from './parts';
 import { RemoveDialog } from './plugins-page';
 import { SkillDialog } from './skill-dialog';
 
-// One plugin: a sample of the catalog, which shows what it holds, or one of the person's own, which they change and
-// give to assistants.
+// One plugin: one of the catalog, to add it, or one of the person's own, which they change and give to assistants.
 export function PluginPage() {
   const { t } = useTranslation();
   const { pluginId } = useParams();
   const { space } = useOutletContext<ShellContext>();
   const plugins = usePlugins();
+  const catalog = useCatalog();
   if (!space) return null;
   const base = `/s/${space.id}/plugins`;
   const back = (
@@ -34,12 +35,12 @@ export function PluginPage() {
       </Link>
     </div>
   );
-  const sample = catalog.plugins.find((item) => item.id === pluginId);
-  if (sample) return <SamplePage plugin={sample} back={back} />;
   if (plugins.isPending) return null;
   const own = plugins.data?.find((item) => item.id === pluginId);
+  const entry = catalog.data?.plugins?.find((item) => item.id === pluginId);
+  if (!own && entry) return <CatalogPage entry={entry} back={back} base={base} />;
   // Removed here a moment ago: the page is leaving.
-  if (!own && plugins.isFetching) return null;
+  if (!own && (plugins.isFetching || catalog.isPending)) return null;
   if (!own)
     return (
       <div className="page stack">
@@ -50,35 +51,6 @@ export function PluginPage() {
       </div>
     );
   return <OwnPage plugin={own} back={back} base={base} spaceId={space.id} spaceName={space.name} />;
-}
-
-function SamplePage({ plugin, back }: { plugin: CatalogPlugin; back: React.ReactNode }) {
-  const { t } = useTranslation();
-  return (
-    <div className="page stack-24">
-      {back}
-      <div className="plugin-head">
-        <PluginIcon plugin={plugin} />
-        <div className="stack-8">
-          <h1>
-            <bdi>{plugin.name}</bdi>
-          </h1>
-          <div className="row">
-            <span className="supporting">
-              <Trans i18nKey="plugins.by" values={{ publisher: plugin.publisher }} components={{ name: <bdi /> }} />
-            </span>
-            <TierBadge tier={plugin.tier} />
-          </div>
-        </div>
-      </div>
-      <p dir="auto">{plugin.description}</p>
-      <Notice>
-        <p>{t('plugins.sample')}</p>
-      </Notice>
-      <Includes plugin={plugin} />
-      <About plugin={plugin} />
-    </div>
-  );
 }
 
 function OwnPage({
@@ -98,6 +70,7 @@ function OwnPage({
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const entry = useCatalog().data?.plugins?.find((each) => isSame(plugin, each));
   // Changing is for a plugin of one skill, as New skill makes them.
   const editable = plugin.kind === 'own' && plugin.skills.length === 1;
   return (
@@ -110,7 +83,7 @@ function OwnPage({
             <bdi>{plugin.name}</bdi>
           </h1>
           <div className="row">
-            <TierBadge tier={plugin.kind} />
+            <TierBadge tier={entry?.tier ?? plugin.kind} />
           </div>
         </div>
       </div>
@@ -233,117 +206,6 @@ export function UseSwitch({
         </p>
       )}
     </div>
-  );
-}
-
-function Includes({ plugin }: { plugin: CatalogPlugin }) {
-  const { t } = useTranslation();
-  return (
-    <section className="stack">
-      <h2>{t('plugins.includes.title')}</h2>
-      {plugin.skills.length > 0 && (
-        <div className="stack-8">
-          <h3 className="label">{t('plugins.skillCount', { count: plugin.skills.length })}</h3>
-          <ul className="list">
-            {plugin.skills.map((skill) => (
-              <li key={skill.name}>
-                <span className="stack-4 grow">
-                  <span className="label">
-                    <bdi>{skill.name}</bdi>
-                  </span>
-                  <span className="supporting">{skill.description}</span>
-                  {skill.instructions && (
-                    <Disclosure label={t('plugins.includes.instructions')}>
-                      <p className="plugin-instructions" dir="auto">
-                        {skill.instructions}
-                      </p>
-                    </Disclosure>
-                  )}
-                </span>
-                {skill.needsComputer && (
-                  <span className="badge plugin-badge">
-                    <Monitor size={14} aria-hidden="true" />
-                    {t('plugins.includes.inComputer')}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {plugin.servers.map((server) => (
-        <div key={server.id} className="stack-8">
-          <h3 className="label">{t('plugins.includes.toolsOf', { count: server.tools.length, name: server.name })}</h3>
-          {server.runs !== 'remote' && <p className="supporting">{t(`plugins.includes.runs.${server.runs}`)}</p>}
-          {server.signIn.length > 0 && <p className="supporting">{t('plugins.includes.account')}</p>}
-          <ul className="list">
-            {server.tools.map((tool) => (
-              <li key={tool.name}>
-                <span className="stack-4 grow">
-                  <code className="plugin-tool">{tool.name}</code>
-                  <span className="supporting">{tool.description}</span>
-                </span>
-                <span className="row">
-                  {tool.view && (
-                    <span className="badge plugin-badge">
-                      <LayoutDashboard size={14} aria-hidden="true" />
-                      {t('plugins.includes.view')}
-                    </span>
-                  )}
-                  <span className="badge">{t(tool.writes ? 'plugins.includes.writes' : 'plugins.includes.reads')}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-      {plugin.unused && plugin.unused.length > 0 && (
-        <p className="supporting">
-          {t('plugins.includes.unused', {
-            parts: plugin.unused.map((part) => t(`plugins.parts.${part}`)).join(t('sidebar.listSeparator')),
-          })}
-        </p>
-      )}
-    </section>
-  );
-}
-
-function About({ plugin }: { plugin: CatalogPlugin }) {
-  const { t } = useTranslation();
-  return (
-    <section className="stack-8">
-      <h2>{t('plugins.about.title')}</h2>
-      <dl className="plugin-facts">
-        {plugin.version && (
-          <>
-            <dt>{t('plugins.about.version')}</dt>
-            <dd>{plugin.version}</dd>
-          </>
-        )}
-        <dt>{t('plugins.about.updated')}</dt>
-        <dd>{formatDate(plugin.updated, { dateStyle: 'medium', timeZone: 'UTC' })}</dd>
-        {plugin.source && (
-          <>
-            <dt>{t('plugins.about.source')}</dt>
-            <dd>
-              <OutLink href={plugin.source}>
-                <Trans
-                  i18nKey="plugins.about.sourceLink"
-                  values={{ address: plugin.source.replace(/^https:\/\//, '') }}
-                  components={{ address: <bdi /> }}
-                />
-              </OutLink>
-            </dd>
-          </>
-        )}
-        {plugin.license && (
-          <>
-            <dt>{t('plugins.about.license')}</dt>
-            <dd>{plugin.license}</dd>
-          </>
-        )}
-      </dl>
-    </section>
   );
 }
 

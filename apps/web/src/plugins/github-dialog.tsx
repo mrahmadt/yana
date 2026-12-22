@@ -12,28 +12,32 @@ const SHOWN = 30;
 
 // Adds a package from a GitHub repository or folder, its skills and the servers it names: the address is read first, and
 // Add takes the commit that was shown. A repository that lists many plugins shows them first, to pick one. A package that is one server and nothing else goes on as that server (`onServer`).
+// `start`: a plugin that the catalog names, read at once.
 export function GitHubDialog({
+  start,
   onClose,
   onAdded,
   onServer,
 }: {
+  start?: GitHubAddressInput;
   onClose: () => void;
   onAdded: (plugin: PluginView) => void;
-  onServer: (server: PackageServer) => void;
+  onServer?: (server: PackageServer) => void;
 }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
-  const [address, setAddress] = useState('');
+  const [address, setAddress] = useState(start?.address ?? '');
   const [list, setList] = useState<GitHubList | null>(null);
   const [search, setSearch] = useState('');
   // The plugin of the list that is read or shown.
-  const [picked, setPicked] = useState<GitHubAddressInput | null>(null);
+  const [picked, setPicked] = useState<GitHubAddressInput | null>(start ?? null);
   const [preview, setPreview] = useState<GitHubPreview | null>(null);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
-  const only = preview?.skills.length === 0 && preview.servers.length === 1 ? preview.servers[0] : undefined;
+  const only =
+    onServer && preview?.skills.length === 0 && preview.servers.length === 1 ? preview.servers[0] : undefined;
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -55,7 +59,7 @@ export function GitHubDialog({
   const submit = () => {
     setChecked(true);
     if (!address.trim()) return;
-    if (only) return onServer(only);
+    if (only) return onServer?.(only);
     if (preview)
       return run(async () =>
         onAdded(
@@ -68,11 +72,18 @@ export function GitHubDialog({
           }),
         ),
       );
-    if (!list) return read({ address: address.trim() });
+    if (!list) return read(start ?? { address: address.trim() });
   };
+  const begun = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the dialog opens.
+  useEffect(() => {
+    if (!start || begun.current) return;
+    begun.current = true;
+    void read(start);
+  }, []);
 
   return (
-    <Dialog open busy={busy} title={t('plugins.github.title')} onClose={onClose}>
+    <Dialog open busy={busy} title={start?.name ?? t('plugins.github.title')} onClose={onClose}>
       <form
         className="stack"
         onSubmit={(event) => {
@@ -82,7 +93,7 @@ export function GitHubDialog({
       >
         <Field
           label={t('plugins.github.address')}
-          hint={t('plugins.github.addressHint')}
+          hint={start ? undefined : t('plugins.github.addressHint')}
           error={checked && !address.trim() ? t('plugins.skill.required') : null}
         >
           {(props) => (
@@ -95,6 +106,7 @@ export function GitHubDialog({
               autoCapitalize="none"
               maxLength={500}
               disabled={busy}
+              readOnly={start !== undefined}
               value={address}
               onChange={(event) => {
                 setAddress(event.target.value);
@@ -107,7 +119,9 @@ export function GitHubDialog({
             />
           )}
         </Field>
-        {preview && <Preview preview={preview} only={only !== undefined} picked={picked !== null} />}
+        {preview && (
+          <Preview preview={preview} only={only !== undefined} picked={picked !== null} listed={start !== undefined} />
+        )}
         {failed && !(list && !preview) && (
           <Notice tone="error">
             <p>{failed}</p>
@@ -252,7 +266,17 @@ function PluginList({
 }
 
 // `picked`: it was opened from a list, whose button is gone, so the focus goes to its name.
-function Preview({ preview, only, picked }: { preview: GitHubPreview; only: boolean; picked: boolean }) {
+function Preview({
+  preview,
+  only,
+  picked,
+  listed,
+}: {
+  preview: GitHubPreview;
+  only: boolean;
+  picked: boolean;
+  listed: boolean;
+}) {
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -325,7 +349,7 @@ function Preview({ preview, only, picked }: { preview: GitHubPreview; only: bool
       )}
       {preview.skills.length > 0 && (
         <Notice>
-          <p>{t('plugins.github.notReviewed')}</p>
+          <p>{t(listed ? 'plugins.catalog.read' : 'plugins.github.notReviewed')}</p>
         </Notice>
       )}
     </section>
