@@ -2547,7 +2547,7 @@
       "leftOut": "Not offered to assistants:",
       "tools": "Tools",
       "lastError": "Last problem, {{when}}:",
-      "rules": "Choose what each tool does: Ask first, Allow or Block. With several accounts, choose for each account. An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all.",
+      "rules": "Choose what each tool does: Ask first, Allow or Block. With several accounts, choose for each account. An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all, among the first {{max}}.",
       "ruleLabel": "What {{name}} does",
       "rule": {
         "ask": "Ask first",

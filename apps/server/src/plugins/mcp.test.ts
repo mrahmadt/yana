@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   guardedFetch,
   offeredName,
@@ -12,7 +13,7 @@ import {
   toolChanges,
   toolHash,
 } from './mcp';
-import { chooseServerTools, FIND_TOOL, serverRunTools, USE_TOOL } from './server-tools';
+import { type ChoiceAccount, chooseServerTools, FIND_TOOL, serverRunTools, USE_TOOL } from './server-tools';
 
 describe('server tools', () => {
   it('leaves out an input a provider may refuse', () => {
@@ -236,6 +237,96 @@ describe('server tools', () => {
     expect((await tools[USE_TOOL]?.run({ name: 'p__tool3', arguments: { title: 'x' } }, { signal }))?.summary).toBe(
       'tool3 of Pages is no longer available',
     );
+  });
+
+  // `count` tools of a server named Team Pages: `createPage`, then `tool<n>`; each on the accounts given.
+  const many = (count: number, accounts: ChoiceAccount[], big = false) =>
+    serverRunTools({
+      choices: Array.from({ length: count }, (_, n) => ({
+        name: n === 0 ? 'pages__createPage' : `pages__tool${n}`,
+        toolId: `id${n}`,
+        pluginId: 'p',
+        plugin: 'Team Pages',
+        tool: n === 0 ? 'createPage' : `tool${n}`,
+        hash: 'h',
+        readOnly: n === 1,
+        accounts,
+        ...(accounts.length > 1 && { several: true }),
+      })),
+      definitions: new Map(
+        Array.from({ length: count }, (_, n) => [
+          `id${n}`,
+          {
+            description: n === 0 ? 'Makes one' : `Thing ${n}`,
+            schema: {
+              type: 'object',
+              properties: { title: { type: 'string', ...(big && { description: 'x'.repeat(7_000) }) } },
+            },
+          },
+        ]),
+      ),
+      account: async () => null,
+      noted: async () => {},
+      allowLoopback: false,
+      maxChars: () => 0,
+      used: () => {},
+    }).tools;
+  const one: ChoiceAccount[] = [{ id: 'a', label: '', rule: 'ask' }];
+  const context = { signal: new AbortController().signal };
+
+  it('offers 20 tools directly, and 21 through the two tools', () => {
+    expect(Object.keys(many(20, one))).toHaveLength(20);
+    expect(Object.keys(many(21, one))).toEqual([FIND_TOOL, USE_TOOL]);
+  });
+
+  it('finds words inside a name and in the plural, by the server’s name or slug, and lists the names otherwise', async () => {
+    const find = many(25, one)[FIND_TOOL];
+    const search = async (query: string, server?: string) =>
+      (await find?.run({ query, server }, context))?.output as { tools: { name: string }[]; names?: string[] };
+    for (const server of [undefined, 'team pages', 'pages', 'Nothing'])
+      expect((await search('pages create', server)).tools[0]?.name, server).toBe('pages__createPage');
+    for (const query of ['', 'ページを作成']) {
+      const none = await search(query);
+      expect(none.tools).toEqual([]);
+      expect(none.names).toHaveLength(25);
+    }
+    // One input longer than the room is left out, not sent whole.
+    const long = await many(25, one, true)[FIND_TOOL]?.run({ query: 'create' }, context);
+    expect(JSON.stringify(long?.output).length).toBeLessThan(4_000);
+  });
+
+  it('through the caller, keeps rules per account, and takes arguments written as a string or null', async () => {
+    const accounts: ChoiceAccount[] = [
+      { id: 'a', label: 'Work', rule: 'allow' },
+      { id: 'b', label: 'Home', rule: 'ask' },
+    ];
+    const use = many(25, accounts)[USE_TOOL];
+    const ask = (name: string, account: string, outside = false, always: string[] = []) =>
+      use?.approval?.({ name, arguments: { title: 'x', account } }, { outside, always: new Set(always) });
+    expect(ask('pages__createPage', 'Work')).toBeNull();
+    expect(ask('pages__createPage', 'Home')).toMatchObject({ pluginAccountId: 'b', as: 'pages__createPage' });
+    // Always allow on one account does not cover the other, and an allowed tool asks again after outside material
+    // unless it only reads.
+    expect(ask('pages__createPage', 'Home', false, ['pages__createPage:a'])).not.toBeNull();
+    expect(ask('pages__createPage', 'Home', false, ['pages__createPage:b'])).toBeNull();
+    expect(ask('pages__createPage', 'Work', true)).toMatchObject({ again: true });
+    expect(ask('pages__tool1', 'Work', true)).toBeNull();
+    // An account that is not one of them: no card, and no call.
+    expect(ask('pages__createPage', 'Other')).toBeNull();
+    const wrong = await use?.run({ name: 'pages__createPage', arguments: { account: 'Other' } }, context);
+    expect(wrong?.summary).toBe('createPage of Team Pages: wrong input');
+
+    expect(use?.input.parse({ name: 'n', arguments: '{"title":"x"}' })).toEqual({
+      name: 'n',
+      arguments: { title: 'x' },
+    });
+    expect(use?.input.parse({ name: 'n', arguments: null })).toEqual({ name: 'n', arguments: {} });
+    expect(use?.input.parse({ name: 'n' })).toEqual({ name: 'n' });
+    expect(use?.input.safeParse({ name: 'n', arguments: 'words' }).success).toBe(false);
+    expect(z.toJSONSchema(use?.input as z.ZodType, { io: 'input' })).toMatchObject({
+      properties: { arguments: { type: 'object' } },
+      required: ['name'],
+    });
   });
 
   it('with two accounts, takes the account by its label, asks per account, and refuses another label', async () => {

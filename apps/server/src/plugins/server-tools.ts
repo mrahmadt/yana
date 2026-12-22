@@ -1,4 +1,4 @@
-import { SERVER_TOOLS_PER_REPLY, type ToolRule } from '@app/contracts';
+import { SERVER_TOOLS_FOUND_MAX, SERVER_TOOLS_PER_REPLY, type ToolRule } from '@app/contracts';
 import { type Client, ProtocolError } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import { cutOutput } from '../chat/computer-tools';
@@ -28,8 +28,7 @@ export type ServerChoice = {
 // Above SERVER_TOOLS_PER_REPLY, a reply offers these two instead of the server tools: one finds tools, one calls one.
 export const FIND_TOOL = 'server_tools_find';
 export const USE_TOOL = 'server_tool_use';
-// The most tools a reply can reach through them, and the most one search gives.
-export const SERVER_TOOLS_FOUND_MAX = 200;
+// The most tools one search gives.
 const FOUND_PER_SEARCH = 8;
 
 // The tools a reply offers, from the assistant's usable server tools (by slug, then name): at most
@@ -243,13 +242,19 @@ export function serverRunTools(options: {
   };
 }
 
-// The words of a text, for finding tools: lowercase, split at anything but letters and digits (so `add_note` gives
-// "add" and "note").
+// The words of a text, for finding tools: lowercase, split at anything but letters and digits and where a capital
+// follows a small letter (so `add_note` and `addNote` give "add" and "note").
 const wordsOf = (text: string) =>
   text
+    .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')
     .toLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter((word) => word.length > 1);
+
+// Whether two words are the same but for their ending, as "page" and "pages".
+const alike = (a: string, b: string) => Math.min(a.length, b.length) > 2 && (a.startsWith(b) || b.startsWith(a));
+const matches = (words: Set<string>, word: string) =>
+  words.has(word) ? 2 : [...words].some((each) => alike(each, word)) ? 1 : 0;
 
 // The two tools that stand for many: FIND_TOOL ranks the reply's server tools by the words of a query (in the name
 // first, then the description) and gives each one's name and input; USE_TOOL calls one by that name, with the same
@@ -299,42 +304,51 @@ function finders(
         const { query, server } = raw as { query: string; server?: string };
         const words = wordsOf(query);
         const only = server?.trim().toLowerCase();
-        const ranked = choices
-          .filter((choice) => !only || choice.plugin.toLowerCase() === only)
+        // By the server's name or the start of its tools' names; a name that fits none searches them all.
+        const named = choices.filter((choice) =>
+          [choice.plugin.toLowerCase(), choice.name.split('__')[0]].includes(only ?? ''),
+        );
+        const searched = named.length > 0 ? named : choices;
+        const ranked = searched
           .map((choice, order) => {
             const tool = tools[choice.name];
             const name = new Set(wordsOf(choice.tool));
             const about = new Set(wordsOf(tool?.description ?? ''));
-            const score = words.reduce(
-              (sum, word) =>
-                sum +
-                (name.has(word) ? 3 : [...name].some((each) => each.startsWith(word)) ? 2 : 0) +
-                (about.has(word) ? 1 : 0),
-              0,
-            );
+            const score = words.reduce((sum, word) => sum + 3 * matches(name, word) + matches(about, word), 0);
             return { choice, tool, score, order };
           })
           .filter((each) => each.score > 0 && each.tool)
           .sort((a, b) => b.score - a.score || a.order - b.order)
           .slice(0, FOUND_PER_SEARCH);
-        if (ranked.length === 0)
+        const room = Math.max(4_000, maxChars());
+        // Nothing matched (or a language whose words are not split): the names, to search again with.
+        if (ranked.length === 0) {
+          const names = searched.map((choice) => choice.name);
+          while (names.length > 1 && JSON.stringify(names).length > room) names.pop();
           return {
-            output: { tools: [], note: `No tool matched. Try other words. The servers: ${listed}.` },
+            output: {
+              tools: [],
+              names,
+              note: `No tool matched. These are the names${names.length < searched.length ? ' of the first ones' : ''}: search again with words of a name to get its input.`,
+            },
             status: 'done',
             summary: 'Found no tools',
           };
+        }
         const found = ranked.map(({ choice, tool }) => ({
           name: choice.name,
           server: choice.plugin,
           description: (tool as RunTool).description.slice(0, 1_000),
-          input: shape(tool as RunTool),
+          input: shape(tool as RunTool) as Record<string, unknown>,
         }));
         let text = JSON.stringify(found);
         // Within the room of a tool's answer: the last ones go first.
-        while (found.length > 1 && text.length > Math.max(4_000, maxChars())) {
+        while (found.length > 1 && text.length > room) {
           found.pop();
           text = JSON.stringify(found);
         }
+        const [first] = found;
+        if (first && text.length > room) first.input = { note: 'Too long to show. Call it with what you know.' };
         return {
           output: { tools: found },
           status: 'done',
@@ -346,7 +360,18 @@ function finders(
       description: `Calls a tool of your servers by its name from ${FIND_TOOL}, with its arguments.`,
       input: z.object({
         name: z.string().describe(`The tool's name, as ${FIND_TOOL} gave it.`),
-        arguments: z.record(z.string(), z.unknown()).optional().describe('The tool’s arguments, as its input says.'),
+        // Some models write them as JSON in a string, or as null.
+        arguments: z
+          .preprocess((value) => {
+            if (value === null) return {};
+            if (typeof value !== 'string') return value;
+            try {
+              return JSON.parse(value);
+            } catch {
+              return value;
+            }
+          }, z.record(z.string(), z.unknown()).optional())
+          .describe('The tool’s arguments, as its input says.'),
       }),
       pending: (raw) => {
         const found = target(raw);
@@ -363,7 +388,9 @@ function finders(
         if (!found.tool || !('args' in found))
           return failed(
             found.error ?? 'No such tool.',
-            `${String((raw as { name?: unknown })?.name ?? 'A tool')} not found`,
+            found.choice
+              ? `${found.choice.tool} of ${found.choice.plugin}: wrong input`
+              : `${String((raw as { name?: unknown })?.name ?? 'A tool')} not found`,
           );
         return found.tool.run(found.args, context);
       },
