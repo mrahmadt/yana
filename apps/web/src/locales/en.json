@@ -2741,6 +2741,36 @@
       "keySavedHint": "Enter a new key to replace the saved one.",
       "remove": "Remove key",
       "refused": "GitHub no longer accepts the saved key. It may have expired. Yana reads plugins without it until you enter a new one."
+    },
+    "update": {
+      "title": "Updates",
+      "ready": "Update available",
+      "readyText": "The catalog has another version of this plugin. Nothing changes until you update.",
+      "current": "You have the catalog’s version.",
+      "text": "Yana does not look for new versions of this plugin by itself.",
+      "done": "Updated. Your assistants use this version from their next message.",
+      "see": "See what changed",
+      "check": "Check for update",
+      "action": "Update",
+      "later": "Not now",
+      "none": "No changes. You have the newest version.",
+      "sameContent": "Nothing that Yana uses has changed in this version.",
+      "textChange": "Changed text",
+      "files_one": "{{count}} file changed",
+      "files_other": "{{count}} files changed",
+      "skipped_one": "{{count}} line without changes",
+      "skipped_other": "{{count}} lines without changes",
+      "line": {
+        "new": "New line:",
+        "gone": "Removed line:"
+      },
+      "server": {
+        "new": "New server. You connect it after the update, if you want to use it.",
+        "changed": "The server’s address or connection changed. One you connected before stays as it is.",
+        "gone": "No longer part of this plugin. If you connected it, it stays connected."
+      },
+      "checked": "Read what changed before you update: assistants follow these skills, and their scripts can run on the assistant’s computer.",
+      "notReviewed": "Yana has not reviewed this version. Read what changed before you update: assistants follow these skills, and their scripts can run on the assistant’s computer."
     }
   },
   "screen": {

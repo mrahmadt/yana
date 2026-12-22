@@ -9,6 +9,7 @@ import { z } from 'zod';
 import type { Config } from '../src/config';
 import { pluginCatalog } from '../src/db/schema';
 import { PluginCatalogService } from '../src/plugins/catalog';
+import { PluginsController } from '../src/plugins/plugins.controller';
 import { PluginsService } from '../src/plugins/plugins.service';
 import { SettingsStore } from '../src/settings/settings-store';
 import { createSetupLink } from '../src/setup/links';
@@ -1415,6 +1416,103 @@ describe('a package from GitHub', () => {
       expect(left.some((each) => each.id === server.id)).toBe(true);
     } finally {
       pages.close();
+    }
+  });
+
+  it('is updated in place: from the catalog when it came from there, else from GitHub', async () => {
+    const [one, two, three] = ['1', '2', '3'].map((digit) => digit.repeat(40)) as [string, string, string];
+    const skill = (name: string, text: string) => `---\nname: ${name}\ndescription: Use for ${name}.\n---\n${text}`;
+    const versions: Record<string, Record<string, string>> = {
+      [one]: {
+        'work/skills/plan/SKILL.md': skill('plan', 'Old.'),
+        'work/skills/plan/a.py': '1',
+        'work/skills/gone/SKILL.md': skill('gone', 'x'),
+      },
+      [two]: {
+        'work/skills/plan/SKILL.md': skill('plan', 'New.'),
+        'work/skills/plan/a.py': '2',
+        'work/skills/more/SKILL.md': skill('more', 'x'),
+      },
+      [three]: { 'work/skills/plan/SKILL.md': skill('plan', 'Newest.') },
+    };
+    let down = false;
+    const http = (async (url: string) => {
+      if (down) return new Response('', { status: 502 });
+      if (url.includes('/commits/'))
+        return url.endsWith('/main') ? Response.json({ sha: three }) : new Response('', { status: 404 });
+      const tree = /git\/trees\/(\w+)/.exec(url)?.[1];
+      if (tree)
+        return Response.json({
+          tree: Object.keys(versions[tree] ?? {}).map((path) => ({ path, type: 'blob', mode: '100644', size: 9 })),
+        });
+      const [, commit = '', path = ''] = /acme\/kit\/(\w+)\/(.+)$/.exec(url) ?? [];
+      return new Response(versions[commit]?.[path] ?? '', { status: versions[commit]?.[path] ? 200 : 404 });
+    }) as typeof fetch;
+    const controller = yana.app.get(PluginsController) as unknown as { gitHub: typeof fetch };
+    const gitHub = controller.gitHub;
+    controller.gitHub = http;
+    const address = 'https://github.com/acme/kit/tree/main/work';
+    const listed = vi.spyOn(yana.app.get(PluginCatalogService), 'package');
+    const listedAt = (commit: string) => listed.mockReturnValue({ commit, folder: 'work' });
+    listedAt(one);
+    try {
+      const added = await admin.post('/api/plugins/github', { address, commit: one, folder: 'work' });
+      expect(added.json).toMatchObject({ listed: true, commit: one });
+      const id = added.json.id as string;
+      const plan = (from: PluginView) => from.skills.find((each) => each.name === 'plan');
+      const assistantId = await newAssistant();
+      await admin.put(`/api/plugins/${id}/assistants/${assistantId}`, {});
+      // The catalog moves on: its version is shown, not GitHub's newest.
+      listedAt(two);
+      const seen = await admin.post(`/api/plugins/${id}/update/preview`, {});
+      expect(seen.json).toMatchObject({ commit: two, folder: 'work', listed: true });
+      expect(seen.json.skills.map((each: { name: string; change: string }) => [each.name, each.change])).toEqual([
+        ['more', 'new'],
+        ['plan', 'changed'],
+        ['gone', 'gone'],
+      ]);
+      const take = { commit: two, folder: 'work' };
+      // Nothing changes when GitHub fails, or when an assistant has another skill of a new one's name.
+      down = true;
+      expect((await admin.post(`/api/plugins/${id}/update`, take)).status).toBe(400);
+      down = false;
+      const more = { name: 'more', description: 'Mine.', instructions: 'x' };
+      const mine = (await admin.post('/api/plugins', { name: 'Mine', skills: [more] })).json.id;
+      await admin.put(`/api/plugins/${mine}/assistants/${assistantId}`, {});
+      expect((await admin.post(`/api/plugins/${id}/update`, take)).status).toBe(409);
+      const read = async () => ((await admin.get('/api/plugins')).json as PluginView[]).find((each) => each.id === id);
+      expect(await read()).toMatchObject({
+        commit: one,
+        skills: [{ name: 'gone' }, { name: 'plan', instructions: 'Old.' }],
+      });
+      await admin.request('DELETE', `/api/plugins/${mine}`);
+      expect((await sara.post(`/api/plugins/${id}/update`, take)).status).toBe(404);
+      const done = (await admin.post(`/api/plugins/${id}/update`, take)).json as PluginView;
+      expect(done).toMatchObject({ commit: two, listed: true, assistants: [assistantId] });
+      expect(done.skills.map((each) => [each.name, each.instructions])).toEqual([
+        ['more', 'x'],
+        ['plan', 'New.'],
+      ]);
+      expect(plan(done)?.id).toBe(plan(added.json)?.id);
+      const loaded = await yana.app
+        .get(PluginsService)
+        .skillFor((await admin.get('/api/me')).json.user.id, assistantId, plan(done)?.id ?? '');
+      expect(loaded).toMatchObject({ files: { 'a.py': '2' }, version: `${plan(done)?.id}@${two}` });
+      // Out of the catalog: GitHub's newest, unreviewed, and it no longer follows the catalog.
+      listed.mockReturnValue(undefined);
+      expect((await admin.post(`/api/plugins/${id}/update/preview`, {})).json).toMatchObject({
+        commit: three,
+        listed: false,
+      });
+      const last = await admin.post(`/api/plugins/${id}/update`, { commit: three, folder: 'work' });
+      expect(last.json.listed).toBeUndefined();
+      expect((await admin.post(`/api/plugins/${id}/update/preview`, {})).json).toMatchObject({
+        skills: [],
+        servers: [],
+      });
+    } finally {
+      controller.gitHub = gitHub;
+      listed.mockRestore();
     }
   });
 });
