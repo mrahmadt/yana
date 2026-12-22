@@ -96,24 +96,9 @@ const OrganizeInput = z
 // The most text one written file holds.
 const WRITE_MAX_CHARS = 400_000;
 const WriteInput = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(255)
-    .optional()
-    .describe('A new file: its name with its extension, as "istanbul-report.md". Leave it out with id.'),
-  description: z
-    .string()
-    .trim()
-    .min(1)
-    .max(300)
-    .optional()
-    .describe('A new file: one line that says what it is, at most 300 characters. Leave it out with id.'),
-  id: z
-    .uuid()
-    .optional()
-    .describe('To replace the whole content of a file that exists: its id. Leave it out for a new file.'),
+  name: z.string().trim().min(1).max(255).optional().describe('A new file: its name, as "istanbul-report.md".'),
+  description: z.string().trim().min(1).max(300).optional().describe('A new file: one line that says what it is.'),
+  id: z.uuid().optional().describe('Instead of a name: the id of a file to replace whole.'),
   content: z.string().min(1).max(WRITE_MAX_CHARS).describe('The whole text of the file.'),
 });
 const EditInput = z.object({
@@ -135,11 +120,9 @@ const errorOf = (error: unknown) =>
 export const fileWriteGuide = (group: boolean, edit: boolean) =>
   [
     'Writing files:',
-    `- When the person asks for a file, a report or a long document to keep, write it with file_write: a text file such as Markdown (.md), HTML (.html) or CSV (.csv). It is saved in ${group ? "this group's files" : 'your Files'}, and its card shows under your answer. Then say in a line or two what it holds; do not repeat its content in the chat.`,
-    '- You cannot make Word, Excel, PowerPoint, PDF or picture files. Say so, and offer Markdown or HTML instead.',
-    edit
-      ? '- To change a text file, use file_edit for a small change (read the part first), or file_write with its id to replace all of it.'
-      : '',
+    `- When the person asks for a file, a report or a long document to keep, save it with file_write as Markdown, HTML or CSV. It goes to ${group ? "this group's files" : 'your Files'} and its card shows under your answer: say in a line or two what it holds, without repeating it.`,
+    '- Word, Excel, PDF and picture files cannot be made: say so, and offer Markdown or HTML.',
+    edit ? '- Change a text file with file_edit (a part of it), or file_write with its id (all of it).' : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -153,7 +136,7 @@ export function fileWriteTool(options: {
   return {
     file_write: {
       description:
-        'Save a text file for the person: a report, a list, a page. A new file needs a name with its extension and a one-line description. With id it replaces the whole content of one of the files that exists. Text only: Markdown, HTML, CSV, plain text, JSON and the like.',
+        'Save a text file for the person (Markdown, HTML, CSV, plain text): a new one with a name and a description, or with id the whole new content of one that exists.',
       input: WriteInput,
       pending: 'Writing a file…',
       run: async (raw): Promise<ToolOutcome> => {

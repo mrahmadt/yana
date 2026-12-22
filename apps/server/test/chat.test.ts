@@ -7657,6 +7657,15 @@ describe('chat commands', () => {
 });
 
 describe('pdfs', () => {
+  // Room for a short PDF as itself beside every tool of a reply: the tests of a read's result are not about the least
+  // window (32,000, where the tools leave little).
+  const roomy = (tokens: number | null) =>
+    yana.db.pool.query(
+      `update ai_connections set models = (select jsonb_agg(case when m->>'id' = 'test-model' then m || jsonb_build_object('contextWindow', $2::int) else m end) from jsonb_array_elements(models) m) where id = $1`,
+      [connectionId, tokens],
+    );
+  afterEach(() => roomy(null));
+
   let assistant: string;
   let chat: string;
   type Part = { type: string; text?: string; file?: { filename?: string; file_data?: string } };
@@ -7860,6 +7869,7 @@ describe('pdfs', () => {
   });
 
   it('reads a PDF with file_read: by pages, whole, as itself, and pictures of pages without text', async () => {
+    await roomy(48_000);
     await route('openai');
     await quiet();
     const long = (await upload('minutes-2.pdf', fixture('long.pdf'))).json;
@@ -7915,6 +7925,7 @@ describe('pdfs', () => {
   });
 
   it('gives a PDF that a saved step read again on Keep going, and its deletion line once it is deleted', async () => {
+    await roomy(48_000);
     await route('openai');
     await quiet();
     await effortOf(2);
