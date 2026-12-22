@@ -1,4 +1,4 @@
-import type { PluginViewData, ViewCallAnswer, ViewCallInput } from '@app/contracts';
+import { isCommandDraft, type PluginViewData, type ViewCallAnswer, type ViewCallInput } from '@app/contracts';
 import {
   AppBridge,
   type McpUiHostContext,
@@ -6,6 +6,7 @@ import {
   PostMessageTransport,
 } from '@modelcontextprotocol/ext-apps/app-bridge';
 import { useQuery } from '@tanstack/react-query';
+import { Hand } from 'lucide-react';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
@@ -65,6 +66,7 @@ type Ask = {
   detail: string;
   account?: string;
   again?: true;
+  onlyViews?: true;
   answer: (allow: 'once' | 'always' | null) => void;
 };
 
@@ -74,6 +76,8 @@ const pressedIn = (frame: HTMLIFrameElement) =>
   navigator.userActivation?.isActive !== false && document.activeElement === frame;
 // The longest message a view may suggest.
 const MESSAGE_MAX = 4_000;
+// The most calls of a view that wait for the one before them: one that asks on a timer must not pile them up.
+const CALLS_WAITING_MAX = 10;
 
 // The view of a server's tool under its line: the server's own page, sealed in a frame, with the plugin's name around
 // it. It calls tools of its own server, by their rules, and may suggest a message. Without it, the reply's text is
@@ -143,7 +147,7 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
     const call = async (tool: string, args: Record<string, unknown>) => {
       const send = (more: Pick<ViewCallInput, 'allow' | 'pressed'>) =>
         api<ViewCallAnswer>('POST', `/api/plugins/views/${id}/call`, { tool, arguments: args, ...more });
-      const no = new Error(t('plugins.view.refused'));
+      const no = new Error('The person did not allow this.');
       if (ended || refused.has(tool)) throw no;
       let answer = await send({ pressed: pressedIn(element) });
       if ('ask' in answer) {
@@ -164,20 +168,26 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
       return answer.result;
     };
     let last: Promise<unknown> = Promise.resolve();
+    let waiting = 0;
     bridge.oncalltool = ({ name, arguments: args = {} }) => {
+      const failed = (text: string) => ({ isError: true, content: [{ type: 'text' as const, text }] });
+      if (waiting >= CALLS_WAITING_MAX) return Promise.resolve(failed('Too many calls are waiting.'));
+      waiting++;
       const next = last
         .then(() => call(name, args))
-        .catch((error) => ({ isError: true, content: [{ type: 'text', text: errorText(error) }] }));
+        .catch((error) => failed(errorText(error)))
+        .finally(() => waiting--);
       last = next;
       return next as ReturnType<NonNullable<AppBridge['oncalltool']>>;
     };
-    // Put in the message box, for the person to send.
+    // Put in the message box, for the person to send; never a command of the chat.
     bridge.onmessage = async ({ content }) => {
       const text = content
         .flatMap((part) => (part.type === 'text' ? [part.text] : []))
         .join('\n')
         .trim();
-      if (!text || text.length > MESSAGE_MAX || !putInBox || !pressedIn(element)) return { isError: true };
+      if (!text || text.length > MESSAGE_MAX || isCommandDraft(text) || !putInBox || !pressedIn(element))
+        return { isError: true };
       putInBox(text);
       return {};
     };
@@ -205,7 +215,7 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
       dark.removeEventListener('change', changed);
       void bridge.close();
     };
-  }, [id, data, putInBox, t]);
+  }, [id, data, putInBox]);
   const name = <bdi />;
   return (
     <figure className="plugin-view">
@@ -219,7 +229,7 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
         referrerPolicy="no-referrer"
         loading="lazy"
       />
-      {ask && <AskCard name={data.plugin} ask={ask} />}
+      <div role="status">{ask && <AskCard name={data.plugin} ask={ask} />}</div>
       <ConfirmDialog
         open={link !== null}
         title={t('plugins.view.linkTitle')}
@@ -252,18 +262,28 @@ function AskCard({ name, ask }: { name: string; ask: Ask }) {
   const titleId = useId();
   return (
     <section className="approval-card" aria-labelledby={titleId}>
-      <div className="approval-text">
-        <p className="approval-title" id={titleId} role="status">
-          <Trans
-            i18nKey={ask.account ? 'plugins.view.askOn' : 'plugins.view.ask'}
-            values={{ name, tool: ask.tool, account: ask.account }}
-            components={{ name: <bdi /> }}
-          />
-        </p>
-        <p className="supporting plugin-view-link" dir="ltr">
-          {ask.detail.length > 2_000 ? `${ask.detail.slice(0, 2_000)}…` : ask.detail}
-        </p>
-        <p className="supporting">{t(ask.again ? 'plugins.view.again' : 'plugins.view.alwaysText')}</p>
+      <div className="approval-head">
+        <Hand size={18} className="approval-icon" aria-hidden="true" />
+        <div className="approval-text">
+          <p className="approval-title" id={titleId}>
+            <Trans
+              i18nKey={ask.account ? 'plugins.view.askOn' : 'plugins.view.ask'}
+              values={{ name, tool: ask.tool, account: ask.account }}
+              components={{ name: <bdi /> }}
+            />
+          </p>
+          {ask.detail !== '{}' && (
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: a long one scrolls, also with the keyboard.
+            <p className="supporting plugin-view-detail" dir="ltr" tabIndex={0}>
+              {ask.detail}
+            </p>
+          )}
+          {ask.again ? (
+            <p className="supporting">{t('plugins.view.again')}</p>
+          ) : (
+            !ask.onlyViews && <p className="supporting">{t('plugins.view.alwaysText')}</p>
+          )}
+        </div>
       </div>
       <div className="approval-actions">
         <Button variant="primary" onClick={() => ask.answer('once')}>

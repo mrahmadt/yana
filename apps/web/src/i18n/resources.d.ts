@@ -1084,7 +1084,6 @@ export default interface Resources {
         "linkText": "<name>{{name}}</name> wants to open this address in a new tab.",
         "linkTitle": "Open this link?",
         "open": "Open",
-        "refused": "The person did not allow this.",
         "title": "{{tool}} of {{name}}"
       },
       "yours": {

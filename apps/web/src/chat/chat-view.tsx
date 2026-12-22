@@ -590,7 +590,6 @@ export function ChatView({
   );
   const putInBox = useCallback((text: string) => {
     setDraft((old) => (old.trim() ? `${old.trimEnd()}\n${text}` : text));
-    box.current?.focus();
   }, []);
   // Reply to another assistant's answer: its name goes at the start of the message, in place of another.
   const replyTo = useMemo(

@@ -324,8 +324,10 @@ export const ViewCallSchema = z.object({
 });
 export type ViewCallInput = z.input<typeof ViewCallSchema>;
 // What the call gave; or `ask`: nothing ran, and the person is asked first. `again`: the tool is allowed, but it can
-// change something and nobody pressed.
-export type ViewCallAnswer = { result: Record<string, unknown> } | { ask: { account?: string; again?: true } };
+// change something and nobody pressed; `onlyViews`: no assistant uses it.
+export type ViewCallAnswer =
+  | { result: Record<string, unknown> }
+  | { ask: { account?: string; again?: true; onlyViews?: true } };
 
 // The admin's settings for plugins; only what is given changes. `gitHubKey` null removes the key.
 export const PluginSettingsSchema = z.object({
