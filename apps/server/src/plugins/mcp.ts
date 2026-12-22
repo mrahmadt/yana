@@ -7,6 +7,8 @@ import {
   Client,
   discoverOAuthServerInfo,
   type OAuthClientProvider,
+  SdkError,
+  SdkErrorCode,
   StreamableHTTPClientTransport,
   UnauthorizedError,
 } from '@modelcontextprotocol/client';
@@ -120,21 +122,33 @@ export async function connect(
   allowLoopback = false,
   signal?: AbortSignal,
 ): Promise<Client> {
-  const client = new Client({ name: 'Yana', version: '1' });
+  const open = async (mode: 'auto' | 'legacy') => {
+    const client = new Client({ name: 'Yana', version: '1' }, { versionNegotiation: { mode } });
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(address), {
+          fetch: guardedFetch(allowLoopback),
+          requestInit: { headers: access.headers },
+          ...(access.auth && { authProvider: access.auth }),
+        }),
+        { timeout: MCP_TIMEOUT_MS, ...(signal && { signal }) },
+      );
+      return client;
+    } catch (error) {
+      await client.close().catch(() => {});
+      throw error;
+    }
+  };
   try {
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(address), {
-        fetch: guardedFetch(allowLoopback),
-        requestInit: { headers: access.headers },
-        ...(access.auth && { authProvider: access.auth }),
-      }),
-      { timeout: MCP_TIMEOUT_MS, ...(signal && { signal }) },
-    );
+    // The newest protocol the server speaks, else the one with sessions. An older server may fail on the question
+    // which it speaks (as with HTTP 500): asked again as one.
+    return await open('auto').catch((error) => {
+      if (error instanceof SdkError && error.code === SdkErrorCode.EraNegotiationFailed) return open('legacy');
+      throw error;
+    });
   } catch (error) {
-    await client.close().catch(() => {});
     throw problemOf(error, address, Boolean(access.auth));
   }
-  return client;
 }
 
 // A signed-in account whose sign-in can no longer be refreshed: the person must sign in again.
