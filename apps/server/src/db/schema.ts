@@ -888,8 +888,8 @@ export const files = pgTable(
     descriptionTries: integer('description_tries').notNull().default(0),
     descriptionClaimedAt: timestamp('description_claimed_at', { withTimezone: true }),
     descriptionMessageId: uuid('description_message_id').references(() => messages.id, { onDelete: 'set null' }),
-    // Where it was added: in Files, or in the chat's message box.
-    origin: text('origin', { enum: ['files', 'chat'] })
+    // Where it was added: in Files, or in the chat's message box; 'assistant': written by an assistant in a reply.
+    origin: text('origin', { enum: ['files', 'chat', 'assistant'] })
       .notNull()
       .default('files'),
     // When the person viewed, downloaded or used it in the chat, or the assistant read it.
