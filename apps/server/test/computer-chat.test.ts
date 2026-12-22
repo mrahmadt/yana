@@ -146,6 +146,21 @@ async function startFakeComputers() {
     }
     if (action === 'browser') {
       state.browsers.push(body);
+      // Steps that fill from the vault: all done, on a sign-in page, each field named.
+      const steps: { kind: string; hidden?: boolean }[] = body.steps ?? [];
+      if (steps.some((step) => step.kind === 'secret'))
+        return send(200, {
+          ok: true,
+          url: 'https://www.github.com/login',
+          title: 'Sign in',
+          page: 'Signed in.',
+          completed: steps.length,
+          targets: steps.map((step) =>
+            step.kind === 'secret'
+              ? { role: 'textbox', name: step.hidden ? 'Password' : 'Username', ...(step.hidden && { secret: true }) }
+              : { role: 'button', name: 'Sign in' },
+          ),
+        });
       return send(200, { ok: true, url: 'https://example.com/', title: 'Example', page: 'Hello', completed: 0 });
     }
     if (action === 'run') {
@@ -444,6 +459,198 @@ describe('the vault’s variables in commands', () => {
     ai.script.push({ calls: [{ name: 'computer_write', args: { path: 'a.txt', content: 'hi' } }] });
     await chat.ended(await chat.send('Save a file.'));
     expect(fake.files.at(-1)).not.toHaveProperty('env');
+  });
+});
+
+describe('signing in with a login of the vault', () => {
+  const PASSWORD = 'Login!pass-48151623';
+  const PIN = 'pin-734921';
+  const vaultOf = () => `/api/spaces/${spaceId}/vault`;
+  const login = {
+    kind: 'login',
+    title: 'GitHub',
+    address: 'https://www.github.com/login',
+    more: ['https://gist.github.com'],
+    username: 'omar-h',
+    password: PASSWORD,
+    fields: [
+      { label: 'PIN', secret: true, value: PIN },
+      { label: 'Customer number', secret: false, value: 'C-1029' },
+    ],
+  };
+  const fill = (field: string, ref: string, name = 'GitHub') => ({ kind: 'fill_login', ref, login: name, field });
+  const signIn = [fill('Username', 'e1'), fill('Password', 'e2'), { kind: 'click', ref: 'e3' }];
+  const card = (chat: Awaited<ReturnType<typeof newChat>>, id: string) =>
+    vi.waitFor(
+      async () => {
+        const call = (await chat.replyOf(id))?.tools.find((one) => one.status === 'waiting' && one.approval);
+        if (!call?.approval) throw new Error('No card yet');
+        return call.approval;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const told = () => ai.requests.at(-1)?.messages.findLast((message) => message.role === 'tool')?.content ?? '';
+  let id: string;
+
+  it('lists the login without its password, and types its fields by name', async () => {
+    const saved = await owner.post(vaultOf(), login);
+    expect(saved.status).toBe(201);
+    id = saved.json.id;
+    const chat = await newChat('Jana');
+    ai.script.push({ calls: [{ name: 'vault_list', args: {} }] });
+    const listed = await chat.ended(await chat.send('Which logins do you have?'));
+    expect(listed.tools[0]?.summary).toMatch(/^Looked in the vault: 1 login/);
+    expect(JSON.parse(told()).logins).toEqual([
+      {
+        id,
+        title: 'GitHub',
+        sites: ['https://www.github.com', 'https://gist.github.com'],
+        username: 'omar-h',
+        fields: [
+          { label: 'PIN', hidden: true },
+          { label: 'Customer number', value: 'C-1029' },
+        ],
+      },
+    ]);
+    expect(ai.requests.at(-1)?.messages[0]?.content).toContain('fill_login steps of browser_act');
+
+    const before = fake.browsers.length;
+    ai.script.push({
+      calls: [
+        { name: 'browser_act', args: { steps: [...signIn, fill('pin', 'e4', id), fill('Customer number', 'e5')] } },
+      ],
+    });
+    const reply = await chat.ended(await chat.send('Sign in to GitHub.'));
+    const sites = ['https://www.github.com', 'https://gist.github.com'];
+    expect(fake.browsers.slice(before).at(-1)).toEqual({
+      tool: 'act',
+      steps: [
+        { kind: 'secret', ref: 'e1', value: 'omar-h', sites, hidden: false },
+        { kind: 'secret', ref: 'e2', value: PASSWORD, sites, hidden: true },
+        { kind: 'click', ref: 'e3' },
+        { kind: 'secret', ref: 'e4', value: PIN, sites, hidden: true },
+        { kind: 'secret', ref: 'e5', value: 'C-1029', sites, hidden: false },
+      ],
+    });
+    expect(reply.tools[0]).toMatchObject({
+      status: 'done',
+      summary:
+        'Filled “Username” from GitHub · Filled “Password” from GitHub · Clicked “Sign in” · Filled “Password” from GitHub · Filled “Username” from GitHub',
+    });
+    const history = (await owner.get(`${vaultOf()}/${id}/history`)).json as { what: string; field: string }[];
+    expect(history.filter((one) => one.what === 'used').map((one) => one.field)).toEqual(
+      expect.arrayContaining(['Jana: typed the password on github.com', 'Jana: typed PIN on github.com']),
+    );
+    // No value in what the model got or in a saved row.
+    const rows = await yana.db.pool.query(
+      `select m::text as row from messages m where chat_id = $1
+       union all select output from dbos.operation_outputs where output is not null
+       union all select inputs from dbos.workflow_status where inputs is not null`,
+      [chat.chatId],
+    );
+    for (const value of [PASSWORD, PIN]) {
+      expect(JSON.stringify(ai.requests)).not.toContain(value);
+      expect(JSON.stringify(rows.rows)).not.toContain(value);
+    }
+
+    // A field the login does not have, a login that does not exist, a step without its login: nothing is sent.
+    for (const [steps, said] of [
+      [[fill('otp', 'e1')], 'GitHub has no field “otp”. Its fields: username, password, PIN, Customer number'],
+      [[fill('password', 'e1', 'GitLab')], 'There is no such login for you'],
+      [[{ kind: 'fill_login', ref: 'e1' }], 'needs ref, login and field'],
+    ] as const) {
+      const sent = fake.browsers.length;
+      ai.script.push({ calls: [{ name: 'browser_act', args: { steps } }] });
+      const refused = await chat.ended(await chat.send('Try that.'));
+      expect(refused.tools[0]?.status).toBe('failed');
+      expect(told()).toContain(said);
+      expect(fake.browsers.length).toBe(sent);
+    }
+  });
+
+  it('asks on a card for a login set to Ask me each time, and types only what was allowed', async () => {
+    const chat = await newChat('Karim');
+    expect((await owner.put(`${vaultOf()}/${id}/access`, { except: [], ask: true })).status).toBeLessThan(300);
+    const fills = signIn.slice(0, 2);
+
+    // With other steps in the call: refused, no card.
+    let sent = fake.browsers.length;
+    ai.script.push({ calls: [{ name: 'browser_act', args: { steps: signIn } }] });
+    const mixed = await chat.ended(await chat.send('Sign in.'));
+    expect(mixed.tools[0]?.status).toBe('failed');
+    expect(told()).toContain(
+      'GitHub asks the person each time: send its password in a call that holds only this login’s fill_login steps',
+    );
+    expect(fake.browsers.length).toBe(sent);
+
+    // The user name alone is typed without a card, with other steps too: the list shows it already.
+    ai.script.push({ calls: [{ name: 'browser_act', args: { steps: [signIn[0], signIn[2]] } }] });
+    expect((await chat.ended(await chat.send('Type my user name.'))).tools[0]?.status).toBe('done');
+    expect(fake.browsers.length).toBe(sent + 1);
+    sent = fake.browsers.length;
+
+    // Alone: the card, then the typing after Allow.
+    ai.script.push({ calls: [{ name: 'browser_act', args: { steps: fills } }] });
+    const asked = await chat.send('Sign in again.');
+    const shown = await card(chat, asked);
+    expect(shown).toMatchObject({
+      action: 'sign in to github.com with GitHub',
+      detail: 'It will fill: user name, password.',
+    });
+    expect(fake.browsers.length).toBe(sent);
+    expect((await owner.post(`/api/approvals/${shown.id}`, { decision: 'allow' })).status).toBeLessThan(300);
+    expect((await chat.ended(asked)).tools[0]?.status).toBe('done');
+    expect(fake.browsers.length).toBe(sent + 1);
+
+    // Deny: nothing is typed.
+    sent = fake.browsers.length;
+    ai.script.push({ calls: [{ name: 'browser_act', args: { steps: fills } }] });
+    const denied = await chat.send('And again.');
+    await owner.post(`/api/approvals/${(await card(chat, denied)).id}`, { decision: 'deny' });
+    expect((await chat.ended(denied)).tools[0]?.status).not.toBe('done');
+    expect(fake.browsers.length).toBe(sent);
+
+    // Changed while the card waits: not typed; the next try asks again.
+    ai.script.push(
+      { calls: [{ name: 'browser_act', args: { steps: fills } }] },
+      { calls: [{ name: 'browser_act', args: { steps: fills } }] },
+    );
+    const changed = await chat.send('Once more.');
+    const first = await card(chat, changed);
+    const { kind: _kind, password: _password, ...rest } = login;
+    expect((await owner.patch(`${vaultOf()}/${id}`, { ...rest, fields: [], username: 'omar-2' })).status).toBe(200);
+    await owner.post(`/api/approvals/${first.id}`, { decision: 'allow' });
+    const second = await vi.waitFor(
+      async () => {
+        const now = await card(chat, changed);
+        if (now.id === first.id) throw new Error('The first card still');
+        return now;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+    expect(fake.browsers.length).toBe(sent);
+    await owner.post(`/api/approvals/${second.id}`, { decision: 'allow' });
+    await chat.ended(changed);
+    expect(fake.browsers.at(-1)?.steps).toMatchObject([{ value: 'omar-2' }, { value: PASSWORD }]);
+  });
+
+  it('types nothing from a login kept from the assistant or expired', async () => {
+    const chat = await newChat('Lama');
+    await owner.put(`${vaultOf()}/${id}/access`, { except: [chat.assistantId], ask: false });
+    const sent = fake.browsers.length;
+    ai.script.push(
+      { calls: [{ name: 'browser_act', args: { steps: signIn } }] },
+      { calls: [{ name: 'vault_list', args: {} }] },
+    );
+    await chat.ended(await chat.send('Sign in.'));
+    expect(JSON.parse(told()).logins).toEqual([]);
+    expect(fake.browsers.length).toBe(sent);
+    await owner.put(`${vaultOf()}/${id}/access`, { except: [], ask: false });
+    await yana.db.pool.query(`update vault_items set expires_on = '2020-01-01' where id = $1`, [id]);
+    ai.script.push({ calls: [{ name: 'browser_act', args: { steps: signIn } }] });
+    await chat.ended(await chat.send('Sign in now.'));
+    expect(told()).toContain('There is no such login for you');
+    expect(fake.browsers.length).toBe(sent);
   });
 });
 

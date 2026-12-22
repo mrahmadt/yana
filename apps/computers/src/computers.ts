@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { type BrowserAnswer, type BrowserStep, pageBrowser, type SavedPdf } from './browser';
 import { type Docker, DockerError } from './docker';
 import { bridgeName, computerName, freeSubnet, homeVolume, IMAGE, LABEL, networkName, sharedVolume } from './names';
+import { fillFocused } from './secret';
 
 // A failure the main server shows to people: `code` says which.
 export class ComputerError extends Error {
@@ -67,7 +68,13 @@ const ignoreMissing = (error: unknown) => {
   if (!missing(error)) throw error;
 };
 
-export function computers(docker: Docker, installation: string, wait = (ms: number) => sleep(ms)) {
+export function computers(
+  docker: Docker,
+  installation: string,
+  wait = (ms: number) => sleep(ms),
+  // `httpSecrets`: for tests, a page on the computer itself (127.0.0.1) may take a vault value without HTTPS.
+  options: { httpSecrets?: boolean } = {},
+) {
   const ours = (labels: Record<string, string> | null | undefined) => labels?.[LABEL.installation] === installation;
 
   async function inspect(assistantId: string): Promise<Inspect | null> {
@@ -401,6 +408,10 @@ export function computers(docker: Docker, installation: string, wait = (ms: numb
     const downloadsSeen = seenDownloads.get(assistantId) ?? {};
     seenDownloads.set(assistantId, downloadsSeen);
     const page = pageBrowser({
+      secret: (targetId, fill) =>
+        fillFocused(() => docker.tunnel(container, ['node', '/usr/local/lib/yana/pipe.js', '9222']), targetId, fill, {
+          http: options.httpSecrets,
+        }),
       saved,
       downloadsSeen,
       front: () => json('front', 45_000),
