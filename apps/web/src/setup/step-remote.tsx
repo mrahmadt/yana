@@ -10,13 +10,14 @@ import type { ShellContext } from '../app/shell';
 import { stopChatStream } from '../chat/events';
 import { Loading, Waiting } from '../components/loading';
 import { Disclosure } from '../components/overlay';
+import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
 import { formatBytes, formatDate } from '../i18n/format';
 import { StepFooter, type StepProps } from './footer';
 
 type Choice = 'cloud' | 'custom' | 'local';
 
-export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
+export function RemoteStep({ onNext, onBack, onLater, inSettings, justSaved = false }: StepProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const paused = useOutletContext<ShellContext | null>()?.accessPaused;
@@ -154,6 +155,8 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
         : await call('save', 'PUT', '/api/remote', { mode: 'local' });
     if (next) {
       setChanging(false);
+      // The address as the server keeps it.
+      if (next.mode === 'custom') setCustomUrl(next.customUrl ?? '');
       if (!viaCloud) onNext();
     }
   };
@@ -162,7 +165,7 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     (choice === 'cloud' && Boolean(linked) && !suspended) ||
     choice === 'local' ||
     (choice === 'custom' && customUrl.trim() !== '');
-  // In Settings, Save shows once the choice differs from the way in use.
+  // In Settings, the save bar is there for a way that Save turns on. Yana Cloud has its own button.
   const unsaved =
     choice !== state.mode || (choice === 'custom' && customUrl.trim().replace(/\/$/, '') !== (state.customUrl ?? ''));
 
@@ -293,24 +296,31 @@ export function RemoteStep({ onNext, onBack, onLater, inSettings }: StepProps) {
         </>
       )}
 
-      {error && <Notice tone="error">{error}</Notice>}
       {inSettings ? (
         <>
-          {!showConnected && choice !== 'cloud' && unsaved && (
-            <div>
-              <Button variant="primary" onClick={save} busy={busy === 'save'} disabled={!ready}>
-                {t('setup.remote.saveMethod')}
-              </Button>
-            </div>
-          )}
           <LocalAddress url={state.localUrl} />
+          {!showConnected && choice !== 'cloud' ? (
+            <SaveBar
+              dirty={unsaved}
+              saved={justSaved}
+              busy={busy === 'save'}
+              error={error}
+              disabled={!unsaved || !ready}
+              onSave={save}
+            />
+          ) : (
+            error && <Notice tone="error">{error}</Notice>
+          )}
         </>
       ) : (
-        <StepFooter onBack={onBack} later={usingCloud ? undefined : onLater}>
-          <Button variant="primary" onClick={save} busy={busy === 'save'} disabled={!showConnected && !ready}>
-            {t('setup.remote.saveContinue')}
-          </Button>
-        </StepFooter>
+        <>
+          {error && <Notice tone="error">{error}</Notice>}
+          <StepFooter onBack={onBack} later={usingCloud ? undefined : onLater}>
+            <Button variant="primary" onClick={save} busy={busy === 'save'} disabled={!showConnected && !ready}>
+              {t('setup.remote.saveContinue')}
+            </Button>
+          </StepFooter>
+        </>
       )}
     </div>
   );

@@ -25,6 +25,8 @@ import { authClient, authErrorText } from '../auth';
 import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
 import { PhotoPicker } from '../components/photo-picker';
+import { same } from '../components/same';
+import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
 import { i18n } from '../i18n';
 import { AiStep } from '../setup/step-ai';
@@ -87,6 +89,7 @@ export function useSaved() {
     return () => clearTimeout(timer);
   }, [saved]);
   return {
+    saved,
     notice: saved ? <Notice tone="success">{t('settings.saved')}</Notice> : null,
     show: () => setSaved(true),
   };
@@ -155,6 +158,7 @@ function SpaceDetailsPage() {
     setError(null);
     try {
       await api('PATCH', `/api/spaces/${space.id}`, { name: name.trim(), photo, timeZone });
+      setName(name.trim());
       await queryClient.invalidateQueries({ queryKey: ['me'] });
       saved.show();
     } catch (cause) {
@@ -176,6 +180,7 @@ function SpaceDetailsPage() {
   };
 
   const personZone = me.user.timeZone ?? me.serverTimeZone;
+  const dirty = !same({ name, photo, timeZone }, { name: space.name, photo: space.photo, timeZone: space.timeZone });
   return (
     <SettingsPage group="space" groupName={space.name} title={t('settings.pages.space.details')}>
       <form className="stack-24" onSubmit={save} noValidate>
@@ -206,13 +211,7 @@ function SpaceDetailsPage() {
             />
           )}
         </Field>
-        {error && <Notice tone="error">{error}</Notice>}
-        {saved.notice}
-        <div className="save-bar">
-          <Button type="submit" variant="primary" busy={busy} disabled={!name.trim()}>
-            {t('common.save')}
-          </Button>
-        </div>
+        <SaveBar dirty={dirty} saved={saved.saved} busy={busy} error={error} disabled={!dirty || !name.trim()} />
       </form>
       {me.spaces.length > 1 && (
         <section className="delete-row">
@@ -253,7 +252,7 @@ export function ProfilePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saved = useSaved();
-  const changed = name.trim() !== me.user.name || timeZone !== me.user.timeZone || photo !== me.user.photo;
+  const dirty = name !== me.user.name || timeZone !== me.user.timeZone || photo !== me.user.photo;
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -261,6 +260,7 @@ export function ProfilePage() {
     setError(null);
     try {
       await api('PUT', '/api/me/profile', { name: name.trim(), timeZone, photo });
+      setName(name.trim());
       await queryClient.invalidateQueries({ queryKey: ['me'] });
       saved.show();
     } catch (cause) {
@@ -317,13 +317,7 @@ export function ProfilePage() {
             />
           )}
         </Field>
-        {error && <Notice tone="error">{error}</Notice>}
-        {saved.notice}
-        <div>
-          <Button type="submit" variant="primary" busy={busy} disabled={!name.trim() || !changed}>
-            {t('settings.profile.save')}
-          </Button>
-        </div>
+        <SaveBar dirty={dirty} saved={saved.saved} busy={busy} error={error} disabled={!dirty || !name.trim()} />
       </form>
     </SettingsPage>
   );
@@ -663,14 +657,7 @@ function AboutYouEditor({
               </Button>
             </div>
           )}
-          {error && <Notice tone="error">{error}</Notice>}
-          {saved.notice}
-          <div className="row">
-            <Button type="submit" variant="primary" busy={busy} disabled={!dirty || helping}>
-              {t('common.save')}
-            </Button>
-            {dirty && <span className="supporting">{t('settings.aboutYou.unsaved')}</span>}
-          </div>
+          <SaveBar dirty={dirty} saved={saved.saved} busy={busy} error={error} disabled={!dirty || helping} />
         </form>
       )}
     </SettingsPage>
@@ -1080,6 +1067,7 @@ export function ServerDetailsPage() {
   const [error, setError] = useState<string | null>(null);
   const saved = useSaved();
   const value = draft ?? details.data;
+  const dirty = !!draft && !same(draft, details.data);
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -1090,6 +1078,7 @@ export function ServerDetailsPage() {
       await api('PUT', '/api/settings/server', { ...value, name: value.name.trim() });
       await queryClient.invalidateQueries({ queryKey: ['me'] });
       await queryClient.invalidateQueries({ queryKey: ['server-details'] });
+      setDraft(null);
       saved.show();
     } catch (cause) {
       setError(errorText(cause));
@@ -1138,13 +1127,13 @@ export function ServerDetailsPage() {
               {me.user.twoFactorEnabled ? t('settings.server.requireText') : t('settings.server.requireTextOwnFirst')}
             </p>
           </div>
-          {error && <Notice tone="error">{error}</Notice>}
-          {saved.notice}
-          <div>
-            <Button type="submit" variant="primary" busy={busy} disabled={!value.name.trim()}>
-              {t('common.save')}
-            </Button>
-          </div>
+          <SaveBar
+            dirty={dirty}
+            saved={saved.saved}
+            busy={busy}
+            error={error}
+            disabled={!dirty || !value.name.trim()}
+          />
         </form>
       )}
     </SettingsPage>
@@ -1158,8 +1147,7 @@ export function StepPage({ step }: { step: 'ai' | 'memory' | 'search' | 'remote'
   const Step = { ai: AiStep, memory: MemoryStep, search: SearchStep, remote: RemoteStep }[step];
   return (
     <SettingsPage group="server" groupName={t('settings.groups.server')} title={t(`settings.pages.server.${step}`)}>
-      {saved.notice}
-      <Step inSettings onNext={saved.show} />
+      <Step inSettings justSaved={saved.saved} onNext={saved.show} />
     </SettingsPage>
   );
 }
@@ -1214,6 +1202,7 @@ export function EffortPage() {
     const number = Number(text);
     return !Number.isInteger(number) || number < EFFORT_FIELDS[field].min || number > EFFORT_FIELDS[field].max;
   });
+  const dirty = !same(value, saved.data) || invalid.length > 0;
   const setLimit = (level: EffortLevel, field: EffortField, text: string) => {
     setTyped({ ...typed, [`${level}.${field}`]: text });
     const number = Number(text);
@@ -1339,13 +1328,13 @@ export function EffortPage() {
             );
           })}
         </Disclosure>
-        {error && <Notice tone="error">{error}</Notice>}
-        {done.notice}
-        <div>
-          <Button type="submit" variant="primary" busy={busy} disabled={tooHigh || invalid.length > 0 || !draft}>
-            {t('settings.effort.save')}
-          </Button>
-        </div>
+        <SaveBar
+          dirty={dirty}
+          saved={done.saved}
+          busy={busy}
+          error={error}
+          disabled={!dirty || tooHigh || invalid.length > 0}
+        />
       </form>
     </SettingsPage>
   );
@@ -1378,7 +1367,14 @@ export function ComputerSettingsPage() {
   const customBad =
     value.size === 'custom' && (!fits(custom.cpus, custom.memoryGb) || custom.cpus < 1 || custom.memoryGb < 2);
 
-  const store = async (next: ComputerSettings) => {
+  const next: ComputerSettings = {
+    size: value.size,
+    sleepAfterMinutes: sleep,
+    custom: value.size === 'custom' ? custom : null,
+  };
+  const dirty = !same(next, { size: view.size, sleepAfterMinutes: view.sleepAfterMinutes, custom: view.custom });
+
+  const store = async () => {
     setBusy(true);
     setError(null);
     try {
@@ -1420,7 +1416,7 @@ export function ComputerSettingsPage() {
         className="stack-24"
         onSubmit={(event) => {
           event.preventDefault();
-          void store({ ...value, sleepAfterMinutes: sleep, custom: value.size === 'custom' ? custom : null });
+          void store();
         }}
         noValidate
       >
@@ -1486,18 +1482,13 @@ export function ComputerSettingsPage() {
             />
           )}
         </Field>
-        {error && <Notice tone="error">{error}</Notice>}
-        {done.notice}
-        <div>
-          <Button
-            type="submit"
-            variant="primary"
-            busy={busy}
-            disabled={sleepBad || customBad || (draft === null && sleepText === null)}
-          >
-            {t('settings.computers.save')}
-          </Button>
-        </div>
+        <SaveBar
+          dirty={dirty}
+          saved={done.saved}
+          busy={busy}
+          error={error}
+          disabled={!dirty || sleepBad || customBad}
+        />
       </form>
 
       <section className="stack-8">

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { startI18n } from '../i18n';
 import { AboutYouPage } from './settings-pages';
@@ -24,17 +24,10 @@ it.each(['cached', 'in flight'])('keeps the previous account’s notes private w
   const render = (id: string) => {
     signedIn = id;
     client.setQueryData(['me', id], { user: { id, name: id }, spaces: [] });
-    return renderToStaticMarkup(
-      h(
-        QueryClientProvider,
-        { client },
-        h(
-          MemoryRouter,
-          { initialEntries: [path] },
-          h(Routes, null, h(Route, { element: h(AppShell) }, h(Route, { path, element: h(AboutYouPage) }))),
-        ),
-      ),
-    );
+    const router = createMemoryRouter([{ element: h(AppShell), children: [{ path, element: h(AboutYouPage) }] }], {
+      initialEntries: [path],
+    });
+    return renderToStaticMarkup(h(QueryClientProvider, { client }, h(RouterProvider, { router })));
   };
 
   render('first');

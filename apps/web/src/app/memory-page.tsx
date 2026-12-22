@@ -7,6 +7,7 @@ import { Navigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, RowMenu } from '../components/overlay';
+import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, SegmentedChoice } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { SettingsPage, useSaved } from './settings-pages';
@@ -140,14 +141,7 @@ function NotesEditor({
           />
         )}
       </Field>
-      {error && <Notice tone="error">{error}</Notice>}
-      {saved.notice}
-      <div className="row">
-        <Button type="submit" variant="primary" busy={busy} disabled={!dirty || used > notes.max}>
-          {t('common.save')}
-        </Button>
-        {dirty && <span className="supporting">{t('memory.unsaved')}</span>}
-      </div>
+      <SaveBar dirty={dirty} saved={saved.saved} busy={busy} error={error} disabled={!dirty || used > notes.max} />
     </form>
   );
 }
