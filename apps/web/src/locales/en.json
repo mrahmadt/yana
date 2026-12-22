@@ -7,7 +7,9 @@
     "add": "Add",
     "loading": "Loading…",
     "notFound": "Not found",
-    "failed": "Something went wrong. Try again."
+    "failed": "Something went wrong. Try again.",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password"
   },
   "app": {
     "starting": "Loading"
@@ -34,6 +36,7 @@
     "password": "Password",
     "submit": "Sign in",
     "forgot": "Forgot your password? Ask the admin of this server to reset it.",
+    "forgotAdmin": "Are you the admin? In Yana’s folder on the server, run <code>docker compose exec server yana <word>reset-password</word></code> followed by your email address.",
     "codeTitle": "Enter your code",
     "recoveryTitle": "Use a recovery code",
     "codeHint": "Open your authenticator app and enter the 6-digit code for Yana.",
