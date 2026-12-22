@@ -8,7 +8,6 @@ import {
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeft,
   Check,
   Download,
   Eye,
@@ -169,16 +168,6 @@ export function FilesPage() {
     <div className="files-page">
       <div className="files-content stack-24">
         <PageHead
-          back={
-            <Link
-              to={chat}
-              className="icon-button"
-              aria-label={t('files.backTo', { name })}
-              title={t('files.backTo', { name })}
-            >
-              <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
-            </Link>
-          }
           title={t('files.title', { name })}
           intro={t('files.intro', { name })}
           action={

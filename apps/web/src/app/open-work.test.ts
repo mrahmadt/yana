@@ -7,6 +7,7 @@ import { ApiError } from '../api';
 import { ChatAssistant, ToolLine } from '../chat/chat-view';
 import { startI18n } from '../i18n';
 import en from '../locales/en.json';
+import { assistantTab } from './data';
 import { changeOpenWork, type OpenWorkChange, OpenWorkList, openWorkChanger, outcomeOf } from './open-work-page';
 import { ASSISTANT_PAGES } from './settings-nav';
 
@@ -145,10 +146,9 @@ describe('the Open work page', () => {
     expect(html).toContain('<p class="supporting open-work-notes" dir="auto">Waiting for Omar’s budget.</p>');
   });
 
-  it('sits after Memory and before Routines, with counted texts in both forms', () => {
-    const paths = ASSISTANT_PAGES.map((page) => page.path);
-    const at = paths.indexOf('memory');
-    expect(paths.slice(at, at + 3)).toEqual(['memory', 'open-work', 'routines']);
+  it('is a tab of the assistant and no longer a page of Settings, with counted texts in both forms', () => {
+    expect(ASSISTANT_PAGES.map((page) => page.path)).not.toContain('open-work');
+    expect(assistantTab('s1', 'a1', 'open-work')).toBe('/s/s1/a/a1/open-work');
     expect(Object.keys(en.openWork)).toEqual(
       expect.arrayContaining(['open_one', 'open_other', 'done_one', 'done_other']),
     );

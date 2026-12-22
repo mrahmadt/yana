@@ -165,7 +165,7 @@ Icons come from one family, Lucide, on every platform.
 | --- | --- |
 | Button | Named action; rest, hover, pressed, focus, busy and disabled states; variants as in Clear controls. |
 | Icon button | Same states and targets as Button, a specific accessible name and a tooltip on the web that never holds the only explanation. |
-| Text toggle | `TextToggle` in `apps/web/src/components/overlay.tsx`. A show/hide control in words, with no box, for secondary detail inside a chat reply only ("8 results ▾" after a search, "Show 5 more ▾" under sources). `ink-muted` at `label` weight, the size of the text around it, ▾/▴, underlined under the pointer, with its expanded state exposed. Elsewhere use a shaped button or Disclosure. |
+| Text toggle | `TextToggle` in `apps/web/src/components/overlay.tsx`. A show/hide control in words, with no box, for secondary detail inside a chat reply only ("8 results ▾" after a search). `ink-muted` at `label` weight, the size of the text around it, ▾/▴, underlined under the pointer, with its expanded state exposed. Elsewhere use a shaped button or Disclosure. |
 | Link | Real links for navigation, buttons for actions. Visible focus and an underline. |
 | Text field | Visible label, input, optional useful hint and a field error linked to it. Correct input type, autofill and keyboard. |
 | Password and code | Allow password managers and paste. The password on sign-in and on setup's account step uses `PasswordInput` in `apps/web/src/components/ui.tsx`, with its Show password button. One-time codes support autofill and the number keyboard. |
@@ -178,6 +178,9 @@ Icons come from one family, Lucide, on every platform.
 | Menu | Labeled trigger, risky actions grouped last, keyboard and touch support. A small setting (the theme) can be one row of icon segments, each with an accessible name and a tooltip; choosing one keeps the menu open. |
 | Page header | `PageHead` in `apps/web/src/components/page-head.tsx`. The start of every page but a chat: one `page-title`, at most one short line under it, and the main action at the end. Always in the page's own column, never in a bar above it. |
 | Side menu | `apps/web/src/app/sidebar.tsx`. Chats first: each row has its picture, name and time, with the newest message, or what the assistant is doing, under them. + beside a heading makes a new one. The other places are one row of small tiles, and Settings is beside the person's name. |
+| Assistant tabs | `apps/web/src/app/assistant-page.tsx`. An assistant's page has one head (picture, name, what it is doing) with tabs under it: Chat, Files, Open work, Routines, Memory, with the number of each. How it is set up is in Settings, behind the gear. |
+| First chat | A chat with no messages: the assistant says hello, with the message box and four ideas in the middle. An idea puts the start of a message in the box and never sends it. |
+| Sources | Under an answer: up to three sites as small chips, then "2 more", which lists every page by its title. |
 | Settings menu | `apps/web/src/app/settings-nav.tsx`. Four groups, always all in view; one is open, the one of the page that is open. |
 | List row | Identity, label, optional detail or status, one main tap target and a ⋯ menu. Long text wraps. |
 | Notice | Information, success, warning or error, each with its own role colors. Says what to do next. |
