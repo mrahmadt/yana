@@ -436,12 +436,10 @@ describe('a turn in a group’s chat', () => {
     expect((await owner.get(`/api/chats/${chatId}/reset-messages`)).status).toBe(404);
     const reply = (await rowsOf()).findLast((row) => row.role === 'assistant')?.id;
     expect((await owner.post(`/api/chats/${chatId}/read`, { messageId: reply, attempt: 1 })).status).toBe(404);
-    for (const [action, body] of [
-      ['retry', { attempt: 1 }],
-      ['continue', { attempt: 1 }],
-      ['speech', { piece: 0 }],
-    ] as const)
-      expect((await owner.post(`/api/chats/${chatId}/messages/${reply}/${action}`, body)).status).toBe(404);
+    expect((await owner.post(`/api/chats/${chatId}/messages/${reply}/speech`, { piece: 0 })).status).toBe(404);
+    // A reply that neither failed nor stopped at its limit is not tried again and does not go on.
+    for (const action of ['retry', 'continue'])
+      expect((await owner.post(`/api/chats/${chatId}/messages/${reply}/${action}`, { attempt: 1 })).status).toBe(409);
     expect((await say('@Travel read this', chatId, { files: ['00000000-0000-4000-8000-000000000000'] })).status).toBe(
       400,
     );
@@ -933,12 +931,7 @@ describe('a member that asks another', () => {
     script(MONEY, { text: 'Here.' });
     await answered('@Money are you there?', team.chatId);
     expect(systemOf(MONEY)).not.toContain('asked you a question');
-    expect(
-      turnsOf(requestsOf(MONEY).at(-1))
-        .slice(-3)
-        .map((turn) => turn.content)
-        .join('\n'),
-    ).not.toContain('asked you');
+    expect(readBy(MONEY).split('@Travel plan again').at(-1)).not.toContain('asked you');
   });
 
   it('is answered after a restart between the ask and the end of its reply', async () => {
@@ -974,5 +967,159 @@ describe('a member that asks another', () => {
       [travel, 'complete', 'A plan. Guide shows it.'],
       [nora, 'complete', 'I am here.'],
     ]);
+  });
+});
+
+describe('a reply in a group that fails or stops early', () => {
+  let team: GroupView;
+  const idsOf = async () => (await rowsOf(team.chatId)).map((row) => row.id);
+  // Once the server has let go of the reply that just ended (until then it says that the assistant still replies).
+  const tryAgain = (id: string, attempt = 1) =>
+    vi.waitFor(
+      async () => {
+        const tried = await owner.post(`/api/chats/${team.chatId}/messages/${id}/retry`, { attempt });
+        if (String(tried.json?.message).includes('still replying')) throw new Error('Not let go yet');
+        return tried;
+      },
+      { timeout: 10_000, interval: 50 },
+    );
+
+  beforeAll(async () => {
+    team = await group('Second tries', [nora, travel, money]);
+  });
+
+  it('is tried again in its place when it is the last', async () => {
+    script(TRAVEL, { fail: 500 });
+    const sent = await say('@Travel plan it', team.chatId);
+    await quiet(team.chatId);
+    expect((await newest(1, team.chatId))[0]?.slice(0, 2)).toEqual([travel, 'failed']);
+    script(TRAVEL, { text: 'Now it works.' });
+    const again = await tryAgain(sent.json.reply.id);
+    expect(again.status).toBe(201);
+    expect(again.json.reply).toMatchObject({ id: sent.json.reply.id, status: 'streaming', assistantId: travel });
+    await quiet(team.chatId);
+    expect(await newest(2, team.chatId)).toEqual([
+      ['user', 'complete', '@Travel plan it'],
+      [travel, 'complete', 'Now it works.'],
+    ]);
+  });
+
+  it('is tried again at the end when others answered after it, once, and it may ask', async () => {
+    script(TRAVEL, { fail: 500 });
+    script(MONEY, { text: 'My part is done.' });
+    const sent = await say('@Travel @Money plan and check', team.chatId);
+    await quiet(team.chatId);
+    const failed = sent.json.reply.id as string;
+    script(
+      TRAVEL,
+      { text: 'Here is the plan.', asks: [{ assistant: 'Nora', question: 'Is the week free?' }] },
+      { text: '' },
+    );
+    script(NORA, { text: 'It is free.' });
+    const first = await tryAgain(failed);
+    expect(first.status).toBe(201);
+    // Not twice: its new reply is being written.
+    expect((await owner.post(`/api/chats/${team.chatId}/messages/${failed}/retry`, { attempt: 1 })).status).toBe(409);
+    const { reply } = first.json;
+    expect(reply).toMatchObject({ status: 'streaming', assistantId: travel });
+    expect(reply.id).not.toBe(failed);
+    await quiet(team.chatId);
+    expect(await newest(5, team.chatId)).toEqual([
+      ['user', 'complete', '@Travel @Money plan and check'],
+      [travel, 'failed', ''],
+      [money, 'complete', 'My part is done.'],
+      [travel, 'complete', 'Here is the plan.'],
+      [nora, 'complete', 'It is free.'],
+    ]);
+    expect(readBy(TRAVEL)).toContain('<reply from="Money">\nMy part is done.\n</reply>');
+    // Not a second time, and not a reply that did not fail.
+    expect((await tryAgain(failed)).status).toBe(409);
+    expect((await tryAgain((await idsOf()).at(-1) ?? '')).status).toBe(409);
+  });
+
+  it('is not tried again once the person has sent a newer message', async () => {
+    script(TRAVEL, { fail: 500 });
+    script(MONEY, { text: 'Mine.' });
+    const sent = await say('@Travel @Money once more', team.chatId);
+    await quiet(team.chatId);
+    await answered('@Money thanks', team.chatId);
+    expect((await tryAgain(sent.json.reply.id)).status).toBe(409);
+  });
+
+  it('is tried again after six replies too, and then asks no one', async () => {
+    const back = (assistant: string) => [{ text: 'Again.', asks: [{ assistant, question: 'And you?' }] }, { text: '' }];
+    script(TRAVEL, { fail: 500 });
+    script(NORA, { text: 'One.' }, ...back('Money'), { text: 'Last.' });
+    script(MONEY, ...back('Nora'), ...back('Nora'));
+    const sent = await say('@Travel @Nora @Money talk it over', team.chatId);
+    await quiet(team.chatId);
+    expect((await newest(7, team.chatId)).map(([who]) => who)).toEqual([
+      'user',
+      travel,
+      nora,
+      money,
+      nora,
+      money,
+      nora,
+    ]);
+    script(TRAVEL, { text: 'A seventh.' });
+    expect((await tryAgain(sent.json.reply.id)).status).toBe(201);
+    await quiet(team.chatId);
+    expect((await newest(2, team.chatId)).map(([who, , text]) => [who, text])).toEqual([
+      [nora, 'Last.'],
+      [travel, 'A seventh.'],
+    ]);
+    expect(toolNames(requestsOf(TRAVEL).at(-1))).not.toContain('ask_member');
+  });
+
+  it('lets the next one answer when the one before it has no model, and says why', async () => {
+    // Nora and Money have a model of their own; the server's default, which Travel uses, is gone.
+    const { rows } = await yana.db.pool.query('select ai_defaults from server_settings');
+    const model = rows[0].ai_defaults.assistantModel;
+    for (const id of [nora, money]) expect((await owner.patch(`/api/assistants/${id}`, { model })).status).toBe(200);
+    await yana.db.pool.query("update server_settings set ai_defaults = '{}'");
+    try {
+      script(NORA, { text: 'One.' });
+      script(MONEY, { text: 'Three.' });
+      expect((await say('@Nora @Travel @Money count', team.chatId)).status).toBe(201);
+      await quiet(team.chatId);
+      expect(await newest(3, team.chatId)).toEqual([
+        [nora, 'complete', 'One.'],
+        [travel, 'failed', ''],
+        [money, 'complete', 'Three.'],
+      ]);
+      const shown: ChatMessage[] = (await owner.get(`/api/groups/${team.id}/chat`)).json.messages;
+      expect(shown.at(-2)?.error).toContain('No AI model is set up yet');
+    } finally {
+      await yana.db.pool.query('update server_settings set ai_defaults = $1', [rows[0].ai_defaults]);
+      for (const id of [nora, money]) await owner.patch(`/api/assistants/${id}`, { model: null });
+    }
+  });
+
+  it('goes on with Keep going when it stopped at its effort limit', async () => {
+    const current = (await owner.get('/api/settings/effort')).json;
+    const levels = { ...current.levels, balanced: { ...current.levels.balanced, turns: 2 } };
+    expect((await owner.put('/api/settings/effort', { ...current, levels })).status).toBe(204);
+    try {
+      script(TRAVEL, { text: 'Part one.', asks: [{ assistant: 'Nobody', question: 'Anyone?' }] }, { text: ' So far.' });
+      const sent = await say('@Travel a long plan', team.chatId);
+      await quiet(team.chatId);
+      const paused: ChatMessage = (await owner.get(`/api/groups/${team.id}/chat`)).json.messages.at(-1);
+      expect(paused).toMatchObject({ id: sent.json.reply.id, status: 'complete', continuable: true });
+      // What it asks as it goes on answers next.
+      script(TRAVEL, { text: 'The rest.', asks: [{ assistant: 'Money', question: 'Does it fit?' }] }, { text: '' });
+      script(MONEY, { text: 'It fits.' });
+      const going = await owner.post(`/api/chats/${team.chatId}/messages/${paused.id}/continue`, {
+        attempt: paused.attempt,
+      });
+      expect(going.status).toBe(201);
+      await quiet(team.chatId);
+      const [ended, next]: ChatMessage[] = (await owner.get(`/api/groups/${team.id}/chat`)).json.messages.slice(-2);
+      expect(ended).toMatchObject({ id: paused.id, status: 'complete', assistantId: travel });
+      expect(ended?.text).toContain('The rest.');
+      expect(next).toMatchObject({ status: 'complete', assistantId: money, text: 'It fits.' });
+    } finally {
+      await owner.put('/api/settings/effort', current);
+    }
   });
 });

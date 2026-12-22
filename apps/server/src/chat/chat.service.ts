@@ -1376,7 +1376,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // Keep going: the newest reply, stopped at its effort limit, goes on from its text and steps, in the same message.
   // Only the try that the person saw, and only one request wins.
   async keepGoing(userId: string, chatId: string, messageId: string, attempt: number): Promise<ChatMessage> {
-    const chat = await this.own(userId, chatId);
+    const chat = await this.ownOf(userId, chatId, messageId, NOT_CONTINUABLE);
     // It goes on with the model it stopped on, while that model is still there.
     const [paused] = await this.db
       .select({ continuation: messages.continuation })
@@ -1441,13 +1441,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return this.suggestions.markMessage(userId, view({ ...reply, text: run.text }));
   }
 
-  // Writes a failed reply again, in the same message. Only the chat's newest message can be tried again, only the
-  // try that the person saw, and only one request wins when several ask at once.
+  // Try again: the newest reply, failed, is written again in its place. In a group, a failed reply that others have
+  // answered after is written again as a new reply at the end, by the same member, while it answers the person's newest
+  // message and that member has no newer reply. Only the try that the person saw, and only one request wins when
+  // several ask at once.
   async retry(userId: string, chatId: string, messageId: string, attempt: number): Promise<ChatMessage> {
-    const chat = await this.own(userId, chatId);
+    const chat = await this.ownOf(userId, chatId, messageId, NOT_RETRYABLE);
     const model = await this.model(chat);
     if (this.runs.has(messageId)) throw new ConflictException(STILL_REPLYING);
-    const run = this.register(chat, messageId, model);
+    let run = this.register(chat, messageId, model);
+    // Registered before its row is written, as every run.
+    const atEnd = chat.groupId ? this.register(chat, randomUUID(), model) : null;
     const newest = this.db
       .select({ seq: max(messages.seq) })
       .from(messages)
@@ -1488,15 +1492,53 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             .update(savedReplies)
             .set({ messageId: null })
             .where(and(eq(savedReplies.userId, userId), eq(savedReplies.messageId, messageId)));
-        return replaced;
+        if (replaced.length || !atEnd) return replaced;
+        const [failed] = await tx
+          .select({ seq: messages.seq })
+          .from(messages)
+          .where(
+            and(
+              eq(messages.id, messageId),
+              eq(messages.chatId, chat.id),
+              eq(messages.role, 'assistant'),
+              eq(messages.status, 'failed'),
+              eq(messages.attempt, attempt),
+            ),
+          );
+        if (!failed) return [];
+        const [later] = await tx
+          .select({ id: messages.id })
+          .from(messages)
+          .where(
+            and(
+              eq(messages.chatId, chat.id),
+              gt(messages.seq, failed.seq),
+              or(eq(messages.role, 'user'), eq(messages.assistantId, chat.assistantId)),
+            ),
+          )
+          .limit(1);
+        if (later) return [];
+        // Refused by the database while another reply is being written.
+        return tx
+          .insert(messages)
+          .values({
+            id: atEnd.id,
+            chatId: chat.id,
+            role: 'assistant',
+            status: 'streaming',
+            assistantId: chat.assistantId,
+          })
+          .returning();
       });
     } catch (error) {
       // A message that was sent at the same moment has its reply in progress.
       if (!isUniqueViolation(error) && !isDeadlock(error)) throw error;
     } finally {
-      if (!reply) this.forget(run);
+      if (reply?.id !== run.id) this.forget(run);
+      if (atEnd && reply?.id !== atEnd.id) this.forget(atEnd);
     }
     if (!reply) throw new ConflictException(NOT_RETRYABLE);
+    if (atEnd && reply.id === atEnd.id) run = atEnd;
     run.continues = reply.continues;
     run.tools = reply.tools as ToolCall[];
     this.start(run, chat, reply);
@@ -1794,29 +1836,69 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')));
     if (!found) return;
-    // In a group, the member whose reply it is; without it (deleted), the reply ends all the same.
-    const chat = turnOf(found.chat, found.row.assistantId);
     const run = this.runs.get(messageId);
     if (run?.workflowId === workflowId) {
       await this.finish(run, 'failed', UPDATED);
       return;
     }
-    const [ended] = await this.db
-      .update(messages)
-      .set({
-        status: 'failed',
-        endedAt: new Date(),
-        error: UPDATED,
-        tools: withEnded(found.row.tools as ToolCall[]),
-        continuable: false,
-        continuation: null,
-      })
-      .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')))
-      .returning();
-    if (ended && chat) {
-      this.publish(chat, ended);
-      await this.release(chat);
+    // No step can be saved in a workflow that cannot go on: in a group, the members still to answer do not.
+    const ended = await this.failWithoutRun(found, workflowId, UPDATED, false);
+    if (ended) await this.release(found.chat);
+  }
+
+  // Ends as failed a reply that no run writes (its workflow cannot go on, or its assistant or model is gone), under
+  // the chat's lock, and tells the pages. `next`, from a step of its workflow: in a group the next member then
+  // answers, as after any reply that failed.
+  private async failWithoutRun(
+    found: { row: MessageRow; chat: SavedChat },
+    workflowId: string,
+    error: string,
+    next: boolean,
+  ): Promise<MessageRow | null> {
+    const client = await this.pool.connect();
+    let ended: MessageRow | undefined;
+    try {
+      await client.query('begin');
+      const tx = drizzle(client, { schema });
+      await tx.execute(sql`select id from chats where id = ${found.chat.id} for update`);
+      [ended] = await tx
+        .update(messages)
+        .set({
+          status: 'failed',
+          endedAt: new Date(),
+          error,
+          tools: withEnded(found.row.tools as ToolCall[]),
+          continuable: false,
+          continuation: null,
+        })
+        .where(
+          and(eq(messages.id, found.row.id), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')),
+        )
+        .returning();
+      const speaker =
+        ended && next ? await this.nextSpeaker(tx, { ...found.chat, chatId: found.chat.id, seq: ended.seq }) : null;
+      if (speaker) {
+        const id = randomUUID();
+        const nextWorkflow = replyWorkflowId(id, 1);
+        await tx.insert(messages).values({
+          id,
+          chatId: found.chat.id,
+          role: 'assistant',
+          status: 'streaming',
+          workflowId: nextWorkflow,
+          assistantId: speaker,
+        });
+        await enqueueReply(client, id, nextWorkflow);
+      }
+      await client.query('commit');
+    } catch (cause) {
+      await client.query('rollback').catch(() => {});
+      throw cause;
+    } finally {
+      client.release();
     }
+    if (ended) this.publish(found.chat, ended);
+    return ended ?? null;
   }
 
   // A reply's workflow, as DBOS runs it: the run that started it, or, after a restart, the reply it was writing. A
@@ -1841,50 +1923,26 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // In a group, the member whose reply it is. One that is gone (deleted) cannot write it: the reply ends, and the
     // group's chat is free for the next.
     const chat = turnOf(found.chat, found.row.assistantId);
+    const first = await isFirstRun(this.pool, workflowId);
+    // A reply that waited its turn and never began ends in a step of its own, which starts the next member's; one
+    // that is recovered has its steps saved already, and only ends.
+    const fail = async (reason: string) =>
+      first
+        ? savedOnce('unstarted', async () => Boolean(await this.failWithoutRun(found, workflowId, reason, true)))
+        : Boolean(await this.failWithoutRun(found, workflowId, reason, false));
     if (!chat) {
-      await this.db
-        .update(messages)
-        .set({
-          status: 'failed',
-          endedAt: new Date(),
-          error: INTERRUPTED,
-          tools: withEnded(found.row.tools as ToolCall[]),
-          continuable: false,
-          continuation: null,
-        })
-        .where(and(eq(messages.id, messageId), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')));
+      await fail(INTERRUPTED);
       return;
     }
-    const first = await isFirstRun(this.pool, workflowId);
     let model: Model;
     try {
       const ref = await savedOnce('model', async () => (await this.model(chat)).ref);
       model = { ref, ...(await this.ai.windowOf(ref)) };
     } catch (error) {
       if (isDurableError(error)) throw error;
-      const [ended] = await this.db
-        .update(messages)
-        .set({
-          status: 'failed',
-          endedAt: new Date(),
-          error: INTERRUPTED,
-          tools: withEnded(found.row.tools as ToolCall[]),
-          continuable: false,
-          continuation: null,
-        })
-        .where(
-          and(
-            eq(messages.id, messageId),
-            eq(messages.workflowId, workflowId),
-            eq(messages.attempt, found.row.attempt),
-            eq(messages.status, 'streaming'),
-          ),
-        )
-        .returning();
-      if (ended) {
-        this.publish(chat, ended);
-        await this.release(chat);
-      }
+      // A reply that waited its turn and never began was not interrupted: its assistant has no model.
+      const reason = first && error instanceof BadRequestException ? NO_MODEL : INTERRUPTED;
+      if (await fail(reason)) await this.release(chat);
       return;
     }
     // A reply that another reply's end put on the queue starts here for the first time: it is not a recovery. It is
@@ -1978,6 +2036,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   async own(userId: string, chatId: string): Promise<ChatRow> {
     const chat = turnOf(await this.saved(userId, chatId));
     if (!chat) throw new NotFoundException('This chat no longer exists');
+    return chat;
+  }
+
+  // One of the person's chats as a reply of it is written: a group's chat as the member whose reply it is.
+  private async ownOf(userId: string, chatId: string, messageId: string, gone: string): Promise<ChatRow> {
+    const saved = await this.saved(userId, chatId);
+    if (!saved.groupId) return this.own(userId, chatId);
+    const [row] = await this.db
+      .select({ assistantId: messages.assistantId })
+      .from(messages)
+      .where(and(eq(messages.id, messageId), eq(messages.chatId, saved.id), eq(messages.role, 'assistant')));
+    const chat = turnOf(saved, row?.assistantId);
+    // Its assistant was deleted.
+    if (!chat) throw new ConflictException(gone);
     return chat;
   }
 
@@ -2141,7 +2213,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // In a group, the member that answers after this reply: the first still to answer the person's message (those it
   // named or Yana chose, and those that its replies asked), that is still a member, while the message may get more
   // replies.
-  private async nextSpeaker(tx: Reader, run: Run): Promise<string | null> {
+  private async nextSpeaker(tx: Reader, run: Pick<Run, 'groupId' | 'chatId' | 'seq'>): Promise<string | null> {
     if (!run.groupId) return null;
     const round = await this.roundOf(tx, run.chatId, run.seq + 1);
     if (!round || round.replies.length >= GROUP_REPLIES_MAX) return null;
