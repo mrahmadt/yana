@@ -101,7 +101,7 @@ export type LoginFills = {
   // cannot run as it is. `all`: how many steps the call has.
   card(steps: LoginStep[], all: number): { action: string; detail: string } | null;
   // The values for a call's fill_login steps, read now, in their order; or why nothing is typed.
-  open(steps: LoginStep[], all: number): Promise<{ fills: LoginFill[] } | { error: string }>;
+  open(steps: LoginStep[], all: number): Promise<{ fills: LoginFill[] } | { error: string; line: string }>;
   // Writes a use into the login's history.
   used(fill: LoginFill, host: string): Promise<void>;
 };
@@ -322,28 +322,33 @@ export class VaultTools {
         const asks = asking(rows, steps, all);
         if (asks) {
           if (options.replyId === undefined)
-            return { error: ROUTINE_ASKS.replace('This key', 'This login').replace('the key', 'the login') };
+            return {
+              error: ROUTINE_ASKS.replace('This key', 'This login').replace('the key', 'the login'),
+              line: `Didn’t sign in with ${asks.row.title}: it asks each time`,
+            };
           if (!asks.alone)
             return {
               error: `${asks.row.title} asks the person each time: send its fill_login steps in a call of their own, with no other steps, then go on in the next call. Nothing was done.`,
+              line: `Didn’t sign in with ${asks.row.title} yet: it asks you each time`,
             };
           // Typed only when its card was shown, for the login as it was then.
           const before = find(known, asks.row.id);
           if (!before?.ask || before.updatedAt.getTime() !== asks.row.updatedAt.getTime()) {
             known = rows;
-            return { error: CHANGED_ITEM };
+            return { error: CHANGED_ITEM, line: `Didn’t sign in with ${asks.row.title}: its settings changed` };
           }
         }
         const fills: LoginFill[] = [];
         for (const step of steps) {
           const row = find(rows, step.login);
-          if (!row) return { error: NO_LOGIN };
+          if (!row) return { error: NO_LOGIN, line: 'Couldn’t find that login in the vault' };
           const details = row.details as LoginDetails;
           const field = String(step.field ?? '').trim();
           const sites = [row.address ?? '', ...details.more].filter(Boolean);
           const base = { id: row.id, title: row.title, sites };
           const more = details.fields.find((one) => one.label.toLowerCase() === field.toLowerCase());
           const lacks = (what: string) => ({
+            line: `Couldn’t fill from ${row.title}: it has no ${what}`,
             error: `${row.title} has no ${what}. Its fields: ${['username', 'password', ...details.fields.map((one) => one.label)].join(', ')}. Nothing was done.`,
           });
           if (field === 'username' || (more && !more.secret)) {
@@ -362,7 +367,10 @@ export class VaultTools {
           try {
             secrets = JSON.parse(openValue(this.box, row.id, row.sealed));
           } catch {
-            return { error: `${row.title} could not be opened. Tell the person to save it again in the vault.` };
+            return {
+              error: `${row.title} could not be opened. Tell the person to save it again in the vault.`,
+              line: `Couldn’t open ${row.title}`,
+            };
           }
           const value = more ? secrets.fields?.[more.id] : secrets.password;
           if (!value) return lacks(more ? `value for ${more.label}` : 'password');
