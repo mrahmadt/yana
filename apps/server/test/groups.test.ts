@@ -37,6 +37,8 @@ async function startFakeAi() {
     requests: [] as { who: string; body: Request }[],
     held: false,
     drop: () => {},
+    // Ends the held answer with a step's words, and the members it asks.
+    finish: (_step: { text: string; asks?: Ask[] }) => {},
   };
   const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
     response.write(
@@ -77,19 +79,26 @@ async function startFakeAi() {
           state.held = false;
           response.destroy();
         };
+        state.finish = (step) => {
+          state.held = false;
+          answer(step);
+        };
         return;
       }
-      send(response, { role: 'assistant', content: next ? next.text : who ? 'Done.' : 'ok' });
-      if (next?.asks) {
-        const calls = next.asks.map((ask, index) => ({
-          index,
-          id: `call-${state.requests.length}-${index}`,
-          type: 'function',
-          function: { name: 'ask_member', arguments: JSON.stringify(ask) },
-        }));
-        send(response, { tool_calls: calls }, 'tool_calls');
-      } else send(response, {}, 'stop');
-      response.end('data: [DONE]\n\n');
+      answer(next);
+      function answer(next: { text: string; asks?: Ask[] } | undefined) {
+        send(response, { role: 'assistant', content: next ? next.text : who ? 'Done.' : 'ok' });
+        if (next?.asks) {
+          const calls = next.asks.map((ask, index) => ({
+            index,
+            id: `call-${state.requests.length}-${index}`,
+            type: 'function',
+            function: { name: 'ask_member', arguments: JSON.stringify(ask) },
+          }));
+          send(response, { tool_calls: calls }, 'tool_calls');
+        } else send(response, {}, 'stop');
+        response.end('data: [DONE]\n\n');
+      }
     });
   });
   return new Promise<typeof state & { url: string; close(): void }>((resolve) =>
@@ -156,6 +165,9 @@ const join = (groupId: string, assistantId: string, position: number) =>
     assistantId,
     position,
   ]);
+
+const groupNames = async () =>
+  ((await owner.get(`/api/spaces/${spaceId}/groups`)).json as GroupView[]).map((each) => each.name);
 
 const say = (text: string, chat = chatId, more: { replyTo?: string; files?: string[] } = {}) =>
   owner.post(`/api/chats/${chat}/messages`, { text, ...more });
@@ -307,9 +319,9 @@ describe('a group', () => {
     script(TRAVEL, { text: 'Hello there.' });
     await answered('@Travel hello', short.chatId);
     const renamed = await owner.patch(`/api/groups/${short.id}`, { name: 'Shorter' });
-    expect(renamed.json).toEqual({ ...short, name: 'Shorter' });
+    expect(renamed.json).toMatchObject({ id: short.id, name: 'Shorter', members: short.members });
     expect((await owner.patch(`/api/groups/${short.id}`, { name: '' })).status).toBe(400);
-    expect((await owner.get(`/api/spaces/${spaceId}/groups`)).json).toEqual([trip, renamed.json]);
+    expect(await groupNames()).toEqual(['Istanbul trip', 'Shorter']);
     // The reply reads the name as it is now.
     script(TRAVEL, { text: 'Hello again.' });
     await answered('@Travel and now?', short.chatId);
@@ -323,7 +335,7 @@ describe('a group', () => {
     ai.drop();
     expect(await rowsOf(short.chatId)).toEqual([]);
     expect((await owner.get(`/api/groups/${short.id}/chat`)).status).toBe(404);
-    expect((await owner.get(`/api/spaces/${spaceId}/groups`)).json).toEqual([trip]);
+    expect(await groupNames()).toEqual(['Istanbul trip']);
     expect((await owner.get(`/api/assistants/${travel}`)).status).toBe(200);
     expect((await owner.get(`/api/assistants/${travel}/chat`)).status).toBe(200);
   });
@@ -435,7 +447,6 @@ describe('a turn in a group’s chat', () => {
     expect((await owner.get(`/api/chats/${chatId}/about`)).status).toBe(404);
     expect((await owner.get(`/api/chats/${chatId}/reset-messages`)).status).toBe(404);
     const reply = (await rowsOf()).findLast((row) => row.role === 'assistant')?.id;
-    expect((await owner.post(`/api/chats/${chatId}/read`, { messageId: reply, attempt: 1 })).status).toBe(404);
     expect((await owner.post(`/api/chats/${chatId}/messages/${reply}/speech`, { piece: 0 })).status).toBe(404);
     // A reply that neither failed nor stopped at its limit is not tried again and does not go on.
     for (const action of ['retry', 'continue'])
@@ -443,15 +454,7 @@ describe('a turn in a group’s chat', () => {
     expect((await say('@Travel read this', chatId, { files: ['00000000-0000-4000-8000-000000000000'] })).status).toBe(
       400,
     );
-    // One reply at a time: a message while one is written is refused, and not kept.
-    script(TRAVEL, { hold: true });
-    const sent = await say('@Travel A long one.');
-    expect(sent.status).toBe(201);
-    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
-    expect((await say('@Nora And another.')).status).toBe(409);
-    ai.drop();
-    await quiet();
-    expect((await rowsOf()).length).toBe(before + 2);
+    expect((await rowsOf()).length).toBe(before);
   });
 
   it('goes on after a restart, as the member whose turn it was', async () => {
@@ -1121,5 +1124,175 @@ describe('a reply in a group that fails or stops early', () => {
     } finally {
       await owner.put('/api/settings/effort', current);
     }
+  });
+});
+
+describe('a message sent to a group while a reply is written', () => {
+  let band: GroupView;
+  const held = () => vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+  const deliveryOf = async (id: string) =>
+    (await yana.db.pool.query(`select delivery from messages where id = $1`, [id])).rows[0]?.delivery;
+  // The chat's messages since the one with this text, as who wrote them.
+  const since = async (text: string) => {
+    const rows = await rowsOf(band.chatId);
+    return rows.slice(rows.findLastIndex((row) => row.text === text)).map((row) => row.assistantId ?? row.text);
+  };
+
+  beforeAll(async () => {
+    band = await group('Band', [nora, travel, money]);
+  });
+
+  it('joins the turn: those that still wait read it, and no one answers twice', async () => {
+    script(NORA, { hold: true });
+    script(TRAVEL, { text: 'The Corniche, then.' });
+    script(MONEY, { text: 'Under 500.' });
+    expect((await say('@everyone plan Saturday', band.chatId)).status).toBe(201);
+    await held();
+    const selections = requestsOf(SELECTOR).length;
+    const more = await say('Keep it under 500 SAR.', band.chatId);
+    expect(more.status).toBe(201);
+    expect(more.json.reply).toBeNull();
+    expect(more.json.message).toMatchObject({ delivery: 'waiting' });
+    // Yana was asked whom it is for, and chose no one.
+    expect(requestsOf(SELECTOR).length).toBe(selections + 1);
+    ai.finish({ text: 'Al-Balad in the morning.' });
+    await quiet(band.chatId);
+    expect(await since('@everyone plan Saturday')).toEqual([
+      '@everyone plan Saturday',
+      nora,
+      'Keep it under 500 SAR.',
+      travel,
+      money,
+    ]);
+    expect(await deliveryOf(more.json.message.id)).toBe('joined');
+    for (const who of [TRAVEL, MONEY]) {
+      expect(readBy(who)).toContain('Keep it under 500 SAR.');
+      expect(readBy(who)).toContain('[Omar sent this while Nora wrote the reply above');
+    }
+    expect(readBy(NORA)).not.toContain('Keep it under 500 SAR.');
+  });
+
+  it('adds the members it names after those that wait, and each message sent then is read', async () => {
+    script(NORA, { hold: true });
+    expect((await say('@Nora @Travel what now?', band.chatId)).status).toBe(201);
+    await held();
+    expect((await say('@Money what does it cost?', band.chatId)).json.reply).toBeNull();
+    expect((await say('@Travel by train.', band.chatId)).json.reply).toBeNull();
+    ai.finish({ text: 'A walk.' });
+    await quiet(band.chatId);
+    expect(await since('@Nora @Travel what now?')).toEqual([
+      '@Nora @Travel what now?',
+      nora,
+      '@Money what does it cost?',
+      '@Travel by train.',
+      travel,
+      money,
+    ]);
+    expect(readBy(MONEY)).toContain('@Money what does it cost?');
+    expect(readBy(MONEY)).toContain('@Travel by train.');
+  });
+
+  it('is answered by the member that was writing when no one else is to answer', async () => {
+    script(NORA, { hold: true }, { text: 'Yes, and that too.' });
+    expect((await say('@Nora hello', band.chatId)).status).toBe(201);
+    await held();
+    expect((await say('And one more thing.', band.chatId)).json.reply).toBeNull();
+    ai.finish({ text: 'Hello.' });
+    await quiet(band.chatId);
+    expect(await newest(4, band.chatId)).toEqual([
+      ['user', 'complete', '@Nora hello'],
+      [nora, 'complete', 'Hello.'],
+      ['user', 'complete', 'And one more thing.'],
+      [nora, 'complete', 'Yes, and that too.'],
+    ]);
+    expect(readBy(NORA)).toContain('[Omar sent this while you wrote the reply above');
+  });
+
+  it('lets the member that the writer asked answer it', async () => {
+    script(NORA, { hold: true }, { text: '' });
+    script(TRAVEL, { text: 'By ferry.' });
+    expect((await say('@Nora how do I cross?', band.chatId)).status).toBe(201);
+    await held();
+    expect((await say('In the evening.', band.chatId)).json.reply).toBeNull();
+    ai.finish({ text: 'Travel knows.', asks: [{ assistant: 'Travel', question: 'How does Omar cross?' }] });
+    await quiet(band.chatId);
+    expect(await since('@Nora how do I cross?')).toEqual(['@Nora how do I cross?', nora, 'In the evening.', travel]);
+    expect(readBy(TRAVEL)).toContain('In the evening.');
+  });
+
+  it('is kept and not answered after Stop, and the others answer it when the writer fails', async () => {
+    script(NORA, { hold: true });
+    const sent = await say('@Nora @Travel go', band.chatId);
+    await held();
+    const more = await say('@Money you too', band.chatId);
+    const requests = requestsOf(TRAVEL).length + requestsOf(MONEY).length;
+    expect(
+      (await owner.post(`/api/chats/${band.chatId}/messages/${sent.json.reply.id}/stop`, { attempt: 1 })).status,
+    ).toBe(200);
+    ai.drop();
+    await quiet(band.chatId);
+    expect(await since('@Nora @Travel go')).toEqual(['@Nora @Travel go', nora, '@Money you too']);
+    expect(await deliveryOf(more.json.message.id)).toBeNull();
+    expect(requestsOf(TRAVEL).length + requestsOf(MONEY).length).toBe(requests);
+
+    script(NORA, { hold: true }, { fail: 400 });
+    script(TRAVEL, { text: 'I go on.' });
+    script(MONEY, { text: 'So do I.' });
+    expect((await say('@Nora @Travel go again', band.chatId)).status).toBe(201);
+    await held();
+    expect((await say('@Money and you again', band.chatId)).json.reply).toBeNull();
+    ai.drop();
+    await quiet(band.chatId);
+    ai.scripts.get(NORA)?.splice(0);
+    const rows = await newest(4, band.chatId);
+    expect(rows.map(([who, status]) => [who, status])).toEqual([
+      [nora, 'failed'],
+      ['user', 'complete'],
+      [travel, 'complete'],
+      [money, 'complete'],
+    ]);
+  });
+
+  it('is answered after a restart', async () => {
+    script(NORA, { hold: true });
+    expect((await say('@Nora once more', band.chatId)).status).toBe(201);
+    await held();
+    expect((await say('@Money and you', band.chatId)).json.reply).toBeNull();
+    await yana.restart(async () => {
+      ai.drop();
+      script(NORA, { text: 'Here I am.' });
+      script(MONEY, { text: 'And I.' });
+    });
+    await quiet(band.chatId);
+    expect(await newest(3, band.chatId)).toEqual([
+      [nora, 'complete', 'Here I am.'],
+      ['user', 'complete', '@Money and you'],
+      [money, 'complete', 'And I.'],
+    ]);
+  });
+});
+
+describe('what is new in a group', () => {
+  it('is its newest reply until the person has seen it, and the pages are told of the groups', async () => {
+    const page = await listen();
+    const told = () => page.events.filter((event) => event.type === 'groups').length;
+    const fresh = await group('Fresh', [travel, money]);
+    expect(fresh).toMatchObject({ newest: null, read: { seq: 0, attempt: 0 } });
+    await vi.waitFor(() => expect(told()).toBe(1));
+    script(TRAVEL, { text: 'News.' });
+    const reply = await answered('@Travel anything new?', fresh.chatId);
+    const listed = async () =>
+      ((await owner.get(`/api/spaces/${spaceId}/groups`)).json as GroupView[]).find((each) => each.id === fresh.id);
+    const before = await listed();
+    expect(before?.newest).toMatchObject({ id: reply?.id, attempt: 1, status: 'complete' });
+    expect(before?.read.seq).toBeLessThan(before?.newest?.seq ?? 0);
+    const read = await owner.post(`/api/chats/${fresh.chatId}/read`, { messageId: reply?.id, attempt: 1 });
+    expect(read.status).toBe(200);
+    expect((await listed())?.read).toEqual({ seq: before?.newest?.seq, attempt: 1 });
+    await vi.waitFor(() => expect(told()).toBe(2));
+    await owner.patch(`/api/groups/${fresh.id}`, { name: 'Fresher' });
+    await vi.waitFor(() => expect(told()).toBe(3));
+    expect((await owner.request('DELETE', `/api/groups/${fresh.id}`)).status).toBe(204);
+    await vi.waitFor(() => expect(told()).toBe(4));
   });
 });

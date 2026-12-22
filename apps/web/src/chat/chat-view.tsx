@@ -138,8 +138,8 @@ const NEAR_END = 80;
 
 // A group's chat on this screen. Its members, in the group's order, answer under their own names; one that was
 // deleted is not among them. What belongs to one assistant's chat is left out until a group has it: files, commands,
-// saved replies, reading aloud, Try again, Keep going and what was seen.
-export type GroupChat = { id: string; name: string; spaceId: string; members: AssistantView[] };
+// saved replies and reading aloud. `read`: the newest reply that the person has seen in it.
+export type GroupChat = { id: string; name: string; spaceId: string; members: AssistantView[]; read: ReadMark };
 
 // How a reply began, as the message that answers it quotes it: one line.
 function quoteOf(reply: ChatMessage): MessageQuote {
@@ -289,9 +289,9 @@ export function ChatView({
       // A message just sent that waits, or one that waited and joined; earlier messages loaded later are not news.
       if (message.delivery === 'waiting' && was === undefined && message.seq > before.newest)
         setAnnounce(t('chat.announceWaiting'));
-      else if (message.delivery === 'joined' && was === 'waiting') setAnnounce(t('chat.announceJoined'));
+      else if (message.delivery === 'joined' && was === 'waiting' && !group) setAnnounce(t('chat.announceJoined'));
     }
-  }, [chat.phase, chat.messages, t]);
+  }, [chat.phase, chat.messages, t, group]);
   // Which button's request is on its way, so that only it shows so.
   const [acting, setActing] = useState<'send' | 'stop' | null>(null);
 
@@ -331,14 +331,14 @@ export function ChatView({
   const ready = readyFiles(attached);
   // A message can be sent while a reply is being written: it joins the reply's task, or waits for it. Files alone are
   // a message too; files still uploading are waited for, and refused ones are left out.
-  // In a group's chat, for now: a message is sent once the reply being written has ended, and none is a command.
+  // In a group's chat, for now: none is a command.
   const noCommands = Boolean(group) && isCommandDraft(draft);
   const canSend =
     chat.phase === 'ready' &&
     !chat.busy &&
     !isUploading(attached) &&
     (draft.trim() !== '' || ready.length > 0) &&
-    !(group && (writing || noCommands));
+    !noCommands;
 
   const queryClient = useQueryClient();
 
@@ -406,21 +406,26 @@ export function ChatView({
   const sentRead = useRef({ reply: '', routine: '' });
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the newest reply or what was seen changes.
   useEffect(() => {
-    if (!chat.chatId || !assistant) return;
+    const seen = assistant?.read ?? group?.read;
+    if (!chat.chatId || !seen) return;
     const mark = (message: ChatMessage, kind: 'reply' | 'routine') => {
       const key = `${message.id}:${message.attempt}`;
       if (sentRead.current[kind] === key) return;
       sentRead.current[kind] = key;
       api<ReadMark>('POST', `/api/chats/${chat.chatId}/read`, { messageId: message.id, attempt: message.attempt })
-        .then((seen) => sawReply(queryClient, assistant.id, seen))
+        .then((read) =>
+          assistant
+            ? sawReply(queryClient, assistant.id, read)
+            : queryClient.invalidateQueries({ queryKey: ['groups'] }),
+        )
         .catch(() => {
           if (sentRead.current[kind] === key) sentRead.current[kind] = '';
         });
     };
     const read = () => {
       if (document.visibilityState !== 'visible') return;
-      if (reply && isUnread(reply, assistant.read)) mark(reply, 'reply');
-      if (routine && routine.seq > (assistant.read.routineSeq ?? 0)) mark(routine, 'routine');
+      if (reply && isUnread(reply, seen)) mark(reply, 'reply');
+      if (routine && routine.seq > (seen.routineSeq ?? 0)) mark(routine, 'routine');
     };
     read();
     document.addEventListener('visibilitychange', read);
@@ -429,7 +434,7 @@ export function ChatView({
       document.removeEventListener('visibilitychange', read);
       stop();
     };
-  }, [chat.chatId, reply?.id, reply?.attempt, reply?.status, routine?.id, assistant?.read]);
+  }, [chat.chatId, reply?.id, reply?.attempt, reply?.status, routine?.id, assistant?.read, group?.read]);
 
   // Earlier messages come in above what the person reads: the message that was at the top stays where it was, also
   // while a reply below it grows.
@@ -622,7 +627,7 @@ export function ChatView({
 
   // One button: Stop while a reply is being written and the box is empty, Send otherwise (a message sent while a reply
   // is written joins its task or waits for it).
-  const stopping = writing && (group || (draft.trim() === '' && attached.length === 0)) && acting !== 'send';
+  const stopping = writing && draft.trim() === '' && attached.length === 0 && acting !== 'send';
   const problem = pickerMenu.error ?? attachProblem ?? chat.problem;
   const sendLabel = pickerMenu.isCommand ? t('chat.commands.run') : t('chat.send');
   // A picture waits for a model that cannot see it: the person is told before sending, and may send it anyway.
@@ -703,9 +708,14 @@ export function ChatView({
                                       <p dir={dirOf(message.text)}>{message.text}</p>
                                     </div>
                                   )}
-                                  {message.delivery && (
+                                  {message.delivery && !group && (
                                     <p className="message-note">
                                       {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
+                                    </p>
+                                  )}
+                                  {message.delivery === 'waiting' && group && writing && (
+                                    <p className="message-note">
+                                      {t('groups.waiting', { name: writerName(writing.assistantId) })}
                                     </p>
                                   )}
                                   {message.chosen && chosenNote(message.chosen)}

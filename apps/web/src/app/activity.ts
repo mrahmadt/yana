@@ -105,6 +105,12 @@ export function sawReply(queryClient: QueryClient, assistantId: string, read: Re
 
 // Exported for tests.
 export function heard(queryClient: QueryClient, event: ChatEvent) {
+  // A group was made, renamed, deleted or seen, or a reply in one ended: the lists of groups read again.
+  if (event.type === 'groups' || event.type === 'group-message') {
+    if (event.type === 'groups' || (event.message.role === 'assistant' && event.message.status !== 'streaming'))
+      void queryClient.invalidateQueries({ queryKey: ['groups'] });
+    return;
+  }
   if (event.type === 'computer') {
     // The computer's Problem mark: in the lists, and on its Computer page.
     for (const [key, list] of queryClient.getQueriesData<AssistantView[]>({ queryKey: ['assistants'] })) {
