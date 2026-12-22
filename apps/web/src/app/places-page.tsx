@@ -167,7 +167,9 @@ function PlaceDialog({
     setMatches([]);
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        setPoint({ lat: position.coords.latitude, lng: position.coords.longitude, address: null });
+        const found = { lat: position.coords.latitude, lng: position.coords.longitude, address: null };
+        setPoint(found);
+        setWhere(pointText(found));
         setFinding(null);
       },
       (failure) => {
