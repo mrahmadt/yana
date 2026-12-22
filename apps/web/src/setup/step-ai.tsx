@@ -14,12 +14,12 @@ import type {
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { asVoice, speakSample, useDeviceVoices } from '../chat/device-voice';
 import { Loading, Waiting } from '../components/loading';
-import { Dialog, Disclosure, RowMenu } from '../components/overlay';
+import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { type HearVoice, playSound, VoiceSelect } from '../components/voice-select';
 import { i18n } from '../i18n';
@@ -47,6 +47,10 @@ function findModel(connections: ModelSource[], ref: ModelRef | null, list: List 
 
 export function useConnections() {
   return useQuery({ queryKey: ['ai', 'connections'], queryFn: () => api<Connection[]>('GET', '/api/ai/connections') });
+}
+
+function useProviders() {
+  return useQuery({ queryKey: ['ai', 'providers'], queryFn: () => api<Provider[]>('GET', '/api/ai/providers') });
 }
 
 // A model picker: each model is shown with its connection, "gpt-5.4 · OpenAI".
@@ -239,7 +243,12 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
           ) : (
             <ul className="list">
               {list.map((connection) => (
-                <ConnectionRow key={connection.id} connection={connection} onChanged={changed} />
+                <ConnectionRow
+                  key={connection.id}
+                  connection={connection}
+                  isDefault={stored?.assistantModel.connectionId === connection.id}
+                  onChanged={changed}
+                />
               ))}
             </ul>
           )}
@@ -315,8 +324,19 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   );
 }
 
-function ConnectionRow({ connection, onChanged }: { connection: Connection; onChanged: () => Promise<void> }) {
+// `isDefault`: the server's default model is one of this connection's.
+function ConnectionRow({
+  connection,
+  isDefault,
+  onChanged,
+}: {
+  connection: Connection;
+  isDefault: boolean;
+  onChanged: () => Promise<void>;
+}) {
   const { t } = useTranslation();
+  const providers = useProviders();
+  const hasKey = providers.data?.find((item) => item.id === connection.provider)?.kind === 'api_key';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = (path: string, method: string) => async () => {
@@ -333,6 +353,8 @@ function ConnectionRow({ connection, onChanged }: { connection: Connection; onCh
   };
   const count = connection.models.length;
   const [windows, setWindows] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+  const [removing, setRemoving] = useState(false);
   return (
     <li>
       <div className="stack-8">
@@ -358,19 +380,104 @@ function ConnectionRow({ connection, onChanged }: { connection: Connection; onCh
               label: t('setup.ai.connection.refresh'),
               onSelect: run(`/api/ai/connections/${connection.id}/refresh`, 'POST'),
             },
+            ...(hasKey ? [{ label: t('setup.ai.replaceKey.action'), onSelect: () => setReplacing(true) }] : []),
             ...(connection.provider === 'openai-compatible' && count > 0
               ? [{ label: t('setup.ai.windows.title'), onSelect: () => setWindows(true) }]
               : []),
             {
               label: t('setup.ai.connection.remove'),
               danger: true,
-              onSelect: run(`/api/ai/connections/${connection.id}`, 'DELETE'),
+              onSelect: () => setRemoving(true),
             },
           ]}
         />
       </div>
       {windows && <WindowsDialog connection={connection} onClose={() => setWindows(false)} onChanged={onChanged} />}
+      <ReplaceKeyDialog
+        open={replacing}
+        connection={connection}
+        onClose={() => setReplacing(false)}
+        onChanged={onChanged}
+      />
+      <ConfirmDialog
+        open={removing}
+        title={t('setup.ai.remove.title', { name: connection.label })}
+        body={
+          <>
+            <p>{isDefault ? t('setup.ai.remove.default') : t('setup.ai.remove.other')}</p>
+            <p>{t('setup.ai.remove.again')}</p>
+          </>
+        }
+        confirmLabel={t('setup.ai.remove.confirm')}
+        onConfirm={() => {
+          setRemoving(false);
+          void run(`/api/ai/connections/${connection.id}`, 'DELETE')();
+        }}
+        onClose={() => setRemoving(false)}
+      />
     </li>
+  );
+}
+
+function ReplaceKeyDialog({
+  open,
+  connection,
+  onClose,
+  onChanged,
+}: {
+  open: boolean;
+  connection: Connection;
+  onClose: () => void;
+  onChanged: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [apiKey, setApiKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const close = () => {
+    setApiKey('');
+    setError(null);
+    onClose();
+  };
+  const replace = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api('PUT', `/api/ai/connections/${connection.id}/key`, { apiKey: apiKey.trim() });
+      await onChanged();
+      close();
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open={open} title={t('setup.ai.replaceKey.title', { name: connection.label })} onClose={close} busy={busy}>
+      <form className="stack" onSubmit={replace} noValidate>
+        <Field label={t('setup.ai.replaceKey.label')} hint={t('setup.ai.replaceKey.hint')} error={error}>
+          {(props) => (
+            <input
+              {...props}
+              className="input"
+              type="password"
+              autoComplete="off"
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+            />
+          )}
+        </Field>
+        <div className="row spread">
+          <Button variant="quiet" onClick={close} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" variant="primary" busy={busy} disabled={!apiKey.trim()}>
+            {t('setup.ai.replaceKey.confirm')}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
@@ -470,10 +577,7 @@ function AddConnectionDialog({
   onAdded: () => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const providers = useQuery({
-    queryKey: ['ai', 'providers'],
-    queryFn: () => api<Provider[]>('GET', '/api/ai/providers'),
-  });
+  const providers = useProviders();
   const [provider, setProvider] = useState<Provider | null>(null);
   const [apiKey, setApiKey] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
