@@ -709,7 +709,9 @@ describe('who answers a message to a group', () => {
     await yana.db.pool.query(`delete from group_members where group_id = $1`, [pair.id]);
     const none = await say('Anyone now?', pair.chatId);
     expect(none.status).toBe(400);
-    expect(none.json.message).toBe('This group has no assistants any more. Delete it, and make a new one.');
+    expect(none.json.message).toBe(
+      'This group has no assistants any more. Add assistants to it with Edit group, or delete it.',
+    );
     expect((await owner.request('DELETE', `/api/groups/${pair.id}`)).status).toBe(204);
   });
 });
