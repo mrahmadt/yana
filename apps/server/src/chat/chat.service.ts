@@ -28,6 +28,7 @@ import type {
 } from '@app/contracts';
 import {
   askedIn,
+  GROUP_REPLIES_MAX,
   teamLabels as labelsOf,
   MESSAGE_IMAGES_MAX,
   QUOTE_MAX,
@@ -153,9 +154,11 @@ import {
 } from './durable';
 import { ChatEvents } from './events';
 import { cannotSee, fileTools, noToolImages, pagePicture } from './file-tools';
+import { askedBy, askMemberTool, type GroupReply, groupQueue, groupRoom, type SavedTurn } from './group-asks';
 import {
   ABOUT_YOU_GUIDE,
   answersNotice,
+  askedInGroup,
   conversationOf,
   dayOf,
   FORMER_MEMBER,
@@ -297,6 +300,8 @@ type Run = {
     // The server tools offered, as the reply chose them when it started (with the window of OPEN_WORK_MIN_WINDOW).
     // Missing with none, or on a reply begun on a build without them.
     servers?: ServerChoice[];
+    // In a group: the reply's place among those to the person's message, as it was when the reply started.
+    turn?: SavedTurn;
   };
   // Closes the connections to servers that the reply's calls opened.
   closeServers?: () => Promise<void>;
@@ -2146,27 +2151,75 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     }
   }
 
-  // In a group, the member that answers after this reply: the next of those that the person's message asked, that is
-  // still a member and has not answered it.
+  // In a group, the member that answers after this reply: the first still to answer the person's message (those it
+  // named or Yana chose, and those that its replies asked), that is still a member, while the message may get more
+  // replies.
   private async nextSpeaker(tx: Reader, run: Run): Promise<string | null> {
     if (!run.groupId) return null;
-    const [asked] = await tx
+    const round = await this.roundOf(tx, run.chatId, run.seq + 1);
+    if (!round || round.replies.length >= GROUP_REPLIES_MAX) return null;
+    const members = await this.membersOf(run.groupId, tx);
+    return groupQueue(round.speakers, round.replies).find((id) => members.some((member) => member.id === id)) ?? null;
+  }
+
+  // A group's reply among those to the person's message, as it starts. `names`: the members' labels.
+  private async groupTurn(run: Run, names: Map<string, string>): Promise<SavedTurn | undefined> {
+    const round = await this.roundOf(this.db, run.chatId, run.seq);
+    if (!round) return undefined;
+    const others = [...names].filter(([id]) => id !== run.assistantId).map(([id, label]) => ({ id, label }));
+    // Whose question it answers: the newest reply that asked it, since its own last one.
+    const since = round.replies.slice(
+      round.replies.findLastIndex((reply) => reply.assistantId === run.assistantId) + 1,
+    );
+    const asker = since.findLast((reply) => reply.status === 'complete' && reply.asked.includes(run.assistantId));
+    const own: GroupReply = { assistantId: run.assistantId, status: 'complete', asked: [] };
+    return {
+      others,
+      waiting: groupQueue(round.speakers, [...round.replies, own]).filter((id) => names.has(id)),
+      // Alone in the group, it has no one to ask.
+      room: others.length > 0 ? groupRoom(round.speakers, round.replies, run.assistantId) : 0,
+      last: round.replies.length + 1 >= GROUP_REPLIES_MAX,
+      askedBy: names.get(asker?.assistantId ?? '') ?? null,
+      named:
+        round.speakers.includes(run.assistantId) &&
+        !round.replies.some((reply) => reply.assistantId === run.assistantId),
+    };
+  }
+
+  // The person's newest message before `seq` in a group's chat, and its replies before `seq`, in order.
+  private async roundOf(
+    db: Reader,
+    chatId: string,
+    seq: number,
+  ): Promise<{ speakers: string[]; replies: GroupReply[] } | null> {
+    const [asked] = await db
       .select({ seq: messages.seq, speakers: messages.speakers })
       .from(messages)
-      .where(and(eq(messages.chatId, run.chatId), eq(messages.role, 'user'), lt(messages.seq, run.seq)))
+      .where(and(eq(messages.chatId, chatId), eq(messages.role, 'user'), lt(messages.seq, seq)))
       .orderBy(desc(messages.seq))
       .limit(1);
-    if (!asked?.speakers || asked.speakers.length < 2) return null;
-    const answered = await tx
-      .select({ id: messages.assistantId })
+    if (!asked) return null;
+    const replies = await db
+      .select({ assistantId: messages.assistantId, status: messages.status, tools: messages.tools })
       .from(messages)
-      .where(and(eq(messages.chatId, run.chatId), eq(messages.role, 'assistant'), gt(messages.seq, asked.seq)));
-    const members = await this.membersOf(run.groupId, tx);
-    return (
-      asked.speakers.find(
-        (id) => members.some((member) => member.id === id) && !answered.some((reply) => reply.id === id),
-      ) ?? null
-    );
+      .where(
+        and(
+          eq(messages.chatId, chatId),
+          eq(messages.role, 'assistant'),
+          isNull(messages.routine),
+          gt(messages.seq, asked.seq),
+          lt(messages.seq, seq),
+        ),
+      )
+      .orderBy(asc(messages.seq));
+    return {
+      speakers: asked.speakers ?? [],
+      replies: replies.map((reply) => ({
+        assistantId: reply.assistantId,
+        status: reply.status,
+        asked: askedBy(reply.tools as ToolCall[] | null),
+      })),
+    };
   }
 
   // The model that writes the chat's replies, with its window: the assistant's reply model.
@@ -3316,13 +3369,26 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             return [{ ...row, text: [...lines, row.text].join('\n') }];
           }
           if (row.role !== 'assistant' || row.routine || row.assistantId === run.assistantId) return [row];
-          if ((row.status !== 'complete' && row.status !== 'stopped') || !row.text.trim()) return [];
+          // The members it asked, each in a line after it; stopped, it asked no one.
+          const asks = row.tools.flatMap((call) =>
+            row.status === 'complete' && call.name === 'ask_member' && call.status === 'done' && call.ask?.question
+              ? [
+                  askedInGroup(
+                    memberName(row.assistantId),
+                    call.ask.assistantId === run.assistantId ? null : memberName(call.ask.assistantId),
+                    call.ask.question,
+                  ),
+                ]
+              : [],
+          );
+          if ((row.status !== 'complete' && row.status !== 'stopped') || (!row.text.trim() && asks.length === 0))
+            return [];
           return [
             {
               ...row,
               role: 'user' as const,
               said: true as const,
-              text: saidInGroup(memberName(row.assistantId), row.text),
+              text: [saidInGroup(memberName(row.assistantId), row.text), ...asks].join('\n'),
               tools: [],
               sources: [],
               continuation: null,
@@ -3343,7 +3409,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           ? 'Reminder change undone.'
           : call.ask?.background
             ? `${call.summary} (${BACKGROUND_STATES[call.ask.background.state]})`
-            : call.summary;
+            : call.ask?.question
+              ? `${call.summary}: ${JSON.stringify(call.ask.question)}`
+              : call.summary;
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
@@ -3429,7 +3497,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           ? await this.skillList(assistant.id, run.model.window)
           : undefined,
       servers: !group && run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.serverChoices(assistant.id) : undefined,
+      turn: group ? await this.groupTurn(run, group.names) : undefined,
     }));
+    const { turn } = run.choices;
     // "@Name" reaches the other assistants on any model; the list and the tool only with a window where they fit.
     const roster = run.choices.team?.length && !followUp ? run.choices.team : undefined;
     const team = roster && run.model.window >= OPEN_WORK_MIN_WINDOW ? roster : undefined;
@@ -3535,6 +3605,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const runTools: Record<string, RunTool> = {
       ...(run.choices.practice && practiceTools()),
       ...(askTool && { ask_assistant: askTool }),
+      ...(group &&
+        turn &&
+        turn.room > 0 && {
+          ask_member: askMemberTool({
+            others: turn.others,
+            waiting: turn.waiting,
+            room: turn.room,
+          }),
+        }),
       ...(run.choices.aboutYou && {
         about_you_suggest: this.suggestions.tool({
           userId: person.id,
@@ -3721,6 +3800,13 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           group: {
             name: group.name,
             others: [...group.names].filter(([id]) => id !== assistant.id).map(([, name]) => name),
+            ...(turn && {
+              ask: withTools && turn.room > 0,
+              after: turn.waiting.flatMap((id) => turn.others.find((member) => member.id === id)?.label ?? []),
+              last: turn.last,
+              askedBy: turn.askedBy,
+              named: turn.named,
+            }),
           },
         }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
