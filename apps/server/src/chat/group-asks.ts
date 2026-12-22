@@ -31,6 +31,8 @@ export function groupQueue(speakers: string[], replies: GroupReply[]): string[] 
   for (const reply of replies) {
     const at = pending.indexOf(reply.assistantId ?? '');
     if (at >= 0) pending.splice(at, 1);
+    // Stop ends them all: no one that waited answers the message any more, also after a later Try again.
+    if (reply.status === 'stopped') pending = [];
     if (reply.status === 'failed' || reply.status === 'stopped') continue;
     const asked = [...new Set(reply.asked)].filter((id) => id !== reply.assistantId);
     pending = [...asked, ...pending.filter((id) => !asked.includes(id))];
