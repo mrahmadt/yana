@@ -124,21 +124,37 @@ export function useChat(assistantId: string, spaceId: string, group = false) {
   // The messages before the oldest the page has.
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const oldest = state.messages.find((message) => message.id !== state.outsidePage)?.seq;
+  // One page of them, or as many as it takes to have the message `seq`, shown together. Nothing changes once they are
+  // no longer `wanted`.
+  const loadBack = useCallback(
+    async (seq?: number, wanted: () => boolean = () => true) => {
+      const pages: ChatMessage[] = [];
+      let before = oldest;
+      while (before !== undefined && (seq === undefined || before > seq)) {
+        const view = await api<ChatView>('GET', `${path}${group ? '?' : '&'}before=${before}`);
+        if (!wanted()) return;
+        pages.unshift(...view.messages);
+        before = view.messages[0]?.seq;
+        if (seq !== undefined && before !== undefined && before > seq && view.hasEarlier) continue;
+        // Messages deleted while the pages were read stay out.
+        const messages = pages.filter((message) => message.seq > (view.deletedThrough ?? 0));
+        dispatch({ type: 'earlier', view: { ...view, messages } });
+        return;
+      }
+    },
+    [path, group, oldest],
+  );
   const earlier = useCallback(async () => {
-    if (oldest === undefined) return;
     setLoadingEarlier(true);
     setProblem(null);
     try {
-      dispatch({
-        type: 'earlier',
-        view: await api<ChatView>('GET', `${path}${group ? '?' : '&'}before=${oldest}`),
-      });
+      await loadBack();
     } catch (error) {
       setProblem(errorText(error));
     } finally {
       setLoadingEarlier(false);
     }
-  }, [path, group, oldest]);
+  }, [loadBack]);
 
   // Reads the chat again, as after a file of its messages was deleted elsewhere.
   const reloadChat = useCallback(() => reload.current(), []);
@@ -156,6 +172,7 @@ export function useChat(assistantId: string, spaceId: string, group = false) {
     snooze,
     reset,
     earlier,
+    loadBack,
     loadingEarlier,
     reload: reloadChat,
     take,
