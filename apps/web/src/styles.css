@@ -3098,6 +3098,12 @@ a {
   background: var(--color-panel);
 }
 
+/* These menus open upward: a long list scrolls instead of leaving the top of the screen. */
+.settings-group .menu.up {
+  max-block-size: calc(var(--space-48) * 6);
+  overflow-y: auto;
+}
+
 .settings-icon {
   flex: none;
   color: var(--color-ink-muted);
