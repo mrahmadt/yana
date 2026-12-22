@@ -108,6 +108,7 @@ export function ModelFields({
   emptyEffort,
   missing,
   disabled,
+  pair = false,
 }: {
   label: string;
   hint?: string;
@@ -119,6 +120,8 @@ export function ModelFields({
   emptyEffort?: string;
   missing?: string;
   disabled?: boolean;
+  // Model and reasoning effort side by side where there is room.
+  pair?: boolean;
 }) {
   const { t } = useTranslation();
   const found = findModel(connections, value);
@@ -126,7 +129,7 @@ export function ModelFields({
   // A saved effort that the model no longer offers shows until another is chosen.
   const goneEffort = found && value?.effort && !efforts.includes(value.effort) ? value.effort : null;
   return (
-    <div className="stack">
+    <div className={pair ? 'model-pair' : 'stack'}>
       <Field label={label} hint={hint}>
         {(props) => (
           <ModelSelect
