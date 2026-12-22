@@ -519,6 +519,13 @@
       "when": 1797977406464,
       "tag": "0073_computer_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1797978247513,
+      "tag": "0074_plugin_view_calls",
+      "breakpoints": true
     }
   ]
 }

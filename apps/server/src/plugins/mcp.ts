@@ -223,6 +223,8 @@ export type ServerTool = {
   leftOut: string | null;
   // The address of its view, or null.
   view: string | null;
+  // Who may call it: an assistant, the server's views, or both.
+  callers: 'both' | 'assistant' | 'views';
 };
 
 // JSON with its keys in order, for a hash that does not depend on how a server orders them.
@@ -276,19 +278,16 @@ export async function readServer(
         const schema = (tool.inputSchema ?? {}) as Record<string, unknown>;
         const named = TOOL_NAME.test(tool.name);
         const name = named ? tool.name : plain(tool.name, 64);
-        const { view, only } = viewOfTool(tool._meta);
+        const { view, callers } = viewOfTool(tool._meta);
         tools.push({
           name,
           description,
           schema,
           readOnly: tool.annotations?.readOnlyHint === true,
           hash: toolHash({ name, description, schema }),
-          leftOut: !named
-            ? 'Its name uses characters that Yana does not take.'
-            : only
-              ? 'It is for the server’s own views.'
-              : schemaProblem(schema),
+          leftOut: named ? schemaProblem(schema) : 'Its name uses characters that Yana does not take.',
           view,
+          callers,
         });
       }
       cursor = tools.length < SERVER_TOOLS_MAX ? page.nextCursor : undefined;
@@ -344,7 +343,7 @@ export function slugFor(name: string, taken: string[]): string {
 // What reading a server again found against its saved tools (by name): new ones, changed ones (another definition)
 // and gone ones; and `seen`, which names exactly what was read, so that Accept saves what the person saw.
 // A tool that stops (or starts) saying it only reads counts as changed: that decides whether it asks again. So does one
-// with another view, or one that is now offered or left out.
+// with another view or other callers, or one that is now offered or left out.
 export function toolChanges(
   saved: {
     name: string;
@@ -353,6 +352,7 @@ export function toolChanges(
     readOnly?: boolean;
     view?: string | null;
     leftOut?: string | null;
+    callers?: string;
   }[],
   read: ServerTool[],
 ) {
@@ -365,7 +365,8 @@ export function toolChanges(
       before.hash !== tool.hash ||
       (before.readOnly ?? tool.readOnly) !== tool.readOnly ||
       (before.view ?? null) !== tool.view ||
-      (before.leftOut ?? null) !== tool.leftOut
+      (before.leftOut ?? null) !== tool.leftOut ||
+      (before.callers ?? 'both') !== tool.callers
     )
       changes.push({
         name: tool.name,
@@ -381,7 +382,7 @@ export function toolChanges(
   const seen = createHash('sha256')
     .update(
       read
-        .map((tool) => `${tool.name}\n${tool.hash}\n${tool.readOnly}\n${tool.view}\n${tool.leftOut}`)
+        .map((tool) => `${tool.name}\n${tool.hash}\n${tool.readOnly}\n${tool.view}\n${tool.leftOut}\n${tool.callers}`)
         .sort()
         .join('\n'),
     )

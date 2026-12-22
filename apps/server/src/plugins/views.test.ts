@@ -4,13 +4,14 @@ import { fitsView, viewOfTool, viewPolicy } from './views';
 const rule = (policy: string, name: string) => policy.split('; ').find((each) => each.startsWith(`${name} `));
 
 describe('views of server tools', () => {
-  it('reads where a tool’s view is, and whether the tool is for views only', () => {
-    expect(viewOfTool({ ui: { resourceUri: 'ui://a/b' } })).toEqual({ view: 'ui://a/b', only: false });
-    expect(viewOfTool({ 'ui/resourceUri': 'ui://a/old' })).toEqual({ view: 'ui://a/old', only: false });
-    expect(viewOfTool({ ui: { visibility: ['app'] } })).toEqual({ view: null, only: true });
-    expect(viewOfTool({ ui: { resourceUri: 'ui://a', visibility: ['model', 'app'] } }).only).toBe(false);
+  it('reads where a tool’s view is, and who may call the tool', () => {
+    expect(viewOfTool({ ui: { resourceUri: 'ui://a/b' } })).toEqual({ view: 'ui://a/b', callers: 'both' });
+    expect(viewOfTool({ 'ui/resourceUri': 'ui://a/old' })).toEqual({ view: 'ui://a/old', callers: 'both' });
+    expect(viewOfTool({ ui: { visibility: ['app'] } })).toEqual({ view: null, callers: 'views' });
+    expect(viewOfTool({ ui: { resourceUri: 'ui://a', visibility: ['model', 'app'] } }).callers).toBe('both');
     expect(viewOfTool({ ui: { resourceUri: 'https://evil.example' } }).view).toBeNull();
-    expect(viewOfTool(undefined)).toEqual({ view: null, only: false });
+    expect(viewOfTool({ ui: { visibility: ['model'] } }).callers).toBe('assistant');
+    expect(viewOfTool(undefined)).toEqual({ view: null, callers: 'both' });
   });
 
   it('seals a view, and lets it load only from the addresses it names', () => {
