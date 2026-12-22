@@ -1016,12 +1016,12 @@ describe('Basic memory', () => {
     nextPage.close();
     const system = lastSystem();
     expect(system.endsWith('<notes>\nMy sister is Lina\nPrefers short answers\n</notes>')).toBe(true);
-    // The earlier saves come back to the model as the calls they were, with what each did.
-    const results = (ai.requests.at(-1)?.messages ?? []).filter((message) => message.role === 'tool');
-    expect(results.map((message) => message.content)).toEqual([
-      'Saved to memory: My sister is Lina',
-      'Saved to memory: Prefers short answers',
-    ]);
+    // The earlier saves come back to the model in words, with what each did: never as calls with no input.
+    const sentAgain = ai.requests.at(-1)?.messages ?? [];
+    expect(sentAgain.filter((message) => message.role === 'tool')).toEqual([]);
+    expect(JSON.stringify(sentAgain)).toContain(
+      '(What I did with my tools then; their inputs and full results are not kept:\\n- remember: Saved to memory: My sister is Lina\\n- remember: Saved to memory: Prefers short answers)',
+    );
     // A chat opened again shows the saves in the reply.
     const reply = (await messagesOf()).find((message) => message.id === sent.json.reply.id);
     expect(reply?.tools.map((call) => call.status)).toEqual(['done', 'done']);

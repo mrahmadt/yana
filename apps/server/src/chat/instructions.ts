@@ -429,6 +429,7 @@ type Saved = {
     status: string;
     summary: string;
     ask?: { answer?: string; direct?: true };
+    file?: { id: string | null };
   }[];
   // What earlier tool calls gave that is still in view, by call id: the parts of files that file_read gave, and the
   // pictures it gave.
@@ -477,9 +478,13 @@ export function fitConversation(
         // What the person asked another assistant with "@Name": its answer stays in view, as the main assistant did
         // not repeat it.
         const asked = call.ask?.direct && call.ask.answer ? `\n${call.ask.answer.slice(0, DIRECT_IN_HISTORY)}` : '';
+        const part = call.name === 'file_read' && call.id ? message.results?.[call.id] : undefined;
         return {
           name: call.name,
-          result: ((call.name === 'file_read' && call.id && message.results?.[call.id]) || call.summary) + asked,
+          // A read whose part of the file is still in view stays a call, with the file it read: what a file says is a
+          // tool's result, never the assistant's own words.
+          ...((part || images || document) && call.file?.id && { input: { id: call.file.id } }),
+          result: (part || call.summary) + asked,
           ...(images && { images }),
           ...(document && { documents: [document] }),
         };
