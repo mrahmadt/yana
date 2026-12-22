@@ -1,15 +1,17 @@
+import { randomInt } from 'node:crypto';
 import { setTimeout } from 'node:timers/promises';
 import {
   addressProblem,
   keyAddress,
   type QuestionAnswer,
+  siteAddress,
   type Totp,
   VAULT_SENT_AS,
   type VaultSentAs,
   variableNameProblem,
 } from '@app/contracts';
 import { PageError, sendOnce } from '@app/search';
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpException, Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, notExists, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RunTool, ToolOutcome } from '../chat/tools';
@@ -18,7 +20,9 @@ import type { Db } from '../db';
 import { approvals, vaultAsks, vaultItemExclusions, vaultItems } from '../db/schema';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
+import { addItem, sameLogin } from './add';
 import { recordEvent } from './events';
+import { prepare } from './kinds';
 import { openValue, sealValue } from './seal';
 import { totpCode } from './totp';
 
@@ -71,6 +75,46 @@ const AskInput = z.object({
   reason: z.string().trim().min(1).max(300).describe('Why you need it, in a short sentence for the person.'),
 });
 const NOT_GIVEN = 'The person did not give a key. Do not ask again in this reply unless the person asks you to.';
+const AskLoginInput = z.object({
+  title: z.string().trim().min(1).max(100).describe('The site’s name, such as “Amazon”.'),
+  address: z.string().trim().min(1).max(2048).describe('The https address of the site, as the browser shows it.'),
+  username: z.string().trim().max(200).optional().describe('The user name or email, if you know it.'),
+  reason: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .describe('Why you need it, in a short sentence for the person, in their language.'),
+});
+const CreateInput = z.object({
+  kind: z.enum(['login', 'variable']),
+  title: z.string().trim().min(1).max(100).optional().describe('For a login: the site’s name.'),
+  address: z.string().trim().min(1).max(2048).optional().describe('For a login: the https address of the site.'),
+  username: z.string().trim().min(1).max(200).optional().describe('For a login: the user name or email it is for.'),
+  name: z.string().trim().min(1).max(100).optional().describe('For a variable: its name, such as APP_SECRET.'),
+  note: z.string().trim().max(1000).optional().describe('What it is for.'),
+  length: z.number().int().min(12).max(64).optional().describe('How many characters, when the site has a rule.'),
+  symbols: z
+    .boolean()
+    .optional()
+    .describe('Whether it has symbols beside letters and digits: yes for a login and no for a variable, if not given.'),
+});
+// An address's host as the person reads it.
+const shownHost = (address: string) => URL.parse(address)?.host.replace(/^www\./, '') ?? address;
+// A random value with at least one of each kind of character, without those that look alike.
+export function randomValue(length: number, symbols: boolean): string {
+  const kinds = [
+    'abcdefghijkmnpqrstuvwxyz',
+    'ABCDEFGHJKLMNPQRSTUVWXYZ',
+    '23456789',
+    ...(symbols ? ['!@#$%*-_=+?'] : []),
+  ];
+  const all = kinds.join('');
+  for (;;) {
+    const value = Array.from({ length }, () => all[randomInt(all.length)]).join('');
+    if (kinds.every((kind) => [...value].some((one) => kind.includes(one)))) return value;
+  }
+}
 const RequestInput = z.object({
   key: z.string().trim().min(1).max(200).describe('The key’s id from vault_list.'),
   url: z
@@ -370,6 +414,26 @@ export class VaultTools {
         ),
       )
       .orderBy(vaultItems.title);
+  }
+
+  // What the person saved or chose on the card of a call that asked for a key or a login.
+  private async givenOn(tool: string, replyId: string | undefined, callId: string | undefined) {
+    const [given] = await this.db
+      .select({ id: vaultItems.id, title: vaultItems.title, address: vaultItems.address })
+      .from(approvals)
+      .innerJoin(vaultAsks, eq(vaultAsks.approvalId, approvals.id))
+      .innerJoin(vaultItems, eq(vaultItems.id, vaultAsks.itemId))
+      .where(
+        and(
+          eq(approvals.messageId, replyId ?? ''),
+          eq(approvals.callId, callId ?? ''),
+          eq(approvals.tool, tool),
+          eq(approvals.state, 'allowed'),
+        ),
+      )
+      .orderBy(desc(approvals.createdAt))
+      .limit(1);
+    return given;
   }
 
   // The card a call was allowed on, with what the person typed on it, if anything.
@@ -925,6 +989,39 @@ export class VaultTools {
     const find = (rows: typeof known, key: string) =>
       rows.find((one) => one.id === key) ?? rows.find((one) => one.title.toLowerCase() === key.toLowerCase());
     const routine = options.replyId === undefined;
+    // The logins of the space that this assistant may not use, or that have expired: named on a card that asks for one.
+    const usableLogins = options.computer
+      ? new Set(
+          (await this.usable(options.userId, options.spaceId, options.assistantId, ['login'])).map((one) => one.id),
+        )
+      : null;
+    const loginsKept = usableLogins
+      ? (
+          await this.db
+            .select({
+              id: vaultItems.id,
+              title: vaultItems.title,
+              address: vaultItems.address,
+              details: vaultItems.details,
+              kept: sql<boolean>`exists (select 1 from ${vaultItemExclusions} x where x.item_id = ${vaultItems.id} and x.assistant_id = ${options.assistantId})`,
+            })
+            .from(vaultItems)
+            .where(
+              and(
+                eq(vaultItems.userId, options.userId),
+                eq(vaultItems.spaceId, options.spaceId),
+                eq(vaultItems.kind, 'login'),
+              ),
+            )
+        )
+          .filter((row) => !usableLogins.has(row.id))
+          .map((row) => ({
+            id: row.id,
+            title: row.title,
+            sites: [row.address ?? '', ...(row.details as LoginDetails).more],
+            expired: !row.kept,
+          }))
+      : [];
     return {
       ...(!routine && {
         vault_ask_key: {
@@ -967,21 +1064,7 @@ export class VaultTools {
                 status: 'failed',
                 summary: 'Couldn’t ask for a key',
               };
-            const [given] = await this.db
-              .select({ id: vaultItems.id, title: vaultItems.title, address: vaultItems.address })
-              .from(approvals)
-              .innerJoin(vaultAsks, eq(vaultAsks.approvalId, approvals.id))
-              .innerJoin(vaultItems, eq(vaultItems.id, vaultAsks.itemId))
-              .where(
-                and(
-                  eq(approvals.messageId, options.replyId ?? ''),
-                  eq(approvals.callId, callId ?? ''),
-                  eq(approvals.tool, 'vault_ask_key'),
-                  eq(approvals.state, 'allowed'),
-                ),
-              )
-              .orderBy(desc(approvals.createdAt))
-              .limit(1);
+            const given = await this.givenOn('vault_ask_key', options.replyId, callId);
             if (!given) return { output: { error: NOT_GIVEN }, status: 'failed', summary: 'No key was given' };
             return {
               output: { key: given, note: 'The key is in the vault. Use it with vault_request and this id.' },
@@ -991,6 +1074,115 @@ export class VaultTools {
           },
         },
       }),
+      ...(!routine &&
+        options.computer && {
+          vault_ask_login: {
+            description:
+              'Ask the person for a login of a site when vault_list has none for it. A card in the chat takes the user name and password straight into the vault; you never see the password. You get the login’s id, to sign in with fill_login steps of browser_act.',
+            input: AskLoginInput,
+            pending: 'Asking you for a login…',
+            approval: (raw) => {
+              const parsed = AskLoginInput.safeParse(raw);
+              if (!parsed.success || addressProblem(parsed.data.address, true)) return null;
+              const { title, username, reason } = parsed.data;
+              const address = siteAddress(parsed.data.address) ?? parsed.data.address;
+              return {
+                action: `save your login for ${shownHost(address)} in your vault`,
+                detail: reason,
+                loginAsk: {
+                  spaceId: options.spaceId,
+                  title,
+                  address,
+                  username: username ?? '',
+                  reason,
+                  kept: loginsKept
+                    .filter((one) => one.sites.some((site) => shownHost(site) === shownHost(address)))
+                    .map(({ id, title, expired }) => ({ id, title, expired })),
+                },
+              };
+            },
+            run: async (raw, { callId }): Promise<ToolOutcome> => {
+              const parsed = AskLoginInput.safeParse(raw);
+              if (!parsed.success || addressProblem(parsed.data.address, true))
+                return {
+                  output: { error: 'Not asked: use the https address of the site’s sign-in page on the internet.' },
+                  status: 'failed',
+                  summary: 'Couldn’t ask for a login',
+                };
+              const given = await this.givenOn('vault_ask_login', options.replyId, callId);
+              if (!given)
+                return {
+                  output: { error: NOT_GIVEN.replace('a key', 'a login') },
+                  status: 'failed',
+                  summary: 'No login was given',
+                };
+              return {
+                output: { login: given, note: 'The login is in the vault. Sign in with fill_login steps and this id.' },
+                status: 'done',
+                summary: `Saved ${given.title} in your vault`,
+              };
+            },
+          },
+          vault_create: {
+            description:
+              'Make a new login or command variable with a strong random value that no one sees, you included, and save it in the vault. For a new account that the person asked for: make the login first, then fill the sign-up form with fill_login steps, the password also in the box that repeats it. For a script’s secret: a variable, which your commands get as $NAME. It never changes a saved item.',
+            input: CreateInput,
+            pending: 'Saving in the vault…',
+            run: async (raw): Promise<ToolOutcome> => {
+              const input = CreateInput.parse(raw);
+              const failed = (error: string): ToolOutcome => ({
+                output: { error },
+                status: 'failed',
+                summary: `Couldn’t save a new ${input.kind} in your vault`,
+              });
+              const login = input.kind === 'login';
+              if (login && !(input.title && input.address && input.username))
+                return failed('A login needs title, address and username. Nothing was saved.');
+              if (!login && !input.name) return failed('A variable needs a name. Nothing was saved.');
+              const value = randomValue(input.length ?? (login ? 20 : 32), input.symbols ?? login);
+              const body = login
+                ? {
+                    title: input.title,
+                    address: input.address,
+                    username: input.username,
+                    password: value,
+                    note: input.note ?? '',
+                  }
+                : { name: input.name, value, note: input.note ?? '' };
+              try {
+                const prepared = prepare(input.kind, body, null);
+                const same =
+                  login && (await sameLogin(this.db, options.spaceId, prepared.address, input.username ?? ''));
+                if (same)
+                  return failed(
+                    `The vault already has this user name for this site: ${same.title}. It was not changed. Use that login, or ask the person what they want.`,
+                  );
+                const { id } = await addItem(this.db, this.box, {
+                  userId: options.userId,
+                  spaceId: options.spaceId,
+                  kind: input.kind,
+                  prepared,
+                  by: options.assistantName,
+                });
+                return {
+                  output: login
+                    ? {
+                        login: { id, title: prepared.title, address: prepared.address },
+                        note: 'Saved. The site does not know this password yet: fill it in with fill_login steps. If the sign-up fails, tell the person that this login is in the vault.',
+                      }
+                    : { variable: input.name, note: `Saved. Your next command has it as $${input.name}.` },
+                  status: 'done',
+                  summary: login
+                    ? `Saved a new login for ${shownHost(prepared.address)} in your vault`
+                    : `Saved a new variable ${input.name} in your vault`,
+                };
+              } catch (error) {
+                if (error instanceof HttpException) return failed(`${error.message} Nothing was saved.`);
+                throw error;
+              }
+            },
+          },
+        }),
       vault_list: {
         description: `List what you may use from the vault, never a secret value. ${options.computer ? 'logins: saved sign-ins, with their id, title, sites, user name and the labels of their fields; fill one into a page with fill_login steps of browser_act, and its code with fill_code when it has an authenticator or backupCodes. cards: payment cards, with the last four digits; fill one in with fill_card steps, which ask the person every time. ' : ''}keys: API keys, with their id, title, note (when to use it) and the address they are sent to; use one with vault_request. variables: the names of the values your computer_run commands have as environment variables ($NAME). contacts: the person’s details, such as name, email, phone and address, to fill in forms.`,
         input: KeysInput,
