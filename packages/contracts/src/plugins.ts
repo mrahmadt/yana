@@ -274,5 +274,20 @@ export const CatalogPluginSchema = z.union([
 ]);
 export type CatalogPlugin = z.output<typeof CatalogPluginSchema>;
 
-// Null: this server has no copy of the catalog yet.
-export type PluginCatalog = { plugins: CatalogPlugin[] | null };
+// `plugins` null: this server has no copy of the catalog yet. `off`: the admin turned it off.
+export type PluginCatalog = { plugins: CatalogPlugin[] | null; off?: true };
+
+// The admin's settings for plugins; only what is given changes. `gitHubKey` null removes the key.
+export const PluginSettingsSchema = z.object({
+  catalog: z.boolean().optional(),
+  gitHubKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(500)
+    .regex(/^[\x21-\x7e]+$/)
+    .nullable()
+    .optional(),
+});
+export type PluginSettingsInput = z.output<typeof PluginSettingsSchema>;
+export type PluginSettingsView = { catalog: boolean; gitHubKey: boolean };

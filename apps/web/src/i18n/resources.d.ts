@@ -922,6 +922,19 @@ export default interface Resources {
       },
       "serverCount_one": "{{count}} server",
       "serverCount_other": "{{count}} servers",
+      "settings": {
+        "catalog": "Plugin catalog",
+        "catalogText": "Browse shows the plugins that Yana Cloud lists. Yana reads the list once a day and sends nothing about this server’s people or plugins. When this is off, Browse is hidden, and plugins that people added keep working.",
+        "intro": "These settings apply to everyone on this server.",
+        "key": "Key",
+        "keySavedHint": "Enter a new key to replace the saved one.",
+        "keyText": "A key is optional. <page>Make one at GitHub</page> that can read public repositories only: everyone on this server reads GitHub with it.",
+        "keyTitle": "GitHub key",
+        "loading": "Loading plugin settings…",
+        "remove": "Remove key",
+        "withKey": "A key is saved. GitHub lets this server read plugins up to 5,000 times an hour.",
+        "withoutKey": "Without a key, GitHub lets this server read plugins about 60 times an hour, for everyone together."
+      },
       "signIn": {
         "action": "Sign in to {{host}}",
         "againTitle": "Sign in again to {{host}}",
@@ -1654,6 +1667,7 @@ export default interface Resources {
           "memory": "Memory",
           "people": "People",
           "places": "Places",
+          "plugins": "Plugins",
           "remote": "Access from anywhere",
           "search": "Web search",
           "updates": "Updates",

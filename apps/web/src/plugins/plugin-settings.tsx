@@ -1,0 +1,128 @@
+import type { PluginSettingsInput, PluginSettingsView } from '@app/contracts';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
+import { api, errorText } from '../api';
+import { SettingsPage, useSaved } from '../app/settings-pages';
+import { Loading } from '../components/loading';
+import { SaveBar } from '../components/save-bar';
+import { Button, Field, Notice, Switch } from '../components/ui';
+import { OutLink } from '../i18n/links';
+
+const NEW_KEY = 'https://github.com/settings/personal-access-tokens/new';
+
+// The admin's settings for plugins: whether Browse shows the catalog, and a GitHub key for more reads an hour.
+export function PluginSettingsPage() {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const saved = useQuery({
+    queryKey: ['settings', 'plugins'],
+    queryFn: () => api<PluginSettingsView>('GET', '/api/settings/plugins'),
+  });
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState<'catalog' | 'key' | null>(null);
+  const [failed, setFailed] = useState<{ what: 'catalog' | 'key'; text: string } | null>(null);
+  const done = useSaved();
+
+  const store = async (what: 'catalog' | 'key', input: PluginSettingsInput) => {
+    setBusy(what);
+    setFailed(null);
+    try {
+      await api('PUT', '/api/settings/plugins', input);
+      await saved.refetch();
+      if (what === 'catalog') void queryClient.invalidateQueries({ queryKey: ['plugin-catalog'] });
+      else {
+        setKey('');
+        done.show();
+      }
+    } catch (cause) {
+      setFailed({ what, text: errorText(cause) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <SettingsPage
+      group="server"
+      groupName={t('settings.groups.server')}
+      title={t('settings.pages.server.plugins')}
+      intro={t('plugins.settings.intro')}
+    >
+      {saved.isError ? (
+        <Notice tone="error">{errorText(saved.error)}</Notice>
+      ) : !saved.data ? (
+        <Loading label={t('plugins.settings.loading')} page />
+      ) : (
+        <div className="stack-24">
+          <div className="stack-8">
+            <Switch
+              label={t('plugins.settings.catalog')}
+              description={t('plugins.settings.catalogText')}
+              checked={saved.data.catalog}
+              busy={busy !== null}
+              onChange={(catalog) => void store('catalog', { catalog })}
+            />
+            {failed?.what === 'catalog' && (
+              <p className="field-error" role="alert">
+                {failed.text}
+              </p>
+            )}
+          </div>
+          <form
+            className="stack"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (key.trim()) void store('key', { gitHubKey: key.trim() });
+            }}
+            noValidate
+          >
+            <div className="stack-8">
+              <h2>{t('plugins.settings.keyTitle')}</h2>
+              <p className="supporting">
+                {t(saved.data.gitHubKey ? 'plugins.settings.withKey' : 'plugins.settings.withoutKey')}
+              </p>
+              <p className="supporting">
+                <Trans i18nKey="plugins.settings.keyText" components={{ page: <OutLink href={NEW_KEY} /> }} />
+              </p>
+            </div>
+            <Field
+              label={t('plugins.settings.key')}
+              hint={saved.data.gitHubKey ? t('plugins.settings.keySavedHint') : undefined}
+            >
+              {(props) => (
+                <input
+                  {...props}
+                  className="input"
+                  dir="ltr"
+                  type="password"
+                  autoComplete="off"
+                  maxLength={500}
+                  value={key}
+                  onChange={(event) => setKey(event.target.value)}
+                />
+              )}
+            </Field>
+            {saved.data.gitHubKey && (
+              <div>
+                <Button
+                  variant="danger-outline"
+                  disabled={busy !== null}
+                  onClick={() => void store('key', { gitHubKey: null })}
+                >
+                  {t('plugins.settings.remove')}
+                </Button>
+              </div>
+            )}
+            <SaveBar
+              dirty={key.trim() !== ''}
+              saved={done.saved}
+              busy={busy === 'key'}
+              error={failed?.what === 'key' ? failed.text : null}
+            />
+          </form>
+        </div>
+      )}
+    </SettingsPage>
+  );
+}

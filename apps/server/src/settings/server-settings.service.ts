@@ -2,6 +2,8 @@ import { availableParallelism, totalmem } from 'node:os';
 import type {
   MemorySettings,
   MemorySettingsInput,
+  PluginSettingsInput,
+  PluginSettingsView,
   SearchSettingsInput,
   SearchSettingsView,
   SearchTestResult,
@@ -23,8 +25,9 @@ import {
 import { SEARCH_ENGINES, type SearchSettings, SearchSettingsSchema, testSearch } from '@app/search';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { AiService } from '../ai/ai.service';
+import { PluginCatalogService } from '../plugins/catalog';
 import { SetupService } from '../setup/setup.service';
-import { SettingsStore } from './settings-store';
+import { GITHUB_KEY, SettingsStore } from './settings-store';
 
 const searchKey = (engine: string) => `search.key.${engine}`;
 
@@ -37,6 +40,7 @@ export class ServerSettingsService {
     @Inject(SettingsStore) private readonly settings: SettingsStore,
     @Inject(AiService) private readonly ai: AiService,
     @Inject(SetupService) private readonly setup: SetupService,
+    @Inject(PluginCatalogService) private readonly catalog: PluginCatalogService,
   ) {}
 
   async memory(): Promise<MemorySettings | null> {
@@ -132,6 +136,25 @@ export class ServerSettingsService {
     const settings = await this.computers();
     if (choice === 'custom') return settings.custom ?? sizeOf(settings);
     return choice ? COMPUTER_SIZES[choice] : sizeOf(settings);
+  }
+
+  async plugins(): Promise<PluginSettingsView> {
+    return { catalog: !this.catalog.isOff(), gitHubKey: (await this.settings.secret(GITHUB_KEY)) !== null };
+  }
+
+  // A key is saved once GitHub has taken it.
+  async savePlugins(input: PluginSettingsInput): Promise<void> {
+    if (input.gitHubKey) {
+      const answer = await fetch('https://api.github.com/rate_limit', {
+        headers: { authorization: `Bearer ${input.gitHubKey}`, 'user-agent': 'Yana' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+      }).catch(() => null);
+      if (answer?.status === 401) throw new BadRequestException('GitHub does not accept this key.');
+      if (!answer?.ok) throw new BadRequestException('GitHub could not check this key. Try again later.');
+    }
+    if (input.gitHubKey !== undefined) await this.settings.setSecret(GITHUB_KEY, input.gitHubKey);
+    if (input.catalog !== undefined) await this.catalog.turn(!input.catalog);
   }
 
   async search(): Promise<SearchSettingsView> {

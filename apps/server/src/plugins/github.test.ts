@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GitHubProblem, gitHubAddress, previewGitHub, readGitHub } from './github';
+import { GitHubProblem, gitHubAddress, gitHubFetch, previewGitHub, readGitHub } from './github';
 
 const SHA = 'a'.repeat(40);
 
@@ -293,5 +293,34 @@ describe('reading skills from GitHub', () => {
     });
     const read = await previewGitHub(gitHubAddress('https://github.com/acme/tools') as never, null, http);
     expect('skills' in read && read.skills.length).toBe(1);
+  });
+});
+
+describe('the GitHub key', () => {
+  it('goes to the API only, and is left out when GitHub refuses it', async () => {
+    const sent: [string, string | null][] = [];
+    let status = 200;
+    const http = (async (url: string, init?: RequestInit) => {
+      const key = new Headers(init?.headers).get('authorization');
+      sent.push([url, key]);
+      return new Response('', { status: key ? status : 200 });
+    }) as typeof fetch;
+    let key: string | null = 'k1';
+    const keyed = gitHubFetch(async () => key, http);
+    const api = 'https://api.github.com/repos/a/b';
+    const raw = 'https://raw.githubusercontent.com/a/b/c/SKILL.md';
+    await keyed(api, { headers: { accept: 'x' } });
+    await keyed(raw);
+    status = 401;
+    expect((await keyed(api)).status).toBe(200);
+    key = null;
+    await keyed(api);
+    expect(sent).toEqual([
+      [api, 'Bearer k1'],
+      [raw, null],
+      [api, 'Bearer k1'],
+      [api, null],
+      [api, null],
+    ]);
   });
 });

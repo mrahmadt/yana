@@ -1437,6 +1437,7 @@
         "search": "Web search",
         "effort": "Assistant effort",
         "computers": "Computer settings",
+        "plugins": "Plugins",
         "remote": "Access from anywhere",
         "backups": "Backups",
         "updates": "Updates",
@@ -2720,6 +2721,19 @@
       "loading": "Loading the plugin catalog…",
       "missing": "Yana could not read the plugin catalog yet. Check this server’s internet connection and try again in a minute.",
       "again": "Try again"
+    },
+    "settings": {
+      "intro": "These settings apply to everyone on this server.",
+      "loading": "Loading plugin settings…",
+      "catalog": "Plugin catalog",
+      "catalogText": "Browse shows the plugins that Yana Cloud lists. Yana reads the list once a day and sends nothing about this server’s people or plugins. When this is off, Browse is hidden, and plugins that people added keep working.",
+      "keyTitle": "GitHub key",
+      "withoutKey": "Without a key, GitHub lets this server read plugins about 60 times an hour, for everyone together.",
+      "withKey": "A key is saved. GitHub lets this server read plugins up to 5,000 times an hour.",
+      "keyText": "A key is optional. <page>Make one at GitHub</page> that can read public repositories only: everyone on this server reads GitHub with it.",
+      "key": "Key",
+      "keySavedHint": "Enter a new key to replace the saved one.",
+      "remove": "Remove key"
     }
   },
   "screen": {
