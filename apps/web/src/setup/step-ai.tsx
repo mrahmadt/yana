@@ -21,6 +21,8 @@ import { api, errorText } from '../api';
 import { asVoice, speakSample, useDeviceVoices } from '../chat/device-voice';
 import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
+import { same } from '../components/same';
+import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
 import { type HearVoice, playSound, VoiceSelect } from '../components/voice-select';
 import { i18n } from '../i18n';
@@ -178,7 +180,7 @@ export function ModelFields({
   );
 }
 
-export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
+export function AiStep({ onNext, onBack, onLater, inSettings, justSaved = false }: StepProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const connections = useConnections();
@@ -224,6 +226,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
     try {
       await api('PUT', '/api/ai/defaults', current);
       await changed();
+      setDraft({});
       onNext();
     } catch (cause) {
       setError(errorText(cause));
@@ -233,6 +236,7 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
   };
 
   if (connections.isPending || saved.isPending) return <Loading label={t('setup.ai.loading')} page />;
+  const differs = !same(current, stored);
   const recommended = saved.data?.recommendedJudge;
   const recommendedName = recommended && findModel(list, recommended)?.name;
 
@@ -322,14 +326,30 @@ export function AiStep({ onNext, onBack, onLater, inSettings }: StepProps) {
         </>
       )}
 
-      {error && <Notice tone="error">{error}</Notice>}
-      <StepFooter onBack={onBack} later={onLater}>
-        {list.length > 0 && (
-          <Button variant="primary" onClick={save} busy={busy} disabled={!current.assistantModel}>
-            {inSettings ? t('common.save') : t('setup.ai.saveAndContinue')}
-          </Button>
-        )}
-      </StepFooter>
+      {inSettings ? (
+        list.length > 0 && (
+          // The suggested first model can be saved as it is, but it is not a change of the person's.
+          <SaveBar
+            dirty={differs && Object.keys(draft).length > 0}
+            saved={justSaved}
+            busy={busy}
+            error={error}
+            disabled={!differs || !current.assistantModel}
+            onSave={save}
+          />
+        )
+      ) : (
+        <>
+          {error && <Notice tone="error">{error}</Notice>}
+          <StepFooter onBack={onBack} later={onLater}>
+            {list.length > 0 && (
+              <Button variant="primary" onClick={save} busy={busy} disabled={!current.assistantModel}>
+                {t('setup.ai.saveAndContinue')}
+              </Button>
+            )}
+          </StepFooter>
+        </>
+      )}
     </div>
   );
 }

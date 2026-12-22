@@ -11,6 +11,7 @@ export default interface Resources {
       "unreachable": "Yana could not be reached. Check your connection and try again."
     },
     "app": {
+      "reload": "Reload",
       "starting": "Loading"
     },
     "assistantSettings": {
@@ -639,8 +640,7 @@ export default interface Resources {
         "notes": "From earlier notes",
         "person": "Added by you"
       },
-      "title": "Memory",
-      "unsaved": "Unsaved changes"
+      "title": "Memory"
     },
     "needsSetup": {
       "newLink": "To get a new link, run this in the Yana folder on the server:",
@@ -738,7 +738,6 @@ export default interface Resources {
         "keySavedHint": "A key is saved. Enter a new one to replace it.",
         "loading": "Loading…",
         "remove": "Remove key",
-        "save": "Save key",
         "usingGoogle": "Addresses are looked up with Google.",
         "usingOsm": "Addresses are looked up with OpenStreetMap, which is free. Add a Google key for better results."
       }
@@ -1422,6 +1421,13 @@ export default interface Resources {
       "title": "Activity",
       "waiting": "Waiting for the AI service"
     },
+    "saveBar": {
+      "discard": "Discard changes",
+      "keep": "Keep editing",
+      "leaveText": "You have not saved the changes on this page. If you leave now, they are lost.",
+      "leaveTitle": "Discard your changes?",
+      "unsaved": "Unsaved changes"
+    },
     "savedReplies": {
       "back": "Back to saved replies",
       "changed": "This reply changed. Reopen the chat and try again.",
@@ -1511,8 +1517,7 @@ export default interface Resources {
         "placeholder": "For example: I work as a product manager and have two kids. I write in Arabic and English.",
         "spaceIntro": "The assistants of {{name}} read these notes after your general About you. Write here what only matters in {{name}}, such as your job and team for a Work space.",
         "spacePlaceholder": "For example: I lead the product team of six people. Our weekly planning is on Sunday.",
-        "undo": "Undo",
-        "unsaved": "Unsaved changes"
+        "undo": "Undo"
       },
       "assistantsIn": "Assistants in {{name}}",
       "back": "Back",
@@ -1535,7 +1540,6 @@ export default interface Resources {
         },
         "memory": "Memory (GB)",
         "memoryHint": "2 to {{max}}, in steps of 0.5",
-        "save": "Save settings",
         "sizeIntro": "Each assistant uses this size unless its Computer settings choose another. This server has {{cpus}} CPUs and {{memory}} GB of memory for computers.",
         "sizeTitle": "Default size",
         "sizes": {
@@ -1585,7 +1589,6 @@ export default interface Resources {
         },
         "loading": "Loading assistant effort…",
         "reset": "Reset to Yana defaults",
-        "save": "Save effort settings",
         "tooHigh": "Choose a default level that is not above the highest level.",
         "wholeNumber": "Enter a whole number from {{min}} to {{max}}.",
         "yanaDefault": "Yana default: {{value}}"
@@ -1676,7 +1679,6 @@ export default interface Resources {
         "name": "Your name",
         "nameHint": "Your assistants call you by it.",
         "photo": "Your photo",
-        "save": "Save profile",
         "serverTimeZone": "The server's time zone ({{zone}})",
         "timeZone": "Time zone",
         "timeZoneHint": "Used for times and routines, unless a space chooses another."
@@ -2148,7 +2150,6 @@ export default interface Resources {
         "otherWays": "Other ways",
         "recommended": "· Recommended",
         "saveContinue": "Save and continue",
-        "saveMethod": "Save access method",
         "serverName": "Server name: {{name}}",
         "unconfirmed": "The connection closed before Yana could confirm the change. Check the setting at the local address.",
         "useCloudAgain": "Use Yana Cloud again",
