@@ -153,7 +153,7 @@ import {
   workflowState,
 } from './durable';
 import { ChatEvents } from './events';
-import { cannotSee, fileTools, noToolImages, pagePicture } from './file-tools';
+import { cannotSee, fileTools, fileWriteTool, noToolImages, pagePicture } from './file-tools';
 import { askedBy, askMemberTool, type GroupReply, groupQueue, groupRoom, type SavedTurn } from './group-asks';
 import {
   ABOUT_YOU_GUIDE,
@@ -276,6 +276,8 @@ type Run = {
     initialCallIds?: string[];
     ownSearch: boolean;
     fileTools?: boolean;
+    // Whether the reply can write files (file_write): with a window where the guide and the tool fit.
+    writeFiles?: boolean;
     images?: { sees: boolean; tools: boolean };
     pdf?: { message: boolean; tool: boolean };
     practice?: boolean;
@@ -2999,6 +3001,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       action: ask.action,
       ...(ask.detail && { detail: ask.detail }),
       ...(ask.keyAsk && { keyAsk: ask.keyAsk }),
+      ...(ask.loginAsk && { loginAsk: ask.loginAsk }),
       ...(ask.codeAsk && { codeAsk: ask.codeAsk }),
       ...(ask.cardAsk && { cardAsk: ask.cardAsk }),
       ...(ask.needsYou && { needsYou: true as const }),
@@ -3348,8 +3351,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           `Check the answer to “${found.question.fields?.find((each) => each.name === wrong)?.label}”.`,
         );
     }
-    if (decision === 'allow' && found.tool === 'vault_ask_key' && !withKey)
-      throw new BadRequestException('Give the key on the card, or choose a saved one.');
+    if (decision === 'allow' && (found.tool === 'vault_ask_key' || found.tool === 'vault_ask_login') && !withKey)
+      throw new BadRequestException(
+        found.tool === 'vault_ask_key'
+          ? 'Give the key on the card, or choose a saved one.'
+          : 'Give the login on the card.',
+      );
     const always = decision === 'always';
     const toolId = found.pluginToolId;
     if (always && !toolId) throw new BadRequestException('This request can only be allowed once.');
@@ -3704,6 +3711,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const startedBy = followUp ? before.findLast((row) => answersNotice(row) && row.seq > answered) : asked;
     run.choices ??= await savedOnce('choices', async () => ({
       fileTools: hasFiles,
+      writeFiles: run.model.window >= OPEN_WORK_MIN_WINDOW,
       reminderAt: group ? undefined : startedBy?.createdAt.toISOString(),
       initialCallIds: run.tools.map((call) => call.id),
       images: sight,
@@ -3959,6 +3967,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               },
             }),
         })),
+      ...(run.choices.writeFiles && fileWriteTool({ userId: person.id, owner: filesOf(run), files: this.files })),
       ...(run.choices.fileTools &&
         fileTools({
           userId: person.id,
@@ -4041,6 +4050,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         web: withTools,
         vault: withTools && Boolean(run.choices?.vault),
         files: withTools && Boolean(run.choices?.fileTools) && (group ? 'group' : true),
+        writeFiles: withTools && Boolean(run.choices?.writeFiles) && (group ? 'group' : true),
         computer:
           withTools && Boolean(run.choices?.computer) && (run.images?.sees && run.images.tools ? 'screen' : true),
         routines: withTools && Boolean(run.choices?.reminderAt),

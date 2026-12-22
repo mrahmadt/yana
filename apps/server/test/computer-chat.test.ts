@@ -1020,6 +1020,148 @@ describe('filling in a payment card', () => {
   });
 });
 
+describe('saving in the vault from the chat', () => {
+  const vaultOf = () => `/api/spaces/${spaceId}/vault`;
+  const told = () => ai.requests.at(-1)?.messages.findLast((message) => message.role === 'tool')?.content ?? '';
+  const card = (chat: Awaited<ReturnType<typeof newChat>>, reply: string) =>
+    vi.waitFor(
+      async () => {
+        const call = (await chat.replyOf(reply))?.tools.find((one) => one.status === 'waiting' && one.approval);
+        if (!call?.approval) throw new Error('No card yet');
+        return call.approval;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const fill = (login: string, field: string, ref: string) => ({ kind: 'fill_login', ref, login, field });
+  const items = async () => (await owner.get(vaultOf())).json.items as Record<string, unknown>[];
+  const everywhere = async () => {
+    const rows = await yana.db.pool.query(
+      `select m::text as row from messages m union all select a::text from approvals a
+       union all select v.details::text from vault_items v
+       union all select output from dbos.operation_outputs where output is not null`,
+    );
+    return JSON.stringify(rows.rows) + JSON.stringify(ai.requests);
+  };
+  const ask = {
+    name: 'vault_ask_login',
+    args: { title: 'Tickets', address: 'https://tickets.example/login?next=1', reason: 'To open your orders.' },
+  };
+  const PASSWORD = 'Tickets!pass-55120';
+
+  it('asks for a login on a card that saves it, and signs in with it in the same reply', async () => {
+    const chat = await newChat('Yara');
+    ai.script.push(
+      { calls: [ask] },
+      {
+        calls: [
+          {
+            name: 'browser_act',
+            args: { steps: [fill('Tickets', 'username', 'e1'), fill('Tickets', 'password', 'e2')] },
+          },
+        ],
+      },
+    );
+    const reply = await chat.send('Show my orders.');
+    const shown = await card(chat, reply);
+    expect(shown).toMatchObject({
+      action: 'save your login for tickets.example in your vault',
+      loginAsk: { title: 'Tickets', address: 'https://tickets.example', username: '', kept: [] },
+    });
+    const answer = (login: Record<string, unknown>) =>
+      owner.post(`${vaultOf()}/asks/${shown.id}`, {
+        login: { title: 'Tickets', address: 'https://tickets.example', ...login },
+      });
+    expect((await owner.post(`/api/approvals/${shown.id}`, { decision: 'allow' })).status).toBe(400);
+    expect((await answer({ username: 'omar' })).status).toBe(400);
+    expect((await owner.post(`${vaultOf()}/asks/${shown.id}`, { use: shown.id })).status).toBe(409);
+    expect((await answer({ username: 'omar', password: PASSWORD })).status).toBe(200);
+    const done = await chat.ended(reply);
+    expect(done.tools.map((one) => one.status)).toEqual(['done', 'done']);
+    expect(done.tools[0]?.summary).toBe('Saved Tickets in your vault');
+    expect(fake.browsers.at(-1)?.steps).toMatchObject([{ value: 'omar' }, { value: PASSWORD }]);
+    expect(await everywhere()).not.toContain(PASSWORD);
+
+    // Kept from this assistant: the card names it, and the same user name is not saved twice.
+    const saved = (await items()).find((one) => one.title === 'Tickets');
+    await owner.put(`${vaultOf()}/${saved?.id}/access`, { except: [chat.assistantId], ask: false });
+    ai.script.push({ calls: [ask] });
+    const next = await chat.send('Again.');
+    const kept = await card(chat, next);
+    expect(kept.loginAsk?.kept).toEqual([{ id: saved?.id, title: 'Tickets', expired: false }]);
+    const twice = await owner.post(`${vaultOf()}/asks/${kept.id}`, {
+      login: { title: 'Tickets', address: 'https://tickets.example', username: 'OMAR', password: 'other-1234' },
+    });
+    expect(twice.status).toBe(409);
+    // Once the person lets the assistant use it, the same card goes on with it.
+    const use = () => owner.post(`${vaultOf()}/asks/${kept.id}`, { use: saved?.id });
+    expect((await use()).status).toBe(409);
+    await owner.put(`${vaultOf()}/${saved?.id}/access`, { except: [], ask: false });
+    expect((await use()).status).toBe(200);
+    expect((await chat.ended(next)).tools[0]).toMatchObject({ status: 'done', summary: 'Got Tickets from your vault' });
+    expect(told()).toContain(String(saved?.id));
+  });
+
+  it('makes a login and a variable with values no one sees, and never changes a saved one', async () => {
+    const chat = await newChat('Ziad');
+    const create = (args: Record<string, unknown>) => ({ calls: [{ name: 'vault_create', args }] });
+    const account = {
+      kind: 'login',
+      title: 'Forum',
+      address: 'https://forum.example/join',
+      username: 'omar@example.com',
+    };
+    ai.script.push(create(account), {
+      calls: [
+        {
+          name: 'browser_act',
+          args: {
+            steps: [fill('Forum', 'username', 'e1'), fill('Forum', 'password', 'e2'), fill('Forum', 'password', 'e3')],
+          },
+        },
+      ],
+    });
+    const reply = await chat.ended(await chat.send('Make me an account.'));
+    expect(reply.tools[0]).toMatchObject({
+      status: 'done',
+      summary: 'Saved a new login for forum.example in your vault',
+    });
+    const [, first, second] = (fake.browsers.at(-1)?.steps ?? []) as { value: string }[];
+    const made = first?.value ?? '';
+    expect(made).toHaveLength(20);
+    expect(made).toMatch(/[a-z]/);
+    expect(made).toMatch(/[A-Z]/);
+    expect(made).toMatch(/\d/);
+    expect(made).toMatch(/[^A-Za-z0-9]/);
+    expect(second?.value).toBe(made);
+    expect(await everywhere()).not.toContain(made);
+    const saved = (await items()).find((one) => one.title === 'Forum');
+    expect(saved).toMatchObject({ kind: 'login', address: 'https://forum.example', username: 'omar@example.com' });
+    const history = (await owner.get(`${vaultOf()}/${saved?.id}/history`)).json as { what: string; field: string }[];
+    expect(history.at(-1)).toMatchObject({ what: 'added', field: 'Ziad' });
+
+    // The same user name on the same site, a variable's name that is taken, and a name a computer needs.
+    ai.script.push(create({ ...account, address: 'https://www.forum.example', username: 'Omar@Example.com' }));
+    expect((await chat.ended(await chat.send('Once more.'))).tools[0]?.status).toBe('failed');
+    expect(told()).toContain('already has this user name for this site: Forum');
+    ai.script.push(create({ kind: 'variable', name: 'APP_SECRET' }), {
+      calls: [{ name: 'computer_run', args: { command: 'printenv APP_SECRET' } }],
+    });
+    const variable = await chat.ended(await chat.send('Make a secret.'));
+    expect(variable.tools[0]?.summary).toBe('Saved a new variable APP_SECRET in your vault');
+    const value = (fake.runs.at(-1)?.env as Record<string, string> | undefined)?.APP_SECRET ?? '';
+    expect(value).toMatch(/^[A-Za-z0-9]{32}$/);
+    expect(await everywhere()).not.toContain(value);
+    for (const [name, said] of [
+      ['APP_SECRET', 'already gives commands a variable with this name'],
+      ['PATH', 'The computer needs this name for itself'],
+    ]) {
+      ai.script.push(create({ kind: 'variable', name }));
+      expect((await chat.ended(await chat.send('And this.'))).tools[0]?.status).toBe('failed');
+      expect(told()).toContain(said);
+    }
+  });
+});
+
 describe('computer_needs_you', () => {
   const waitingCard = (chat: Awaited<ReturnType<typeof newChat>>, id: string) =>
     vi.waitFor(
