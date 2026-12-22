@@ -508,18 +508,20 @@ export function ChatView({
     atEnd.current = false;
     message.tabIndex = -1;
     message.focus({ preventScroll: true });
-    // Pictures above it that load late do not push it away, until the person moves the chat. Safari does not hold the
+    // Pictures above it that load late do not push it away, until the person does anything: moves the chat, writes, sends. Safari does not hold the
     // place by itself.
-    const observer = new ResizeObserver(() => message.scrollIntoView({ block: 'start' }));
+    const hold = () => message.scrollIntoView({ block: 'start' });
+    hold();
+    const observer = new ResizeObserver(hold);
     if (message.parentElement) observer.observe(message.parentElement);
     const moves = ['wheel', 'touchmove', 'pointerdown', 'keydown'];
     const release = () => observer.disconnect();
-    for (const move of moves) element.addEventListener(move, release, { passive: true });
+    for (const move of moves) document.addEventListener(move, release, { passive: true });
     const timer = setTimeout(() => setFound(null), 3000);
     return () => {
       clearTimeout(timer);
       release();
-      for (const move of moves) element.removeEventListener(move, release);
+      for (const move of moves) document.removeEventListener(move, release);
     };
   }, [found]);
 

@@ -200,6 +200,7 @@ export function ChatSearch({
                   className="search-result"
                   ref={i === index ? row : null}
                   aria-current={i === index || undefined}
+                  disabled={loading === 'show'}
                   onClick={() => {
                     setIndex(i);
                     setListing(false);
@@ -265,7 +266,7 @@ export function ChatSearch({
               variant="tonal"
               aria-label={t('chat.commands.newer')}
               title={t('chat.commands.newer')}
-              disabled={index === 0}
+              disabled={index === 0 || loading === 'show'}
               onClick={() => step(index - 1)}
             >
               <ChevronLeft size={20} className="flip-rtl" aria-hidden="true" />
@@ -274,7 +275,7 @@ export function ChatSearch({
               variant="tonal"
               aria-label={t('chat.commands.older')}
               title={t('chat.commands.older')}
-              disabled={last && (!data.hasEarlier || !!loading)}
+              disabled={loading === 'show' || (last && (!data.hasEarlier || !!loading))}
               busy={loading === 'reader'}
               onClick={(event) => (last ? void earlier('reader', event.currentTarget) : step(index + 1))}
             >
