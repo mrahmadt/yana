@@ -1,4 +1,4 @@
-import type { ChatMessage, ToolCall } from '@app/contracts';
+import type { BackgroundState, ChatMessage, ToolCall } from '@app/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -368,5 +368,59 @@ describe('asking another assistant', () => {
     );
     expect(failed).toContain('Travel couldn’t finish: Hotels near Taksim for 14–16 March');
     expect(failed).not.toContain('>Answer<');
+  });
+
+  it('shows a background job: how long it runs, Stop, and its end with the output folded', () => {
+    const call = (state: BackgroundState): ToolCall => ({
+      id: 'j1',
+      name: 'computer_run',
+      offset: 0,
+      status: 'done',
+      summary: 'In the background: `npm run build`',
+      computer: {
+        command: 'npm run build',
+        exitCode: null,
+        output: 'compiling',
+        job: { id: 'job-1', state, startedAt: new Date(Date.now() - 3 * 60_000 - 5_000).toISOString() },
+      },
+    });
+    expect(render(call('running'))).toContain('3 min');
+    expect(render(call('running'))).toContain('>Stop</button>');
+    expect(render(call('stopped'))).toContain('tool-line refused');
+    expect(render(call('done'))).toContain('Finished');
+    expect(render(call('done'))).not.toContain('>Stop</button>');
+    const end = (routine: object) =>
+      inSpace(
+        createElement(Reply, {
+          name: 'Nora',
+          message: {
+            id: 'm4',
+            seq: 7,
+            role: 'assistant',
+            text: '',
+            routine: {
+              kind: 'job',
+              jobId: 'job-1',
+              command: 'npm run build',
+              exitCode: 0,
+              output: 'built in 40 s',
+              startedAt: '2026-12-21T09:00:00Z',
+              ...routine,
+            },
+            status: 'complete',
+            attempt: 1,
+            error: null,
+            tools: [],
+            sources: [],
+            continuable: false,
+            delivery: null,
+            createdAt: '2026-12-21T09:10:00Z',
+          },
+        }),
+      );
+    expect(end({})).toContain('Finished in the background: ');
+    expect(end({})).toContain('built in 40 s');
+    expect(end({ exitCode: 1 })).toContain('Didn’t succeed in the background: ');
+    expect(end({ exitCode: null, ended: 'lost' })).toContain('Lost in the background: ');
   });
 });

@@ -551,6 +551,8 @@ export type ComputerView = {
   state: ComputerState;
   problem: string | null;
   off: ComputerOffReason | null;
+  // Background jobs that run on it now: Stop, Restart and Rebuild end them.
+  jobs?: number;
   // The sizes this assistant may choose, with the server's default, and what fits this server.
   sizes?: ComputerSizeChoices;
 };

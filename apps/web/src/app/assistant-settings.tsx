@@ -746,6 +746,9 @@ export const AssistantComputerPage = withAssistant(function ComputerPage({ assis
                     ? t('assistantSettings.computer.stateText.alwaysOn')
                     : t(`assistantSettings.computer.stateText.${state}`, { name: assistant.name })}
             </p>
+            {view.jobs ? (
+              <p className="supporting">{t('assistantSettings.computer.jobs', { count: view.jobs })}</p>
+            ) : null}
             <div className="row">
               {state === 'problem' ? (
                 <>
@@ -814,7 +817,12 @@ export const AssistantComputerPage = withAssistant(function ComputerPage({ assis
       <ConfirmDialog
         open={confirming}
         title={t('assistantSettings.computer.rebuildConfirmTitle', { name: assistant.name })}
-        body={<p>{t('assistantSettings.computer.rebuildConfirm')}</p>}
+        body={
+          <>
+            <p>{t('assistantSettings.computer.rebuildConfirm')}</p>
+            {view?.jobs ? <p>{t('assistantSettings.computer.jobs', { count: view.jobs })}</p> : null}
+          </>
+        }
         confirmLabel={t('assistantSettings.computer.rebuild')}
         onClose={() => setConfirming(false)}
         onConfirm={() => {
