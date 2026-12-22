@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useOutletContext } from 'react-router';
 import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
+import { PageHead } from '../components/page-head';
 import { Button, Field, Notice } from '../components/ui';
 import { dayTime, duration, OUTCOME_ICON, OUTCOME_TONE, type Outcome, outcomeOf, RunUsage } from './routine-runs';
 import { FirstSpace, type ShellContext } from './shell';
@@ -28,7 +29,7 @@ export function ActivityPage() {
 // Your routine runs across the space's assistants, newest first. A run opens its routine's History.
 function Activity({ space }: { space: SpaceView }) {
   const { t } = useTranslation();
-  const { me, drawerButton } = useOutletContext<ShellContext>();
+  const { me } = useOutletContext<ShellContext>();
   const [status, setStatus] = useState<Status>('all');
   const [days, setDays] = useState<Days>(7);
   const [search, setSearch] = useState('');
@@ -70,17 +71,8 @@ function Activity({ space }: { space: SpaceView }) {
   const filtered = status !== 'all' || !!q;
   return (
     <div className="saved-page">
-      <header className="page-head chat-head saved-head">
-        {drawerButton}
-        <div className="chat-title">
-          <h1>{t('runActivity.title')}</h1>
-          <div className="supporting chat-subtitle">
-            <bdi className="nav-name">{space.name}</bdi>
-          </div>
-        </div>
-      </header>
-      <div className="saved-content stack">
-        <p className="supporting">{t('runActivity.limit')}</p>
+      <div className="saved-content stack-24">
+        <PageHead title={t('runActivity.title')} intro={t('runActivity.limit')} />
         <div className="activity-filters">
           <Field label={t('runActivity.result')}>
             {(props) => (

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ReadMark, ReplyMark } from './chat';
+import type { LastMessage, ReadMark, ReplyMark } from './chat';
 import { type ModelRef, ModelRefSchema, type ReasoningEffort } from './models';
 
 // The API between Yana Server and its apps.
@@ -330,6 +330,7 @@ export type AssistantView = {
   // A reminder can arrive while an earlier reply is still streaming. Reading one does not read the other.
   routineSeq?: number;
   read: ReadMark;
+  last?: LastMessage;
   // Its computer is in Problem.
   computerProblem?: true;
   // It has a computer of its own on this server (its owner can open its screen).

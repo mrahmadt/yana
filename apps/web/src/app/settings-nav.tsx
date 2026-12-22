@@ -11,6 +11,8 @@ import {
   CalendarClock,
   ChartColumn,
   Check,
+  ChevronDown,
+  ChevronRight,
   ChevronsUpDown,
   CircleUser,
   ClipboardList,
@@ -33,7 +35,7 @@ import {
   Users,
   Vault,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, useLocation, useNavigate, useParams } from 'react-router';
 import { api } from '../api';
@@ -107,42 +109,60 @@ function Pages({ base, pages, label }: { base: string; pages: Page[]; label: str
   );
 }
 
-// A group's head: its mark, name and, when given, a caption. With `menu`, the head is a button that opens a menu to show
-// another assistant's or space's settings.
-function GroupHead({
+// A group of settings: its head opens and closes it, and its pages show under it.
+function Group({
+  group,
   mark,
   name,
-  caption,
-  menu,
+  open,
+  onToggle,
+  children,
 }: {
+  group: SettingsGroup;
   mark: ReactNode;
   name: string;
-  caption?: string;
-  menu?: { label: string; items: (close: () => void) => ReactNode };
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
 }) {
-  const head = (
-    <>
-      {mark}
-      <span className="tight grow">
-        <span className="label">{name}</span>
-        {caption && <span className="supporting">{caption}</span>}
-      </span>
-    </>
+  const { t } = useTranslation();
+  const id = useId();
+  return (
+    <section className={`settings-group ${open ? 'open' : ''}`}>
+      <button type="button" className="settings-group-head" aria-expanded={open} aria-controls={id} onClick={onToggle}>
+        {mark}
+        <span className="tight grow">
+          <span className="label nav-name">{name}</span>
+          <span className="settings-contents nav-name">{t(`settings.contents.${group}`)}</span>
+        </span>
+        {open ? (
+          <ChevronDown className="settings-icon" size={16} aria-hidden="true" />
+        ) : (
+          <ChevronRight className="settings-icon flip-rtl" size={16} aria-hidden="true" />
+        )}
+      </button>
+      <div id={id} className="settings-group-pages" hidden={!open}>
+        {children}
+      </div>
+    </section>
   );
-  if (!menu) return <div className="settings-group-head">{head}</div>;
+}
+
+// The last row of a group: a menu of the other assistants or spaces.
+function Another({ text, children }: { text: string; children: (close: () => void) => ReactNode }) {
   return (
     <MenuButton
-      label={menu.label}
-      className="settings-group-head settings-switch"
-      placement="down"
+      label={text}
+      className="nav-row settings-another"
+      placement="up"
       trigger={
         <>
-          {head}
           <ChevronsUpDown className="settings-icon" size={16} aria-hidden="true" />
+          {text}
         </>
       }
     >
-      {menu.items}
+      {children}
     </MenuButton>
   );
 }
@@ -177,124 +197,109 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
   const pageIn = (group: 'assistant' | 'space', fallback: string) =>
     new RegExp(`^/settings/${group}/[^/]+/([^/]+)`).exec(pathname)?.[1] ?? fallback;
   const assistantPages = ASSISTANT_PAGES.filter((page) => page.path !== 'memory' || me.memoryMode !== 'off');
+  // One group is open: the one of the page that is open, until the person opens another or closes it.
+  const current = (/^\/settings\/([^/]+)/.exec(pathname)?.[1] ?? 'assistant') as SettingsGroup;
+  const [chosen, setChosen] = useState<{ on: string; group: SettingsGroup | null } | null>(null);
+  const opened = chosen?.on === pathname ? chosen.group : current;
+  const groupProps = (group: SettingsGroup) => ({
+    group,
+    open: opened === group,
+    onToggle: () => setChosen({ on: pathname, group: opened === group ? null : group }),
+  });
   return (
     <>
       <NavLink to={back} className="nav-row">
         <ArrowLeft size={16} aria-hidden="true" />
         <span className="nav-name">{space ? t('settings.backTo', { name: space.name }) : t('settings.back')}</span>
       </NavLink>
-      <p className="section-title">{t('settings.title')}</p>
-      <nav className="stack" aria-label={t('settings.title')}>
+      <p className="section-title settings-title">{t('settings.title')}</p>
+      <nav className="stack-8" aria-label={t('settings.title')}>
         {assistant && (
-          <>
-            <section className="stack-8">
-              <GroupHead
-                mark={<AssistantMark key={assistant.id} assistant={assistant} size="small" />}
-                name={assistant.name}
-                menu={
-                  space && assistants && assistants.length > 1
-                    ? {
-                        label: t('settings.switchAssistant', { name: assistant.name }),
-                        items: (close) => (
-                          <>
-                            <p className="menu-label">{t('settings.assistantsIn', { name: space.name })}</p>
-                            {assistants.map((item) => (
-                              <button
-                                key={item.id}
-                                type="button"
-                                role="menuitem"
-                                className="menu-item"
-                                onClick={() => {
-                                  close();
-                                  navigate(`/settings/assistant/${item.id}/${pageIn('assistant', 'profile')}`);
-                                }}
-                              >
-                                <AssistantMark assistant={item} size="small" />
-                                <span className="nav-name grow">{item.name}</span>
-                                {item.id === assistant.id && (
-                                  <Check size={16} aria-label={t('settings.currentAssistant')} />
-                                )}
-                              </button>
-                            ))}
-                          </>
-                        ),
-                      }
-                    : undefined
-                }
-              />
-              <Pages base={`/settings/assistant/${assistant.id}`} pages={assistantPages} label={assistant.name} />
-            </section>
-            <hr className="nav-rule" />
-          </>
+          <Group
+            {...groupProps('assistant')}
+            mark={<AssistantMark key={assistant.id} assistant={assistant} size="small" />}
+            name={assistant.name}
+          >
+            <Pages base={`/settings/assistant/${assistant.id}`} pages={assistantPages} label={assistant.name} />
+            {space && assistants && assistants.length > 1 && (
+              <Another text={t('settings.anotherAssistant')}>
+                {(close) => (
+                  <>
+                    <p className="menu-label">{t('settings.assistantsIn', { name: space.name })}</p>
+                    {assistants.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="menuitem"
+                        className="menu-item"
+                        onClick={() => {
+                          close();
+                          navigate(`/settings/assistant/${item.id}/${pageIn('assistant', 'profile')}`);
+                        }}
+                      >
+                        <AssistantMark assistant={item} size="small" />
+                        <span className="nav-name grow">{item.name}</span>
+                        {item.id === assistant.id && <Check size={16} aria-label={t('settings.currentAssistant')} />}
+                      </button>
+                    ))}
+                  </>
+                )}
+              </Another>
+            )}
+          </Group>
         )}
         {space && (
-          <section className="stack-8">
-            <GroupHead
-              mark={<SpaceMark space={space} />}
-              name={space.name}
-              caption={groupCaption('space')}
-              menu={
-                me.spaces.length > 1
-                  ? {
-                      label: t('sidebar.switchSpace', { name: space.name }),
-                      items: (close) => (
-                        <>
-                          <p className="menu-label">{t('sidebar.yourSpaces')}</p>
-                          {me.spaces.map((item) => (
-                            <button
-                              key={item.id}
-                              type="button"
-                              role="menuitem"
-                              className="menu-item"
-                              onClick={() => {
-                                close();
-                                // The other groups and the way back follow the chosen space.
-                                lastSpace.set(item.id);
-                                settingsReturn.set(`/s/${item.id}`);
-                                navigate(`/settings/space/${item.id}/${pageIn('space', 'details')}`);
-                              }}
-                            >
-                              <SpaceMark space={item} />
-                              <span className="nav-name grow">{item.name}</span>
-                              {item.id === space.id && <Check size={16} aria-label={t('sidebar.currentSpace')} />}
-                            </button>
-                          ))}
-                        </>
-                      ),
-                    }
-                  : undefined
-              }
-            />
+          <Group {...groupProps('space')} mark={<SpaceMark space={space} />} name={space.name}>
             <Pages base={`/settings/space/${space.id}`} pages={SPACE_PAGES} label={space.name} />
-          </section>
+            {me.spaces.length > 1 && (
+              <Another text={t('settings.anotherSpace')}>
+                {(close) => (
+                  <>
+                    <p className="menu-label">{t('sidebar.yourSpaces')}</p>
+                    {me.spaces.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="menuitem"
+                        className="menu-item"
+                        onClick={() => {
+                          close();
+                          // The other groups and the way back follow the chosen space.
+                          lastSpace.set(item.id);
+                          settingsReturn.set(`/s/${item.id}`);
+                          navigate(`/settings/space/${item.id}/${pageIn('space', 'details')}`);
+                        }}
+                      >
+                        <SpaceMark space={item} />
+                        <span className="nav-name grow">{item.name}</span>
+                        {item.id === space.id && <Check size={16} aria-label={t('sidebar.currentSpace')} />}
+                      </button>
+                    ))}
+                  </>
+                )}
+              </Another>
+            )}
+          </Group>
         )}
-        <hr className="nav-rule" />
-        <section className="stack-8">
-          <div className="settings-group-head">
-            <PersonMark name={me.user.name} photo={me.user.photo} />
-            <div className="tight grow">
-              <span className="label">{t('settings.groups.account')}</span>
-              <span className="supporting">{groupCaption('account')}</span>
-            </div>
-          </div>
+        <Group
+          {...groupProps('account')}
+          mark={<PersonMark name={me.user.name} photo={me.user.photo} />}
+          name={t('settings.groups.account')}
+        >
           <Pages base="/settings/account" pages={ACCOUNT_PAGES} label={t('settings.groups.account')} />
-        </section>
+        </Group>
         {me.user.role === 'admin' && (
-          <>
-            <hr className="nav-rule" />
-            <section className="stack-8">
-              <div className="settings-group-head">
-                <span className="person-mark" aria-hidden="true">
-                  <Server size={14} />
-                </span>
-                <div className="tight grow">
-                  <span className="label">{t('settings.groups.server')}</span>
-                  <span className="supporting">{groupCaption('server')}</span>
-                </div>
-              </div>
-              <Pages base="/settings/server" pages={SERVER_PAGES} label={t('settings.groups.server')} />
-            </section>
-          </>
+          <Group
+            {...groupProps('server')}
+            mark={
+              <span className="person-mark" aria-hidden="true">
+                <Server size={14} />
+              </span>
+            }
+            name={t('settings.groups.server')}
+          >
+            <Pages base="/settings/server" pages={SERVER_PAGES} label={t('settings.groups.server')} />
+          </Group>
         )}
       </nav>
       <div className="grow" />

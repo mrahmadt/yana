@@ -7,6 +7,7 @@ import { errorText } from '../api';
 import { useAssistants } from '../app/data';
 import type { ShellContext } from '../app/shell';
 import { ConfirmDialog, RowMenu } from '../components/overlay';
+import { PageHead } from '../components/page-head';
 import { Tabs } from '../components/tabs';
 import { Button, Notice } from '../components/ui';
 import { isOf, matches, updateReady, useCatalog } from './catalog';
@@ -36,23 +37,25 @@ export function PluginsPage() {
   const tab = params.get('tab') === 'browse' ? 'browse' : 'yours';
   return (
     <div className="plugins-page stack-24">
-      <div className="row spread">
-        <h1>{t('plugins.title')}</h1>
-        <div className="row">
-          <Button onClick={() => setByAddress(true)}>
-            <Server size={16} aria-hidden="true" />
-            {t('plugins.server.title')}
-          </Button>
-          <Button onClick={() => setFromGitHub(true)}>
-            <GitBranch size={16} aria-hidden="true" />
-            {t('plugins.github.title')}
-          </Button>
-          <Button onClick={() => setWriting(true)}>
-            <Plus size={16} aria-hidden="true" />
-            {t('plugins.skill.title')}
-          </Button>
-        </div>
-      </div>
+      <PageHead
+        title={t('plugins.title')}
+        action={
+          <div className="row">
+            <Button onClick={() => setByAddress(true)}>
+              <Server size={16} aria-hidden="true" />
+              {t('plugins.server.title')}
+            </Button>
+            <Button onClick={() => setFromGitHub(true)}>
+              <GitBranch size={16} aria-hidden="true" />
+              {t('plugins.github.title')}
+            </Button>
+            <Button onClick={() => setWriting(true)}>
+              <Plus size={16} aria-hidden="true" />
+              {t('plugins.skill.title')}
+            </Button>
+          </div>
+        }
+      />
       {noCatalog ? (
         yours
       ) : (
