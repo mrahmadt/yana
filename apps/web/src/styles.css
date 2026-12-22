@@ -709,6 +709,10 @@ a {
   border: 0;
 }
 
+.plain-fieldset > legend {
+  padding: 0;
+}
+
 /* Dialogs, menus and disclosures */
 
 .dialog {

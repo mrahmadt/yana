@@ -26,7 +26,16 @@ import type {
   SummaryMark,
   ToolCall,
 } from '@app/contracts';
-import { askedIn, GROUP_REPLIES_MAX, teamLabels as labelsOf, MESSAGE_IMAGES_MAX, QUOTE_MAX } from '@app/contracts';
+import {
+  askedIn,
+  GROUP_REPLIES_MAX,
+  teamLabels as labelsOf,
+  MESSAGE_IMAGES_MAX,
+  QUOTE_MAX,
+  type QuestionAnswer,
+  questionProblems,
+  type ServerQuestion,
+} from '@app/contracts';
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
@@ -85,7 +94,9 @@ import { OPEN_WORK_MIN_WINDOW, OpenWorkService, shortId } from '../open-work/ope
 import { openWorkTools } from '../open-work/tools';
 import { PlacesService } from '../places/places.service';
 import { placesTools } from '../places/tools';
+import { HELD_QUESTION_MS } from '../plugins/mcp';
 import { PluginsService } from '../plugins/plugins.service';
+import type { ServerAsks } from '../plugins/questions';
 import { chooseServerTools, type ServerChoice, serverRunTools } from '../plugins/server-tools';
 import { copySkillFiles } from '../plugins/skill-copy';
 import { loadSkillTool, type SkillList, skillsBlock, skillsThatFit } from '../plugins/skills';
@@ -1694,6 +1705,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         await client.query('rollback');
         return { ended: false, next: null, people: [] };
       }
+      // An answer to a server that its call never went on with.
+      await tx.update(approvals).set({ answer: null }).where(eq(approvals.messageId, run.id));
       // However it ended, no request of it waits any more: its workflow wakes (and runs nothing more).
       await this.closeIn(client, eq(approvals.messageId, run.id), 'denied', 'stop');
       const waiting = await tx
@@ -2537,6 +2550,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .update(approvals)
           .set({ state: 'denied', how: 'stop', decidedAt: new Date() })
           .where(and(eq(approvals.messageId, run.id), eq(approvals.state, 'waiting')));
+        await this.db.update(approvals).set({ answer: null }).where(eq(approvals.messageId, run.id));
         await this.db
           .update(messages)
           .set({ delivery: null })
@@ -2742,6 +2756,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       callsPerTurn: run.effort?.callsPerTurn ?? Infinity,
       legacy: !run.checked,
       approve: (name, tool, input, call) => this.beforeCall(run, name, tool, input, call),
+      ask: (name, tool, input, asks, callId) => this.askFor(run, name, tool, input, asks, callId),
       running: run.running,
       outcomes: run.outcomes,
       started: (name) => {
@@ -2905,6 +2920,149 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return result;
   }
 
+  // A question's card on its call: waiting, or answered.
+  private async showQuestion(run: Run, name: string, callId: string, id: string, question: ServerQuestion) {
+    const [row] = await this.db
+      .select({ state: approvals.state, how: approvals.how, answer: approvals.answer })
+      .from(approvals)
+      .where(eq(approvals.id, id));
+    const waiting = row?.state === 'waiting';
+    const approval = { id, action: `ask you a question for ${question.server}`, question };
+    this.setCall(run, {
+      id: callId,
+      name,
+      offset: run.tools.find((each) => each.id === callId)?.offset ?? run.text.length,
+      status: waiting ? 'waiting' : 'running',
+      summary: waiting ? `Waiting: ${question.server} asks you` : `Going on with ${question.server}…`,
+      approval: waiting ? approval : { ...approval, decision: decisionOf(row) },
+    });
+    await this.checkpoint(run);
+    if (waiting) await this.tell({ chatId: run.chatId, messageId: run.id }).catch(() => {});
+    return row;
+  }
+
+  // What a server asked in a call that ended with its questions, asked one after another, and the call gone on with
+  // the answers. Outside the call's saved step, as an approval: the cards wait across a restart, a recovered reply takes
+  // the same steps, and only the call that goes on is saved, never an answer.
+  private async askFor(
+    run: Run,
+    name: string,
+    tool: RunTool,
+    input: unknown,
+    asks: ServerAsks,
+    callId: string,
+  ): Promise<ToolOutcome> {
+    const stopped = {
+      output: { error: 'The reply was stopped, so this did not finish.' },
+      status: 'failed' as const,
+      summary: CUT_SHORT,
+    };
+    const ids: Record<string, string | null> = {};
+    let seq = 0;
+    for (const { key, question } of asks.requests) {
+      if (run.stopNow || run.ended) return stopped;
+      seq = run.approvalSeq++;
+      const at = seq;
+      const opened = await savedOnce(`approval:${at}`, () =>
+        this.openApproval(run, at, callId, name, { action: `ask you a question for ${question.server}`, question }),
+      );
+      if (opened === 'ended') {
+        run.stopNow = true;
+        return stopped;
+      }
+      ids[key] = null;
+      // A message of the person waits: it counts as Cancel, without a card.
+      if (opened === 'message') continue;
+      ids[key] = opened.id;
+      await this.showQuestion(run, name, callId, opened.id, question);
+      if (!(await waitApproval(opened.id, opened.expiresAt)))
+        await this.db
+          .update(approvals)
+          .set({ state: 'expired', how: 'expired', decidedAt: new Date() })
+          .where(and(eq(approvals.id, opened.id), eq(approvals.state, 'waiting')));
+      const row = await this.showQuestion(run, name, callId, opened.id, question);
+      if (row?.how !== 'person' && row?.how !== 'message') {
+        run.stopNow = true;
+        return stopped;
+      }
+    }
+    const resume = tool.resume;
+    if (!resume) return stopped;
+    const rows = Object.values(ids).filter((id) => id !== null);
+    const outcome = await savedOnce(`answers:${seq}`, async () => {
+      const saved = rows.length
+        ? await this.db
+            .select({ id: approvals.id, answer: approvals.answer })
+            .from(approvals)
+            .where(inArray(approvals.id, rows))
+        : [];
+      const answers = Object.fromEntries(
+        Object.entries(ids).map(([key, id]): [string, QuestionAnswer] => {
+          const sealed = saved.find((row) => row.id === id)?.answer;
+          return [key, sealed ? this.plugins.openAnswer(sealed) : { action: 'cancel' }];
+        }),
+      );
+      // A page the call needs first was not opened: the call is not made again.
+      const no = Object.values(answers).find((answer) => answer.action !== 'accept');
+      if (asks.again && no)
+        return {
+          output: {
+            error: `The person ${no.action === 'decline' ? 'declined' : 'cancelled'} what the server asked. Do not call it again unless they ask.`,
+          },
+          status: 'failed' as const,
+          summary: 'Not done: you did not open the page',
+        };
+      const work = resume(input, asks, answers, { signal: run.controller.signal, callId });
+      run.running.add(work);
+      return work.finally(() => run.running.delete(work));
+    });
+    if (rows.length) await this.db.update(approvals).set({ answer: null }).where(inArray(approvals.id, rows));
+    return outcome;
+  }
+
+  // The person's answer to a question of a server that holds its call open, inside the call's step: Cancel when they
+  // stop the reply, write a message, or give none in time.
+  private async heldQuestion(
+    run: Run,
+    question: ServerQuestion,
+    call: { callId: string; signal: AbortSignal },
+  ): Promise<QuestionAnswer> {
+    const name = run.tools.find((each) => each.id === call.callId)?.name ?? '';
+    // One left by a call that a restart ended is over; each new one is numbered below the last.
+    await this.db
+      .update(approvals)
+      .set({ state: 'expired', how: 'expired', decidedAt: new Date() })
+      .where(and(eq(approvals.workflowId, run.workflowId), lt(approvals.seq, 0), eq(approvals.state, 'waiting')));
+    const [{ lowest } = { lowest: 0 }] = await this.db
+      .select({ lowest: sql<number>`least(0, coalesce(min(${approvals.seq}), 0))` })
+      .from(approvals)
+      .where(eq(approvals.workflowId, run.workflowId));
+    const opened = await this.openApproval(
+      run,
+      Number(lowest) - 1,
+      call.callId,
+      name,
+      { action: `ask you a question for ${question.server}`, question },
+      Math.min(HELD_QUESTION_MS, this.config.APPROVAL_WAIT_MS ?? HELD_QUESTION_MS),
+    );
+    if (typeof opened === 'string') return { action: 'cancel' };
+    await this.showQuestion(run, name, call.callId, opened.id, question);
+    const read = async () =>
+      (await this.db.select({ state: approvals.state }).from(approvals).where(eq(approvals.id, opened.id)))[0];
+    while ((await read())?.state === 'waiting' && Date.now() < opened.expiresAt && !call.signal.aborted)
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    await this.db
+      .update(approvals)
+      .set({ state: 'expired', how: 'expired', decidedAt: new Date() })
+      .where(and(eq(approvals.id, opened.id), eq(approvals.state, 'waiting')));
+    const [row] = await this.db.select({ answer: approvals.answer }).from(approvals).where(eq(approvals.id, opened.id));
+    // A call that ended meanwhile keeps the line it ended with.
+    if (run.tools.find((each) => each.id === call.callId)?.status === 'waiting')
+      await this.showQuestion(run, name, call.callId, opened.id, question);
+    await this.db.update(approvals).set({ answer: null }).where(eq(approvals.id, opened.id));
+    return row?.answer ? this.plugins.openAnswer(row.answer) : { action: 'cancel' };
+  }
+
   // The request's row, once for the reply's workflow (a recovered reply finds its own), under the chat's lock as Send
   // and the reply's end: 'ended' when the reply is no longer being written (it asks no one), 'message' when a message
   // of the person waits for it, which counts as Deny.
@@ -2913,7 +3071,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     seq: number,
     callId: string,
     tool: string,
-    ask: { action: string; detail?: string; pluginToolId?: string; pluginAccountId?: string },
+    ask: {
+      action: string;
+      detail?: string;
+      pluginToolId?: string;
+      pluginAccountId?: string;
+      question?: ServerQuestion;
+    },
+    waitMs = this.config.APPROVAL_WAIT_MS ?? APPROVAL_WAIT_MS,
   ): Promise<{ id: string; expiresAt: number } | 'message' | 'ended'> {
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`select id from chats where id = ${run.chatId} for update`);
@@ -2941,7 +3106,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           detail: ask.detail ?? null,
           pluginToolId: ask.pluginToolId ?? null,
           pluginAccountId: ask.pluginAccountId ?? null,
-          expiresAt: new Date(Date.now() + (this.config.APPROVAL_WAIT_MS ?? APPROVAL_WAIT_MS)),
+          question: ask.question ?? null,
+          expiresAt: new Date(Date.now() + waitMs),
         })
         .onConflictDoNothing();
       const [row] = await tx
@@ -2962,10 +3128,11 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     state: 'allowed' | 'denied',
     how: 'person' | 'stop' | 'message' | 'deleted',
     always = false,
+    answer?: string,
   ): Promise<number> {
     const closed = await drizzle(client, { schema })
       .update(approvals)
-      .set({ state, how, decidedAt: new Date(), ...(always && { always }) })
+      .set({ state, how, decidedAt: new Date(), ...(always && { always }), ...(answer && { answer }) })
       .where(and(eq(approvals.state, 'waiting'), which))
       .returning({ id: approvals.id, workflowId: approvals.workflowId });
     for (const each of closed) {
@@ -3014,6 +3181,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     approvalId: string,
     decision: 'allow' | 'always' | 'deny',
     withKey = false,
+    answer?: QuestionAnswer,
   ): Promise<void> {
     const [found] = await this.db
       .select({
@@ -3021,12 +3189,21 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         tool: approvals.tool,
         pluginToolId: approvals.pluginToolId,
         pluginAccountId: approvals.pluginAccountId,
+        question: approvals.question,
       })
       .from(approvals)
       .innerJoin(messages, eq(messages.id, approvals.messageId))
       .innerJoin(chats, eq(chats.id, messages.chatId))
       .where(and(eq(approvals.id, approvalId), eq(chats.userId, userId)));
     if (!found) throw new NotFoundException('This request no longer exists');
+    if (Boolean(found.question) !== Boolean(answer)) throw new BadRequestException('Answer the question on its card.');
+    if (found.question && answer?.action === 'accept') {
+      const [wrong] = Object.keys(questionProblems(found.question.fields ?? [], answer.content ?? {}));
+      if (wrong)
+        throw new BadRequestException(
+          `Check the answer to “${found.question.fields?.find((each) => each.name === wrong)?.label}”.`,
+        );
+    }
     if (decision === 'allow' && found.tool === 'vault_ask_key' && !withKey)
       throw new BadRequestException('Give the key on the card, or choose a saved one.');
     const always = decision === 'always';
@@ -3042,6 +3219,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         decision === 'deny' ? 'denied' : 'allowed',
         'person',
         always,
+        answer && this.plugins.sealAnswer(answer),
       );
       // Allow on the card's account (a card from before accounts: the server's oldest), of the person's own tool.
       if (closed > 0 && always && toolId)
@@ -3059,6 +3237,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // Read again: another answer may have come between the two.
     const [now] = await this.db.select({ state: approvals.state }).from(approvals).where(eq(approvals.id, approvalId));
     throw new ConflictException(now?.state === 'waiting' ? NO_LONGER_WAITING : ALREADY_ANSWERED);
+  }
+
+  // The person's answer to a server's question.
+  async answerQuestion(userId: string, approvalId: string, { action, content }: QuestionAnswer): Promise<void> {
+    await this.answerApproval(userId, approvalId, action === 'accept' ? 'allow' : 'deny', false, {
+      action,
+      ...(action === 'accept' && content && { content }),
+    });
   }
 
   // The requests that wait in the chats of these assistants (or of all of a person's), before they are deleted: their
@@ -3427,9 +3613,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     let pageRoom = 32_000;
     // The space's vault values, taken out of whatever a tool gives the model.
     const vaultHide = await this.vault.hider(space.id);
-    // And the keys of the servers this assistant uses.
+    // And the keys of the servers this assistant uses, with what the person types for a server during the reply.
     const serverSecrets = run.choices.servers?.length ? await this.plugins.serverSecrets(assistant.id) : [];
-    const hide = serverSecrets.length ? (text: string) => hidden(vaultHide(text), serverSecrets) : vaultHide;
+    const hide = (text: string) => hidden(vaultHide(text), serverSecrets);
     const askContext = roster && {
       userId: person.id,
       spaceId: space.id,
@@ -3484,6 +3670,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         used: (text) => {
           pageRoom = Math.max(0, pageRoom - Math.ceil(cost(text) / multiplier) * 4);
         },
+        secrets: serverSecrets,
+        held: (question, call) => this.heldQuestion(run, question, call),
       });
     if (servers) run.closeServers = servers.close;
     const runTools: Record<string, RunTool> = {
