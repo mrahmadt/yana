@@ -2942,7 +2942,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           output: deniedResult(NO_CODE[how], how === 'message'),
           status: 'failed',
           summary:
-            how === 'message' ? 'No code: you wrote instead' : `You chose Not now: the code for ${ask.codeAsk.host}`,
+            how === 'message' ? 'No code: you wrote instead' : `No code for ${ask.codeAsk.host}: you chose Not now`,
         });
       return refuse({
         output: deniedResult(NOT_ALLOWED[how].reason, how === 'message'),

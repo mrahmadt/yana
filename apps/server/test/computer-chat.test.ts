@@ -793,9 +793,26 @@ describe('typing a one-time code', () => {
     await owner.post(`/api/approvals/${(await card(chat, reply)).id}`, { decision: 'deny' });
     const done = await chat.ended(reply);
     expect(done.tools.slice(1).map((one) => one.summary)).toEqual(
-      Array(2).fill('You chose Not now: the code for forge.example'),
+      Array(2).fill('No code for forge.example: you chose Not now'),
     );
     expect(fake.browsers.length).toBe(sent + 1);
+  });
+
+  it('keeps no code when the reply is stopped after the card', async () => {
+    const chat = await newChat('Rana');
+    ai.script.push({ calls: [open] }, act(texted));
+    const reply = await chat.send('Sign in.');
+    const shown = await card(chat, reply);
+    await Promise.all([
+      owner.post(`/api/approvals/${shown.id}/code`, { code: '880431' }),
+      owner.post(`/api/chats/${chat.chatId}/messages/${reply}/stop`, {}),
+    ]);
+    await chat.ended(reply);
+    await vi.waitFor(async () => {
+      const left = await yana.db.pool.query('select 1 from approvals where answer is not null');
+      expect(left.rowCount).toBe(0);
+    });
+    expect(await saved('880431')).toBe(false);
   });
 
   it('asks before a backup code, strikes it from the login, and puts it back when it was not typed', async () => {

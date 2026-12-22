@@ -474,6 +474,12 @@ export class VaultTools {
           };
         const answer = allowed?.answer ? this.box.openJson<QuestionAnswer>(allowed.answer) : null;
         const code = answer?.content?.code;
+        if (allowed?.action === action && typeof code !== 'string')
+          return {
+            error:
+              'The person gave a code, but it is no longer kept: it may have been typed before Yana restarted. Read the page, and ask again if it still wants a code.',
+            line,
+          };
         if (!allowed || allowed.action !== action || typeof code !== 'string')
           return {
             error:
