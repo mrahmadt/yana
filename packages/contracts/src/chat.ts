@@ -4,7 +4,7 @@ import type { EffortLevel, MemorySettings } from './index';
 import type { ServerQuestion } from './questions';
 import type { RoutineFailure, RoutineProposal, RoutineSchedule } from './routines';
 import type { UsageTotals } from './usage';
-import type { VaultKeyAsk } from './vault';
+import type { VaultKeyAsk, VaultLoginAsk } from './vault';
 
 // The assistant chat: its messages, what a page is told while it is open, and how a page puts the two together.
 
@@ -111,6 +111,8 @@ export type ToolCall = {
     detail?: string;
     decision?: ApprovalDecision;
     keyAsk?: VaultKeyAsk;
+    // The card asks for a login, which goes to the vault the same way.
+    loginAsk?: VaultLoginAsk;
     codeAsk?: { host: string };
     cardAsk?: { host: string; reason: string; cvc: boolean };
     needsYou?: true;

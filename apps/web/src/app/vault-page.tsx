@@ -1339,13 +1339,15 @@ function History({ item, path }: { item: VaultItem; path: string }) {
                               ? t('vault.login.backup')
                               : (event.field ?? t(MAIN_VALUE[item.kind])),
                     })
-                  : event.what === 'keyReplaced'
-                    ? t(REPLACED[item.kind])
-                    : event.what === 'used'
-                      ? t('vault.history.used', { detail: event.field ?? '' })
-                      : event.what === 'copiedFrom' || event.what === 'copiedTo'
-                        ? t(`vault.history.${event.what}`, { space: event.field ?? '' })
-                        : t(`vault.history.${event.what}`)}
+                  : event.what === 'added' && event.field
+                    ? t('vault.history.made', { detail: event.field })
+                    : event.what === 'keyReplaced'
+                      ? t(REPLACED[item.kind])
+                      : event.what === 'used'
+                        ? t('vault.history.used', { detail: event.field ?? '' })
+                        : event.what === 'copiedFrom' || event.what === 'copiedTo'
+                          ? t(`vault.history.${event.what}`, { space: event.field ?? '' })
+                          : t(`vault.history.${event.what}`)}
               </span>
               <span className="supporting">
                 {formatDate(event.at, { timeZone, dateStyle: 'medium', timeStyle: 'short' })}
