@@ -148,6 +148,7 @@ describe('the approval card', () => {
     expect(html).toContain('type="password"');
     expect(html).toContain('Your vault has My shop for this site, but Nora may not use it.');
     expect(html).toContain('href="/settings/space/s1/vault/v1"');
+    expect(html).toContain('Use My shop');
     expect(html).toContain('Save to the vault');
   });
 

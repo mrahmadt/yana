@@ -84,7 +84,7 @@ type VaultItemBase = Omit<
   'kind' | 'sentAs' | 'headerName' | 'basicUser' | 'headers' | 'hint' | 'commandVar'
 >;
 // A hidden field's value is in the sealed part only.
-type LoginDetails = {
+export type LoginDetails = {
   more: string[];
   username: string;
   fields: LoginField[];

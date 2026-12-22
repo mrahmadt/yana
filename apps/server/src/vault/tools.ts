@@ -12,7 +12,7 @@ import {
 } from '@app/contracts';
 import { PageError, sendOnce } from '@app/search';
 import { HttpException, Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, notExists, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RunTool, ToolOutcome } from '../chat/tools';
 import type { CardDetail } from '../computers/client';
@@ -20,7 +20,7 @@ import type { Db } from '../db';
 import { approvals, vaultAsks, vaultItemExclusions, vaultItems } from '../db/schema';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
-import { addItem, sameLogin } from './add';
+import { addItem, sameLogin, shownHost, usableBy } from './add';
 import { recordEvent } from './events';
 import { prepare } from './kinds';
 import { openValue, sealValue } from './seal';
@@ -99,16 +99,9 @@ const CreateInput = z.object({
     .optional()
     .describe('Whether it has symbols beside letters and digits: yes for a login and no for a variable, if not given.'),
 });
-// An address's host as the person reads it.
-const shownHost = (address: string) => URL.parse(address)?.host.replace(/^www\./, '') ?? address;
 // A random value with at least one of each kind of character, without those that look alike.
 export function randomValue(length: number, symbols: boolean): string {
-  const kinds = [
-    'abcdefghijkmnpqrstuvwxyz',
-    'ABCDEFGHJKLMNPQRSTUVWXYZ',
-    '23456789',
-    ...(symbols ? ['!@#$%*-_=+?'] : []),
-  ];
+  const kinds = ['abcdefghijkmnpqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', ...(symbols ? ['!@#$%*-_'] : [])];
   const all = kinds.join('');
   for (;;) {
     const value = Array.from({ length }, () => all[randomInt(all.length)]).join('');
@@ -399,18 +392,7 @@ export class VaultTools {
           eq(vaultItems.userId, userId),
           eq(vaultItems.spaceId, spaceId),
           inArray(vaultItems.kind, kinds),
-          // The day is the space's, as for the reminder of an expiry.
-          sql`(${vaultItems.expiresOn} is null or ${vaultItems.expiresOn} >= (now() at time zone coalesce(
-            (select time_zone from spaces where id = ${vaultItems.spaceId}),
-            (select time_zone from server_settings limit 1)))::date)`,
-          notExists(
-            this.db
-              .select({ id: vaultItemExclusions.itemId })
-              .from(vaultItemExclusions)
-              .where(
-                and(eq(vaultItemExclusions.itemId, vaultItems.id), eq(vaultItemExclusions.assistantId, assistantId)),
-              ),
-          ),
+          usableBy(this.db, assistantId),
         ),
       )
       .orderBy(vaultItems.title);
@@ -419,7 +401,13 @@ export class VaultTools {
   // What the person saved or chose on the card of a call that asked for a key or a login.
   private async givenOn(tool: string, replyId: string | undefined, callId: string | undefined) {
     const [given] = await this.db
-      .select({ id: vaultItems.id, title: vaultItems.title, address: vaultItems.address })
+      .select({
+        id: vaultItems.id,
+        title: vaultItems.title,
+        address: vaultItems.address,
+        // Saved on this card, not chosen from the vault.
+        added: sql<boolean>`${vaultItems.createdAt} >= ${approvals.createdAt}`,
+      })
       .from(approvals)
       .innerJoin(vaultAsks, eq(vaultAsks.approvalId, approvals.id))
       .innerJoin(vaultItems, eq(vaultItems.id, vaultAsks.itemId))
@@ -1067,7 +1055,10 @@ export class VaultTools {
             const given = await this.givenOn('vault_ask_key', options.replyId, callId);
             if (!given) return { output: { error: NOT_GIVEN }, status: 'failed', summary: 'No key was given' };
             return {
-              output: { key: given, note: 'The key is in the vault. Use it with vault_request and this id.' },
+              output: {
+                key: { id: given.id, title: given.title, address: given.address },
+                note: 'The key is in the vault. Use it with vault_request and this id.',
+              },
               status: 'done',
               summary: `Got ${given.title} from your vault`,
             };
@@ -1116,16 +1107,17 @@ export class VaultTools {
                   status: 'failed',
                   summary: 'No login was given',
                 };
+              const { added, ...login } = given;
               return {
-                output: { login: given, note: 'The login is in the vault. Sign in with fill_login steps and this id.' },
+                output: { login, note: 'The login is in the vault. Sign in with fill_login steps and this id.' },
                 status: 'done',
-                summary: `Saved ${given.title} in your vault`,
+                summary: added ? `Saved ${login.title} in your vault` : `Got ${login.title} from your vault`,
               };
             },
           },
           vault_create: {
             description:
-              'Make a new login or command variable with a strong random value that no one sees, you included, and save it in the vault. For a new account that the person asked for: make the login first, then fill the sign-up form with fill_login steps, the password also in the box that repeats it. For a script’s secret: a variable, which your commands get as $NAME. It never changes a saved item.',
+              'Make a new login or command variable with a strong random value, and save it in the vault. You never see the value; the person can see it in the vault. For a new account that the person asked for: read the form and its password rules first and pass length and symbols to fit them, then make the login, then fill the sign-up form with fill_login steps, the password also in the box that repeats it. For a script’s secret: a variable, which your commands get as $NAME. It never changes a saved item.',
             input: CreateInput,
             pending: 'Saving in the vault…',
             run: async (raw): Promise<ToolOutcome> => {
@@ -1155,7 +1147,7 @@ export class VaultTools {
                   login && (await sameLogin(this.db, options.spaceId, prepared.address, input.username ?? ''));
                 if (same)
                   return failed(
-                    `The vault already has this user name for this site: ${same.title}. It was not changed. Use that login, or ask the person what they want.`,
+                    `The vault already has this user name for this site: ${same.title}. It was not changed. Use that login. If the site refused its password for a new account, ask the person to remove this login in the vault, then make it again with a length and symbols that fit the site’s rules.`,
                   );
                 const { id } = await addItem(this.db, this.box, {
                   userId: options.userId,

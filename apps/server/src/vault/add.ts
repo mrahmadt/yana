@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { VAULT_LIMIT, type VaultItem } from '@app/contracts';
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { and, count, eq, ne, or, sql } from 'drizzle-orm';
+import { and, count, eq, ne, notExists, or, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { spaces, vaultItems } from '../db/schema';
+import { spaces, vaultItemExclusions, vaultItems } from '../db/schema';
 import type { SecretBox } from '../secret-box';
 import { recordEvent } from './events';
-import type { Prepared, Row } from './kinds';
+import type { LoginDetails, Prepared, Row } from './kinds';
 import { sealValue } from './seal';
 
 // Adding an item to a vault, for its page and for an assistant that makes one.
@@ -110,19 +110,37 @@ export async function addItem(
   });
 }
 
-// The login a vault already has for a site with this user name, if any.
+// An address's host as the person reads it.
+export const shownHost = (address: string) => URL.parse(address)?.host.replace(/^www\./, '') ?? address;
+
+// The login a vault already has for a site, with or without www., with this user name, if any.
 export async function sameLogin(db: Pick<Db, 'select'>, spaceId: string, address: string, username: string) {
-  const [found] = await db
-    .select({ id: vaultItems.id, title: vaultItems.title })
+  const rows = await db
+    .select({ id: vaultItems.id, title: vaultItems.title, address: vaultItems.address, details: vaultItems.details })
     .from(vaultItems)
     .where(
       and(
         eq(vaultItems.spaceId, spaceId),
         eq(vaultItems.kind, 'login'),
-        eq(vaultItems.address, address),
         sql`lower(${vaultItems.details}->>'username') = ${username.trim().toLowerCase()}`,
       ),
-    )
-    .limit(1);
-  return found;
+    );
+  return rows.find((row) =>
+    [row.address, ...(row.details as LoginDetails).more].some((site) => shownHost(site ?? '') === shownHost(address)),
+  );
 }
+
+// Whether an assistant may use an item today: not kept from it, not expired.
+export const usableBy = (db: Pick<Db, 'select'>, assistantId: string) =>
+  and(
+    // The day is the space's, as for the reminder of an expiry.
+    sql`(${vaultItems.expiresOn} is null or ${vaultItems.expiresOn} >= (now() at time zone coalesce(
+      (select time_zone from spaces where id = ${vaultItems.spaceId}),
+      (select time_zone from server_settings limit 1)))::date)`,
+    notExists(
+      db
+        .select({ id: vaultItemExclusions.itemId })
+        .from(vaultItemExclusions)
+        .where(and(eq(vaultItemExclusions.itemId, vaultItems.id), eq(vaultItemExclusions.assistantId, assistantId))),
+    ),
+  );

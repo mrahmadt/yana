@@ -328,8 +328,9 @@ export default interface Resources {
         "expired": "Your vault has {{title}} for this site, but it has expired.",
         "hint": "It goes straight into your vault. {{name}} uses it to sign in and never sees it.",
         "kept": "Your vault has {{title}} for this site, but {{name}} may not use it.",
-        "open": "Open it in the vault",
-        "title": "<name>{{name}}</name> needs your login for <host>{{host}}</host>"
+        "open": "Change it in the vault",
+        "title": "<name>{{name}}</name> needs your login for <host>{{host}}</host>",
+        "use": "Use {{title}}"
       },
       "mention": {
         "choose": "Use the arrow keys to choose an assistant. Press Enter to put its name in your message.",
