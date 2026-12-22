@@ -48,7 +48,7 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, max, ne, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, ne, or, type SQL, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { LATER as ABOUT_YOU_LATER, AboutYouSuggestions, withDecisions } from '../about-you/suggestions';
@@ -165,6 +165,7 @@ import {
   fitConversation,
   givenInGroup,
   instructionsFor,
+  joinedInGroup,
   MEMORY_GUIDE,
   type OpenWorkLine,
   openWorkBlock,
@@ -815,10 +816,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         await tx.execute(sql`select id from chats where id = ${chat.id} for update`);
         if (attached.length > 0) plan = await this.fitFiles(chat, model, attached, text, sees, pdfRoute, tx);
         const [writing] = await tx
-          .select({ id: messages.id, workflowId: messages.workflowId })
+          .select({ id: messages.id, workflowId: messages.workflowId, assistantId: messages.assistantId })
           .from(messages)
           .where(and(eq(messages.chatId, chat.id), eq(messages.status, 'streaming')));
-        if (writing && chat.groupId) throw new ConflictException(STILL_REPLYING);
         if (writing) {
           // A request of that reply that waits counts as Deny: the reply goes on, and takes on this message. Only its
           // own workflow's, in this transaction, so that a later reply's request is never answered by this message.
@@ -828,9 +828,29 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             'denied',
             'message',
           );
+          // In a group it joins the turn: the members it names answer after those that still wait. Those that Yana
+          // chose for it too, but not the one that is writing; one that is for no one in particular adds no one.
+          const joining = !turns
+            ? null
+            : turns.fallback
+              ? []
+              : turns.chosen
+                ? turns.speakers.filter((id) => id !== writing.assistantId)
+                : turns.speakers;
           const waiting = await tx
             .insert(messages)
-            .values({ chatId: chat.id, role: 'user', text, delivery: 'waiting' })
+            .values({
+              chatId: chat.id,
+              role: 'user',
+              text,
+              delivery: 'waiting',
+              ...(turns &&
+                joining && {
+                  speakers: joining,
+                  quote: turns.quote,
+                  chosen: (turns.chosen && joining.length > 0) || null,
+                }),
+            })
             .returning();
           if (attached.length > 0 && waiting[0]) {
             await tx.insert(messageFiles).values(fileRows(waiting[0].id));
@@ -1569,7 +1589,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   // The person saw this try of a reply: their other pages and the sidebar stop showing it as new. Only an ended reply
   // of the chat counts, and what they saw never goes back.
   async read(userId: string, chatId: string, messageId: string, attempt: number): Promise<ReadMark> {
-    const chat = await this.own(userId, chatId);
+    const chat = await this.saved(userId, chatId);
     const [reply] = await this.db
       .select({ seq: messages.seq, attempt: messages.attempt, routine: messages.routine })
       .from(messages)
@@ -1604,7 +1624,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...(current?.routineSeq && { routineSeq: current.routineSeq }),
     };
     if (updated)
-      this.events.publish(chat.userId, { type: 'read', chatId: chat.id, assistantId: chat.assistantId, read });
+      this.events.publish(
+        chat.userId,
+        chat.assistantId ? { type: 'read', chatId: chat.id, assistantId: chat.assistantId, read } : { type: 'groups' },
+      );
     return read;
   }
 
@@ -1710,7 +1733,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // However it ended, no request of it waits any more: its workflow wakes (and runs nothing more).
       await this.closeIn(client, eq(approvals.messageId, run.id), 'denied', 'stop');
       const waiting = await tx
-        .select({ id: messages.id })
+        .select({ id: messages.id, seq: messages.seq })
         .from(messages)
         .where(and(eq(messages.chatId, run.chatId), eq(messages.delivery, 'waiting'), gt(messages.seq, run.seq)))
         .orderBy(asc(messages.seq));
@@ -1741,7 +1764,17 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           .values({ id: next, chatId: run.chatId, role: 'assistant', status: 'streaming', workflowId });
         await enqueueReply(client, next, workflowId);
       }
-      if (people.length > 0) {
+      // In a group, the person's messages that waited join the turn: the members still to answer read them. After
+      // Stop they only stay in the chat.
+      if (people.length > 0 && run.groupId) {
+        await tx
+          .update(messages)
+          .set({ delivery: end.status === 'stopped' ? null : 'joined' })
+          .where(inArray(messages.id, people));
+        if (end.continuable)
+          await tx.update(messages).set({ continuable: false, continuation: null }).where(eq(messages.id, run.id));
+      }
+      if (people.length > 0 && !run.groupId) {
         const joined = end.status === 'complete' && run.handoff !== null;
         await tx
           .update(messages)
@@ -1765,7 +1798,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         }
       }
       // In a group, the next of the members that the person's message asked answers now; Stop ends them all.
-      const speaker = run.groupId && end.status !== 'stopped' ? await this.nextSpeaker(tx, run) : null;
+      const speaker =
+        run.groupId && end.status !== 'stopped'
+          ? await this.nextSpeaker(tx, { ...run, seq: waiting.at(-1)?.seq ?? run.seq })
+          : null;
       if (speaker) {
         next = randomUUID();
         const workflowId = replyWorkflowId(next, 1);
@@ -1870,6 +1906,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
   ): Promise<MessageRow | null> {
     const client = await this.pool.connect();
     let ended: MessageRow | undefined;
+    let joined: MessageRow[] = [];
     try {
       await client.query('begin');
       const tx = drizzle(client, { schema });
@@ -1888,8 +1925,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           and(eq(messages.id, found.row.id), eq(messages.workflowId, workflowId), eq(messages.status, 'streaming')),
         )
         .returning();
-      const speaker =
-        ended && next ? await this.nextSpeaker(tx, { ...found.chat, chatId: found.chat.id, seq: ended.seq }) : null;
+      // In a group, the person's messages that waited for it join the turn, as when a reply ends.
+      if (ended && next && found.chat.groupId)
+        joined = await tx
+          .update(messages)
+          .set({ delivery: 'joined' })
+          .where(and(eq(messages.chatId, found.chat.id), eq(messages.delivery, 'waiting'), gt(messages.seq, ended.seq)))
+          .returning();
+      const seq = Math.max(ended?.seq ?? 0, ...joined.map((each) => each.seq));
+      const speaker = ended && next ? await this.nextSpeaker(tx, { ...found.chat, chatId: found.chat.id, seq }) : null;
       if (speaker) {
         const id = randomUUID();
         const nextWorkflow = replyWorkflowId(id, 1);
@@ -1911,6 +1955,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       client.release();
     }
     if (ended) this.publish(found.chat, ended);
+    for (const each of joined) this.publish(found.chat, each);
     return ended ?? null;
   }
 
@@ -2094,7 +2139,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     groupId: string,
     text: string,
     replyTo?: string,
-  ): Promise<{ speakers: string[]; quote: MessageQuote | null; chosen: boolean }> {
+  ): Promise<{ speakers: string[]; quote: MessageQuote | null; chosen: boolean; fallback?: true }> {
     const members = await this.membersOf(groupId);
     const labels = labelsOf(members.map((member) => member.name));
     let quote: MessageQuote | null = null;
@@ -2148,7 +2193,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         : [];
     return chosen.length > 0
       ? { speakers: chosen, quote, chosen: true }
-      : { speakers: [speaker], quote, chosen: false };
+      : { speakers: [speaker], quote, chosen: false, fallback: true };
   }
 
   // The members that one small model call chooses to answer a message to a group, in order: asked of the background
@@ -2240,14 +2285,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (!round) return undefined;
     const others = [...names].filter(([id]) => id !== run.assistantId).map(([id, label]) => ({ id, label }));
     // Whose question it answers: the newest reply that asked it, since its own last one.
-    const since = round.replies.slice(
-      round.replies.findLastIndex((reply) => reply.assistantId === run.assistantId) + 1,
-    );
+    const own = round.replies.findLastIndex((reply) => reply.assistantId === run.assistantId);
+    // With the reply that the person's message joined, which may have asked it, while it has not answered since.
+    const since = [...(own < 0 && round.written ? [round.written] : []), ...round.replies.slice(own + 1)];
     const asker = since.findLast((reply) => reply.status === 'complete' && reply.asked.includes(run.assistantId));
-    const own: GroupReply = { assistantId: run.assistantId, status: 'complete', asked: [] };
+    const mine: GroupReply = { assistantId: run.assistantId, status: 'complete', asked: [] };
     return {
       others,
-      waiting: groupQueue(round.speakers, [...round.replies, own]).filter((id) => names.has(id)),
+      waiting: groupQueue(round.speakers, [...round.replies, mine]).filter((id) => names.has(id)),
       // Alone in the group, it has no one to ask.
       room: others.length > 0 ? groupRoom(round.speakers, round.replies, run.assistantId) : 0,
       last: round.replies.length + 1 >= GROUP_REPLIES_MAX,
@@ -2263,14 +2308,57 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     db: Reader,
     chatId: string,
     seq: number,
-  ): Promise<{ speakers: string[]; replies: GroupReply[] } | null> {
+  ): Promise<{ speakers: string[]; replies: GroupReply[]; written?: GroupReply } | null> {
     const [asked] = await db
-      .select({ seq: messages.seq, speakers: messages.speakers })
+      .select({ seq: messages.seq, speakers: messages.speakers, delivery: messages.delivery })
       .from(messages)
       .where(and(eq(messages.chatId, chatId), eq(messages.role, 'user'), lt(messages.seq, seq)))
       .orderBy(desc(messages.seq))
       .limit(1);
     if (!asked) return null;
+    let speakers = asked.speakers ?? [];
+    // The reply that was being written when the message was sent.
+    let joinedTo: GroupReply | undefined;
+    // A message that joined the turn (sent while a reply was written, with any others sent then): the members that
+    // still waited answer first, then those that these messages name or Yana chose for them; with none of either,
+    // the member that was writing.
+    const [written] =
+      asked.delivery === 'joined'
+        ? await db
+            .select({ seq: messages.seq, assistantId: messages.assistantId })
+            .from(messages)
+            .where(
+              and(
+                eq(messages.chatId, chatId),
+                eq(messages.role, 'assistant'),
+                isNull(messages.routine),
+                lt(messages.seq, asked.seq),
+              ),
+            )
+            .orderBy(desc(messages.seq))
+            .limit(1)
+        : [];
+    if (written) {
+      const sent = await db
+        .select({ speakers: messages.speakers })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.chatId, chatId),
+            eq(messages.role, 'user'),
+            gt(messages.seq, written.seq),
+            lte(messages.seq, asked.seq),
+          ),
+        )
+        .orderBy(asc(messages.seq));
+      const before = await this.roundOf(db, chatId, written.seq + 1);
+      joinedTo = before?.replies.at(-1);
+      const waited =
+        before && before.replies.length < GROUP_REPLIES_MAX ? groupQueue(before.speakers, before.replies) : [];
+      const named = [...new Set(sent.flatMap((each) => each.speakers ?? []))].filter((id) => !waited.includes(id));
+      speakers = [...waited, ...named];
+      if (speakers.length === 0 && written.assistantId) speakers = [written.assistantId];
+    }
     const replies = await db
       .select({ assistantId: messages.assistantId, status: messages.status, tools: messages.tools })
       .from(messages)
@@ -2285,7 +2373,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       )
       .orderBy(asc(messages.seq));
     return {
-      speakers: asked.speakers ?? [],
+      speakers,
+      ...(joinedTo && { written: joinedTo }),
       replies: replies.map((reply) => ({
         assistantId: reply.assistantId,
         status: reply.status,
@@ -3428,9 +3517,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // answers, and one that Yana gave to several members says to whom.
     const memberName = (id: string | null) => group?.names.get(id ?? '') ?? FORMER_MEMBER;
     const before: ((typeof read)[number] & { said?: true })[] = group
-      ? read.flatMap((row) => {
-          if (row.role === 'user' && (row.quote || row.chosen)) {
+      ? read.flatMap((row, at) => {
+          if (row.role === 'user' && (row.quote || row.chosen || row.delivery === 'joined')) {
             const lines: string[] = [];
+            if (row.delivery === 'joined') {
+              // A reply that failed is not in the request: then the message reads as any other.
+              const written = read.slice(0, at).findLast((each) => each.role === 'assistant' && !each.routine);
+              if (written?.status === 'complete')
+                lines.push(
+                  joinedInGroup(
+                    firstName,
+                    written.assistantId === run.assistantId ? null : memberName(written.assistantId),
+                  ),
+                );
+            }
             if (row.quote) {
               const writer = row.quote.assistantId === run.assistantId ? null : memberName(row.quote.assistantId);
               lines.push(quotedInGroup(firstName, writer, row.quote.text));
@@ -4213,7 +4313,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...(run.checked && { callIds: initialCallIds }),
       // After each step that called tools: whether the person's messages wait to join, saved once as a step.
       ...(run.boundaries && {
-        boundary: (steps: number) => savedOnce(`boundary:${steps}`, () => this.waiting(run)),
+        // In a group a message that waits joins the turn when the reply ends, not the reply at a step.
+        boundary: (steps: number) =>
+          savedOnce(`boundary:${steps}`, async () => (run.groupId ? false : this.waiting(run))),
       }),
       // The engines' search stays ready for a route that refuses the AI's own.
       ...(ownSearch && { ownSearch: { tools: ownSearch, replaces: ['web_search'] } }),

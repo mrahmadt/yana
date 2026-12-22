@@ -299,7 +299,16 @@ export type MessageQuote = { messageId: string; assistantId: string | null; text
 export const QUOTE_MAX = 200;
 
 // A group: several assistants of one space in one chat with the person. `members`: their ids, in the order chosen.
-export type GroupView = { id: string; spaceId: string; name: string; chatId: string; members: string[] };
+// `newest`: its chat's newest reply; `read`: the newest that the person has seen there.
+export type GroupView = {
+  id: string;
+  spaceId: string;
+  name: string;
+  chatId: string;
+  members: string[];
+  newest: ReplyMark | null;
+  read: ReadMark;
+};
 export const GROUP_MEMBERS_MIN = 2;
 export const GROUP_MEMBERS_MAX = 5;
 export const GroupNameSchema = z.strictObject({ name: z.string().trim().min(1, 'Enter a name').max(80) });
@@ -400,6 +409,8 @@ export type ChatEvent =
   | { type: 'message'; chatId: string; assistantId: string; message: ChatMessage }
   // A message of a group's chat, which is no assistant's own; a reply names its writer itself.
   | { type: 'group-message'; chatId: string; groupId: string; message: ChatMessage }
+  // The person's groups changed (one was made, renamed or deleted, or a reply of one was seen): the lists read again.
+  | { type: 'groups' }
   | { type: 'read'; chatId: string; assistantId: string; read: ReadMark }
   | { type: 'summary'; chatId: string; assistantId: string; summary: SummaryMark; deletedThrough?: number }
   // An assistant's notices of Files changed: the page reads them again; with `files`, its files changed too (a

@@ -558,6 +558,7 @@ export default interface Resources {
       "replyingToFormer": "Replying to an assistant that left the group:",
       "secret": "The assistants in this group would see it, and it would stay in this chat.",
       "title": "Groups",
+      "waiting": "Sent. {{name}} finishes first.",
       "wholeQuestion": "Whole question"
     },
     "kite": {
