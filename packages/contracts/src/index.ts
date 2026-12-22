@@ -92,6 +92,7 @@ export const AddConnectionSchema = z.object({
   baseUrl: z.url().optional(),
 });
 export type AddConnection = z.output<typeof AddConnectionSchema>;
+export const ReplaceKeySchema = AddConnectionSchema.pick({ apiKey: true }).required();
 
 export const DictationSchema = z.discriminatedUnion('kind', [
   // The phone's or the browser's own speech recognition.

@@ -149,4 +149,17 @@ describe('listModels', () => {
     await expect(listModels({ provider: 'openai' }, 'chat')).rejects.toMatchObject({ code: 'auth' });
     await expect(listModels({ provider: 'nope', apiKey: 'k' }, 'chat')).rejects.toBeInstanceOf(AiError);
   });
+
+  it('refuses a wrong OpenRouter key, though its model list is open to anyone', async () => {
+    const { fetch } = stubFetch((call) =>
+      call.url.endsWith('/models')
+        ? json({ data: [{ id: 'some/model' }] })
+        : call.headers.get('authorization') === 'Bearer good'
+          ? json({ data: {} })
+          : json({ error: { message: 'User not found.' } }, 401),
+    );
+    const list = (apiKey: string) => listModels({ provider: 'openrouter', apiKey }, 'chat', { fetch });
+    expect(await list('good')).toHaveLength(1);
+    await expect(list('bad')).rejects.toMatchObject({ code: 'auth' });
+  });
 });
