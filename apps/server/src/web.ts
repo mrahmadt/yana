@@ -31,6 +31,8 @@ export async function serveWeb(fastify: FastifyInstance, dir: string) {
     setHeaders: (reply, path) => {
       const keep = built.has(relative(dir, path));
       reply.header('cache-control', keep ? 'public, max-age=31536000, s-maxage=86400, immutable' : 'no-cache');
+      // A plugin's view in a frame cannot move its frame to another site, which would carry off what it was given.
+      if (relative(dir, path) === 'index.html') reply.header('content-security-policy', "frame-src 'self'");
     },
   });
   fastify.get('/*', (request, reply) => {

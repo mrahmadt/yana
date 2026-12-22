@@ -25,6 +25,7 @@ export type ToolOutcome = {
   computerFile?: ToolCall['computerFile'];
   computerNote?: ToolCall['computerNote'];
   screenPicture?: ToolCall['screenPicture'];
+  pluginView?: ToolCall['pluginView'];
   ask?: ToolCall['ask'];
   // A picture that the call gives the model beside `output`: read when the request is sent, never kept as bytes. And
   // pictures of a PDF's pages, and a PDF as itself, the same way.
@@ -105,7 +106,7 @@ export const toolFailed = (output: unknown) =>
 // The same model/tool loop runs in chat and beside it. Keep the whole outcome for replay. The
 // model only reads `output`, also when a recovered workflow has already executed the tool.
 // Every text in a value, with `hide` applied.
-function hiddenIn(value: unknown, hide: (text: string) => string): unknown {
+export function hiddenIn(value: unknown, hide: (text: string) => string): unknown {
   if (typeof value === 'string') return hide(value);
   if (Array.isArray(value)) return value.map((one) => hiddenIn(one, hide));
   if (value && typeof value === 'object')
