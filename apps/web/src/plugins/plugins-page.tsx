@@ -109,7 +109,12 @@ function Browse({ base }: { base: string }) {
   const [words, setWords] = useState('');
   const [category, setCategory] = useState('');
   const id = useId();
-  if (catalog.isPending) return null;
+  if (catalog.isPending)
+    return (
+      <p className="supporting" role="status">
+        {t('plugins.catalog.loading')}
+      </p>
+    );
   const all = catalog.data?.plugins;
   if (!all)
     return (

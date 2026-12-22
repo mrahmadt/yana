@@ -73,6 +73,10 @@ export function CatalogPage({ entry, back, base }: { entry: CatalogPlugin; back:
             </>
           ) : (
             <>
+              <dt>{t('plugins.about.source')}</dt>
+              <dd>
+                <Address href={entry.github.address} />
+              </dd>
               <dt>{t('plugins.about.commit')}</dt>
               <dd>
                 <code>{entry.github.commit.slice(0, 7)}</code>

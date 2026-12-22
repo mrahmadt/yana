@@ -22,10 +22,14 @@ export function matches(plugin: CatalogPlugin, words: string, category: string):
     .every((word) => text.includes(word));
 }
 
-// Whether one of the person's plugins is this one of the catalog: by its server's address, or its place on GitHub and
-// commit, never by its name.
+// Whether one of the person's plugins is this one of the catalog: by its server's address or its place on GitHub, never
+// by its name. The commit may be an earlier one of the catalog.
 export function isOf(plugin: PluginView, entry: CatalogPlugin): boolean {
   return 'server' in entry
     ? plugin.server?.address === entry.server.address
-    : plugin.kind === 'github' && plugin.source === entry.github.address && plugin.commit === entry.github.commit;
+    : plugin.kind === 'github' && plugin.source === entry.github.address;
 }
+
+// Whether what the catalog says of an entry holds for the person's plugin: a package only at the catalog's commit.
+export const isSame = (plugin: PluginView, entry: CatalogPlugin): boolean =>
+  isOf(plugin, entry) && ('server' in entry || plugin.commit === entry.github.commit);

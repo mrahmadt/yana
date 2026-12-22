@@ -125,6 +125,8 @@ export class PluginsController {
     } catch (error) {
       if (error instanceof ServerProblem && error.kind === 'refused' && !input.header && !input.signIn) {
         const signIn = await signInOf(url, this.loopback);
+        // The catalog knows a service that offers registration and then refuses it.
+        if (signIn && this.catalog.signIn(url)?.kind === 'app') signIn.selfRegister = false;
         if (signIn) return { name: URL.parse(url)?.host ?? url, address: url, tools: [], more: false, signIn };
       }
       throw asRequestError(error);

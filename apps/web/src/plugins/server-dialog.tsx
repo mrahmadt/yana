@@ -190,7 +190,7 @@ export function ServerDialog({
             <ToolList tools={preview.tools} />
             {preview.more && <p className="supporting">{t('plugins.server.more', { count: preview.tools.length })}</p>}
             <Notice>
-              <p>{t('plugins.server.notReviewed')}</p>
+              <p>{t(how ? 'plugins.catalog.asks' : 'plugins.server.notReviewed')}</p>
             </Notice>
           </section>
         )}

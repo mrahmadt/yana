@@ -797,6 +797,7 @@ export default interface Resources {
         "added": "Added",
         "again": "Try again",
         "appHelp": "Make your app first: <page>open the guide at <host>{{host}}</host></page>.",
+        "asks": "Its tools ask you first each time, until you allow them.",
         "how": {
           "app": "You connect it with the client ID of an app that you make there, then sign in.",
           "key": "You connect it with a key that you make there.",
@@ -804,14 +805,16 @@ export default interface Resources {
           "self": "You connect it by signing in to your account there."
         },
         "keyHelp": "Make a key first: <page>open the page at <host>{{host}}</host></page>.",
+        "loading": "Loading the plugin catalog…",
         "missing": "Yana could not read the plugin catalog yet. Check this server’s internet connection and try again in a minute.",
         "needs": {
           "app": "Needs your own app",
           "key": "Needs a key",
           "none": "No account needed",
-          "self": "Sign in"
+          "self": "Needs a sign-in"
         },
-        "open": "Open"
+        "open": "Open",
+        "read": "Read what these skills do before you give them to an assistant: their scripts can run on the assistant’s computer."
       },
       "github": {
         "add": "Add",
@@ -981,11 +984,11 @@ export default interface Resources {
         "verified": "Verified"
       },
       "tierText": {
-        "community": "Not published by the service itself. Yana checked how it connects, not everything it does.",
+        "community": "Not published by the service itself. Yana checked where it comes from, not everything it does.",
         "github": "Added from GitHub. Yana has not reviewed it: read what it does before you give it to an assistant.",
         "own": "You wrote this plugin. It is not in the Yana catalog.",
         "server": "A server you added by its address. Yana has not reviewed it: its tools ask you first until you allow them.",
-        "verified": "Published by the service itself. Yana checked who publishes it and how it connects, not everything it does."
+        "verified": "Published by the service or the company named. Yana checked that, not everything the plugin does."
       },
       "title": "Plugins",
       "toolCount_one": "{{count}} tool",
