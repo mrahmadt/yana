@@ -215,11 +215,14 @@ describe('reading skills from GitHub', () => {
         { name: 'lab', source: { source: 'url', url: 'https://gitlab.com/x/y.git', sha: other } },
         { name: 'command', source: { source: 'command', command: 'rm -rf /' } },
         { name: 'out', source: '../../out' },
+        { name: 'half', source: './a\ud800' },
+        { name: 'long', source: `./${'a'.repeat(600)}` },
+        { name: 'dots', source: { source: 'github', repo: 'x/..' } },
         { source: './nameless' },
         'odd',
       ],
     };
-    const { http } = fakeGitHub(
+    const { http, asked } = fakeGitHub(
       [
         { path: '.claude-plugin/marketplace.json' },
         { path: '.cursor-plugin/marketplace.json', size: 200_000 },
@@ -267,11 +270,20 @@ describe('reading skills from GitHub', () => {
       ['lab', '', null],
       ['command', '', null],
       ['out', '', null],
+      ['half', '', null],
+      ['long', '', null],
+      ['dots', '', null],
     ]);
     const pick = found.plugins[0]?.pick;
     const read = await previewGitHub(gitHubAddress(pick?.address ?? '') as never, pick ?? null, http);
     expect(read).toMatchObject({ name: 'Plan', source: pick?.address, folder: 'plugins/plan', commit: SHA });
     expect('skills' in read && read.skills.map((each) => each.name)).toEqual(['week']);
+    // The file list of a commit is asked for once.
+    expect(asked.filter((url) => url.includes('/git/trees/'))).toHaveLength(1);
+    const near = found.plugins[1]?.pick;
+    await expect(previewGitHub(gitHubAddress(near?.address ?? '') as never, near ?? null, http)).rejects.toThrow(
+      'This plugin has no skill or server',
+    );
   });
 
   it('reads a repository whose list names only itself as the plugin it is', async () => {
