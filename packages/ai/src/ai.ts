@@ -609,8 +609,15 @@ export function limitImages(
       });
 }
 
+// Earlier tool calls whose inputs were not kept, as a note in the assistant's own message.
+const toldCalls = (calls: { name: string; result: string }[]) =>
+  `(What I did with my tools then; their inputs and full results are not kept:\n${calls
+    .map((call) => `- ${call.name}: ${call.result}`)
+    .join('\n')})`;
+
 // The conversation as the AI SDK takes it. `withTools`: earlier tool calls are given only when the request offers
-// tools; a provider may refuse tool calls in a request without them.
+// tools; a provider may refuse tool calls in a request without them. A call goes as a call when its input was kept
+// (the steps of a reply that goes on) or its result holds a file; any other is told in words.
 // Each earlier call gets an id of its own here, nine letters and digits: a call's id is the provider's, and another
 // provider may refuse it (Mistral takes nine letters and digits only). Pictures go only with `load`.
 async function modelMessages(
@@ -633,8 +640,16 @@ async function modelMessages(
       out.push(message);
       continue;
     }
-    const calls = withTools ? (turn.tools ?? []) : [];
-    const text: ModelMessage[] = turn.content.trim() ? [{ role: 'assistant', content: turn.content }] : [];
+    // A call whose input was not kept is told in words, before the reply's text. Sent as a call with an empty input,
+    // a model copies it: with many in view, Claude starts a reply with a call that has no input.
+    const told = withTools
+      ? (turn.tools ?? []).filter((call) => call.input === undefined && filesOf(call).length === 0)
+      : [];
+    const calls = withTools ? (turn.tools ?? []).filter((call) => !told.includes(call)) : [];
+    const content = [told.length ? toldCalls(told) : '', turn.content.trim() ? turn.content : '']
+      .filter(Boolean)
+      .join('\n\n');
+    const text: ModelMessage[] = content ? [{ role: 'assistant', content }] : [];
     if (calls.length === 0) {
       out.push(...text);
       continue;
