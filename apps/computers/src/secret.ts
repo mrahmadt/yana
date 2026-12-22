@@ -125,7 +125,7 @@ const FILL_CARD = `function (value, card, events) {
     const name = names[Number(month) - 1] || '';
     const fits = (text) => {
       const words = at(text).split(/[^\\p{L}\\p{N}]+/u).filter(Boolean);
-      if (card === 'month') return words.some((one) => Number(one) === Number(month) || one === name || one === name.slice(0, 3));
+      if (card === 'month') return words.some((one) => Number(one) === Number(month) || one === name || one === name.slice(0, 3) || (one === 'sept' && Number(month) === 9));
       if (card === 'year') return words.some((one) => one === year || one === year.slice(2));
       if (card === 'expiry')
         return words.length === 2 && Number(words[0]) === Number(month) && [year, year.slice(2)].includes(words[1]);
@@ -151,10 +151,13 @@ const FILL_CARD = `function (value, card, events) {
   if (this.maxLength > 0 && text.length > this.maxLength) return { ok: false, reason: 'short' };
   if (card === 'number' || card === 'cvc') this.style.setProperty('-webkit-text-security', 'disc', 'important');
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-  set.call(this, text);
-  events(this);
   const plain = (one) => one.replace(/[^\\p{L}\\p{N}]/gu, '').toLowerCase();
-  if (plain(this.value) === plain(text)) return { ok: true };
+  // A year box that does not say its form may keep two digits only.
+  for (const one of card === 'year' && text.length === 4 ? [text, text.slice(2)] : [text]) {
+    set.call(this, one);
+    events(this);
+    if (plain(this.value) === plain(one)) return { ok: true };
+  }
   set.call(this, '');
   events(this);
   return { ok: false, reason: 'notKept' };

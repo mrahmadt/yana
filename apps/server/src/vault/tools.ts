@@ -479,14 +479,19 @@ export class VaultTools {
 
     type Opened = Awaited<ReturnType<LoginFills['open']>>;
     // A call that fills in a payment card: only its fill_card steps, for one card. `row`: the card, when there is one.
+    // By id or title, or as the list shows it: Visa ·· 4242.
+    const cardOf = (rows: typeof knownCards, named: string | undefined) => {
+      const shown = rows.filter((row) => cardName(row).toLowerCase() === named?.trim().toLowerCase());
+      return find(rows, named) ?? (shown.length === 1 ? shown[0] : undefined);
+    };
     const paying = (rows: typeof knownCards, steps: VaultStep[]) => {
       const wanted = steps.filter((step) => step.kind === 'fill_card');
       const named = wanted[0]?.card;
       if (!wanted.length) return null;
-      const row = find(rows, named);
+      const row = cardOf(rows, named);
       return {
         row,
-        alone: wanted.length === steps.length && wanted.every((step) => find(rows, step.card)?.id === row?.id),
+        alone: wanted.length === steps.length && wanted.every((step) => cardOf(rows, step.card)?.id === row?.id),
         reason: wanted.find((step) => step.reason?.trim())?.reason?.trim(),
         twice: Boolean(row && twice(rows, row, { ...wanted[0], kind: 'fill_card', login: named })),
         // The code must be asked for on the card.
@@ -513,7 +518,7 @@ export class VaultTools {
       if (!pay.alone)
         return {
           error:
-            'Fill in a card in a call that holds only its fill_card steps, all of them together: the person allows them on one card. Press the next button in the call after. Nothing was done.',
+            'Fill in a card in a call that holds only its fill_card steps, all of them together: the person allows them once in the chat. Press the next button in the call after. Nothing was done.',
           line,
         };
       if (pay.twice)
@@ -567,13 +572,13 @@ export class VaultTools {
                       : await this.postalOf(options.spaceId, details.contactId);
         if (!value)
           return {
-            error: `${name} has no ${CARD_WORDS[detail]}${detail === 'postal_code' ? ': it has no billing contact with one' : ''}. Nothing was typed. ${detail === 'cvc' ? 'Try again: the person can type it on the card.' : 'Ask the person, or fill the other boxes only.'}`,
+            error: `${name} has no ${CARD_WORDS[detail]}${detail === 'postal_code' ? ': it has no billing contact with one' : ''}. Nothing was typed. ${detail === 'cvc' ? 'Try again: the person can type it in the chat’s own box.' : 'Ask the person, or fill the other boxes only.'}`,
             line: `Couldn’t fill in ${name}: it has no ${CARD_WORDS[detail]}`,
           };
         fills.push({
           id: row.id,
           title: name,
-          did: `typed the ${CARD_WORDS[detail]}`,
+          did: 'filled in',
           value,
           sites: [new URL(call.page).origin],
           hidden: detail === 'number' || detail === 'cvc',
@@ -1047,6 +1052,11 @@ export class VaultTools {
                 ...expires(row),
               };
             });
+          // The cards whose billing contact has a postal code to type.
+          const postal = new Set<string>();
+          for (const row of rows)
+            if (row.kind === 'card' && (await this.postalOf(options.spaceId, (row.details as CardDetails).contactId)))
+              postal.add(row.id);
           const cards = rows
             .filter((row) => row.kind === 'card')
             .map((row) => {
@@ -1058,8 +1068,10 @@ export class VaultTools {
                 card: cardName(row),
                 expiry: details.expiry,
                 ...(details.name && { name: details.name }),
-                securityCode: details.cvc ? 'saved' : 'not saved: the person types it on the card',
-                ...(details.contactId && { billingContact: true }),
+                securityCode: details.cvc
+                  ? 'saved'
+                  : 'not saved: the person is asked for it in the chat when you fill in the card',
+                ...(postal.has(row.id) && { postalCode: true }),
               };
             });
           const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;

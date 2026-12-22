@@ -928,7 +928,7 @@ describe('filling in a payment card', () => {
         expiry: '08/34',
         name: 'Omar Haddad',
         securityCode: 'saved',
-        billingContact: true,
+        postalCode: true,
       },
     ]);
 
@@ -959,6 +959,8 @@ describe('filling in a payment card', () => {
        union all select output from dbos.operation_outputs where output is not null`,
     );
     for (const text of [JSON.stringify(rows.rows), JSON.stringify(ai.requests)]) expect(text).not.toContain(NUMBER);
+    const history = (await owner.get(`${vaultOf()}/${id}/history`)).json as { what: string; field: string }[];
+    expect(history.filter((one) => one.what === 'used')).toHaveLength(1);
 
     // Allowed a moment ago: it asks again. Not now: nothing is typed.
     const sent = fake.browsers.length;
@@ -989,7 +991,11 @@ describe('filling in a payment card', () => {
   it('takes a security code that is not saved on the card, and asks again when the card has changed', async () => {
     const chat = await newChat('Widad');
     expect((await owner.patch(`${vaultOf()}/${id}`, { ...item, clear: ['cvc'] })).status).toBe(200);
-    ai.script.push({ calls: [open] }, act(all.slice(0, 4)), act(all.slice(0, 4)));
+    ai.script.push(
+      { calls: [open] },
+      act(all.slice(0, 4)),
+      act(all.slice(0, 4).map((step) => ({ ...step, card: 'visa ·· 4242' }))),
+    );
     const reply = await chat.send('Pay.');
     const first = await card(chat, reply);
     expect(first.cardAsk?.cvc).toBe(true);
@@ -1002,6 +1008,14 @@ describe('filling in a payment card', () => {
     await chat.ended(reply);
     const steps = fake.browsers.at(-1)?.steps as { value: string }[];
     expect(steps.map((step) => step.value)).toEqual([NUMBER, '09', '2035', '6042']);
+    const rows = await yana.db.pool.query(
+      `select a::text as row from approvals a where message_id = $1
+       union all select m::text from messages m where id = $1`,
+      [reply],
+    );
+    expect(JSON.stringify(rows.rows)).not.toContain('6042');
+    const asked = ai.requests.map((request) => request.messages.filter((one) => one.role === 'tool'));
+    expect(JSON.stringify(asked)).not.toContain('6042');
     expect((await yana.db.pool.query('select 1 from approvals where answer is not null')).rowCount).toBe(0);
   });
 });

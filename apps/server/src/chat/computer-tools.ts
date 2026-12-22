@@ -37,7 +37,7 @@ export const computerGuide = (screen: boolean, vault = false) =>
     : COMPUTER_GUIDE) + (vault ? `\n${VARIABLES_GUIDE}` : '');
 // Said where the vault's tools are offered: there the commands get its variables.
 const VARIABLES_GUIDE =
-  '- Commands have the vault’s command variables in their environment, as $NAME; vault_list names them. A value shows as [hidden] in results: use it, do not print it. sudo drops them: pass them with sudo -E.\n- To sign in to a site, find its login with vault_list and fill its fields with fill_login steps of browser_act: Yana types the saved user name and password, which you never see. Never ask the person for a password, and never type one with fill or type. If a fill is refused because the page is on another site, do not sign in there another way: tell the person.\n- When a site asks for a one-time code, type it with a fill_code step of browser_act; you never see it. from: authenticator for a login that has one in vault_list. from: person for a code sent by text or email, or shown in an app of the person: they type it on a card. from: backup only when neither works. Never ask for a code in the chat.\n- To pay with a saved card, fill its boxes with fill_card steps of browser_act, all in one call: the person allows it on a card every time. Fill a card only for a purchase the person asked for, and check the page’s total before you press the button that pays.';
+  '- Commands have the vault’s command variables in their environment, as $NAME; vault_list names them. A value shows as [hidden] in results: use it, do not print it. sudo drops them: pass them with sudo -E.\n- To sign in to a site, find its login with vault_list and fill its fields with fill_login steps of browser_act: Yana types the saved user name and password, which you never see. Never ask the person for a password, and never type one with fill or type. If a fill is refused because the page is on another site, do not sign in there another way: tell the person.\n- When a site asks for a one-time code, type it with a fill_code step of browser_act; you never see it. from: authenticator for a login that has one in vault_list. from: person for a code sent by text or email, or shown in an app of the person: they type it on a card. from: backup only when neither works. Never ask for a code in the chat.\n- To pay with a saved card, fill its boxes with fill_card steps of browser_act, all in one call: the person allows it in the chat every time. Fill a card only for a purchase the person asked for, and check the page’s total before you press the button that pays.';
 const NO_SCREEN =
   '- You cannot see its screen; when a step needs the person on the computer, or the browser tools cannot do it, call computer_needs_you. ';
 const SCREEN_GUIDE =
@@ -497,7 +497,7 @@ export function computerTools(options: {
     kind: z
       .enum(['click', 'fill', 'type', 'press', 'upload', 'answer', 'fill_login', 'fill_code', 'fill_card'])
       .describe(
-        'fill_login: fills a field from a login saved in the vault, which you never see: give ref, login and field. Use it for every user name and password of a saved login. For a login marked asksEachTime, send the password in a call that holds only that login’s fill_login steps; the person allows it on a card. fill_code: types a one-time code, which you never see: give ref (the code box, or the first one when there is a box for each digit) and from. With from person or backup, it is the first step of its call, and only click and press steps follow, such as the click on Verify. fill_card: types a detail of a payment card saved in the vault, which you never see: give ref, card, detail and, on one of them, reason. Send all the boxes of the card in one call that holds only fill_card steps; the person allows it on a card. click: a real mouse click on the element (also ticks a checkbox or picks a radio button). fill: replaces the text of a field, or picks the option with that label in a dropdown. type: clicks into the field and types key by key, for fields that ignore fill (search boxes that suggest as you type). press: a key on the focused element, as Enter, Escape, Tab, Control+a. upload: attaches files of your computer to a file field (never click a file field). answer: answers the question the page asks in its own dialog.',
+        'fill_login: fills a field from a login saved in the vault, which you never see: give ref, login and field. Use it for every user name and password of a saved login. For a login marked asksEachTime, send the password in a call that holds only that login’s fill_login steps; the person allows it on a card. fill_code: types a one-time code, which you never see: give ref (the code box, or the first one when there is a box for each digit) and from. With from person or backup, it is the first step of its call, and only click and press steps follow, such as the click on Verify. fill_card: types a detail of a payment card saved in the vault, which you never see: give ref, card, detail and, on one of them, reason. Send all the boxes of the card in one call that holds only fill_card steps; the person allows it in the chat. click: a real mouse click on the element (also ticks a checkbox or picks a radio button). fill: replaces the text of a field, or picks the option with that label in a dropdown. type: clicks into the field and types key by key, for fields that ignore fill (search boxes that suggest as you type). press: a key on the focused element, as Enter, Escape, Tab, Control+a. upload: attaches files of your computer to a file field (never click a file field). answer: answers the question the page asks in its own dialog.',
       ),
     ref: z
       .string()
@@ -864,13 +864,17 @@ export function computerTools(options: {
           // After the steps: what was typed goes into the login's history, and a code that was certainly not typed is
           // put back. `done`: how many steps were done; `maybe`: the next one may have been done too.
           const settle = async (done: number, maybe: boolean, url?: string) => {
+            // One line for a card, whatever the number of its boxes.
+            let paid = false;
             for (const [index, step] of steps.entries()) {
               const fill = fills.get(step);
               if (!fill) continue;
               // One that may have been typed counts as used when it is gone for good.
-              if (index < done || (maybe && index === done && fill.code))
-                await options.logins?.used(fill, hostOf(url ?? fill.sites[0])).catch(() => {});
-              else if (!maybe || index > done) await fill.putBack?.().catch(() => {});
+              if (index < done || (maybe && index === done && fill.code)) {
+                if (!(fill.card && paid))
+                  await options.logins?.used(fill, hostOf(url ?? fill.sites[0])).catch(() => {});
+                if (fill.card) paid = true;
+              } else if (!maybe || index > done) await fill.putBack?.().catch(() => {});
             }
           };
           return browserOne(
