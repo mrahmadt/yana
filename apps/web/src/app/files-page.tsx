@@ -31,6 +31,7 @@ import { listenToChats } from '../chat/events';
 import { fileRemoved } from '../chat/removed-files';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
+import { PageHead } from '../components/page-head';
 import { Button, Field, Notice } from '../components/ui';
 import {
   attachState,
@@ -181,36 +182,41 @@ export function FilesPage() {
 
   return (
     <div className="files-page">
-      <header className="page-head">
-        <Link
-          to={chat}
-          className="icon-button"
-          aria-label={t('files.backTo', { name })}
-          title={t('files.backTo', { name })}
-        >
-          <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
-        </Link>
-        <h1>{t('files.title', { name })}</h1>
-        <span className="grow" />
-        <Button variant="primary" busy={uploading} onClick={() => picker.current?.click()}>
-          {!uploading && <Upload size={16} aria-hidden="true" />}
-          <span className="files-upload-words">{t('files.upload')}</span>
-        </Button>
-        <input
-          ref={picker}
-          type="file"
-          multiple
-          hidden
-          onChange={(event) => {
-            const picked = [...(event.target.files ?? [])];
-            // The same files can be picked again.
-            event.target.value = '';
-            void upload(picked);
-          }}
+      <div className="files-content stack-24">
+        <PageHead
+          back={
+            <Link
+              to={chat}
+              className="icon-button"
+              aria-label={t('files.backTo', { name })}
+              title={t('files.backTo', { name })}
+            >
+              <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
+            </Link>
+          }
+          title={t('files.title', { name })}
+          intro={groupId ? t('files.groupIntro') : t('files.intro', { name })}
+          action={
+            <>
+              <Button variant="primary" busy={uploading} onClick={() => picker.current?.click()}>
+                {!uploading && <Upload size={16} aria-hidden="true" />}
+                <span className="files-upload-words">{t('files.upload')}</span>
+              </Button>
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                onChange={(event) => {
+                  const picked = [...(event.target.files ?? [])];
+                  // The same files can be picked again.
+                  event.target.value = '';
+                  void upload(picked);
+                }}
+              />
+            </>
+          }
         />
-      </header>
-      <div className="files-content stack">
-        <p className="supporting">{groupId ? t('files.groupIntro') : t('files.intro', { name })}</p>
         {notice && describer && <DescribingLine assistantId={describer.id} name={describer.name} {...notice} />}
         {error && <Notice tone="error">{error}</Notice>}
         {refused.length > 0 && (

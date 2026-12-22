@@ -17,6 +17,7 @@ import { useChat } from '../chat/use-chat';
 import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
+import { PageHead } from '../components/page-head';
 import { Button, Field, Notice } from '../components/ui';
 import { useAssistants, useGroups } from './data';
 import type { ShellContext } from './shell';
@@ -133,8 +134,7 @@ export function NewGroupPage() {
 
   return (
     <div className="page stack-24">
-      <h1>{t('groups.new.title')}</h1>
-      <p className="supporting">{t('groups.new.intro')}</p>
+      <PageHead title={t('groups.new.title')} intro={t('groups.new.intro')} />
       {list.length < GROUP_MEMBERS_MIN ? (
         <Notice>
           <p>{t('groups.new.tooFew')}</p>
