@@ -4,6 +4,8 @@
 # it as soon as it starts.
 runs=/tmp/.yana-runs
 mkdir -p -m 700 "$runs" && chown 1000:1000 "$runs"
+# A job that has ended already.
+[ -e "$runs/$1.code" ] && exit 0
 [ -e "$runs/$1.why" ] || echo "${2:-stopped}" >"$runs/$1.why"
 pid=$(cat "$runs/$1.pid" 2>/dev/null) || exit 0
 pkill -TERM -s "$pid"
