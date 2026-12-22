@@ -822,7 +822,7 @@ export default interface Resources {
       },
       "list": {
         "back": "Back to the list",
-        "elsewhere": "Can’t be added: it isn’t kept in a GitHub repository.",
+        "elsewhere": "Can’t be added: Yana can’t read it from GitHub.",
         "from": "Kept in <name>{{from}}</name>",
         "more_one": "The list is longer than Yana reads; only the first plugin is here.",
         "more_other": "The list is longer than Yana reads; only the first {{count}} plugins are here.",
