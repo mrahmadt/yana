@@ -243,12 +243,13 @@ export function MenuButton({
       className="menu-wrapper"
       onKeyDown={(event) => {
         if (event.key === 'Escape') close();
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const forward = event.key === 'ArrowDown' || event.key === 'ArrowRight';
+        if (forward || event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
           const all = [
             ...(wrapper.current?.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]') ?? []),
           ];
           const index = all.indexOf(document.activeElement as HTMLElement);
-          all[(index + (event.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
+          all[(index + (forward ? 1 : all.length - 1)) % all.length]?.focus();
           event.preventDefault();
         }
       }}

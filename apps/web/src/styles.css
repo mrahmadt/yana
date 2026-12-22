@@ -871,11 +871,6 @@ a {
   color: var(--color-danger);
 }
 
-.menu-group {
-  display: flex;
-  flex-direction: column;
-}
-
 .menu-separator {
   inline-size: 100%;
   margin: var(--space-4) 0;
@@ -4235,19 +4230,19 @@ a.file-row-name:hover {
 }
 
 @media (hover: hover) {
-  .segment:not(:has(input:checked, input:disabled)):hover {
+  .segment:not(:has(input:checked, input:disabled), [aria-checked="true"]):hover {
     background: var(--button-quiet-hover-fill);
     color: var(--button-quiet-hover-ink);
   }
 }
 
-.segment:has(input:checked) {
+.segment:is(:has(input:checked), [aria-checked="true"]) {
   border-color: var(--color-ink);
   background: var(--color-selection);
   color: var(--color-ink);
 }
 
-.segment:has(input:focus-visible) {
+.segment:is(:has(input:focus-visible), :focus-visible) {
   outline: var(--focus-ring-width) solid var(--color-focus);
   outline-offset: var(--focus-ring-gap);
 }
@@ -4257,13 +4252,13 @@ a.file-row-name:hover {
   cursor: not-allowed;
 }
 
-.segment:not(:has(input:checked, input:disabled)):active {
+.segment:not(:has(input:checked, input:disabled), [aria-checked="true"]):active {
   background: var(--button-tonal-pressed-fill);
   color: var(--button-tonal-pressed-ink);
 }
 
 @media (forced-colors: active) {
-  .segment:has(input:checked) {
+  .segment:is(:has(input:checked), [aria-checked="true"]) {
     forced-color-adjust: none;
     border-color: Highlight;
     background: Highlight;
@@ -4275,6 +4270,18 @@ a.file-row-name:hover {
     color: GrayText;
     opacity: 1;
   }
+}
+
+/* A row of icon segments inside a menu. */
+.menu-segments {
+  flex-wrap: nowrap;
+  margin: var(--space-4) var(--space-8);
+}
+
+.menu-segments .segment {
+  flex: 1 1 0;
+  padding-inline: 0;
+  background: transparent;
 }
 
 /* The Model and effort page: model and reasoning effort side by side, chat search cards in a row, where they fit. */
