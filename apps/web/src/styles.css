@@ -5649,3 +5649,49 @@ a.file-row-name:hover {
   border: 1px solid var(--color-separator);
   border-radius: var(--radius-control);
 }
+
+/* Memory: what to add in one card, with its type and Add on one row; then one card for each type. */
+.memory-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+
+/* The segments keep their width when the hint below them changes. */
+.memory-add-row > .field {
+  flex: 1 1 16rem;
+}
+
+.memory-add-row .segmented {
+  inline-size: min(20rem, 100%);
+}
+
+.memory-add-row .segment {
+  flex-basis: 0;
+}
+
+/* Add stands level with the segments, below their label. */
+@media (min-width: 40rem) {
+  .memory-add-row > .button {
+    margin-block-start: calc(var(--text-label-size) * var(--text-label-line-height) + var(--space-8));
+  }
+}
+
+.card.memory-group {
+  padding-block: 0;
+}
+
+.memory-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-12);
+  padding-block: var(--space-12);
+  border-block-end: 1px solid var(--color-separator);
+}
+
+.memory-group .list > li {
+  flex-wrap: nowrap;
+}

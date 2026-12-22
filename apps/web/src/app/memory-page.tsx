@@ -6,12 +6,14 @@ import { Navigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, RowMenu } from '../components/overlay';
-import { Button, Field, Notice } from '../components/ui';
+import { Button, Field, Notice, SegmentedChoice } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { SettingsPage, useSaved } from './settings-pages';
 import type { ShellContext } from './shell';
 
 const FACT_MAX = 500;
+// The count shows only near the limit.
+const FACT_COUNT_FROM = 400;
 
 const dateOf = (iso: string) => formatDate(iso, { dateStyle: 'medium' });
 
@@ -153,7 +155,7 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState('');
-  const [preference, setPreference] = useState(false);
+  const [kind, setKind] = useState<MemoryFact['kind']>('fact');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<MemoryFact | null>(null);
@@ -167,10 +169,10 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
     try {
       await api('POST', `/api/assistants/${assistantId}/memory/facts`, {
         content: draft.trim(),
-        kind: preference ? 'preference' : 'fact',
+        kind,
       });
       setDraft('');
-      setPreference(false);
+      setKind('fact');
       await reload();
     } catch (cause) {
       setError(errorText(cause));
@@ -192,13 +194,17 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
 
   return (
     <div className="stack-24">
-      <form className="stack" onSubmit={add} noValidate>
-        <Field label={t('memory.addFact')} hint={t('memory.characters', { used: length, max: FACT_MAX })}>
+      <form className="card stack" onSubmit={add} noValidate>
+        <Field
+          label={t('memory.addFact')}
+          hint={length > FACT_COUNT_FROM && t('memory.characters', { used: length, max: FACT_MAX })}
+        >
           {(props) => (
             <input
               {...props}
               className="input"
               dir="auto"
+              placeholder={t('memory.addFactPlaceholder', { name })}
               value={draft}
               readOnly={busy}
               aria-invalid={length > FACT_MAX || undefined}
@@ -206,26 +212,17 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
             />
           )}
         </Field>
-        <fieldset className="plain-fieldset stack-8">
-          <legend className="label">{t('memory.kind')}</legend>
-          {(['fact', 'preference'] as const).map((kind) => (
-            <label key={kind} className="choice">
-              <input
-                type="radio"
-                name="memory-kind"
-                checked={preference === (kind === 'preference')}
-                onChange={() => setPreference(kind === 'preference')}
-              />
-              <span className="tight">
-                <span className="label">{t(kind === 'fact' ? 'memory.kindFact' : 'memory.kindPreference')}</span>
-                <span className="supporting">
-                  {t(kind === 'fact' ? 'memory.kindFactHint' : 'memory.kindPreferenceHint', { name })}
-                </span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        <div className="row">
+        <div className="memory-add-row">
+          <SegmentedChoice
+            label={t('memory.kind')}
+            hint={t(kind === 'preference' ? 'memory.kindPreferenceHint' : 'memory.kindFactHint', { name })}
+            options={[
+              { value: 'fact', label: t('memory.kindFact') },
+              { value: 'preference', label: t('memory.kindPreference') },
+            ]}
+            value={kind}
+            onChange={setKind}
+          />
           <Button type="submit" variant="primary" busy={busy} disabled={length === 0 || length > FACT_MAX}>
             {t('common.add')}
           </Button>
@@ -239,8 +236,8 @@ function FactsList({ assistantId, name, facts }: { assistantId: string; name: st
           const shown = facts.filter((fact) => fact.kind === kind);
           if (shown.length === 0) return null;
           return (
-            <section key={kind} className="stack" aria-labelledby={`memory-${kind}-title`}>
-              <div className="tight">
+            <section key={kind} className="card memory-group" aria-labelledby={`memory-${kind}-title`}>
+              <div className="memory-group-head">
                 <h2 id={`memory-${kind}-title`}>
                   {t(kind === 'preference' ? 'memory.preferences' : 'memory.facts', { count: shown.length })}
                 </h2>
