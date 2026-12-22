@@ -103,6 +103,55 @@ export function AppLoading() {
   );
 }
 
+// One of a few short options, drawn as segments that share a row: a radio group, so arrow keys move the choice.
+export function SegmentedChoice<T extends string>({
+  label,
+  hint,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint?: ReactNode;
+  options: { value: T; label: string; disabled?: boolean }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  const id = useId();
+  return (
+    <div
+      role="radiogroup"
+      className="field"
+      aria-labelledby={`${id}-label`}
+      aria-describedby={hint ? `${id}-hint` : undefined}
+    >
+      <span id={`${id}-label`} className="label">
+        {label}
+      </span>
+      <div className="segmented">
+        {options.map((option) => (
+          <label key={option.value} className="segment">
+            <input
+              type="radio"
+              className="visually-hidden"
+              name={id}
+              checked={value === option.value}
+              disabled={option.disabled}
+              onChange={() => onChange(option.value)}
+            />
+            {option.label}
+          </label>
+        ))}
+      </div>
+      {hint && (
+        <p id={`${id}-hint`} className="supporting">
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
 // A setting that applies at once: its words, an optional line about it, and the switch. The whole row is its target.
 export function Switch({
   label,
