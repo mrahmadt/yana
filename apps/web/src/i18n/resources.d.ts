@@ -749,12 +749,11 @@ export default interface Resources {
       "about": {
         "added": "Added",
         "commit": "Commit",
+        "homepage": "Home page",
         "license": "Licence",
         "source": "Source",
         "sourceLink": "<address>{{address}}</address> ↗",
-        "title": "About",
-        "updated": "Updated",
-        "version": "Version"
+        "title": "About"
       },
       "accounts": {
         "add": "Add another account",
@@ -794,6 +793,26 @@ export default interface Resources {
         "search": "Search plugins"
       },
       "by": "By <name>{{publisher}}</name>",
+      "catalog": {
+        "added": "Added",
+        "again": "Try again",
+        "appHelp": "Make your app first: <page>open the guide at <host>{{host}}</host></page>.",
+        "how": {
+          "app": "You connect it with the client ID of an app that you make there, then sign in.",
+          "key": "You connect it with a key that you make there.",
+          "none": "It works without an account.",
+          "self": "You connect it by signing in to your account there."
+        },
+        "keyHelp": "Make a key first: <page>open the page at <host>{{host}}</host></page>.",
+        "missing": "Yana could not read the plugin catalog yet. Check this server’s internet connection and try again in a minute.",
+        "needs": {
+          "app": "Needs your own app",
+          "key": "Needs a key",
+          "none": "No account needed",
+          "self": "Sign in"
+        },
+        "open": "Open"
+      },
       "github": {
         "add": "Add",
         "address": "Address",
@@ -806,22 +825,11 @@ export default interface Resources {
         "title": "From GitHub"
       },
       "includes": {
-        "account": "It needs an account at the service.",
         "files_one": "{{count}} file",
         "files_other": "{{count}} files",
-        "inComputer": "Runs in the computer",
         "instructions": "Instructions",
-        "reads": "Reads",
-        "runs": {
-          "computer": "This server runs in the assistant’s computer.",
-          "home": "This server is on your home network."
-        },
         "title": "What it includes",
-        "toolsOf_one": "{{name}}: {{count}} tool",
-        "toolsOf_other": "{{name}}: {{count}} tools",
-        "unused": "Parts that Yana does not use: {{parts}}.",
-        "view": "Interactive view",
-        "writes": "Changes"
+        "unused": "Parts that Yana does not use: {{parts}}."
       },
       "list": {
         "back": "Back to the list",
@@ -876,8 +884,6 @@ export default interface Resources {
         "text": "It is deleted, and every assistant stops using it. This cannot be undone.",
         "title": "Remove {{name}}?"
       },
-      "sample": "A sample of the catalog that comes later. It cannot be installed yet.",
-      "samples": "The catalog comes later. These sample plugins show what it will hold; they cannot be installed yet. Write your own skills under Yours.",
       "server": {
         "accept": "Accept the changes",
         "address": "Address",
@@ -975,11 +981,11 @@ export default interface Resources {
         "verified": "Verified"
       },
       "tierText": {
-        "community": "Reviewed for the Yana catalog. Not published by the service itself.",
+        "community": "Not published by the service itself. Yana checked how it connects, not everything it does.",
         "github": "Added from GitHub. Yana has not reviewed it: read what it does before you give it to an assistant.",
         "own": "You wrote this plugin. It is not in the Yana catalog.",
         "server": "A server you added by its address. Yana has not reviewed it: its tools ask you first until you allow them.",
-        "verified": "Published by the service itself and reviewed for the Yana catalog."
+        "verified": "Published by the service itself. Yana checked who publishes it and how it connects, not everything it does."
       },
       "title": "Plugins",
       "toolCount_one": "{{count}} tool",

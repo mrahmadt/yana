@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { ChatMessage, PluginView } from '@app/contracts';
+import type { CatalogSignIn, ChatMessage, PluginView } from '@app/contracts';
 import { NodeStreamableHTTPServerTransport, toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, inputRequired, McpServer } from '@modelcontextprotocol/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import type { Config } from '../src/config';
+import { pluginCatalog } from '../src/db/schema';
+import { PluginCatalogService } from '../src/plugins/catalog';
 import { PluginsService } from '../src/plugins/plugins.service';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
@@ -1297,6 +1300,71 @@ describe('a server with more than 20 tools', () => {
       ['failed', undefined],
     ]);
     expect(pages.calls).toEqual(['create_page:Yes']);
+  });
+});
+
+describe('the plugin catalog', () => {
+  const entry = {
+    id: 'pages',
+    name: 'Pages',
+    summary: 'Read pages.',
+    category: 'Notes',
+    publisher: 'Acme',
+    tier: 'verified',
+    homepage: 'https://acme.example',
+    signIn: { kind: 'app', url: 'https://acme.example/apps', link: { access_type: 'offline', state: 'x' } },
+    server: { address: 'https://mcp.acme.example/mcp' },
+  };
+
+  it('is read from Yana Cloud, kept through a failure and a restart, and shown to who is signed in', async () => {
+    const catalog = () => yana.app.get(PluginCatalogService);
+    const read = async () => (await admin.get('/api/plugins/catalog')).json;
+    expect(await read()).toEqual({ plugins: null });
+    let answer: () => Response = () => Response.json({ format: 1, plugins: [entry] });
+    const asked: string[] = [];
+    const http = (async (url: URL) => {
+      asked.push(url.href);
+      return answer();
+    }) as unknown as typeof fetch;
+    await catalog().start(http);
+    await catalog().refresh();
+    expect(asked[0]).toBe('http://cloud.invalid/plugins/catalog.json');
+    expect(await read()).toEqual({ plugins: [entry] });
+    for (const bad of [
+      () => new Response('', { status: 503 }),
+      () => new Response('<html>'),
+      () => Response.json({}),
+    ]) {
+      answer = bad;
+      await catalog().refresh();
+      expect(await read()).toEqual({ plugins: [entry] });
+    }
+    const [row] = await yana.db.db.select().from(pluginCatalog);
+    expect(row?.data).toEqual({ format: 1, plugins: [entry] });
+    const again = new PluginCatalogService(yana.db.db, { YANA_CLOUD_URL: 'http://cloud.invalid' } as Config);
+    await again.start(http);
+    again.onApplicationShutdown();
+    expect((await again.read()).plugins).toHaveLength(1);
+    expect((await yana.browser().get('/api/plugins/catalog')).status).toBe(401);
+  });
+
+  it('offers the sign-in of a server that lists its tools to anybody, and adds what its link needs', async () => {
+    const open = await startMcp();
+    const signed = await startSignInMcp({ register: false, expiresIn: 3600 });
+    const said = vi.spyOn(yana.app.get(PluginCatalogService), 'signIn').mockReturnValue(entry.signIn as CatalogSignIn);
+    try {
+      const preview = await admin.post('/api/plugins/servers/preview', { address: open.url });
+      expect(preview.json).toMatchObject({ tools: [], signIn: { selfRegister: false } });
+      const started = await admin.post('/api/plugins/sign-in', { address: signed.url, client: { id: 'own-client' } });
+      const link = new URL(started.json.link);
+      expect(link.searchParams.get('access_type')).toBe('offline');
+      // What the sign-in itself sets stays.
+      expect(link.searchParams.get('state')).toBe(started.json.id);
+    } finally {
+      said.mockRestore();
+      open.close();
+      signed.close();
+    }
   });
 });
 

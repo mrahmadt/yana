@@ -1,0 +1,112 @@
+import { type CatalogPlugin, CatalogPluginSchema, type PluginCatalog } from '@app/contracts';
+import { Inject, Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
+import type { Config } from '../config';
+import type { Db } from '../db';
+import { pluginCatalog } from '../db/schema';
+import { CONFIG, DB } from '../tokens';
+import { serverAddress } from './mcp';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const MAX_BYTES = 5 * 1024 * 1024;
+
+// The entries of a catalog file that this Yana can read, each id once; null when it is no catalog of the form Yana
+// knows. An entry it cannot read is left out, so that the catalog can grow.
+export function parseCatalog(data: unknown): CatalogPlugin[] | null {
+  const file = data as { format?: unknown; plugins?: unknown } | null;
+  if (file?.format !== 1 || !Array.isArray(file.plugins)) return null;
+  const read = file.plugins.flatMap((entry): CatalogPlugin[] => {
+    const plugin = CatalogPluginSchema.safeParse(entry).data;
+    if (!plugin) return [];
+    if (!('server' in plugin)) return [plugin];
+    // As a server that was added keeps its address, to find one by the other.
+    const address = serverAddress(plugin.server.address)?.href;
+    return address ? [{ ...plugin, server: { address } }] : [];
+  });
+  const plugins = read.filter((plugin, n) => read.findIndex((each) => each.id === plugin.id) === n);
+  return plugins.length > 0 ? plugins : null;
+}
+
+// The catalog of plugins that Yana Cloud publishes, downloaded at first start and then once a day, kept in the database
+// and read from memory. It needs no link to Yana Cloud. When a download fails or gives a file that cannot be read, the
+// last copy stays and the next try is an hour later.
+@Injectable()
+export class PluginCatalogService implements OnApplicationShutdown {
+  private readonly logger = new Logger('PluginCatalog');
+  private plugins: CatalogPlugin[] | null = null;
+  private fetchedAt = 0;
+  private triedAt = 0;
+  private timer: NodeJS.Timeout | undefined;
+  private running: Promise<void> | null = null;
+  private fetchImpl: typeof fetch = fetch;
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: Config,
+  ) {}
+
+  // Loads the saved copy and starts the refresh timer. The first download runs in the background.
+  async start(fetchImpl: typeof fetch = fetch): Promise<void> {
+    this.fetchImpl = fetchImpl;
+    const [row] = await this.db.select().from(pluginCatalog).where(eq(pluginCatalog.id, 1));
+    this.plugins = row ? parseCatalog(row.data) : null;
+    if (row && this.plugins) this.fetchedAt = row.fetchedAt.getTime();
+    const tick = () => {
+      if (Date.now() - this.fetchedAt >= DAY_MS) void this.refresh();
+    };
+    tick();
+    this.timer = setInterval(tick, HOUR_MS);
+    this.timer.unref();
+  }
+
+  // What Browse shows. Without a copy the download is tried now, at most once a minute.
+  async read(): Promise<PluginCatalog> {
+    if (!this.plugins && (this.running || Date.now() - this.triedAt >= MINUTE_MS)) await this.refresh();
+    return { plugins: this.plugins };
+  }
+
+  // How the catalog says that people sign in to the server at an address; undefined for one it does not have.
+  signIn(address: string) {
+    const found = this.plugins?.find((plugin) => 'server' in plugin && plugin.server.address === address);
+    return found && 'server' in found ? found.signIn : undefined;
+  }
+
+  refresh(): Promise<void> {
+    this.running ??= this.download().finally(() => {
+      this.running = null;
+    });
+    return this.running;
+  }
+
+  private async download() {
+    this.triedAt = Date.now();
+    try {
+      const response = await this.fetchImpl(new URL('/plugins/catalog.json', this.config.YANA_CLOUD_URL), {
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const text = await response.text();
+      if (text.length > MAX_BYTES) throw new Error('the file is too large');
+      const data: unknown = JSON.parse(text);
+      const plugins = parseCatalog(data);
+      if (!plugins) throw new Error('the file holds no plugin that this Yana can read');
+      const fetchedAt = new Date();
+      await this.db
+        .insert(pluginCatalog)
+        .values({ id: 1, data, fetchedAt })
+        .onConflictDoUpdate({ target: pluginCatalog.id, set: { data, fetchedAt } });
+      this.plugins = plugins;
+      this.fetchedAt = fetchedAt.getTime();
+    } catch (error) {
+      this.logger.warn(
+        `The plugin catalog could not be updated (${error instanceof Error ? error.message : 'unknown error'}). Yana keeps the last copy and tries again in an hour.`,
+      );
+    }
+  }
+
+  onApplicationShutdown() {
+    clearInterval(this.timer);
+  }
+}

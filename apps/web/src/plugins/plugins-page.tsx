@@ -9,15 +9,15 @@ import type { ShellContext } from '../app/shell';
 import { ConfirmDialog, RowMenu } from '../components/overlay';
 import { Tabs } from '../components/tabs';
 import { Button, Notice } from '../components/ui';
-import { catalog, matches } from './catalog';
+import { isOf, matches, useCatalog } from './catalog';
 import { usePluginActions, usePlugins } from './data';
 import { GitHubDialog } from './github-dialog';
 import { connectedTo } from './package-servers';
-import { Contents, PluginIcon, TierBadge, useHolds } from './parts';
+import { PluginIcon, TierBadge, useHolds } from './parts';
 import { ServerDialog } from './server-dialog';
 import { SkillDialog } from './skill-dialog';
 
-// Plugins: the person's own plugins, and the sample catalog to browse.
+// Plugins: the person's own plugins, and the catalog to browse.
 export function PluginsPage() {
   const { t } = useTranslation();
   const { space } = useOutletContext<ShellContext>();
@@ -103,16 +103,27 @@ export function PluginsPage() {
 
 function Browse({ base }: { base: string }) {
   const { t } = useTranslation();
+  const catalog = useCatalog();
+  const own = usePlugins().data ?? [];
+  const holds = useHolds();
   const [words, setWords] = useState('');
   const [category, setCategory] = useState('');
   const id = useId();
-  const categories = [...new Set(catalog.plugins.map((plugin) => plugin.category))].sort();
-  const found = catalog.plugins.filter((plugin) => matches(plugin, words.trim(), category));
+  if (catalog.isPending) return null;
+  const all = catalog.data?.plugins;
+  if (!all)
+    return (
+      <Notice tone={catalog.isError ? 'error' : undefined}>
+        <p>{catalog.isError ? errorText(catalog.error) : t('plugins.catalog.missing')}</p>
+        <Button busy={catalog.isFetching} onClick={() => void catalog.refetch()}>
+          {t('plugins.catalog.again')}
+        </Button>
+      </Notice>
+    );
+  const categories = [...new Set(all.map((plugin) => plugin.category))].sort();
+  const found = all.filter((plugin) => matches(plugin, words.trim(), category));
   return (
     <div className="stack">
-      <Notice>
-        <p>{t('plugins.samples')}</p>
-      </Notice>
       <div className="plugin-filters">
         <div className="field">
           <label className="label" htmlFor={`${id}-search`}>
@@ -165,7 +176,11 @@ function Browse({ base }: { base: string }) {
                 <span className="row plugin-card-foot">
                   <TierBadge tier={plugin.tier} />
                   <span className="supporting">
-                    <Contents plugin={plugin} />
+                    {own.some((each) => isOf(each, plugin))
+                      ? t('plugins.catalog.added')
+                      : 'server' in plugin
+                        ? t(`plugins.catalog.needs.${plugin.signIn.kind}`)
+                        : holds.of(plugin.holds)}
                   </span>
                 </span>
               </Link>
@@ -215,7 +230,7 @@ function Yours({ base, spaceId, onWrite }: { base: string; spaceId: string; onWr
                     <bdi>{plugin.name}</bdi>
                   </span>
                   <span className="supporting">
-                    {holds(plugin)}
+                    {holds.plugin(plugin)}
                     {assistants.data && ' · '}
                     {assistants.data &&
                       (names.length > 0 ? (
