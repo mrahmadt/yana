@@ -8,7 +8,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { api } from '../api';
+import { ApiError, api } from '../api';
 import { ConfirmDialog } from '../components/overlay';
 
 // A view is as tall as it says, up to this; a taller one scrolls in its frame.
@@ -16,7 +16,7 @@ const HEIGHT_MAX = 480;
 // How long a loaded page may take to start talking.
 const START_MS = 15_000;
 
-// Yana's colours and fonts under the names that views read.
+// Yana's colours under the names that views read.
 const STYLES: Partial<McpUiStyles> = {
   '--color-background-primary': '--color-panel',
   '--color-background-secondary': '--color-subtle',
@@ -69,6 +69,8 @@ export default function ToolView({ id }: { id: string }) {
   });
   const [failed, setFailed] = useState(false);
   if (view.isPending) return null;
+  // Its plugin was removed, or the catalog blocks it: the call's line stays, with nothing in place of the view.
+  if (view.error instanceof ApiError && [403, 404].includes(view.error.status)) return null;
   if (!view.data || failed) return <p className="supporting">{t('plugins.view.failed')}</p>;
   return <ViewFrame id={id} data={view.data} onFail={() => setFailed(true)} />;
 }
@@ -77,6 +79,8 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
   const [link, setLink] = useState<string | null>(null);
+  // Whether the view may ask to open a link: one at a time, and no more once the person said no.
+  const mayAsk = useRef(true);
   const fail = useRef(onFail);
   fail.current = onFail;
   useEffect(() => {
@@ -102,10 +106,13 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
     bridge.onsizechange = ({ height }) => {
       if (height) element.style.blockSize = `${Math.min(Math.ceil(height), HEIGHT_MAX)}px`;
     };
-    // Asked first, with the whole address: the page may have chosen it to carry something off.
+    // Asked first, with the whole address: the page may have chosen it to carry something off. Only after a press,
+    // so that the page cannot ask by itself.
     bridge.onopenlink = async ({ url }) => {
       const address = URL.parse(url);
       if (address?.protocol !== 'https:' && address?.protocol !== 'http:') return { isError: true };
+      if (!mayAsk.current || navigator.userActivation?.isActive === false) return { isError: true };
+      mayAsk.current = false;
       setLink(address.href);
       return {};
     };
@@ -164,6 +171,7 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
         onConfirm={() => {
           if (link) window.open(link, '_blank', 'noopener,noreferrer');
           setLink(null);
+          mayAsk.current = true;
         }}
         onClose={() => setLink(null)}
       />

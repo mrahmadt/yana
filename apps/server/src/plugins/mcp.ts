@@ -344,9 +344,16 @@ export function slugFor(name: string, taken: string[]): string {
 // What reading a server again found against its saved tools (by name): new ones, changed ones (another definition)
 // and gone ones; and `seen`, which names exactly what was read, so that Accept saves what the person saw.
 // A tool that stops (or starts) saying it only reads counts as changed: that decides whether it asks again. So does one
-// with another view.
+// with another view, or one that is now offered or left out.
 export function toolChanges(
-  saved: { name: string; description: string; hash: string; readOnly?: boolean; view?: string | null }[],
+  saved: {
+    name: string;
+    description: string;
+    hash: string;
+    readOnly?: boolean;
+    view?: string | null;
+    leftOut?: string | null;
+  }[],
   read: ServerTool[],
 ) {
   const changes: { name: string; change: 'new' | 'changed' | 'gone'; description: string; leftOut: string | null }[] =
@@ -357,7 +364,8 @@ export function toolChanges(
       !before ||
       before.hash !== tool.hash ||
       (before.readOnly ?? tool.readOnly) !== tool.readOnly ||
-      (before.view ?? null) !== tool.view
+      (before.view ?? null) !== tool.view ||
+      (before.leftOut ?? null) !== tool.leftOut
     )
       changes.push({
         name: tool.name,
@@ -373,7 +381,7 @@ export function toolChanges(
   const seen = createHash('sha256')
     .update(
       read
-        .map((tool) => `${tool.name}\n${tool.hash}\n${tool.readOnly}\n${tool.view}`)
+        .map((tool) => `${tool.name}\n${tool.hash}\n${tool.readOnly}\n${tool.view}\n${tool.leftOut}`)
         .sort()
         .join('\n'),
     )

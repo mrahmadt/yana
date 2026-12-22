@@ -316,6 +316,15 @@ export class PluginsService {
       .values({ messageId, pageId: page?.id ?? '', tool: view.tool, input: view.input, result: view.result })
       .returning({ id: pluginViews.id });
     if (!row) throw new Error('The view was not kept');
+    // Pages of the plugin that no reply shows any more: a server may give another page for each call.
+    await this.db
+      .delete(pluginViewPages)
+      .where(
+        and(
+          eq(pluginViewPages.pluginId, view.pluginId),
+          sql`not exists (select 1 from ${pluginViews} where ${pluginViews.pageId} = ${pluginViewPages.id})`,
+        ),
+      );
     return row.id;
   }
 
@@ -544,6 +553,7 @@ export class PluginsService {
         hash: pluginTools.hash,
         readOnly: pluginTools.readOnly,
         view: pluginTools.view,
+        leftOut: pluginTools.leftOut,
       })
       .from(pluginTools)
       .where(eq(pluginTools.pluginId, pluginId));
@@ -566,6 +576,7 @@ export class PluginsService {
           hash: pluginTools.hash,
           readOnly: pluginTools.readOnly,
           view: pluginTools.view,
+          leftOut: pluginTools.leftOut,
         })
         .from(pluginTools)
         .where(eq(pluginTools.pluginId, pluginId));
@@ -573,7 +584,8 @@ export class PluginsService {
       if (gone.length > 0) await tx.delete(pluginTools).where(inArray(pluginTools.id, gone));
       for (const tool of read.tools) {
         const before = saved.find((each) => each.name === tool.name);
-        if (before?.hash === tool.hash && before.readOnly === tool.readOnly && before.view === tool.view) continue;
+        const same = before?.hash === tool.hash && before.readOnly === tool.readOnly;
+        if (same && before.view === tool.view && before.leftOut === tool.leftOut) continue;
         const values = {
           description: tool.description,
           schema: tool.schema,
@@ -584,7 +596,8 @@ export class PluginsService {
         };
         if (before) {
           await tx.update(pluginTools).set(values).where(eq(pluginTools.id, before.id));
-          await tx.delete(pluginToolRules).where(eq(pluginToolRules.toolId, before.id));
+          // Another view changes nothing that a call does.
+          if (!same) await tx.delete(pluginToolRules).where(eq(pluginToolRules.toolId, before.id));
         } else await tx.insert(pluginTools).values({ ...values, pluginId, name: tool.name });
       }
       await tx.update(pluginServers).set({ serverName: read.name }).where(eq(pluginServers.pluginId, pluginId));

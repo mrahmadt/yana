@@ -542,10 +542,9 @@ describe('servers by address', () => {
 });
 
 describe('views of server tools', () => {
-  const HTML = '<!doctype html><p>Board</p>';
   // `board` has a view, `move` is for views only, `broken` names a page the server does not have.
   async function startBoards() {
-    const state = { told: undefined as unknown, reads: 0 };
+    const state = { html: '<!doctype html><p>Board</p>' };
     const handler = toNodeHandler(
       createMcpHandler(() => {
         const server = new McpServer({ name: 'Boards', version: '1.0.0' });
@@ -563,13 +562,12 @@ describe('views of server tools', () => {
         add('move', { resourceUri: 'ui://boards/main', visibility: ['app'] });
         add('broken', { resourceUri: 'ui://boards/none' });
         server.registerResource('main', 'ui://boards/main', { mimeType: 'text/html;profile=mcp-app' }, async (uri) => {
-          state.reads++;
           return {
             contents: [
               {
                 uri: uri.href,
                 mimeType: 'text/html;profile=mcp-app',
-                text: HTML,
+                text: state.html,
                 _meta: { ui: { csp: { connectDomains: ['https://api.boards.example', "'self'"] } } },
               },
             ],
@@ -657,8 +655,26 @@ describe('views of server tools', () => {
     const pages = await yana.db.db.execute(sql`select 1 from plugin_view_pages where plugin_id = ${plugin.id}`);
     expect(pages.rows).toHaveLength(1);
 
+    // A server added before views: accepting its views keeps the rules, and a tool for views only is taken away.
+    await yana.db.db.execute(sql`update plugin_tools set view = null, left_out = null where plugin_id = ${plugin.id}`);
+    const check = (await admin.post(`/api/plugins/${plugin.id}/check`)).json;
+    expect(check.changes.map((each: { name: string }) => each.name)).toEqual(['board', 'broken', 'move']);
+    const accepted = (await admin.post(`/api/plugins/${plugin.id}/accept`, { seen: check.seen })).json as PluginView;
+    expect(accepted.tools?.find((each) => each.name === 'board')?.rules).toEqual({ [account as string]: 'allow' });
+    expect(accepted.tools?.find((each) => each.name === 'move')?.leftOut).toBe('It is for the server’s own views.');
+
+    // A page that no reply shows any more goes with the next view.
+    boards.html = '<!doctype html><p>New board</p>';
+    await yana.db.db.execute(sql`delete from plugin_views`);
+    ai.script.push({ calls: [{ name: 'boards__board', args: { week: 'four' } }] }, { text: 'New.' });
+    const newest = (await chat.say('Once more')).tools[0]?.pluginView;
+    const kept = await yana.db.db.execute(sql`select html from plugin_view_pages where plugin_id = ${plugin.id}`);
+    expect(kept.rows).toEqual([{ html: boards.html }]);
+    const last = `/api/plugins/views/${newest}`;
+    expect((await admin.get(last)).status).toBe(200);
+
     expect((await admin.request('DELETE', `/api/plugins/${plugin.id}`)).status).toBe(204);
-    expect((await admin.get(path)).status).toBe(404);
+    expect((await admin.get(last)).status).toBe(404);
   });
 });
 
