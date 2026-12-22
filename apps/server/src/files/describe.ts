@@ -13,10 +13,10 @@ import { and, eq, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
 import { ChatEvents } from '../chat/events';
 import type { Db } from '../db';
-import { assistants, files, messages } from '../db/schema';
+import { assistants, files, groupMembers, groups, messages } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
-import { FilesService, shownName } from './files.service';
+import { type FileOwner, FilesService, shownName } from './files.service';
 import { heavy } from './images';
 import { drawPages } from './pdf';
 import { describeSecret } from './secrets';
@@ -68,7 +68,7 @@ export function lineOf(text: string): string {
 @Injectable()
 export class DescribeService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger('Describe');
-  // One assistant's files at a time, one after another.
+  // One owner's files at a time (an assistant's, or a group's), one after another.
   private readonly queues = new Map<string, Promise<void>>();
   private timer: NodeJS.Timeout | null = null;
   private closing = false;
@@ -79,7 +79,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
     @Inject(FilesService) private readonly files: FilesService,
     @Inject(ChatEvents) private readonly events: ChatEvents,
   ) {
-    files.onWaiting = (assistantId) => this.kick(assistantId);
+    files.onWaiting = (owner) => this.kick(owner);
   }
 
   onApplicationBootstrap(): void {
@@ -95,10 +95,12 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
 
   // Describes the assistant's files that wait and may be described now (at most `limit`; `settled`: only those that
   // waited SETTLED), and says how many it took on. It never throws.
-  kick(assistantId: string, limit = Number.POSITIVE_INFINITY, settled = false): Promise<number> {
+  kick(whose: string | FileOwner, limit = Number.POSITIVE_INFINITY, settled = false): Promise<number> {
+    const owner: FileOwner = typeof whose === 'string' ? { assistantId: whose } : whose;
+    const assistantId = 'groupId' in owner ? owner.groupId : owner.assistantId;
     const previous = this.queues.get(assistantId) ?? Promise.resolve();
     const next = previous
-      .then(() => this.drain(assistantId, limit, settled))
+      .then(() => this.drain(owner, limit, settled))
       .catch((error) => {
         this.logger.error(`Describing files failed: ${kindOf(error)}`);
         return 0;
@@ -111,7 +113,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
     return next;
   }
 
-  // Whether describing the assistant's files is still going on: for tests.
+  // Whether describing the files of an assistant (or of a group, by its id) is still going on: for tests.
   settled(assistantId: string): Promise<void> {
     return this.queues.get(assistantId) ?? Promise.resolve();
   }
@@ -121,21 +123,31 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
   async checkAll(): Promise<void> {
     try {
       const waiting = await this.db
-        .selectDistinct({ assistantId: files.assistantId })
+        .selectDistinct({ assistantId: files.assistantId, groupId: files.groupId })
         .from(files)
         .where(and(this.waits(), lt(files.createdAt, sql`now() - ${SETTLED}`)));
       let left = HOURLY;
-      for (const { assistantId } of waiting) {
-        if (!assistantId) continue;
+      for (const { assistantId, groupId } of waiting) {
+        const owner = groupId ? { groupId } : assistantId ? { assistantId } : null;
+        if (!owner) continue;
         if (left <= 0 || this.closing) break;
-        left -= await this.kick(assistantId, left, true);
+        left -= await this.kick(owner, left, true);
       }
     } catch (error) {
       this.logger.warn(`The check of files to describe failed: ${kindOf(error)}`);
     }
   }
 
-  // A file that waits to be described (or whose claim went stale), of an assistant whose switch is on, without a
+  // Whether a file's owner describes files: its assistant's switch is on, or that of a member of its group.
+  private described() {
+    return sql`(exists (select 1 from ${assistants} where ${assistants.id} = ${files.assistantId} and ${assistants.describeFiles}) or exists (select 1 from ${groupMembers} join ${assistants} on ${assistants.id} = ${groupMembers.assistantId} where ${groupMembers.groupId} = ${files.groupId} and ${assistants.describeFiles}))`;
+  }
+
+  private of(owner: FileOwner) {
+    return 'groupId' in owner ? eq(files.groupId, owner.groupId) : eq(files.assistantId, owner.assistantId);
+  }
+
+  // A file that waits to be described (or whose claim went stale), of an owner that describes files, without a
   // description. One attached in the chat waits for a reply after the message that carried it to end.
   private waits() {
     return and(
@@ -144,7 +156,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
         eq(files.descriptionState, 'waiting'),
         and(eq(files.descriptionState, 'working'), lt(files.descriptionClaimedAt, sql`now() - ${STALE}`)),
       ),
-      sql`exists (select 1 from ${assistants} where ${assistants.id} = ${files.assistantId} and ${assistants.describeFiles})`,
+      this.described(),
       or(
         eq(files.origin, 'files'),
         sql`exists (select 1 from ${messages} m join ${messages} r on r.chat_id = m.chat_id and r.seq > m.seq and r.role = 'assistant' and r.routine is null and r.status <> 'streaming' where m.id = ${files.descriptionMessageId})`,
@@ -152,14 +164,14 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
     );
   }
 
-  private async drain(assistantId: string, limit: number, settled: boolean): Promise<number> {
+  private async drain(owner: FileOwner, limit: number, settled: boolean): Promise<number> {
     // Files tried as often as they may be are not described.
     await this.db
       .update(files)
       .set({ descriptionState: 'skipped', descriptionClaimedAt: null })
       .where(
         and(
-          eq(files.assistantId, assistantId),
+          this.of(owner),
           sql`${files.descriptionTries} >= ${DESCRIBE_TRIES}`,
           inArray(files.descriptionState, ['waiting', 'working']),
           or(eq(files.descriptionState, 'waiting'), lt(files.descriptionClaimedAt, sql`now() - ${STALE}`)),
@@ -169,7 +181,7 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
     // A file that failed waits for the hourly check: not again in this run.
     const failed: string[] = [];
     for (; done < limit && !this.closing; done += 1) {
-      const file = await this.claim(assistantId, settled, failed);
+      const file = await this.claim(owner, settled, failed);
       if (!file) break;
       await this.describe(file).catch(async (error) => {
         failed.push(file.id);
@@ -199,13 +211,13 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
 
   // Takes one file to describe, in the database: one process, one call, also when two runs look at once. Its try is
   // counted now, before the call.
-  private async claim(assistantId: string, settled: boolean, except: string[]): Promise<FileRow | null> {
+  private async claim(owner: FileOwner, settled: boolean, except: string[]): Promise<FileRow | null> {
     const next = this.db
       .select({ id: files.id })
       .from(files)
       .where(
         and(
-          eq(files.assistantId, assistantId),
+          this.of(owner),
           this.waits(),
           sql`${files.descriptionTries} < ${DESCRIBE_TRIES}`,
           // A file tried before is tried again only by the hourly check.
@@ -228,15 +240,32 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
     return claimed ?? null;
   }
 
-  // The claimed file, still to be described: it is there, its assistant's switch is on, it is still this claim's, and
+  // The claimed file, still to be described: it is there, its owner describes files, it is still this claim's, and
   // it has no description.
   private async still(file: FileRow): Promise<FileRow | null> {
     const [row] = await this.db
       .select({ file: files })
       .from(files)
-      .innerJoin(assistants, eq(assistants.id, files.assistantId))
-      .where(and(this.mine(file), isNull(files.description), eq(assistants.describeFiles, true)));
+      .where(and(this.mine(file), isNull(files.description), this.described()));
     return row?.file ?? null;
+  }
+
+  // The members of a group that describe files, in the group's order: the first that can describes its files.
+  private async describers(groupId: string): Promise<{ id: string; name: string }[]> {
+    return this.db
+      .select({ id: assistants.id, name: assistants.name })
+      .from(groupMembers)
+      .innerJoin(assistants, eq(assistants.id, groupMembers.assistantId))
+      .where(and(eq(groupMembers.groupId, groupId), eq(assistants.describeFiles, true)))
+      .orderBy(groupMembers.position);
+  }
+
+  // Who describes a file, and with which model: its assistant, or the first member of its group that describes
+  // files, as its Files page says. Null when that one has no model that can read it.
+  private async describer(file: FileRow, picture: boolean): Promise<{ assistantId: string; model: ModelRef } | null> {
+    const assistantId = file.assistantId ?? (file.groupId ? (await this.describers(file.groupId))[0]?.id : undefined);
+    const model = assistantId ? await this.modelFor(assistantId, picture) : null;
+    return assistantId && model ? { assistantId, model } : null;
   }
 
   // The file while it is still this claim's: a claim taken again later (as stale) is another's, and an earlier worker
@@ -268,9 +297,6 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
   private async describe(claimed: FileRow): Promise<void> {
     const file = await this.still(claimed);
     if (!file) return;
-    // An assistant's file: a group's is not described, for now.
-    const assistantId = file.assistantId;
-    if (!assistantId) return this.skip(file);
     const name = shownName(file);
     // What goes: the start of its text, or the picture (its sized copy); of a PDF without any text, pictures of its
     // first two pages; of a PDF with little text, page 1's picture beside it. And a line that says how much it is.
@@ -320,14 +346,15 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
     const words = (message?.text ?? '').trim().slice(0, WORDS);
     // Nothing that looks like a secret is sent.
     if ([name, sample, words].some((text) => text && describeSecret(text))) return this.skip(file);
-    let model = await this.modelFor(assistantId, pictures.length > 0);
+    let chosen = await this.describer(file, pictures.length > 0);
     // A PDF with little text, where no model sees its page: its text alone.
-    if (!model && sample && pictures.length > 0) {
+    if (!chosen && sample && pictures.length > 0) {
       pictures = [];
       seen = seen.replace(', with a picture of page 1', '');
-      model = await this.modelFor(assistantId, false);
+      chosen = await this.describer(file, false);
     }
-    if (!model) return this.skip(file);
+    if (!chosen) return this.skip(file);
+    const { assistantId, model } = chosen;
     // Checked again just before the call.
     if (!(await this.still(file))) return;
     const picture = pictures.length > 0;
@@ -377,15 +404,13 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
     const [saved] = await this.db
       .update(files)
       .set({ description: line, descriptionBy: 'assistant', descriptionState: 'done', descriptionClaimedAt: null })
-      .where(
-        and(
-          this.mine(file),
-          isNull(files.description),
-          sql`exists (select 1 from ${assistants} where ${assistants.id} = ${files.assistantId} and ${assistants.describeFiles})`,
-        ),
-      )
+      .where(and(this.mine(file), isNull(files.description), this.described()))
       .returning({ id: files.id });
-    if (saved) this.events.publish(file.userId, { type: 'notices', assistantId, files: true });
+    if (saved)
+      this.events.publish(
+        file.userId,
+        file.groupId ? { type: 'group-files', groupId: file.groupId } : { type: 'notices', assistantId, files: true },
+      );
   }
 
   // Whether the assistant describes new files, and with which models (their names): the one for text, and the one for
@@ -399,6 +424,19 @@ export class DescribeService implements OnApplicationBootstrap, BeforeApplicatio
     const [text, pictures] = await Promise.all([this.modelFor(assistantId, false), this.modelFor(assistantId, true)]);
     const name = async (ref: ModelRef | null) => (ref ? this.ai.modelName(ref) : null);
     return { on: assistant.on, text: await name(text), pictures: await name(pictures) };
+  }
+
+  // The same for a group's files: whether a member describes them, which one, and with which models.
+  async describingGroup(userId: string, groupId: string): Promise<DescribingView> {
+    const [group] = await this.db
+      .select({ id: groups.id })
+      .from(groups)
+      .where(and(eq(groups.id, groupId), eq(groups.userId, userId)));
+    if (!group) throw new NotFoundException('This group no longer exists');
+    const [first] = await this.describers(groupId);
+    if (!first) return { on: false, text: null, pictures: null };
+    const view = await this.describing(userId, first.id);
+    return { ...view, assistant: first };
   }
 
   // The switch was turned off: the files that waited are not described.

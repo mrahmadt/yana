@@ -512,6 +512,8 @@ export default interface Resources {
       "folderCount_other": "{{count}} files",
       "folderHint": "At most {{max}} characters, without /",
       "folders": "Folders",
+      "groupDeleteBody": "The file is deleted for good. Messages that used it will show “File removed”. What the assistants already wrote stays.",
+      "groupIntro": "Files you attach in this group, files its assistants write here, and files you upload here. Every assistant in the group reads them; they are not in any assistant’s own Files.",
       "imageFailed": "This picture could not be shown. It may have been deleted.",
       "intro": "Files you attach in a chat with {{name}}, or upload here. Use one in the chat to ask {{name}} about it.",
       "loading": "Opening the files…",
@@ -563,7 +565,8 @@ export default interface Resources {
       "useNamedInChat": "Use {{name}} in chat",
       "view": "View",
       "viewNamed": "View {{name}}",
-      "writtenBy": "Written by {{name}}"
+      "writtenBy": "Written by {{name}}",
+      "writtenByAssistant": "Written by an assistant"
     },
     "groups": {
       "asked": "<name>{{name}}</name> asked <asked>{{asked}}</asked>",
