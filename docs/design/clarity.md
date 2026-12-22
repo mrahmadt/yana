@@ -173,7 +173,7 @@ Icons come from one family, Lucide, on every platform.
 | Choice | Checkbox for independent choices, radio for one of several, switch only for a setting that applies at once. Label and control share one target. |
 | Segmented choice | `SegmentedChoice` in `apps/web/src/components/ui.tsx`. One of a few short options (up to about four) shown side by side as segments that share the row, for a setting saved with its form. A radio group with a visible label: arrow keys move the choice; the chosen segment has the `selection` fill and an `ink` border; segments wrap when they do not fit. A disabled option says why in the hint. For longer options with a description, use choice cards. |
 | Tabs and navigation | Visible and announced selected state, clear focus, predictable back. `Tabs` in `apps/web/src/components/tabs.tsx` groups related views in equal segments. Tab enters on the selected view. Left and Right follow the visual order; Home and End select the first and last views. |
-| Menu | Labeled trigger, risky actions grouped last, keyboard and touch support. |
+| Menu | Labeled trigger, risky actions grouped last, keyboard and touch support. A small setting (the theme) can be one row of icon segments, each with an accessible name and a tooltip; choosing one keeps the menu open. |
 | Page header | One title, optional useful context, one primary action, clearly lesser secondary actions. |
 | List row | Identity, label, optional detail or status, one main tap target and a ⋯ menu. Long text wraps. |
 | Notice | Information, success, warning or error, each with its own role colors. Says what to do next. |
