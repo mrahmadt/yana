@@ -544,23 +544,33 @@ describe('servers by address', () => {
 describe('views of server tools', () => {
   // `board` has a view, `move` is for views only, `broken` names a page the server does not have.
   async function startBoards() {
-    const state = { html: '<!doctype html><p>Board</p>' };
+    const state = { html: '<!doctype html><p>Board</p>', calls: [] as string[] };
     const handler = toNodeHandler(
       createMcpHandler(() => {
         const server = new McpServer({ name: 'Boards', version: '1.0.0' });
-        const add = (name: string, ui: Record<string, unknown>) =>
+        const add = (name: string, ui: Record<string, unknown>, readOnlyHint = false) =>
           server.registerTool(
             name,
-            { description: `Does ${name}`, inputSchema: z.object({ week: z.string() }), _meta: { ui } },
-            async ({ week }) => ({
-              content: [{ type: 'text', text: `Tasks of ${week}` }],
-              structuredContent: { week, key: 'view-key-123' },
-              _meta: { extra: 1 },
-            }),
+            {
+              description: `Does ${name}`,
+              inputSchema: z.object({ week: z.string() }),
+              annotations: { readOnlyHint },
+              _meta: { ui },
+            },
+            async ({ week }) => {
+              state.calls.push(`${name} ${week}`);
+              return {
+                content: [{ type: 'text', text: `Tasks of ${week}` }],
+                structuredContent: { week, key: 'view-key-123' },
+                _meta: { extra: 1 },
+              };
+            },
           );
         add('board', { resourceUri: 'ui://boards/main' });
         add('move', { resourceUri: 'ui://boards/main', visibility: ['app'] });
         add('broken', { resourceUri: 'ui://boards/none' });
+        add('look', { visibility: ['model'] });
+        add('list', { visibility: ['app'] }, true);
         server.registerResource('main', 'ui://boards/main', { mimeType: 'text/html;profile=mcp-app' }, async (uri) => {
           return {
             contents: [
@@ -602,7 +612,7 @@ describe('views of server tools', () => {
     ).json as PluginView;
     const tool = (name: string) => plugin.tools?.find((each) => each.name === name);
     expect(tool('board')?.leftOut).toBeNull();
-    expect(tool('move')?.leftOut).toBe('It is for the server’s own views.');
+    expect(tool('move')).toMatchObject({ leftOut: null, onlyViews: true });
     const account = plugin.server?.accounts[0]?.id;
     for (const name of ['board', 'broken'])
       await admin.put(`/api/plugins/${plugin.id}/tools/${tool(name)?.id}`, { rule: 'allow', accountId: account });
@@ -656,12 +666,18 @@ describe('views of server tools', () => {
     expect(pages.rows).toHaveLength(1);
 
     // A server added before views: accepting its views keeps the rules, and a tool for views only is taken away.
-    await yana.db.db.execute(sql`update plugin_tools set view = null, left_out = null where plugin_id = ${plugin.id}`);
+    await yana.db.db.execute(sql`update plugin_tools set view = null, callers = 'both' where plugin_id = ${plugin.id}`);
     const check = (await admin.post(`/api/plugins/${plugin.id}/check`)).json;
-    expect(check.changes.map((each: { name: string }) => each.name)).toEqual(['board', 'broken', 'move']);
+    expect(check.changes.map((each: { name: string }) => each.name)).toEqual([
+      'board',
+      'broken',
+      'list',
+      'look',
+      'move',
+    ]);
     const accepted = (await admin.post(`/api/plugins/${plugin.id}/accept`, { seen: check.seen })).json as PluginView;
     expect(accepted.tools?.find((each) => each.name === 'board')?.rules).toEqual({ [account as string]: 'allow' });
-    expect(accepted.tools?.find((each) => each.name === 'move')?.leftOut).toBe('It is for the server’s own views.');
+    expect(accepted.tools?.find((each) => each.name === 'move')?.onlyViews).toBe(true);
 
     // A page that no reply shows any more goes with the next view.
     boards.html = '<!doctype html><p>New board</p>';
@@ -675,6 +691,59 @@ describe('views of server tools', () => {
 
     expect((await admin.request('DELETE', `/api/plugins/${plugin.id}`)).status).toBe(204);
     expect((await admin.get(last)).status).toBe(404);
+  });
+
+  it('lets a view call its own server’s tools, by their rules, for its person and while the assistant uses it', async () => {
+    const nora = await newAssistant();
+    const plugin = (await admin.post('/api/plugins/servers', { address: boards.url })).json as PluginView;
+    const account = plugin.server?.accounts[0]?.id;
+    const rule = async (name: string, to: string) =>
+      expect(
+        (
+          await admin.put(`/api/plugins/${plugin.id}/tools/${plugin.tools?.find((each) => each.name === name)?.id}`, {
+            rule: to,
+            accountId: account,
+          })
+        ).status,
+      ).toBe(204);
+    await rule('board', 'allow');
+    await admin.put(`/api/plugins/${plugin.id}/assistants/${nora}`, {});
+    ai.script.push({ calls: [{ name: 'boards__board', args: { week: 'one' } }] }, { text: 'Here.' });
+    const reply = await (await chatOf(nora)).say('Show my board');
+    const path = `/api/plugins/views/${reply.tools[0]?.pluginView}/call`;
+    boards.calls.length = 0;
+    const call = (tool: string, more: object = {}, browser = admin) =>
+      browser.post(path, { tool, arguments: { week: 'two' }, ...more });
+
+    // Asks first: nothing runs before the answer.
+    expect((await call('move', { pressed: true })).json).toEqual({ ask: {} });
+    expect(boards.calls).toEqual([]);
+    expect((await call('move', { allow: 'once' })).json.result).toMatchObject({
+      content: [{ type: 'text', text: 'Tasks of two' }],
+      _meta: { extra: 1 },
+    });
+    expect((await call('move', { pressed: true })).json).toEqual({ ask: {} });
+    // Always allow: runs after a press; by itself, a tool that can change something asks again.
+    await call('move', { allow: 'always' });
+    expect((await call('move', { pressed: true })).json.result).toBeDefined();
+    expect((await call('move')).json).toEqual({ ask: { again: true } });
+    expect(boards.calls).toEqual(['move two', 'move two', 'move two']);
+    // One that says it only reads runs by itself once allowed.
+    expect((await call('list')).json).toEqual({ ask: {} });
+    await rule('list', 'allow');
+    expect((await call('list')).json.result).toBeDefined();
+
+    // Block refuses, also with an answer; so does a tool for the assistant only, or of no such name.
+    await rule('move', 'block');
+    boards.calls.length = 0;
+    expect((await call('move', { allow: 'once' })).status).toBe(403);
+    expect((await call('look', { allow: 'once' })).status).toBe(404);
+    expect((await call('nope', { allow: 'once' })).status).toBe(404);
+    expect((await call('list', {}, sara)).status).toBe(404);
+    await admin.request('DELETE', `/api/plugins/${plugin.id}/assistants/${nora}`);
+    expect((await call('list')).status).toBe(404);
+    expect(boards.calls).toEqual([]);
+    await admin.request('DELETE', `/api/plugins/${plugin.id}`);
   });
 });
 
