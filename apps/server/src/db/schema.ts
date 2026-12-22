@@ -6,6 +6,7 @@ import type {
   Repeat,
   RoutineFailure,
   RoutineMessage,
+  ServerQuestion,
 } from '@app/contracts';
 import { sql } from 'drizzle-orm';
 import {
@@ -999,6 +1000,10 @@ export const approvals = pgTable(
     pluginToolId: uuid('plugin_tool_id'),
     pluginAccountId: uuid('plugin_account_id'),
     always: boolean('always').notNull().default(false),
+    // A server's question to the person, and their answer (sealed), kept only until the call has gone on with it.
+    // A question of a call that is held open has a negative `seq`.
+    question: jsonb('question').$type<ServerQuestion>(),
+    answer: text('answer'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
