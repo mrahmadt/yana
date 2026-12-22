@@ -1,5 +1,5 @@
-import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from 'lucide-react';
-import { type ComponentProps, type ReactNode, useId } from 'react';
+import { AlertTriangle, CheckCircle2, Eye, EyeOff, Info, Loader2, XCircle } from 'lucide-react';
+import { type ComponentProps, type ReactNode, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import logoDark from '../../../../brand/logo/svg/yana-horizontal-color-dark.svg';
 import logoLight from '../../../../brand/logo/svg/yana-horizontal-color-light.svg';
@@ -57,6 +57,21 @@ export function Field({
           {error}
         </p>
       )}
+    </div>
+  );
+}
+
+// A password's input, with a button that shows what was typed. Goes inside a Field.
+export function PasswordInput(props: Omit<ComponentProps<'input'>, 'type' | 'className'>) {
+  const { t } = useTranslation();
+  const [shown, setShown] = useState(false);
+  const label = shown ? t('common.hidePassword') : t('common.showPassword');
+  return (
+    <div className="password-field">
+      <input {...props} className="input" type={shown ? 'text' : 'password'} autoCapitalize="none" spellCheck={false} />
+      <button type="button" className="icon-button" aria-label={label} title={label} onClick={() => setShown(!shown)}>
+        {shown ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+      </button>
     </div>
   );
 }
