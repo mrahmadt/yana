@@ -1275,6 +1275,14 @@
       "cvc": "Security code",
       "hint": "It is not saved with this card. It is typed into {{host}} once and not kept."
     },
+    "loginAsk": {
+      "title": "<name>{{name}}</name> needs your login for <host>{{host}}</host>",
+      "hint": "It goes straight into your vault. {{name}} uses it to sign in and never sees it.",
+      "kept": "Your vault has {{title}} for this site, but {{name}} may not use it.",
+      "expired": "Your vault has {{title}} for this site, but it has expired.",
+      "open": "Change it in the vault",
+      "use": "Use {{title}}"
+    },
     "codeAsk": {
       "title": "<name>{{name}}</name> needs the code for <host>{{host}}</host>",
       "code": "Code",
@@ -1292,6 +1300,7 @@
       "dialogTitle": "Save in the vault",
       "saveAs": "Save it as",
       "apiKeyHint": "your assistants can use it, never see it",
+      "loginHint": "your assistants can sign in with it, never see it",
       "noteHint": "only you can see it",
       "placeholder": "[saved in the vault as “{{title}}”]"
     },
@@ -2236,6 +2245,7 @@
       "failed": "Couldn’t load the history.",
       "note": "The 20 latest events, uses by your assistants included.",
       "added": "Added by you",
+      "made": "Made by {{detail}}",
       "changed": "Changed by you",
       "keyReplaced": "Key replaced by you",
       "access": "Who may use it changed by you",

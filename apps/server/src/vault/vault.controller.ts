@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  siteAddress,
   VAULT_HISTORY,
   VAULT_LIMIT,
   VaultAccessSchema,
@@ -34,7 +35,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, ne } from 'drizzle-orm';
 import { ChatService } from '../chat/chat.service';
 import type { Db } from '../db';
 import {
@@ -52,24 +53,11 @@ import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
+import { addItem, columns, contactOf, sameLogin, usableBy, variableFree, variableTaken } from './add';
 import { recordEvent } from './events';
 import { type Prepared, pick, prepare, type Row, view } from './kinds';
 import { openValue, sealValue } from './seal';
 import { VaultUnlocks } from './unlock.controller';
-
-const columns = {
-  id: vaultItems.id,
-  kind: vaultItems.kind,
-  title: vaultItems.title,
-  note: vaultItems.note,
-  address: vaultItems.address,
-  details: vaultItems.details,
-  hint: vaultItems.hint,
-  ask: vaultItems.ask,
-  expiresOn: vaultItems.expiresOn,
-  createdAt: vaultItems.createdAt,
-  updatedAt: vaultItems.updatedAt,
-};
 
 const KINDS = ['apiKey', 'login', 'card', 'contact', 'variable', 'note'] as const;
 
@@ -109,45 +97,6 @@ export class VaultController {
 
   private async viewed(row: Row) {
     return view(row, (await this.exclusions([row.id])).get(row.id));
-  }
-
-  // A card's billing contact must be a contact of the same vault.
-  private async contactOf(tx: Pick<Db, 'select'>, spaceId: string, prepared: Prepared) {
-    const contactId = (prepared.details as { contactId?: string | null }).contactId;
-    if (!contactId) return;
-    const [found] = await tx
-      .select({ id: vaultItems.id })
-      .from(vaultItems)
-      .where(and(eq(vaultItems.id, contactId), eq(vaultItems.spaceId, spaceId), eq(vaultItems.kind, 'contact')));
-    if (!found) throw new BadRequestException('contactId: Choose a contact of this vault.');
-  }
-
-  // A name commands get must be the only one of its vault: a command variable's, or an API key's given to commands.
-  // Checked under the space's lock.
-  private async variableFree(tx: Pick<Db, 'select'>, spaceId: string, prepared: Prepared, id: string) {
-    if (!prepared.variable) return;
-    const field = prepared.details && 'sentAs' in prepared.details ? 'commandVar' : 'name';
-    if (await this.variableTaken(tx, spaceId, prepared.variable, id))
-      throw new BadRequestException(`${field}: This vault already gives commands a variable with this name.`);
-  }
-
-  private async variableTaken(tx: Pick<Db, 'select'>, spaceId: string, variable: string, id: string) {
-    await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for('update');
-    const [taken] = await tx
-      .select({ id: vaultItems.id })
-      .from(vaultItems)
-      .where(
-        and(
-          eq(vaultItems.spaceId, spaceId),
-          ne(vaultItems.id, id),
-          or(
-            and(eq(vaultItems.kind, 'variable'), sql`${vaultItems.details}->>'name' = ${variable}`),
-            and(eq(vaultItems.kind, 'apiKey'), sql`${vaultItems.details}->>'commandVar' = ${variable}`),
-          ),
-        ),
-      )
-      .limit(1);
-    return Boolean(taken);
   }
 
   // The body's expiry, or the one the kind sets; undefined keeps the saved one.
@@ -197,34 +146,12 @@ export class VaultController {
     const kind = KINDS.find((one) => one === asked);
     if (!kind) throw new BadRequestException('kind: This kind of item cannot be added yet.');
     const prepared = prepare(kind, body, null);
-    const id = randomUUID();
-    const row = await this.db.transaction(async (tx) => {
-      await this.contactOf(tx, spaceId, prepared);
-      await this.variableFree(tx, spaceId, prepared, id);
-      // Counted under the space's lock, so two adds at once cannot pass the limit.
-      await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for('update');
-      const [counted] = await tx.select({ n: count() }).from(vaultItems).where(eq(vaultItems.spaceId, spaceId));
-      if ((counted?.n ?? 0) >= VAULT_LIMIT)
-        throw new ConflictException(`This vault is full: ${VAULT_LIMIT} items. Remove an item first.`);
-      const [added] = await tx
-        .insert(vaultItems)
-        .values({
-          id,
-          userId,
-          spaceId,
-          kind,
-          title: prepared.title,
-          note: prepared.note,
-          address: prepared.address,
-          details: prepared.details,
-          sealed: sealValue(this.box, id, prepared.value(null) ?? ''),
-          hint: prepared.hint,
-          expiresOn: this.expiry(prepared, body) ?? null,
-        })
-        .returning(columns);
-      if (!added) throw new Error('The item was not saved');
-      await recordEvent(tx, id, 'added');
-      return added;
+    const row = await addItem(this.db, this.box, {
+      userId,
+      spaceId,
+      kind,
+      prepared,
+      expires: this.expiry(prepared, body),
     });
     return view(row);
   }
@@ -312,8 +239,8 @@ export class VaultController {
       if (!old || !kind) throw new NotFoundException('This item is no longer in the vault');
       const prepared = prepare(kind, body, old);
       const expires = this.expiry(prepared, body);
-      await this.contactOf(tx, spaceId, prepared);
-      await this.variableFree(tx, spaceId, prepared, id);
+      await contactOf(tx, spaceId, prepared);
+      await variableFree(tx, spaceId, prepared, id);
       // Logins and cards seal several values together, so the saved ones are opened to keep what is not replaced.
       const value = prepared.value(kind === 'login' || kind === 'card' ? openValue(this.box, id, old.sealed) : null);
       const [changed] = await tx
@@ -337,8 +264,8 @@ export class VaultController {
     return this.viewed(row);
   }
 
-  // The answer on a card where an assistant of this space asked for an API key: a new key, saved here as any key is, or
-  // a saved one. Then the card is allowed and the reply goes on with the key's id. Nothing of it enters the chat.
+  // The answer on a card where an assistant of this space asked for an API key or a login: a new one, saved here as any
+  // is, or a saved key. Then the card is allowed and the reply goes on with the key's id. Nothing of it enters the chat.
   @Post('asks/:approvalId')
   @HttpCode(200)
   async answerAsk(
@@ -350,7 +277,7 @@ export class VaultController {
     const userId = await this.owner(request, spaceId);
     const answer = parseBody(VaultKeyAnswerSchema, body);
     const [ask] = await this.db
-      .select({ id: approvals.id })
+      .select({ id: approvals.id, tool: approvals.tool, assistantId: assistants.id })
       .from(approvals)
       .innerJoin(messages, eq(messages.id, approvals.messageId))
       .innerJoin(chats, eq(chats.id, messages.chatId))
@@ -358,19 +285,40 @@ export class VaultController {
       .where(
         and(
           eq(approvals.id, approvalId),
-          eq(approvals.tool, 'vault_ask_key'),
+          inArray(approvals.tool, ['vault_ask_key', 'vault_ask_login']),
           eq(approvals.state, 'waiting'),
           eq(chats.userId, userId),
           eq(assistants.spaceId, spaceId),
         ),
       );
-    if (!ask) throw new ConflictException('This request no longer waits for a key.');
+    if (!ask) throw new ConflictException('This request no longer waits for an answer.');
+    const forLogin = ask.tool === 'vault_ask_login';
+    if ('key' in answer ? forLogin : 'login' in answer && !forLogin)
+      throw new BadRequestException('This is not what the card asks for.');
     let itemId: string;
-    if ('use' in answer) {
+    if ('login' in answer) {
+      const address = siteAddress(answer.login.address) ?? answer.login.address;
+      const saved = await sameLogin(this.db, spaceId, address, answer.login.username);
+      if (saved)
+        throw new ConflictException(
+          `Your vault already has this user name for this site: ${saved.title}. Change it there, or use another user name.`,
+        );
+      itemId = (await this.add(request, spaceId, { ...answer.login, kind: 'login' })).id;
+    } else if ('use' in answer) {
       const [found] = await this.db
         .select({ id: vaultItems.id })
         .from(vaultItems)
-        .where(and(this.mine(userId, spaceId, answer.use), eq(vaultItems.kind, 'apiKey')));
+        .where(
+          and(
+            this.mine(userId, spaceId, answer.use),
+            eq(vaultItems.kind, forLogin ? 'login' : 'apiKey'),
+            forLogin ? usableBy(this.db, ask.assistantId) : undefined,
+          ),
+        );
+      if (!found && forLogin)
+        throw new ConflictException(
+          'This login is still kept from the assistant or expired. Change that in the vault first.',
+        );
       if (!found) throw new NotFoundException('This item is no longer in the vault');
       itemId = found.id;
     } else itemId = (await this.add(request, spaceId, { ...answer.key, kind: 'apiKey' })).id;
@@ -416,7 +364,7 @@ export class VaultController {
       const details = old.details as { name?: string; commandVar?: string | null; contactId?: string | null };
       const variable = old.kind === 'variable' ? details.name : old.kind === 'apiKey' ? details.commandVar : null;
       const copyId = randomUUID();
-      if (variable && (await this.variableTaken(tx, toId, variable, copyId)))
+      if (variable && (await variableTaken(tx, toId, variable, copyId)))
         throw new ConflictException(`The vault of ${to.name} already gives commands a variable named ${variable}.`);
       const [added] = await tx
         .insert(vaultItems)

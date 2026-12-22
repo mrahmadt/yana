@@ -36,11 +36,17 @@ export const attachState = (assistantId: string, file: FileRef): AttachState => 
   attach: { assistantId, id: file.id, name: file.name, kind: file.kind },
 });
 
-// Adds a file to an assistant's Files. A file larger than the server takes is refused here, with the server's words.
+// Adds a file to an assistant's Files, or to a group's (`groupId`), which every assistant of the group reads. A file
+// larger than the server takes is refused here, with the server's words.
 // `from`: the Files page, or the message box, whose files are described only once their message is sent.
-export async function uploadFile(assistantId: string, file: File, from: 'files' | 'chat'): Promise<FileView> {
+export async function uploadFile(
+  owner: string | { groupId: string },
+  file: File,
+  from: 'files' | 'chat',
+): Promise<FileView> {
   if (file.size > FILE_MAX_BYTES) throw new ApiError(i18n.t('files.tooLarge'), 400);
-  const path = `/api/assistants/${assistantId}/files?from=${from}`;
+  const path =
+    typeof owner === 'string' ? `/api/assistants/${owner}/files?from=${from}` : `/api/groups/${owner.groupId}/files`;
   return api<FileView>('POST', path, file, {
     'content-type': 'application/octet-stream',
     'x-file-name': encodeURIComponent(file.name),
@@ -248,11 +254,31 @@ export function AttachChip({
   );
 }
 
-// A file's text, shown as its kind reads best: Markdown formatted, CSV as a table, the rest as it is.
+// An HTML file as a page, in a frame of its own: no script runs in it, it loads nothing from the network, and it
+// reaches nothing of Yana. A page without colors of its own reads as dark on light. Its links open in a new tab.
+const PAGE_HEAD =
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:">' +
+  '<base href="about:srcdoc" target="_blank"><style>html{background:#fff;color:#1a1a1a;font-family:system-ui,sans-serif}</style>';
+// A link to a place in the page itself stays in the frame.
+const pageOf = (text: string) => PAGE_HEAD + text.replace(/<a\b(?=[^>]*\bhref\s*=\s*["']?#)/gi, '<a target="_self"');
+const isPage = (file: FileTextView) => file.kind === 'code' && /\.html?$/i.test(file.name) && !file.truncated;
+
+// A file's text, shown as its kind reads best: Markdown formatted, CSV as a table, an HTML page as the page, the rest
+// as it is.
 export function FileBody({ file }: { file: FileTextView }) {
   const { t } = useTranslation();
   let body: ReactNode;
   if (file.kind === 'markdown') body = <Markdown text={file.text} />;
+  else if (isPage(file))
+    body = (
+      <iframe
+        className="file-page"
+        title={file.name}
+        sandbox="allow-popups allow-popups-to-escape-sandbox"
+        referrerPolicy="no-referrer"
+        srcDoc={pageOf(file.text)}
+      />
+    );
   else if (file.kind === 'csv') {
     // The first row is the heading; the rows shown are the ones under it.
     const table = parseCsv(file.text, { separator: separatorOf(file.name), maxRows: PREVIEW_ROWS + 1 });

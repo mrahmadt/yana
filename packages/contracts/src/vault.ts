@@ -303,8 +303,23 @@ export type VaultKeyAsk = {
   fits: { id: string; title: string }[];
 };
 
-// The person's answer on that card: a new key, saved as an API key would be, or a saved key of the vault.
-export const VaultKeyAnswerSchema = z.union([z.object({ use: z.uuid() }), z.object({ key: ApiKeyInputSchema })]);
+// The card on which an assistant asks the person for a login. `kept`: logins of the same site that the assistant may not
+// use, or that have expired: the person may change that instead.
+export type VaultLoginAsk = {
+  spaceId: string;
+  title: string;
+  address: string;
+  username: string;
+  reason: string;
+  kept: { id: string; title: string; expired: boolean }[];
+};
+
+// The person's answer on those cards: a new key or login, saved as one added in the vault, or a saved key of the vault.
+export const VaultKeyAnswerSchema = z.union([
+  z.object({ use: z.uuid() }),
+  z.object({ key: ApiKeyInputSchema }),
+  z.object({ login: LoginInputSchema }),
+]);
 export type VaultKeyAnswer = z.input<typeof VaultKeyAnswerSchema>;
 
 export const VAULT_BACKUP_CODES = 50;
