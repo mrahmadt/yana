@@ -26,6 +26,7 @@ import {
   type ViewCallAnswer,
   ViewCallSchema,
 } from '@app/contracts';
+import { ProtocolError } from '@modelcontextprotocol/client';
 import {
   BadRequestException,
   Body,
@@ -422,9 +423,16 @@ export class PluginsController {
     if (tool.rule === 'block') throw new ForbiddenException('You blocked this tool');
     const allowed = tool.rule === 'allow';
     if (!input.allow && !(allowed && (tool.readOnly || input.pressed)))
-      return { ask: { ...(tool.account && { account: tool.account }), ...(allowed && { again: true as const }) } };
+      return {
+        ask: {
+          ...(tool.account && { account: tool.account }),
+          ...(allowed && { again: true as const }),
+          ...(tool.callers === 'views' && { onlyViews: true as const }),
+        },
+      };
     if (input.allow === 'always')
       await this.plugins.setRule(userOf(request), tool.pluginId, tool.toolId, tool.accountId, 'allow');
+    const who = tool.account ? `${tool.plugin} (${tool.account})` : tool.plugin;
     try {
       const client = await connect(server.address, server.access, this.loopback);
       try {
@@ -432,6 +440,7 @@ export class PluginsController {
           { name: input.tool, arguments: input.arguments },
           { timeout: MCP_TIMEOUT_MS },
         );
+        await this.plugins.noteServer(tool.pluginId, null, tool.account ? who : undefined);
         const result = { content, structuredContent, _meta, isError };
         if (!fitsView(result)) throw new BadRequestException('The answer is too large for a view');
         return { result };
@@ -440,7 +449,10 @@ export class PluginsController {
       }
     } catch (error) {
       if (error instanceof BadRequestException) throw error;
-      throw asRequestError(problemOf(error, server.address, Boolean(server.access.auth)));
+      const message = problemOf(error, server.address, Boolean(server.access.auth)).message.replace(/^\S+/, who);
+      // Shown on the plugin, as after an assistant's call; not when the server only refused this call.
+      if (!(error instanceof ProtocolError)) await this.plugins.noteServer(tool.pluginId, message);
+      throw new BadRequestException(message);
     }
   }
 

@@ -375,7 +375,9 @@ export class PluginsService {
       .select({
         assistantId: chats.assistantId,
         pluginId: plugins.id,
+        plugin: plugins.name,
         toolId: pluginTools.id,
+        callers: pluginTools.callers,
         readOnly: pluginTools.readOnly,
         accountId: pluginAccounts.id,
         account: pluginAccounts.label,
@@ -391,7 +393,14 @@ export class PluginsService {
         pluginToolRules,
         and(eq(pluginToolRules.toolId, pluginTools.id), eq(pluginToolRules.accountId, pluginAccounts.id)),
       )
-      .where(and(eq(pluginViews.id, id), eq(plugins.userId, userId), ne(pluginTools.callers, 'assistant')));
+      .where(
+        and(
+          eq(pluginViews.id, id),
+          eq(plugins.userId, userId),
+          ne(pluginTools.callers, 'assistant'),
+          sql`${pluginTools.leftOut} is null`,
+        ),
+      );
     return row ? { ...row, rule: row.rule ?? ('ask' as const) } : null;
   }
 
