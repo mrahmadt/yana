@@ -15,14 +15,15 @@ const GUIDE = 'Rules of Guide: show me the city.';
 // How the request that chooses who answers an unnamed message begins.
 const SELECTOR = 'You choose which assistants answer';
 
-type Step = { text: string } | { hold: true } | { fail: number };
+type Ask = { assistant: string; question: string };
+type Step = { text: string; asks?: Ask[] } | { hold: true } | { fail: number };
 type Request = {
   messages: { role: string; content: string }[];
   tools?: { function: { name: string } }[];
 };
 
 // A model server that speaks the OpenAI chat API. Each assistant, told apart by its instructions, takes the next step
-// of its own script: text, a failure, or a hold that never answers until `drop`. With an empty script: "Done.". The
+// of its own script: text (with the members it asks, which it follows with its next step), a failure, or a hold that never answers until `drop`. With an empty script: "Done.". The
 // request that chooses who answers has a script too; "Done." names no one, so the assistant that answered last answers.
 async function startFakeAi() {
   const state = {
@@ -79,7 +80,15 @@ async function startFakeAi() {
         return;
       }
       send(response, { role: 'assistant', content: next ? next.text : who ? 'Done.' : 'ok' });
-      send(response, {}, 'stop');
+      if (next?.asks) {
+        const calls = next.asks.map((ask, index) => ({
+          index,
+          id: `call-${state.requests.length}-${index}`,
+          type: 'function',
+          function: { name: 'ask_member', arguments: JSON.stringify(ask) },
+        }));
+        send(response, { tool_calls: calls }, 'tool_calls');
+      } else send(response, {}, 'stop');
       response.end('data: [DONE]\n\n');
     });
   });
@@ -400,7 +409,7 @@ describe('a turn in a group’s chat', () => {
     expect(alone).toEqual(expect.arrayContaining(['ask_assistant', 'remember', 'file_read', 'open_work_add']));
     await answered('@Nora Anything to add?');
     const inGroup = toolNames(requestsOf(NORA).at(-1));
-    expect(inGroup).toEqual(alone.filter((name) => name.startsWith('web_')));
+    expect(inGroup).toEqual(['ask_member', ...alone.filter((name) => name.startsWith('web_'))]);
     expect(requestsOf(NORA).at(-1)?.messages[0]?.content).not.toContain('The other assistants of this space');
   });
 
@@ -822,5 +831,148 @@ describe('a message to a group that names no one', () => {
       [travel, 'complete', 'Third.'],
     ]);
     expect(selections()).toBe(before);
+  });
+});
+
+describe('a member that asks another', () => {
+  let team: GroupView;
+  const QUESTION = 'Do 3 nights at 550 SAR fit 2,000 SAR?';
+  const asks = (assistant: string, question = QUESTION) => ({ assistant, question });
+  const systemOf = (who: string) => requestsOf(who).at(-1)?.messages[0]?.content ?? '';
+
+  beforeAll(async () => {
+    team = await group('Askers', [nora, travel, money]);
+  });
+
+  it('gives it the next turn, before those that still wait, and the member asked reads the question', async () => {
+    script(TRAVEL, { text: 'Stay in Sultanahmet.', asks: [asks('Money')] }, { text: ' Money checks it.' });
+    script(MONEY, { text: 'They fit.' });
+    script(NORA, { text: 'I add it to your week.' });
+    expect((await say('@Travel @Nora plan 3 nights', team.chatId)).status).toBe(201);
+    await quiet(team.chatId);
+    expect(await newest(4, team.chatId)).toEqual([
+      ['user', 'complete', '@Travel @Nora plan 3 nights'],
+      [travel, 'complete', 'Stay in Sultanahmet. Money checks it.'],
+      [money, 'complete', 'They fit.'],
+      [nora, 'complete', 'I add it to your week.'],
+    ]);
+    expect(readBy(MONEY)).toContain(`</reply>\n[Travel asked you: ${JSON.stringify(QUESTION)}]`);
+    expect(systemOf(MONEY)).toContain('Travel asked you a question');
+    expect(readBy(NORA)).toContain(`[Travel asked Money: ${JSON.stringify(QUESTION)}]`);
+    expect(systemOf(NORA)).toContain('It is your turn now: answer Omar.');
+    expect(systemOf(TRAVEL)).toContain('Nora will answer this message after you anyway');
+    const shown: ChatMessage[] = (await owner.get(`/api/groups/${team.id}/chat`)).json.messages;
+    expect(shown[1]?.tools[0]).toMatchObject({
+      name: 'ask_member',
+      status: 'done',
+      ask: { assistantId: money, name: 'Money', question: QUESTION },
+    });
+  });
+
+  it('may be asked back, may ask two, and is refused a name that is no other member', async () => {
+    script(TRAVEL, { text: 'A plan.', asks: [asks('Guide'), asks('Travel'), asks('Money'), asks('Nora')] });
+    script(TRAVEL, { text: '' }, { text: 'Two nights then.' });
+    script(MONEY, { text: 'It does not fit.', asks: [asks('Travel', 'Can you make it two nights?')] }, { text: '' });
+    script(NORA, { text: 'Noted.' });
+    expect((await say('@Travel plan it', team.chatId)).status).toBe(201);
+    await quiet(team.chatId);
+    expect(await newest(4, team.chatId)).toEqual([
+      [travel, 'complete', 'A plan.'],
+      [money, 'complete', 'It does not fit.'],
+      [travel, 'complete', 'Two nights then.'],
+      [nora, 'complete', 'Noted.'],
+    ]);
+  });
+
+  it('lets a member that waits anyway answer once, the question and its own part', async () => {
+    script(TRAVEL, { text: 'A plan.', asks: [asks('Money')] }, { text: '' });
+    script(MONEY, { text: 'Both answered.' });
+    script(NORA, { text: 'And mine.' });
+    expect((await say('@Travel @Nora @Money plan it', team.chatId)).status).toBe(201);
+    await quiet(team.chatId);
+    expect((await newest(4, team.chatId)).map(([who]) => who)).toEqual(['user', travel, money, nora]);
+    expect(systemOf(MONEY)).toContain("Answer it, and your own part of Omar's message.");
+  });
+
+  it('ends at six replies, and those that the message names keep their turn', async () => {
+    const back = (assistant: string) => [{ text: 'Again.', asks: [asks(assistant)] }, { text: '' }];
+    script(TRAVEL, ...back('Money'), ...back('Money'), ...back('Money'));
+    script(MONEY, ...back('Travel'), ...back('Travel'));
+    script(NORA, { text: 'The last word.' });
+    expect((await say('@Travel @Nora talk it over', team.chatId)).status).toBe(201);
+    await quiet(team.chatId);
+    // Travel's third reply, the fifth, has no one to ask: the sixth is Nora's.
+    const replies = await newest(7, team.chatId);
+    expect(replies.map(([who]) => who)).toEqual(['user', travel, money, travel, money, travel, nora]);
+    expect(toolNames(requestsOf(TRAVEL).at(-1))).not.toContain('ask_member');
+    expect(toolNames(requestsOf(NORA).at(-1))).not.toContain('ask_member');
+    expect(systemOf(NORA)).toContain('Yours is the last reply to this message');
+    ai.scripts.get(TRAVEL)?.splice(0);
+  });
+
+  it('asks no one when its reply fails or is stopped', async () => {
+    script(TRAVEL, { text: 'A plan.', asks: [asks('Money')] }, { fail: 400 });
+    const requests = requestsOf(MONEY).length;
+    expect((await say('@Travel plan again', team.chatId)).status).toBe(201);
+    await quiet(team.chatId);
+    expect((await newest(1, team.chatId))[0]?.slice(0, 2)).toEqual([travel, 'failed']);
+
+    script(TRAVEL, { text: 'A plan.', asks: [asks('Money')] }, { hold: true });
+    const sent = await say('@Travel and again', team.chatId);
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    const { json } = await owner.get(`/api/groups/${team.id}/chat`);
+    const { attempt } = json.messages.at(-1);
+    expect(
+      (await owner.post(`/api/chats/${team.chatId}/messages/${sent.json.reply.id}/stop`, { attempt })).status,
+    ).toBe(200);
+    ai.drop();
+    await quiet(team.chatId);
+    expect((await newest(1, team.chatId))[0]?.slice(0, 2)).toEqual([travel, 'stopped']);
+    expect(requestsOf(MONEY).length).toBe(requests);
+    // What it asked then is no question to the members that read it later.
+    script(MONEY, { text: 'Here.' });
+    await answered('@Money are you there?', team.chatId);
+    expect(systemOf(MONEY)).not.toContain('asked you a question');
+    expect(
+      turnsOf(requestsOf(MONEY).at(-1))
+        .slice(-3)
+        .map((turn) => turn.content)
+        .join('\n'),
+    ).not.toContain('asked you');
+  });
+
+  it('is answered after a restart between the ask and the end of its reply', async () => {
+    script(TRAVEL, { text: 'A plan.', asks: [asks('Money')] }, { hold: true });
+    expect((await say('@Travel plan once more', team.chatId)).status).toBe(201);
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    await yana.restart(async () => {
+      ai.drop();
+      script(TRAVEL, { text: ' Money checks it.' });
+      script(MONEY, { text: 'It fits.' });
+    });
+    await quiet(team.chatId);
+    expect(await newest(2, team.chatId)).toEqual([
+      [travel, 'complete', 'A plan. Money checks it.'],
+      [money, 'complete', 'It fits.'],
+    ]);
+  });
+
+  it('is passed over when it was deleted meanwhile', async () => {
+    const guide = await assistant('Guide', GUIDE);
+    const four = await group('Four', [travel, guide, nora]);
+    script(TRAVEL, { text: 'A plan.', asks: [asks('Guide')] }, { hold: true });
+    script(NORA, { text: 'I am here.' });
+    expect((await say('@Travel @Nora go', four.chatId)).status).toBe(201);
+    await vi.waitFor(() => expect(ai.held).toBe(true), { timeout: 10_000 });
+    expect((await owner.request('DELETE', `/api/assistants/${guide}`)).status).toBe(204);
+    await yana.restart(async () => {
+      ai.drop();
+      script(TRAVEL, { text: ' Guide shows it.' });
+    });
+    await quiet(four.chatId);
+    expect(await newest(2, four.chatId)).toEqual([
+      [travel, 'complete', 'A plan. Guide shows it.'],
+      [nora, 'complete', 'I am here.'],
+    ]);
   });
 });
