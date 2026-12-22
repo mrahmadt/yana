@@ -4605,13 +4605,15 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     run.files ??= await savedOnce('files', async () => {
       if (occurrences.length === 0) return { kept: [], leaving: [] };
       const previous = before.findLast((row) => row.role === 'assistant' && row.id !== run.id && row.endedAt);
-      const newest = before.findLast((row) => row.role === 'user' && row.seq > answered);
+      const newest = before.findLast((row) => row.role === 'user' && !('said' in row) && row.seq > answered);
+      // In a group the chat was quiet since the last reply of any member, not only of this one.
+      const last = run.groupId
+        ? before.findLast((row) => row.id !== run.id && row.assistantId && row.endedAt)
+        : previous;
       const decided = inView(occurrences, {
         answered,
         replies: exchangesOf(before, run.id, task),
-        quiet: Boolean(
-          previous?.endedAt && newest && newest.createdAt.getTime() - previous.endedAt.getTime() >= QUIET_MS,
-        ),
+        quiet: Boolean(last?.endedAt && newest && newest.createdAt.getTime() - last.endedAt.getTime() >= QUIET_MS),
         modelChanged: Boolean(previous?.model && previous.model !== model),
       });
       await this.leave(decided.leaving);

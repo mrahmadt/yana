@@ -39,6 +39,12 @@ const ownedBy = (owner: string | FileOwner) => {
   const whose = ownerOf(owner);
   return 'groupId' in whose ? eq(files.groupId, whose.groupId) : eq(files.assistantId, whose.assistantId);
 };
+// What an owner's assistants find: all of an assistant's files; of a group's, those that a message carried (one
+// picked in its box and never sent is in no list that the person could delete it from).
+const foundBy = (owner: string | FileOwner) =>
+  'groupId' in ownerOf(owner)
+    ? and(ownedBy(owner), sql`exists (select 1 from ${messageFiles} where ${messageFiles.fileId} = ${files.id})`)
+    : ownedBy(owner);
 // What changes to an owner's files lock on.
 const lockOf = (row: { assistantId: string | null; groupId: string | null }) => row.assistantId ?? row.groupId ?? '';
 // What reads a file (and keeps its text the first time): the service's own connection, or a caller's transaction.
@@ -435,7 +441,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     const [row] = await this.db
       .select({ id: files.id })
       .from(files)
-      .where(and(eq(files.userId, userId), ownedBy(owner)))
+      .where(and(eq(files.userId, userId), foundBy(owner)))
       .limit(1);
     return Boolean(row);
   }
@@ -449,7 +455,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     limit: number,
   ): Promise<{ matched: boolean; files: FoundFile[] }> {
     const words = searchWords(query);
-    const own = and(eq(files.userId, userId), ownedBy(owner));
+    const own = and(eq(files.userId, userId), foundBy(owner));
     const found = (rows: { row: FileRow; matchAt: number | null; page?: number }[]) =>
       rows.map(({ row, matchAt, page }) => ({ ...fileView(row), chars: row.chars, matchAt, ...(page && { page }) }));
     if (words.length > 0) {
