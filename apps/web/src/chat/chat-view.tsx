@@ -1309,6 +1309,7 @@ export function Reply({
               computer: { command: job.command, exitCode: job.exitCode, output: job.output, ended: job.ended },
             }}
           />
+          {job.waits && <li className="tool-line-query supporting">{t('chat.job.waits', { name })}</li>}
         </ul>
       )}
       {message.routine?.kind === 'work' && (

@@ -49,7 +49,24 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, ne, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  max,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
 import { LATER as ABOUT_YOU_LATER, AboutYouSuggestions, withDecisions } from '../about-you/suggestions';
@@ -621,6 +638,9 @@ const JOB_STATES: Record<BackgroundState, string> = {
   failed: 'it failed or was lost; a notice said how',
   stopped: 'it was stopped; no result will come',
 };
+// Replies in a row that ends of jobs may start: a job's end starts a reply, which may start the next job. After these,
+// the assistant waits for the person's next message.
+const JOB_REPLIES_MAX = 10;
 // The end of a job's output that its notice keeps.
 const JOB_OUTPUT = 8_000;
 
@@ -1373,12 +1393,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     text: string,
     routine: RoutineMessage,
   ): Promise<MessageRow[]> {
+    const waits = routine.kind === 'job' && (await this.repliesInARow(tx, chat.id)) > JOB_REPLIES_MAX;
     const [added] = await tx
       .insert(messages)
-      .values({ chatId: chat.id, role: 'assistant', text, routine, createdAt: sql`clock_timestamp()` })
+      .values({
+        chatId: chat.id,
+        role: 'assistant',
+        text,
+        routine: waits ? { ...routine, waits } : routine,
+        createdAt: sql`clock_timestamp()`,
+      })
       .returning();
     if (!added) throw new Error('The notice could not be saved');
     const rows = [added];
+    if (waits) return rows;
     const [busy] = await tx
       .select({ id: messages.id })
       .from(messages)
@@ -1403,6 +1431,23 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       if (reply) rows.push(reply);
     }
     return rows;
+  }
+
+  // The replies since the person's last message, the first of which answers it. Keep going does not add one.
+  private async repliesInARow(tx: Pick<Db, 'select'>, chatId: string): Promise<number> {
+    const [found] = await tx
+      .select({ n: count() })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.chatId, chatId),
+          eq(messages.role, 'assistant'),
+          isNull(messages.routine),
+          isNull(messages.continues),
+          sql`${messages.seq} > coalesce((select max(m.seq) from ${messages} m where m.chat_id = ${chatId} and m.role = 'user'), 0)`,
+        ),
+      );
+    return found?.n ?? 0;
   }
 
   // A background job of the assistant's computer has ended, as a background ask ends: its row, its line, the notice and
@@ -1910,7 +1955,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
                 and(
                   eq(messages.chatId, run.chatId),
                   gt(messages.seq, run.seq),
-                  sql`${messages.routine}->>'kind' in ('answered', 'job')`,
+                  sql`${messages.routine}->>'kind' in ('answered', 'job') and not ${messages.routine} ? 'waits'`,
                 ),
               )
               .limit(1)

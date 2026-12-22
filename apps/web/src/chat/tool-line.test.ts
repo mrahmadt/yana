@@ -422,5 +422,7 @@ describe('asking another assistant', () => {
     expect(end({})).toContain('built in 40 s');
     expect(end({ exitCode: 1 })).toContain('Didn’t succeed in the background: ');
     expect(end({ exitCode: null, ended: 'lost' })).toContain('Lost in the background: ');
+    expect(end({})).not.toContain('waits for you');
+    expect(end({ waits: true })).toContain('Nora has replied to many background jobs in a row, so it waits for you.');
   });
 });

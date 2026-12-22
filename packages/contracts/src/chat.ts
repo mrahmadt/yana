@@ -272,6 +272,8 @@ export type RoutineMessage =
       output: string;
       ended?: 'timedout' | 'toolarge' | 'lost';
       startedAt: string;
+      // No follow-up: the assistant replied to job after job with nothing new from the person, who writes next.
+      waits?: true;
     }
   | {
       kind: 'work';
