@@ -17,6 +17,7 @@ import { GroupsController } from './chat/groups.controller';
 import { SummaryService } from './chat/summary';
 import { ComputersController } from './computers/computers.controller';
 import { ComputersService } from './computers/computers.service';
+import { ComputerJobs } from './computers/jobs';
 import { ScreenService } from './computers/screen.service';
 import type { Config } from './config';
 import type { Db } from './db';
@@ -133,6 +134,7 @@ export class AppModule {
         FilesService,
         DescribeService,
         ComputersService,
+        ComputerJobs,
         ScreenService,
         ChatService,
         ChatSearch,

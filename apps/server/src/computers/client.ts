@@ -21,6 +21,8 @@ export type RunSpec = {
   command: string;
   cwd: string;
   timeoutSeconds: number;
+  // Goes on as a background job, named by `runId`, when it is not done after `timeoutSeconds`.
+  job?: boolean;
   timeZone: string;
   // The vault's variables for this command, by name.
   env?: Record<string, string>;
@@ -30,8 +32,15 @@ export type RunResult = {
   output: string;
   outputBytes: number;
   cwd: string | null;
-  ended: 'done' | 'timedout' | 'stopped' | 'toolarge';
+  ended: 'done' | 'timedout' | 'stopped' | 'toolarge' | 'running';
 };
+// How a background job is. `lost`: its computer restarted.
+export type JobAnswer = {
+  jobs: { id: string; state: RunResult['ended'] | 'lost'; code: number; outputBytes: number }[];
+  // The end of the output, for `read`.
+  output?: string;
+};
+export type JobOp = 'state' | 'read' | 'stop' | 'remove';
 
 export type ScreenAction = { action: string } & Record<string, unknown>;
 export type CardDetail = 'number' | 'expiry' | 'month' | 'year' | 'cvc' | 'name' | 'postal_code';
@@ -147,6 +156,9 @@ export function computerClient(url: string, secret: string) {
     // Waits for the command; dropping the request (`signal`, Stop in the chat) ends it on the computer.
     run: (assistantId: string, spec: RunSpec, signal?: AbortSignal) =>
       call<RunResult>('POST', `/computers/${assistantId}/run`, spec, (spec.timeoutSeconds + 90) * 1000, signal, true),
+    // The computer's background jobs; `asleep` when it is not running.
+    jobs: (assistantId: string, op: JobOp, ids: string[]) =>
+      call<JobAnswer>('POST', `/computers/${assistantId}/jobs`, { op, ids }, 40_000),
     // One of the file tools; at most 25 seconds in the computer.
     file: (assistantId: string, request: { op: string; cwd: string; timeZone: string } & Record<string, unknown>) =>
       call<Record<string, unknown>>('POST', `/computers/${assistantId}/file`, request, 70_000),

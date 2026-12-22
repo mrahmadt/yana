@@ -176,8 +176,11 @@ export type ComputerRun = {
   exitCode: number | null;
   output: string;
   // What ended it, when not itself: its time limit, Stop, more than 50 MB of output, or nothing is known (it was sent,
-  // but its result did not come back).
-  ended?: 'timedout' | 'stopped' | 'toolarge' | 'unknown';
+  // but its result did not come back; `lost`: a background job whose computer restarted).
+  ended?: 'timedout' | 'stopped' | 'toolarge' | 'unknown' | 'lost';
+  // It goes on in the background: its id, for Stop, and how far it is. `output` is what it had printed by then; its end
+  // comes in a notice of its own.
+  job?: { id: string; state: BackgroundState; startedAt: string };
 };
 
 // The names of the space's other assistants as the main assistant and "@Name" choose them, in the space's order: a
@@ -257,6 +260,18 @@ export type RoutineMessage =
       name: string;
       task: string;
       failed?: string;
+    }
+  | {
+      // A background job on the assistant's computer has ended by itself: the command and the end of its output, with
+      // the space's vault values taken out. The message's text is empty. The assistant's follow-up answers this notice.
+      kind: 'job';
+      jobId: string;
+      command: string;
+      // Null when it was lost.
+      exitCode: number | null;
+      output: string;
+      ended?: 'timedout' | 'toolarge' | 'lost';
+      startedAt: string;
     }
   | {
       kind: 'work';
@@ -485,19 +500,28 @@ function mergeTools(current: ToolCall[], next: ToolCall[]): ToolCall[] {
 // Answers and events reach a page in any order, so a page never replaces what it has with what arrives: it keeps the
 // one that says more. A later try wins; within a try an ended reply wins, and of two that are still being written the
 // longer text, with the calls of both.
-// A background ask only ends, never runs again: its line takes an ended state from either copy.
+// A background ask or job only ends, never runs again: its line takes an ended state from either copy.
+export function withBackgroundState(call: ToolCall, state: BackgroundState): ToolCall {
+  if (call.ask?.background) return { ...call, ask: { ...call.ask, background: { ...call.ask.background, state } } };
+  if (call.computer?.job) return { ...call, computer: { ...call.computer, job: { ...call.computer.job, state } } };
+  return call;
+}
+
 function withEndedAsks(kept: ChatMessage, other: ChatMessage): ChatMessage {
   const ended = new Map(
     other.tools.flatMap((call) =>
-      call.ask?.background && call.ask.background.state !== 'running' ? [[call.id, call.ask.background]] : [],
+      [call.ask?.background?.state ?? call.computer?.job?.state ?? 'running']
+        .filter((state) => state !== 'running')
+        .map((state): [string, BackgroundState] => [call.id, state]),
     ),
   );
-  if (!kept.tools.some((call) => call.ask?.background?.state === 'running' && ended.has(call.id))) return kept;
+  const runs = (call: ToolCall) => call.ask?.background?.state === 'running' || call.computer?.job?.state === 'running';
+  if (!kept.tools.some((call) => runs(call) && ended.has(call.id))) return kept;
   return {
     ...kept,
     tools: kept.tools.map((call) => {
-      const background = call.ask?.background?.state === 'running' ? ended.get(call.id) : undefined;
-      return background && call.ask ? { ...call, ask: { ...call.ask, background } } : call;
+      const state = runs(call) ? ended.get(call.id) : undefined;
+      return state ? withBackgroundState(call, state) : call;
     }),
   };
 }
