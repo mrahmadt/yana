@@ -102,13 +102,15 @@ export type ToolCall = {
   // person wrote a new message instead, or no one answered in time. `keyAsk`: the card asks the person for an API key
   // instead (`POST /api/spaces/:spaceId/vault/asks/:id`), which goes to the vault and never into the chat.
   // `needsYou`: the assistant asks the person to do a step on its computer (`detail`: why); allowed is I'm done, denied
-  // is Skip.
+  // is Skip. `codeAsk`: the card asks for a one-time code for a site (`detail`: why), which is typed there and kept
+  // nowhere (`POST /api/approvals/:id/code`).
   approval?: {
     id: string;
     action: string;
     detail?: string;
     decision?: ApprovalDecision;
     keyAsk?: VaultKeyAsk;
+    codeAsk?: { host: string };
     needsYou?: true;
     // A plugin tool's card: `always`, it may also be allowed for every use; `again`, the tool is allowed, and asks
     // again because the reply has read outside material.
@@ -570,6 +572,15 @@ export const needsYouOf = (message: Pick<ChatMessage, 'status' | 'tools'>) =>
 // An answer to a request for approval (`POST /api/approvals/:id`).
 // `always`: only on a card that offers it, which also sets the tool's rule to Allow.
 export const ApprovalAnswerSchema = z.object({ decision: z.enum(['allow', 'always', 'deny']) });
+
+// A one-time code as a site takes it: without spaces, and with the digits of an Arabic or Persian keyboard as 0 to 9.
+export const plainCode = (text: string) =>
+  text
+    .replace(/[\s\u200e\u200f]+/g, '')
+    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) => String((digit.codePointAt(0) as number) & 0xf));
+export const CodeAnswerSchema = z.object({
+  code: z.string().max(100).transform(plainCode).pipe(z.string().min(1).max(64)),
+});
 
 export function activityOf(newest: ReplyMark | null): AssistantActivity {
   if (newest?.status === 'streaming') return 'working';

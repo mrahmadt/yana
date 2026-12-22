@@ -185,6 +185,15 @@ export default interface Resources {
       },
       "chatWith": "Chat with {{name}}",
       "code": "Code",
+      "codeAsk": {
+        "code": "Code",
+        "continue": "Continue",
+        "hint": "It is typed into {{host}} once and not kept. {{name}} never sees it.",
+        "messageCounts": "Sending a message counts as Not now.",
+        "missing": "Type the code.",
+        "notNow": "Not now",
+        "title": "<name>{{name}}</name> needs the code for <host>{{host}}</host>"
+      },
       "commandDetails": "Details",
       "commandNotRun": "It did not run",
       "commandStopped": "Stopped",
@@ -2640,7 +2649,7 @@ export default interface Resources {
         "backup": "Backup codes",
         "backupCount_one": "{{count}} code",
         "backupCount_other": "{{count}} codes",
-        "backupHint": "One per line. Only you can see them; no assistant uses them.",
+        "backupHint": "One per line. An assistant asks you before it uses one, and never sees it.",
         "backupKeep_one": "{{count}} code saved: leave empty to keep it",
         "backupKeep_other": "{{count}} codes saved: leave empty to keep them",
         "code": "Authenticator code",
@@ -2691,7 +2700,7 @@ export default interface Resources {
       "more": "More actions for {{title}}",
       "noMatches": "No items match",
       "noMatchesHint": "Try another word.",
-      "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts and sign in to sites with your logins, without seeing a password. Authenticator codes and cards come in later versions of Yana; until then they stay sealed here.",
+      "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts and sign in to sites with your logins and their codes, without seeing a password. Cards come in a later version of Yana; until then they stay sealed here.",
       "note": {
         "addTitle": "Add a secure note",
         "detail": "Only you can see it",

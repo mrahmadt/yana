@@ -103,6 +103,7 @@ import { formatDate } from '../i18n/format';
 import { AboutYouCard } from './about-you-card';
 import { ApprovalCard, Approvals } from './approval-card';
 import { copyText } from './clipboard';
+import { CodeAskCard } from './code-ask-card';
 import { useCommandMenu } from './command-menu';
 import { useCommandResults } from './command-results';
 import { dirOf } from './direction';
@@ -1841,7 +1842,7 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
   // A call that waits for the person's approval is a card where its line would be.
   const { call } = props;
   if (call.status === 'waiting' && call.approval && approvals) {
-    const { keyAsk, question } = call.approval;
+    const { keyAsk, codeAsk, question } = call.approval;
     // A new card for each question of a call, so that one never keeps what was typed in the last.
     if (question)
       return (
@@ -1858,6 +1859,15 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
           name={approvals.name}
           reload={approvals.reload}
           shot={props.shot}
+        />
+      );
+    if (codeAsk)
+      return (
+        <CodeAskCard
+          key={call.approval.id}
+          call={{ ...call, approval: { ...call.approval, codeAsk } }}
+          name={approvals.name}
+          reload={approvals.reload}
         />
       );
     if (keyAsk)
