@@ -141,8 +141,16 @@ export function RowMenu({ label, items, disabled }: { label: string; items: Menu
   );
 }
 
-// `action`: a button that stays beside the toggle, open or folded.
-export function Disclosure({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
+// `action`: drawn beside the toggle, told whether the disclosure is open.
+export function Disclosure({
+  label,
+  action,
+  children,
+}: {
+  label: string;
+  action?: (open: boolean) => ReactNode;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const toggle = (
@@ -162,7 +170,7 @@ export function Disclosure({ label, action, children }: { label: string; action?
       {action ? (
         <div className="disclosure-head">
           {toggle}
-          {action}
+          {action(open)}
         </div>
       ) : (
         toggle
