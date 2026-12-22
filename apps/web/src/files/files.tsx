@@ -258,7 +258,9 @@ export function AttachChip({
 // reaches nothing of Yana. A page without colors of its own reads as dark on light. Its links open in a new tab.
 const PAGE_HEAD =
   '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:">' +
-  '<base target="_blank"><style>html{background:#fff;color:#1a1a1a;font-family:system-ui,sans-serif}</style>';
+  '<base href="about:srcdoc" target="_blank"><style>html{background:#fff;color:#1a1a1a;font-family:system-ui,sans-serif}</style>';
+// A link to a place in the page itself stays in the frame.
+const pageOf = (text: string) => PAGE_HEAD + text.replace(/<a\b(?=[^>]*\bhref\s*=\s*["']?#)/gi, '<a target="_self"');
 const isPage = (file: FileTextView) => file.kind === 'code' && /\.html?$/i.test(file.name) && !file.truncated;
 
 // A file's text, shown as its kind reads best: Markdown formatted, CSV as a table, an HTML page as the page, the rest
@@ -274,7 +276,7 @@ export function FileBody({ file }: { file: FileTextView }) {
         title={file.name}
         sandbox="allow-popups allow-popups-to-escape-sandbox"
         referrerPolicy="no-referrer"
-        srcDoc={PAGE_HEAD + file.text}
+        srcDoc={pageOf(file.text)}
       />
     );
   else if (file.kind === 'csv') {

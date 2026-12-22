@@ -32,6 +32,12 @@ import { isPdf, keptText, readPdf, shownPdf } from './pdf';
 import { cleanName, diskName, kindOf, mediaTypeOf, textOf } from './text';
 
 type FileRow = typeof files.$inferSelect;
+// The bytes of a text that an assistant wrote. A CSV file gets a byte order mark, so that a spreadsheet program reads
+// its letters right, Arabic too; the decoder drops it again.
+const writtenBytes = (name: string, text: string) =>
+  kindOf(name) === 'csv'
+    ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text, 'utf8')])
+    : Buffer.from(text, 'utf8');
 // Whose a file is: an assistant's, or a group's, which every member of the group reads.
 export type FileOwner = { assistantId: string } | { groupId: string };
 const ownerOf = (owner: string | FileOwner): FileOwner => (typeof owner === 'string' ? { assistantId: owner } : owner);
@@ -289,7 +295,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     let name = wanted;
     for (let count = 2; taken.has(name.toLowerCase()) && count < 1000; count += 1)
       name = `${stem} (${count})${extension}`;
-    const saved = await this.upload(userId, owner, name, Buffer.from(text, 'utf8'), 'assistant');
+    const saved = await this.upload(userId, owner, name, writtenBytes(name, text), 'assistant');
     return this.update(userId, saved.id, { description }, owner, 'assistant');
   }
 
@@ -298,7 +304,8 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
   async rewrite(userId: string, fileId: string, owner: FileOwner, text: string): Promise<FileView> {
     const current = await this.row(userId, fileId, owner);
     if (current.kind === 'image' || current.kind === 'pdf') throw new BadRequestException(NOT_REWRITTEN);
-    const bytes = Buffer.from(text, 'utf8');
+    if (text.includes('\0')) throw new BadRequestException(NOT_TEXT);
+    const bytes = writtenBytes(current.name, text);
     if (bytes.length > FILE_MAX_BYTES) throw new BadRequestException(TOO_LARGE);
     const part = join(this.folderOf(current.id), '.part');
     await writeFile(part, bytes);
@@ -322,6 +329,8 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
       return updated;
     });
     if (!row) throw new NotFoundException(GONE);
+    // What it held before stays beside it, once: nothing shows it, and it goes with the file.
+    await rename(this.pathOf(current), join(this.folderOf(current.id), '.before')).catch(() => undefined);
     await rename(part, this.pathOf(current));
     if (row.assistantId) {
       await this.checkStorage(userId, row.assistantId).catch(() => undefined);

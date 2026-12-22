@@ -184,6 +184,10 @@ describe('FileBody', () => {
     expect(html).not.toContain('allow-scripts');
     expect(html).toContain('default-src &#x27;none&#x27;');
     expect(html).toContain('&lt;h1&gt;Report&lt;/h1&gt;');
+    // A link to a place in the page stays in its frame.
+    expect(render({ id: 'f', name: 'r.html', kind: 'code', text: '<a href="#s">x</a>', truncated: false })).toContain(
+      '&lt;a target=&quot;_self&quot; href=&quot;#s&quot;&gt;',
+    );
     // A long one that came cut is shown as its source.
     expect(render({ id: 'f', name: 'report.html', kind: 'code', text: '<h1>', truncated: true })).toContain('<pre');
   });
