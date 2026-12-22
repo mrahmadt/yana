@@ -36,11 +36,17 @@ export const attachState = (assistantId: string, file: FileRef): AttachState => 
   attach: { assistantId, id: file.id, name: file.name, kind: file.kind },
 });
 
-// Adds a file to an assistant's Files. A file larger than the server takes is refused here, with the server's words.
+// Adds a file to an assistant's Files, or to a group's (`groupId`), which every assistant of the group reads. A file
+// larger than the server takes is refused here, with the server's words.
 // `from`: the Files page, or the message box, whose files are described only once their message is sent.
-export async function uploadFile(assistantId: string, file: File, from: 'files' | 'chat'): Promise<FileView> {
+export async function uploadFile(
+  owner: string | { groupId: string },
+  file: File,
+  from: 'files' | 'chat',
+): Promise<FileView> {
   if (file.size > FILE_MAX_BYTES) throw new ApiError(i18n.t('files.tooLarge'), 400);
-  const path = `/api/assistants/${assistantId}/files?from=${from}`;
+  const path =
+    typeof owner === 'string' ? `/api/assistants/${owner}/files?from=${from}` : `/api/groups/${owner.groupId}/files`;
   return api<FileView>('POST', path, file, {
     'content-type': 'application/octet-stream',
     'x-file-name': encodeURIComponent(file.name),

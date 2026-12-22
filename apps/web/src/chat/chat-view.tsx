@@ -139,8 +139,8 @@ import { type ReadAloud, useReadAloud } from './use-read-aloud';
 const NEAR_END = 80;
 
 // A group's chat on this screen. Its members, in the group's order, answer under their own names; one that was
-// deleted is not among them. What belongs to one assistant's chat is left out until a group has it: files, commands,
-// saved replies and reading aloud. `read`: the newest reply that the person has seen in it; `former`: the space's
+// deleted is not among them. Its files are its own. What belongs to one assistant's chat is left out until a group
+// has it: commands, saved replies and reading aloud. `read`: the newest reply that the person has seen in it; `former`: the space's
 // other assistants, which may have been its members and keep their names on what they wrote.
 export type GroupChat = {
   id: string;
@@ -353,10 +353,11 @@ export function ChatView({
 
   const queryClient = useQueryClient();
 
-  // Files picked in the box are added to the assistant's Files at once, three at a time, and wait there for the
-  // message. Each chip shows how its own upload went.
+  // Files picked in the box are added to the assistant's Files at once (in a group's chat, to the group's), three at
+  // a time, and wait there for the message. Each chip shows how its own upload went.
   async function attach(picked: File[]) {
-    if (!assistant || picked.length === 0) return;
+    const to = assistant?.id ?? (group && { groupId: group.id });
+    if (!to || picked.length === 0) return;
     const {
       attached: next,
       added,
@@ -380,14 +381,14 @@ export function ChatView({
         const file = picked[from[index] ?? -1];
         if (!file) return;
         try {
-          const view = await uploadFile(assistant.id, file, 'chat');
+          const view = await uploadFile(to, file, 'chat');
           setAttached((list) => settleUpload(list, chip.key, view));
         } catch (cause) {
           setAttached((list) => settleUpload(list, chip.key, { error: errorText(cause) }));
         }
       }),
     );
-    void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
+    if (assistant) void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
   }
   const putOnMessage = (file: FileRef) => {
     setAttachProblem(
@@ -975,18 +976,16 @@ export function ChatView({
             ))}
           </ul>
         )}
-        {assistant && (
-          <button
-            type="button"
-            className="icon-button composer-attach"
-            aria-label={t('files.attach')}
-            title={t('files.attach')}
-            disabled={chat.phase !== 'ready'}
-            onClick={() => picker.current?.click()}
-          >
-            <Paperclip size={18} aria-hidden="true" />
-          </button>
-        )}
+        <button
+          type="button"
+          className="icon-button composer-attach"
+          aria-label={t('files.attach')}
+          title={t('files.attach')}
+          disabled={chat.phase !== 'ready'}
+          onClick={() => picker.current?.click()}
+        >
+          <Paperclip size={18} aria-hidden="true" />
+        </button>
         <input
           ref={picker}
           type="file"
