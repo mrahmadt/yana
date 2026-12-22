@@ -496,6 +496,7 @@ export default interface Resources {
       "writtenBy": "Written by {{name}}"
     },
     "groups": {
+      "asked": "<name>{{name}}</name> asked <asked>{{asked}}</asked>",
       "cancelReply": "Cancel reply",
       "chatOf": "Chat of the group {{name}}",
       "choosing": "Choosing who answers…",
@@ -510,6 +511,7 @@ export default interface Resources {
       "everyone": "Every assistant answers, one after another.",
       "formerMember": "An assistant that left the group",
       "gone": "This group no longer exists.",
+      "lastReply": "Six replies to one message is the most. Send a message to go on.",
       "listOf": "Groups of {{name}}",
       "loading": "Loading groups…",
       "message": "Message the group {{name}}",
@@ -536,7 +538,8 @@ export default interface Resources {
       "replyingTo": "Replying to {{name}}:",
       "replyingToFormer": "Replying to an assistant that left the group:",
       "secret": "The assistants in this group would see it, and it would stay in this chat.",
-      "title": "Groups"
+      "title": "Groups",
+      "wholeQuestion": "Whole question"
     },
     "kite": {
       "automatic": "Automatic kite",
