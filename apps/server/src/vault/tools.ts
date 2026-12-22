@@ -297,6 +297,12 @@ export class VaultTools {
       login === undefined
         ? undefined
         : (rows.find((one) => one.id === login) ?? rows.find((one) => one.title.toLowerCase() === login.toLowerCase()));
+    // The field a step names: username and password in any case, else a label as written.
+    const fieldOf = (step: LoginStep) => {
+      const written = String(step.field ?? '').trim();
+      const lower = written.toLowerCase();
+      return lower === 'username' || lower === 'user name' ? 'username' : lower === 'password' ? 'password' : written;
+    };
     const said = (field: string) =>
       field === 'username' ? 'the user name' : field === 'password' ? 'the password' : field;
     const host = (address: string | null) => URL.parse(address ?? '')?.host.replace(/^www\./, '') ?? '';
@@ -311,7 +317,7 @@ export class VaultTools {
       card: (steps, all) => {
         const asks = asking(known, steps, all);
         if (!asks?.alone || options.replyId === undefined) return null;
-        const fields = [...new Set(steps.map((step) => said(String(step.field ?? '')).replace(/^the /, '')))];
+        const fields = [...new Set(steps.map((step) => said(fieldOf(step)).replace(/^the /, '')))];
         return {
           action: `sign in to ${host(asks.row.address)} with ${asks.row.title}`,
           detail: `It will fill: ${fields.join(', ')}.`,
@@ -343,7 +349,16 @@ export class VaultTools {
           const row = find(rows, step.login);
           if (!row) return { error: NO_LOGIN, line: 'Couldn’t find that login in the vault' };
           const details = row.details as LoginDetails;
-          const field = String(step.field ?? '').trim();
+          // Two logins with one title: the id says which.
+          if (
+            row.id !== step.login &&
+            rows.filter((one) => one.title.toLowerCase() === row.title.toLowerCase()).length > 1
+          )
+            return {
+              error: `More than one login is called ${row.title}. Pass the id of the one you mean, from vault_list. Nothing was done.`,
+              line: `Didn’t fill: more than one login is called ${row.title}`,
+            };
+          const field = fieldOf(step);
           const sites = [row.address ?? '', ...details.more].filter(Boolean);
           const base = { id: row.id, title: row.title, sites };
           const more = details.fields.find((one) => one.label.toLowerCase() === field.toLowerCase());
