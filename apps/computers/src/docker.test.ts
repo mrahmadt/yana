@@ -488,6 +488,72 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     expect(looked.output).toBe('0\n0\n');
   });
 
+  it('types a one-time code into one box, or one character into each box of a group', async () => {
+    await service.ensure(a, spec);
+    const run = (command: string) =>
+      service.run(a, { runId: randomUUID(), command, cwd: '/home/yana', timeoutSeconds: 30, timeZone: 'UTC' });
+    const boxes = (label: string) =>
+      Array.from(
+        { length: 6 },
+        (_, at) => `<input maxlength=1 inputmode=numeric aria-label="${label} ${at + 1}">`,
+      ).join('');
+    // Moves: a plain group that moves the focus. State: keeps its digits in a state read when drawn, and writes it back
+    // to the boxes a moment later, as React does. Slots: one box under drawn slots.
+    const form = `<meta charset="utf-8"><title>Code</title>
+      <div id=moves>${boxes('Move')}</div><div id=state>${boxes('State')}</div>
+      <div id=slots><input id=one maxlength=6 autocomplete=one-time-code aria-label=Slots></div>
+      <input id=tiny maxlength=4 aria-label=Tiny><input id=dash maxlength=8 aria-label=Dash>
+      <button id=check>Check</button><input id=out size=90 aria-label=Seen>
+      <script>
+        const moves = [...document.querySelectorAll('#moves input')], state = [...document.querySelectorAll('#state input')];
+        moves.forEach((box, at) => box.addEventListener('input', () => { if (box.value) moves[at + 1]?.focus(); }));
+        let kept = Array(6).fill('');
+        const draw = () => { const drawn = kept; state.forEach((box, at) => { box.value = drawn[at];
+          box.oninput = () => { const next = [...drawn]; next[at] = box.value; Promise.resolve().then(() => { kept = next; draw(); }); }; }); };
+        draw();
+        const sum = (list) => list.map((one) => (one * 7) % 10).join('');
+        check.onclick = () => { out.value = 'moves ' + sum(moves.map((b) => b.value)) + ' state ' + sum(kept) +
+          ' slots ' + sum([...one.value]) + ' dash ' + dash.value.length + ' tiny ' + tiny.value.length +
+          ' dots ' + getComputedStyle(one).webkitTextSecurity + ' ' + getComputedStyle(moves[3]).webkitTextSecurity; };
+      </script>`;
+    await run(
+      `mkdir -p ~/code && cat > ~/code/index.html <<'EOF'\n${form}\nEOF\n(setsid python3 -m http.server 8773 -d ~/code >/dev/null 2>&1 &); sleep 1`,
+    );
+    const opened = await service.browser(a, { tool: 'open', url: 'http://127.0.0.1:8773/' });
+    const ref = (name: string) =>
+      new RegExp(`"${name}"[^\\n]*ref=(e\\d+)`).exec(opened.page ?? '')?.[1] ?? `no ${name}`;
+    const code = (name: string, value: string, site = 'http://127.0.0.1:8773') => ({
+      kind: 'secret' as const,
+      ref: ref(name),
+      value,
+      sites: [site],
+      hidden: true,
+      code: true,
+    });
+    const filled = await service.browser(a, {
+      tool: 'act',
+      steps: [
+        code('Move 1', '418295'),
+        code('State 1', '418-295'),
+        code('Slots', '418295'),
+        code('Dash', 'abcd-1234'),
+        { kind: 'click', ref: ref('Check') },
+      ],
+    });
+    expect(filled).toMatchObject({ ok: true, completed: 5 });
+    // Each digit times 7, its last digit: 4 1 8 2 9 5 gives 8 7 6 4 3 5.
+    expect(filled.page).toContain('moves 876435 state 876435 slots 876435 dash 8 tiny 0 dots disc disc');
+    console.log(filled.page);
+    for (const [step, said] of [
+      [code('Tiny', '418295'), 'shorter than the code'],
+      [code('Slots', '418295', 'http://127.0.0.1:8774'), 'nothing was typed'],
+    ] as const) {
+      const refused = await service.browser(a, { tool: 'act', steps: [step] });
+      expect(refused).toMatchObject({ ok: false, completed: 0, uncertain: false });
+      expect(refused.error).toContain(said);
+    }
+  });
+
   it('removes everything of an assistant, then the space folder', async () => {
     await service.remove(a);
     await service.remove(b);
