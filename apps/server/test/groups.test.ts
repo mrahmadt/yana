@@ -1657,6 +1657,7 @@ describe('a group’s files', () => {
   const upload = (groupId: string, name: string, text: string) =>
     owner.upload(`/api/groups/${groupId}/files`, name, Buffer.from(text));
   const OFFER = 'The hotel in Karakoy costs 540 SAR a night.';
+  const systemOfGroup = (who: string) => requestsOf(who).at(-1)?.messages[0]?.content ?? '';
 
   it('takes a file that belongs to the group, and every member that answers reads it', async () => {
     const shared = await group('Shared', [travel, money]);
@@ -1714,6 +1715,42 @@ describe('a group’s files', () => {
       expect((await say('@Travel the offer', chat, { files: [id] })).status).toBe(201);
       await quiet(chat);
     }
+  });
+
+  it('keeps a file that a member writes as the group’s, for the others to open', async () => {
+    const desk = await group('Desk', [travel, money]);
+    script(
+      TRAVEL,
+      {
+        text: '',
+        calls: [
+          {
+            name: 'file_write',
+            args: { name: 'plan.md', description: 'The plan of the trip.', content: '# Plan\n\nFly on the 12th.' },
+          },
+        ],
+      },
+      { text: 'The plan is in the file.' },
+    );
+    const wrote = await answered('@Travel write the plan as a file', desk.chatId);
+    expect(systemOfGroup(TRAVEL)).toContain("saved in this group's files");
+    const { rows } = await yana.db.pool.query('select tools from messages where id = $1', [wrote?.id]);
+    expect(rows[0].tools).toMatchObject([{ name: 'file_write', status: 'done', file: { name: 'plan.md' } }]);
+    const id = rows[0].tools[0].file.id as string;
+    expect((await owner.get(`/api/assistants/${travel}/files`)).json).toEqual([]);
+    const { rows: kept } = await yana.db.pool.query('select group_id, assistant_id from files where id = $1', [id]);
+    expect(kept).toEqual([{ group_id: desk.id, assistant_id: null }]);
+    // Money finds it and changes a part of it.
+    script(
+      MONEY,
+      { text: '', calls: [{ name: 'file_edit', args: { id, find: 'the 12th', replace: 'the 13th' } }] },
+      { text: 'Changed.' },
+    );
+    await answered('@Money make it the 13th', desk.chatId);
+    expect(toolNames(requestsOf(MONEY).at(-1))).toEqual(
+      expect.arrayContaining(['files_find', 'file_edit', 'file_write']),
+    );
+    expect((await owner.raw('GET', `/api/files/${id}/content`)).body.toString()).toBe('# Plan\n\nFly on the 13th.');
   });
 
   it('fits a long file for the member with the least room, so that each can answer', async () => {

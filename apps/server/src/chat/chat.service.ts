@@ -153,7 +153,7 @@ import {
   workflowState,
 } from './durable';
 import { ChatEvents } from './events';
-import { cannotSee, fileTools, noToolImages, pagePicture } from './file-tools';
+import { cannotSee, fileTools, fileWriteTool, noToolImages, pagePicture } from './file-tools';
 import { askedBy, askMemberTool, type GroupReply, groupQueue, groupRoom, type SavedTurn } from './group-asks';
 import {
   ABOUT_YOU_GUIDE,
@@ -276,6 +276,8 @@ type Run = {
     initialCallIds?: string[];
     ownSearch: boolean;
     fileTools?: boolean;
+    // Whether the reply can write files (file_write): with a window where the guide and the tool fit.
+    writeFiles?: boolean;
     images?: { sees: boolean; tools: boolean };
     pdf?: { message: boolean; tool: boolean };
     practice?: boolean;
@@ -3704,6 +3706,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const startedBy = followUp ? before.findLast((row) => answersNotice(row) && row.seq > answered) : asked;
     run.choices ??= await savedOnce('choices', async () => ({
       fileTools: hasFiles,
+      writeFiles: run.model.window >= OPEN_WORK_MIN_WINDOW,
       reminderAt: group ? undefined : startedBy?.createdAt.toISOString(),
       initialCallIds: run.tools.map((call) => call.id),
       images: sight,
@@ -3959,6 +3962,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               },
             }),
         })),
+      ...(run.choices.writeFiles && fileWriteTool({ userId: person.id, owner: filesOf(run), files: this.files })),
       ...(run.choices.fileTools &&
         fileTools({
           userId: person.id,
@@ -4041,6 +4045,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         web: withTools,
         vault: withTools && Boolean(run.choices?.vault),
         files: withTools && Boolean(run.choices?.fileTools) && (group ? 'group' : true),
+        writeFiles: withTools && Boolean(run.choices?.writeFiles) && (group ? 'group' : true),
         computer:
           withTools && Boolean(run.choices?.computer) && (run.images?.sees && run.images.tools ? 'screen' : true),
         routines: withTools && Boolean(run.choices?.reminderAt),

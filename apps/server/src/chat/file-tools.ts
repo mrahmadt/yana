@@ -1,7 +1,7 @@
 import { FileUpdateSchema } from '@app/contracts';
 import { z } from 'zod';
 import type { files } from '../db/schema';
-import { type FileOwner, type FilesService, searchWords, shownName } from '../files/files.service';
+import { type FileOwner, type FilesService, NOT_REWRITTEN, searchWords, shownName } from '../files/files.service';
 import { describeSecret } from '../files/secrets';
 import { cutAt, PDF_PAGES_READ } from './attachments';
 import type { RunTool, ToolOutcome } from './tools';
@@ -93,6 +93,113 @@ const OrganizeInput = z
     (input) => input.folder !== undefined || input.name !== undefined || input.description !== undefined,
     'Give a folder, a name or a description',
   );
+// The most text one written file holds.
+const WRITE_MAX_CHARS = 400_000;
+const WriteInput = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(255)
+    .optional()
+    .describe('A new file: its name with its extension, as "istanbul-report.md". Leave it out with id.'),
+  description: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .optional()
+    .describe('A new file: one line that says what it is, at most 300 characters. Leave it out with id.'),
+  id: z
+    .uuid()
+    .optional()
+    .describe('To replace the whole content of a file that exists: its id. Leave it out for a new file.'),
+  content: z.string().min(1).max(WRITE_MAX_CHARS).describe('The whole text of the file.'),
+});
+const EditInput = z.object({
+  id: z.uuid().describe('The id of the file.'),
+  find: z.string().min(1).max(20_000).describe('The exact text to replace, as it is in the file.'),
+  replace: z.string().max(100_000).describe('What takes its place; empty removes it.'),
+  all: z.boolean().optional().describe('Replace every occurrence. Without it the text must occur once.'),
+});
+// A name that says another kind of file than text: its content would not open as that.
+const NOT_WRITTEN =
+  /\.(pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|png|jpe?g|gif|webp|bmp|svgz|heic|zip|gz|tar|7z|rar|exe|dmg|mp3|mp4|mov|wav)$/i;
+const TEXT_ONLY =
+  'Only text files can be written: Markdown (.md), HTML (.html), CSV (.csv), plain text and the like. Write it as one of these, and tell the person when they asked for another kind.';
+const errorOf = (error: unknown) =>
+  error instanceof Error && 'getStatus' in error ? error.message : 'The file could not be saved. Try once more.';
+
+// What the guide says when a reply can write files. `group`: they go to the group's files; `edit`: file_edit is
+// offered too.
+export const fileWriteGuide = (group: boolean, edit: boolean) =>
+  [
+    'Writing files:',
+    `- When the person asks for a file, a report or a long document to keep, write it with file_write: a text file such as Markdown (.md), HTML (.html) or CSV (.csv). It is saved in ${group ? "this group's files" : 'your Files'}, and its card shows under your answer. Then say in a line or two what it holds; do not repeat its content in the chat.`,
+    '- You cannot make Word, Excel, PowerPoint, PDF or picture files. Say so, and offer Markdown or HTML instead.',
+    edit
+      ? '- To change a text file, use file_edit for a small change (read the part first), or file_write with its id to replace all of it.'
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+// The tool that writes a text file for the person: a new one, or the whole content of one that exists.
+export function fileWriteTool(options: {
+  userId: string;
+  owner: FileOwner;
+  files: FilesService;
+}): Record<string, RunTool> {
+  return {
+    file_write: {
+      description:
+        'Save a text file for the person: a report, a list, a page. A new file needs a name with its extension and a one-line description. With id it replaces the whole content of one of the files that exists. Text only: Markdown, HTML, CSV, plain text, JSON and the like.',
+      input: WriteInput,
+      pending: 'Writing a file…',
+      run: async (raw): Promise<ToolOutcome> => {
+        const input = WriteInput.parse(raw);
+        const failed = (error: string): ToolOutcome => ({
+          output: { error },
+          status: 'failed',
+          summary: 'Couldn’t write a file',
+        });
+        try {
+          if (input.id) {
+            const row = await options.files.row(options.userId, input.id, options.owner).catch(() => null);
+            if (!row) return failed(NOT_IN_FILES);
+            const after = await options.files.rewrite(options.userId, row.id, options.owner, input.content);
+            return {
+              output: { id: after.id, name: after.name, chars: input.content.length, replaced: true },
+              status: 'done',
+              summary: `Rewrote ${after.name}`,
+              file: { id: after.id, name: after.name, kind: after.kind },
+            };
+          }
+          if (!input.name || !input.description) return failed('A new file needs a name and a description.');
+          if (NOT_WRITTEN.test(input.name)) return failed(TEXT_ONLY);
+          if (describeSecret(input.description)) return failed(SECRET_DESCRIPTION);
+          const saved = await options.files.write(
+            options.userId,
+            options.owner,
+            // A name without an extension: Markdown, which the preview shows formatted.
+            /\.[^./\\]+$/.test(input.name) ? input.name : `${input.name}.md`,
+            input.content,
+            input.description.replace(/\s+/g, ' '),
+          );
+          return {
+            output: { id: saved.id, name: saved.name, chars: input.content.length },
+            status: 'done',
+            summary: `Wrote ${saved.name}`,
+            file: { id: saved.id, name: saved.name, kind: saved.kind },
+          };
+        } catch (error) {
+          return failed(errorOf(error));
+        }
+      },
+    },
+  };
+}
+
 const SECRET_DESCRIPTION =
   'A description must not hold a password, PIN, code or key. Write one that says what the file is, without it.';
 
@@ -349,6 +456,45 @@ export function fileTools(options: {
           summary: summary || `Left ${after.name} as it was`,
           file: { id: after.id, name: after.name, kind: after.kind },
         };
+      },
+    },
+    file_edit: {
+      description:
+        "Change a part of one of the person's text files: the exact text to find, and what replaces it. For a small change; to replace all of a file use file_write with its id.",
+      input: EditInput,
+      pending: 'Changing a file…',
+      run: async (raw): Promise<ToolOutcome> => {
+        const input = EditInput.parse(raw);
+        const failed = (error: string): ToolOutcome => ({
+          output: { error },
+          status: 'failed',
+          summary: 'Couldn’t change a file',
+        });
+        const row = await own(input.id);
+        if (!row) return failed(NOT_IN_FILES);
+        if (row.kind === 'image' || row.kind === 'pdf') return failed(NOT_REWRITTEN);
+        try {
+          const text = await files.textOf(row);
+          const count = text.split(input.find).length - 1;
+          if (count === 0)
+            return failed('This text is not in the file. Read the part again with file_read, and give it exactly.');
+          if (count > 1 && !input.all)
+            return failed(`This text occurs ${count} times. Give more of the text around it, or set all.`);
+          const after = await files.rewrite(
+            options.userId,
+            row.id,
+            options.owner,
+            text.split(input.find).join(input.replace),
+          );
+          return {
+            output: { id: after.id, name: after.name, replaced: count },
+            status: 'done',
+            summary: `Changed ${after.name}`,
+            file: { id: after.id, name: after.name, kind: after.kind },
+          };
+        } catch (error) {
+          return failed(errorOf(error));
+        }
       },
     },
     file_share: {

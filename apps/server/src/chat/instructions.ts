@@ -6,7 +6,7 @@ import { ROUTINE_GUIDE } from '../routines/tool';
 import { VAULT_GUIDE, VAULT_WORK_GUIDE } from '../vault/tools';
 import { pdfResult, photoResult } from './attachments';
 import { computerGuide } from './computer-tools';
-import { FILES_GUIDE, GROUP_FILES_GUIDE } from './file-tools';
+import { FILES_GUIDE, fileWriteGuide, GROUP_FILES_GUIDE } from './file-tools';
 import { webGuide } from './web-tools';
 
 // What an assistant is told before the conversation, and the conversation as the model is given it. The model reads
@@ -292,6 +292,8 @@ export function instructionsFor(input: {
   vault?: boolean;
   // Whether the reply has the tools of the assistant's files; 'group': of the group's, in its chat.
   files?: boolean | 'group';
+  // Whether the reply can write files; 'group': into the group's.
+  writeFiles?: boolean | 'group';
   // Whether the reply has the assistant's computer.
   // 'screen': with the screen tools.
   computer?: boolean | 'screen';
@@ -376,6 +378,7 @@ export function instructionsFor(input: {
     input.web ? webGuide(input.addressRule !== false) : '',
     input.vault ? (input.work ? VAULT_WORK_GUIDE : VAULT_GUIDE) : '',
     input.files ? (input.files === 'group' ? GROUP_FILES_GUIDE : FILES_GUIDE) : '',
+    input.writeFiles ? fileWriteGuide(input.writeFiles === 'group', Boolean(input.files)) : '',
     input.computer ? computerGuide(input.computer === 'screen', input.vault) : '',
     input.routines ? ROUTINE_GUIDE : '',
     input.aboutYouSuggest === undefined ? '' : input.aboutYouSuggest ? ABOUT_YOU_GUIDE : ABOUT_YOU_READ_ONLY,

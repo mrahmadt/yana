@@ -6152,6 +6152,85 @@ describe('files', () => {
     expect(JSON.stringify(ai.requests.at(-1)?.messages)).not.toContain('Line 0.');
   });
 
+  it('lets the assistant write a text file, replace it and change a part of it', async () => {
+    const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
+    const writer = (
+      await admin.post(`/api/spaces/${spaceId}/assistants`, {
+        name: 'Writer',
+        personality: null,
+        kite: null,
+        instructions: '',
+        about: '',
+      })
+    ).json.id as string;
+    const before = { assistant, chat };
+    assistant = writer;
+    chat = (await admin.get(`/api/assistants/${writer}/chat`)).json.chatId;
+    try {
+      // Offered with no file yet; the tools that read files come once there is one.
+      const report = '# Istanbul\n\nThe ferry leaves at nine.\n';
+      ai.calls.push({
+        name: 'file_write',
+        args: [{ name: 'istanbul-report.md', description: 'A report  on Istanbul.', content: report }],
+      });
+      const wrote = await say('Write me a report on Istanbul');
+      expect(offeredIn(ai.requests.at(-2))).toContain('file_write');
+      expect(offeredIn(ai.requests.at(-2))).not.toContain('file_read');
+      expect(JSON.stringify(ai.requests.at(-1)?.messages[0])).toContain('Writing files:');
+      expect(wrote.ended.tools[0]).toMatchObject({
+        name: 'file_write',
+        status: 'done',
+        summary: 'Wrote istanbul-report.md',
+        file: { name: 'istanbul-report.md', kind: 'markdown' },
+      });
+      const id = wrote.ended.tools[0]?.file?.id ?? '';
+      const listed = (await admin.get(`/api/assistants/${writer}/files`)).json;
+      expect(listed).toMatchObject([
+        { id, name: 'istanbul-report.md', description: 'A report on Istanbul.', descriptionBy: 'assistant' },
+      ]);
+      expect((await admin.raw('GET', `/api/files/${id}/content`)).body.toString()).toBe(report);
+      // The same name again is a second file, never a silent replacement.
+      ai.calls.push({
+        name: 'file_write',
+        args: [{ name: 'Istanbul-Report.md', description: 'Another.', content: 'Second.' }],
+      });
+      expect((await say('Another one')).ended.tools[0]).toMatchObject({ file: { name: 'Istanbul-Report (2).md' } });
+      // Not a text file, or a secret in the description: refused, with words for the model.
+      ai.calls.push({ name: 'file_write', args: [{ name: 'report.pdf', description: 'A PDF.', content: 'x' }] });
+      expect((await say('As a PDF')).ended.tools[0]).toMatchObject({ status: 'failed' });
+      expect(toolResult('file_write').error).toContain('Only text files');
+      // Replaced whole by its id, then a part of it changed.
+      ai.calls.push({ name: 'file_write', args: [{ id, content: '# Istanbul\n\nThe ferry leaves at ten.\n' }] });
+      expect((await say('It leaves at ten')).ended.tools[0]).toMatchObject({
+        status: 'done',
+        summary: 'Rewrote istanbul-report.md',
+        file: { id },
+      });
+      ai.calls.push({ name: 'file_edit', args: [{ id, find: 'at ten', replace: 'at eleven' }] });
+      expect((await say('At eleven, sorry')).ended.tools[0]).toMatchObject({
+        name: 'file_edit',
+        status: 'done',
+        summary: 'Changed istanbul-report.md',
+      });
+      expect((await admin.raw('GET', `/api/files/${id}/content`)).body.toString()).toBe(
+        '# Istanbul\n\nThe ferry leaves at eleven.\n',
+      );
+      expect((await admin.get(`/api/files/${id}/text`)).json.text).toContain('at eleven');
+      expect(
+        (await admin.get(`/api/assistants/${writer}/files`)).json.find((file: { id: string }) => file.id === id),
+      ).toMatchObject({
+        name: 'istanbul-report.md',
+        description: 'A report on Istanbul.',
+        size: 40,
+      });
+      ai.calls.push({ name: 'file_edit', args: [{ id, find: 'no such words', replace: 'x' }] });
+      expect((await say('Change what is not there')).ended.tools[0]).toMatchObject({ status: 'failed' });
+    } finally {
+      assistant = before.assistant;
+      chat = before.chat;
+    }
+  });
+
   it('offers no file tools to an assistant without files', async () => {
     const spaceId = (await admin.get(`/api/assistants/${assistantId}`)).json.spaceId;
     const empty = (

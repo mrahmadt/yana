@@ -1646,11 +1646,15 @@ function ReplyActions({
   );
 }
 
-// The files that a reply shared with the person, in the order it shared them.
+// The files that a reply gave the person, each once, in the order it first gave them: the ones it shared, and the
+// ones it wrote or changed (under the name they have after the last of these).
+const GIVES = ['file_share', 'file_write', 'file_edit'];
 export function sharedFiles(message: ChatMessage): MessageFile[] {
-  return message.tools.flatMap((call) =>
-    call.name === 'file_share' && call.status === 'done' && call.file ? [call.file] : [],
-  );
+  const given = new Map<string, MessageFile>();
+  // One that was deleted since has no id: its card stays, as removed.
+  for (const call of message.tools)
+    if (GIVES.includes(call.name) && call.status === 'done' && call.file) given.set(call.file.id ?? call.id, call.file);
+  return [...given.values()];
 }
 
 // The words of a call about a file ("Read handbook.txt"): the file's name keeps its own direction, so that an Arabic
@@ -1678,6 +1682,8 @@ const TOOL_ICONS: Record<string, typeof Check> = {
   files_find: FolderSearch,
   file_read: FileText,
   file_share: FileText,
+  file_write: FilePen,
+  file_edit: FilePen,
   open_work_add: ListPlus,
   open_work_update: ListChecks,
   vault_ask_key: KeyRound,

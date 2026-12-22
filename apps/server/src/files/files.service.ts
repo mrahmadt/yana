@@ -39,11 +39,14 @@ const ownedBy = (owner: string | FileOwner) => {
   const whose = ownerOf(owner);
   return 'groupId' in whose ? eq(files.groupId, whose.groupId) : eq(files.assistantId, whose.assistantId);
 };
-// What an owner's assistants find: all of an assistant's files; of a group's, those that a message carried (one
-// picked in its box and never sent is in no list that the person could delete it from).
+// What an owner's assistants find: all of an assistant's files; of a group's, those that a message carried or an
+// assistant wrote (one picked in its box and never sent is in no list that the person could delete it from).
 const foundBy = (owner: string | FileOwner) =>
   'groupId' in ownerOf(owner)
-    ? and(ownedBy(owner), sql`exists (select 1 from ${messageFiles} where ${messageFiles.fileId} = ${files.id})`)
+    ? and(
+        ownedBy(owner),
+        sql`(${files.origin} = 'assistant' or exists (select 1 from ${messageFiles} where ${messageFiles.fileId} = ${files.id}))`,
+      )
     : ownedBy(owner);
 // What changes to an owner's files lock on.
 const lockOf = (row: { assistantId: string | null; groupId: string | null }) => row.assistantId ?? row.groupId ?? '';
@@ -59,6 +62,7 @@ export const NOT_UTF8 =
   'This file is not in a text encoding Yana reads. Save it as UTF-8 text (in most editors: Save as, Encoding, UTF-8) and attach it again.';
 export const TOO_LARGE = 'This file is larger than 10 MB.';
 const GONE = 'This file no longer exists';
+export const NOT_REWRITTEN = 'Only a text file can be changed: not a picture or a PDF.';
 const NO_LONGER_UNUSED = 'This file is no longer on the list: it was used or kept since.';
 // Folders without a row are deleted when they are older than this: an upload in progress has no row yet.
 const SWEEP_AFTER_MS = 60 * 60_000;
@@ -185,7 +189,7 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     owner: string | FileOwner,
     rawName: string,
     bytes: Buffer,
-    origin: 'files' | 'chat' = 'files',
+    origin: 'files' | 'chat' | 'assistant' = 'files',
   ): Promise<FileView> {
     const whose = ownerOf(owner);
     const assistantId = 'assistantId' in whose ? whose.assistantId : null;
@@ -237,7 +241,9 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
             height: copies?.height ?? null,
             pages: read?.pages.length ?? null,
             origin,
-            descriptionState: assistant.describeFiles ? (origin === 'chat' ? 'draft' : 'waiting') : 'done',
+            // One that an assistant wrote comes with its description.
+            descriptionState:
+              assistant.describeFiles && origin !== 'assistant' ? (origin === 'chat' ? 'draft' : 'waiting') : 'done',
           })
           .onConflictDoNothing()
           .returning();
@@ -265,6 +271,63 @@ export class FilesService implements OnApplicationBootstrap, BeforeApplicationSh
     const won = await this.same(userId, whose, name, sha256);
     if (!won) throw new NotFoundException(GONE);
     return fileView(won);
+  }
+
+  // A text file that an assistant wrote for the person, with its description: a new file of the owner. A name that
+  // one of the owner's files has gets a number, so that nothing is replaced by its name alone.
+  async write(userId: string, owner: FileOwner, rawName: string, text: string, description: string): Promise<FileView> {
+    const wanted = cleanName(rawName);
+    const taken = new Set(
+      (
+        await this.db
+          .select({ name: files.name, displayName: files.displayName })
+          .from(files)
+          .where(and(eq(files.userId, userId), ownedBy(owner)))
+      ).map((row) => shownName(row).toLowerCase()),
+    );
+    const [, stem = wanted, extension = ''] = /^(.*?)(\.[^.]*)?$/.exec(wanted) ?? [];
+    let name = wanted;
+    for (let count = 2; taken.has(name.toLowerCase()) && count < 1000; count += 1)
+      name = `${stem} (${count})${extension}`;
+    const saved = await this.upload(userId, owner, name, Buffer.from(text, 'utf8'), 'assistant');
+    return this.update(userId, saved.id, { description }, owner, 'assistant');
+  }
+
+  // New content for one of the owner's text files, written by an assistant: the same file, with its name, folder
+  // and description.
+  async rewrite(userId: string, fileId: string, owner: FileOwner, text: string): Promise<FileView> {
+    const current = await this.row(userId, fileId, owner);
+    if (current.kind === 'image' || current.kind === 'pdf') throw new BadRequestException(NOT_REWRITTEN);
+    const bytes = Buffer.from(text, 'utf8');
+    if (bytes.length > FILE_MAX_BYTES) throw new BadRequestException(TOO_LARGE);
+    const part = join(this.folderOf(current.id), '.part');
+    await writeFile(part, bytes);
+    const row = await this.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(files)
+        .set({
+          size: bytes.length,
+          sha256: createHash('sha256').update(bytes).digest('hex'),
+          chars: text.length,
+          mediaType: mediaTypeOf(kindOf(current.name), 'utf-8'),
+          lastUsedAt: new Date(),
+        })
+        .where(and(eq(files.id, fileId), eq(files.userId, userId)))
+        .returning();
+      if (updated)
+        await tx
+          .insert(fileTexts)
+          .values({ fileId, text })
+          .onConflictDoUpdate({ target: fileTexts.fileId, set: { text, pages: null } });
+      return updated;
+    });
+    if (!row) throw new NotFoundException(GONE);
+    await rename(part, this.pathOf(current));
+    if (row.assistantId) {
+      await this.checkStorage(userId, row.assistantId).catch(() => undefined);
+      this.events.publish(userId, { type: 'notices', assistantId: row.assistantId, files: true });
+    }
+    return fileView(row);
   }
 
   private async same(userId: string, owner: FileOwner, name: string, sha256: string) {
