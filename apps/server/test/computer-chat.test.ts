@@ -1312,6 +1312,31 @@ describe('background jobs', () => {
     expect(ai.requests.at(-1)?.messages.at(-1)?.content).toContain('ask whether to run it again');
   });
 
+  it('stops a chain of jobs that start each other after ten replies, until the person writes', async () => {
+    const chat = await newChat('Ghada');
+    let { id } = await start(chat, { command: 'long 0', background: true });
+    for (let round = 1; round <= 10; round++) {
+      ai.script.push(run({ command: `long ${round}`, background: true }));
+      setJob(id, { state: 'done', code: 0, output: '' });
+      await look();
+      const { notice, answer } = await followUp(chat);
+      expect(notice).toMatchObject({ command: `long ${round - 1}` });
+      expect(notice).not.toHaveProperty('waits');
+      id = answer.tools[0]?.computer?.job?.id ?? '';
+    }
+    setJob(id, { state: 'done', code: 0, output: 'the last' });
+    const asked = ai.requests.length;
+    await look();
+    expect((await all(chat)).at(-1)?.routine).toMatchObject({ kind: 'job', command: 'long 10', waits: true });
+    expect(ai.requests).toHaveLength(asked);
+    // The person's message is answered with that result, and jobs start replies again.
+    const next = await start(chat, { command: 'long again', background: true });
+    expect(JSON.stringify(ai.requests.at(-1)?.messages)).toContain('the last');
+    setJob(next.id, { state: 'done', code: 0, output: '' });
+    await look();
+    expect((await followUp(chat)).answer.status).toBe('complete');
+  }, 60_000);
+
   it('tells each of two jobs that end together once, also when one stops as it is looked at', async () => {
     const chat = await newChat('Fares');
     ai.script.push({

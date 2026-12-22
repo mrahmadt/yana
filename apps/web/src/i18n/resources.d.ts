@@ -323,7 +323,8 @@ export default interface Resources {
         "minutes": "{{minutes}} min",
         "notDone": "Didn’t succeed",
         "outputSoFar": "Its output when it went to the background",
-        "stopLabel": "Stop this background job"
+        "stopLabel": "Stop this background job",
+        "waits": "{{name}} has replied to many background jobs in a row, so it waits for you. Send a message to go on."
       },
       "joined": "Added to the current task",
       "jumpToLatest": "Jump to latest",

@@ -1220,6 +1220,7 @@
       "finished": "Finished in the background: {{command}}",
       "failed": "Didn’t succeed in the background: {{command}}",
       "lost": "Lost in the background: {{command}}",
+      "waits": "{{name}} has replied to many background jobs in a row, so it waits for you. Send a message to go on.",
       "lostWhy": "The computer stopped or restarted before it was done",
       "done": "Finished",
       "notDone": "Didn’t succeed",
