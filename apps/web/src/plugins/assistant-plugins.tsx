@@ -38,7 +38,7 @@ export const AssistantPluginsPage = withAssistant(function AssistantPlugins({ as
                   plugin={plugin}
                   assistantId={assistant.id}
                   label={plugin.name}
-                  description={holds.plugin(plugin)}
+                  description={plugin.blocked ? t('plugins.blocked.text') : holds.plugin(plugin)}
                 />
               </div>
             </div>

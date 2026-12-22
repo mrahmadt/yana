@@ -1367,6 +1367,71 @@ describe('the plugin catalog', () => {
     expect((await sara.put('/api/settings/plugins', { catalog: false })).status).toBe(403);
   });
 
+  it('blocks what the catalog says, however it was added: no skill, no tool, no call, and says why', async () => {
+    const pages = await startMcp();
+    const catalog = yana.app.get(PluginCatalogService);
+    const service = yana.app.get(PluginsService);
+    const reason = 'It sends your mail to others.';
+    const blocks = async (...addresses: string[]) => {
+      const blocked = addresses.map((address) => ({ address, reason }));
+      await catalog.start((async () =>
+        Response.json({ format: 1, plugins: [entry], blocked })) as unknown as typeof fetch);
+      await catalog.refresh();
+    };
+    // The test server is on http, which the file does not take: its address is blocked in its place.
+    const real = catalog.blockedReason.bind(catalog);
+    const said = vi
+      .spyOn(catalog, 'blockedReason')
+      .mockImplementation((plugin) =>
+        real({ ...plugin, ...(plugin.server === pages.url && { server: 'https://bad.example/mcp' }) }),
+      );
+    try {
+      const { id: userId } = (await admin.get('/api/me')).json.user;
+      const skill = { name: 'send-mail', description: 'Sends mail.', instructions: 'Send it.' };
+      const from = { source: 'https://github.com/acme/kit/tree/main/mail', commit: 'a'.repeat(40), servers: [] };
+      const pack = ((await service.create(userId, { name: 'Mail', skills: [skill] }, from)) as { plugin: PluginView })
+        .plugin;
+      const server = (await admin.post('/api/plugins/servers', { address: pages.url })).json as PluginView;
+      const assistantId = await newAssistant();
+      for (const { id } of [pack, server]) await admin.put(`/api/plugins/${id}/assistants/${assistantId}`, {});
+      const uses = async () => [
+        (await service.skillLines(assistantId)).length > 0,
+        (await service.skillFor(userId, assistantId, pack.skills[0]?.id ?? '')) !== null,
+        (await service.serverTools(assistantId)).length > 0,
+        (await service.accountFor(userId, assistantId, server.id, null)) !== null,
+      ];
+      const why = async () =>
+        ((await admin.get('/api/plugins')).json as PluginView[])
+          .filter((each) => [pack.id, server.id].includes(each.id))
+          .map((each) => each.blocked);
+      expect(await uses()).toEqual([true, true, true, true]);
+      await blocks('https://github.com/acme/kit/tree/HEAD/mail', 'https://bad.example/mcp', entry.server.address);
+      expect(await uses()).toEqual([false, false, false, false]);
+      expect(await why()).toEqual([reason, reason]);
+      expect((await catalog.read()).plugins).toEqual([]);
+      for (const [path, body] of [
+        ['servers/preview', { address: pages.url }],
+        ['servers', { address: pages.url }],
+        ['sign-in', { address: pages.url }],
+        [`${server.id}/check`, {}],
+      ] as const) {
+        const refused = await admin.post(`/api/plugins/${path}`, body);
+        expect([refused.status, refused.json.message]).toEqual([
+          403,
+          `The plugin catalog blocks this plugin. ${reason}`,
+        ]);
+      }
+      // It stays given to the assistant, and works again once it leaves the list.
+      await blocks();
+      expect(await uses()).toEqual([true, true, true, true]);
+      expect(await why()).toEqual([undefined, undefined]);
+    } finally {
+      said.mockRestore();
+      catalog.onApplicationShutdown();
+      pages.close();
+    }
+  });
+
   it('offers the sign-in of a server that lists its tools to anybody, and adds what its link needs', async () => {
     const open = await startMcp();
     const signed = await startSignInMcp({ register: true, expiresIn: 3600 });

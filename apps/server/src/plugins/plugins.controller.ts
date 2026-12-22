@@ -158,6 +158,7 @@ export class PluginsController {
   private addressOf(text: string): string {
     const url = serverAddress(text, this.loopback);
     if (!url) throw new BadRequestException('Enter the server’s address, starting with https://.');
+    this.plugins.refuseBlocked({ server: url.href });
     return url.href;
   }
 
@@ -368,6 +369,7 @@ export class PluginsController {
     const picked = at.commit || at.name ? at : null;
     const read = await fromGitHub(address, (parsed) => previewGitHub(parsed, picked, this.gitHub));
     if ('plugins' in read) return read;
+    this.plugins.refuseBlocked({ source: read.source });
     return {
       ...read,
       skills: read.skills.map((skill) => ({
@@ -383,6 +385,7 @@ export class PluginsController {
   async gitHubAdd(@Req() request: AuthedRequest, @Body() body: unknown): Promise<PluginView> {
     const input = parseBody(GitHubAddSchema, body);
     const read = await fromGitHub(input.address, (parsed) => readGitHub(parsed, input, this.gitHub));
+    this.plugins.refuseBlocked({ source: read.source });
     return answer(
       await this.plugins.create(
         userOf(request),
