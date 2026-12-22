@@ -3490,8 +3490,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       run.chatId,
       run.assistantId,
     );
-    // In a group's chat, a turn has the assistant's own instructions and the web. Its memory, open work, routines,
-    // files, vault, computer, places, cards and asks are not there yet: each comes with its step.
+    // In a group's chat, a turn has the assistant's own instructions, memory, open work and skills, and the web. Its
+    // routines, files, vault, computer, places, cards and asks of its team are not there.
     const group = run.groupId ? await this.groupOf(run.groupId) : null;
     const multiplier = await this.multiplier(run.chatId, run.model.ref);
     const cost = (text: string) => Math.ceil(rawTokens(text) * multiplier);
@@ -3587,13 +3587,16 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const recent = webReferences(before);
     // What the person wrote since the last reply: what memory looks for.
     const lastReply = before.findLastIndex((row) => row.role === 'assistant' && !row.routine);
-    const newest = before
-      .slice(lastReply + 1)
-      .filter((row) => row.role === 'user')
-      .map((row) => row.text)
-      .join('\n')
-      .slice(-4000);
-    const memory = group ? null : await this.memory.forReply(assistant.id, person.id, newest);
+    // In a group: since the member's own last reply, and not what the other members wrote; when it answers again
+    // with nothing new from the person (asked by a member, or tried again), the person's newest message.
+    const said = before.filter((row) => row.role === 'user' && !row.said);
+    const newest = (
+      said
+        .filter((row) => row.seq > (before[lastReply]?.seq ?? 0))
+        .map((row) => row.text)
+        .join('\n') || (group ? (said.at(-1)?.text ?? '') : '')
+    ).slice(-4000);
+    const memory = await this.memory.forReply(assistant.id, person.id, newest);
     const { limits } = await this.effort(assistant.effortLevel);
     // The AI's own search, when the admin turned it on and the model's route offers it.
     const searchSettings = await this.serverSettings.searchSettings();
@@ -3657,17 +3660,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       computer,
       places: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
       // Only with a window of at least OPEN_WORK_MIN_WINDOW; below it the reply is as without open work.
-      openWork:
-        !group && run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
+      openWork: run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.openWorkLines(assistant.id, zone) : undefined,
       recalled: memory?.kind === 'advanced' ? await memory.recall() : undefined,
       team:
         !group && space.mainAssistantId === assistant.id
           ? await this.asks.team(person.id, space.id, assistant.id)
           : undefined,
       skills:
-        !group && run.model.window >= OPEN_WORK_MIN_WINDOW
-          ? await this.skillList(assistant.id, run.model.window)
-          : undefined,
+        run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.skillList(assistant.id, run.model.window) : undefined,
       servers: !group && run.model.window >= OPEN_WORK_MIN_WINDOW ? await this.serverChoices(assistant.id) : undefined,
       turn: group ? await this.groupTurn(run, group.names) : undefined,
     }));
@@ -4024,7 +4024,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     // The block of the person's newest message: `stored` when an earlier try of the reply decided it, else decided here
     // from the recall (`decide`). Either gives way to the room (fewer facts, then none); the blocks of earlier
     // messages are sent as they are.
-    const own = advanced && !legacyRecall && asked !== undefined;
+    // Not in a group, where several members answer one message, each with its own memory: there a member's facts go
+    // in its own request only.
+    const own = advanced && !legacyRecall && !group && asked !== undefined;
     const stored = own ? (asked.memory ?? null) : null;
     const decide = own && stored === null;
     let candidates: Fact[] = stored ? stored.facts : decide ? recalled : [];
@@ -4055,7 +4057,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     const cardKept = kept?.aboutYou
       ? `A card for About you from the earlier attempt stays in this reply ("${kept.aboutYou.content}"): ${outcome(kept)} Do not suggest again in this reply.`
       : null;
-    const block = [legacyRecall ? newBlock(recalled) : '', retry, askedAgain, cardKept].filter(Boolean).join('\n\n');
+    const block = [legacyRecall || (advanced && group) ? newBlock(recalled) : '', retry, askedAgain, cardKept]
+      .filter(Boolean)
+      .join('\n\n');
     // The person's attached files: their content in their messages while in view, a reference line afterwards.
     const attached = await this.attachedFiles(
       run,
@@ -4249,7 +4253,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       await this.db.update(chats).set({ searchThrough: fitted.throughSeq }).where(eq(chats.id, run.chatId));
     if (assistant.chatSearch === 'semantic' && mode === 'advanced' && (summary || fitted.throughSeq))
       this.search.schedule(assistant.id);
-    // In a group, the member whose reply this is; memory has no part in a group's chat yet.
+    // In a group, the member whose reply this is; memory has no part in a group's summary.
     run.summary = {
       chatId: run.chatId,
       userId: person.id,
