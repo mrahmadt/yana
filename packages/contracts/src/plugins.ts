@@ -303,6 +303,15 @@ export type CatalogPlugin = z.output<typeof CatalogPluginSchema>;
 // `plugins` null: this server has no copy of the catalog yet. `off`: the admin turned it off.
 export type PluginCatalog = { plugins: CatalogPlugin[] | null; off?: true };
 
+// What a view in the chat shows: the plugin and tool it is of, and what the call was given and gave. The page itself is
+// GET /api/plugins/views/:id/page.
+export type PluginViewData = {
+  plugin: string;
+  tool: string;
+  input: Record<string, unknown>;
+  result: Record<string, unknown>;
+};
+
 // The admin's settings for plugins; only what is given changes. `gitHubKey` null removes the key.
 export const PluginSettingsSchema = z.object({
   catalog: z.boolean().optional(),
