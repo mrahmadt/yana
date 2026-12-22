@@ -88,6 +88,7 @@
     "open_other": "Open · {{count}}",
     "done_one": "Done · {{count}}",
     "done_other": "Done · {{count}}",
+    "addedOn": "Added {{date}}",
     "doneOn": "Done {{date}}",
     "reminder": "Reminder: <when></when>",
     "empty": "Nothing open",
@@ -1646,7 +1647,7 @@
       "backgroundHint": "For background work such as chat summaries.",
       "effortTitle": "Effort",
       "effortLevel": "Effort level",
-      "aboveHighest": "{{level}} (above this server’s highest level)"
+      "highest": "This server allows up to {{level}}."
     },
     "chatSearch": {
       "title": "Chat search",
