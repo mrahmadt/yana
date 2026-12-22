@@ -250,6 +250,22 @@ export class AiService {
     return speaker?.provider === choice.voice.provider ? choice : { kind: 'automatic' as const };
   }
 
+  // Checks the new key first, so a key that does not work leaves the connection as it was.
+  async replaceKey(id: string, apiKey: string): Promise<Connection> {
+    if (!apiKey) throw new BadRequestException('Enter the API key');
+    const { row, credential, save } = await this.credential(id);
+    if (PROVIDERS.find((item) => item.id === row.provider)?.kind !== 'api_key')
+      throw new BadRequestException('This connection has no API key');
+    const next: Credential = { ...credential(), apiKey };
+    try {
+      await listModels(next, 'chat');
+    } catch (error) {
+      throw new BadRequestException(aiErrorMessage(error));
+    }
+    await save(next);
+    return this.refresh(id);
+  }
+
   async refresh(id: string): Promise<Connection> {
     const { row, credential, save } = await this.credential(id);
     try {

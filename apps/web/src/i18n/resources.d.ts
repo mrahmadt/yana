@@ -1785,6 +1785,21 @@ export default interface Resources {
           "title": "Your models"
         },
         "noConnections": "No AI connections yet.",
+        "remove": {
+          "again": "To use it again later, connect it again.",
+          "confirm": "Remove connection",
+          "default": "The default model uses this connection. Assistants that use the default model stop answering until you choose another one. The other choices on this page go back to their defaults.",
+          "memory": "Advanced memory uses this connection too. It does not work fully until you choose its models again in Memory.",
+          "other": "Assistants and settings that use its models go back to their defaults.",
+          "title": "Remove {{name}}?"
+        },
+        "replaceKey": {
+          "action": "Replace key",
+          "confirm": "Replace key",
+          "hint": "Yana checks the new key before it saves it. The models you chose stay.",
+          "label": "New API key",
+          "title": "Replace the API key of {{name}}"
+        },
         "saveAndContinue": "Save and continue",
         "test": {
           "answered": "The model answered in {{seconds}} seconds.",

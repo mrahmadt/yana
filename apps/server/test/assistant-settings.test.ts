@@ -252,6 +252,47 @@ describe('assistant settings', () => {
     expect((await admin.put('/api/ai/defaults', defaults(null))).status).toBe(204);
   });
 
+  it('replaces an API key once the new one works, and keeps the choices of its models', async () => {
+    const keys: (string | null)[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (!request.url.startsWith('https://api.groq.com/')) return real(input, init);
+      const key = request.headers.get('authorization');
+      keys.push(key);
+      return key === 'Bearer bad-key'
+        ? Response.json({ error: { message: 'Invalid API Key' } }, { status: 401 })
+        : Response.json({ data: [{ id: 'llama-test' }] });
+    }) as typeof fetch;
+    try {
+      const groq = (await admin.post('/api/ai/connections', { provider: 'groq', apiKey: 'old-key' })).json.id;
+      const model = { connectionId: groq, model: 'llama-test' };
+      expect((await admin.patch(`/api/assistants/${assistantId}`, { model })).status).toBe(200);
+      const path = `/api/ai/connections/${groq}/key`;
+      const lastKeyUsed = async () => {
+        expect((await admin.post(`/api/ai/connections/${groq}/refresh`)).status).toBeLessThan(300);
+        return keys.at(-1);
+      };
+
+      expect((await admin.put(path, { apiKey: ' ' })).status).toBe(400);
+      expect((await admin.put(path, { apiKey: 'bad-key' })).status).toBe(400);
+      expect(await lastKeyUsed()).toBe('Bearer old-key');
+      expect((await sara.put(path, { apiKey: 'new-key' })).status).toBe(403);
+
+      const replaced = await admin.put(path, { apiKey: 'new-key' });
+      expect(replaced.status).toBe(200);
+      expect(JSON.stringify(replaced.json)).not.toContain('new-key');
+      expect(await lastKeyUsed()).toBe('Bearer new-key');
+      expect(await detail()).toMatchObject({ model });
+      // A person's own server is not a key connection.
+      expect((await admin.put(`/api/ai/connections/${second}/key`, { apiKey: 'new-key' })).status).toBe(400);
+      expect((await admin.request('DELETE', `/api/ai/connections/${groq}`)).status).toBe(204);
+      expect(await detail()).toMatchObject({ model: null });
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
   it('clears the assistants’ choices that used a removed connection', async () => {
     const model = { connectionId: second, model: 'model-b' };
     const backgroundModel = { connectionId: second, model: 'model-a' };
