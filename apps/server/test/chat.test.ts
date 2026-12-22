@@ -956,6 +956,7 @@ describe('Basic memory', () => {
     page.close();
     expect(offeredIn(ai.requests.at(-1))).toEqual([
       'about_you_suggest',
+      'file_write',
       'open_work_add',
       'open_work_update',
       'place_delete',
@@ -994,6 +995,7 @@ describe('Basic memory', () => {
     // The first request offered the tool and the guide; the next gave the model what remember did.
     expect(offeredIn(ai.requests.at(-2))).toEqual([
       'about_you_suggest',
+      'file_write',
       'open_work_add',
       'open_work_update',
       'place_delete',
@@ -1181,6 +1183,7 @@ describe('Advanced memory', () => {
     expect(lastSystem()).toContain('memory_search');
     expect(offeredIn(ai.requests.at(-1))).toEqual([
       'about_you_suggest',
+      'file_write',
       'memory_search',
       'open_work_add',
       'open_work_update',
