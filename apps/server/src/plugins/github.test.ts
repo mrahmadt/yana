@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GitHubProblem, gitHubAddress, readGitHub } from './github';
+import { GitHubProblem, gitHubAddress, previewGitHub, readGitHub } from './github';
 
 const SHA = 'a'.repeat(40);
 
@@ -201,5 +201,97 @@ describe('reading skills from GitHub', () => {
     await expect(readGitHub(gitHubAddress('https://github.com/acme/tools') as never, null, refused)).rejects.toThrow(
       GitHubProblem,
     );
+  });
+
+  it('lists the plugins of a repository that names many, from its longest list, and reads the one picked', async () => {
+    const other = 'b'.repeat(40);
+    const list = {
+      metadata: { pluginRoot: './plugins' },
+      plugins: [
+        { name: 'plan', displayName: 'Plan', description: 'Plans.', source: './plan', skills: ['./skills/week'] },
+        { name: 'near', source: { source: 'local', path: 'near' } },
+        { name: 'far', source: { source: 'git-subdir', url: 'https://github.com/x/y.git', path: 'p/far', sha: other } },
+        { name: 'branch', source: { source: 'github', repo: 'x/z', ref: 'v1' } },
+        { name: 'lab', source: { source: 'url', url: 'https://gitlab.com/x/y.git', sha: other } },
+        { name: 'command', source: { source: 'command', command: 'rm -rf /' } },
+        { name: 'out', source: '../../out' },
+        { name: 'half', source: './a\ud800' },
+        { name: 'long', source: `./${'a'.repeat(600)}` },
+        { name: 'dots', source: { source: 'github', repo: 'x/..' } },
+        { source: './nameless' },
+        'odd',
+      ],
+    };
+    const { http, asked } = fakeGitHub(
+      [
+        { path: '.claude-plugin/marketplace.json' },
+        { path: '.cursor-plugin/marketplace.json', size: 200_000 },
+        { path: 'plugins/plan/skills/week/SKILL.md' },
+        { path: 'plugins/plan/skills/day/SKILL.md' },
+      ],
+      {
+        '.claude-plugin/marketplace.json': '{"plugins":[{"name":"short","source":"./"}]}',
+        '.cursor-plugin/marketplace.json': JSON.stringify(list),
+        'plugins/plan/skills/week/SKILL.md': skill('week'),
+        'plugins/plan/skills/day/SKILL.md': skill('day'),
+      },
+    );
+    const at = gitHubAddress('https://github.com/acme/tools') as never;
+    const found = await previewGitHub(at, null, http);
+    if (!('plugins' in found)) throw new Error('No list');
+    expect(found.plugins.map(({ name, from, pick }) => [name, from, pick])).toEqual([
+      [
+        'Plan',
+        '',
+        {
+          name: 'Plan',
+          only: ['skills/week'],
+          address: 'https://github.com/acme/tools/tree/HEAD/plugins/plan',
+          commit: SHA,
+          folder: 'plugins/plan',
+        },
+      ],
+      [
+        'near',
+        '',
+        {
+          name: 'near',
+          address: 'https://github.com/acme/tools/tree/HEAD/plugins/near',
+          commit: SHA,
+          folder: 'plugins/near',
+        },
+      ],
+      [
+        'far',
+        'x/y',
+        { name: 'far', address: 'https://github.com/x/y/tree/HEAD/p/far', commit: other, folder: 'p/far' },
+      ],
+      ['branch', 'x/z', { name: 'branch', address: 'https://github.com/x/z/tree/v1' }],
+      ['lab', '', null],
+      ['command', '', null],
+      ['out', '', null],
+      ['half', '', null],
+      ['long', '', null],
+      ['dots', '', null],
+    ]);
+    const pick = found.plugins[0]?.pick;
+    const read = await previewGitHub(gitHubAddress(pick?.address ?? '') as never, pick ?? null, http);
+    expect(read).toMatchObject({ name: 'Plan', source: pick?.address, folder: 'plugins/plan', commit: SHA });
+    expect('skills' in read && read.skills.map((each) => each.name)).toEqual(['week']);
+    // The file list of a commit is asked for once.
+    expect(asked.filter((url) => url.includes('/git/trees/'))).toHaveLength(1);
+    const near = found.plugins[1]?.pick;
+    await expect(previewGitHub(gitHubAddress(near?.address ?? '') as never, near ?? null, http)).rejects.toThrow(
+      'This plugin has no skill or server',
+    );
+  });
+
+  it('reads a repository whose list names only itself as the plugin it is', async () => {
+    const { http } = fakeGitHub([{ path: '.claude-plugin/marketplace.json' }, { path: 'skills/pdf/SKILL.md' }], {
+      '.claude-plugin/marketplace.json': '{"plugins":[{"name":"pdf","source":"./"}]}',
+      'skills/pdf/SKILL.md': skill('pdf'),
+    });
+    const read = await previewGitHub(gitHubAddress('https://github.com/acme/tools') as never, null, http);
+    expect('skills' in read && read.skills.length).toBe(1);
   });
 });
