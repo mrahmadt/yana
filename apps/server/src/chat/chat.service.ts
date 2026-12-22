@@ -75,6 +75,7 @@ import {
   plugins,
   pluginToolRules,
   pluginTools,
+  pluginViews,
   type StoredRecall,
   savedReplies,
   screenPictures,
@@ -521,6 +522,7 @@ const withOutcome = (call: ToolCall, outcome: ToolOutcome): ToolCall => ({
   ...(outcome.computerFile && { computerFile: outcome.computerFile }),
   ...(outcome.computerNote && { computerNote: outcome.computerNote }),
   ...(outcome.screenPicture && { screenPicture: outcome.screenPicture }),
+  ...(outcome.pluginView && { pluginView: outcome.pluginView }),
   ...(outcome.ask && { ask: outcome.ask }),
 });
 
@@ -1560,6 +1562,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
             ),
           )
           .returning();
+        if (replaced.length) await tx.delete(pluginViews).where(eq(pluginViews.messageId, messageId));
         // Try again replaces the answer, unlike Keep going. The old copy is now the only one of its kind.
         if (replaced.length)
           await tx
@@ -3844,6 +3847,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         },
         secrets: serverSecrets,
         held: (question, call) => this.heldQuestion(run, question, call),
+        // A group's chat shows no views yet.
+        ...(!run.groupId && { keepView: (view) => this.plugins.keepView(run.id, view) }),
       });
     if (servers) run.closeServers = servers.close;
     const runTools: Record<string, RunTool> = {

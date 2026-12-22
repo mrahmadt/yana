@@ -5643,6 +5643,27 @@ a.file-row-name:hover {
   gap: var(--space-4);
 }
 
+/* The view of a server's tool in the chat: the server's page in a frame, under the plugin's name. */
+.plugin-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: var(--space-8) 0 0;
+  padding: var(--space-12);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+}
+.plugin-view iframe {
+  display: block;
+  inline-size: 100%;
+  block-size: 15rem;
+  border: 0;
+}
+.plugin-view-link {
+  overflow-wrap: anywhere;
+}
+
 /* A server tool's rule, beside it in its row. */
 .plugin-rule {
   inline-size: auto;

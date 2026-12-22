@@ -1073,6 +1073,14 @@ export default interface Resources {
         "textChange": "Changed text",
         "title": "Updates"
       },
+      "view": {
+        "failed": "The plugin’s view could not be shown.",
+        "from": "From <name>{{name}}</name>",
+        "linkText": "<name>{{name}}</name> wants to open this address in a new tab.",
+        "linkTitle": "Open this link?",
+        "open": "Open",
+        "title": "{{tool}} of {{name}}"
+      },
       "yours": {
         "none": "You have no plugin yet. Write a skill, add one from GitHub, or add a server by its address.",
         "unused": "Not used by an assistant of this space",
