@@ -1,6 +1,10 @@
 import {
   type AssistantCounts,
   type AssistantView,
+  type FileView,
+  isUnread,
+  type OpenWorkView,
+  type RoutinesView,
   type SavedReplyMark,
   type SpaceView,
   stateOf,
@@ -42,6 +46,7 @@ type AssistantContext = ShellContext & {
   chat: ReturnType<typeof useChat>;
   saved: ReturnType<typeof useSavedMarks>;
   team: Mentionable[] | undefined;
+  place: { current: number | null };
 };
 
 // An assistant: its head and tabs, and under them its chat, files, open work, routines or memory.
@@ -100,18 +105,25 @@ function AssistantFrame({
   // Load both on the same visit, but show messages only once the assistant matches the space. The chat stays loaded
   // while another tab is open.
   const chat = useChat(assistantId, space.id);
+  // Where the chat was left when another tab was opened.
+  const place = useRef<number | null>(null);
   // The screen panel: closed, open, or open for a Needs you (in control, with I'm done).
   const [screen, setScreen] = useState<null | { needsYou?: { id: string; reason: string } }>(null);
   const assistant = useQuery({
     queryKey: ['assistant', assistantId],
     queryFn: () => api<AssistantView>('GET', `/api/assistants/${assistantId}`),
   });
-  if (assistant.isPending) return <Loading shape="chat" label={t('pages.openingChat')} kite={listed?.kite} page />;
+  const base = `/s/${space.id}/a/${assistantId}`;
+  const inChat = pathname.replace(/\/$/, '') === base;
+  if (assistant.isPending)
+    return inChat ? (
+      <Loading shape="chat" label={t('pages.openingChat')} kite={listed?.kite} page />
+    ) : (
+      <Loading shape="rows" label={t('pages.openingAssistant')} page />
+    );
   if (!assistant.data || assistant.data.spaceId !== space.id)
     return <Notice tone="error">{assistant.error?.message ?? t('common.notFound')}</Notice>;
   const view = listed ?? assistant.data;
-  const base = `/s/${space.id}/a/${view.id}`;
-  const inChat = pathname.replace(/\/$/, '') === base;
   const words =
     activityWords(stateOf(view.newest)) ??
     (view.isMain ? t('pages.yourMain') : view.about.trim().split('\n')[0]?.trim() || null);
@@ -171,7 +183,12 @@ function AssistantFrame({
             </Link>
           </div>
         </div>
-        <Tabs base={base} assistant={view} memory={context.me.memoryMode !== 'off'} />
+        <Tabs
+          base={base}
+          assistant={view}
+          memory={context.me.memoryMode !== 'off'}
+          news={!inChat && isUnread(view.newest, view.read, view.routineSeq)}
+        />
       </header>
       {view.computerOn && screen && (
         <Suspense fallback={null}>
@@ -186,17 +203,33 @@ function AssistantFrame({
       )}
       <OpenScreen.Provider value={view.computerOn ? (needsYou) => setScreen({ needsYou }) : null}>
         <div className={inChat ? 'assistant-chat' : 'assistant-tab'}>
-          <Outlet context={{ ...context, assistant: view, chat, saved, team } satisfies AssistantContext} />
+          <Outlet context={{ ...context, assistant: view, chat, saved, team, place } satisfies AssistantContext} />
         </div>
       </OpenScreen.Provider>
     </>
   );
 }
 
-// The lists whose length a tab shows.
-const COUNTED = ['files', 'open-work', 'routines'];
+// The number a tab shows, from the list its page has read.
+function countOf(key: unknown, data: unknown): Partial<AssistantCounts> | null {
+  if (key === 'files') return { files: (data as FileView[]).length };
+  if (key === 'open-work')
+    return { openWork: (data as OpenWorkView).items.filter((item) => item.status === 'open').length };
+  if (key === 'routines') return { routines: (data as RoutinesView).routines.length };
+  return null;
+}
 
-function Tabs({ base, assistant, memory }: { base: string; assistant: AssistantView; memory: boolean }) {
+function Tabs({
+  base,
+  assistant,
+  memory,
+  news,
+}: {
+  base: string;
+  assistant: AssistantView;
+  memory: boolean;
+  news: boolean;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const counts = useQuery({
@@ -204,14 +237,18 @@ function Tabs({ base, assistant, memory }: { base: string; assistant: AssistantV
     queryFn: () => api<AssistantCounts>('GET', `/api/assistants/${assistant.id}/counts`),
     refetchOnMount: 'always',
   }).data;
-  // One of the lists was read again, as after an upload or a delete: so are the numbers.
+  // One of the lists was read again, as after an upload or a delete: its number follows.
   useEffect(
     () =>
       client.getQueryCache().subscribe((event) => {
-        const { queryKey } = event.query;
-        if (event.type !== 'updated' || event.action.type !== 'success') return;
-        if (COUNTED.includes(String(queryKey[0])) && queryKey.includes(assistant.id))
-          void client.invalidateQueries({ queryKey: ['assistant-counts', assistant.id] });
+        const { queryKey, state } = event.query;
+        if (event.type !== 'updated' || event.action.type !== 'success' || !queryKey.includes(assistant.id)) return;
+        const count = countOf(queryKey[0], state.data);
+        if (count)
+          client.setQueryData<AssistantCounts>(
+            ['assistant-counts', assistant.id],
+            (old) => old && { ...old, ...count },
+          );
       }),
     [client, assistant.id],
   );
@@ -235,6 +272,12 @@ function Tabs({ base, assistant, memory }: { base: string; assistant: AssistantV
         <NavLink key={path} to={`${base}${path}`} end className="page-tab">
           <Icon size={16} aria-hidden="true" />
           {label}
+          {path === '' && news && (
+            <>
+              <span className="unread-dot" aria-hidden="true" />
+              <span className="visually-hidden">{t('sidebar.state.newReply')}</span>
+            </>
+          )}
           {Boolean(count) && <span className="page-tab-count">{count}</span>}
         </NavLink>
       ))}
@@ -244,7 +287,7 @@ function Tabs({ base, assistant, memory }: { base: string; assistant: AssistantV
 
 export function AssistantChatPage() {
   const { t } = useTranslation();
-  const { assistant, chat, saved, team } = useOutletContext<AssistantContext>();
+  const { assistant, chat, saved, team, place } = useOutletContext<AssistantContext>();
   return (
     <>
       {saved.isError && !saved.data && (
@@ -255,7 +298,7 @@ export function AssistantChatPage() {
           </Button>
         </Notice>
       )}
-      <ChatView assistant={assistant} marks={saved.data} chat={chat} team={team} />
+      <ChatView assistant={assistant} marks={saved.data} chat={chat} team={team} place={place} />
     </>
   );
 }

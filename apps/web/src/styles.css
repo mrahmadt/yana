@@ -2012,6 +2012,10 @@ a {
   list-style: none;
 }
 
+.starters.away {
+  visibility: hidden;
+}
+
 .starter {
   display: flex;
   align-items: flex-start;
@@ -2061,6 +2065,10 @@ a {
   .starters {
     gap: var(--space-8);
     padding: 0;
+  }
+
+  .starters.away {
+    display: none;
   }
 
   .starter {
@@ -2579,6 +2587,12 @@ a {
 
 .reply-sources .source-chip:hover {
   background: var(--color-subtle);
+}
+
+@media (pointer: coarse) {
+  .reply-sources .source-chip {
+    min-block-size: var(--control-touch-target);
+  }
 }
 
 .reply-sources ol[hidden] {
