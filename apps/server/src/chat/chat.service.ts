@@ -3851,9 +3851,20 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           },
           allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
           replyId: run.id,
+          computer: Boolean(run.choices.computer),
         }))),
       ...(run.choices.computer &&
         computerTools({
+          ...(run.choices.vault && {
+            logins: await this.vault.logins({
+              userId: person.id,
+              spaceId: space.id,
+              assistantId: assistant.id,
+              assistantName: assistant.name,
+              hide: vaultHide,
+              replyId: run.id,
+            }),
+          }),
           computers: this.computers,
           assistantId: assistant.id,
           workflowId: run.workflowId,

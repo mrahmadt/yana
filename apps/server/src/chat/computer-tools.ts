@@ -9,6 +9,7 @@ import {
   type RunResult,
 } from '../computers/client';
 import type { ComputersService } from '../computers/computers.service';
+import type { LoginFill, LoginFills } from '../vault/tools';
 import type { RunTool, ToolOutcome } from './tools';
 
 const HOME = '/home/yana';
@@ -34,7 +35,7 @@ export const computerGuide = (screen: boolean, vault = false) =>
   (screen ? COMPUTER_GUIDE.replace(NO_SCREEN, SCREEN_GUIDE) : COMPUTER_GUIDE) + (vault ? `\n${VARIABLES_GUIDE}` : '');
 // Said where the vault's tools are offered: there the commands get its variables.
 const VARIABLES_GUIDE =
-  '- Commands have the vault’s command variables in their environment, as $NAME; vault_list names them. A value shows as [hidden] in results: use it, do not print it. sudo drops them: pass them with sudo -E.';
+  '- Commands have the vault’s command variables in their environment, as $NAME; vault_list names them. A value shows as [hidden] in results: use it, do not print it. sudo drops them: pass them with sudo -E.\n- To sign in to a site, find its login with vault_list and fill its fields with fill_login steps of browser_act: Yana types the saved user name and password, which you never see. Never ask the person for a password, and never type one with fill or type. If a fill is refused because the page is on another site, do not sign in there another way: tell the person.';
 const NO_SCREEN =
   '- You cannot see its screen; when a step needs the person on the computer, or the browser tools cannot do it, call computer_needs_you. ';
 const SCREEN_GUIDE =
@@ -97,6 +98,8 @@ export function computerTools(options: {
   used: (text: string) => void;
   // Takes the space's vault values out of what the page shows.
   hide: (text: string) => string;
+  // The vault's logins, for fill_login steps; absent where the vault's tools are not offered.
+  logins?: LoginFills;
   // The vault's variables for a command, read as it starts; their values are hidden in the reply from then on.
   env?: () => Promise<Record<string, string>>;
   // The screen tools, for a model that sees pictures in a tool's result: keeps a picture with the reply, by its id.
@@ -483,9 +486,9 @@ export function computerTools(options: {
   };
   const stepInput = z.object({
     kind: z
-      .enum(['click', 'fill', 'type', 'press', 'upload', 'answer'])
+      .enum(['click', 'fill', 'type', 'press', 'upload', 'answer', 'fill_login'])
       .describe(
-        'click: a real mouse click on the element (also ticks a checkbox or picks a radio button). fill: replaces the text of a field, or picks the option with that label in a dropdown. type: clicks into the field and types key by key, for fields that ignore fill (code boxes, search boxes that suggest as you type). press: a key on the focused element, as Enter, Escape, Tab, Control+a. upload: attaches files of your computer to a file field (never click a file field). answer: answers the question the page asks in its own dialog.',
+        'fill_login: fills a field from a login saved in the vault, which you never see: give ref, login and field. Use it for every user name and password of a saved login. click: a real mouse click on the element (also ticks a checkbox or picks a radio button). fill: replaces the text of a field, or picks the option with that label in a dropdown. type: clicks into the field and types key by key, for fields that ignore fill (code boxes, search boxes that suggest as you type). press: a key on the focused element, as Enter, Escape, Tab, Control+a. upload: attaches files of your computer to a file field (never click a file field). answer: answers the question the page asks in its own dialog.',
       ),
     ref: z
       .string()
@@ -497,6 +500,11 @@ export function computerTools(options: {
     key: z.string().optional().describe('For press.'),
     paths: z.array(z.string()).optional().describe('For upload: one to 10 files on your computer, as ~/photo.jpg.'),
     choice: z.enum(['ok', 'cancel']).optional().describe('For answer: ok or cancel.'),
+    login: z.string().optional().describe('For fill_login: the login’s id or title from vault_list.'),
+    field: z
+      .string()
+      .optional()
+      .describe('For fill_login: username, password, or the label of one of the login’s other fields.'),
   });
   const browserActInput = z.object({
     steps: z.array(stepInput).min(1).max(24).describe('One to 24 steps, done in order.'),
@@ -525,6 +533,8 @@ export function computerTools(options: {
           files.length > 2 ? `${files.length} files` : files.map((file) => clean(options.hide(file))).join(', ');
         return `uploaded ${shown || 'files'} to ${target || step.ref ? named(target, step) : 'the file field'}`;
       }
+      case 'fill_login':
+        return `filled ${named(target, step)} from ${clean(options.hide(step.login ?? 'the vault'))}`;
       case 'answer': {
         const given =
           step.choice === 'ok' && step.text !== undefined ? quote(step.text) : step.choice === 'ok' ? 'OK' : 'Cancel';
@@ -547,7 +557,7 @@ export function computerTools(options: {
     request: BrowserRequest,
     context: Parameters<RunTool['run']>[1],
     lines: { pending: string; failed: string },
-    done: (answer: BrowserAnswer, handedBack: boolean) => ToolOutcome,
+    done: (answer: BrowserAnswer, handedBack: boolean) => ToolOutcome | Promise<ToolOutcome>,
   ): Promise<ToolOutcome> {
     const failed = (error: string, summary = `${lines.failed}: ${clean(options.hide(error))}`): ToolOutcome => ({
       output: { error },
@@ -722,14 +732,57 @@ export function computerTools(options: {
         'Acts on the page in front in your computer’s Chrome, by the element numbers of your last read: one to 24 steps in order, then the page after them. Read before you act. Each number is checked first: if the page no longer has it, nothing is done and you get the page as it is now. If a step failed in a way that may have done something, the result says so: look before going on, and never repeat steps that may have been done.',
       input: browserActInput,
       pending: 'Working on the page…',
+      // A login that asks each time: the person allows the sign-in on a card first.
+      approval: (value) => {
+        const parsed = browserActInput.safeParse(value);
+        if (!parsed.success || !options.logins) return null;
+        const fills = parsed.data.steps.filter((step) => step.kind === 'fill_login');
+        return fills.length ? options.logins.card(fills, parsed.data.steps.length) : null;
+      },
       run: (value, context) =>
-        inQueue(() => {
+        inQueue(async () => {
           const { steps } = browserActInput.parse(value);
+          // The values of fill_login steps come from the vault here; the model wrote only the login and the field.
+          const fills = new Map<Step, LoginFill>();
+          const wanted = steps.filter((step) => step.kind === 'fill_login');
+          if (wanted.length) {
+            const refused = (error: string): ToolOutcome => ({
+              output: { error },
+              status: 'failed',
+              summary: `${stepsLine(steps, [])}: not done`,
+            });
+            if (!options.logins)
+              return refused('The vault is not available in this chat, so fill_login cannot be used.');
+            if (wanted.some((step) => !step.ref || !step.login?.trim() || !step.field?.trim()))
+              return refused('A fill_login step needs ref, login and field. Nothing was done.');
+            const opened = await options.logins.open(wanted, steps.length);
+            if ('error' in opened) return refused(opened.error);
+            wanted.forEach((step, index) => {
+              const fill = opened.fills[index] as LoginFill;
+              fills.set(step, fill);
+              // The lines name the login by its title.
+              step.login = fill.title;
+            });
+          }
+          const sent = steps.map((step) => {
+            const fill = fills.get(step);
+            return fill
+              ? { kind: 'secret', ref: step.ref, value: fill.value, sites: fill.sites, hidden: fill.hidden }
+              : step;
+          });
+          const typed = async (answer: BrowserAnswer) => {
+            const where = URL.parse(answer.url ?? '')?.host.replace(/^www\./, '') || 'a page';
+            for (const step of steps.slice(0, answer.completed ?? 0)) {
+              const fill = fills.get(step);
+              if (fill) await options.logins?.used(fill, where).catch(() => {});
+            }
+          };
           return browserOne(
-            { tool: 'act', steps: steps as BrowserStep[] },
+            { tool: 'act', steps: sent as BrowserStep[] },
             context,
             { pending: 'Working on the page…', failed: stepsLine(steps, []) },
-            (answer, handedBack) => {
+            async (answer, handedBack) => {
+              if (!handedBack) await typed(answer);
               if (handedBack)
                 return {
                   output: {
