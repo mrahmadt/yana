@@ -1,4 +1,4 @@
-import type { AssistantView, FileNotice, FileView } from '@app/contracts';
+import type { AssistantView, FileNotice, FileView, GroupView } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -12,13 +12,17 @@ import { Button, Notice } from '../components/ui';
 import { formatBytes, formatDate } from '../i18n/format';
 import { FileThumb } from './files';
 
-// What Files tells the person at the end of an assistant's chat: its files reached 100 MB, or which it has not used
-// for 3 months. Read when the chat opens, when the server says they changed, and when the event stream starts again.
+// What Files tells the person at the end of an assistant's chat, or of a group's: its files reached 100 MB, or which
+// it has not used for 3 months. Read when the chat opens, when the server says they changed, and when the event
+// stream starts again.
 export function FileNotices({
   assistant,
+  group = false,
   onFileDeleted,
 }: {
-  assistant: AssistantView;
+  // Whose files: the assistant, or the group (`group`).
+  assistant: Pick<AssistantView | GroupView, 'id' | 'name' | 'spaceId'>;
+  group?: boolean;
   // A file was deleted: the chat reads its messages again, so that their cards show it removed.
   onFileDeleted?: () => void;
 }) {
@@ -28,7 +32,7 @@ export function FileNotices({
   const key = ['notices', assistant.id];
   const notices = useQuery({
     queryKey: key,
-    queryFn: () => api<FileNotice[]>('GET', `/api/assistants/${assistant.id}/notices`),
+    queryFn: () => api<FileNotice[]>('GET', `/api/${group ? 'groups' : 'assistants'}/${assistant.id}/notices`),
   });
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +45,7 @@ export function FileNotices({
       onOpen: reload,
       onEvent: (event) => {
         if (event.type === 'notices' && event.assistantId === assistant.id) reload();
+        if (event.type === 'group-files' && event.groupId === assistant.id) reload();
       },
     });
   }, [assistant.id]);
@@ -63,12 +68,13 @@ export function FileNotices({
           key={notice.id}
           notice={notice}
           name={assistant.name}
+          group={group}
           busy={busy}
           error={error}
           onClose={() => void close(notice)}
           onReview={async () => {
             await close(notice);
-            navigate(`/s/${assistant.spaceId}/a/${assistant.id}/files`);
+            navigate(`/s/${assistant.spaceId}/${group ? 'g' : 'a'}/${assistant.id}/files`);
           }}
           onKeep={(file) =>
             void act(file.id, async () => {
@@ -82,7 +88,7 @@ export function FileNotices({
       <ConfirmDialog
         open={deleting !== null}
         title={t('files.deleteTitle', { name: deleting?.file.name ?? '' })}
-        body={<p>{t('files.deleteBody', { assistant: assistant.name })}</p>}
+        body={<p>{group ? t('files.groupDeleteBody') : t('files.deleteBody', { assistant: assistant.name })}</p>}
         confirmLabel={t('files.deleteConfirm')}
         busy={deleting !== null && busy === deleting.file.id}
         onClose={() => setDeleting(null)}
@@ -135,6 +141,7 @@ export async function deleteFromCard(
 export function FileNoticeCard({
   notice,
   name,
+  group = false,
   busy,
   error,
   onReview,
@@ -144,6 +151,7 @@ export function FileNoticeCard({
 }: {
   notice: FileNotice;
   name: string;
+  group?: boolean;
   busy: string | null;
   error: string | null;
   onReview: () => void;
@@ -170,7 +178,7 @@ export function FileNoticeCard({
     );
   return (
     <Notice>
-      <p className="label">{t('files.notices.unused', { name })}</p>
+      <p className="label">{t(group ? 'files.notices.groupUnused' : 'files.notices.unused', { name })}</p>
       <ul className="notice-files">
         {notice.files.map((file) => (
           <li key={file.id} className="notice-file">
@@ -211,7 +219,9 @@ export function FileNoticeCard({
           </li>
         ))}
       </ul>
-      <p className="supporting">{t('files.notices.unusedHelp', { name })}</p>
+      <p className="supporting">
+        {group ? t('files.notices.groupUnusedHelp') : t('files.notices.unusedHelp', { name })}
+      </p>
       {error && <p className="field-error">{error}</p>}
       <div className="row">
         <button type="button" className="button quiet" disabled={closing} onClick={onClose}>
