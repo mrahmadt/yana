@@ -572,7 +572,7 @@ export class VaultTools {
                       : await this.postalOf(options.spaceId, details.contactId);
         if (!value)
           return {
-            error: `${name} has no ${CARD_WORDS[detail]}${detail === 'postal_code' ? ': it has no billing contact with one' : ''}. Nothing was typed. ${detail === 'cvc' ? 'Try again: the person can type it in the chat’s own box.' : 'Ask the person, or fill the other boxes only.'}`,
+            error: `${name} has no ${CARD_WORDS[detail]}${detail === 'postal_code' ? ': it has no billing contact with one' : ''}. Nothing was typed. ${detail === 'cvc' ? 'Try again: Yana asks the person for it. Never ask for it yourself.' : 'Ask the person, or fill the other boxes only.'}`,
             line: `Couldn’t fill in ${name}: it has no ${CARD_WORDS[detail]}`,
           };
         fills.push({
@@ -1070,7 +1070,7 @@ export class VaultTools {
                 ...(details.name && { name: details.name }),
                 securityCode: details.cvc
                   ? 'saved'
-                  : 'not saved: the person is asked for it in the chat when you fill in the card',
+                  : 'not saved: Yana asks the person for it when you fill in the card; never ask for it yourself',
                 ...(postal.has(row.id) && { postalCode: true }),
               };
             });
