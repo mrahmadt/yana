@@ -207,6 +207,14 @@ export function ChatView({
       </p>
     ) : null;
   };
+  // In a group, a failed reply can be tried again while it answers the person's newest message, no one is writing, and
+  // its writer, still a member, has no newer reply: the new answer comes at the end.
+  const retryable = (reply: ChatMessage) =>
+    !writing &&
+    labelOf(reply.assistantId) !== undefined &&
+    !chat.messages.some(
+      (message) => message.seq > reply.seq && (message.role === 'user' || message.assistantId === reply.assistantId),
+    );
   const writerName = (id: string | null | undefined) => labelOf(id) ?? t('groups.formerMember');
   // A sentence about a reply's writer, or the one for a writer that is no longer in the group.
   const replyToLabel = (id: string | null | undefined) => {
@@ -306,7 +314,8 @@ export function ChatView({
   const lastReply = (() => {
     if (!group || onItsWay) return null;
     const replies = chat.messages.slice(chat.messages.findLastIndex((message) => message.role === 'user') + 1);
-    const last = replies[GROUP_REPLIES_MAX - 1];
+    // Not once a reply was tried again after it.
+    const last = replies.length === GROUP_REPLIES_MAX ? replies.at(-1) : undefined;
     return last && last.status !== 'streaming' ? last.id : null;
   })();
   // A message on its way to a group that names no one and answers no reply: Yana is choosing who answers it.
@@ -725,12 +734,12 @@ export function ChatView({
                                     name={group ? writerName(message.assistantId) : ownerName}
                                     current={message === newest && !onItsWay}
                                     onRetry={
-                                      !group && message === newest && !chat.busy
+                                      (group ? retryable(message) : message === newest) && !chat.busy
                                         ? () => void chat.retry(message)
                                         : undefined
                                     }
                                     onKeepGoing={
-                                      !group && message === newest && message.continuable
+                                      message === newest && message.continuable
                                         ? () => void chat.keepGoing(message)
                                         : undefined
                                     }
