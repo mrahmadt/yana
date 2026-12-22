@@ -2659,6 +2659,10 @@
       "from": "From <name>{{name}}</name>",
       "title": "{{tool}} of {{name}}",
       "failed": "The plugin’s view could not be shown.",
+      "ask": "<name>{{name}}</name> wants to use {{tool}}",
+      "askOn": "<name>{{name}}</name> wants to use {{tool}} on {{account}}",
+      "alwaysText": "Always allow also lets your assistants use this tool without asking. You can change this in Plugins.",
+      "again": "You allowed this tool. It asks again because it can change something and you have not just pressed anything in the view.",
       "linkTitle": "Open this link?",
       "linkText": "<name>{{name}}</name> wants to open this address in a new tab.",
       "open": "Open"
@@ -2673,6 +2677,7 @@
       "more": "The server has more tools than Yana reads; the first {{count}} are listed.",
       "notReviewed": "Yana has not reviewed this server. Its tools ask you first each time, until you allow them.",
       "noTools": "This server has no tools.",
+      "onlyViews": "Only the plugin’s own views use it.",
       "readOnly": "Says it only reads.",
       "leftOut": "Not offered to assistants:",
       "tools": "Tools",

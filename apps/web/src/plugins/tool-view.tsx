@@ -1,4 +1,4 @@
-import type { PluginViewData } from '@app/contracts';
+import { isCommandDraft, type PluginViewData, type ViewCallAnswer, type ViewCallInput } from '@app/contracts';
 import {
   AppBridge,
   type McpUiHostContext,
@@ -6,10 +6,13 @@ import {
   PostMessageTransport,
 } from '@modelcontextprotocol/ext-apps/app-bridge';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { Hand } from 'lucide-react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { ApiError, api } from '../api';
+import { ApiError, api, errorText } from '../api';
 import { ConfirmDialog } from '../components/overlay';
+import { Button } from '../components/ui';
+import { PutInBox } from './put-in-box';
 
 // A view is as tall as it says, up to this; a taller one scrolls in its frame.
 const HEIGHT_MAX = 480;
@@ -57,8 +60,28 @@ function surroundings(): McpUiHostContext {
   };
 }
 
+// A tool that the view wants to use, as the card asks for it; `answer`: null for no.
+type Ask = {
+  tool: string;
+  detail: string;
+  account?: string;
+  again?: true;
+  onlyViews?: true;
+  answer: (allow: 'once' | 'always' | null) => void;
+};
+
+// Whether the person has pressed something in the view in the last seconds. The press that opened the chat does not
+// count: the view is not in use yet.
+const pressedIn = (frame: HTMLIFrameElement) =>
+  navigator.userActivation?.isActive !== false && document.activeElement === frame;
+// The longest message a view may suggest.
+const MESSAGE_MAX = 4_000;
+// The most calls of a view that wait for the one before them: one that asks on a timer must not pile them up.
+const CALLS_WAITING_MAX = 10;
+
 // The view of a server's tool under its line: the server's own page, sealed in a frame, with the plugin's name around
-// it. It only shows: it calls no tool. Without it, the reply's text is there.
+// it. It calls tools of its own server, by their rules, and may suggest a message. Without it, the reply's text is
+// there.
 export default function ToolView({ id }: { id: string }) {
   const { t } = useTranslation();
   const view = useQuery({
@@ -81,6 +104,8 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
   const [link, setLink] = useState<string | null>(null);
   // Whether the view may ask to open a link: one at a time, and no more once the person said no.
   const mayAsk = useRef(true);
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const putInBox = useContext(PutInBox);
   const fail = useRef(onFail);
   fail.current = onFail;
   useEffect(() => {
@@ -89,7 +114,7 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
     const bridge = new AppBridge(
       null,
       { name: 'Yana', version: '1' },
-      { openLinks: {} },
+      { openLinks: {}, serverTools: {}, message: { text: {} } },
       { hostContext: surroundings() },
     );
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -111,9 +136,59 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
     bridge.onopenlink = async ({ url }) => {
       const address = URL.parse(url);
       if (address?.protocol !== 'https:' && address?.protocol !== 'http:') return { isError: true };
-      if (!mayAsk.current || navigator.userActivation?.isActive === false) return { isError: true };
+      if (!mayAsk.current || !pressedIn(element)) return { isError: true };
       mayAsk.current = false;
       setLink(address.href);
+      return {};
+    };
+    // One call at a time, so that one card asks at a time. A tool the person refused is not asked for again.
+    const refused = new Set<string>();
+    let leave = () => {};
+    const call = async (tool: string, args: Record<string, unknown>) => {
+      const send = (more: Pick<ViewCallInput, 'allow' | 'pressed'>) =>
+        api<ViewCallAnswer>('POST', `/api/plugins/views/${id}/call`, { tool, arguments: args, ...more });
+      const no = new Error('The person did not allow this.');
+      if (ended || refused.has(tool)) throw no;
+      let answer = await send({ pressed: pressedIn(element) });
+      if ('ask' in answer) {
+        const wants = answer.ask;
+        const allow = await new Promise<'once' | 'always' | null>((resolve) => {
+          leave = () => resolve(null);
+          if (ended) leave();
+          else setAsk({ ...wants, tool, detail: JSON.stringify(args), answer: resolve });
+        });
+        setAsk(null);
+        if (!allow) {
+          refused.add(tool);
+          throw no;
+        }
+        answer = await send({ allow });
+      }
+      if ('ask' in answer) throw no;
+      return answer.result;
+    };
+    let last: Promise<unknown> = Promise.resolve();
+    let waiting = 0;
+    bridge.oncalltool = ({ name, arguments: args = {} }) => {
+      const failed = (text: string) => ({ isError: true, content: [{ type: 'text' as const, text }] });
+      if (waiting >= CALLS_WAITING_MAX) return Promise.resolve(failed('Too many calls are waiting.'));
+      waiting++;
+      const next = last
+        .then(() => call(name, args))
+        .catch((error) => failed(errorText(error)))
+        .finally(() => waiting--);
+      last = next;
+      return next as ReturnType<NonNullable<AppBridge['oncalltool']>>;
+    };
+    // Put in the message box, for the person to send; never a command of the chat.
+    bridge.onmessage = async ({ content }) => {
+      const text = content
+        .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+        .join('\n')
+        .trim();
+      if (!text || text.length > MESSAGE_MAX || isCommandDraft(text) || !putInBox || !pressedIn(element))
+        return { isError: true };
+      putInBox(text);
       return {};
     };
     const loaded = () => {
@@ -133,13 +208,14 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
     dark.addEventListener('change', changed);
     return () => {
       ended = true;
+      leave();
       clearTimeout(timer);
       element.removeEventListener('load', loaded);
       themes.disconnect();
       dark.removeEventListener('change', changed);
       void bridge.close();
     };
-  }, [id, data]);
+  }, [id, data, putInBox]);
   const name = <bdi />;
   return (
     <figure className="plugin-view">
@@ -153,6 +229,7 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
         referrerPolicy="no-referrer"
         loading="lazy"
       />
+      <div role="status">{ask && <AskCard name={data.plugin} ask={ask} />}</div>
       <ConfirmDialog
         open={link !== null}
         title={t('plugins.view.linkTitle')}
@@ -176,5 +253,45 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
         onClose={() => setLink(null)}
       />
     </figure>
+  );
+}
+
+// Under the view, not over the chat: a view may ask as soon as its chat opens.
+function AskCard({ name, ask }: { name: string; ask: Ask }) {
+  const { t } = useTranslation();
+  const titleId = useId();
+  return (
+    <section className="approval-card" aria-labelledby={titleId}>
+      <div className="approval-head">
+        <Hand size={18} className="approval-icon" aria-hidden="true" />
+        <div className="approval-text">
+          <p className="approval-title" id={titleId}>
+            <Trans
+              i18nKey={ask.account ? 'plugins.view.askOn' : 'plugins.view.ask'}
+              values={{ name, tool: ask.tool, account: ask.account }}
+              components={{ name: <bdi /> }}
+            />
+          </p>
+          {ask.detail !== '{}' && (
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: a long one scrolls, also with the keyboard.
+            <p className="supporting plugin-view-detail" dir="ltr" tabIndex={0}>
+              {ask.detail}
+            </p>
+          )}
+          {ask.again ? (
+            <p className="supporting">{t('plugins.view.again')}</p>
+          ) : (
+            !ask.onlyViews && <p className="supporting">{t('plugins.view.alwaysText')}</p>
+          )}
+        </div>
+      </div>
+      <div className="approval-actions">
+        <Button variant="primary" onClick={() => ask.answer('once')}>
+          {t('chat.approval.allow')}
+        </Button>
+        {!ask.again && <Button onClick={() => ask.answer('always')}>{t('chat.approval.always')}</Button>}
+        <Button onClick={() => ask.answer(null)}>{t('chat.approval.deny')}</Button>
+      </div>
+    </section>
   );
 }
