@@ -9,7 +9,7 @@ import {
   type RunResult,
 } from '../computers/client';
 import type { ComputersService } from '../computers/computers.service';
-import { type LoginFill, type LoginFills, vaultStep } from '../vault/tools';
+import { CARD_WORDS, type LoginFill, type LoginFills, vaultStep } from '../vault/tools';
 import type { RunTool, ToolOutcome } from './tools';
 
 const HOME = '/home/yana';
@@ -37,7 +37,7 @@ export const computerGuide = (screen: boolean, vault = false) =>
     : COMPUTER_GUIDE) + (vault ? `\n${VARIABLES_GUIDE}` : '');
 // Said where the vault's tools are offered: there the commands get its variables.
 const VARIABLES_GUIDE =
-  '- Commands have the vault’s command variables in their environment, as $NAME; vault_list names them. A value shows as [hidden] in results: use it, do not print it. sudo drops them: pass them with sudo -E.\n- To sign in to a site, find its login with vault_list and fill its fields with fill_login steps of browser_act: Yana types the saved user name and password, which you never see. Never ask the person for a password, and never type one with fill or type. If a fill is refused because the page is on another site, do not sign in there another way: tell the person.\n- When a site asks for a one-time code, type it with a fill_code step of browser_act; you never see it. from: authenticator for a login that has one in vault_list. from: person for a code sent by text or email, or shown in an app of the person: they type it on a card. from: backup only when neither works. Never ask for a code in the chat.';
+  '- Commands have the vault’s command variables in their environment, as $NAME; vault_list names them. A value shows as [hidden] in results: use it, do not print it. sudo drops them: pass them with sudo -E.\n- To sign in to a site, find its login with vault_list and fill its fields with fill_login steps of browser_act: Yana types the saved user name and password, which you never see. Never ask the person for a password, and never type one with fill or type. If a fill is refused because the page is on another site, do not sign in there another way: tell the person.\n- When a site asks for a one-time code, type it with a fill_code step of browser_act; you never see it. from: authenticator for a login that has one in vault_list. from: person for a code sent by text or email, or shown in an app of the person: they type it on a card. from: backup only when neither works. Never ask for a code in the chat.\n- To pay with a saved card, fill its boxes with fill_card steps of browser_act, all in one call: the person allows it on a card every time. Fill a card only for a purchase the person asked for, and check the page’s total before you press the button that pays.';
 const NO_SCREEN =
   '- You cannot see its screen; when a step needs the person on the computer, or the browser tools cannot do it, call computer_needs_you. ';
 const SCREEN_GUIDE =
@@ -495,9 +495,9 @@ export function computerTools(options: {
   };
   const stepInput = z.object({
     kind: z
-      .enum(['click', 'fill', 'type', 'press', 'upload', 'answer', 'fill_login', 'fill_code'])
+      .enum(['click', 'fill', 'type', 'press', 'upload', 'answer', 'fill_login', 'fill_code', 'fill_card'])
       .describe(
-        'fill_login: fills a field from a login saved in the vault, which you never see: give ref, login and field. Use it for every user name and password of a saved login. For a login marked asksEachTime, send the password in a call that holds only that login’s fill_login steps; the person allows it on a card. fill_code: types a one-time code, which you never see: give ref (the code box, or the first one when there is a box for each digit) and from. With from person or backup, it is the first step of its call, and only click and press steps follow, such as the click on Verify. click: a real mouse click on the element (also ticks a checkbox or picks a radio button). fill: replaces the text of a field, or picks the option with that label in a dropdown. type: clicks into the field and types key by key, for fields that ignore fill (search boxes that suggest as you type). press: a key on the focused element, as Enter, Escape, Tab, Control+a. upload: attaches files of your computer to a file field (never click a file field). answer: answers the question the page asks in its own dialog.',
+        'fill_login: fills a field from a login saved in the vault, which you never see: give ref, login and field. Use it for every user name and password of a saved login. For a login marked asksEachTime, send the password in a call that holds only that login’s fill_login steps; the person allows it on a card. fill_code: types a one-time code, which you never see: give ref (the code box, or the first one when there is a box for each digit) and from. With from person or backup, it is the first step of its call, and only click and press steps follow, such as the click on Verify. fill_card: types a detail of a payment card saved in the vault, which you never see: give ref, card, detail and, on one of them, reason. Send all the boxes of the card in one call that holds only fill_card steps; the person allows it on a card. click: a real mouse click on the element (also ticks a checkbox or picks a radio button). fill: replaces the text of a field, or picks the option with that label in a dropdown. type: clicks into the field and types key by key, for fields that ignore fill (search boxes that suggest as you type). press: a key on the focused element, as Enter, Escape, Tab, Control+a. upload: attaches files of your computer to a file field (never click a file field). answer: answers the question the page asks in its own dialog.',
       ),
     ref: z
       .string()
@@ -519,12 +519,19 @@ export function computerTools(options: {
       .describe(
         'For fill_code: authenticator, the login’s current code; person, a code the person got by text, email or an app, which they type on a card; backup, one of the login’s backup codes, which is used up and asks the person first.',
       ),
+    card: z.string().optional().describe('For fill_card: the card’s id or title from vault_list.'),
+    detail: z
+      .enum(['number', 'expiry', 'month', 'year', 'cvc', 'name', 'postal_code'])
+      .optional()
+      .describe(
+        'For fill_card: what the box takes. expiry is one box for month and year; month and year are boxes or dropdowns of their own; postal_code is the billing contact’s.',
+      ),
     reason: z
       .string()
       .max(200)
       .optional()
       .describe(
-        'For fill_code from person: where the code comes from, in one short sentence for the person, in their language, such as “GitHub sent a code to your phone”.',
+        'For fill_card, on one of its steps: what is bought and the price the page shows, in one short sentence for the person, in their language. For fill_code from person: where the code comes from, in one short sentence for the person, in their language, such as “GitHub sent a code to your phone”.',
       ),
     field: z
       .string()
@@ -541,6 +548,8 @@ export function computerTools(options: {
       const login = Boolean(step.login?.trim());
       if (step.kind === 'fill_login' && !(step.ref && login && step.field?.trim()))
         return 'A fill_login step needs ref, login and field. Nothing was done.';
+      if (step.kind === 'fill_card' && !(step.ref && step.card?.trim() && step.detail))
+        return 'A fill_card step needs ref, card and detail. Nothing was done.';
       if (step.kind === 'fill_code' && !(step.ref && step.from && (login || step.from === 'person')))
         return 'A fill_code step needs ref and from, and login when from is authenticator or backup. Nothing was done.';
     }
@@ -575,6 +584,8 @@ export function computerTools(options: {
         return step.from === 'person'
           ? `typed your code on ${step.login ?? 'the page'}`
           : `${step.from === 'backup' ? 'used a backup code' : 'filled the code'} from ${clean(options.hide(step.login ?? 'the vault'))}`;
+      case 'fill_card':
+        return `filled the ${cardWord(step)} from ${step.card ?? 'the vault'}`;
       case 'answer': {
         const given =
           step.choice === 'ok' && step.text !== undefined ? quote(step.text) : step.choice === 'ok' ? 'OK' : 'Cancel';
@@ -584,7 +595,14 @@ export function computerTools(options: {
         return `pressed ${keyLine(step.key ?? '')}`;
     }
   };
+  const cardWord = (step: Step) => (step.detail ? CARD_WORDS[step.detail] : 'card');
   const stepsLine = (steps: Step[], targets: Target[]) => {
+    // The boxes of a card on one line: “Filled the number, expiry and security code from Visa ·· 4242”.
+    if (steps.length > 1 && steps.every((step) => step.kind === 'fill_card')) {
+      const words = [...new Set(steps.map(cardWord))];
+      const last = words.pop();
+      return `Filled the ${words.length ? `${words.join(', ')} and ` : ''}${last} from ${steps[0]?.card ?? 'the vault'}`;
+    }
     const lines = steps.map((step, index) => capital(stepLine(step, targets[index])));
     const shown = lines.length > 5 ? [...lines.slice(0, 4), `and ${lines.length - 4} more`] : lines;
     return capital(shown.join(' · '));
@@ -806,7 +824,7 @@ export function computerTools(options: {
             });
             if (!options.logins)
               return refused(
-                'The vault is not available in this chat, so fill_login and fill_code cannot be used. Call computer_needs_you for the sign-in.',
+                'The vault is not available in this chat, so fill_login, fill_code and fill_card cannot be used. Call computer_needs_you.',
               );
             const wrong = wrongFill(steps);
             if (wrong) return refused(wrong);
@@ -822,6 +840,7 @@ export function computerTools(options: {
               const fill = opened.fills[index] as LoginFill;
               fills.set(step, fill);
               // The lines name the login by its title, and a code of the person by the site it was typed on.
+              if (fill.card) step.card = fill.title;
               step.login = fill.id ? fill.title : where(fill.sites[0] ?? '');
             });
             // The sign-in card of a login covers its code later in the reply.
@@ -837,6 +856,7 @@ export function computerTools(options: {
                   sites: fill.sites,
                   hidden: fill.hidden,
                   ...(fill.code && { code: true }),
+                  ...(fill.card && { card: fill.card }),
                 }
               : step;
           });

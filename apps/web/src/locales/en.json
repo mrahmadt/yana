@@ -1269,6 +1269,12 @@
       "use": "Use this key",
       "notNow": "Not now"
     },
+    "cardAsk": {
+      "says": "{{name}} says: “{{reason}}”",
+      "after": "After this, {{name}} can press the button that pays.",
+      "cvc": "Security code",
+      "hint": "It is not saved with this card. It is typed into {{host}} once and not kept."
+    },
     "codeAsk": {
       "title": "<name>{{name}}</name> needs the code for <host>{{host}}</host>",
       "code": "Code",
@@ -2033,7 +2039,7 @@
   "vault": {
     "title": "Vault",
     "intro": "Keys, logins, cards and details that {{name}}’s assistants can use for you without seeing them. Only you can see this vault.",
-    "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts and sign in to sites with your logins and their codes, without seeing a password. Cards come in a later version of Yana; until then they stay sealed here.",
+    "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number.",
     "add": "Add",
     "loading": "Loading the vault…",
     "loadFailed": "Couldn’t load the vault. Check your connection and try again.",
@@ -2189,7 +2195,6 @@
     "access": {
       "title": "Who may use it",
       "change": "Change",
-      "later": "This takes effect when assistants can use this kind of item.",
       "may": "May use it",
       "mayNot": "May not use it",
       "all": "All assistants in {{space}}, also ones you add later.",
