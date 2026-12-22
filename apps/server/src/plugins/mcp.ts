@@ -6,6 +6,7 @@ import { isPublicAddress } from '@app/search';
 import {
   Client,
   discoverOAuthServerInfo,
+  type ElicitResult,
   type OAuthClientProvider,
   SdkError,
   SdkErrorCode,
@@ -32,7 +33,7 @@ export const DESCRIPTION_MAX = 1_024;
 const TOOL_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 
 // A server's words on one line, without control characters, cut to `max`.
-const plain = (text: string, max: number) => {
+export const plain = (text: string, max: number) => {
   const flat = text
     .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
     .replace(/\s+/g, ' ')
@@ -116,14 +117,24 @@ export type Headers = Record<string, string>;
 export type Access = { headers: Headers; auth?: OAuthClientProvider };
 
 // A connection to a server. `name`: who the server says it is.
+// `held`: answers a question of a server that holds its call open; with it, the server is told that Yana takes
+// questions.
 export async function connect(
   address: string,
   access: Access,
   allowLoopback = false,
   signal?: AbortSignal,
+  held?: (params: unknown) => Promise<ElicitResult>,
 ): Promise<Client> {
   const open = async (mode: 'auto' | 'legacy') => {
-    const client = new Client({ name: 'Yana', version: '1' }, { versionNegotiation: { mode } });
+    const client = new Client(
+      { name: 'Yana', version: '1' },
+      {
+        versionNegotiation: { mode },
+        ...(held && { capabilities: { elicitation: { form: {}, url: {} } }, inputRequired: { autoFulfill: false } }),
+      },
+    );
+    if (held) client.setRequestHandler('elicitation/create', (request) => held(request.params));
     try {
       await client.connect(
         new StreamableHTTPClientTransport(new URL(address), {

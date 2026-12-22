@@ -10,6 +10,7 @@ import {
   type ChatView,
   type CompactResult,
   FindMessagesSchema,
+  QuestionAnswerSchema,
   type ReadMark,
   ReplyAttemptSchema,
   type ReplyCost,
@@ -160,6 +161,13 @@ export class ChatController {
   async answer(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     const { decision } = parseBody(ApprovalAnswerSchema, body);
     await this.chat.answerApproval(userId(request), id, decision);
+  }
+
+  // The person's answer to a server's question, on its card: the form or page done, declined or cancelled.
+  @Post('approvals/:id/question')
+  @HttpCode(204)
+  async answerQuestion(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    await this.chat.answerQuestion(userId(request), id, parseBody(QuestionAnswerSchema, body));
   }
 
   // `message` is null when that try of the reply was not being written any more.
