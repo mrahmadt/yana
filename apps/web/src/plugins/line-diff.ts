@@ -7,8 +7,8 @@ const PAIRS_MAX = 4_000_000;
 
 // Two texts as one list of lines: kept, new and gone ones. Long unchanged parts are one `skipped` line with their count.
 export function lineDiff(before: string, after: string): DiffLine[] {
-  const a = before.split('\n');
-  const b = after.split('\n');
+  const a = before.split(/\r?\n/);
+  const b = after.split(/\r?\n/);
   let start = 0;
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   let end = 0;

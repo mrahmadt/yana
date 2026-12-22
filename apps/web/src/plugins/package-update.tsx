@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { Disclosure } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
-import { updateReady, useCatalog } from './catalog';
+import { isOf, updateReady, useCatalog } from './catalog';
 import { usePluginActions } from './data';
 import { lineDiff } from './line-diff';
 import { PackageServerText } from './package-servers';
@@ -36,7 +36,7 @@ export function PackageUpdate({ plugin }: { plugin: PluginView }) {
     }
   };
   // One that follows the catalog is asked for only when the catalog has another version.
-  const current = plugin.listed && !ready && Boolean(catalog);
+  const current = plugin.listed && !ready && Boolean(catalog?.some((entry) => isOf(plugin, entry)));
   const none = update && update.skills.length === 0 && update.servers.length === 0;
   return (
     <section className="stack">
@@ -87,6 +87,7 @@ export function PackageUpdate({ plugin }: { plugin: PluginView }) {
               onClick={() => {
                 setUpdate(null);
                 setFailed(null);
+                heading.current?.focus();
               }}
             >
               {t('plugins.update.later')}
@@ -150,6 +151,11 @@ function Changes({ update }: { update: PluginUpdate }) {
           <li key={`${server.name} ${server.address ?? ''} ${change}`}>
             <span className="stack-4 grow">
               <PackageServerText server={server} />
+              {change !== 'gone' && server.address && (
+                <code className="plugin-tool" dir="ltr">
+                  {server.address}
+                </code>
+              )}
               <span className="supporting">{t(`plugins.update.server.${change}`)}</span>
             </span>
           </li>
