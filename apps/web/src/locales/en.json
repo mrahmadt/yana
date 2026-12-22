@@ -19,7 +19,8 @@
     "discard": "Discard changes"
   },
   "app": {
-    "starting": "Loading"
+    "starting": "Loading",
+    "reload": "Reload"
   },
   "api": {
     "unreachable": "Yana could not be reached. Check your connection and try again."

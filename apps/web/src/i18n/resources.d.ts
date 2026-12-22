@@ -11,6 +11,7 @@ export default interface Resources {
       "unreachable": "Yana could not be reached. Check your connection and try again."
     },
     "app": {
+      "reload": "Reload",
       "starting": "Loading"
     },
     "assistantSettings": {

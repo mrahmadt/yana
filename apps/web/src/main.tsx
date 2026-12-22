@@ -35,6 +35,7 @@ import {
 import { AppShell } from './app/shell';
 import { ServerUsagePage, SpaceUsagePage } from './app/usage-page';
 import { VaultRoute } from './app/vault-page';
+import { CrashPage } from './pages/crash';
 import { SignInPage } from './pages/sign-in';
 import { SignOutPage } from './pages/sign-out';
 import { AssistantPluginsPage } from './plugins/assistant-plugins';
@@ -175,7 +176,7 @@ function App() {
 }
 
 // One route holds the whole app: leaving a form with unsaved changes can only be held in a router made this way.
-const router = createBrowserRouter([{ path: '*', element: <App /> }]);
+const router = createBrowserRouter([{ path: '*', element: <App />, errorElement: <CrashPage /> }]);
 
 await startI18n();
 createRoot(root).render(
