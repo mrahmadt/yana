@@ -101,6 +101,13 @@ describe.runIf(on)('the files of computers on the real Docker', { timeout: 600_0
     await service.ensure(a, spec);
     expect(await picture()).toBe(was);
     expect(await helpers()).toEqual([]);
+    // A change of places that broke off half-way goes on.
+    await inA(`cd /home/yana && mkdir .yana-restore-moving && chmod --reference=. .yana-restore-moving &&
+      mv .mine private ./-dash .yana-restore-moving/`);
+    await service.stop(a);
+    expect(await status('POST', `${home}/swap`)).toBe(204);
+    await service.ensure(a, spec);
+    expect(await picture()).toBe(was);
   });
 
   it('stay as they are when what comes in breaks off or is no archive', async () => {
