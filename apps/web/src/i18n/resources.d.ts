@@ -187,7 +187,7 @@ export default interface Resources {
         "stopping": "Stopping…"
       },
       "cardAsk": {
-        "after": "After this, {{name}} can press the button that pays.",
+        "after": "This does not pay yet: {{name}} asks you again before the press that pays.",
         "cvc": "Security code",
         "hint": "It is not saved with this card. It is typed into {{host}} once and not kept.",
         "says": "{{name}} says: “{{reason}}”"
@@ -398,6 +398,14 @@ export default interface Resources {
       },
       "openChatOf": "Open <name>{{name}}</name>’s chat",
       "opening": "Opening {{name}}…",
+      "payAsk": {
+        "allow": "Allow this payment",
+        "button": "Button",
+        "noTotal": "Yana could not read a total on this page. Check it on the computer’s screen before you allow this.",
+        "read": "Yana read the total and the button from the page. It cannot check that they are true.",
+        "title": "<name>{{name}}</name> wants to pay on <host>{{host}}</host>",
+        "total": "Total on the page"
+      },
       "question": {
         "choose": "Choose…",
         "decline": "Decline",

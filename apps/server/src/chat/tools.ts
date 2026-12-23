@@ -1,6 +1,15 @@
 import type { ChatTool, ImageRef, PdfRef } from '@app/ai';
-import type { ChatMessage, MessageFile, QuestionAnswer, ToolCall, VaultKeyAsk, VaultLoginAsk } from '@app/contracts';
+import type {
+  ChatMessage,
+  MessageFile,
+  PayAsk,
+  QuestionAnswer,
+  ToolCall,
+  VaultKeyAsk,
+  VaultLoginAsk,
+} from '@app/contracts';
 import { z } from 'zod';
+import type { BrowserStep, Payment } from '../computers/client';
 import type { ServerAsks } from '../plugins/questions';
 
 // What a tool did, for the model and for the page. `output` goes to the model only; `summary` is the line the page
@@ -35,6 +44,10 @@ export type ToolOutcome = {
   document?: PdfRef;
   // The login of the vault whose sign-in the person allowed on this call's card.
   allowedLogin?: string;
+  // browser_act stopped before a press that pays: what it pays, and the step, for browser_pay.
+  payment?: { payment: Payment; step: BrowserStep };
+  // The site a payment card was filled in on.
+  cardOn?: string;
   // The call is not done: a server asks the person first, and `resume` goes on with the answers.
   asks?: ServerAsks;
 };
@@ -61,6 +74,7 @@ export type RunTool = {
     loginAsk?: VaultLoginAsk;
     codeAsk?: { host: string };
     cardAsk?: { host: string; reason: string; cvc: boolean };
+    payAsk?: PayAsk;
     needsYou?: true;
     pluginToolId?: string;
     pluginAccountId?: string;

@@ -104,6 +104,7 @@ export type ToolCall = {
   // `needsYou`: the assistant asks the person to do a step on its computer (`detail`: why); allowed is I'm done, denied
   // is Skip. `codeAsk`: the card asks for a one-time code for a site (`detail`: why), which is typed there and kept
   // nowhere (`POST /api/approvals/:id/code`). `cardAsk`: the card asks before a payment card is filled in on a site;
+  // `payAsk`: before a press that pays;
   // `reason`: the assistant's words; `cvc`: it also takes the security code, which is not saved, on the same address.
   approval?: {
     id: string;
@@ -115,6 +116,7 @@ export type ToolCall = {
     loginAsk?: VaultLoginAsk;
     codeAsk?: { host: string };
     cardAsk?: { host: string; reason: string; cvc: boolean };
+    payAsk?: PayAsk;
     needsYou?: true;
     // A plugin tool's card: `always`, it may also be allowed for every use; `again`, the tool is allowed, and asks
     // again because the reply has read outside material.
@@ -196,6 +198,10 @@ export function teamLabels(names: string[]): string[] {
     return count === 1 ? name : `${name} (${count})`;
   });
 }
+
+// A press that pays, as the page shows it: the site, the button's words and the total (null when the page shows none
+// that Yana can read), with the assistant's own words on what it buys.
+export type PayAsk = { host: string; button: string; total: string | null; reason: string };
 
 export type AboutYouCard = { id: string; content: string; replaces?: string; decision?: AboutYouDecision };
 export const ABOUT_YOU_DECISIONS = ['added', 'dismissed'] as const;
