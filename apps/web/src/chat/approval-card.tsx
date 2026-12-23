@@ -38,7 +38,7 @@ export async function answerAndReload(
 }
 
 // A call that waits for the person's approval, where its line would be in the reply: what the assistant wants to do,
-// written by Yana's code, and Allow once or Deny; a plugin tool's card also offers Always allow, or says why an allowed
+// written by Yana's code, and Allow once or Deny; a card for a plugin tool or a vault item also offers Always allow, or says why an allowed
 // tool asks again. Once answered, the call is an ordinary line again.
 export function ApprovalCard({
   call,
@@ -81,8 +81,18 @@ export function ApprovalCard({
               />
             </p>
             {call.approval.detail && <p className="supporting">{call.approval.detail}</p>}
-            {call.approval.again && <p className="supporting">{t('chat.approval.again')}</p>}
-            {call.approval.always && <p className="supporting">{t('chat.approval.alwaysText')}</p>}
+            {call.approval.again && (
+              <p className="supporting">
+                {t(call.approval.vaultUse ? 'chat.approval.vaultAgain' : 'chat.approval.again')}
+              </p>
+            )}
+            {call.approval.always && (
+              <p className="supporting">
+                {call.approval.vaultUse
+                  ? t(`chat.approval.vault.${call.approval.vaultUse}`, { name })
+                  : t('chat.approval.alwaysText')}
+              </p>
+            )}
             <p className="supporting">{t('chat.approval.messageCounts')}</p>
           </div>
         </div>

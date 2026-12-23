@@ -172,7 +172,14 @@ export default interface Resources {
         "alwaysText": "Always allow lets the assistant use this tool without asking, whatever it sends, except after it has read outside material in a reply. You can change this in Plugins.",
         "deny": "Deny",
         "messageCounts": "Sending a message counts as Deny.",
-        "title": "<name>{{name}}</name> wants to {{action}}"
+        "title": "<name>{{name}}</name> wants to {{action}}",
+        "vault": {
+          "change": "Always allow lets {{name}} make any change with this key without asking, deleting included, except after it has read outside material in a reply. You can change this on the item’s page in the vault.",
+          "contact": "Always allow lets {{name}} read this contact without asking. You can change this on the item’s page in the vault.",
+          "login": "Always allow lets {{name}} sign in with this login without asking. You can change this on the item’s page in the vault.",
+          "read": "Always allow lets {{name}} read with this key without asking. Changes still ask. You can change this on the item’s page in the vault."
+        },
+        "vaultAgain": "You allowed changes with this key. It asks again because this reply has read outside material, such as a web page or a service’s answer, which could try to steer the assistant."
       },
       "asked": "<name>{{name}}</name> asked",
       "askedCount_one": "Asked {{count}} assistant",
@@ -2703,6 +2710,7 @@ export default interface Resources {
         "allHint": "Also ones you add later.",
         "allOption": "All assistants",
         "ask": "Ask me each time",
+        "askExcept": "They ask you on a card in the chat before each use, except where you chose Always allow.",
         "askHint": "A card in the chat asks you before each use.",
         "askText": "They ask you on a card in the chat before each use.",
         "assistantsIn": "Assistants in {{space}}",
@@ -2721,6 +2729,15 @@ export default interface Resources {
       },
       "add": "Add",
       "all": "All",
+      "always": {
+        "askAgain": "Ask again",
+        "askAgainFor": "Ask again: {{name}}, {{use}}",
+        "change": "Makes changes with the key without asking",
+        "contact": "Reads it without asking",
+        "login": "Signs in without asking",
+        "read": "Reads with the key without asking",
+        "title": "Always allowed"
+      },
       "back": "Back to the vault",
       "card": {
         "addTitle": "Add a card",
