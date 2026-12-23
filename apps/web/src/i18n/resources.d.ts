@@ -202,7 +202,7 @@ export default interface Resources {
         "messageCounts": "Sending a message counts as Not now.",
         "missing": "Type the code.",
         "notNow": "Not now",
-        "onScreen": "Type the code on {{host}}, then choose I’m done.",
+        "onScreen": "Type the code on {{host}}.",
         "title": "<name>{{name}}</name> needs the code for <host>{{host}}</host>"
       },
       "commandDetails": "Details",

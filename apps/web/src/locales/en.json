@@ -1348,7 +1348,7 @@
       "continue": "Continue",
       "notNow": "Not now",
       "computer": "I’ll do it on the computer",
-      "onScreen": "Type the code on {{host}}, then choose I’m done."
+      "onScreen": "Type the code on {{host}}."
     },
     "secret": {
       "title": "This looks like a password or a key",
