@@ -17,7 +17,7 @@ import { Dialog } from '../components/overlay';
 import { Field, Notice } from '../components/ui';
 import { Foot, Note, Peek, TextField, useForm, useSave } from './vault-card';
 import { ExpiresField } from './vault-copy';
-import { Detail, NO_FILL, SecretDetail } from './vault-parts';
+import { Detail, KindTile, MoreOptions, NO_FILL, SecretDetail, VaultPromise } from './vault-parts';
 
 // Command variables (a value for commands on the assistant's computer, by its name) and secure notes (text only the
 // person sees). Both values are sealed.
@@ -111,6 +111,7 @@ export function VariableForm({
     <Dialog
       open
       busy={form.busy}
+      icon={<KindTile kind="variable" />}
       title={item ? t('vault.form.editTitle', { title: item.title }) : t('vault.variable.addTitle')}
       onClose={onClose}
     >
@@ -147,9 +148,11 @@ export function VariableForm({
           input={{ className: 'input vault-mono', type: peek ? 'text' : 'password', dir: 'ltr', spellCheck: false }}
           after={<Peek peek={peek} onToggle={() => setPeek(!peek)} />}
         />
-        <Note value={draft.note} onChange={(note) => set({ note })} />
-        <ExpiresField value={expires} onChange={setExpires} />
-        <p className="supporting">{t('vault.variable.namesOnly')}</p>
+        <MoreOptions what={t('vault.variable.more')} startOpen={Boolean(item?.note || item?.expires)}>
+          <Note value={draft.note} onChange={(note) => set({ note })} />
+          <ExpiresField value={expires} onChange={setExpires} />
+        </MoreOptions>
+        <VaultPromise>{t('vault.variable.namesOnly')}</VaultPromise>
         <Foot busy={form.busy} onClose={onClose} />
       </form>
     </Dialog>
@@ -198,6 +201,7 @@ export function NoteForm({
     <Dialog
       open
       busy={form.busy}
+      icon={<KindTile kind="note" />}
       title={item ? t('vault.form.editTitle', { title: item.title }) : t('vault.note.addTitle')}
       onClose={onClose}
     >
@@ -230,10 +234,10 @@ export function NoteForm({
             />
           )}
         </Field>
-        <ExpiresField value={expires} onChange={setExpires} />
-        <Notice tone="information">
-          <p>{t('vault.note.forYou')}</p>
-        </Notice>
+        <MoreOptions what={t('vault.note.more')} startOpen={Boolean(item?.expires)}>
+          <ExpiresField value={expires} onChange={setExpires} />
+        </MoreOptions>
+        <VaultPromise>{t('vault.note.forYou')}</VaultPromise>
         <Foot busy={form.busy} onClose={onClose} />
       </form>
     </Dialog>

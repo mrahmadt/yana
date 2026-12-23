@@ -2349,7 +2349,7 @@
       }
     },
     "search": "Search",
-    "searchHint": "Title, address, user name or note",
+    "searchHint": "Name, address, user name or note",
     "clearSearch": "Clear the search",
     "noMatches": "No items match",
     "noMatchesHint": "Try another word, or choose All.",
@@ -2381,7 +2381,7 @@
       "title": "What the vault protects",
       "uses": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number.",
       "sealed": "Values are sealed on your Yana server. Each one opens only in its own item.",
-      "names": "Assistants see titles and notes, never values. A key is sent only to its own https address.",
+      "names": "Assistants see names and notes, never values. A key is sent only to its own https address.",
       "private": "Only you can see this vault. Nobody else on this server can, the admin included.",
       "erased": "Removing an item erases its value at once.",
       "limits": "It is not a perfect wall: whoever controls the server machine can read its database, and a service can misuse a key you give it."
@@ -2394,22 +2394,14 @@
       "none": "No spending limit",
       "noneHint": "Set one to refuse a payment over an amount before it reaches you.",
       "set": "Set a limit",
-      "change": "Change",
-      "used": {
-        "day": "{{used}} of {{total}} used today",
-        "week": "{{used}} of {{total}} used this week",
-        "month": "{{used}} of {{total}} used this month"
-      },
+      "change": "Change limit",
       "resets": "Starts again on {{date}}.",
-      "each": "Up to {{amount}} for one purchase.",
-      "eachTitle": "Up to {{amount}} for one purchase",
-      "recent": "Recent payments",
+      "each": "At most {{amount}} for one purchase.",
+      "eachTitle": "At most {{amount}} for one purchase",
       "empty": "No payments yet. Each press that pays is listed here.",
       "unknown": "Total not read",
       "deleted": "A deleted assistant",
       "by": "{{name}} · {{at}}",
-      "showAll": "Show all {{count}}",
-      "showLess": "Show fewer",
       "more": "More actions for the payment on {{site}}",
       "remove": "Remove",
       "removeTitle": "Remove this payment?",
@@ -2432,13 +2424,20 @@
         "currencyMissing": "Choose a currency.",
         "amountMissing": "Enter at least one amount.",
         "notAmount": "Enter an amount, such as 500."
-      }
+      },
+      "spent": {
+        "day": "Spent today",
+        "week": "Spent this week",
+        "month": "Spent in {{month}}"
+      },
+      "of": "<used>{{used}}</used> <total>of {{total}}</total>",
+      "ofPlain": "{{used}} of {{total}}"
     },
     "form": {
       "addTitle": "Add an API key",
       "editTitle": "Edit {{title}}",
-      "title": "Title",
-      "titleHint": "A name you’ll know it by, such as “Notion, work”.",
+      "title": "Name in the vault",
+      "titleHint": "Such as “Notion, work”.",
       "address": "Service address",
       "addressHint": "The key is sent only to this address and the pages under it.",
       "addressPlaceholder": "https://api.example.com",
@@ -2468,10 +2467,15 @@
       "name": "Name",
       "value": "Value",
       "note": "When to use it (optional)",
-      "noteHint": "Your assistants read this to choose the right one."
+      "noteHint": "Your assistants read this to choose the right one.",
+      "more": "More options",
+      "moreWhat": "How the key is sent, fixed headers, commands, note, end date",
+      "titleFrom": "Filled in from the address",
+      "promise": "Your assistants can use the key. They never see it.",
+      "promiseCommands": "Your assistants can use the key. Commands on their computer can read it."
     },
     "problems": {
-      "titleMissing": "Give it a title.",
+      "titleMissing": "Give it a name.",
       "addressMissing": "Enter the address of the service.",
       "addressNotUrl": "This isn’t a web address.",
       "addressNotHttps": "Use an address that starts with https://, so the key is sent encrypted.",
@@ -2486,7 +2490,7 @@
       "headersNotValid": "Check the fixed headers: each needs a name and a value, once, and none can be Authorization or the key’s own header.",
       "moreNotValid": "Check the other addresses: each must start with https:// and be a site on the internet.",
       "passwordMissing": "Enter the password.",
-      "fieldsNotValid": "Check the more fields: each needs a label, used once, and a value.",
+      "fieldsNotValid": "Check the extra fields: each needs a label, used once, and a value.",
       "totpNotValid": "This isn’t an authenticator key. It has the letters A–Z and the digits 2–7, usually 16 or 32 of them.",
       "backupNotValid": "Use at most 50 backup codes, one per line.",
       "numberMissing": "Enter the card number.",
@@ -2506,23 +2510,15 @@
     },
     "marks": {
       "none": "No assistant",
-      "only": "Only {{name}}",
-      "notFor": "Not for {{names}}",
       "ask": "Asks each time",
       "onlyYou": "Only you"
     },
     "access": {
       "title": "Who may use it",
       "change": "Change",
-      "may": "May use it",
-      "mayNot": "May not use it",
-      "all": "All assistants in {{space}}, also ones you add later.",
-      "allExcept": "All except {{names}}. Assistants you add later may use it too.",
       "none": "No assistant. It stays in the vault for you.",
-      "freeText": "They use it without asking you.",
-      "freeKey": "They read with it without asking you. Before a change they ask, except where you chose Always allow.",
-      "askText": "They ask you on a card in the chat before each use.",
-      "askExcept": "They ask you on a card in the chat before each use, except where you chose Always allow.",
+      "freeKey": "They read with it without asking you.",
+      "askExcept": "They don’t ask where you chose Always allow.",
       "assistantsIn": "Assistants in {{space}}",
       "allOption": "All assistants",
       "allHint": "Also ones you add later.",
@@ -2533,7 +2529,19 @@
       "free": "Use it freely",
       "freeHint": "They don’t ask you first.",
       "ask": "Ask me each time",
-      "askHint": "A card in the chat asks you before each use."
+      "askHint": "A card in the chat asks you before each use.",
+      "later": "Also assistants you add later.",
+      "all": {
+        "free": "All assistants, without asking you",
+        "ask": "All assistants, asking you each time",
+        "key": "All assistants, asking you before a change"
+      },
+      "except": {
+        "free": "All except {{names}}, without asking you",
+        "ask": "All except {{names}}, asking you each time",
+        "key": "All except {{names}}, asking you before a change"
+      },
+      "changeWho": "Change who may use it"
     },
     "always": {
       "title": "Always allowed",
@@ -2600,7 +2608,7 @@
       "passwordKeep": "New password (optional)",
       "passwordKeepHint": "Leave it empty to keep the saved password.",
       "masked": "••••••••••",
-      "fields": "More fields",
+      "fields": "Extra fields",
       "fieldsHint": "Anything else the site asks for, such as a membership number or a PIN.",
       "fieldLabelN": "Field {{n}} label",
       "fieldValueN": "Field {{n}} value",
@@ -2629,7 +2637,10 @@
       "backupKeep_one": "{{count}} code saved: leave empty to keep it",
       "backupKeep_other": "{{count}} codes saved: leave empty to keep them",
       "backupHint": "One per line. An assistant asks you before it uses one, and never sees it.",
-      "removeBackup": "Remove the saved backup codes"
+      "removeBackup": "Remove the saved backup codes",
+      "more": "Other addresses, extra fields, two-step sign-in, note, end date",
+      "titleFrom": "Filled in from the website",
+      "promise": "Your assistants can sign in with it. They never see the password."
     },
     "import": {
       "title": "Import logins from a file",
@@ -2677,7 +2688,7 @@
     },
     "card": {
       "addTitle": "Add a card",
-      "titleHint": "A name you’ll know it by, such as “Visa, personal”.",
+      "titleHint": "Such as “Visa, personal”.",
       "number": "Card number",
       "numberKeep": "New card number (optional)",
       "numberKeepHint": "Leave it empty to keep the saved number, which ends in {{hint}}.",
@@ -2702,11 +2713,13 @@
       "removeCvc": "Remove the saved security code",
       "contact": "Billing contact",
       "contactNone": "Add a contact first to choose it here.",
-      "noContact": "None"
+      "noContact": "None",
+      "more": "Billing contact, note",
+      "promise": "An assistant fills it in when you allow it. It never sees the number."
     },
     "contact": {
       "addTitle": "Add a contact",
-      "titleHint": "A name you’ll know it by, such as “Home” or “Office”.",
+      "titleHint": "Such as “Home” or “Office”.",
       "name": "Full name",
       "email": "Email",
       "phone": "Phone",
@@ -2717,7 +2730,10 @@
       "street2": "Apartment, suite or building",
       "city": "City",
       "region": "State or province",
-      "postal": "Postal code"
+      "postal": "Postal code",
+      "more": "Apartment or building, note, end date",
+      "titleFrom": "Filled in from the full name",
+      "promise": "Not secret: your assistants read it to fill in forms."
     },
     "variable": {
       "addTitle": "Add a command variable",
@@ -2738,18 +2754,20 @@
       "keyOnHint": "Commands can read the key itself. Turn this on only for keys that commands need.",
       "keyOff": "Off: the key never enters the computer.",
       "forCommands": "For commands",
-      "notForCommands": "No: the key never enters the computer"
+      "notForCommands": "No: the key never enters the computer",
+      "more": "Note, end date"
     },
     "note": {
       "addTitle": "Add a secure note",
-      "titleHint": "A name you’ll know it by, such as “Home Wi-Fi”.",
+      "titleHint": "Such as “Home Wi-Fi”.",
       "text": "Text",
       "theText": "the text",
       "textHint": "Hidden in the vault until you show it.",
       "textKeep": "New text (optional)",
       "textKeepHint": "Leave it empty to keep the saved text. Show it on the note’s page to see it.",
       "masked": "Hidden until you show it",
-      "forYou": "Only you can see a secure note. No assistant sees it or uses it."
+      "forYou": "Only you can see a secure note. No assistant sees it or uses it.",
+      "more": "End date"
     },
     "removeNoteBody": "The note is erased now. This can’t be undone.",
     "expiry": {
@@ -2779,7 +2797,9 @@
       "open": "Open in the vault"
     },
     "all": "All",
-    "kind": "Show"
+    "kind": "Show",
+    "items": "Items",
+    "openSite": "Open {{what}} in a new tab"
   },
   "places": {
     "intro": "Places you name, such as Home, Work or Gym. All your assistants can use them, in every space. Nobody else sees them.",
