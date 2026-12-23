@@ -153,6 +153,11 @@ export class FilesController {
     return this.files.notices(userId(request), id);
   }
 
+  @Get('groups/:id/notices')
+  noticesOfGroup(@Req() request: AuthedRequest, @Param('id', ParseUUIDPipe) id: string): Promise<FileNotice[]> {
+    return this.files.notices(userId(request), { groupId: id });
+  }
+
   @Post('notices/:id/files/:fileId/delete')
   @HttpCode(204)
   async deleteUnused(

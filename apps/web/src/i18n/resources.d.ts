@@ -349,7 +349,8 @@ export default interface Resources {
         "minutes": "{{minutes}} min",
         "notDone": "Didn’t succeed",
         "outputSoFar": "Its output when it went to the background",
-        "stopLabel": "Stop this background job"
+        "stopLabel": "Stop this background job",
+        "waits": "{{name}} has replied to many background jobs in a row, so it waits for you. Send a message to go on."
       },
       "joined": "Added to the current task",
       "jumpToLatest": "Jump to latest",
@@ -548,6 +549,8 @@ export default interface Resources {
       "notices": {
         "fileAdded": "{{size}} · added {{date}}",
         "fileUsed": "{{size}} · last used {{used}}",
+        "groupUnused": "The assistants in {{name}} haven’t used these files for 3 months. Keep them or delete them?",
+        "groupUnusedHelp": "Keep: you will not be asked about it again. Delete: the file is deleted after you confirm.",
         "keep": "Keep",
         "keepNamed": "Keep {{name}}",
         "notNow": "Not now",
@@ -991,6 +994,7 @@ export default interface Resources {
         "noChanges": "No changes. The tools are as you added them.",
         "noTools": "This server has no tools.",
         "notReviewed": "Yana has not reviewed this server. Its tools ask you first each time, until you allow them.",
+        "onlyViews": "Only the plugin’s own views use it.",
         "readOnly": "Says it only reads.",
         "rule": {
           "allow": "Allow",
@@ -1124,6 +1128,10 @@ export default interface Resources {
         "title": "Updates"
       },
       "view": {
+        "again": "You allowed this tool. It asks again because it can change something and you have not just pressed anything in the view.",
+        "alwaysText": "Always allow also lets your assistants use this tool without asking. You can change this in Plugins.",
+        "ask": "<name>{{name}}</name> wants to use {{tool}}",
+        "askOn": "<name>{{name}}</name> wants to use {{tool}} on {{account}}",
         "failed": "The plugin’s view could not be shown.",
         "from": "From <name>{{name}}</name>",
         "linkText": "<name>{{name}}</name> wants to open this address in a new tab.",

@@ -5,7 +5,7 @@ ARG TARGETARCH
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
       sudo tini ca-certificates tzdata locales acl gnupg \
-      curl wget git gh jq ripgrep fd-find tree file zip unzip rsync less nano htop tmux openssh-client iputils-ping \
+      curl wget git gh jq ripgrep fd-find tree file zip unzip xz-utils rsync less nano htop tmux openssh-client iputils-ping \
       sqlite3 procps \
       python3 python3-pip python3-venv python3-docx python3-openpyxl python3-pypdf \
       nodejs npm \
