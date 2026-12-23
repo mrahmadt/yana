@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { programOf } from './program-text';
-import { secretsIn } from './programs.service';
+import { ProgramsService, programPage, secretsIn } from './programs.service';
 
 const notes = { runner: 'npx', package: 'notes-mcp', version: '', args: [], env: {} };
 
@@ -12,11 +12,12 @@ describe('the program that a pasted text names', () => {
       version: '1.2.3',
       args: ['--root', '/home/my files', '--fast'],
     });
-    expect(
-      programOf(
-        'claude mcp add notes --env NOTES_KEY=<your key> -- npx -y @acme/notes@latest'.replace('<your key>', 'abc'),
-      ),
-    ).toEqual({ ...notes, package: '@acme/notes', version: 'latest', env: { NOTES_KEY: 'abc' } });
+    expect(programOf('claude mcp add notes --env NOTES_KEY=abc -- npx -y @acme/notes@latest')).toEqual({
+      ...notes,
+      package: '@acme/notes',
+      version: 'latest',
+      env: { NOTES_KEY: 'abc' },
+    });
     expect(programOf("TOKEN='a b' npx -p @acme/tools notes-mcp -- x")).toEqual({
       ...notes,
       package: '@acme/tools',
@@ -43,6 +44,13 @@ describe('the program that a pasted text names', () => {
     expect(programOf('{"command":"cmd","args":["/c","npx","-y","notes-mcp"]}')).toEqual(notes);
   });
 
+  it('reads the settings of other apps, blanks and comments', () => {
+    const one = '{"notes": {"command": "npx", "args": ["notes-mcp"], "env": {"KEY": "${input:key}"}}}';
+    for (const file of [`{"mcp": {"servers": ${one}}}`, `{"mcp": ${one}}`, `{"context_servers": ${one}}`])
+      expect(programOf(file)).toEqual({ ...notes, env: { KEY: '' } });
+    expect(programOf('KEY=<your key> npx notes-mcp # starts it')).toEqual({ ...notes, env: { KEY: '' } });
+  });
+
   it('says why it takes no other text', () => {
     const error = (text: string) => (programOf(text) as { error?: string }).error;
     expect(error('docker run -i notes')).toContain('npx or uvx');
@@ -52,6 +60,8 @@ describe('the program that a pasted text names', () => {
     expect(error('npx --registry https://x.example notes-mcp')).toContain('--registry');
     expect(error('npx -y notes-mcp && rm -rf /')).toContain('one command');
     expect(error('npx -y notes-mcp --key ${KEY}')).toContain('Put the value');
+    expect(error('npx -y notes-mcp --key <KEY>')).toContain('Put the value');
+    expect(error('npx -y notes-mcp --key YOUR_API_KEY')).toContain('Put the value');
     expect(error('{"mcpServers": {"notes": {')).toContain('not complete');
     expect(error('{"mcpServers": {"a": {"command": "npx"}, "b": {"command": "npx"}}}')).toContain('several');
     expect(error('{"mcpServers": {"a": {"url": "https://a.example/mcp"}}}')).toContain('Server by address');
@@ -63,4 +73,40 @@ it('hides the values of a program that may be secret', () => {
     'abcd-efgh',
     'postgres://me:pass@db.example',
   ]);
+});
+
+it('hides an argument that is named as a secret, and no other', () => {
+  const args = [
+    '--api-key',
+    'sk-12345678',
+    '--token=tok-12345',
+    'Authorization: Bearer abcdefghij',
+    '--root',
+    '/home/yana/notes',
+  ];
+  expect(secretsIn({}, args)).toEqual(['sk-12345678', 'tok-12345', 'Bearer abcdefghij', 'abcdefghij']);
+});
+
+it('gives a package of PyPI one page, however its name is spelled', () => {
+  const page = (name: string) => programPage({ runner: 'uvx', package: name, version: '1.0', args: [] });
+  expect(page('Notes_MCP[all]')).toBe('https://pypi.org/project/notes-mcp/1.0/');
+  expect(page('notes.mcp')).toBe(page('notes-mcp'));
+});
+
+it('finds the version that a text stands for', async () => {
+  const programs = new ProgramsService({} as never);
+  const asked: string[] = [];
+  programs.fetchImpl = (async (url: string) => {
+    asked.push(url);
+    return Response.json({ version: '2.0.0', info: { version: '3.1' } });
+  }) as typeof fetch;
+  expect(await programs.version({ runner: 'npx', package: '@acme/notes' }, 'next')).toBe('2.0.0');
+  expect(await programs.version({ runner: 'uvx', package: 'acme.notes' }, 'latest')).toBe('3.1');
+  await programs.version({ runner: 'uvx', package: 'notes' }, '3.1');
+  expect(asked).toEqual([
+    'https://registry.npmjs.org/@acme%2fnotes/next',
+    'https://pypi.org/pypi/acme-notes/json',
+    'https://pypi.org/pypi/notes/3.1/json',
+  ]);
+  await expect(programs.version({ runner: 'npx', package: 'notes' }, '^1.2')).rejects.toThrow('one version');
 });

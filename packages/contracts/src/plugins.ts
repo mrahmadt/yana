@@ -95,7 +95,10 @@ export const PluginProgramSchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/)
     .optional(),
-  args: z.array(z.string().max(1_000)).max(50),
+  args: z
+    .array(z.string().max(1_000))
+    .max(50)
+    .refine((args) => JSON.stringify(args).length <= 2_500, { message: 'The arguments are too long together' }),
 });
 export type PluginProgram = z.output<typeof PluginProgramSchema>;
 // What its page tells to run or to put in a settings file, as pasted.

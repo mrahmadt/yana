@@ -12,8 +12,12 @@ export function programPage({ runner, package: name, version }: PluginProgram): 
     ? `https://www.npmjs.com/package/${name}/v/${version}`
     : `https://pypi.org/project/${plainName(name)}/${version}/`;
 }
-// Without the extras of a PyPI package.
-const plainName = (name: string) => name.replace(/\[.*$/, '');
+// A PyPI package without its extras, in the one spelling that PyPI gives it: `Notes_MCP` is `notes-mcp`.
+const plainName = (name: string) =>
+  name
+    .replace(/\[.*$/, '')
+    .toLowerCase()
+    .replace(/[-_.]+/g, '-');
 
 // Plugins that are programs: npm and PyPI packages that run on an assistant's computer.
 @Injectable()
@@ -37,7 +41,8 @@ export class ProgramsService {
   }
 
   // The version that a version or a tag stands for (none: the newest).
-  async version({ runner, package: name }: Pick<PluginProgram, 'runner' | 'package'>, asked = ''): Promise<string> {
+  async version({ runner, package: name }: Pick<PluginProgram, 'runner' | 'package'>, said = ''): Promise<string> {
+    const asked = said === 'latest' ? '' : said;
     const exact = /^\d+(\.\d+)+([-+.a-z0-9!]*)$/i.test(asked);
     if (asked && !exact && (runner === 'uvx' || !/^[a-z][a-z0-9._-]*$/i.test(asked)))
       throw new BadRequestException(`Give one version of ${name}, or none for the newest.`);
@@ -70,7 +75,7 @@ export class ProgramsService {
     return connectProgram(
       () => this.computers.program(assistantId, { ...rest, package: `${of}@${version}`, env }, signal, () => {}),
       name,
-      { ...options, secrets: secretsIn(env) },
+      { ...options, secrets: secretsIn(env, program.args) },
     );
   }
 
@@ -85,8 +90,19 @@ export class ProgramsService {
   }
 }
 
-// The values of a program's variables that are kept out of what tools give the model and of problems: a program does not
-// say which are secret. Short words (`true`) and a plain e-mail address are not.
-export function secretsIn(env: Record<string, string>): string[] {
-  return Object.values(env).filter((value) => value.length >= 8 && !/^[^\s@:/]+@[^\s@:/]+\.[^\s@:/]+$/.test(value));
+const SECRET = /key|token|secret|pass|pwd|auth|credential/i;
+
+// What is kept out of what a program's tools give the model and of problems. Its variables: a program does not say which
+// are secret, so all but short words (`true`) and a plain e-mail address. Its arguments: only those that are named as a
+// secret (`--api-key abc`, `--token=abc`, `Authorization: Bearer abc`), as a tool's answers may need the others (a folder).
+export function secretsIn(env: Record<string, string>, args: string[] = []): string[] {
+  const named = args.flatMap((each, n) => {
+    const [, name = '', value = ''] = /^([\w-]+)(?:=|:\s*)(.+)$/s.exec(each) ?? [];
+    if (SECRET.test(name)) return [value, ...value.split(/\s+/).slice(1)];
+    const flag = args[n - 1] ?? '';
+    return /^--?[\w-]+$/.test(flag) && SECRET.test(flag) && !each.startsWith('-') ? [each] : [];
+  });
+  return [...Object.values(env), ...named].filter(
+    (value) => value.length >= 8 && !/^[^\s@:/]+@[^\s@:/]+\.[^\s@:/]+$/.test(value),
+  );
 }

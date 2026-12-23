@@ -237,7 +237,7 @@ export class PluginsController {
     try {
       return await this.programs.tools(assistantId, program, env);
     } catch (error) {
-      throw asRequestError(programProblem(error, program.package, undefined, secretsIn(env)));
+      throw asRequestError(programProblem(error, program.package, undefined, secretsIn(env, program.args)));
     }
   }
 
@@ -551,7 +551,7 @@ export class PluginsController {
     } catch (error) {
       if (error instanceof BadRequestException) throw error;
       const message = server.program
-        ? programProblem(error, who, endedOf(client), secretsIn(server.access.headers)).message
+        ? programProblem(error, who, endedOf(client), secretsIn(server.access.headers, server.program.args)).message
         : problemOf(error, server.address, Boolean(server.access.auth)).message.replace(/^\S+/, who);
       // Shown on the plugin, as after an assistant's call; not when the server only refused this call.
       if (!(error instanceof ProtocolError)) await this.plugins.noteServer(tool.pluginId, message);

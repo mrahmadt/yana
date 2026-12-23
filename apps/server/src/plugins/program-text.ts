@@ -9,7 +9,7 @@ const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const NPM = /^((?:@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*)(?:@([A-Za-z0-9.+^~*<>=| -]+))?$/i;
 const PYPI = /^([a-z0-9][a-z0-9._-]*(?:\[[a-z0-9,._-]+\])?)(?:(?:==|@)([A-Za-z0-9.+!]+))?$/i;
 // What a page writes where the person's own value goes.
-const STANDS_FOR = /^(<.*>|\[.*\]|\$\{?\w+(:-?)?\}?|\.{3}|…|x{3,}|.*\byour\b.*|.*\byour[-_ ].*|.*[-_ ]here)$/i;
+const STANDS_FOR = /^(<.*>|\[.*\]|\$\{[^}]*\}|\$\w+|\.{3}|…|x{3,}|.*\byour\b.*|.*\byour[-_ ].*|.*[-_ ]here)$/i;
 
 export function programOf(text: string): ProgramText | { error: string } {
   const found = fromSettings(text) ?? fromCommand(text);
@@ -51,7 +51,7 @@ export function programOf(text: string): ProgramText | { error: string } {
     return {
       error: `Yana takes a package of ${runner === 'npx' ? 'npm' : 'PyPI'} by its name, not ${spec.slice(0, 200)}.`,
     };
-  if (args.some((each) => /\$\{\w+/.test(each)))
+  if (args.some((each) => /\$\{\w+|<[^<>]+>/.test(each) || (!each.startsWith('[') && STANDS_FOR.test(each))))
     return { error: 'An argument stands for a value of yours. Put the value in its place.' };
   return {
     runner,
@@ -80,7 +80,13 @@ function fromSettings(text: string): Found | null {
     } catch {}
   if (!file)
     return text.trim().startsWith('{') ? { error: 'These settings are not complete JSON. Copy all of them.' } : null;
-  const servers = record(file.mcpServers) ?? record(file.servers) ?? record(file.mcp) ?? file;
+  const servers =
+    record(file.mcpServers) ??
+    record(file.servers) ??
+    record(record(file.mcp)?.servers) ??
+    record(file.mcp) ??
+    record(file.context_servers) ??
+    file;
   const named: Record<string, unknown>[] =
     typeof servers.command === 'string'
       ? [servers]
@@ -113,7 +119,14 @@ function fromCommand(text: string): Found {
   const line = text.replace(/^\s*[$>]\s+/, '').replace(/\\\r?\n/g, ' ');
   for (let n = 0; n < line.length; n++) {
     const each = line[n] ?? '';
-    if (quote) {
+    // `<your key>`, not a shell's `<`.
+    const blank = quote ? undefined : /^<[^\s<>(][^<>\n]*>/.exec(line.slice(n))?.[0];
+    if (blank) {
+      word = (word ?? '') + blank;
+      n += blank.length - 1;
+    } else if (word === null && each === '#') {
+      while (n + 1 < line.length && line[n + 1] !== '\n') n++;
+    } else if (quote) {
       if (each === quote) quote = '';
       else word += each;
     } else if (each === '"' || each === "'") {

@@ -2897,7 +2897,9 @@
       "commandHint": "Paste what the program’s page says to run, as npx -y notes-mcp or uvx notes-mcp, or the JSON it says to put in an app’s settings. Yana reads it first and runs nothing.",
       "package": "Package",
       "version": "Version",
+      "bin": "Command",
       "args": "Arguments",
+      "argsText": "Arguments are saved and shown as they are here. If one is a key, see whether the program can take it under Keys and settings instead.",
       "assistant": "Assistant",
       "assistantHint": "The program runs on this assistant’s computer, and this assistant uses it. You can give it to others later.",
       "assistantNeeded": "Choose an assistant.",
@@ -2918,6 +2920,7 @@
       "saved": "Saved, never shown again: {{names}}",
       "savedNone": "No keys or settings",
       "checkText": "You have version {{version}}. It changes only when you update.",
+      "checking": "This can take a minute or two when the program has to start.",
       "newVersion": "Version {{version}} is available. Tools that are new or changed in it ask you first again.",
       "noChanges": "No changes. You have the newest version."
     }
