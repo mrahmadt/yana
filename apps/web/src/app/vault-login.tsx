@@ -18,9 +18,25 @@ import { useLocation, useNavigate } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { copyText } from '../chat/clipboard';
 import { Dialog } from '../components/overlay';
-import { Button, Field, Notice } from '../components/ui';
+import { Button, Notice } from '../components/ui';
+import { Foot, Note, TextField } from './vault-card';
 import { ExpiresField } from './vault-copy';
-import { ConfirmItsYou, Detail, NO_FILL, SecretDetail, useVaultLock } from './vault-parts';
+import {
+  ConfirmItsYou,
+  Detail,
+  KindTile,
+  MoreOptions,
+  NO_FILL,
+  SecretDetail,
+  showProblems,
+  siteName,
+  useName,
+  useVaultLock,
+  VaultPromise,
+} from './vault-parts';
+
+// An address without its https://, which every one here has.
+export const bare = (address: string) => address.replace(/^https:\/\//, '').replace(/\/$/, '');
 
 // A login: a website's user name and password, the other sites where it works, and more fields the site asks for.
 
@@ -28,14 +44,14 @@ export function LoginDetails({ item, path }: { item: LoginItem; path: string }) 
   const { t } = useTranslation();
   return (
     <>
-      <Detail label={t('vault.login.website')} mono copy={item.address}>
-        {item.address}
+      <Detail label={t('vault.login.website')} copy={item.address} link={item.address}>
+        {bare(item.address)}
       </Detail>
       {item.more.length > 0 && (
-        <Detail label={t('vault.login.alsoOn')} mono>
+        <Detail label={t('vault.login.alsoOn')}>
           {item.more.map((address) => (
             <span key={address} className="vault-line">
-              {address}
+              {bare(address)}
             </span>
           ))}
         </Detail>
@@ -86,7 +102,6 @@ export function LoginDetails({ item, path }: { item: LoginItem; path: string }) 
 
 type FieldDraft = { id?: string; label: string; value: string; secret: boolean };
 type Draft = {
-  title: string;
   note: string;
   address: string;
   more: string[];
@@ -116,7 +131,6 @@ export function LoginForm({
   const ids = useId();
   const [expires, setExpires] = useState(item?.expires ?? '');
   const [draft, setDraft] = useState<Draft>({
-    title: item?.title ?? '',
     note: item?.note ?? '',
     address: item?.address ?? '',
     more: item?.more ?? [],
@@ -128,6 +142,7 @@ export function LoginForm({
     backup: '',
     clear: [],
   });
+  const name = useName(item, siteName(draft.address));
   const picture = useRef<HTMLInputElement>(null);
   const [qr, setQr] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [peekTotp, setPeekTotp] = useState(false);
@@ -157,7 +172,7 @@ export function LoginForm({
   const save = async (event: FormEvent) => {
     event.preventDefault();
     const body: LoginInput = {
-      title: draft.title,
+      title: name.saved,
       note: draft.note,
       address: draft.address,
       more: draft.more.filter((address) => address.trim()),
@@ -169,12 +184,11 @@ export function LoginForm({
       clear: draft.clear,
     };
     const found = loginProblems(LoginInputSchema.parse(body), saved);
-    setProblems(found);
+    // The name comes from the website: one problem, not two.
+    if (found.address) delete found.title;
     setFailed(null);
-    if (Object.keys(found).length) {
-      document.getElementById(id(Object.keys(found)[0] ?? ''))?.focus();
-      return;
-    }
+    if (Object.keys(found).length) return showProblems(event.currentTarget, () => setProblems(found));
+    setProblems(found);
     setBusy(true);
     try {
       const done = item
@@ -201,7 +215,7 @@ export function LoginForm({
     [hint ? `${id(field)}-hint` : '', problems[field] ? `${id(field)}-error` : ''].filter(Boolean).join(' ') ||
     undefined;
   const textField = (
-    field: 'title' | 'address' | 'username',
+    field: 'address' | 'username',
     label: string,
     hint: string | null,
     input: InputHTMLAttributes<HTMLInputElement>,
@@ -236,272 +250,266 @@ export function LoginForm({
     <Dialog
       open
       busy={busy}
+      icon={<KindTile kind="login" />}
       title={item ? t('vault.form.editTitle', { title: item.title }) : t('vault.login.addTitle')}
       onClose={onClose}
     >
       <form className="stack vault-form" onSubmit={save} noValidate autoComplete="off">
         {failed && <Notice tone="error">{failed}</Notice>}
-        {textField('title', t('vault.form.title'), t('vault.login.titleHint'), { dir: 'auto' })}
         {textField('address', t('vault.login.website'), t('vault.login.websiteHint'), {
           type: 'url',
           inputMode: 'url',
           dir: 'ltr',
-          className: 'input vault-mono',
           placeholder: t('vault.login.websitePlaceholder'),
         })}
-        <fieldset className="plain-fieldset stack-8">
-          <legend className="label">
-            {t('vault.login.alsoOn')} <span className="supporting">{t('vault.form.optional')}</span>
-          </legend>
-          {draft.more.map((address, n) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their place.
-            <div key={n} className="vault-pair one">
-              <input
-                id={n === 0 ? id('more') : undefined}
-                className="input vault-mono"
-                type="url"
-                inputMode="url"
-                dir="ltr"
-                {...NO_FILL}
-                aria-label={t('vault.login.otherAddressN', { n: n + 1 })}
-                value={address}
-                aria-invalid={problems.more ? true : undefined}
-                onChange={(event) => set({ more: draft.more.map((one, k) => (k === n ? event.target.value : one)) })}
-              />
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t('vault.login.removeAddress', { n: n + 1 })}
-                title={t('vault.login.removeAddress', { n: n + 1 })}
-                onClick={() => set({ more: draft.more.filter((_, k) => k !== n) })}
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
-          ))}
-          {error('more')}
-          <div>
-            <Button
-              variant="tonal"
-              disabled={draft.more.length >= VAULT_MORE_ADDRESSES}
-              onClick={() => set({ more: [...draft.more, ''] })}
-            >
-              <Plus size={16} aria-hidden="true" />
-              {t('vault.login.addAddress')}
-            </Button>
-          </div>
-        </fieldset>
-        {textField('username', t('vault.login.username'), null, { dir: 'ltr', spellCheck: false })}
-        <div className="field">
-          <label className="label" htmlFor={id('password')}>
-            {item ? t('vault.login.passwordKeep') : t('vault.login.password')}
-          </label>
-          <div className="vault-secret-input">
-            <input
-              id={id('password')}
-              className="input vault-mono"
-              type={peek ? 'text' : 'password'}
-              dir="ltr"
-              {...NO_FILL}
-              spellCheck={false}
-              value={draft.password}
-              aria-invalid={problems.password ? true : undefined}
-              aria-describedby={described('password', Boolean(item))}
-              onChange={(event) => set({ password: event.target.value })}
-            />
-            <PeekButton peek={peek} onToggle={() => setPeek(!peek)} />
-          </div>
-          {item && (
-            <p id={`${id('password')}-hint`} className="supporting">
-              {t('vault.login.passwordKeepHint')}
-            </p>
-          )}
-          {error('password')}
-        </div>
-        <fieldset className="plain-fieldset stack-8">
-          <legend className="label">
-            {t('vault.login.fields')} <span className="supporting">{t('vault.form.optional')}</span>
-          </legend>
-          <p className="supporting">{t('vault.login.fieldsHint')}</p>
-          {draft.fields.map((field, n) => {
-            const keeps = field.secret && field.id && saved?.includes(field.id);
-            return (
-              // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their place.
-              <div key={n} className="stack-8">
-                <div className="vault-pair">
-                  <input
-                    id={n === 0 ? id('fields') : undefined}
-                    className="input"
-                    dir="auto"
-                    {...NO_FILL}
-                    aria-label={t('vault.login.fieldLabelN', { n: n + 1 })}
-                    placeholder={t('vault.login.label')}
-                    value={field.label}
-                    aria-invalid={problems.fields ? true : undefined}
-                    onChange={(event) => setField(n, { label: event.target.value })}
-                  />
-                  <input
-                    className="input"
-                    type={field.secret ? 'password' : 'text'}
-                    dir="auto"
-                    {...NO_FILL}
-                    aria-label={t('vault.login.fieldValueN', { n: n + 1 })}
-                    placeholder={keeps ? t('vault.login.keepValue') : t('vault.form.value')}
-                    value={field.value}
-                    aria-invalid={problems.fields ? true : undefined}
-                    onChange={(event) => setField(n, { value: event.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={t('vault.login.removeField', { n: n + 1 })}
-                    title={t('vault.login.removeField', { n: n + 1 })}
-                    onClick={() => set({ fields: draft.fields.filter((_, k) => k !== n) })}
-                  >
-                    <X size={18} aria-hidden="true" />
-                  </button>
-                </div>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={field.secret}
-                    onChange={(event) => setField(n, { secret: event.target.checked })}
-                  />
-                  {t('vault.login.hideValue')}
-                </label>
-              </div>
-            );
-          })}
-          {error('fields')}
-          <div>
-            <Button
-              variant="tonal"
-              disabled={draft.fields.length >= VAULT_FIELDS}
-              onClick={() => set({ fields: [...draft.fields, { label: '', value: '', secret: false }] })}
-            >
-              <Plus size={16} aria-hidden="true" />
-              {t('vault.login.addField')}
-            </Button>
-          </div>
-        </fieldset>
-        <fieldset className="plain-fieldset stack-8">
-          <legend className="label">
-            {t('vault.login.twoStep')} <span className="supporting">{t('vault.form.optional')}</span>
-          </legend>
+        <div className="vault-two">
+          {textField('username', t('vault.login.username'), null, { dir: 'ltr', spellCheck: false })}
           <div className="field">
-            <label className="label" htmlFor={id('totp')}>
-              {t('vault.login.totp')}
+            <label className="label" htmlFor={id('password')}>
+              {item ? t('vault.login.passwordKeep') : t('vault.login.password')}
             </label>
             <div className="vault-secret-input">
               <input
-                id={id('totp')}
+                id={id('password')}
                 className="input vault-mono"
-                type={peekTotp ? 'text' : 'password'}
+                type={peek ? 'text' : 'password'}
                 dir="ltr"
                 {...NO_FILL}
                 spellCheck={false}
-                placeholder={item?.totp ? t('vault.login.keepValue') : t('vault.login.totpPlaceholder')}
-                value={draft.totp}
-                disabled={draft.clear.includes('totp')}
-                aria-invalid={problems.totp ? true : undefined}
-                aria-describedby={described('totp', true)}
-                onChange={(event) => set({ totp: event.target.value })}
+                value={draft.password}
+                aria-invalid={problems.password ? true : undefined}
+                aria-describedby={described('password', Boolean(item))}
+                onChange={(event) => set({ password: event.target.value })}
               />
-              <PeekButton peek={peekTotp} onToggle={() => setPeekTotp(!peekTotp)} />
+              <PeekButton peek={peek} onToggle={() => setPeek(!peek)} />
             </div>
-            <p id={`${id('totp')}-hint`} className="supporting">
-              {t('vault.login.totpHint')}
-            </p>
-            {error('totp')}
+            {item && (
+              <p id={`${id('password')}-hint`} className="supporting">
+                {t('vault.login.passwordKeepHint')}
+              </p>
+            )}
+            {error('password')}
           </div>
-          <div>
-            <Button variant="tonal" onClick={() => picture.current?.click()}>
-              <QrCode size={16} aria-hidden="true" />
-              {t('vault.login.qr')}
-            </Button>
-            <input
-              ref={picture}
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(event) => {
-                void pickPicture(event.target.files?.[0]);
-                event.target.value = '';
-              }}
-            />
-          </div>
-          {qr && (
-            <Notice tone={qr.tone}>
-              <p>{qr.text}</p>
-            </Notice>
-          )}
-          {item?.totp && (
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={draft.clear.includes('totp')}
-                onChange={(event) => toggleClear('totp', event.target.checked)}
-              />
-              {t('vault.login.removeTotp')}
-            </label>
-          )}
-          <div className="field">
-            <label className="label" htmlFor={id('backup')}>
-              {t('vault.login.backup')}
-            </label>
-            <textarea
-              id={id('backup')}
-              className="textarea vault-mono"
-              rows={3}
-              dir="ltr"
-              {...NO_FILL}
-              spellCheck={false}
-              placeholder={item?.backup ? t('vault.login.backupKeep', { count: item.backup }) : undefined}
-              value={draft.backup}
-              disabled={draft.clear.includes('backup')}
-              aria-invalid={problems.backup ? true : undefined}
-              aria-describedby={described('backup', true)}
-              onChange={(event) => set({ backup: event.target.value })}
-            />
-            <p id={`${id('backup')}-hint`} className="supporting">
-              {t('vault.login.backupHint')}
-            </p>
-            {error('backup')}
-          </div>
-          {item && item.backup > 0 && (
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={draft.clear.includes('backup')}
-                onChange={(event) => toggleClear('backup', event.target.checked)}
-              />
-              {t('vault.login.removeBackup')}
-            </label>
-          )}
-        </fieldset>
-        <Field label={t('vault.form.note')} hint={t('vault.form.noteHint')}>
-          {(props) => (
-            <textarea
-              {...props}
-              {...NO_FILL}
-              className="textarea"
-              rows={2}
-              dir="auto"
-              maxLength={1000}
-              value={draft.note}
-              onChange={(event) => set({ note: event.target.value })}
-            />
-          )}
-        </Field>
-        <ExpiresField value={expires} onChange={setExpires} />
-        <div className="row spread vault-foot">
-          <button type="button" className="button quiet" onClick={onClose} disabled={busy}>
-            {t('common.cancel')}
-          </button>
-          <Button type="submit" variant="primary" busy={busy}>
-            {t('common.save')}
-          </Button>
         </div>
+        <TextField
+          id={id('title')}
+          label={t('vault.form.title')}
+          hint={t('vault.login.titleHint')}
+          problem={problems.title ? t(`vault.problems.${problems.title}`) : null}
+          value={name.shown}
+          onChange={name.set}
+          input={{ placeholder: name.saved || t('vault.login.titleFrom') }}
+        />
+        <MoreOptions
+          what={t('vault.login.more')}
+          startOpen={Boolean(
+            item && (item.more.length || item.fields.length || item.totp || item.backup || item.note || item.expires),
+          )}
+          problems={problems}
+          fields={['more', 'fields', 'totp', 'backup']}
+        >
+          <fieldset className="plain-fieldset stack-8">
+            <legend className="label">{t('vault.login.alsoOn')}</legend>
+            {draft.more.map((address, n) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their place.
+              <div key={n} className="vault-pair one">
+                <input
+                  id={n === 0 ? id('more') : undefined}
+                  className="input vault-mono"
+                  type="url"
+                  inputMode="url"
+                  dir="ltr"
+                  {...NO_FILL}
+                  aria-label={t('vault.login.otherAddressN', { n: n + 1 })}
+                  value={address}
+                  aria-invalid={problems.more ? true : undefined}
+                  onChange={(event) => set({ more: draft.more.map((one, k) => (k === n ? event.target.value : one)) })}
+                />
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label={t('vault.login.removeAddress', { n: n + 1 })}
+                  title={t('vault.login.removeAddress', { n: n + 1 })}
+                  onClick={() => set({ more: draft.more.filter((_, k) => k !== n) })}
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+            {error('more')}
+            <div>
+              <Button
+                variant="tonal"
+                disabled={draft.more.length >= VAULT_MORE_ADDRESSES}
+                onClick={() => set({ more: [...draft.more, ''] })}
+              >
+                <Plus size={16} aria-hidden="true" />
+                {t('vault.login.addAddress')}
+              </Button>
+            </div>
+          </fieldset>
+          <fieldset className="plain-fieldset stack-8">
+            <legend className="label">{t('vault.login.fields')}</legend>
+            <p className="supporting">{t('vault.login.fieldsHint')}</p>
+            {draft.fields.map((field, n) => {
+              const keeps = field.secret && field.id && saved?.includes(field.id);
+              return (
+                // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their place.
+                <div key={n} className="stack-8">
+                  <div className="vault-pair">
+                    <input
+                      id={n === 0 ? id('fields') : undefined}
+                      className="input"
+                      dir="auto"
+                      {...NO_FILL}
+                      aria-label={t('vault.login.fieldLabelN', { n: n + 1 })}
+                      placeholder={t('vault.login.label')}
+                      value={field.label}
+                      aria-invalid={problems.fields ? true : undefined}
+                      onChange={(event) => setField(n, { label: event.target.value })}
+                    />
+                    <input
+                      className="input"
+                      type={field.secret ? 'password' : 'text'}
+                      dir="auto"
+                      {...NO_FILL}
+                      aria-label={t('vault.login.fieldValueN', { n: n + 1 })}
+                      placeholder={keeps ? t('vault.login.keepValue') : t('vault.form.value')}
+                      value={field.value}
+                      aria-invalid={problems.fields ? true : undefined}
+                      onChange={(event) => setField(n, { value: event.target.value })}
+                    />
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={t('vault.login.removeField', { n: n + 1 })}
+                      title={t('vault.login.removeField', { n: n + 1 })}
+                      onClick={() => set({ fields: draft.fields.filter((_, k) => k !== n) })}
+                    >
+                      <X size={18} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={field.secret}
+                      onChange={(event) => setField(n, { secret: event.target.checked })}
+                    />
+                    {t('vault.login.hideValue')}
+                  </label>
+                </div>
+              );
+            })}
+            {error('fields')}
+            <div>
+              <Button
+                variant="tonal"
+                disabled={draft.fields.length >= VAULT_FIELDS}
+                onClick={() => set({ fields: [...draft.fields, { label: '', value: '', secret: false }] })}
+              >
+                <Plus size={16} aria-hidden="true" />
+                {t('vault.login.addField')}
+              </Button>
+            </div>
+          </fieldset>
+          <fieldset className="plain-fieldset stack-8">
+            <legend className="label">{t('vault.login.twoStep')}</legend>
+            <div className="field">
+              <label className="label" htmlFor={id('totp')}>
+                {t('vault.login.totp')}
+              </label>
+              <div className="vault-secret-input">
+                <input
+                  id={id('totp')}
+                  className="input vault-mono"
+                  type={peekTotp ? 'text' : 'password'}
+                  dir="ltr"
+                  {...NO_FILL}
+                  spellCheck={false}
+                  placeholder={item?.totp ? t('vault.login.keepValue') : t('vault.login.totpPlaceholder')}
+                  value={draft.totp}
+                  disabled={draft.clear.includes('totp')}
+                  aria-invalid={problems.totp ? true : undefined}
+                  aria-describedby={described('totp', true)}
+                  onChange={(event) => set({ totp: event.target.value })}
+                />
+                <PeekButton peek={peekTotp} onToggle={() => setPeekTotp(!peekTotp)} />
+              </div>
+              <p id={`${id('totp')}-hint`} className="supporting">
+                {t('vault.login.totpHint')}
+              </p>
+              {error('totp')}
+            </div>
+            <div>
+              <Button variant="tonal" onClick={() => picture.current?.click()}>
+                <QrCode size={16} aria-hidden="true" />
+                {t('vault.login.qr')}
+              </Button>
+              <input
+                ref={picture}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(event) => {
+                  void pickPicture(event.target.files?.[0]);
+                  event.target.value = '';
+                }}
+              />
+            </div>
+            {qr && (
+              <Notice tone={qr.tone}>
+                <p>{qr.text}</p>
+              </Notice>
+            )}
+            {item?.totp && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={draft.clear.includes('totp')}
+                  onChange={(event) => toggleClear('totp', event.target.checked)}
+                />
+                {t('vault.login.removeTotp')}
+              </label>
+            )}
+            <div className="field">
+              <label className="label" htmlFor={id('backup')}>
+                {t('vault.login.backup')}
+              </label>
+              <textarea
+                id={id('backup')}
+                className="textarea vault-mono"
+                rows={3}
+                dir="ltr"
+                {...NO_FILL}
+                spellCheck={false}
+                placeholder={item?.backup ? t('vault.login.backupKeep', { count: item.backup }) : undefined}
+                value={draft.backup}
+                disabled={draft.clear.includes('backup')}
+                aria-invalid={problems.backup ? true : undefined}
+                aria-describedby={described('backup', true)}
+                onChange={(event) => set({ backup: event.target.value })}
+              />
+              <p id={`${id('backup')}-hint`} className="supporting">
+                {t('vault.login.backupHint')}
+              </p>
+              {error('backup')}
+            </div>
+            {item && item.backup > 0 && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={draft.clear.includes('backup')}
+                  onChange={(event) => toggleClear('backup', event.target.checked)}
+                />
+                {t('vault.login.removeBackup')}
+              </label>
+            )}
+          </fieldset>
+          <Note value={draft.note} onChange={(note) => set({ note })} />
+          <ExpiresField value={expires} onChange={setExpires} />
+        </MoreOptions>
+        <VaultPromise>{t('vault.login.promise')}</VaultPromise>
+        <Foot busy={busy} onClose={onClose} />
       </form>
     </Dialog>
   );

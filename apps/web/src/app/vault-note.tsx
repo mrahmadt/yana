@@ -10,14 +10,14 @@ import {
   type VaultProblems,
   variableProblems,
 } from '@app/contracts';
-import { type FormEvent, useRef, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { Dialog } from '../components/overlay';
 import { Field, Notice } from '../components/ui';
 import { Foot, Note, Peek, TextField, useForm, useSave } from './vault-card';
 import { ExpiresField } from './vault-copy';
-import { Detail, NO_FILL, SecretDetail } from './vault-parts';
+import { Detail, KindTile, MoreOptions, NO_FILL, SecretDetail, showProblems, VaultPromise } from './vault-parts';
 
 // Command variables (a value for commands on the assistant's computer, by its name) and secure notes (text only the
 // person sees). Both values are sealed.
@@ -93,9 +93,9 @@ export function VariableForm({
     };
     const found = variableProblems(VariableInputSchema.parse(body), item !== null);
     if (!found.name && variableTaken(items, body.name, item?.id)) found.name = 'variableTaken';
-    form.setProblems(found);
     form.setFailed(null);
-    if (Object.keys(found).length) return document.getElementById(id(Object.keys(found)[0] ?? ''))?.focus();
+    if (Object.keys(found).length) return showProblems(event.currentTarget, () => form.setProblems(found));
+    form.setProblems(found);
     form.setBusy(true);
     try {
       await save({ ...body, expires: expires || null }, 'variable');
@@ -111,6 +111,7 @@ export function VariableForm({
     <Dialog
       open
       busy={form.busy}
+      icon={<KindTile kind="variable" />}
       title={item ? t('vault.form.editTitle', { title: item.title }) : t('vault.variable.addTitle')}
       onClose={onClose}
     >
@@ -147,9 +148,11 @@ export function VariableForm({
           input={{ className: 'input vault-mono', type: peek ? 'text' : 'password', dir: 'ltr', spellCheck: false }}
           after={<Peek peek={peek} onToggle={() => setPeek(!peek)} />}
         />
-        <Note value={draft.note} onChange={(note) => set({ note })} />
-        <ExpiresField value={expires} onChange={setExpires} />
-        <p className="supporting">{t('vault.variable.namesOnly')}</p>
+        <MoreOptions what={t('vault.variable.more')} startOpen={Boolean(item?.note || item?.expires)}>
+          <Note value={draft.note} onChange={(note) => set({ note })} />
+          <ExpiresField value={expires} onChange={setExpires} />
+        </MoreOptions>
+        <VaultPromise>{t('vault.variable.namesOnly')}</VaultPromise>
         <Foot busy={form.busy} onClose={onClose} />
       </form>
     </Dialog>
@@ -170,7 +173,6 @@ export function NoteForm({
   const { t } = useTranslation();
   const form = useForm({ title: item?.title ?? '', text: '' });
   const [expires, setExpires] = useState(item?.expires ?? '');
-  const textRef = useRef<HTMLTextAreaElement>(null);
   const save = useSave(path, spaceId, item);
   const { draft, set, problems, id } = form;
   const problem = (field: keyof VaultProblems) => (problems[field] ? t(`vault.problems.${problems[field]}`) : null);
@@ -179,10 +181,9 @@ export function NoteForm({
     event.preventDefault();
     const body: NoteInput = { title: draft.title, ...(draft.text.trim() ? { text: draft.text } : {}) };
     const found = noteProblems(NoteInputSchema.parse(body), item !== null);
-    form.setProblems(found);
     form.setFailed(null);
-    if (found.title) return document.getElementById(id('title'))?.focus();
-    if (found.text) return textRef.current?.focus();
+    if (Object.keys(found).length) return showProblems(event.currentTarget, () => form.setProblems(found));
+    form.setProblems(found);
     form.setBusy(true);
     try {
       await save({ ...body, expires: expires || null }, 'note');
@@ -198,6 +199,7 @@ export function NoteForm({
     <Dialog
       open
       busy={form.busy}
+      icon={<KindTile kind="note" />}
       title={item ? t('vault.form.editTitle', { title: item.title }) : t('vault.note.addTitle')}
       onClose={onClose}
     >
@@ -219,7 +221,6 @@ export function NoteForm({
           {(props) => (
             <textarea
               {...props}
-              ref={textRef}
               {...NO_FILL}
               className="textarea"
               rows={6}
@@ -230,10 +231,10 @@ export function NoteForm({
             />
           )}
         </Field>
-        <ExpiresField value={expires} onChange={setExpires} />
-        <Notice tone="information">
-          <p>{t('vault.note.forYou')}</p>
-        </Notice>
+        <MoreOptions what={t('vault.note.more')} startOpen={Boolean(item?.expires)}>
+          <ExpiresField value={expires} onChange={setExpires} />
+        </MoreOptions>
+        <VaultPromise>{t('vault.note.forYou')}</VaultPromise>
         <Foot busy={form.busy} onClose={onClose} />
       </form>
     </Dialog>
