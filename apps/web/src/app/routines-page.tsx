@@ -18,20 +18,28 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
   Bot,
+  CalendarClock,
   CalendarPlus,
   ChevronLeft,
+  ChevronRight,
   CircleX,
+  ClipboardList,
+  Cpu,
   Globe2,
   Hand,
   History,
   Hourglass,
   KeyRound,
+  type LucideIcon,
+  MessageCircle,
   Pencil,
   Play,
   Plus,
+  ScrollText,
   Square,
   Trash2,
   TriangleAlert,
+  Type,
   Webhook,
 } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
@@ -72,9 +80,10 @@ const formatDay = (at: Date, timeZone: string) =>
 
 const titleOf = (r: Routine) => r.name || r.message;
 
-// The editor's views, and the summary lines whose Change opens one of them.
+// The editor's views, and the summary lines that open one of them.
 type View = 'type' | 'what' | 'when' | 'messages' | 'model' | 'summary';
 type Line = 'message' | 'name' | 'when' | 'messages' | 'model' | 'openWork';
+type SummaryLine = { line: Line; Icon: LucideIcon; label: string; value: ReactNode };
 const STEPS: View[] = ['type', 'what', 'when'];
 const LINE_VIEW: Record<Line, View> = {
   message: 'what',
@@ -873,7 +882,20 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
       <Dialog
         open={editing !== null}
         busy={busy}
-        title={t(editing === 'new' ? 'routines.add' : editing?.kind === 'work' ? 'routines.editWork' : 'routines.edit')}
+        title={
+          editing && editing !== 'new' ? <bdi className="routine-title">{titleOf(editing)}</bdi> : t('routines.add')
+        }
+        intro={
+          editing && editing !== 'new' && t(editing.kind === 'work' ? 'routines.steps.work' : 'routines.steps.reminder')
+        }
+        icon={
+          editing &&
+          editing !== 'new' && (
+            <span className="icon-tile" data-tone="information">
+              {editing.kind === 'work' ? <Bot size={18} aria-hidden="true" /> : <Bell size={18} aria-hidden="true" />}
+            </span>
+          )
+        }
         onClose={close}
       >
         {editing && (
@@ -1028,12 +1050,12 @@ function Editor({
   const checked = valid && !staysEnded && !preview.isFetching && !preview.isError && preview.data;
   const ready = Boolean(draft.message.trim() && (!scheduled || (valid && (!repeat || staysEnded || checked))));
   // Which view the dialog shows. A new routine steps through type, what and when, then the summary; an edit opens on
-  // the summary, and Change opens one view that Done closes. Only Save on the summary writes.
+  // the summary, and pressing a line opens one view that Done closes. Only Save on the summary writes.
   const fresh = reminder === 'new';
   const [view, setView] = useState<View>(fresh && !start ? 'type' : 'summary');
-  // The summary line whose Change opened the view, or null while stepping through Add.
+  // The summary line that opened the view, or null while stepping through Add.
   const [from, setFrom] = useState<Line | null>(null);
-  // The line whose Change button gets focus back on the summary.
+  // The line that gets the focus back on the summary.
   const [returnTo, setReturnTo] = useState<Line | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const changes = useRef(new Map<Line, HTMLButtonElement>());
@@ -1249,40 +1271,38 @@ function Editor({
       paused={paused}
     />
   );
-  const lines: { line: Line | null; label: string; value: ReactNode }[] = [
-    {
-      line: null,
-      label: t('routines.summary.type'),
-      value: t(work ? 'routines.steps.work' : 'routines.steps.reminder'),
-    },
-    {
-      line: 'message',
-      label: t(work ? 'routines.instructions' : 'routines.message'),
-      value: (
-        <span className="routine-summary-text" dir="auto">
-          {draft.message}
-        </span>
-      ),
-    },
-    {
-      line: 'name',
-      label: t('routines.summary.name'),
-      value: draft.name?.trim() ? <span dir="auto">{draft.name}</span> : t('routines.summary.noName'),
-    },
-    {
-      line: 'when',
-      label: t('routines.summary.when'),
-      value: (
-        <>
-          {whenText}
-          {previewState()}
-        </>
-      ),
-    },
-    ...(work
-      ? [
+  // First what it does and when, then what most people leave alone.
+  const what: SummaryLine = {
+    line: 'message',
+    Icon: ScrollText,
+    label: t(work ? 'routines.summary.does' : 'routines.summary.says'),
+    value: (
+      <span className="routine-summary-text" dir="auto">
+        {draft.message}
+      </span>
+    ),
+  };
+  const named: SummaryLine = {
+    line: 'name',
+    Icon: Type,
+    label: t('routines.summary.name'),
+    value: draft.name?.trim() ? <span dir="auto">{draft.name}</span> : t('routines.summary.noName'),
+  };
+  const timed: SummaryLine = {
+    line: 'when',
+    Icon: CalendarClock,
+    label: t('routines.summary.when'),
+    value: whenText,
+  };
+  const groups: SummaryLine[][] = !work
+    ? [[timed, what], [named]]
+    : [
+        [
+          timed,
+          what,
           {
-            line: 'messages' as const,
+            line: 'messages',
+            Icon: MessageCircle,
             label: t('routines.summary.messages'),
             value: t(
               !onlyWhenNeeded
@@ -1292,9 +1312,13 @@ function Editor({
                   : 'routines.summary.whenNeeded',
             ),
           },
-          { line: 'model' as const, label: t('routines.model.label'), value: modelText },
+        ],
+        [
+          named,
+          { line: 'model', Icon: Cpu, label: t('routines.model.label'), value: modelText },
           {
-            line: 'openWork' as const,
+            line: 'openWork',
+            Icon: ClipboardList,
             label: t('routines.summary.openWork'),
             value: openWork ? (
               <span className="tight">
@@ -1305,17 +1329,19 @@ function Editor({
               t('routines.summary.openWorkOff')
             ),
           },
-        ]
-      : []),
-  ];
+        ],
+      ];
   const leavesAddress = !!task?.webhook && trigger !== 'webhook' && (task.hasKey || task.hasGithub || task.hasStandard);
   const title = {
     type: t('routines.steps.typeTitle', { name: assistantName }),
-    what: t(work ? 'routines.steps.whatWork' : 'routines.steps.whatReminder'),
+    what: t(
+      from === 'name' ? 'routines.steps.nameTitle' : work ? 'routines.steps.whatWork' : 'routines.steps.whatReminder',
+    ),
     when: t(work ? 'routines.steps.whenWork' : 'routines.steps.whenReminder'),
     messages: t('routines.steps.messagesTitle'),
-    model: t('routines.steps.modelTitle'),
-    summary: t(fresh ? 'routines.summary.check' : 'routines.summary.details'),
+    model: t(from === 'openWork' ? 'routines.steps.openWorkTitle' : 'routines.steps.modelTitle'),
+    // An edit's lines need no title of their own: the dialog has the routine's name.
+    summary: fresh && t('routines.summary.check'),
   }[view];
   const step = STEPS.indexOf(view) + 1;
   return (
@@ -1330,9 +1356,11 @@ function Editor({
           <span className="supporting">{t('routines.steps.count', { step, total: STEPS.length })}</span>
         </div>
       )}
-      <h3 className="routine-view-title" ref={heading} tabIndex={-1} id={`${ids}-title`}>
-        {title}
-      </h3>
+      {title && (
+        <h3 className="routine-view-title" ref={heading} tabIndex={-1} id={`${ids}-title`}>
+          {title}
+        </h3>
+      )}
       {view === 'type' && (
         <fieldset className="choice-cards" aria-labelledby={`${ids}-title`} disabled={busy}>
           {(['reminder', 'work'] as const).map((kind) => (
@@ -1353,36 +1381,40 @@ function Editor({
       )}
       {view === 'what' && (
         <>
-          <Field
-            label={t(work ? 'routines.instructions' : 'routines.message')}
-            hint={t(work ? 'routines.workHint' : 'routines.reminderHint', { name: assistantName })}
-          >
-            {(props) => (
-              <textarea
-                {...props}
-                className="textarea"
-                rows={work ? 4 : 3}
-                dir="auto"
-                required
-                readOnly={busy}
-                maxLength={MESSAGE_MAX}
-                value={draft.message}
-                onChange={(event) => setDraft({ ...draft, message: event.target.value })}
-              />
-            )}
-          </Field>
-          <Field label={t('routines.name')}>
-            {(props) => (
-              <input
-                {...props}
-                className="input"
-                dir="auto"
-                readOnly={busy}
-                value={draft.name ?? ''}
-                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-              />
-            )}
-          </Field>
+          {from !== 'name' && (
+            <Field
+              label={t(work ? 'routines.instructions' : 'routines.message')}
+              hint={t(work ? 'routines.workHint' : 'routines.reminderHint', { name: assistantName })}
+            >
+              {(props) => (
+                <textarea
+                  {...props}
+                  className="textarea"
+                  rows={work ? 4 : 3}
+                  dir="auto"
+                  required
+                  readOnly={busy}
+                  maxLength={MESSAGE_MAX}
+                  value={draft.message}
+                  onChange={(event) => setDraft({ ...draft, message: event.target.value })}
+                />
+              )}
+            </Field>
+          )}
+          {from !== 'message' && (
+            <Field label={t('routines.name')}>
+              {(props) => (
+                <input
+                  {...props}
+                  className="input"
+                  dir="auto"
+                  readOnly={busy}
+                  value={draft.name ?? ''}
+                  onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                />
+              )}
+            </Field>
+          )}
           {work && stepping && onlyWhenNeededBox}
         </>
       )}
@@ -1428,7 +1460,7 @@ function Editor({
       )}
       {view === 'model' && (
         <>
-          {choices.isPending ? (
+          {from === 'openWork' ? null : choices.isPending ? (
             <Loading shape="rows" />
           ) : !choices.data ? (
             <Notice tone="error">
@@ -1448,57 +1480,65 @@ function Editor({
               onChange={setModel}
             />
           )}
-          <div className="tight">
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={openWork}
-                disabled={busy}
-                aria-describedby={openWorkHint}
-                onChange={(e) => setOpenWork(e.target.checked)}
-              />
-              {t('routines.openWork.label')}
-            </label>
-            <p className="supporting" id={openWorkHint}>
-              {t('routines.openWork.hint', { name: assistantName })}
-            </p>
-          </div>
+          {from !== 'model' && (
+            <div className="tight">
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={openWork}
+                  disabled={busy}
+                  aria-describedby={openWorkHint}
+                  onChange={(e) => setOpenWork(e.target.checked)}
+                />
+                {t('routines.openWork.label')}
+              </label>
+              <p className="supporting" id={openWorkHint}>
+                {t('routines.openWork.hint', { name: assistantName })}
+              </p>
+            </div>
+          )}
         </>
       )}
       {view === 'summary' && (
         <>
-          <ul className="routine-summary">
-            {lines.map(({ line, label, value }) => (
-              <li key={label} className="routine-summary-line">
-                <div className="routine-summary-item">
-                  <span className="label" id={`${ids}-${label}`}>
-                    {label}
-                  </span>
-                  <div className="routine-summary-value">{value}</div>
-                </div>
-                {line && (
-                  <Button
+          {fresh && (
+            <p className="row supporting">
+              {work ? <Bot size={16} aria-hidden="true" /> : <Bell size={16} aria-hidden="true" />}
+              {t(work ? 'routines.steps.work' : 'routines.steps.reminder')}
+            </p>
+          )}
+          {groups.map((group) => (
+            <ul key={group[0]?.line} className="card row-card routine-summary">
+              {group.map(({ line, Icon, label, value }) => (
+                <li key={line}>
+                  <button
                     ref={(button) => {
                       if (button) changes.current.set(line, button);
                       else changes.current.delete(line);
                     }}
-                    variant="tonal"
+                    type="button"
+                    className="row-card-row"
                     disabled={busy}
-                    aria-label={t('routines.summary.change', { line: label })}
                     onClick={() => change(line)}
                   >
-                    {t('routines.summary.changeShort')}
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
+                    <Icon size={18} aria-hidden="true" />
+                    <span className="tight grow">
+                      <span className="supporting">{label}</span>
+                      <span className="routine-summary-value">{value}</span>
+                    </span>
+                    <ChevronRight className="flip-rtl" size={16} aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ))}
+          {previewState()}
           {work && <p className="supporting">{t('routines.workHint', { name: assistantName })}</p>}
           {leavesAddress && <Notice tone="warning">{t('routines.summary.leavesAddress')}</Notice>}
           {error && <Notice tone="error">{error}</Notice>}
         </>
       )}
-      <div className="row spread">
+      <div className="row spread vault-foot">
         {from ? (
           <span />
         ) : stepping && view !== 'type' ? (

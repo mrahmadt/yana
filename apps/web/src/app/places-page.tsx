@@ -9,11 +9,13 @@ import {
   type PlacesSettingsView,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useEffect, useState } from 'react';
+import { LocateFixed, MapPin, Search } from 'lucide-react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
+import { PickList } from '../components/pick-list';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
 import { OutLink } from '../i18n/links';
@@ -68,7 +70,7 @@ export function PlacesPage() {
               <div className="stack-8 grow">
                 <span className="label">{place.name}</span>
                 <span className="supporting">
-                  {place.address ?? pointText(place)} · {t('places.radius', { meters: place.radiusM })}
+                  {place.address ?? t('places.noAddress')} · {t('places.radius', { meters: place.radiusM })}
                 </span>
               </div>
               <RowMenu
@@ -121,10 +123,14 @@ function PlaceDialog({
 }) {
   const { t } = useTranslation();
   const adding = place === 'new';
+  const withinId = useId();
+  const nameField = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [where, setWhere] = useState('');
   const [point, setPoint] = useState<PlaceFound | null>(null);
   const [matches, setMatches] = useState<PlaceFound[]>([]);
+  // The point is where this device is now.
+  const [isHere, setIsHere] = useState(false);
   const [radius, setRadius] = useState(String(PLACE_RADIUS_MIN));
   const [finding, setFinding] = useState<'lookup' | 'here' | null>(null);
   const [busy, setBusy] = useState(false);
@@ -136,6 +142,7 @@ function PlaceDialog({
     setWhere('');
     setPoint(current ? { lat: current.lat, lng: current.lng, address: current.address } : null);
     setMatches([]);
+    setIsHere(false);
     setRadius(String(current?.radiusM ?? PLACE_RADIUS_MIN));
     setError(null);
   }, [place]);
@@ -147,6 +154,7 @@ function PlaceDialog({
   const changeWhere = (text: string) => {
     setWhere(text);
     setMatches([]);
+    setIsHere(false);
     setPoint(
       !text.trim() && place && place !== 'new' ? { lat: place.lat, lng: place.lng, address: place.address } : null,
     );
@@ -177,9 +185,11 @@ function PlaceDialog({
     setMatches([]);
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        const found = { lat: position.coords.latitude, lng: position.coords.longitude, address: null };
-        setPoint(found);
-        setWhere(pointText(found));
+        setPoint({ lat: position.coords.latitude, lng: position.coords.longitude, address: null });
+        setWhere('');
+        setIsHere(true);
+        // The row that was pressed is gone.
+        nameField.current?.focus();
         setFinding(null);
       },
       (failure) => {
@@ -194,7 +204,11 @@ function PlaceDialog({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!point) return;
+    // Typed and not looked up yet: the point is shown first, and Add place is pressed again.
+    if (!point) {
+      if (where.trim() && matches.length === 0 && finding === null) await find();
+      return;
+    }
     setBusy(true);
     setError(null);
     const body = { name: name.trim(), lat: point.lat, lng: point.lng, radiusM: meters, address: point.address };
@@ -210,6 +224,38 @@ function PlaceDialog({
     }
   };
 
+  const rows = matches.length > 0 ? matches : point ? [point] : [];
+  const pick = (row: PlaceFound) => {
+    if (!row.address)
+      return {
+        value: pointText(row),
+        icon: isHere ? <LocateFixed size={18} aria-hidden="true" /> : <MapPin size={18} aria-hidden="true" />,
+        title: t(isHere ? 'places.dialog.hereNow' : 'places.noAddress'),
+      };
+    // "SE Division St" over "Portland, Oregon".
+    const [street = '', ...rest] = row.address.split(/[,،]\s*/);
+    return {
+      value: pointText(row),
+      icon: <MapPin size={18} aria-hidden="true" />,
+      title: <bdi>{street}</bdi>,
+      text: rest.length > 0 && <bdi>{rest.join(', ')}</bdi>,
+    };
+  };
+  const hereRow = canLocate() && !(isHere && point) && (
+    <button
+      type="button"
+      className="row-card-row"
+      disabled={finding !== null}
+      aria-busy={finding === 'here'}
+      onClick={here}
+    >
+      <span className="icon-tile">
+        <LocateFixed size={18} aria-hidden="true" />
+      </span>
+      <span className="label grow">{t(finding === 'here' ? 'places.dialog.locating' : 'places.dialog.here')}</span>
+    </button>
+  );
+
   return (
     <Dialog
       open={place !== null}
@@ -218,26 +264,17 @@ function PlaceDialog({
       busy={busy}
     >
       <form className="stack" onSubmit={submit} noValidate>
-        <Field label={t('places.dialog.name')} hint={t('places.dialog.nameHint')}>
-          {(props) => (
-            <input
-              {...props}
-              className="input"
-              maxLength={PLACE_NAME_MAX}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          )}
-        </Field>
         <Field
-          label={adding ? t('places.dialog.where') : t('places.dialog.moveTo')}
-          hint={t('places.dialog.whereHint')}
+          label={t('places.dialog.where')}
+          hint={matches.length === 0 && !isHere ? t('places.dialog.whereHint') : undefined}
         >
           {(props) => (
-            <div className="row">
+            <div className="find-box">
+              <Search className="find-box-icon" size={18} aria-hidden="true" />
               <input
                 {...props}
-                className="input grow"
+                className="input"
+                placeholder={adding ? undefined : t('places.dialog.moveTo')}
                 value={where}
                 readOnly={finding !== null}
                 onChange={(event) => changeWhere(event.target.value)}
@@ -249,6 +286,7 @@ function PlaceDialog({
                 }}
               />
               <Button
+                variant="quiet"
                 busy={finding === 'lookup'}
                 disabled={!where.trim() || finding !== null}
                 onClick={() => void find()}
@@ -258,62 +296,75 @@ function PlaceDialog({
             </div>
           )}
         </Field>
-        {canLocate() && (
-          <div>
-            <Button variant="tonal" busy={finding === 'here'} disabled={finding !== null} onClick={here}>
-              {t('places.dialog.here')}
-            </Button>
-          </div>
-        )}
-        {matches.length > 0 && (
-          <fieldset className="plain-fieldset stack-8">
-            <legend className="label">{t('places.dialog.matches')}</legend>
-            {matches.map((match) => (
-              <label key={pointText(match)} className="choice">
-                <input
-                  type="radio"
-                  name="match"
-                  checked={point?.lat === match.lat && point?.lng === match.lng}
-                  onChange={() => setPoint(match)}
-                />
-                <span className="stack-8">
-                  <span className="label">{match.address ?? pointText(match)}</span>
-                  <span className="supporting">{pointText(match)}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
+        {rows.length > 0 ? (
+          <PickList
+            label={t(matches.length > 0 ? 'places.dialog.matches' : 'places.dialog.found')}
+            hideLabel={matches.length === 0}
+            picks={rows.map(pick)}
+            value={point && pointText(point)}
+            disabled={finding !== null}
+            onPick={(value) => setPoint(rows.find((row) => pointText(row) === value) ?? null)}
+            last={hereRow}
+          />
+        ) : (
+          hereRow && <div className="card row-card">{hereRow}</div>
         )}
         {point && (
           <p className="supporting">
-            <Trans
-              i18nKey="places.dialog.point"
-              values={{ point: pointText(point) }}
-              components={{ map: <OutLink href={mapsUrlOf(point.lat, point.lng)} /> }}
-            />
+            <OutLink href={mapsUrlOf(point.lat, point.lng)}>{t('places.dialog.checkMap')}</OutLink>
           </p>
         )}
-        <Field
-          label={t('places.dialog.radius')}
-          hint={t('places.dialog.radiusHint', { min: PLACE_RADIUS_MIN })}
-          error={radiusBad ? t('places.dialog.radiusBad', { min: PLACE_RADIUS_MIN, max: PLACE_RADIUS_MAX }) : null}
-        >
+        {error && <Notice tone="error">{error}</Notice>}
+        <Field label={t('places.dialog.name')}>
           {(props) => (
             <input
               {...props}
-              className="input narrow"
-              inputMode="numeric"
-              value={radius}
-              onChange={(event) => setRadius(event.target.value)}
+              className="input"
+              ref={nameField}
+              placeholder={t('places.dialog.nameExample')}
+              maxLength={PLACE_NAME_MAX}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
             />
           )}
         </Field>
-        {error && <Notice tone="error">{error}</Notice>}
-        <div className="row spread">
+        <div className="stack-4">
+          <label className="supporting place-within" htmlFor={withinId}>
+            <Trans
+              i18nKey="places.dialog.within"
+              components={{
+                field: (
+                  <input
+                    id={withinId}
+                    className="input"
+                    inputMode="numeric"
+                    aria-invalid={radiusBad || undefined}
+                    aria-describedby={radiusBad ? `${withinId}-error` : undefined}
+                    value={radius}
+                    onChange={(event) => setRadius(event.target.value)}
+                  />
+                ),
+              }}
+            />
+          </label>
+          {radiusBad && (
+            <p id={`${withinId}-error`} className="field-error">
+              {t('places.dialog.radiusBad', { min: PLACE_RADIUS_MIN, max: PLACE_RADIUS_MAX })}
+            </p>
+          )}
+        </div>
+        <div className="row spread vault-foot">
           <Button variant="quiet" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" variant="primary" busy={busy} disabled={!name.trim() || !point || radiusBad}>
+          <Button
+            type="submit"
+            variant="primary"
+            busy={busy}
+            disabled={
+              !name.trim() || (!point && (matches.length > 0 || !where.trim())) || radiusBad || finding !== null
+            }
+          >
             {adding ? t('places.dialog.save') : t('common.save')}
           </Button>
         </div>

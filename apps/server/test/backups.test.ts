@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
@@ -8,6 +9,7 @@ import { openFrom } from '../src/backups/archive';
 import { BackupsService } from '../src/backups/backups.service';
 import { keyIdOf } from '../src/backups/recovery-key';
 import { createSetupLink } from '../src/setup/links';
+import { startFakeVolumes } from './fake-volumes';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 let yana: Yana;
@@ -76,7 +78,7 @@ afterAll(async () => {
 describe('turning on', () => {
   it('is for the admin only', async () => {
     expect((await person.get(API)).status).toBe(403);
-    expect((await person.put(API, { keep: 3 })).status).toBe(403);
+    expect((await person.put(API, { keep: 3, computers: true })).status).toBe(403);
     for (const path of ['key', 'on', 'key/show', 'run', 'stop'])
       expect((await person.post(`${API}/${path}`, { password: 'correct horse 2' })).status).toBe(403);
     expect((await person.request('DELETE', `${API}/2026-12-23-0300`)).status).toBe(403);
@@ -195,8 +197,16 @@ describe('a backup', () => {
     const disk = vi.spyOn(BackupsService.prototype as never as { folder: () => unknown }, 'folder');
     disk.mockResolvedValue({ path: './backups', ready: true, freeBytes: 1_000_000 });
     expect((await backUp()).failure?.reason).toBe('space');
-    disk.mockRestore();
     expect((await view()).backups).toEqual(before);
+    // Without computers, a small server needs less.
+    const { COMPUTERS_SECRET } = yana.config;
+    yana.config.COMPUTERS_SECRET = '';
+    disk.mockResolvedValue({ path: './backups', ready: true, freeBytes: 500_000_000 });
+    const small = await backUp();
+    expect(small.failure).toBeNull();
+    await admin.request('DELETE', `${API}/${small.backups[0]?.id}`);
+    yana.config.COMPUTERS_SECRET = COMPUTERS_SECRET;
+    disk.mockRestore();
   });
 });
 
@@ -211,8 +221,8 @@ describe('the list', () => {
     mkdirSync(join(dir, 'photos'));
     expect((await view()).others).toBe(1);
 
-    expect((await admin.put(API, { keep: 0 })).status).toBe(400);
-    expect((await admin.put(API, { keep: 1 })).status).toBe(204);
+    expect((await admin.put(API, { keep: 0, computers: true })).status).toBe(400);
+    expect((await admin.put(API, { keep: 1, computers: true })).status).toBe(204);
     // Nothing is deleted before the next good backup.
     expect((await view()).backups).toHaveLength(2);
     const now = await backUp();
@@ -225,7 +235,7 @@ describe('the list', () => {
 
   it('leaves out a damaged backup, and does not count it among those to keep', async () => {
     const [good] = (await view()).backups;
-    await admin.put(API, { keep: 2 });
+    await admin.put(API, { keep: 2, computers: true });
     const [damaged] = (await backUp()).backups;
     truncateSync(join(dir, damaged?.id ?? '', 'files.tar.gz.age'), 10);
     expect((await view()).backups.map((backup) => backup.id)).toEqual([good?.id]);
@@ -263,5 +273,85 @@ describe('a restart', () => {
     await expect.poll(async () => (await view()).failure?.reason).toBe('interrupted');
     await expect.poll(() => existsSync(mine)).toBe(false);
     expect(existsSync(other)).toBe(true);
+  });
+});
+
+describe('computers', () => {
+  let fake: Awaited<ReturnType<typeof startFakeVolumes>>;
+  let home: string;
+  let other: string;
+  let shared: string;
+  const newest = async () => (await settled()).backups[0];
+
+  beforeAll(async () => {
+    fake = await startFakeVolumes();
+    Object.assign(yana.config, fake.config);
+    await admin.put(API, { keep: 1, computers: true });
+    const space = (await admin.post('/api/spaces', { name: 'Family', assistantName: 'Nora' })).json;
+    const second = (await admin.post('/api/spaces', { name: 'Work', assistantName: 'Omar' })).json;
+    home = `home/${space.mainAssistantId}`;
+    other = `home/${second.mainAssistantId}`;
+    shared = `shared/${space.id}`;
+    fake.put(home, 'files of Nora');
+    fake.put(other, 'files of Omar');
+    fake.put(shared, 'files of Family');
+    // Its assistant is gone.
+    fake.put(`home/${randomUUID()}`, 'nobody');
+  });
+  afterAll(() => {
+    Object.assign(yana.config, { COMPUTERS_SECRET: '' });
+    fake.close();
+  });
+
+  it('are in a backup, each on its own and encrypted, unless they are left out', async () => {
+    const now = await backUp();
+    expect(now).toMatchObject({ computers: true, failure: null });
+    expect(now.backups[0]).toMatchObject({ computers: 2, skipped: [] });
+    const id = now.backups[0]?.id ?? '';
+    expect((await opened(id, `${home.replace('/', '-')}.tar.gz.age`)).toString()).toBe('files of Nora');
+    expect((await opened(id, `${shared.replace('/', '-')}.tar.gz.age`)).toString()).toBe('files of Family');
+    expect(readdirSync(join(dir, id))).toHaveLength(7);
+
+    await admin.put(API, { keep: 2, computers: false });
+    expect((await backUp()).backups[0]).toMatchObject({ computers: null, skipped: [] });
+    await admin.put(API, { keep: 1, computers: true });
+  });
+
+  it('that cannot be copied are left out and named, and the last copy of them stays', async () => {
+    await backUp();
+    const good = (await newest())?.id;
+    fake.wrong.set(home, 'refused').set(other, 'breaks');
+    for (let round = 0; round < 3; round += 1) await backUp();
+    const now = await view();
+    expect(now.failure).toBeNull();
+    expect(now.backups).toHaveLength(2);
+    expect(now.backups[0]).toMatchObject({ computers: 0, skipped: [{ kind: 'home', name: 'Nora' }, { name: 'Omar' }] });
+    expect(now.backups[1]?.id).toBe(good);
+    expect(readdirSync(join(dir, now.backups[0]?.id ?? '')).some((name) => name.startsWith('home-'))).toBe(false);
+    fake.wrong.clear();
+    expect((await backUp()).backups).toHaveLength(1);
+  });
+
+  it('do not stop the backup of the server when their service is away', async () => {
+    fake.state.up = false;
+    await yana.db.pool.query("insert into computers (assistant_id, state) values ($1, 'asleep')", [home.slice(5)]);
+    expect((await backUp()).backups[0]).toMatchObject({
+      computers: 0,
+      skipped: [{ name: 'Nora' }, { kind: 'shared', name: 'Family' }],
+    });
+    fake.state.up = true;
+  });
+
+  it('show which one is copied, and Stop ends it', async () => {
+    fake.wrong.set(home, 'hangs');
+    const before = (await view()).backups;
+    expect((await admin.post(`${API}/run`)).status).toBe(204);
+    await expect
+      .poll(async () => (await view()).running, { timeout: 20_000 })
+      .toMatchObject({ part: 'computers', folder: { kind: 'home', name: 'Nora', number: 1, of: 3 } });
+    expect((await admin.post(`${API}/stop`)).status).toBe(204);
+    expect(await view()).toMatchObject({ running: null, failure: null, backups: before });
+    expect(partials()).toHaveLength(1);
+    fake.wrong.clear();
   });
 });

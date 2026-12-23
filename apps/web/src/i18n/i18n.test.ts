@@ -21,7 +21,7 @@ describe('the interface text', () => {
 
   it('is English while English is the only language', () => {
     expect(i18n.language).toBe('en');
-    expect(i18n.t('signIn.title')).toBe('Sign in');
+    expect(i18n.t('signIn.title')).toBe('Welcome back');
   });
 
   it('picks the plural form by the count', () => {

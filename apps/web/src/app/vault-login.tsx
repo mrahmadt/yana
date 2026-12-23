@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { copyText } from '../chat/clipboard';
+import { MoreOptions } from '../components/more-options';
 import { Dialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import { Foot, Note, TextField } from './vault-card';
@@ -25,7 +26,6 @@ import {
   ConfirmItsYou,
   Detail,
   KindTile,
-  MoreOptions,
   NO_FILL,
   SecretDetail,
   showProblems,

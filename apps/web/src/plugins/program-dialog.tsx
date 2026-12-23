@@ -7,7 +7,7 @@ import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { OutLink } from '../i18n/links';
 import { usePluginActions } from './data';
-import { ToolList } from './parts';
+import { AddStep, AddTitle, PluginIcon, ToolSummary } from './parts';
 import { envOf, ProgramVariables, type Variable } from './program-variables';
 
 // Adds a program that runs on an assistant's computer: first the command or settings that its page gives, which Yana reads
@@ -77,7 +77,20 @@ export function ProgramDialog({
     <Dialog
       open
       busy={busy}
-      title={named ? t('plugins.package.connectLabel', { name: named.name }) : t('plugins.program.title')}
+      title={
+        preview ? (
+          <AddTitle name={preview.name} />
+        ) : named ? (
+          t('plugins.package.connectLabel', { name: named.name })
+        ) : (
+          t('plugins.program.title')
+        )
+      }
+      intro={
+        preview &&
+        read && <bdi dir="ltr">{[read.program.package, read.program.version, ...read.program.args].join(' ')}</bdi>
+      }
+      icon={preview && <PluginIcon plugin={{ id: preview.name, name: preview.name }} />}
       onClose={onClose}
     >
       <form
@@ -108,7 +121,7 @@ export function ProgramDialog({
               />
             )}
           </Field>
-        ) : (
+        ) : !preview ? (
           <>
             <div className="stack-8">
               <dl className="plugin-facts">
@@ -155,46 +168,45 @@ export function ProgramDialog({
                 setPreview(null);
               }}
             />
-            {!preview && able?.length !== 0 && (
+            {able?.length !== 0 && (
               <Notice>
                 <p>{t('plugins.program.runs')}</p>
               </Notice>
             )}
           </>
-        )}
+        ) : null}
         {busy && read && !preview && <p role="status">{t('plugins.program.starting', { name: name ?? '' })}</p>}
         {preview && (
-          <section className="stack-8">
-            <h3>
-              <bdi>{preview.name}</bdi>
-            </h3>
-            <ToolList tools={preview.tools} />
+          <AddStep>
+            <ToolSummary tools={preview.tools} />
             {preview.more && <p className="supporting">{t('plugins.server.more', { count: preview.tools.length })}</p>}
             <Notice>
               <p>{t('plugins.program.notReviewed')}</p>
             </Notice>
-          </section>
+          </AddStep>
         )}
         {failed && (
           <Notice tone="error">
             <p dir="auto">{failed}</p>
           </Notice>
         )}
-        <div className="row spread">
+        <div className="row spread vault-foot">
           <Button
             variant="quiet"
             disabled={busy}
             onClick={() => {
-              if (!read) return onClose();
-              setRead(null);
-              setPreview(null);
+              if (preview) setPreview(null);
+              else if (read) setRead(null);
+              else onClose();
               setFailed(null);
             }}
           >
             {t(read ? 'plugins.program.back' : 'common.cancel')}
           </Button>
           <Button variant="primary" type="submit" busy={busy} disabled={Boolean(read) && !able?.length}>
-            {t(preview ? 'plugins.github.add' : read ? 'plugins.program.try' : 'plugins.github.read')}
+            {preview
+              ? t('plugins.tools.add', { name: preview.name })
+              : t(read ? 'plugins.program.try' : 'plugins.github.read')}
           </Button>
         </div>
       </form>
