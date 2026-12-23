@@ -94,7 +94,7 @@ export type LoginDetails = {
 // A login's sealed part.
 type LoginSecrets = { password: string; fields: Record<string, string>; totp?: Totp; backup?: string[] };
 
-export function view(row: Row, except: string[] = []): VaultItem {
+export function view(row: Row, except: string[] = [], always: VaultItem['always'] = []): VaultItem {
   const base = {
     id: row.id,
     title: row.title,
@@ -102,6 +102,7 @@ export function view(row: Row, except: string[] = []): VaultItem {
     address: row.address ?? '',
     except,
     ask: row.ask,
+    always,
     expires: row.expiresOn ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

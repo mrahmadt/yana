@@ -1293,7 +1293,14 @@
       "deny": "Deny",
       "messageCounts": "Sending a message counts as Deny.",
       "alwaysText": "Always allow lets the assistant use this tool without asking, whatever it sends, except after it has read outside material in a reply. You can change this in Plugins.",
-      "again": "You allowed this tool. It asks again because this reply has read outside material, such as a web page or another tool’s answer, which could try to steer the assistant."
+      "again": "You allowed this tool. It asks again because this reply has read outside material, such as a web page or another tool’s answer, which could try to steer the assistant.",
+      "vaultAgain": "You allowed changes with this key. It asks again because this reply has read outside material, such as a web page or a service’s answer, which could try to steer the assistant.",
+      "vault": {
+        "login": "Always allow lets {{name}} sign in with this login without asking. You can change this on the item’s page in the vault.",
+        "contact": "Always allow lets {{name}} read this contact without asking. You can change this on the item’s page in the vault.",
+        "read": "Always allow lets {{name}} read with this key without asking. Changes still ask. You can change this on the item’s page in the vault.",
+        "change": "Always allow lets {{name}} make any change with this key without asking, deleting included, except after it has read outside material in a reply. You can change this on the item’s page in the vault."
+      }
     },
     "aboutYou": {
       "addTitle": "Add to About you",
@@ -2435,7 +2442,9 @@
       "allExcept": "All except {{names}}. Assistants you add later may use it too.",
       "none": "No assistant. It stays in the vault for you.",
       "freeText": "They use it without asking you.",
+      "freeKey": "They read with it without asking you. Before a change they ask, except where you chose Always allow.",
       "askText": "They ask you on a card in the chat before each use.",
+      "askExcept": "They ask you on a card in the chat before each use, except where you chose Always allow.",
       "assistantsIn": "Assistants in {{space}}",
       "allOption": "All assistants",
       "allHint": "Also ones you add later.",
@@ -2447,6 +2456,15 @@
       "freeHint": "They don’t ask you first.",
       "ask": "Ask me each time",
       "askHint": "A card in the chat asks you before each use."
+    },
+    "always": {
+      "title": "Always allowed",
+      "login": "Signs in without asking",
+      "contact": "Reads it without asking",
+      "read": "Reads with the key without asking",
+      "change": "Makes changes with the key without asking",
+      "askAgain": "Ask again",
+      "askAgainFor": "Ask again: {{name}}, {{use}}"
     },
     "showValue": "Show {{what}}",
     "hideValue": "Hide {{what}}",

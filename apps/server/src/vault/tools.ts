@@ -9,6 +9,7 @@ import {
   type Totp,
   VAULT_SENT_AS,
   type VaultSentAs,
+  type VaultUse,
   variableNameProblem,
 } from '@app/contracts';
 import { PageError, sendOnce } from '@app/search';
@@ -18,7 +19,7 @@ import { z } from 'zod';
 import type { RunTool, ToolOutcome } from '../chat/tools';
 import type { CardDetail } from '../computers/client';
 import type { Db } from '../db';
-import { approvals, vaultAsks, vaultItemExclusions, vaultItems } from '../db/schema';
+import { approvals, vaultAsks, vaultItemAllows, vaultItemExclusions, vaultItems } from '../db/schema';
 import type { SecretBox } from '../secret-box';
 import { DB, SECRET_BOX } from '../tokens';
 import { addItem, sameLogin, shownHost, usableBy } from './add';
@@ -180,6 +181,8 @@ export const asksCode = (ask: { tool: string; action: string }) =>
   ask.tool === 'browser_act' && ask.action.startsWith(CODE_FOR);
 // The answer of a person who typed the code on the assistant's computer rather than on the card.
 export const CODE_ON_COMPUTER: QuestionAnswer = { action: 'accept', content: { onComputer: true } };
+// What Always allow on a card covers, in a reply's list of them.
+export const allowKey = (itemId: string, use: VaultUse) => `vault:${itemId}:${use}`;
 const CARD_FOR = 'fill in ';
 // Whether what the person types on the card goes with the answer: a code, or a payment card's security code.
 export const takesCode = (ask: { tool: string; action: string }) =>
@@ -209,9 +212,12 @@ export type LoginFills = {
   card(
     steps: VaultStep[],
     page: string | undefined,
+    // What the person always allowed earlier in the reply.
+    always?: ReadonlySet<string>,
   ): {
     action: string;
     detail: string;
+    vault?: { itemId: string; use: VaultUse };
     codeAsk?: { host: string };
     cardAsk?: { host: string; reason: string; cvc: boolean };
     as?: string;
@@ -303,6 +309,8 @@ function under(url: URL, address: string): boolean {
 // Takes the vault's values out of a text; `add` hides more values from then on.
 // `addCode` hides a code also as pages draw it: in groups of three, or each character on its own.
 export type Hider = ((text: string) => string) & { add: (values: string[]) => void; addCode: (code: string) => void };
+
+type Tx = Pick<Db, 'select' | 'insert' | 'execute'>;
 
 @Injectable()
 export class VaultTools {
@@ -404,6 +412,24 @@ export class VaultTools {
       .orderBy(vaultItems.title);
   }
 
+  // What the person always allows this assistant, read as a reply begins (see `allowKey`).
+  async allows(assistantId: string): Promise<string[]> {
+    const rows = await this.db.select().from(vaultItemAllows).where(eq(vaultItemAllows.assistantId, assistantId));
+    return rows.map((row) => allowKey(row.itemId, row.use));
+  }
+
+  // Always allow on a card, in the answer's transaction. An item removed meanwhile gets none.
+  async allow(tx: Tx, userId: string, given: { itemId: string; assistantId: string; use: VaultUse }): Promise<void> {
+    const [item] = await tx
+      .select({ id: vaultItems.id })
+      .from(vaultItems)
+      .where(and(eq(vaultItems.id, given.itemId), eq(vaultItems.userId, userId)))
+      .for('update');
+    if (!item) return;
+    await tx.insert(vaultItemAllows).values(given).onConflictDoNothing();
+    await recordEvent(tx, item.id, 'access');
+  }
+
   // What the person saved or chose on the card of a call that asked for a key or a login.
   private async givenOn(tool: string, replyId: string | undefined, callId: string | undefined) {
     const [given] = await this.db
@@ -479,6 +505,7 @@ export class VaultTools {
     assistantName: string;
     hide: Hider;
     replyId?: string;
+    allows?: string[];
   }): Promise<LoginFills> {
     const read = () => this.usable(options.userId, options.spaceId, options.assistantId, ['login']);
     // The logins as the reply began, or as a refused call last read them: the card is decided from them.
@@ -487,6 +514,7 @@ export class VaultTools {
     let knownCards = await readCards();
     // The logins whose card was allowed in this reply, and how many of each one's codes were typed.
     const covered = new Set<string>();
+    const allows = new Set(options.allows);
     const codes = new Map<string, number>();
     const find = (rows: typeof known, login: string | undefined) =>
       login === undefined
@@ -515,7 +543,9 @@ export class VaultTools {
         );
         return field === 'password' || more?.secret !== false;
       };
-      const asks = found.find((row, index) => row?.ask && hidden(row, steps[index] as VaultStep));
+      const asks = found.find(
+        (row, index) => row?.ask && !allows.has(allowKey(row.id, 'login')) && hidden(row, steps[index] as VaultStep),
+      );
       if (!asks) return null;
       return { row: asks, alone: steps.length === all.length && found.every((row) => row?.id === asks.id) };
     };
@@ -782,7 +812,8 @@ export class VaultTools {
       }
     };
     return {
-      card: (steps, page) => {
+      card: (steps, page, always) => {
+        for (const each of always ?? []) allows.add(each);
         if (options.replyId === undefined) return null;
         const pay = paying(knownCards, steps);
         if (pay) {
@@ -826,6 +857,7 @@ export class VaultTools {
         return {
           action: `sign in to ${host(asks.row.address)} with ${asks.row.title}`,
           detail: `It will fill: ${[...fields, ...(code ? [fields.length ? `and ${code} if the site asks` : code] : [])].join(', ')}.`,
+          vault: { itemId: asks.row.id, use: 'login' },
         };
       },
       allowed: (id) => void covered.add(id),
@@ -985,9 +1017,12 @@ export class VaultTools {
     // The reply, whose card for a key holds what the person gave. Absent in a routine's run: no one is there to answer a
     // card, so it only reads, with keys that do not ask each time.
     replyId?: string;
+    // What the person always allows, as the reply began (`allowKey`).
+    allows?: string[];
     // Whether the assistant has a computer in this reply: its logins are listed, to sign in with in its browser.
     computer?: boolean;
   }): Promise<Record<string, RunTool>> {
+    const always = new Set(options.allows);
     const contactsKnown = await this.usable(options.userId, options.spaceId, options.assistantId, ['contact']);
     const contactOf = (rows: typeof contactsKnown, name: string) =>
       rows.find((one) => one.id === name) ?? rows.find((one) => one.title.toLowerCase() === name.toLowerCase());
@@ -1222,7 +1257,7 @@ export class VaultTools {
                 ...(row.note && { note: row.note }),
                 address: row.address,
                 ...(variable && { variable }),
-                ...(row.ask && { asksEachTime: true }),
+                ...(row.ask && !always.has(allowKey(row.id, 'read')) && { asksEachTime: true }),
                 ...expires(row),
               };
             });
@@ -1237,7 +1272,12 @@ export class VaultTools {
             .filter((row) => row.kind === 'contact')
             .map((row) =>
               row.ask
-                ? { title: row.title, note: 'Asks the person each time: read it with vault_contact.' }
+                ? {
+                    title: row.title,
+                    note: always.has(allowKey(row.id, 'contact'))
+                      ? 'Read it with vault_contact.'
+                      : 'Asks the person each time: read it with vault_contact.',
+                  }
                 : contactDetails(row),
             );
           const logins = rows
@@ -1257,7 +1297,7 @@ export class VaultTools {
                 }),
                 ...(details.totp && { authenticator: true }),
                 ...(details.backup && { backupCodes: details.backup }),
-                ...(row.ask && { asksEachTime: true }),
+                ...(row.ask && !always.has(allowKey(row.id, 'login')) && { asksEachTime: true }),
                 ...expires(row),
               };
             });
@@ -1309,11 +1349,17 @@ export class VaultTools {
           'Read a contact of the vault that asks the person each time: the person allows it on a card first. Other contacts are in vault_list already.',
         input: ContactInput,
         pending: 'Looking in the vault…',
-        approval: (raw) => {
+        approval: (raw, call) => {
           const parsed = ContactInput.safeParse(raw);
           const row = parsed.success ? contactOf(contactsKnown, parsed.data.contact) : undefined;
           if (routine || !row?.ask) return null;
-          return { action: `read your contact ${row.title}`, detail: 'Name, email, phone and address.' };
+          const key = allowKey(row.id, 'contact');
+          if (always.has(key) || call?.always.has(key)) return null;
+          return {
+            action: `read your contact ${row.title}`,
+            detail: 'Name, email, phone and address.',
+            vault: { itemId: row.id, use: 'contact' },
+          };
         },
         run: async (raw): Promise<ToolOutcome> => {
           const { contact } = ContactInput.parse(raw);
@@ -1350,7 +1396,8 @@ export class VaultTools {
           'Use a service with an API key saved in the vault: Yana sends the request to the address with the key and gives you the answer, with the key taken out. The address must be at or under the key’s address. GET reads at once; POST, PUT, PATCH and DELETE change something, and the person is asked to allow it first. Long answers come in parts: read more with offset.',
         input: RequestInput,
         pending: 'Using a saved key…',
-        approval: (raw) => {
+        // An allowed read never asks again; an allowed change does once the reply has read outside material.
+        approval: (raw, call) => {
           if (routine) return null;
           const parsed = RequestInput.safeParse(raw);
           if (!parsed.success) return null;
@@ -1358,12 +1405,18 @@ export class VaultTools {
           const method = parsed.data.method ?? 'GET';
           const url = URL.parse(parsed.data.url);
           if (!row || !url || !asks(method, row.ask)) return null;
+          const use = method === 'GET' ? 'read' : 'change';
+          const key = allowKey(row.id, use);
+          const allowed = always.has(key) || call?.always.has(key) === true;
+          if (allowed && (use === 'read' || call?.outside === false)) return null;
           const body = parsed.data.body === undefined ? '' : JSON.stringify(parsed.data.body);
           return {
             action: cardAction(method, `${url.host}${url.pathname}`, row.title),
             detail: body
               ? `${method} ${url.href} with ${body.length > SHOWN_BODY ? `${body.slice(0, SHOWN_BODY)}…` : body}`
               : `${method} ${url.href}`,
+            vault: { itemId: row.id, use },
+            ...(allowed && { again: true as const }),
           };
         },
         completed: ({ output }) => {

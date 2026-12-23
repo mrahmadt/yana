@@ -4,7 +4,7 @@ import type { EffortLevel, MemorySettings } from './index';
 import type { ServerQuestion } from './questions';
 import type { RoutineFailure, RoutineProposal, RoutineSchedule } from './routines';
 import type { UsageTotals } from './usage';
-import type { VaultKeyAsk, VaultLoginAsk } from './vault';
+import type { VaultKeyAsk, VaultLoginAsk, VaultUse } from './vault';
 
 // The assistant chat: its messages, what a page is told while it is open, and how a page puts the two together.
 
@@ -122,6 +122,8 @@ export type ToolCall = {
     // again because the reply has read outside material.
     always?: true;
     again?: true;
+    // The same on a card for an item of the vault: what Always allow would cover.
+    vaultUse?: VaultUse;
     // A server asks the person during a call: a form or a page to open (`POST /api/approvals/:id/question`).
     question?: ServerQuestion;
   };
