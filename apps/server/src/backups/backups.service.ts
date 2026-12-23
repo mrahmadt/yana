@@ -103,9 +103,10 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
   }
 
   async view(): Promise<BackupsView> {
+    // Read first: a backup that ends during the rest is then shown as running, and the page asks again.
+    const running = this.running;
     const [stored, key, folder] = await Promise.all([this.stored(), this.settings.secret(KEY), this.folder()]);
     const { own, others } = await this.read(stored.on && key ? keyIdOf(key) : null);
-    const running = this.running;
     return {
       on: stored.on,
       keep: stored.keep,

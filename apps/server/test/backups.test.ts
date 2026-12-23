@@ -144,6 +144,20 @@ describe('a backup', () => {
     for (const secret of [key, yana.config.SECRETS_KEY, yana.config.AUTH_SECRET]) expect(list).not.toContain(secret);
   }, 120_000);
 
+  it('that ends while the page is read is still shown as running, so the page asks again', async () => {
+    dumpWith('sleep 1; exit 1');
+    expect((await admin.post(`${API}/run`)).status).toBe(204);
+    const disk = vi.spyOn(BackupsService.prototype as never as { folder: () => unknown }, 'folder');
+    disk.mockImplementationOnce(async function (this: { running: { done: Promise<void> } | null }) {
+      await this.running?.done;
+      return { path: './backups', ready: true, freeBytes: null };
+    } as never);
+    expect((await view()).running).not.toBeNull();
+    disk.mockRestore();
+    expect((await settled()).failure?.reason).toBe('failed');
+    dumpAsUsual();
+  });
+
   it('that breaks off is never listed, and the next good one clears the failure', async () => {
     const before = (await view()).backups;
     dumpWith('printf PGDMP; exit 1');
