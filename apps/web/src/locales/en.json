@@ -60,7 +60,6 @@
     "shape": "Shape",
     "kitesIn": "Kites in {{shape}}",
     "useAutomatic": "Use automatic kite",
-    "automatic": "Automatic kite",
     "name": "{{shape}}, {{colour}}",
     "shapes": {
       "diamond": "Diamond",
@@ -978,7 +977,7 @@
       "thisAssistant": "this assistant",
       "edit": "Edit",
       "writing": "Writing…",
-      "aboutLater": "Written by the AI when you leave the answer above.",
+      "aboutLater": "The AI writes this for you.",
       "aboutHint": "Your other assistants read this to choose who helps.",
       "about": "About",
       "photoTitle": "Assistant photo",

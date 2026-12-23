@@ -127,7 +127,7 @@ export function PersonalityChoice({
           </label>
         ))}
       </div>
-      <p id={`${id}-sample`} className="supporting look-sample" aria-live="polite">
+      <p id={`${id}-sample`} className="supporting" aria-live="polite">
         {words(value, 'example')}
       </p>
     </div>
