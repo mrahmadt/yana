@@ -72,14 +72,15 @@ const ConfigSchema = z.object({
 
 // `WEB_ALLOW_LOOPBACK`: the tests' fake web on this machine may be read; `APPROVAL_WAIT_MS`: how long a request for
 // approval waits (7 days unless a test says less); `ASK_WAIT_MS`: how long one ask of another assistant may take (5
-// minutes unless a test says less); `PG_DUMP`: the whole command that writes the database, where a test has none of its
-// own. Never set from the environment.
+// minutes unless a test says less); `PG_DUMP`, `PG_RESTORE`: the whole commands that write and load the database,
+// where a test has none of its own. Never set from the environment.
 export type Config = z.output<typeof ConfigSchema> & {
   WEB_ALLOW_LOOPBACK?: boolean;
   APPROVAL_WAIT_MS?: number;
   ASK_WAIT_MS?: number;
   BACKGROUND_ASK_MS?: number;
   PG_DUMP?: string[];
+  PG_RESTORE?: string[];
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {

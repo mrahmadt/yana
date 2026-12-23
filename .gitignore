@@ -5,3 +5,5 @@ dist/
 .env
 /backups/
 .env.new
+.env.restored
+.env.before-restore
