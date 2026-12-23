@@ -702,6 +702,13 @@ function AddConnectionDialog({
     }
   };
 
+  const missing = provider?.kind === 'api_key' ? !apiKey.trim() : !baseUrl.trim();
+  // The buttons of the first view are gone once one is pressed: the focus goes to the first field.
+  const fields = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (provider) fields.current?.querySelector('input')?.focus();
+  }, [provider]);
+
   const tiles = (shown: (item: Provider) => boolean) => (
     <div className="provider-tiles">
       {providers.data?.filter(shown).map((item) => (
@@ -756,67 +763,81 @@ function AddConnectionDialog({
           </Disclosure>
         </div>
       ) : (
-        <div className="stack">
-          {provider.kind === 'server' && (
-            <Field label={t('setup.ai.add.serverAddress')} hint={t('setup.ai.add.serverAddressHint')}>
-              {(props) => (
-                <input
-                  {...props}
-                  className="input"
-                  type="url"
-                  value={baseUrl}
-                  onChange={(event) => setBaseUrl(event.target.value)}
-                />
-              )}
-            </Field>
-          )}
-          {provider.kind !== 'subscription' && (
-            <Field
-              label={provider.kind === 'server' ? t('setup.ai.add.apiKeyOptional') : t('setup.ai.add.apiKey')}
-              hint={
-                <>
-                  {provider.keyUrl && (
-                    <>
-                      <OutLink href={provider.keyUrl}>{t('setup.ai.add.getKey', { name: provider.label })}</OutLink>
-                      <br />
-                    </>
-                  )}
-                  {t('setup.ai.add.keyKept')}
-                </>
-              }
-            >
-              {(props) => (
-                <input
-                  {...props}
-                  className="input"
-                  type="password"
-                  autoComplete="off"
-                  value={apiKey}
-                  onChange={(event) => setApiKey(event.target.value)}
-                />
-              )}
-            </Field>
-          )}
+        <form
+          className="stack"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!missing && !busy) void connect();
+          }}
+        >
+          <div ref={fields} className="stack">
+            {provider.kind === 'server' && (
+              <Field label={t('setup.ai.add.serverAddress')} hint={t('setup.ai.add.serverAddressHint')}>
+                {(props) => (
+                  <input
+                    {...props}
+                    className="input"
+                    type="url"
+                    value={baseUrl}
+                    onChange={(event) => setBaseUrl(event.target.value)}
+                  />
+                )}
+              </Field>
+            )}
+            {provider.kind !== 'subscription' && (
+              <Field
+                label={provider.kind === 'server' ? t('setup.ai.add.apiKeyOptional') : t('setup.ai.add.apiKey')}
+                hint={
+                  <>
+                    {provider.keyUrl && (
+                      <>
+                        <OutLink href={provider.keyUrl}>{t('setup.ai.add.getKey', { name: provider.label })}</OutLink>
+                        <br />
+                      </>
+                    )}
+                    {t('setup.ai.add.keyKept')}
+                  </>
+                }
+              >
+                {(props) => (
+                  <input
+                    {...props}
+                    className="input"
+                    type="password"
+                    autoComplete="off"
+                    value={apiKey}
+                    onChange={(event) => setApiKey(event.target.value)}
+                  />
+                )}
+              </Field>
+            )}
+          </div>
           {provider.id === 'chatgpt' && <ChatGptSignIn onAdded={onAdded} />}
           {provider.id === 'github-copilot' && <CopilotSignIn onAdded={onAdded} />}
           {busy && <p className="supporting">{t('setup.ai.add.checking')}</p>}
           {error && <Notice tone="error">{error}</Notice>}
           <div className="setup-footer">
-            <Button onClick={() => setProvider(null)}>{t('setup.ai.add.back')}</Button>
+            <Button
+              onClick={() => {
+                // A key typed for one provider is never sent to another.
+                setProvider(null);
+                setApiKey('');
+                setBaseUrl('');
+                setError(null);
+              }}
+            >
+              {t('setup.ai.add.back')}
+            </Button>
             {provider.kind !== 'subscription' && (
               <div className="end">
-                <Button
-                  variant="primary"
-                  onClick={connect}
-                  busy={busy}
-                  disabled={provider.kind === 'api_key' ? !apiKey.trim() : !baseUrl.trim()}
-                >
+                <Button variant="primary" type="submit" busy={busy} disabled={missing}>
                   {t('setup.ai.add.connect')}
                 </Button>
               </div>
             )}
           </div>
-        </div>
+        </form>
       )}
     </Dialog>
   );
