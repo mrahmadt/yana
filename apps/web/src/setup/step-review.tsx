@@ -1,30 +1,47 @@
-import type { SetupProgress, StepState, TrackedStep } from '@app/contracts';
-import { CheckCircle2, Circle, Clock } from 'lucide-react';
+import type { SetupProgress, TrackedStep } from '@app/contracts';
+import {
+  Brain,
+  Check,
+  Globe,
+  type LucideIcon,
+  MessageCircle,
+  QrCode,
+  Server,
+  Smartphone,
+  Sparkles,
+} from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
 import { Button, Notice } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
-const ROWS: TrackedStep[] = ['server', 'ai', 'memory', 'search', 'remote', 'assistant'];
+const ROWS: { step: TrackedStep; Icon: LucideIcon }[] = [
+  { step: 'server', Icon: Server },
+  { step: 'ai', Icon: Sparkles },
+  { step: 'memory', Icon: Brain },
+  { step: 'search', Icon: Globe },
+  { step: 'remote', Icon: Smartphone },
+  { step: 'assistant', Icon: MessageCircle },
+];
 
-// The word for each state is `setup.review.outcome.<state>`.
-const OUTCOME: Record<StepState, { tone: string; Icon: typeof Circle }> = {
-  done: { tone: 'passed', Icon: CheckCircle2 },
-  later: { tone: 'muted', Icon: Clock },
-  pending: { tone: 'warning', Icon: Circle },
-};
+// An assistant is there and an AI answers for it.
+export const canChat = (progress: SetupProgress) => progress.steps.ai === 'done' && progress.steps.assistant === 'done';
 
+// The last page: start now, or first set up what was left for later.
 export function ReviewStep({
   progress,
+  assistantName,
   onNext,
   onBack,
   onOpen,
-}: StepProps & { progress: SetupProgress; onOpen: (step: TrackedStep) => void }) {
+}: StepProps & { progress: SetupProgress; assistantName?: string; onOpen: (step: TrackedStep) => void }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showCode, setShowCode] = useState(false);
+  const codeId = useId();
 
   const finish = async () => {
     setBusy(true);
@@ -38,50 +55,95 @@ export function ReviewStep({
     }
   };
 
+  const ready = canChat(progress);
+  const left = ROWS.filter(({ step }) => progress.steps[step] !== 'done');
+  const done = ROWS.filter(({ step }) => progress.steps[step] === 'done');
   return (
     <div className="stack-24">
-      <p className="supporting">{t('setup.review.intro')}</p>
-      <ul className="list">
-        {ROWS.map((step) => {
-          const name = t(`setup.review.rows.${step}`);
-          const outcome = OUTCOME[progress.steps[step]];
-          return (
-            <li key={step}>
-              <div className="stack-8">
-                <span className="label">{name}</span>
-                <span className={`status ${outcome.tone}`}>
-                  <outcome.Icon size={16} aria-hidden="true" />
-                  {t(`setup.review.outcome.${progress.steps[step]}`)}
-                </span>
-              </div>
-              <Button variant="tonal" onClick={() => onOpen(step)}>
-                {progress.steps[step] === 'done' ? t('setup.review.review') : t('setup.review.setUp')}
-                <span className="visually-hidden"> {name}</span>
+      <p className="supporting">
+        {ready && assistantName
+          ? t('setup.review.start', { server: progress.serverName })
+          : t(progress.steps.ai === 'done' ? 'setup.review.needsAssistant' : 'setup.review.needsAi')}
+      </p>
+      {error && <Notice tone="error">{error}</Notice>}
+      <div>
+        <Button variant="primary" onClick={finish} busy={busy}>
+          {t(ready ? 'setup.review.chat' : 'setup.review.open')}
+        </Button>
+      </div>
+
+      <section className="stack-8" aria-labelledby={`${codeId}-left`}>
+        <h2 className="label" id={`${codeId}-left`}>
+          {t('setup.review.left')}
+        </h2>
+        <ul className="card row-card">
+          {left.map(({ step, Icon }) => (
+            <li key={step} className="row-line">
+              <span className="icon-tile">
+                <Icon size={18} aria-hidden="true" />
+              </span>
+              <span className="tight grow">
+                <span className="label">{t(`setup.review.rows.${step}`)}</span>
+                <span className="supporting">{t(`setup.review.about.${step}`)}</span>
+              </span>
+              <Button onClick={() => onOpen(step)}>
+                {t('setup.review.setUp')}
+                <span className="visually-hidden"> {t(`setup.review.rows.${step}`)}</span>
               </Button>
             </li>
-          );
-        })}
-      </ul>
-
-      <section className="stack" aria-labelledby="mobile-title">
-        <h2 id="mobile-title">{t('setup.review.mobileTitle')}</h2>
-        <p className="supporting">{t('setup.review.mobileText')}</p>
-        <div className="qr">
-          <QRCodeSVG value={progress.mobileDownloadUrl} size={184} marginSize={4} title={t('setup.review.qrTitle')} />
-        </div>
-        <p>
-          <a href={progress.mobileDownloadUrl} target="_blank" rel="noreferrer">
-            {t('setup.review.openDownload')}
-          </a>
-        </p>
+          ))}
+          <li>
+            <div className="row-line">
+              <span className="icon-tile">
+                <QrCode size={18} aria-hidden="true" />
+              </span>
+              <span className="tight grow">
+                <span className="label">{t('setup.review.mobileTitle')}</span>
+                <span className="supporting">{t('setup.review.mobileText')}</span>
+              </span>
+              <Button aria-expanded={showCode} aria-controls={codeId} onClick={() => setShowCode(!showCode)}>
+                {t(showCode ? 'setup.review.hideCode' : 'setup.review.showCode')}
+              </Button>
+            </div>
+            <div id={codeId} className="stack setup-code" hidden={!showCode}>
+              <div className="qr">
+                <QRCodeSVG
+                  value={progress.mobileDownloadUrl}
+                  size={184}
+                  marginSize={4}
+                  title={t('setup.review.qrTitle')}
+                />
+              </div>
+              <p>
+                <a href={progress.mobileDownloadUrl} target="_blank" rel="noreferrer">
+                  {t('setup.review.openDownload')}
+                </a>
+              </p>
+            </div>
+          </li>
+        </ul>
       </section>
 
-      {error && <Notice tone="error">{error}</Notice>}
-      <StepFooter onBack={onBack}>
-        <Button variant="primary" onClick={finish} busy={busy}>
-          {t('setup.review.finish')}
-        </Button>
-      </StepFooter>
+      {done.length > 0 && (
+        <section className="stack-8" aria-labelledby={`${codeId}-done`}>
+          <h2 className="label" id={`${codeId}-done`}>
+            {t('setup.review.done')}
+          </h2>
+          <ul className="card row-card">
+            {done.map(({ step }) => (
+              <li key={step} className="row-line short">
+                <Check size={16} className="done" aria-hidden="true" />
+                <span className="grow">{t(`setup.review.rows.${step}`)}</span>
+                <Button variant="tonal" onClick={() => onOpen(step)}>
+                  {t('setup.review.review')}
+                  <span className="visually-hidden"> {t(`setup.review.rows.${step}`)}</span>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <StepFooter onBack={onBack} />
     </div>
   );
 }

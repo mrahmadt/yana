@@ -1,9 +1,11 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { authClient, authErrorText } from '../auth';
+import { AuthFrame } from '../components/auth-frame';
 import { Loading } from '../components/loading';
-import { Button, Field, Logo, Notice, PasswordInput } from '../components/ui';
+import { TextToggle } from '../components/overlay';
+import { Button, Field, Notice, PasswordInput } from '../components/ui';
 import { useSession, useSetupStatus } from '../hooks';
 
 export function SignInPage() {
@@ -54,14 +56,17 @@ export function SignInPage() {
   };
 
   return (
-    <main className="auth-frame">
-      <Logo />
+    <AuthFrame
+      title={t(stage === 'password' ? 'signIn.title' : stage === 'code' ? 'signIn.codeTitle' : 'signIn.recoveryTitle')}
+      text={
+        stage === 'password'
+          ? status.data && t('signIn.to', { server: status.data.serverName })
+          : t(stage === 'code' ? 'signIn.codeHint' : 'signIn.recoveryHint')
+      }
+      below={stage === 'password' && <ForgotPassword />}
+    >
       {stage === 'password' ? (
         <form className="stack" onSubmit={signIn} noValidate>
-          <div className="stack-8">
-            <h1>{t('signIn.title')}</h1>
-            {status.data && <p className="supporting">{status.data.serverName}</p>}
-          </div>
           {error && <Notice tone="error">{error}</Notice>}
           <Field label={t('signIn.email')}>
             {(props) => (
@@ -90,22 +95,9 @@ export function SignInPage() {
           <Button type="submit" variant="primary" busy={busy}>
             {t('signIn.submit')}
           </Button>
-          <div className="stack-8">
-            <p className="supporting">{t('signIn.forgot')}</p>
-            <p className="supporting">
-              <Trans
-                i18nKey="signIn.forgotAdmin"
-                components={{ code: <code className="server-command" dir="ltr" />, word: <span /> }}
-              />
-            </p>
-          </div>
         </form>
       ) : (
         <form className="stack" onSubmit={verify} noValidate>
-          <div className="stack-8">
-            <h1>{stage === 'code' ? t('signIn.codeTitle') : t('signIn.recoveryTitle')}</h1>
-            <p className="supporting">{stage === 'code' ? t('signIn.codeHint') : t('signIn.recoveryHint')}</p>
-          </div>
           {error && <Notice tone="error">{error}</Notice>}
           <Field label={stage === 'code' ? t('signIn.codeLabel') : t('signIn.recoveryLabel')}>
             {(props) => (
@@ -135,6 +127,27 @@ export function SignInPage() {
           </Button>
         </form>
       )}
-    </main>
+    </AuthFrame>
+  );
+}
+
+// Who can reset a lost password, and how the admin does it.
+function ForgotPassword() {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="stack-8 auth-help">
+      <TextToggle label={t('signIn.forgotTitle')} expanded={open} controls={id} onClick={() => setOpen(!open)} />
+      <div id={id} className="stack-8" hidden={!open}>
+        <p className="supporting">{t('signIn.forgot')}</p>
+        <p className="supporting">
+          <Trans
+            i18nKey="signIn.forgotAdmin"
+            components={{ code: <code className="server-command" dir="ltr" />, word: <span /> }}
+          />
+        </p>
+      </div>
+    </div>
   );
 }

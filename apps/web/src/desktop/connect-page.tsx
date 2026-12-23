@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppLoading, Button, Field, Logo, Notice } from '../components/ui';
+import { AuthFrame } from '../components/auth-frame';
+import { AppLoading, Button, Field, Notice } from '../components/ui';
 import type { ConnectProblem, ConnectStart, DesktopBridge } from './bridge';
 
 // The desktop app's own screens: which Yana server to open, and what to do when it does not load.
@@ -65,13 +66,8 @@ function EnterAddress({
   );
 
   return (
-    <main className="auth-frame">
-      <Logo />
+    <AuthFrame title={t('desktop.connect.title')} text={t('desktop.connect.text')}>
       <form className="stack" onSubmit={connect} noValidate>
-        <div className="stack-8">
-          <h1>{t('desktop.connect.title')}</h1>
-          <p className="supporting">{t('desktop.connect.text')}</p>
-        </div>
         {problem === 'unreachable' && (
           <Notice tone="error">
             <p>{t('desktop.connect.unreachable')}</p>
@@ -109,7 +105,7 @@ function EnterAddress({
           submit
         )}
       </form>
-    </main>
+    </AuthFrame>
   );
 }
 
@@ -124,26 +120,17 @@ function Unreachable({ bridge, server, onChange }: { bridge: DesktopBridge; serv
   };
 
   return (
-    <main className="auth-frame">
-      <Logo />
-      <div className="stack">
-        <div className="stack-8">
-          <h1>{t('desktop.unreachable.title')}</h1>
-          <p className="supporting">
-            <bdi>{server}</bdi>
-          </p>
-        </div>
-        <p>{t('desktop.unreachable.text')}</p>
-        {bridge.platform === 'darwin' && <p>{t('desktop.localNetwork')}</p>}
-        <div className="row">
-          <Button variant="primary" busy={busy} onClick={retry}>
-            {t('desktop.unreachable.retry')}
-          </Button>
-          <Button onClick={onChange} disabled={busy}>
-            {t('desktop.unreachable.change')}
-          </Button>
-        </div>
+    <AuthFrame title={t('desktop.unreachable.title')} text={<bdi>{server}</bdi>}>
+      <p>{t('desktop.unreachable.text')}</p>
+      {bridge.platform === 'darwin' && <p>{t('desktop.localNetwork')}</p>}
+      <div className="row">
+        <Button variant="primary" busy={busy} onClick={retry}>
+          {t('desktop.unreachable.retry')}
+        </Button>
+        <Button onClick={onChange} disabled={busy}>
+          {t('desktop.unreachable.change')}
+        </Button>
       </div>
-    </main>
+    </AuthFrame>
   );
 }

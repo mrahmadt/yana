@@ -1,31 +1,63 @@
 import type { SetupProgress, SystemCheck } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, MessageCircle, Server, Sparkles, XCircle } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { type FormEvent, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText, setupToken } from '../api';
 import { authClient, authErrorText } from '../auth';
+import { Kite } from '../components/kite';
 import { Loading } from '../components/loading';
 import { Button, Field, Notice, PasswordInput } from '../components/ui';
 import { StepFooter, type StepProps } from './footer';
 
+// Three of the brand's assistants, over the welcome.
+export const WelcomeKites = () => (
+  <div className="row welcome-kites">
+    {['diamond-sky', 'delta-meadow', 'round-saffron'].map((kite) => (
+      <Kite key={kite} kite={kite} size="large" />
+    ))}
+  </div>
+);
+
+const WELCOME_PARTS = [
+  { id: 'server', Icon: Server, tone: 'information', needed: true },
+  { id: 'ai', Icon: Sparkles, tone: 'warning', needed: false },
+  { id: 'assistant', Icon: MessageCircle, tone: 'success', needed: false },
+] as const;
+
 export function WelcomeStep({ onNext }: StepProps) {
   const { t } = useTranslation();
   return (
-    <div className="stack-24">
-      <p>{t('setup.basics.welcome.intro')}</p>
-      <p>
-        <a href="https://github.com/mrahmadt/yana" target="_blank" rel="noreferrer">
-          {t('setup.basics.welcome.github')}
-        </a>
-      </p>
-      <StepFooter>
+    <>
+      <p className="supporting">{t('setup.basics.welcome.intro')}</p>
+      <ol className="card row-card">
+        {WELCOME_PARTS.map(({ id, Icon, tone, needed }, at) => (
+          <li key={id} className="row-line">
+            <span className="icon-tile" data-tone={tone}>
+              <Icon size={18} aria-hidden="true" />
+            </span>
+            <span className="tight grow">
+              <span className="label">
+                {t('setup.basics.welcome.part', { number: at + 1, name: t(`setup.page.parts.${id}`) })}
+              </span>
+              <span className="supporting">{t(`setup.basics.welcome.parts.${id}`)}</span>
+            </span>
+            <span className="supporting">
+              {t(needed ? 'setup.basics.welcome.needed' : 'setup.basics.welcome.canWait')}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className="row spread">
         <Button variant="primary" onClick={onNext}>
           {t('setup.basics.welcome.start')}
         </Button>
-      </StepFooter>
-    </div>
+        <a className="supporting" href="https://github.com/mrahmadt/yana" target="_blank" rel="noreferrer">
+          {t('setup.basics.welcome.github')}
+        </a>
+      </div>
+    </>
   );
 }
 
