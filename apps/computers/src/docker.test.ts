@@ -278,6 +278,10 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
 
   it('gives the screen passwords and a byte stream to the screen, through the screen route', async () => {
     await service.ensure(a, spec);
+    // Chrome is not started with the computer: the person's view of the screen starts it.
+    const chromes = async () =>
+      Number((await api.exec(computerName(a), ['pgrep', '-c', '-x', 'chrome|chromium'])).output.trim());
+    expect(await chromes()).toBe(0);
     const passwords = await service.screenPasswords(a);
     expect(passwords.control).toMatch(/^[A-Za-z0-9]{8}$/);
     expect(passwords.watch).not.toBe(passwords.control);
@@ -309,6 +313,7 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       });
       // The VNC server's first words.
       expect(greeting.slice(0, 12)).toBe('RFB 003.008\n');
+      expect(await chromes()).toBeGreaterThan(0);
     } finally {
       server.close();
     }
