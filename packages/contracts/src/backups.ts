@@ -5,7 +5,9 @@ import { z } from 'zod';
 // space: the backup folder is full; folder: Yana cannot write there; interrupted: Yana stopped during the backup.
 export type BackupFailure = 'space' | 'folder' | 'interrupted' | 'failed';
 // What is being copied now.
-export type BackupPart = 'database' | 'files';
+export type BackupPart = 'database' | 'files' | 'computers';
+// A computer (by its assistant's name) or a space's shared folder (by the space's).
+export type BackupFolder = { kind: 'home' | 'shared'; name: string };
 
 export type BackupView = {
   // The name of its folder.
@@ -14,16 +16,27 @@ export type BackupView = {
   // The admin who made it.
   by: string | null;
   bytes: number;
+  // How many computers it holds; null when they were left out.
+  computers: number | null;
+  // What could not be copied, by its present name.
+  skipped: BackupFolder[];
 };
 
 export type BackupsView = {
   on: boolean;
   keep: number;
+  // Whether computers are copied too; null when this server has none.
+  computers: boolean | null;
   // `path`: on the server's machine. `ready`: Yana can write there.
   folder: { path: string; freeBytes: number | null; ready: boolean };
   // Folders of backups that Yana neither lists nor deletes: of another recovery key, or incomplete.
   others: number;
-  running: { startedAt: string; by: string | null; part: BackupPart } | null;
+  running: {
+    startedAt: string;
+    by: string | null;
+    part: BackupPart;
+    folder: (BackupFolder & { number: number; of: number }) | null;
+  } | null;
   // Why the last backup failed; gone after the next good one.
   failure: { at: string; reason: BackupFailure } | null;
   // Newest first.
@@ -31,7 +44,10 @@ export type BackupsView = {
 };
 
 export const BACKUPS_KEEP_MAX = 60;
-export const BackupSettingsSchema = z.object({ keep: z.number().int().min(1).max(BACKUPS_KEEP_MAX) });
+export const BackupSettingsSchema = z.object({
+  keep: z.number().int().min(1).max(BACKUPS_KEEP_MAX),
+  computers: z.boolean(),
+});
 export type BackupSettings = z.output<typeof BackupSettingsSchema>;
 
 export type RecoveryKey = { key: string };

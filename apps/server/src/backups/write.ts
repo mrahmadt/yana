@@ -1,17 +1,20 @@
 import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import type { BackupPart } from '@app/contracts';
-import { sql } from 'drizzle-orm';
+import type { BackupFolder, BackupPart } from '@app/contracts';
+import { Logger } from '@nestjs/common';
+import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { type ComputerClient, ComputerServiceError, computerClient, type VolumeRef } from '../computers/client';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { serverSettings } from '../db/schema';
+import { assistants, computers, serverSettings, spaces } from '../db/schema';
 import { sealCommand, sealTo } from './archive';
 import { keyIdOf } from './recovery-key';
 
 // A backup on the disk: a folder with the encrypted parts and `backup.json`.
 
+const logger = new Logger('Backups');
 const VERSION = '0.1.0';
 // The start of the name of a folder that is still being written.
 export const PARTIAL = '.partial-';
@@ -36,6 +39,10 @@ const ManifestSchema = z.object({
   keyId: z.string(),
   parts: z.array(z.object({ name: z.string().regex(/^[\w.-]+$/), bytes: z.number() })),
   bytes: z.number(),
+  // The computers' homes and the spaces' shared folders in it. Missing: they were left out.
+  volumes: z.array(z.object({ kind: z.enum(['home', 'shared']), id: z.uuid() })).optional(),
+  // Those that could not be copied.
+  skipped: z.array(z.object({ kind: z.enum(['home', 'shared']), id: z.uuid() })).default([]),
 });
 export type Manifest = z.output<typeof ManifestSchema>;
 
@@ -45,6 +52,30 @@ export async function readManifest(folder: string): Promise<Manifest> {
   for (const part of manifest.parts)
     if ((await stat(join(folder, part.name))).size !== part.bytes) throw new Error(`${part.name} is incomplete`);
   return manifest;
+}
+
+export const volumePart = ({ kind, id }: VolumeRef) => `${kind}-${id}.tar.gz.age`;
+export const computersOf = (config: Config): ComputerClient | null =>
+  config.COMPUTERS_SECRET ? computerClient(config.COMPUTERS_URL, config.COMPUTERS_SECRET) : null;
+
+export type Named = VolumeRef & BackupFolder;
+
+// The computers' homes and the spaces' shared folders, by the names people know. Without the list of the computer
+// service: the computers that were ever started.
+async function foldersOf(db: Db, listed: VolumeRef[] | null): Promise<Named[]> {
+  const homes = await db
+    .select({ id: assistants.id, name: assistants.name, used: computers.assistantId })
+    .from(assistants)
+    .leftJoin(computers, eq(computers.assistantId, assistants.id))
+    .orderBy(assistants.name);
+  const shared = await db.select({ id: spaces.id, name: spaces.name }).from(spaces).orderBy(spaces.name);
+  const has = (kind: VolumeRef['kind'], id: string) => listed?.some((each) => each.kind === kind && each.id === id);
+  return [
+    ...homes
+      .filter((each) => (listed ? has('home', each.id) : each.used))
+      .map(({ id, name }) => ({ kind: 'home' as const, id, name })),
+    ...shared.filter((each) => has('shared', each.id)).map(({ id, name }) => ({ kind: 'shared' as const, id, name })),
+  ];
 }
 
 // The database's address without its password, which goes to PostgreSQL's programs in their environment.
@@ -72,7 +103,9 @@ export async function writeBackup(
     by: string | null;
     startedAt: string;
     signal: AbortSignal;
-    onPart?: (part: BackupPart) => void;
+    onPart?: (part: BackupPart, folder?: BackupFolder & { number: number; of: number }) => void;
+    // The computers too. `some`: one that cannot be copied is left out and named in the list. `all`: it fails.
+    computers?: 'some' | 'all';
     prefix?: string;
   },
 ): Promise<string> {
@@ -121,6 +154,40 @@ export async function writeBackup(
       sealTo(path, Readable.from([Buffer.from(JSON.stringify(secrets))], { objectMode: false }), key, signal),
     );
 
+    const volumes: VolumeRef[] = [];
+    const skipped: VolumeRef[] = [];
+    const client = options.computers ? computersOf(config) : null;
+    if (client) {
+      // Only what the computer service could not give is left out; a problem of the backup folder fails the backup.
+      const leaveOut = (error: unknown) => {
+        signal.throwIfAborted();
+        if (options.computers === 'all' || !(error instanceof ComputerServiceError)) throw error;
+        logger.warn(`Left out of the backup: ${error.message}`);
+      };
+      const listed = await client.volumes().catch((error) => {
+        leaveOut(error);
+        return null;
+      });
+      const folders = await foldersOf(db, listed);
+      if (!listed) skipped.push(...folders.map(({ kind, id }) => ({ kind, id })));
+      else
+        for (const [index, { kind, id, name }] of folders.entries()) {
+          options.onPart?.('computers', { kind, name, number: index + 1, of: folders.length });
+          const ref = { kind, id };
+          const part = volumePart(ref);
+          try {
+            await add(part, async (path) => sealTo(path, await client.volumeContent(ref, signal), key, signal));
+            volumes.push(ref);
+          } catch (error) {
+            await rm(join(partial, part), { force: true });
+            // Deleted since the backup began.
+            if (error instanceof ComputerServiceError && error.code === 'gone') continue;
+            leaveOut(error);
+            skipped.push(ref);
+          }
+        }
+    }
+
     const id = await freeId(dir, `${options.prefix ?? ''}${minuteOf(new Date(startedAt), settings.timeZone)}`);
     const manifest: Manifest = {
       format: 1,
@@ -133,6 +200,8 @@ export async function writeBackup(
       keyId,
       parts,
       bytes: parts.reduce((sum, part) => sum + part.bytes, 0),
+      ...(client && { volumes }),
+      skipped,
     };
     await writeFile(join(partial, 'backup.json'), `${JSON.stringify(manifest, null, 2)}\n`, { flush: true });
     await flush(partial);

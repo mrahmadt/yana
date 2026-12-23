@@ -1,6 +1,6 @@
 import { access, constants, readdir, rm, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { BackupFailure, BackupPart, BackupSettings, BackupsView, BackupView } from '@app/contracts';
+import type { BackupFailure, BackupFolder, BackupSettings, BackupsView, BackupView } from '@app/contracts';
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
@@ -11,10 +11,10 @@ import {
   NotFoundException,
   type OnApplicationBootstrap,
 } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import type { Config } from '../config';
 import type { Db } from '../db';
-import { serverSettings } from '../db/schema';
+import { assistants, serverSettings, spaces } from '../db/schema';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
 import { keyIdOf, newRecoveryKey } from './recovery-key';
@@ -26,9 +26,10 @@ const ID = /^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$/;
 // The least room for a backup, and how much more than the last one a new one may need.
 const LEAST_FREE = 100 * 1024 * 1024;
 const GROWTH = 1.2;
+const WATCH_MS = 5_000;
 
 // Settings as stored in `server_settings.backups`.
-type Stored = { on: boolean; keep: number; failure: { at: string; reason: BackupFailure } | null };
+type Stored = { on: boolean; keep: number; computers: boolean; failure: { at: string; reason: BackupFailure } | null };
 
 class Failure extends Error {
   constructor(
@@ -48,7 +49,8 @@ const reasonOf = (error: unknown): BackupFailure => {
 type Running = {
   startedAt: string;
   by: string | null;
-  part: BackupPart;
+  part: NonNullable<BackupsView['running']>['part'];
+  folder: NonNullable<BackupsView['running']>['folder'];
   stop: AbortController;
   done: Promise<void>;
 };
@@ -92,7 +94,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
 
   private async stored(): Promise<Stored> {
     const stored = (await this.settings.get()).backups as Partial<Stored> | null;
-    return { on: false, keep: DEFAULT_KEEP, failure: null, ...stored };
+    return { on: false, keep: DEFAULT_KEEP, computers: true, failure: null, ...stored };
   }
 
   // Changes only the given fields, so a backup that ends while the admin saves loses nothing.
@@ -107,15 +109,39 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
     const running = this.running;
     const [stored, key, folder] = await Promise.all([this.stored(), this.settings.secret(KEY), this.folder()]);
     const { own, others } = await this.read(stored.on && key ? keyIdOf(key) : null);
+    const names = await this.names(own.flatMap((each) => each.skipped.map(({ id }) => id)));
     return {
       on: stored.on,
       keep: stored.keep,
+      computers: this.config.COMPUTERS_SECRET ? stored.computers : null,
       folder,
       others,
-      running: running && { startedAt: running.startedAt, by: running.by, part: running.part },
+      running: running && { startedAt: running.startedAt, by: running.by, part: running.part, folder: running.folder },
       failure: stored.failure,
-      backups: own.map(({ id, createdAt, by, bytes }): BackupView => ({ id, createdAt, by, bytes })),
+      backups: own.map(
+        ({ id, createdAt, by, bytes, volumes, skipped }): BackupView => ({
+          id,
+          createdAt,
+          by,
+          bytes,
+          computers: volumes?.filter((each) => each.kind === 'home').length ?? null,
+          skipped: skipped.flatMap(({ kind, id }): BackupFolder[] => {
+            const name = names.get(id);
+            return name ? [{ kind, name }] : [];
+          }),
+        }),
+      ),
     };
+  }
+
+  // The present names of assistants and spaces.
+  private async names(ids: string[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const found = await Promise.all([
+      this.db.select({ id: assistants.id, name: assistants.name }).from(assistants).where(inArray(assistants.id, ids)),
+      this.db.select({ id: spaces.id, name: spaces.name }).from(spaces).where(inArray(spaces.id, ids)),
+    ]);
+    return new Map(found.flat().map(({ id, name }) => [id, name]));
   }
 
   private async folder(): Promise<BackupsView['folder']> {
@@ -150,7 +176,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
   }
 
   async saveSettings(input: BackupSettings): Promise<void> {
-    await this.save({ keep: input.keep });
+    await this.save(input);
   }
 
   // The key that the admin saves before backups are turned on. It is made once: asking again gives the same one.
@@ -181,6 +207,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
       startedAt: new Date().toISOString(),
       by,
       part: 'database',
+      folder: null,
       stop: new AbortController(),
       done: Promise.resolve(),
     };
@@ -238,20 +265,36 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
     if (folder.freeBytes !== null && folder.freeBytes < need)
       throw new Failure('space', `The backup folder has ${folder.freeBytes} bytes free, and about ${need} are needed`);
 
-    await writeBackup(this.db, this.config, key, {
-      by: running.by,
-      startedAt: running.startedAt,
-      signal,
-      onPart: (part) => {
-        running.part = part;
-      },
-    });
+    // How much a backup will need is not known: computers may have grown. The disk may also hold the database.
+    const watch = setInterval(async () => {
+      const { freeBytes } = await this.folder();
+      if (freeBytes !== null && freeBytes < LEAST_FREE)
+        running.stop.abort(new Failure('space', `The backup folder has only ${freeBytes} bytes free`));
+    }, WATCH_MS);
+    try {
+      await writeBackup(this.db, this.config, key, {
+        by: running.by,
+        startedAt: running.startedAt,
+        signal,
+        computers: (await this.stored()).computers ? 'some' : undefined,
+        onPart: (part, folder) => {
+          running.part = part;
+          running.folder = folder ?? null;
+        },
+      });
+    } finally {
+      clearInterval(watch);
+    }
   }
 
-  // Deletes the oldest backups beyond the number to keep.
+  // Deletes the oldest backups beyond the number to keep, but not the newest that holds a computer which the last one
+  // could not copy.
   private async prune(key: string): Promise<void> {
     const { keep } = await this.stored();
     const { own } = await this.read(keyIdOf(key));
-    for (const backup of own.slice(keep)) await this.erase(backup.id);
+    const last = new Set(
+      own[0]?.skipped.map(({ id }) => own.find((backup) => backup.volumes?.some((each) => each.id === id))?.id),
+    );
+    for (const backup of own.slice(keep)) if (!last.has(backup.id)) await this.erase(backup.id);
   }
 }

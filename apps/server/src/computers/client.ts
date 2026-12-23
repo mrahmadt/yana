@@ -1,5 +1,8 @@
 import http from 'node:http';
 import type { Socket } from 'node:net';
+import { Readable } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
+import { pipeline } from 'node:stream/promises';
 
 // Calls the computer service (apps/computers) on Yana's internal network.
 
@@ -41,6 +44,9 @@ export type JobAnswer = {
   output?: string;
 };
 export type JobOp = 'state' | 'read' | 'stop' | 'remove';
+
+// The files of a computer (an assistant's home) or a space's shared folder.
+export type VolumeRef = { kind: 'home' | 'shared'; id: string };
 
 export type ScreenAction = { action: string } & Record<string, unknown>;
 export type CardDetail = 'number' | 'expiry' | 'month' | 'year' | 'cvc' | 'name' | 'postal_code';
@@ -188,7 +194,61 @@ export function computerClient(url: string, secret: string) {
       req.end();
     });
 
+  // A call about a whole volume. It may take hours, so it has no time limit; `signal` ends it.
+  const volume = (method: string, { kind, id }: VolumeRef, action: string, from?: Readable, signal?: AbortSignal) =>
+    new Promise<http.IncomingMessage>((resolve, reject) => {
+      const req = http.request(`${url}/volumes/${kind}/${id}/${action}`, {
+        method,
+        signal,
+        headers: { authorization: `Bearer ${secret}` },
+      });
+      let broken: unknown;
+      req.on('error', (error) =>
+        reject(broken ?? new ComputerServiceError('unreachable', `The computer service broke off: ${error.message}`)),
+      );
+      req.on('response', async (response) => {
+        if ((response.statusCode ?? 500) < 300) return resolve(response);
+        const text = (await buffer(response).catch(() => Buffer.alloc(0))).toString();
+        let answer: { error?: string; message?: string } = {};
+        try {
+          answer = JSON.parse(text);
+        } catch {}
+        reject(
+          new ComputerServiceError(
+            answer.error ?? 'docker',
+            answer.message ?? `The computer service answered ${response.statusCode}`,
+          ),
+        );
+      });
+      if (!from) return req.end();
+      // The source's own problem says more than the broken request.
+      from.on('error', (error) => {
+        broken = error;
+      });
+      pipeline(from, req).catch(() => undefined);
+    });
+  const done = async (answer: Promise<http.IncomingMessage>) => void (await buffer(await answer));
+
   return {
+    volumes: () => call<VolumeRef[]>('GET', '/volumes', undefined, 60_000),
+    // The files as a tar.gz. The stream fails when they did not all come.
+    volumeContent: async (ref: VolumeRef, signal: AbortSignal): Promise<Readable> => {
+      const answer = await volume('GET', ref, 'content', undefined, signal);
+      return Readable.from(
+        (async function* () {
+          try {
+            yield* answer;
+          } catch (error) {
+            throw new ComputerServiceError('lost', `The files broke off: ${(error as Error).message}`);
+          }
+        })(),
+        { objectMode: false },
+      );
+    },
+    // Unpacks files beside the present ones; `swapVolume` puts them in place, `discardVolume` removes them.
+    loadVolume: (ref: VolumeRef, from: Readable) => done(volume('PUT', ref, 'loaded', from)),
+    swapVolume: (ref: VolumeRef) => done(volume('POST', ref, 'swap')),
+    discardVolume: (ref: VolumeRef) => done(volume('POST', ref, 'discard')),
     status: () => call<ComputerStatus>('GET', '/status', undefined, 5_000),
     list: () => call<ComputerListed[]>('GET', '/computers'),
     one: (assistantId: string) => call<{ exists: boolean; running: boolean }>('GET', `/computers/${assistantId}`),

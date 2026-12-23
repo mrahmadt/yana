@@ -5,11 +5,13 @@ import type { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { pipeline } from 'node:stream/promises';
 import pg from 'pg';
+import type { ComputerClient } from '../computers/client';
 import type { Config } from '../config';
 import { createDb, migrationCount } from '../db';
 import { openFrom } from './archive';
 import { keyIdOf } from './recovery-key';
 import {
+  computersOf,
   DATABASE_PART,
   databaseOf,
   FILES_PART,
@@ -17,6 +19,7 @@ import {
   RESTORE_FOLDER,
   readManifest,
   SECRETS_PART,
+  volumePart,
   writeBackup,
 } from './write';
 
@@ -73,25 +76,54 @@ export async function describe(folder: string): Promise<Manifest> {
 }
 
 // Whether this backup and key can be restored here. Changes nothing. Gives the backup's secrets for `.env`.
-export async function check(folder: string, key: string): Promise<{ SECRETS_KEY: string; AUTH_SECRET: string }> {
+export async function check(
+  config: Config,
+  folder: string,
+  key: string,
+): Promise<{ SECRETS_KEY: string; AUTH_SECRET: string }> {
   const manifest = await describe(folder);
   if (manifest.keyId !== keyIdOf(key)) throw new RestoreProblem('This is not the recovery key of this backup.', true);
   if (manifest.migrations > (await migrationCount()))
     throw new RestoreProblem('This backup is from a newer version of Yana. Update Yana here, then restore.');
   const parts = manifest.parts.map((part) => part.name);
-  for (const part of [DATABASE_PART, FILES_PART, SECRETS_PART])
+  for (const part of [DATABASE_PART, FILES_PART, SECRETS_PART, ...(manifest.volumes ?? []).map(volumePart)])
     if (!parts.includes(part)) throw new RestoreProblem(`This backup has no ${part}.`);
+  const client = clientFor(config, manifest);
+  // It may just have been started.
+  for (let tries = 1; client; tries += 1)
+    try {
+      await client.volumes();
+      break;
+    } catch (error) {
+      if (tries === 10)
+        throw new RestoreProblem(
+          `The service for assistants' computers does not answer (${(error as Error).message}). See:  docker compose logs computers`,
+        );
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+    }
   const { SECRETS_KEY, AUTH_SECRET } = JSON.parse(
     (await buffer(await openFrom(join(folder, SECRETS_PART), key))).toString(),
   );
   return { SECRETS_KEY, AUTH_SECRET };
 }
 
+// The computer service, when the backup holds files of computers and this machine has computers.
+const clientFor = (config: Config, manifest: Manifest): ComputerClient | null =>
+  manifest.volumes?.length ? computersOf(config) : null;
+
+// Stops every computer, so that nothing writes in what is saved and replaced.
+export async function stopComputers(config: Config, folder: string): Promise<void> {
+  const client = clientFor(config, await describe(folder));
+  if (client) for (const each of await client.list()) if (each.running) await client.stop(each.assistantId);
+}
+
 // A swap that broke off left the earlier database under its other name.
 export const swapBegan = (config: Config) => onServer(config, (client) => exists(client, names(config).old));
 
-// Saves the server as it is now, as a backup with the same key that the page does not list. Gives its folder's name.
-export async function saveFirst(config: Config, key: string): Promise<string> {
+// Saves the server as it is now, as a backup with the same key that the page does not list; its computers too when
+// `folder`, the backup to restore, holds some. Gives its folder's name.
+export async function saveFirst(config: Config, key: string, folder: string): Promise<string> {
+  const computers = clientFor(config, await describe(folder)) ? 'all' : undefined;
   const { db, pool } = createDb(config.DATABASE_URL);
   try {
     const id = await writeBackup(db, config, key, {
@@ -99,11 +131,12 @@ export async function saveFirst(config: Config, key: string): Promise<string> {
       startedAt: new Date().toISOString(),
       signal: new AbortController().signal,
       prefix: 'before-restore-',
+      computers,
     });
-    const folder = join(config.BACKUP_DATA_DIR, id);
+    const saved = join(config.BACKUP_DATA_DIR, id);
     // Written by root here; like the other backups, it belongs to the server's user.
     if (process.getuid?.() === 0)
-      for (const path of [folder, ...(await readdir(folder)).map((name) => join(folder, name))])
+      for (const path of [saved, ...(await readdir(saved)).map((name) => join(saved, name))])
         await chown(path, SERVER_USER, SERVER_USER);
     return id;
   } finally {
@@ -139,11 +172,13 @@ async function feed(source: Readable, [program = '', ...args]: string[], env: Re
   await ended;
 }
 
-// Loads the database and the Files beside the present ones, with every assistant's routines paused: what was due
+// Loads the database, the Files and the files of computers beside the present ones, with every assistant's routines paused: what was due
 // since the backup may already have been done. Gives how many assistants that is.
 export async function load(config: Config, folder: string, key: string): Promise<number> {
-  await discard(config);
+  await drop(config);
   const { loaded } = names(config);
+  const manifest = await describe(folder);
+  const client = clientFor(config, manifest);
   try {
     await onServer(config, (client) => client.query(`create database ${quoted(loaded)} template template0`));
     const { url, password } = databaseOf(config);
@@ -168,15 +203,25 @@ export async function load(config: Config, folder: string, key: string): Promise
     const files = join(config.FILES_DIR, NEW_FILES);
     await mkdir(files);
     await feed(await openFrom(join(folder, FILES_PART), key), ['tar', '-xzf', '-', '-C', files]);
+    if (client)
+      for (const ref of manifest.volumes ?? [])
+        await client.loadVolume(ref, await openFrom(join(folder, volumePart(ref)), key));
     return paused.rowCount ?? 0;
   } catch (error) {
-    await discard(config).catch(() => undefined);
+    await discard(config, folder).catch(() => undefined);
     throw error;
   }
 }
 
 // Removes what `load` made.
-async function discard(config: Config): Promise<void> {
+export async function discard(config: Config, folder: string): Promise<void> {
+  await drop(config);
+  const manifest = await describe(folder);
+  const client = clientFor(config, manifest);
+  if (client) for (const ref of manifest.volumes ?? []) await client.discardVolume(ref);
+}
+
+async function drop(config: Config): Promise<void> {
   const { loaded } = names(config);
   await onServer(config, (client) => client.query(`drop database if exists ${quoted(loaded)} with (force)`));
   await rm(join(config.FILES_DIR, NEW_FILES), { recursive: true, force: true });
@@ -184,7 +229,7 @@ async function discard(config: Config): Promise<void> {
 
 // Puts what was loaded in its place. The database comes first: PostgreSQL refuses to rename one in use, so nothing has
 // changed when Yana still runs. After a swap that broke off, the one that is there now is that swap's.
-export async function swap(config: Config): Promise<void> {
+export async function swap(config: Config, folder: string): Promise<void> {
   const { live, loaded, old } = names(config);
   await onServer(config, async (client) => {
     if (!(await exists(client, loaded))) throw new Error('Nothing was loaded');
@@ -202,11 +247,14 @@ export async function swap(config: Config): Promise<void> {
       await rename(join(dir, name), join(dir, OLD_FILES, name));
     }
   for (const name of await readdir(join(dir, NEW_FILES))) await rename(join(dir, NEW_FILES, name), join(dir, name));
+  const manifest = await describe(folder);
+  const client = clientFor(config, manifest);
+  if (client) for (const ref of manifest.volumes ?? []) await client.swapVolume(ref);
 }
 
 // Removes the earlier database and Files, and anything a restore left.
 export async function clean(config: Config): Promise<void> {
-  await discard(config);
+  await drop(config);
   await onServer(config, (client) => client.query(`drop database if exists ${quoted(names(config).old)}`));
   await rm(join(config.FILES_DIR, OLD_FILES), { recursive: true, force: true });
 }
@@ -225,13 +273,34 @@ function timeOf(id: string): string {
 export async function restoreStep(config: Config, step: string, key: string | null, folder = '/restore') {
   try {
     if (step === 'describe') {
-      const { id, server, bytes } = await describe(folder);
+      const { id, server, bytes, volumes, skipped } = await describe(folder);
+      const homes = volumes?.filter((each) => each.kind === 'home').length ?? 0;
       console.log(`Backup:   ${timeOf(id)}, from the server "${server}"`);
       console.log(`Holds:    chats, files, settings and saved keys (${size(bytes)})`);
+      if (volumes?.length)
+        console.log(
+          computersOf(config)
+            ? `          the files on ${homes} ${homes === 1 ? 'computer' : 'computers'} and in shared folders; not programs installed with sudo`
+            : `Not used: the files on ${homes} ${homes === 1 ? 'computer' : 'computers'}: assistants' computers are off on this machine.`,
+        );
+      else
+        console.log("Not in it: the files on assistants' computers. The computers on this machine stay as they are.");
+      if (skipped.length)
+        console.log(
+          `Not in it: ${skipped.length} that could not be copied then. On this machine they stay as they are.`,
+        );
+      return 0;
+    }
+    if (step === 'stop-computers') {
+      await stopComputers(config, folder);
+      return 0;
+    }
+    if (step === 'discard') {
+      await discard(config, folder);
       return 0;
     }
     if (step === 'swap') {
-      await swap(config);
+      await swap(config, folder);
       return 0;
     }
     if (step === 'clean') {
@@ -240,9 +309,9 @@ export async function restoreStep(config: Config, step: string, key: string | nu
     }
     if (!key) throw new RestoreProblem('This is not a recovery key. It starts with YANA- and has 7 groups of 4.', true);
     if (step === 'check') {
-      const { SECRETS_KEY, AUTH_SECRET } = await check(folder, key);
+      const { SECRETS_KEY, AUTH_SECRET } = await check(config, folder, key);
       console.log(`SECRETS_KEY=${SECRETS_KEY}\nAUTH_SECRET=${AUTH_SECRET}\nSWAP_BEGAN=${await swapBegan(config)}`);
-    } else if (step === 'save') console.log(await saveFirst(config, key));
+    } else if (step === 'save') console.log(await saveFirst(config, key, folder));
     else if (step === 'load') console.log(await load(config, folder, key));
     else throw new RestoreProblem('On the server machine, run ./install.sh restore <backup folder>.');
     return 0;
