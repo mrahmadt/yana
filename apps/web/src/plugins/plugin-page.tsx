@@ -18,6 +18,7 @@ import { PackageServers } from './package-servers';
 import { PackageUpdate } from './package-update';
 import { PluginIcon, TierBadge, ToolList } from './parts';
 import { RemoveDialog } from './plugins-page';
+import { ProgramLink } from './program-dialog';
 import { SkillDialog } from './skill-dialog';
 
 // One plugin: one of the catalog, to add it, or one of the person's own, which they change and give to assistants.
@@ -84,7 +85,7 @@ function OwnPage({
             <bdi>{plugin.name}</bdi>
           </h1>
           <div className="row">
-            <TierBadge tier={entry?.tier ?? plugin.kind} />
+            <TierBadge tier={entry?.tier ?? (plugin.server?.program ? 'program' : plugin.kind)} />
           </div>
         </div>
       </div>
@@ -166,7 +167,15 @@ export function Assistants({ plugin, spaceId, spaceName }: { plugin: PluginView;
       )}
       <div className="stack-8">
         {assistants.data?.map((assistant) => (
-          <UseSwitch key={assistant.id} plugin={plugin} assistantId={assistant.id} label={assistant.name} />
+          <UseSwitch
+            key={assistant.id}
+            plugin={plugin}
+            assistantId={assistant.id}
+            label={assistant.name}
+            description={
+              plugin.server?.program && !assistant.computerOn ? t('plugins.program.needsComputer') : undefined
+            }
+          />
         ))}
       </div>
     </section>
@@ -286,10 +295,33 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
       <section className="stack-8">
         <h2>{t('plugins.about.title')}</h2>
         <dl className="plugin-facts">
-          <dt>{t('plugins.server.address')}</dt>
-          <dd>
-            <code dir="ltr">{server.address}</code>
-          </dd>
+          {server.program ? (
+            <>
+              <dt>{t('plugins.program.package')}</dt>
+              <dd>
+                <ProgramLink name={server.program.package} page={server.address} />
+              </dd>
+              <dt>{t('plugins.program.version')}</dt>
+              <dd>
+                <code>{server.program.version}</code>
+              </dd>
+              {server.program.args.length > 0 && (
+                <>
+                  <dt>{t('plugins.program.args')}</dt>
+                  <dd>
+                    <code dir="ltr">{server.program.args.join(' ')}</code>
+                  </dd>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <dt>{t('plugins.server.address')}</dt>
+              <dd>
+                <code dir="ltr">{server.address}</code>
+              </dd>
+            </>
+          )}
           <dt>{t('plugins.about.added')}</dt>
           <dd>{formatDate(plugin.createdAt, { dateStyle: 'medium' })}</dd>
         </dl>
@@ -298,7 +330,7 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
   );
 }
 
-// Reads the server again and lists what changed since its tools were saved; Accept saves them as the check showed
+// Reads the server again (or looks for another version of a program) and lists what changed since its tools were saved; Accept saves them as the check showed
 // them, and new and changed tools ask first again.
 function CheckAgain({ plugin }: { plugin: PluginView }) {
   const { t } = useTranslation();
@@ -306,6 +338,8 @@ function CheckAgain({ plugin }: { plugin: PluginView }) {
   const [check, setCheck] = useState<ServerCheck | null>(null);
   const [busy, setBusy] = useState<'check' | 'accept' | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const program = plugin.server?.program;
+  const changed = Boolean(check && (check.version || check.changes.length > 0));
   const run = async (what: 'check' | 'accept') => {
     setBusy(what);
     setFailed(null);
@@ -324,9 +358,12 @@ function CheckAgain({ plugin }: { plugin: PluginView }) {
   };
   return (
     <section className="stack" aria-live="polite">
-      <h2>{t('plugins.server.checkTitle')}</h2>
-      <p className="supporting">{t('plugins.server.checkText')}</p>
-      {check && check.changes.length === 0 && <p>{t('plugins.server.noChanges')}</p>}
+      <h2>{t(program ? 'plugins.update.title' : 'plugins.server.checkTitle')}</h2>
+      <p className="supporting">
+        {program ? t('plugins.program.checkText', { version: program.version }) : t('plugins.server.checkText')}
+      </p>
+      {check?.version && <p>{t('plugins.program.newVersion', { version: check.version })}</p>}
+      {check && !changed && <p>{t(program ? 'plugins.program.noChanges' : 'plugins.server.noChanges')}</p>}
       {check && check.changes.length > 0 && (
         <ul className="list">
           {check.changes.map((change) => (
@@ -357,18 +394,18 @@ function CheckAgain({ plugin }: { plugin: PluginView }) {
         </Notice>
       )}
       <div className="row">
-        {check && check.changes.length > 0 ? (
+        {changed ? (
           <Button
             variant="primary"
             busy={busy === 'accept'}
             disabled={busy !== null}
             onClick={() => void run('accept')}
           >
-            {t('plugins.server.accept')}
+            {t(check?.version ? 'plugins.update.action' : 'plugins.server.accept')}
           </Button>
         ) : (
           <Button busy={busy === 'check'} disabled={busy !== null} onClick={() => void run('check')}>
-            {t('plugins.server.check')}
+            {t(program ? 'plugins.update.check' : 'plugins.server.check')}
           </Button>
         )}
       </div>

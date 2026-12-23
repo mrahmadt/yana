@@ -1,4 +1,5 @@
 import {
+  type PluginProgram,
   type QuestionAnswer,
   SERVER_TOOLS_FOUND_MAX,
   SERVER_TOOLS_PER_REPLY,
@@ -16,7 +17,8 @@ import { z } from 'zod';
 import { cutOutput } from '../chat/computer-tools';
 import { hiddenIn, pendingLine, type RunTool, type ToolOutcome } from '../chat/tools';
 import { hidden } from '../vault/tools';
-import { type Access, connect, HELD_CALL_MS, MCP_TIMEOUT_MS, offeredName, problemOf, resultOf } from './mcp';
+import { type Access, connect, HELD_CALL_MS, type Held, MCP_TIMEOUT_MS, offeredName, problemOf, resultOf } from './mcp';
+import { endedOf, programProblem } from './program';
 import { answerFor, questionOf, type ServerAsks, typedIn } from './questions';
 import { fitsView, readView, type ViewPage } from './views';
 
@@ -39,6 +41,9 @@ export type ServerChoice = {
   // The server has two accounts or more: a call names one, also when the tool is blocked on all but one.
   several?: boolean;
 };
+
+// Where a call goes: a server's address and what proves who calls, or a program.
+export type Reached = { address: string; access: Access; program?: PluginProgram | null };
 
 // What a call's view shows, to keep with the reply.
 export type KeptView = {
@@ -140,7 +145,9 @@ export function serverRunTools(options: {
     string,
     { description: string; schema: Record<string, unknown>; hash?: string; view?: string | null }
   >;
-  account: (pluginId: string, accountId: string | null) => Promise<{ address: string; access: Access } | null>;
+  account: (pluginId: string, accountId: string | null) => Promise<Reached | null>;
+  // Starts a program and connects to it. Its account's headers are its variables.
+  program?: (server: Reached, name: string, options: { signal: AbortSignal; held?: Held }) => Promise<Client>;
   noted: (pluginId: string, error: string | null, of?: string) => Promise<void>;
   allowLoopback: boolean;
   maxChars: () => number;
@@ -160,16 +167,15 @@ export function serverRunTools(options: {
   const secrets = options.secrets ?? [];
   // The call that runs on each connection (a reply runs one at a time), for the questions its server asks meanwhile.
   const running = new Map<string, (params: unknown, signal: AbortSignal) => Promise<ElicitResult>>();
-  const connection = (key: string, address: string, access: Access, signal: AbortSignal) => {
+  const connection = (key: string, server: Reached, name: string, signal: AbortSignal) => {
     let open = connections.get(key);
     if (!open) {
-      open = connect(
-        address,
-        access,
-        options.allowLoopback,
-        signal,
-        options.held && (async (params, asking) => (await running.get(key)?.(params, asking)) ?? { action: 'cancel' }),
-      );
+      const held: Held | undefined =
+        options.held && (async (params, asking) => (await running.get(key)?.(params, asking)) ?? { action: 'cancel' });
+      open =
+        server.program && options.program
+          ? options.program(server, name, { signal, ...(held && { held }) })
+          : connect(server.address, server.access, options.allowLoopback, signal, held);
       connections.set(key, open);
       open.catch(() => connections.delete(key));
     }
@@ -272,7 +278,7 @@ export function serverRunTools(options: {
       let answer: { text: string; failed: boolean };
       let pluginView: string | undefined;
       try {
-        const client = await connection(opened, server.address, server.access, signal);
+        const client = await connection(opened, server, who, signal);
         running.set(opened, async (params, asking) => {
           const question = questionOf(params, who, options.allowLoopback);
           if (!question || !options.held || !callId) return { action: 'cancel' };
@@ -365,9 +371,12 @@ export function serverRunTools(options: {
         // A connection that failed is closed, and made again by the next call.
         const broken = connections.get(opened);
         connections.delete(opened);
-        void broken?.then((client) => client.close()).catch(() => {});
-        const problem = problemOf(error, server.address, Boolean(server.access.auth));
-        const message = hidden(problem.message, secrets).replace(/^\S+/, who);
+        const client = await broken?.catch(() => undefined);
+        void client?.close().catch(() => {});
+        const problem = server.program
+          ? programProblem(error, who, endedOf(client), secrets)
+          : problemOf(error, server.address, Boolean(server.access.auth));
+        const message = server.program ? problem.message : hidden(problem.message, secrets).replace(/^\S+/, who);
         await options.noted(choice.pluginId, message).catch(() => {});
         return failed(
           problem.kind === 'signIn' ? `${message} Tell the person.` : `${message} Tell the person; it may work later.`,

@@ -1,0 +1,212 @@
+import type { PluginView, ProgramPreview, ProgramRead } from '@app/contracts';
+import { useState } from 'react';
+import { Trans, useTranslation } from 'react-i18next';
+import { errorText } from '../api';
+import { useAssistants } from '../app/data';
+import { Dialog } from '../components/overlay';
+import { Button, Field, Notice } from '../components/ui';
+import { OutLink } from '../i18n/links';
+import { usePluginActions } from './data';
+import { ToolList } from './parts';
+import { envOf, ProgramVariables, type Variable } from './program-variables';
+
+// Adds a program that runs on an assistant's computer: first the command or settings that its page gives, which Yana reads
+// without running anything; then its variables and the assistant, whose computer runs it to read its tools; then Add.
+export function ProgramDialog({
+  spaceId,
+  onClose,
+  onAdded,
+}: {
+  spaceId: string;
+  onClose: () => void;
+  onAdded: (plugin: PluginView) => void | Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const actions = usePluginActions();
+  const assistants = useAssistants(spaceId);
+  const able = assistants.data?.filter((assistant) => assistant.computerOn);
+  const [text, setText] = useState('');
+  const [read, setRead] = useState<ProgramRead | null>(null);
+  const [variables, setVariables] = useState<Variable[]>([]);
+  const [chosen, setChosen] = useState('');
+  const [preview, setPreview] = useState<ProgramPreview | null>(null);
+  const [checked, setChecked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const assistantId = able?.length === 1 ? (able[0]?.id ?? '') : chosen;
+  const name = able?.find((assistant) => assistant.id === assistantId)?.name;
+
+  const submit = async () => {
+    setChecked(true);
+    if (!text.trim() || (read && !assistantId)) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      if (!read) {
+        const found = await actions.readProgram(text);
+        setRead(found);
+        setVariables(found.variables);
+        setChecked(false);
+        return;
+      }
+      const input = { program: read.program, env: envOf(variables), assistantId };
+      if (preview) await onAdded(await actions.addProgram(input));
+      else setPreview(await actions.previewProgram(input));
+    } catch (error) {
+      setFailed(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open busy={busy} title={t('plugins.program.title')} onClose={onClose}>
+      <form
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        {!read ? (
+          <Field
+            label={t('plugins.program.command')}
+            hint={t('plugins.program.commandHint')}
+            error={checked && !text.trim() ? t('plugins.skill.required') : null}
+          >
+            {(props) => (
+              <textarea
+                {...props}
+                className="textarea"
+                dir="ltr"
+                rows={5}
+                spellCheck={false}
+                autoCapitalize="none"
+                maxLength={10_000}
+                disabled={busy}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+              />
+            )}
+          </Field>
+        ) : (
+          <>
+            <ProgramFacts read={read} />
+            {able?.length === 0 ? (
+              <Notice tone="warning">
+                <p>{t('plugins.program.noComputer')}</p>
+              </Notice>
+            ) : (
+              <Field
+                label={t('plugins.program.assistant')}
+                hint={t('plugins.program.assistantHint')}
+                error={checked && !assistantId ? t('plugins.program.assistantNeeded') : null}
+              >
+                {(props) => (
+                  <select
+                    {...props}
+                    className="select"
+                    disabled={busy}
+                    value={assistantId}
+                    onChange={(event) => {
+                      setChosen(event.target.value);
+                      setPreview(null);
+                    }}
+                  >
+                    {able?.length !== 1 && <option value="">{t('plugins.program.choose')}</option>}
+                    {able?.map((assistant) => (
+                      <option key={assistant.id} value={assistant.id}>
+                        {assistant.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            )}
+            <ProgramVariables
+              variables={variables}
+              busy={busy}
+              onChange={(changed) => {
+                setVariables(changed);
+                setPreview(null);
+              }}
+            />
+            {!preview && able?.length !== 0 && (
+              <Notice>
+                <p>{t('plugins.program.runs')}</p>
+              </Notice>
+            )}
+          </>
+        )}
+        {busy && read && !preview && <p role="status">{t('plugins.program.starting', { name: name ?? '' })}</p>}
+        {preview && (
+          <section className="stack-8">
+            <h3>
+              <bdi>{preview.name}</bdi>
+            </h3>
+            <ToolList tools={preview.tools} />
+            {preview.more && <p className="supporting">{t('plugins.server.more', { count: preview.tools.length })}</p>}
+            <Notice>
+              <p>{t('plugins.program.notReviewed')}</p>
+            </Notice>
+          </section>
+        )}
+        {failed && (
+          <Notice tone="error">
+            <p dir="auto">{failed}</p>
+          </Notice>
+        )}
+        <div className="row spread">
+          <Button
+            variant="quiet"
+            disabled={busy}
+            onClick={() => {
+              if (!read) return onClose();
+              setRead(null);
+              setPreview(null);
+              setFailed(null);
+            }}
+          >
+            {t(read ? 'plugins.program.back' : 'common.cancel')}
+          </Button>
+          <Button variant="primary" type="submit" busy={busy} disabled={Boolean(read) && !able?.length}>
+            {t(preview ? 'plugins.github.add' : read ? 'plugins.program.try' : 'plugins.github.read')}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+// The package, its exact version, what it is run with, and its page.
+function ProgramFacts({ read: { program, page } }: { read: ProgramRead }) {
+  const { t } = useTranslation();
+  return (
+    <dl className="plugin-facts">
+      <dt>{t('plugins.program.package')}</dt>
+      <dd>
+        <ProgramLink name={program.package} page={page} />
+      </dd>
+      <dt>{t('plugins.program.version')}</dt>
+      <dd>
+        <code>{program.version}</code>
+      </dd>
+      {program.args.length > 0 && (
+        <>
+          <dt>{t('plugins.program.args')}</dt>
+          <dd>
+            <code dir="ltr">{program.args.join(' ')}</code>
+          </dd>
+        </>
+      )}
+    </dl>
+  );
+}
+
+export function ProgramLink({ name, page }: { name: string; page: string }) {
+  return (
+    <OutLink href={page}>
+      <Trans i18nKey="plugins.about.sourceLink" values={{ address: name }} components={{ address: <bdi /> }} />
+    </OutLink>
+  );
+}

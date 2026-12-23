@@ -117,6 +117,7 @@ import { PlacesService } from '../places/places.service';
 import { placesTools } from '../places/tools';
 import { HELD_QUESTION_MS } from '../plugins/mcp';
 import { PluginsService } from '../plugins/plugins.service';
+import { ProgramsService } from '../plugins/programs.service';
 import type { ServerAsks } from '../plugins/questions';
 import { chooseServerTools, type ServerChoice, serverRunTools } from '../plugins/server-tools';
 import { copySkillFiles } from '../plugins/skill-copy';
@@ -682,6 +683,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(PlacesService) private readonly places: PlacesService,
     @Inject(BackgroundAsks) private readonly background: BackgroundAsks,
     @Inject(PluginsService) private readonly plugins: PluginsService,
+    @Inject(ProgramsService) private readonly programs: ProgramsService,
     @Inject(ComputerJobs) private readonly jobs: ComputerJobs,
   ) {
     jobs.ended = (row, end) => this.jobEnded(row, end);
@@ -4029,6 +4031,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         choices: run.choices.servers,
         definitions: await this.plugins.toolDefinitions(run.choices.servers.map((each) => each.toolId)),
         account: (pluginId, accountId) => this.plugins.accountFor(person.id, assistant.id, pluginId, accountId),
+        program: ({ program, access }, name, options) => {
+          if (!program) throw new Error('Not a program');
+          return this.programs.connect(assistant.id, program, access.headers, name, options);
+        },
         noted: (pluginId, error, of) => this.plugins.noteServer(pluginId, error && hide(error), of),
         allowLoopback: this.config.WEB_ALLOW_LOOPBACK === true,
         maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
