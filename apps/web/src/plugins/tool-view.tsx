@@ -10,6 +10,7 @@ import { Hand } from 'lucide-react';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
+import { AskDetail, AskEnd, AskShell } from '../chat/ask-shell';
 import { ConfirmDialog } from '../components/overlay';
 import { Button } from '../components/ui';
 import { PutInBox } from './put-in-box';
@@ -270,37 +271,31 @@ function AskCard({ name, ask }: { name: string; ask: Ask }) {
   const { t } = useTranslation();
   const titleId = useId();
   return (
-    <section className="approval-card" aria-labelledby={titleId}>
-      <div className="approval-head">
-        <Hand size={18} className="approval-icon" aria-hidden="true" />
-        <div className="approval-text">
-          <p className="approval-title" id={titleId}>
-            <Trans
-              i18nKey={ask.account ? 'plugins.view.askOn' : 'plugins.view.ask'}
-              values={{ name, tool: ask.tool, account: ask.account }}
-              components={{ name: <bdi /> }}
-            />
-          </p>
-          {ask.detail !== '{}' && (
-            // biome-ignore lint/a11y/noNoninteractiveTabindex: a long one scrolls, also with the keyboard.
-            <p className="supporting plugin-view-detail" dir="ltr" tabIndex={0}>
-              {ask.detail}
-            </p>
-          )}
-          {ask.again ? (
-            <p className="supporting">{t('plugins.view.again')}</p>
-          ) : (
-            !ask.onlyViews && <p className="supporting">{t('plugins.view.alwaysText')}</p>
-          )}
+    <AskShell
+      id={titleId}
+      icon={Hand}
+      title={
+        <Trans
+          i18nKey={ask.account ? 'plugins.view.askOn' : 'plugins.view.ask'}
+          values={{ name, tool: ask.tool, account: ask.account }}
+          components={{ name: <bdi /> }}
+        />
+      }
+    >
+      {ask.detail !== '{}' && (
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a long one scrolls, also with the keyboard.
+        <div className="plugin-view-detail" tabIndex={0}>
+          <AskDetail detail={ask.detail} />
         </div>
-      </div>
-      <div className="approval-actions">
+      )}
+      {ask.again && <p className="supporting">{t('plugins.view.again')}</p>}
+      <AskEnd notes={[!ask.again && !ask.onlyViews && t('plugins.view.alwaysText')]}>
         <Button variant="primary" onClick={() => ask.answer('once')}>
           {t('chat.approval.allow')}
         </Button>
         {!ask.again && <Button onClick={() => ask.answer('always')}>{t('chat.approval.always')}</Button>}
         <Button onClick={() => ask.answer(null)}>{t('chat.approval.deny')}</Button>
-      </div>
-    </section>
+      </AskEnd>
+    </AskShell>
   );
 }

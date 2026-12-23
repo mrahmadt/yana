@@ -497,13 +497,13 @@ export function DescriptionEditor({
           />
         )}
       </Field>
-      <div className="row">
+      <div className="row spread">
+        <Button variant="quiet" onClick={onCancel}>
+          {t('common.cancel')}
+        </Button>
         <Button type="submit" variant="primary" busy={busy} disabled={used > FILE_DESCRIPTION_MAX}>
           {t('common.save')}
         </Button>
-        <button type="button" className="button quiet" onClick={onCancel}>
-          {t('common.cancel')}
-        </button>
       </div>
     </form>
   );

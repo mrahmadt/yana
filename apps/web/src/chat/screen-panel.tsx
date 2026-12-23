@@ -1,12 +1,12 @@
 import type { ComputerView } from '@app/contracts';
 import RFB from '@novnc/novnc';
-import { Clipboard } from 'lucide-react';
+import { Clipboard, Monitor, MonitorOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { api, errorText } from '../api';
 import { Dialog } from '../components/overlay';
-import { Button, Notice } from '../components/ui';
+import { Button } from '../components/ui';
 import { answerAndReload } from './approval-card';
 import type { ScreenFor } from './needs-you-card';
 
@@ -132,8 +132,39 @@ export function ScreenPanel({
         </span>
       }
       onClose={onClose}
-      actions={
-        <>
+    >
+      <div className="screen-stage">
+        <div ref={screen} className="screen-view" data-mode={mode} />
+        {status !== 'connected' && (
+          <div className="screen-message" role="status">
+            {status === 'connecting' ? (
+              <>
+                <Monitor size={32} aria-hidden="true" />
+                <p>{t(starting ? 'screen.starting' : 'screen.connecting')}</p>
+              </>
+            ) : (
+              <>
+                <MonitorOff size={32} aria-hidden="true" />
+                <p>{problem ?? t(status === 'lost' ? 'screen.lost' : 'screen.failed')}</p>
+                <Button onClick={() => void connect(mode)}>{t('screen.again')}</Button>
+                <Link to={`/settings/assistant/${assistant.id}/computer`}>{t('screen.settings')}</Link>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+      {finishProblem && (
+        <p className="field-error" role="alert">
+          {finishProblem}
+        </p>
+      )}
+      <div className="screen-bar">
+        <p className="supporting" dir="auto">
+          {needsYou
+            ? t('screen.needsYouText', { name: assistant.name, reason: needsYou.reason })
+            : t(control ? 'screen.controlText' : 'screen.watchText', { name: assistant.name })}
+        </p>
+        <div className="screen-actions">
           {control && (
             <Button variant="tonal" aria-pressed={clipboard} onClick={() => setClipboard(!clipboard)}>
               <Clipboard size={18} aria-hidden="true" />
@@ -148,32 +179,8 @@ export function ScreenPanel({
           >
             {t(control ? (needsYou ? 'chat.needsYou.done' : 'screen.handBack') : 'screen.takeControl')}
           </Button>
-        </>
-      }
-    >
-      <p className="supporting" dir="auto">
-        {needsYou
-          ? t('screen.needsYouText', { name: assistant.name, reason: needsYou.reason })
-          : t(control ? 'screen.controlText' : 'screen.watchText', { name: assistant.name })}
-      </p>
-      {finishProblem && (
-        <p className="field-error" role="alert">
-          {finishProblem}
-        </p>
-      )}
-      {status === 'connecting' && <p className="supporting">{t(starting ? 'screen.starting' : 'screen.connecting')}</p>}
-      {(status === 'lost' || status === 'failed') && (
-        <Notice tone={status === 'failed' ? 'error' : 'warning'}>
-          <span className="stack-8">
-            <span>{problem ?? t(status === 'lost' ? 'screen.lost' : 'screen.failed')}</span>
-            <span className="row">
-              <Button onClick={() => void connect(mode)}>{t('screen.again')}</Button>
-              <Link to={`/settings/assistant/${assistant.id}/computer`}>{t('screen.settings')}</Link>
-            </span>
-          </span>
-        </Notice>
-      )}
-      <div ref={screen} className="screen-view" data-mode={mode} />
+        </div>
+      </div>
       {control && clipboard && (
         <div className="screen-clipboard stack-8">
           <label className="field">
