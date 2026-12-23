@@ -349,6 +349,8 @@ export type Me = {
     timeZone: string | null;
     photo: string | null;
     twoFactorEnabled: boolean;
+    // The notifications the person turned off.
+    notificationsOff: NotificationKind[];
     approvalMode: ApprovalMode;
   };
   serverName: string;
@@ -377,6 +379,13 @@ export const ProfileSchema = z.object({
   timeZone: timeZoneSchema.nullable(),
   // null removes the photo; left out, it stays as it is.
   photo: PhotoSchema.nullable().optional(),
+});
+// What Yana notifies a person about: a reply finished, an assistant needs them, it could not finish, or it goes on
+// only when they write.
+export const NOTIFICATION_KINDS = ['replied', 'needs-you', 'couldnt-finish', 'waiting'] as const;
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+export const NotificationsSchema = z.object({
+  off: z.array(z.enum(NOTIFICATION_KINDS)).max(NOTIFICATION_KINDS.length),
 });
 export const AboutYouSchema = z.object({
   aboutYou: z.string().max(8000),

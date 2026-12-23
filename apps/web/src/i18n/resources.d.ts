@@ -751,10 +751,6 @@ export default interface Resources {
       "useAutomatic": "Use automatic kite"
     },
     "later": {
-      "notifications": {
-        "text": "What reaches your phone and when.",
-        "title": "Notifications"
-      },
       "updates": {
         "text": "A daily check for a new version of Yana, and Install.",
         "title": "Updates"
@@ -1924,12 +1920,26 @@ export default interface Resources {
         "none": "No backup yet",
         "noneGood": "There is no good backup yet.",
         "noneText": "Choose Back up now to make the first one.",
-        "notYet": "Not here yet: the files on assistants’ computers, automatic backups and the restore command.",
+        "notYet": "Not here yet: the files on assistants’ computers and automatic backups.",
         "now": "Back up now",
         "off": "Backups are off",
         "offText": "A backup holds the chats, files, settings and saved keys. Each backup is locked with a recovery key, which you save when you turn backups on.",
         "others_one": "{{count}} other backup is in this folder. It is incomplete or belongs to another recovery key, so Yana does not list or delete it.",
         "others_other": "{{count}} other backups are in this folder. They are incomplete or belong to another recovery key, so Yana does not list or delete them.",
+        "restore": {
+          "copied": "Copied.",
+          "copy": "Copy command",
+          "copyFailed": "The command could not be copied. Select it and copy it yourself.",
+          "hide": "Hide",
+          "how": "Show how",
+          "key": "Enter your recovery key when it asks. The command says what it will replace before it changes anything.",
+          "newMachine": "On a new machine, first install Yana with ./install.sh and copy the backup’s folder there.",
+          "run": "In the Yana folder, run this command. It is for your newest backup; for another one, use its folder.",
+          "runNone": "In the Yana folder, run this command with the folder of a backup.",
+          "server": "The whole server",
+          "text": "After a failure, or to move Yana to a new machine. It is one command on the server machine.",
+          "title": "Restore"
+        },
         "running": {
           "button": "Backing up…",
           "database": "Backing up chats and settings (1 of 2)",
@@ -2039,6 +2049,17 @@ export default interface Resources {
         "server": "This server"
       },
       "laterStep": "This comes in a later step.",
+      "notifications": {
+        "couldntFinish": "Couldn’t finish",
+        "couldntFinishText": "An assistant could not finish a reply.",
+        "intro": "Yana Desktop notifies you while it runs and you are looking at something else. Choose what it notifies you about, on every computer where you use it.",
+        "needsYou": "Needs you",
+        "needsYouText": "An assistant waits for your answer or your approval.",
+        "replied": "Replies",
+        "repliedText": "An assistant finished a reply.",
+        "waiting": "Waiting for you",
+        "waitingText": "A background job ended, and the assistant goes on when you write."
+      },
       "pages": {
         "account": {
           "aboutYou": "About you",

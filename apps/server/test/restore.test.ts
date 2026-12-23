@@ -1,0 +1,183 @@
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import type { BackupsView, RecoveryKey } from '@app/contracts';
+import pg from 'pg';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { sealTo } from '../src/backups/archive';
+import { check, clean, describe as describeBackup, load, saveFirst, swap, swapBegan } from '../src/backups/restore';
+import { createSetupLink } from '../src/setup/links';
+import { PUBLIC_URL, startYana, type Yana } from './harness';
+
+let yana: Yana;
+let admin: ReturnType<Yana['browser']>;
+let key: string;
+let routines: string;
+// The backup that the tests restore.
+let backup: string;
+const signal = new AbortController().signal;
+
+const query = async (question: string) => (await yana.db.pool.query(question)).rows;
+const people = async () => (await query('select email from "user" order by email')).map((row) => row.email);
+const files = () => readdirSync(yana.config.FILES_DIR).sort();
+const write = (name: string, text: string) => writeFileSync(join(yana.config.FILES_DIR, name), text);
+// A copy of the backup that a test may damage.
+const copy = () => {
+  const folder = join(mkdtempSync(join(tmpdir(), 'yana-copy-')), 'copy');
+  cpSync(backup, folder, { recursive: true });
+  return folder;
+};
+const edit = (folder: string, change: (list: Record<string, unknown>) => void) => {
+  const list = JSON.parse(readFileSync(join(folder, 'backup.json'), 'utf8'));
+  change(list);
+  writeFileSync(join(folder, 'backup.json'), JSON.stringify(list));
+};
+// PostgreSQL lets nobody rename a database in use. The pool connects again by itself.
+const disconnect = async () => {
+  const client = new pg.Client({ connectionString: yana.config.DATABASE_URL.replace(/\/[^/]*$/, '/postgres') });
+  await client.connect();
+  await client.query(
+    'select pg_terminate_backend(pid) from pg_stat_activity where datname is not null and pid <> pg_backend_pid()',
+  );
+  await client.end();
+};
+async function restore(folder: string): Promise<void> {
+  await yana.restart(async () => {
+    await load(yana.config, folder, key);
+    await disconnect();
+    await swap(yana.config);
+    await clean(yana.config);
+  });
+}
+
+beforeAll(async () => {
+  yana = await startYana();
+  yana.db.pool.on('error', () => undefined);
+  yana.config.PG_RESTORE = [
+    ...['docker', 'exec', '-i', yana.container.getId(), 'pg_restore', '--exit-on-error', '--single-transaction'],
+    ...['--no-owner', '-U', yana.container.getUsername(), '-d', `${yana.container.getDatabase()}_restore`],
+  ];
+  admin = yana.browser();
+  const token = new URL((await createSetupLink(yana.db.db, PUBLIC_URL)) ?? '').searchParams.get('token') ?? '';
+  await admin.post(
+    '/api/auth/sign-up/email',
+    { name: 'Sam', email: 'sam@example.com', password: 'correct horse 1' },
+    { 'x-setup-token': token },
+  );
+  await admin.put('/api/setup/server', { name: 'Home', timeZone: 'Asia/Riyadh' });
+  const space = await admin.post('/api/spaces', { name: 'Home', assistantName: 'Nora' });
+  routines = `/api/assistants/${space.json.mainAssistantId}/routines`;
+  expect((await admin.post(routines, { message: 'Call', date: '2099-03-07', time: '09:00' })).status).toBe(201);
+  write('kept.txt', 'as in the backup');
+  key = ((await admin.post('/api/settings/backups/key')).json as RecoveryKey).key;
+  await admin.post('/api/settings/backups/on');
+  expect((await admin.post('/api/settings/backups/run')).status).toBe(204);
+  await vi.waitFor(
+    async () => expect(((await admin.get('/api/settings/backups')).json as BackupsView).backups).toHaveLength(1),
+    { timeout: 60_000, interval: 100 },
+  );
+  const [made] = ((await admin.get('/api/settings/backups')).json as BackupsView).backups;
+  backup = join(yana.config.BACKUP_DATA_DIR, made?.id ?? '');
+}, 180_000);
+
+afterAll(async () => {
+  await yana?.close();
+});
+
+it('refuses a wrong key, a cut part and a newer Yana before anything is touched', async () => {
+  await expect(check(backup, `${key.slice(0, -1)}${key.endsWith('2') ? '3' : '2'}`)).rejects.toMatchObject({
+    wrongKey: true,
+  });
+  const cut = copy();
+  truncateSync(join(cut, 'database.age'), 100);
+  await expect(describeBackup(cut)).rejects.toThrow('database.age is incomplete');
+  const newer = copy();
+  edit(newer, (list) => {
+    list.migrations = 9999;
+  });
+  await expect(check(newer, key)).rejects.toThrow('newer version');
+  expect(await check(backup, key)).toEqual({
+    SECRETS_KEY: yana.config.SECRETS_KEY,
+    AUTH_SECRET: yana.config.AUTH_SECRET,
+  });
+});
+
+it('puts back the database and the files, with routines paused, and can be undone', async () => {
+  await admin.post('/api/people', { name: 'Mira', email: 'mira@example.com', password: 'correct horse 2' });
+  write('kept.txt', 'changed later');
+  write('later.txt', 'made later');
+
+  const before = await saveFirst(yana.config, key);
+  expect(before).toMatch(/^before-restore-\d{4}-/);
+  // Not one of the page's backups.
+  expect((await admin.get('/api/settings/backups')).json).toMatchObject({ others: 0, backups: [{}] });
+
+  await restore(backup);
+  expect(await people()).toEqual(['sam@example.com']);
+  expect(files()).toEqual(['kept.txt']);
+  expect(readFileSync(join(yana.config.FILES_DIR, 'kept.txt'), 'utf8')).toBe('as in the backup');
+  const again = yana.browser();
+  const signIn = { email: 'sam@example.com', password: 'correct horse 1' };
+  expect((await again.post('/api/auth/sign-in/email', signIn)).status).toBe(200);
+  expect((await again.get(routines)).json).toMatchObject({ paused: true, routines: [{ enabled: true }] });
+  // A sealed secret opens.
+  expect((await again.post('/api/settings/backups/key/show', { password: signIn.password })).json).toEqual({ key });
+
+  await restore(join(yana.config.BACKUP_DATA_DIR, before));
+  expect(await people()).toEqual(['mira@example.com', 'sam@example.com']);
+  expect(files()).toEqual(['kept.txt', 'later.txt']);
+}, 180_000);
+
+it('leaves everything as it was when a part is damaged', async () => {
+  const [was, had] = [await people(), files()];
+  const damaged = copy();
+  // The right size, but not what was written.
+  const path = join(damaged, 'files.tar.gz.age');
+  const bytes = readFileSync(path);
+  bytes[bytes.length - 1] = (bytes.at(-1) ?? 0) ^ 1;
+  writeFileSync(path, bytes);
+  await expect(load(yana.config, damaged, key)).rejects.toThrow('This backup is damaged');
+
+  const wrong = copy();
+  rmSync(join(wrong, 'database.age'));
+  await sealTo(join(wrong, 'database.age'), Readable.from([Buffer.from('PGDMP and no more')]), key, signal);
+  await expect(load(yana.config, wrong, key)).rejects.toThrow('ended with');
+
+  expect(await people()).toEqual(was);
+  expect(files()).toEqual(had);
+  expect(await query("select datname from pg_database where datname like '%_restore'")).toEqual([]);
+}, 120_000);
+
+it('refuses to change places while Yana runs, and finishes a change that broke off', async () => {
+  await yana.restart(async () => {
+    await load(yana.config, backup, key);
+    const inUse = await yana.db.pool.connect();
+    await expect(swap(yana.config)).rejects.toThrow('being accessed');
+    inUse.release();
+    expect(await swapBegan(yana.config)).toBe(false);
+
+    // Breaks off after the databases and before the files.
+    await disconnect();
+    const folder = yana.config.FILES_DIR;
+    await expect(swap({ ...yana.config, FILES_DIR: join(folder, 'kept.txt') })).rejects.toThrow();
+    expect(await swapBegan(yana.config)).toBe(true);
+    await load(yana.config, backup, key);
+    await disconnect();
+    await swap(yana.config);
+    await clean(yana.config);
+    expect(await swapBegan(yana.config)).toBe(false);
+  });
+  expect(await people()).toEqual(['sam@example.com']);
+  expect(files()).toEqual(['kept.txt']);
+  expect(existsSync(join(yana.config.FILES_DIR, '.restore-old'))).toBe(false);
+}, 180_000);
