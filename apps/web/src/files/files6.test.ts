@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DescribeFiles, saveDescribeFiles } from '../app/assistant-settings';
-import { DescribingLine, describingNotice, FileRow, filesChanged } from '../app/files-page';
+import { DescribeForm, filesChanged } from '../app/files-page';
 import { startI18n } from '../i18n';
 import { uploadFile } from './files';
 
@@ -31,32 +31,20 @@ const file = (over: Partial<FileView>): FileView => ({
   lastUsedAt: null,
   ...over,
 });
-const row = (over: Partial<FileView>) =>
-  app(
-    createElement(FileRow, {
-      file: file(over),
-      onView: nothing,
-      onUse: nothing,
-      onDelete: nothing,
-      onSave: async () => {},
-      onMove: nothing,
-      onRename: nothing,
-      assistantName: 'Nora',
-    }),
+const form = (over: Partial<FileView>, assistantName?: string) =>
+  renderToStaticMarkup(
+    createElement(DescribeForm, { file: file(over), assistantName, onClose: nothing, onSave: async () => {} }),
   );
 
 describe('a description written by the assistant', () => {
-  it('says who wrote it after the text', () => {
-    const description = 'وثيقة تأمين السيارة حتى مارس ٢٠٢٧.';
-    const html = row({ description, descriptionBy: 'assistant' });
-    expect(html).toContain(
-      `<span class="file-description-text" dir="auto">${description}</span><span class="file-description-by">Written by Nora</span>`,
-    );
+  it('says who wrote it under the text', () => {
+    expect(form({ descriptionBy: 'assistant' }, 'Nora')).toContain('Written by Nora · 35 of 300 characters');
+    expect(form({ descriptionBy: 'assistant' })).toContain('Written by an assistant · ');
   });
 
   it('has no label when the person wrote it', () => {
-    expect(row({ descriptionBy: 'person' })).not.toContain('Written by');
-    expect(row({ descriptionBy: undefined })).not.toContain('Written by');
+    expect(form({ descriptionBy: 'person' }, 'Nora')).not.toContain('Written by');
+    expect(form({ descriptionBy: undefined }, 'Nora')).not.toContain('Written by');
   });
 });
 
@@ -86,38 +74,37 @@ describe('Describe new files, in the assistant’s settings', () => {
   });
 });
 
-describe('the line on the Files page', () => {
-  const line = (text: string | null, pictures: string | null) =>
-    app(createElement(DescribingLine, { assistantId: 'a1', name: 'Nora', text, pictures }));
-  const end =
-    'Turn it off in Nora’s <a href="/settings/assistant/a1/profile" data-discover="true">settings</a>. A picture is sent as it is.';
+describe('where new files go to be described', () => {
+  const line = (view: { on: boolean; text: string | null; pictures: string | null } | null) => {
+    const client = new QueryClient();
+    if (view) client.setQueryData(['describing', 'a1'], view);
+    const assistant = { id: 'a1', name: 'Nora', spaceId: 's1', describeFiles: true } as AssistantDetail;
+    return renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(MemoryRouter, null, createElement(DescribeFiles, { assistant })),
+      ),
+    );
+  };
 
-  it('names the one model that it sends to, with a link to the settings', () => {
-    for (const html of [line('GPT-5.5 mini', 'GPT-5.5 mini'), line('GPT-5.5 mini', null)]) {
-      expect(html).toContain('by sending parts of it (or the picture) to GPT-5.5 mini. ');
-      expect(html).toContain(end);
-    }
+  it('names the one model', () => {
+    for (const pictures of ['GPT-5.5 mini', null])
+      expect(line({ on: true, text: 'GPT-5.5 mini', pictures })).toContain(
+        'Parts of each file, or the whole picture, go to GPT-5.5 mini.',
+      );
   });
 
   it('names both models when pictures go to another', () => {
-    const html = line('GPT-5.5 mini', 'Claude Sonnet 5.5');
-    expect(html).toContain('by sending parts of it to GPT-5.5 mini (pictures to Claude Sonnet 5.5). ');
-    expect(html).toContain(end);
+    expect(line({ on: true, text: 'GPT-5.5 mini', pictures: 'Claude Sonnet 5.5' })).toContain(
+      'Parts of each file go to GPT-5.5 mini; pictures go whole to Claude Sonnet 5.5.',
+    );
   });
 
-  it('leaves the models out when there is none', () => {
-    const html = line(null, null);
-    expect(html).toContain('by sending parts of it (or the picture). Turn it off');
-    expect(html).not.toContain(' to ');
-  });
-
-  it('shows from the start, without names, while describing is on and the models are not known', () => {
-    expect(describingNotice(undefined, true)).toEqual({ text: null, pictures: null });
-    expect(describingNotice(undefined, undefined)).toEqual({ text: null, pictures: null });
-    expect(describingNotice(undefined, false)).toBeNull();
-    expect(describingNotice({ on: true, text: 'A', pictures: 'B' }, true)).toEqual({ text: 'A', pictures: 'B' });
-    // The server's answer decides once it came.
-    expect(describingNotice({ on: false, text: null, pictures: null }, true)).toBeNull();
+  it('says nothing while describing is off or the models are not known', () => {
+    expect(line({ on: false, text: 'A', pictures: 'B' })).not.toContain('Parts of each file');
+    expect(line({ on: true, text: null, pictures: null })).not.toContain('Parts of each file');
+    expect(line(null)).not.toContain('Parts of each file');
   });
 });
 

@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api';
 import {
-  FileRow,
+  FileTile,
   FolderChips,
   folderNameFits,
   foldersOf,
@@ -62,10 +62,10 @@ describe('folder chips', () => {
     );
     expect(html).toContain('<legend class="visually-hidden">Folders</legend>');
     expect(html).toMatch(
-      /aria-pressed="false" title="All">.*?<bdi class="folder-chip-name">All<\/bdi><span class="folder-chip-count">4 files/,
+      /aria-pressed="false" title="All">.*?<bdi class="folder-chip-name">All<\/bdi><span class="folder-chip-count" aria-hidden="true">4<\/span>.*?4 files/,
     );
     expect(html).toMatch(
-      /class="folder-chip on" aria-pressed="true" title="البيت">.*?lucide-check.*?<bdi class="folder-chip-name">البيت<\/bdi>.*?1 file</,
+      /class="folder-chip on" aria-pressed="true" title="البيت">.*?lucide-folder.*?<bdi class="folder-chip-name">البيت<\/bdi>.*?1 file</,
     );
   });
 
@@ -82,27 +82,21 @@ describe('folder chips', () => {
 describe('a row in a folder', () => {
   const row = (over: Partial<FileView>) =>
     withApp(
-      createElement(FileRow, {
+      createElement(FileTile, {
         file: file(over),
         onView: nothing,
         onUse: nothing,
         onDelete: nothing,
-        onSave: later,
+        onDescribe: nothing,
         onMove: nothing,
         onRename: nothing,
       }),
     );
 
-  it('shows the folder before the size, without kind or "added"', () => {
+  it('shows the folder before the size, without kind, "added" or last used', () => {
     const html = row({ folder: 'البيت', lastUsedAt: '2026-12-18T12:00:00Z' });
-    expect(html).toMatch(/<bdi>البيت<\/bdi> · 22 KB · [^<]*2026 · last used [^<]*2026/);
+    expect(html).toMatch(/<bdi>البيت<\/bdi> · 22 KB · [^<]*2026</);
     expect(html).not.toContain('added');
-  });
-
-  it('has Move to folder and Rename beside the other actions', () => {
-    const html = row({ name: 'خطة.md' });
-    expect(html).toContain('aria-label="Move خطة.md to a folder"');
-    expect(html).toContain('aria-label="Rename خطة.md"');
   });
 });
 

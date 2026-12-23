@@ -4,7 +4,7 @@ import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { FileRow } from '../app/files-page';
+import { FileTile } from '../app/files-page';
 import { startI18n } from '../i18n';
 import { AttachChip, FileCard, FileIcon, FileThumb, thumbOf } from './files';
 
@@ -31,12 +31,12 @@ const pdf = (over: Partial<FileView> = {}): FileView => ({
 });
 const row = (over: Partial<FileView> = {}) =>
   app(
-    createElement(FileRow, {
+    createElement(FileTile, {
       file: pdf(over),
       onView: nothing,
       onUse: nothing,
       onDelete: nothing,
-      onSave: async () => {},
+      onDescribe: nothing,
       onMove: nothing,
       onRename: nothing,
     }),
@@ -76,12 +76,9 @@ describe('a PDF opens in a new tab, as itself', () => {
     expect(html).toContain(`<a class="file-card" ${NEW_TAB} aria-label="Open ${NAME} in a new tab">`);
   });
 
-  it('from a Files row: its name and View', () => {
+  it('from a Files tile', () => {
     const html = row();
-    expect(html).toContain(`<a class="file-row-name" ${NEW_TAB}`);
-    expect(html).toContain(`<a class="icon-button" ${NEW_TAB} aria-label="Open ${NAME} in a new tab"`);
-    // Download stays the original.
-    expect(html).toContain('href="/api/files/f1/content"');
+    expect(html).toContain(`<a class="file-tile-name" ${NEW_TAB}`);
   });
 
   it('from a ready chip in the message box, × staying its own button', () => {

@@ -15,16 +15,29 @@ const dayNames = (selected: number[]) =>
     .join(', ');
 const localTime = (time: string) => formatDate(`2000-01-01T${time}Z`, { timeZone: 'UTC', timeStyle: 'short' });
 
+// `bare`: without the time of day, where that is shown beside it: "Every day".
 export function RepeatDescription({
   repeat,
   time,
   paused = false,
+  bare = false,
 }: {
   repeat: Repeat;
   time: string;
   paused?: boolean;
+  bare?: boolean;
 }) {
   const { t } = useTranslation();
+  if (bare)
+    switch (repeat.kind) {
+      case 'daily':
+      case 'weekdays':
+        return t(`routines.often.${repeat.kind}`);
+      case 'weekly':
+        return t('routines.often.weekly', { days: dayNames(repeat.days) });
+      case 'monthly':
+        return t('routines.often.monthly', { day: formatNumber(repeat.day) });
+    }
   const at = localTime(time);
   let text: string;
   switch (repeat.kind) {

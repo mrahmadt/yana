@@ -151,12 +151,12 @@
   },
   "memory": {
     "loading": "Loading memory…",
-    "title": "Memory",
-    "basicIntro": "{{name}} keeps short notes about you, one to a line, and reads them in every reply. It saves a note when you tell it something lasting, or ask it to remember. Keep passwords and codes out of these notes. Only you can see them.",
+    "title": "What {{name}} remembers",
+    "basicIntro": "{{name}} adds to this as you chat. Only you can see it. Don’t save passwords or codes.",
     "advancedIntro": "{{name}} remembers things about you. Only you can see them. Don’t save passwords or codes.",
-    "notes": "Notes",
+    "notes": "Notes, one to a line",
     "characters": "{{used}} of {{max}} characters",
-    "notesPlaceholder": "No notes yet. {{name}} adds them as you chat.",
+    "notesPlaceholder": "Nothing yet. {{name}} adds to this as you chat.",
     "addFact": "Add to memory",
     "addFactPlaceholder": "Tell {{name}} something to remember…",
     "kind": "Type",
@@ -183,7 +183,16 @@
     "deleteBody": "{{name}} will no longer know: “{{fact}}”. It may still see it in the earlier part of the chat.",
     "deleteConfirm": "Delete fact",
     "deletePreferenceTitle": "Delete this preference?",
-    "deletePreferenceConfirm": "Delete preference"
+    "deletePreferenceConfirm": "Delete preference",
+    "edit": "Edit",
+    "editNote": "Edit this note",
+    "editAll": "Edit as text",
+    "backToList": "Back to the list",
+    "room": "Room used",
+    "roomLeft": "Plenty of room left",
+    "nearlyFull": "Nearly full: {{used}} of {{max}} characters",
+    "full": "Memory is full. Shorten or delete something first.",
+    "noteGone": "This note was changed or deleted meanwhile, so nothing was saved. The list shows it as it is now."
   },
   "routines": {
     "undo": "Undo",
@@ -228,7 +237,6 @@
     "lateWork": "Started late · Due {{date}} ({{zone}})",
     "scheduledFor": "Scheduled for {{at}}",
     "queuedAt": "Requested by you on {{at}}",
-    "attention": "Needs attention",
     "resume": "Resume",
     "retryAt": "Waiting for the AI service. Trying again at {{at}}.",
     "retried": "Tried again after a problem with the AI service.",
@@ -486,27 +494,13 @@
       "label": "Pause all",
       "on": "Nothing starts on its schedule or from a service. Run now still works. When you turn this off, repeating times that passed are skipped; a one-time routine that came due runs once, late."
     },
-    "tasks": "Tasks",
-    "reminders": "Reminders",
     "row": {
-      "task": "Task · {{when}}",
       "manualOnly": "Only when you start it",
       "webhook": "When a service calls it",
-      "reported": "Reported {{at}}",
-      "quiet": "Nothing to report {{at}}",
       "failed": "Failed {{at}}",
-      "stopped": "Stopped {{at}}",
-      "skipped": "Skipped {{at}}",
-      "notRun": "Not run yet",
       "running": "Running now",
       "waiting": "Waiting for the AI service · next try {{at}}",
-      "autoPaused": "Paused after 3 failed runs",
-      "next": "Next {{at}}",
-      "withNext": "{{status}} · next {{at}}",
-      "paused": "Paused",
-      "ended": "Ended",
-      "sent": "Sent {{at}}",
-      "withState": "{{status}} · {{state}}"
+      "autoPaused": "Paused after 3 failed runs"
     },
     "day": {
       "today": "today {{time}}",
@@ -599,7 +593,28 @@
       },
       "pathExample": "data.object.status",
       "valuesExample": "past_due, unpaid"
-    }
+    },
+    "intro": "What {{name}} does on its own, in the order it happens.",
+    "groups": {
+      "attention": "Needs attention",
+      "running": "Running now",
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "later": "Later",
+      "asked": "No set time",
+      "paused": "Paused",
+      "ended": "Finished"
+    },
+    "often": {
+      "daily": "Every day",
+      "weekdays": "Every weekday",
+      "weekly": "Every {{days}}",
+      "monthly": "Day {{day}} of each month",
+      "once": "Once",
+      "onceAt": "Once, at {{time}}"
+    },
+    "taskType": "Task",
+    "reminderType": "Reminder"
   },
   "later": {
     "approvals": {
@@ -1766,7 +1781,9 @@
       "deleteLabel": "Delete {{name}}",
       "confirmTitle": "Delete {{name}}?",
       "confirmBody": "Its chat, memory, routines, files, instructions and About are deleted, and its computer with everything in its home folder. Saved replies stay in the space. This cannot be undone.",
-      "confirmDelete": "Delete assistant"
+      "confirmDelete": "Delete assistant",
+      "describeTo": "Parts of each file, or the whole picture, go to {{model}}.",
+      "describeToBoth": "Parts of each file go to {{text}}; pictures go whole to {{pictures}}."
     },
     "instructions": {
       "aboutFailed": "Couldn’t write the About just now. Try again.",
@@ -1975,14 +1992,11 @@
   },
   "files": {
     "title": "{{name}}’s files",
-    "intro": "Files you attach in a chat with {{name}}, or upload here. Use one in the chat to ask {{name}} about it.",
+    "intro": "Add a file here or in the chat. {{name}} reads it when you ask.",
     "backTo": "Back to {{name}}",
-    "groupIntro": "Files you attach in this group, files its assistants write here, and files you upload here. Every assistant in the group reads them; they are not in any assistant’s own Files.",
+    "groupIntro": "Add a file here or in the chat. Every assistant in this group can read it.",
     "groupDeleteBody": "The file is deleted for good. Messages that used it will show “File removed”. What the assistants already wrote stays.",
     "writtenByAssistant": "Written by an assistant",
-    "describingTo": "{{name}} writes a short description of each new file you add, by sending parts of it (or the picture) to {{model}}. Turn it off in {{name}}’s <settings>settings</settings>. A picture is sent as it is.",
-    "describingToBoth": "{{name}} writes a short description of each new file you add, by sending parts of it to {{text}} (pictures to {{pictures}}). Turn it off in {{name}}’s <settings>settings</settings>. A picture is sent as it is.",
-    "describing": "{{name}} writes a short description of each new file you add, by sending parts of it (or the picture). Turn it off in {{name}}’s <settings>settings</settings>. A picture is sent as it is.",
     "loading": "Opening the files…",
     "upload": "Upload",
     "notUploaded": "<name>{{name}}</name> was not uploaded: {{reason}}",
@@ -1996,14 +2010,10 @@
     "useInChat": "Use in chat",
     "useNamedInChat": "Use {{name}} in chat",
     "view": "View",
-    "viewNamed": "View {{name}}",
     "download": "Download",
     "downloadNamed": "Download {{name}}",
-    "deleteNamed": "Delete {{name}}",
-    "editDescription": "Edit description",
     "editDescriptionOf": "Edit description of {{name}}",
     "move": "Move to folder",
-    "moveNamed": "Move {{name}} to a folder",
     "moveTitle": "Move to folder",
     "noFolder": "No folder",
     "newFolder": "New folder",
@@ -2015,11 +2025,9 @@
     "folderCount_one": "{{count}} file",
     "folderCount_other": "{{count}} files",
     "rename": "Rename",
-    "renameNamed": "Rename {{name}}",
     "renameTitle": "Rename file",
     "renameConfirm": "Rename",
     "name": "Name",
-    "addDescription": "Add a description",
     "description": "Description",
     "writtenBy": "Written by {{name}}",
     "descriptionHint": "{{used}} of {{max}} characters",
@@ -2059,7 +2067,10 @@
       "keepNamed": "Keep {{name}}",
       "fileUsed": "{{size}} · last used {{used}}",
       "fileAdded": "{{size}} · added {{date}}"
-    }
+    },
+    "describe": "Details and description",
+    "describeTitle": "File details",
+    "deleteNamed": "Delete {{name}}"
   },
   "usage": {
     "period": "Usage period",
