@@ -4,6 +4,7 @@ import {
   type ApiKeyItem,
   type AssistantView,
   apiKeyProblems,
+  DOCUMENT_SEALED,
   type SpaceView,
   VAULT_HEADERS,
   type VaultAccess,
@@ -14,6 +15,7 @@ import {
   type VaultSentAs,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
 import {
   ArrowLeft,
   Bot,
@@ -55,6 +57,7 @@ import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
 import { CardDetails, CardForm, ContactDetails, ContactForm, countryName, Foot, Note, TextField } from './vault-card';
 import { CopyDialog, ExpiresField, type Mark, useExpiryMark } from './vault-copy';
+import { DocumentDetails, DocumentForm } from './vault-document';
 import { ImportDialog } from './vault-import';
 import { bare, LoginDetails, LoginForm } from './vault-login';
 import { NoteDetails, NoteForm, VariableDetails, VariableForm, variableTaken } from './vault-note';
@@ -182,6 +185,8 @@ function VaultPage({
         items={items}
         onClose={close}
       />
+    ) : editing === 'document' || (typeof editing === 'object' && editing?.kind === 'document') ? (
+      <DocumentForm path={path} spaceId={spaceId} item={typeof editing === 'object' ? editing : null} onClose={close} />
     ) : editing === 'contact' || (typeof editing === 'object' && editing?.kind === 'contact') ? (
       <ContactForm path={path} spaceId={spaceId} item={typeof editing === 'object' ? editing : null} onClose={close} />
     ) : editing === 'variable' || (typeof editing === 'object' && editing?.kind === 'variable') ? (
@@ -390,14 +395,14 @@ const searched = (item: VaultItem) => {
   if (item.kind === 'ssh') return [item.address, item.username];
   if (item.kind === 'card') return [item.name, item.hint];
   if (item.kind === 'contact') return [item.name, item.email, item.phone, item.city, item.street];
-  if (item.kind === 'variable' || item.kind === 'note') return [];
+  if (item.kind === 'variable' || item.kind === 'note' || item.kind === 'document') return [];
   return [item.address, item.commandVar ?? ''];
 };
 const matches = (item: VaultItem, query: string) =>
   [item.title, item.note, ...searched(item)].join('\n').toLowerCase().includes(query.trim().toLowerCase());
 
 // The kinds that can be added so far, in the order of the list and the Add menu.
-const KINDS = ['login', 'apiKey', 'ssh', 'card', 'contact', 'variable', 'note'] as const;
+const KINDS = ['login', 'apiKey', 'ssh', 'card', 'document', 'contact', 'variable', 'note'] as const;
 type AddableKind = (typeof KINDS)[number];
 
 // The second line of a row in the list.
@@ -406,6 +411,10 @@ function RowDetail({ item }: { item: VaultItem }) {
   if (item.kind === 'apiKey') return t('vault.keyDetail', { address: hostOf(item.address), hint: item.hint });
   if (item.kind === 'ssh') return serverOf(item);
   if (item.kind === 'card') return t('vault.card.detail', { hint: item.hint, expiry: item.expiry });
+  if (item.kind === 'document')
+    return [t(`vault.document.types.${item.type}`), countryName(item.country, i18n.language)]
+      .filter(Boolean)
+      .join(' · ');
   if (item.kind === 'contact')
     return [item.name, item.city || countryName(item.country, i18n.language)].filter(Boolean).join(' · ');
   if (item.kind === 'variable') return t('vault.variable.detail');
@@ -691,6 +700,8 @@ function ItemPage({
             <SshDetails item={item} path={path} />
           ) : item.kind === 'card' ? (
             <CardDetails item={item} path={path} base={base} items={items} />
+          ) : item.kind === 'document' ? (
+            <DocumentDetails item={item} path={path} />
           ) : item.kind === 'contact' ? (
             <ContactDetails item={item} />
           ) : item.kind === 'variable' ? (
@@ -1195,6 +1206,9 @@ function Marks({ item, all = false }: { item: VaultItem; all?: boolean }) {
   );
 }
 
+// These ask every time, so there is nothing to choose.
+const ALWAYS_ASKS: VaultItem['kind'][] = ['card', 'ssh', 'document'];
+
 // Who may use the item and whether they ask, in one line.
 function Who({ item, assistants, onChange }: { item: VaultItem; assistants: AssistantView[]; onChange: () => void }) {
   const { t } = useTranslation();
@@ -1202,8 +1216,7 @@ function Who({ item, assistants, onChange }: { item: VaultItem; assistants: Assi
   const names = useNames();
   const { kept, allowed } = split(item, assistants);
   const nobody = kept.length > 0 && !allowed.length;
-  const asks =
-    item.ask || item.kind === 'card' || item.kind === 'ssh' ? 'ask' : item.kind === 'apiKey' ? 'key' : 'free';
+  const asks = item.ask || ALWAYS_ASKS.includes(item.kind) ? 'ask' : item.kind === 'apiKey' ? 'key' : 'free';
   // Never ask and Auto overrule the item, but not a card: it asks unless Never ask has a spending limit.
   const how =
     asks === 'free' || item.kind === 'card' || me.user.approvalMode === 'ask'
@@ -1404,8 +1417,7 @@ function AccessDialog({
             </fieldset>
           )}
         </fieldset>
-        {/* A card and an SSH key ask every time, whatever is chosen here. */}
-        {item.kind !== 'card' && item.kind !== 'ssh' && (
+        {!ALWAYS_ASKS.includes(item.kind) && (
           <fieldset className="plain-fieldset stack-8">
             <legend className="label">{t('vault.access.when')}</legend>
             <label className="choice">
@@ -1443,6 +1455,7 @@ const MAIN_VALUE = {
   apiKey: 'vault.fields.key',
   ssh: 'vault.ssh.privateKey',
   card: 'vault.card.number',
+  document: 'vault.document.number',
   contact: 'vault.fields.key',
   variable: 'vault.variable.value',
   note: 'vault.note.text',
@@ -1452,10 +1465,17 @@ const REPLACED = {
   apiKey: 'vault.history.keyReplaced',
   ssh: 'vault.history.keyReplaced',
   card: 'vault.history.numberReplaced',
+  document: 'vault.history.documentReplaced',
   contact: 'vault.history.changed',
   variable: 'vault.history.valueReplaced',
   note: 'vault.history.textReplaced',
 } as const;
+
+// A document's detail, as its history names it: “@birth”.
+const sealedLabel = (field: string | null, t: TFunction) => {
+  const name = DOCUMENT_SEALED.find((one) => field === `@${one}`);
+  return name && t(`vault.document.${name}`);
+};
 
 const HISTORY_ICON: Partial<Record<VaultEvent['what'], typeof Plus>> = {
   added: Plus,
@@ -1509,7 +1529,7 @@ function History({ item, path }: { item: VaultItem; path: string }) {
                               ? t('vault.ssh.passphrase')
                               : event.field === '@backup'
                                 ? t('vault.login.backup')
-                                : (event.field ?? t(MAIN_VALUE[item.kind])),
+                                : (sealedLabel(event.field, t) ?? event.field ?? t(MAIN_VALUE[item.kind])),
                     })
                   : event.what === 'added' && event.field
                     ? t('vault.history.made', { detail: event.field })

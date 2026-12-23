@@ -1147,7 +1147,9 @@ export const vaultItems = pgTable(
     spaceId: uuid('space_id')
       .notNull()
       .references(() => spaces.id, { onDelete: 'cascade' }),
-    kind: text('kind', { enum: ['login', 'apiKey', 'ssh', 'card', 'contact', 'variable', 'note'] }).notNull(),
+    kind: text('kind', {
+      enum: ['login', 'apiKey', 'ssh', 'card', 'document', 'contact', 'variable', 'note'],
+    }).notNull(),
     title: text('title').notNull(),
     note: text('note').notNull().default(''),
     address: text('address'),

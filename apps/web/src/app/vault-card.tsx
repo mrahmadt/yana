@@ -26,7 +26,7 @@ import { Detail, KindTile, NO_FILL, SecretDetail, showProblems, useName, VaultPr
 // it in the open.
 
 // The countries and regions the browser can name, by their two-letter codes, in the interface's language.
-function useCountries() {
+export function useCountries() {
   const { i18n } = useTranslation();
   return useMemo(() => {
     const names = new Intl.DisplayNames([i18n.language], { type: 'region' });

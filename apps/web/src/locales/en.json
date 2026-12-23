@@ -1438,6 +1438,9 @@
       "cvc": "Security code",
       "hint": "It is not saved with this card. It is typed into {{host}} once and not kept."
     },
+    "docAsk": {
+      "after": "{{name}} doesn’t see these details. {{host}} gets them as soon as they are typed."
+    },
     "loginAsk": {
       "title": "Give your login for <host>{{host}}</host>?",
       "hint": "It goes straight into your vault. {{name}} uses it to sign in and never sees it.",
@@ -2406,6 +2409,11 @@
         "many": "Cards",
         "hint": "A payment card, for buying things online"
       },
+      "document": {
+        "one": "Identity document",
+        "many": "Documents",
+        "hint": "A passport or ID card, for filling in forms"
+      },
       "contact": {
         "one": "Contact",
         "many": "Contacts",
@@ -2453,7 +2461,7 @@
     "removeBody": "Your assistants can no longer use it, and its value is erased now. This can’t be undone.",
     "protects": {
       "title": "What the vault protects",
-      "uses": "Your assistants can use services with your API keys, run commands on your servers with your SSH keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number.",
+      "uses": "Your assistants can use services with your API keys, run commands on your servers with your SSH keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards and identity documents when you allow it, without seeing a password, a card number or a document number.",
       "sealed": "Values are sealed on your Yana server. Each one opens only in its own item.",
       "names": "Assistants see names and notes, never values. A key is sent only to its own https address.",
       "private": "Only you can see this vault. Nobody else on this server can, the admin included.",
@@ -2568,6 +2576,8 @@
       "backupNotValid": "Use at most 50 backup codes, one per line.",
       "numberMissing": "Enter the card number.",
       "numberNotValid": "This card number isn’t right. Check the digits.",
+      "documentNumberMissing": "Enter the number of the document.",
+      "dateNotPast": "Enter a day in the past.",
       "expiryNotValid": "Enter the expiry date as MM/YY, such as 08/28.",
       "cvcNotValid": "The security code has 3 or 4 digits.",
       "contactNotFound": "Choose a contact from this vault.",
@@ -2672,6 +2682,7 @@
       },
       "imported": "Imported from a file",
       "numberReplaced": "Card number replaced by you",
+      "documentReplaced": "Document number replaced by you",
       "valueReplaced": "Value replaced by you",
       "textReplaced": "Text replaced by you",
       "copiedFrom": "Copied here from {{space}}",
@@ -2805,6 +2816,43 @@
       "more": "Billing contact, note",
       "promise": "An assistant fills it in when you allow it. It never sees the number."
     },
+    "document": {
+      "addTitle": "Add an identity document",
+      "type": "Document",
+      "types": {
+        "passport": "Passport",
+        "id": "ID card",
+        "residence": "Residence permit",
+        "driving": "Driving licence",
+        "other": "Other document"
+      },
+      "number": "Document number",
+      "given": "Given names",
+      "family": "Family name",
+      "birth": "Date of birth",
+      "issued": "Issue date",
+      "authority": "Issuing authority",
+      "the": {
+        "number": "the document number",
+        "given": "the given names",
+        "family": "the family name",
+        "birth": "the date of birth",
+        "issued": "the issue date",
+        "authority": "the issuing authority"
+      },
+      "expires": "Expiry date",
+      "noEnd": "Not set",
+      "nameHint": "As printed on the document. If it has no family name, put the whole name under Given names.",
+      "remindPassport": "Yana reminds you 6 months before. Many countries ask for that long.",
+      "remind": "Yana reminds you a month before.",
+      "titleHint": "Such as “Passport, Omar”. Your assistants see this name.",
+      "kept": "Saved",
+      "removed": "Removed when you save",
+      "replace": "Replace",
+      "keep": "Keep it",
+      "more": "Issue date, authority, note",
+      "promise": "Your assistants can fill it in on websites. They see its type, country and expiry date, not the details you type here."
+    },
     "contact": {
       "addTitle": "Add a contact",
       "titleHint": "Such as “Home” or “Office”.",
@@ -2882,6 +2930,8 @@
     "reminder": {
       "title": "<title>{{title}}</title> expires soon",
       "body": "It stops working on {{date}}. Renew it, then save the new one in your vault.",
+      "passport": "It expires on {{date}}. Many countries only accept a passport that is valid for 6 more months, so renew it before you travel, then save the new one in your vault.",
+      "document": "It expires on {{date}}. Renew it, then save the new one in your vault.",
       "open": "Open in the vault"
     },
     "all": "All",

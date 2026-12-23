@@ -573,6 +573,69 @@ describe('vault: API keys', () => {
     expect(await refused({ kind: 'contact', title: 'Work', name: 'Omar', country: 'Saudi' })).toMatch(/country/);
   });
 
+  it('seals the details of an identity document, keeps them on an edit, and removes the ones it is told to', async () => {
+    const home = await space('Documents');
+    const body = {
+      kind: 'document',
+      title: 'Passport',
+      type: 'passport',
+      country: 'SA',
+      number: 'K7741952',
+      given: 'Omar Ahmed',
+      family: 'Haddad',
+      birth: '1990-03-17',
+      expires: '2031-05-20',
+    };
+    const made = await owner.post(home.path, body);
+    expect(made.status).toBe(201);
+    expect(made.json).toMatchObject({
+      kind: 'document',
+      type: 'passport',
+      country: 'SA',
+      expires: '2031-05-20',
+      saved: ['number', 'given', 'family', 'birth'],
+    });
+    const id = made.json.id as string;
+    const { rows } = await yana.db.pool.query('select v::text as row from vault_items v where id = $1', [id]);
+    for (const text of [JSON.stringify(made.json), rows[0].row])
+      for (const value of ['K7741952', 'Omar Ahmed', 'Haddad', '1990-03-17']) expect(text).not.toContain(value);
+
+    await owner.post('/api/vault/unlock', { password: 'correct horse 1' });
+    const value = async (field?: string) =>
+      (await owner.post(`${home.path}/${id}/value`, { for: 'show', ...(field && { field }) })).json.value;
+    expect([await value(), await value('birth'), await value('issued')]).toEqual(['K7741952', '1990-03-17', undefined]);
+    const edit = { title: 'Passport', type: 'passport', authority: 'Jeddah Passports', clear: ['birth'] };
+    const changed = await owner.patch(`${home.path}/${id}`, edit);
+    expect(changed.json).toMatchObject({ saved: ['number', 'given', 'family', 'authority'], expires: '2031-05-20' });
+    expect([await value(), await value('birth'), await value('authority')]).toEqual([
+      'K7741952',
+      undefined,
+      'Jeddah Passports',
+    ]);
+    const history = (await owner.get(`${home.path}/${id}/history`)).json as { what: string; field: string | null }[];
+    expect(history.slice(0, 3)).toMatchObject([
+      { what: 'shown', field: '@authority' },
+      { what: 'shown', field: null },
+      { what: 'changed' },
+    ]);
+
+    // A copy opens in the other space.
+    const other = await space('Documents, copy');
+    const copy = await owner.post(`${home.path}/${id}/copy`, { spaceId: other.path.split('/')[3] });
+    expect((await owner.post(`${other.path}/${copy.json.id}/value`, { for: 'show' })).json.value).toBe('K7741952');
+    await owner.request('DELETE', '/api/vault/unlock');
+    for (const [change, field] of [
+      [{ number: ' ' }, 'number'],
+      [{ title: '' }, 'title'],
+      [{ birth: '2090-01-01' }, 'birth'],
+      [{ issued: '1990-13-01' }, 'issued'],
+      [{ type: 'visa' }, 'type'],
+    ] as const) {
+      const refused = await owner.post(home.path, { ...body, ...change });
+      expect([refused.status, String(refused.json.message)]).toEqual([400, expect.stringMatching(`^${field}:`)]);
+    }
+  });
+
   it('saves command variables with one name per vault, API keys given to commands, and notes for the owner only', async () => {
     const home = await space('Variables');
     const variable = await owner.post(home.path, { kind: 'variable', name: 'DEPLOY_TOKEN', value: 'dpl_77Ka0Q2mXk19' });
