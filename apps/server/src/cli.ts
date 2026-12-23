@@ -1,3 +1,5 @@
+import { readKey } from './backups/recovery-key';
+import { restoreStep } from './backups/restore';
 import { loadConfig } from './config';
 import { createDb } from './db';
 import { resetPassword } from './reset-password';
@@ -29,6 +31,10 @@ if (command === 'setup-link') {
     console.log(`Nobody on this server has the email address ${email}.`);
     process.exitCode = 1;
   }
+} else if (command === 'restore' && email) {
+  // Called by scripts/restore.sh. The first program of its container: it must end itself when it is told to stop.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => process.exit(130));
+  process.exitCode = await restoreStep(loadConfig(), email, readKey(process.env.RECOVERY_KEY ?? ''));
 } else {
   console.log('Usage: yana setup-link               Print a new private link for creating the admin account.');
   console.log('       yana reset-password <email>   Give a person a new password and sign them out everywhere.');

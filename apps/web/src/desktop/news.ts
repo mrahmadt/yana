@@ -1,11 +1,11 @@
-import { type ReplyMark, stateOf } from '@app/contracts';
+import { type NotificationKind, type ReplyMark, stateOf } from '@app/contracts';
 import { i18n } from '../i18n';
 
 // System notifications in Yana Desktop: a reply finished, an assistant needs the person, it could not finish, or
 // (`waiting`) it goes on only when the person writes. Only while the person is not looking at Yana, and only in Yana
 // Desktop, which gives its pages `window.yanaShell`.
 
-export type News = 'replied' | 'needs-you' | 'couldnt-finish' | 'waiting';
+export type News = NotificationKind;
 
 export type ShellNote = { title: string; body: string; tag: string; silent: boolean };
 
@@ -77,10 +77,11 @@ function body({ news, text }: Teller): string {
 
 // Shows the notification when Yana Desktop is around and the person is elsewhere. Yana Desktop shows it itself: a
 // page of a server at a plain http address (most servers at home) may not use the browser's notifications. A click
-// brings Yana forward, and the page opens the chat, the assistant's or the group's.
-export function tellNews(teller: Teller): void {
+// brings Yana forward, and the page opens the chat, the assistant's or the group's. `off`: what the person turned off
+// in Settings.
+export function tellNews(teller: Teller, off: readonly News[] = []): void {
   const shell = typeof window === 'undefined' ? undefined : window.yanaShell;
-  if (!shell || document.hasFocus()) return;
+  if (!shell || off.includes(teller.news) || document.hasFocus()) return;
   const { assistantId, spaceId, group, news } = teller;
   // One notification per chat: a newer one replaces the older.
   const tag = group ? `yana-group-${group.id}` : `yana-${assistantId}`;
