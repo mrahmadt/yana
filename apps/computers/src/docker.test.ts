@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { computers } from './computers';
 import { docker } from './docker';
 import { streamUpgrade } from './main';
@@ -295,6 +295,10 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
 
   it('gives the screen passwords and a byte stream to the screen, through the screen route', async () => {
     await service.ensure(a, spec);
+    // Chrome is not started with the computer: the person's view of the screen starts it.
+    const chromes = async () =>
+      Number((await api.exec(computerName(a), ['pgrep', '-c', '-x', 'chrome|chromium'])).output.trim());
+    expect(await chromes()).toBe(0);
     const passwords = await service.screenPasswords(a);
     expect(passwords.control).toMatch(/^[A-Za-z0-9]{8}$/);
     expect(passwords.watch).not.toBe(passwords.control);
@@ -326,6 +330,7 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       });
       // The VNC server's first words.
       expect(greeting.slice(0, 12)).toBe('RFB 003.008\n');
+      await vi.waitFor(async () => expect(await chromes()).toBeGreaterThan(0), { timeout: 15_000, interval: 300 });
     } finally {
       server.close();
     }
@@ -435,6 +440,18 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       ok: false,
       message: 'Unknown action: shout',
     });
+    // A program the assistant opened before it first looked stays in front: Chrome is not started over it.
+    await service.ensure(b, spec);
+    await service.run(b, {
+      runId: randomUUID(),
+      command: '(setsid xterm >/dev/null 2>&1 &); sleep 2',
+      cwd: '/home/yana',
+      timeoutSeconds: 30,
+      timeZone: 'UTC',
+    });
+    const own = await service.screenAct(b, { actions: [] });
+    expect(own).toMatchObject({ ok: true, title: expect.stringContaining('yana@') });
+    expect((await api.exec(computerName(b), ['pgrep', '-c', '-x', 'chrome|chromium'])).output.trim()).toBe('0');
   });
 
   it('opens, reads and acts on a page in the computer’s Chrome, and starts Chrome again when it was closed', async () => {
