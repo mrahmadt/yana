@@ -37,7 +37,10 @@ save() {
   local kept
   [ -f "$ENV_FILE" ] || return 0
   kept="$(grep -vE '^COMPUTERS_NETWORK(_REASON)?=' "$ENV_FILE")"
-  printf '%s\nCOMPUTERS_NETWORK=%s\nCOMPUTERS_NETWORK_REASON=%s\n' "$kept" "$1" "$2" >"$ENV_FILE"
+  # A file of its own first, so that a full disk never empties the one with the secrets.
+  (umask 077 && printf '%s\nCOMPUTERS_NETWORK=%s\nCOMPUTERS_NETWORK_REASON=%s\n' "$kept" "$1" "$2" >"$ENV_FILE.new")
+  if [ "$(id -u)" = 0 ]; then chown --reference="$ENV_FILE" "$ENV_FILE.new"; fi
+  mv "$ENV_FILE.new" "$ENV_FILE"
 }
 
 # Takes the rules away, all of them when they are there twice.
@@ -51,19 +54,20 @@ clear_rules() {
 }
 
 set_rules() {
-  local tables="$1" from range server
+  local tables="$1" from range server protocol
   clear_rules "$tables"
   # Docker makes this chain too, and keeps what is in it.
   "$tables" -w -N DOCKER-USER 2>/dev/null || true
   for from in INPUT DOCKER-USER; do "$tables" -w -N "$CHAIN-$from"; done
-  # The server itself: nothing.
-  "$tables" -w -A "$CHAIN-INPUT" -j DROP
   if [ "$tables" = iptables ]; then
-    # Names are looked up with the name servers of this server, which are often on the private network.
+    # Names are looked up with the name servers of this server, which are often on the private network, or on the server
+    # itself, also in a container (--ctorigdst: the address before Docker's own forwarding).
     while read -r server; do
       case "$server" in *:* | 127.*) continue ;; esac
       for protocol in udp tcp; do
-        "$tables" -w -A "$CHAIN-DOCKER-USER" -d "$server" -p "$protocol" --dport 53 -j RETURN
+        for from in INPUT DOCKER-USER; do
+          "$tables" -w -A "$CHAIN-$from" -p "$protocol" --dport 53 -m conntrack --ctorigdst "$server" -j RETURN
+        done
       done
     done < <(awk '$1 == "nameserver" { print $2 }' /etc/resolv.conf)
     for range in $PRIVATE4; do "$tables" -w -A "$CHAIN-DOCKER-USER" -d "$range" -j DROP; done
@@ -71,6 +75,8 @@ set_rules() {
     # Computers have no IPv6.
     "$tables" -w -A "$CHAIN-DOCKER-USER" -j DROP
   fi
+  # The server itself: nothing else.
+  "$tables" -w -A "$CHAIN-INPUT" -j DROP
   for from in INPUT DOCKER-USER; do "$tables" -w -I "$from" 1 -i "$FROM" -j "$CHAIN-$from"; done
 }
 

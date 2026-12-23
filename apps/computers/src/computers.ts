@@ -108,13 +108,13 @@ export function computers(
   options: { httpSecrets?: boolean; restricted?: boolean; prove?: () => Promise<Proof> } = {},
 ) {
   const prove = options.prove ?? (() => proveRestricted(docker, installation));
-  // Only a success is remembered, until this service starts again.
-  let proven = !options.restricted;
+  // Only a success is remembered, for an hour: the rules may be taken away later, as by a reload of the firewall.
+  let provenUntil = options.restricted ? 0 : Number.POSITIVE_INFINITY;
   async function needProof() {
-    if (proven) return;
+    if (Date.now() < provenUntil) return;
     const proof = await prove();
     if (proof !== 'restricted') throw new ComputerError('network', PROOF_FAILED[proof]);
-    proven = true;
+    provenUntil = Date.now() + 3_600_000;
   }
 
   const ours = (labels: Record<string, string> | null | undefined) => labels?.[LABEL.installation] === installation;
