@@ -1,5 +1,12 @@
-import { BACKUPS_KEEP_MAX, type BackupsView, type BackupView, type RecoveryKey } from '@app/contracts';
-import { useQuery } from '@tanstack/react-query';
+import {
+  BACKUPS_KEEP_MAX,
+  type BackupSchedule,
+  type BackupsView,
+  type BackupView,
+  FIRST_BACKUP_SCHEDULE,
+  type RecoveryKey,
+} from '@app/contracts';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, DatabaseBackup, Download } from 'lucide-react';
 import { type FormEvent, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,22 +15,26 @@ import { copyText } from '../chat/clipboard';
 import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu, TextToggle } from '../components/overlay';
 import { SaveBar } from '../components/save-bar';
-import { Button, Field, Notice, PasswordInput } from '../components/ui';
+import { Button, Field, Notice, PasswordInput, SegmentedChoice } from '../components/ui';
 import { i18n } from '../i18n';
 import { formatBytes, formatDate } from '../i18n/format';
+import { BACKUPS_ATTENTION } from './data';
 import { SettingsPage, useSaved } from './settings-pages';
 
 const API = '/api/settings/backups';
 const FOLLOW_MS = 2000;
 
-// "Today, 03:00", "Yesterday, 03:00", or the date.
+// "Today, 03:00", "Yesterday, 03:00", "Tomorrow, 03:00", or the date.
 export function backupTime(iso: string, now = new Date()): string {
   const at = new Date(iso);
   const time = formatDate(at, { timeStyle: 'short' });
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
   if (at.toDateString() === now.toDateString()) return i18n.t('settings.backups.today', { time });
   if (at.toDateString() === yesterday.toDateString()) return i18n.t('settings.backups.yesterday', { time });
+  if (at.toDateString() === tomorrow.toDateString()) return i18n.t('settings.backups.tomorrow', { time });
   return formatDate(at, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
@@ -195,6 +206,9 @@ function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => vo
   const lastGood = last
     ? t('settings.backups.lastGood', { time: backupTime(last.createdAt) })
     : t('settings.backups.noneGood');
+  const next = view.nextAt
+    ? t('settings.backups.next', { time: backupTime(view.nextAt) })
+    : !view.schedule && t('settings.backups.nextOff');
   if (!folder.ready)
     return (
       <Notice tone="error">
@@ -209,6 +223,7 @@ function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => vo
         <p className="label">{t('settings.backups.failure.title', { time: backupTime(failure.at) })}</p>
         <p>{t(`settings.backups.failure.${failure.reason}`)}</p>
         <p className="supporting">{lastGood}</p>
+        <p className="supporting">{next}</p>
       </Notice>
     );
   if (!last)
@@ -216,6 +231,7 @@ function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => vo
       <Notice>
         <p className="label">{t('settings.backups.none')}</p>
         <p className="supporting">{t('settings.backups.noneText')}</p>
+        <p className="supporting">{next}</p>
       </Notice>
     );
   if (last.skipped.length > 0)
@@ -230,26 +246,117 @@ function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => vo
           ))}
         </ul>
         <p className="supporting">{t('settings.backups.skipped.after')}</p>
+        <p className="supporting">{next}</p>
       </Notice>
     );
   return (
     <Notice tone="success">
       <p className="label">{t('settings.backups.last', { time: backupTime(last.createdAt) })}</p>
       <p className="supporting">{t('settings.backups.lastText', { size: formatBytes(last.bytes) })}</p>
+      <p className="supporting">{next}</p>
     </Notice>
   );
 }
 
-function KeepForm({
-  keep,
-  computers,
-  onSaved,
+// The names of the days, from Sunday: 1 January 2023 was one.
+const weekdays = () =>
+  Array.from({ length: 7 }, (_, day) =>
+    formatDate(new Date(Date.UTC(2023, 0, day + 1)), { timeZone: 'UTC', weekday: 'long' }),
+  );
+const HOW_OFTEN = ['off', 'day', 'week', 'month'] as const;
+
+function ScheduleFields({
+  value,
+  every,
+  timeZone,
+  onChange,
 }: {
-  keep: number;
-  computers: boolean | null;
-  onSaved: () => Promise<unknown>;
+  value: BackupSchedule;
+  every: (typeof HOW_OFTEN)[number];
+  timeZone: string;
+  onChange: (every: (typeof HOW_OFTEN)[number], value: BackupSchedule) => void;
 }) {
   const { t } = useTranslation();
+  return (
+    <>
+      <SegmentedChoice
+        label={t('settings.backups.schedule.title')}
+        options={HOW_OFTEN.map((each) => ({ value: each, label: t(`settings.backups.schedule.${each}`) }))}
+        value={every}
+        onChange={(chosen) => onChange(chosen, value)}
+      />
+      {every === 'week' && (
+        <Field label={t('settings.backups.schedule.weekday')}>
+          {(props) => (
+            <select
+              {...props}
+              className="select"
+              value={value.weekday}
+              onChange={(event) => onChange(every, { ...value, weekday: Number(event.target.value) })}
+            >
+              {weekdays().map((name, day) => (
+                <option key={name} value={day}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      )}
+      {every === 'month' && (
+        <Field
+          label={t('settings.backups.schedule.monthDay')}
+          error={value.day >= 1 && value.day <= 28 ? null : t('settings.backups.schedule.monthDayBad')}
+        >
+          {(props) => (
+            <input
+              {...props}
+              className="input narrow"
+              inputMode="numeric"
+              value={value.day || ''}
+              onChange={(event) => onChange(every, { ...value, day: Number.parseInt(event.target.value, 10) || 0 })}
+            />
+          )}
+        </Field>
+      )}
+      {every !== 'off' && (
+        <Field
+          label={t('settings.backups.schedule.time')}
+          hint={t('settings.backups.schedule.zone', { zone: timeZone })}
+          error={value.time ? null : t('settings.backups.schedule.timeBad')}
+        >
+          {(props) => (
+            <input
+              {...props}
+              className="input narrow"
+              type="time"
+              value={value.time}
+              onChange={(event) => onChange(every, { ...value, time: event.target.value })}
+            />
+          )}
+        </Field>
+      )}
+    </>
+  );
+}
+
+function SettingsForm({ view, onSaved }: { view: BackupsView; onSaved: () => Promise<unknown> }) {
+  const { t } = useTranslation();
+  const { keep, computers } = view;
+  const [plan, setPlan] = useState<{ every: (typeof HOW_OFTEN)[number]; value: BackupSchedule } | null>(null);
+  const every = plan?.every ?? view.schedule?.every ?? 'off';
+  const planned = plan?.value ?? view.schedule ?? FIRST_BACKUP_SCHEDULE;
+  const dayBad = planned.day < 1 || planned.day > 28;
+  // A day that is wrong matters only while its field shows.
+  const day = dayBad && every !== 'month' ? FIRST_BACKUP_SCHEDULE.day : planned.day;
+  const schedule = every === 'off' ? null : { ...planned, every, day };
+  const planBad = schedule !== null && (!schedule.time || (every === 'month' && dayBad));
+  const old = view.schedule;
+  const replanned =
+    schedule?.every !== old?.every ||
+    schedule?.weekday !== old?.weekday ||
+    schedule?.day !== old?.day ||
+    schedule?.time !== old?.time;
   const [text, setText] = useState<string | null>(null);
   const [include, setInclude] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -258,17 +365,18 @@ function KeepForm({
   const value = text === null ? keep : Number(text);
   const bad = !Number.isInteger(value) || value < 1 || value > BACKUPS_KEEP_MAX;
   const included = include ?? computers ?? true;
-  const dirty = (text !== null && text !== String(keep)) || (computers !== null && included !== computers);
+  const dirty = replanned || (text !== null && text !== String(keep)) || (computers !== null && included !== computers);
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (bad || !dirty) return;
+    if (bad || planBad || !dirty) return;
     setBusy(true);
     setError(null);
     try {
-      await api('PUT', API, { keep: value, computers: included });
+      await api('PUT', API, { keep: value, computers: included, schedule });
       await onSaved();
       setText(null);
       setInclude(null);
+      setPlan(null);
       done.show();
     } catch (cause) {
       setError(errorText(cause));
@@ -277,7 +385,13 @@ function KeepForm({
     }
   };
   return (
-    <form className="stack-8" onSubmit={save} noValidate>
+    <form className="stack" onSubmit={save} noValidate>
+      <ScheduleFields
+        value={planned}
+        every={every}
+        timeZone={view.timeZone}
+        onChange={(chosen, value) => setPlan({ every: chosen, value })}
+      />
       <Field
         label={t('settings.backups.keep')}
         hint={t('settings.backups.keepHint')}
@@ -302,7 +416,7 @@ function KeepForm({
           <p className="supporting">{t('settings.backups.computersHint')}</p>
         </div>
       )}
-      <SaveBar dirty={dirty} saved={done.saved} busy={busy} error={error} disabled={!dirty || bad} />
+      <SaveBar dirty={dirty} saved={done.saved} busy={busy} error={error} disabled={!dirty || bad || planBad} />
     </form>
   );
 }
@@ -364,6 +478,12 @@ export function BackupsPage() {
     refetchInterval: (current) => (current.state.data?.running ? FOLLOW_MS : false),
   });
   const view = query.data;
+  // The mark in the menus follows what this page shows.
+  const client = useQueryClient();
+  const attention = view?.attention;
+  useEffect(() => {
+    if (attention !== undefined) client.setQueryData(BACKUPS_ATTENTION, { attention });
+  }, [client, attention]);
   const act = async (what: 'run' | 'stop' | 'delete', method: string, path: string) => {
     setBusy(what);
     setError(null);
@@ -435,7 +555,7 @@ export function BackupsPage() {
         <p className="supporting">{t('settings.backups.notYet')}</p>
       </div>
 
-      <KeepForm keep={view.keep} computers={view.computers} onSaved={() => query.refetch()} />
+      <SettingsForm view={view} onSaved={() => query.refetch()} />
 
       <section className="stack-8">
         <h2>{t('settings.backups.where')}</h2>
@@ -481,7 +601,7 @@ export function BackupsPage() {
                     <span className="label">{time}</span>
                     <span className="supporting">
                       {[
-                        backup.by && t('settings.backups.madeBy', { name: backup.by }),
+                        backup.by ? t('settings.backups.madeBy', { name: backup.by }) : t('settings.backups.automatic'),
                         backup.computers === null
                           ? view.computers !== null && t('settings.backups.holdsServer')
                           : t('settings.backups.holds', { count: backup.computers }),

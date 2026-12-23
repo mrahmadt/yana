@@ -136,7 +136,11 @@ it('puts back the database and the files, with routines paused, and can be undon
   // Not one of the page's backups.
   expect((await admin.get('/api/settings/backups')).json).toMatchObject({ others: 0, backups: [{}] });
 
+  const planned = "select backups->'schedule'->>'every' as every, backups ? 'next' as next from server_settings";
+  expect(await query(planned)).toEqual([{ every: 'day', next: true }]);
   await restore(backup);
+  // No automatic backup starts for a time before the restore.
+  expect(await query(planned)).toEqual([{ every: 'day', next: false }]);
   expect(await people()).toEqual(['sam@example.com']);
   expect(files()).toEqual(['kept.txt']);
   expect(readFileSync(join(yana.config.FILES_DIR, 'kept.txt'), 'utf8')).toBe('as in the backup');
