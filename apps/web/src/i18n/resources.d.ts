@@ -1117,7 +1117,7 @@ export default interface Resources {
         "choose": "Choose an assistant",
         "command": "Command or settings",
         "commandHint": "Paste what the program’s page says to run, as npx -y notes-mcp or uvx notes-mcp, or the JSON it says to put in an app’s settings. Yana reads it first and runs nothing.",
-        "keyWarning": "The assistant controls its computer, so it could read these values and act without asking you, even if a tool is set to Ask first or Block. Use a key with few rights that you can cancel.",
+        "keyWarning": "The assistant controls its computer, so it could read these values and act without asking you, even if a tool is set to Ask or Block. Use a key with few rights that you can cancel.",
         "needsComputer": "Can’t use it: its computer is off.",
         "newVersion": "Version {{version}} is available. Tools that are new or changed in it ask you first again.",
         "noChanges": "No changes. You have the newest version.",
