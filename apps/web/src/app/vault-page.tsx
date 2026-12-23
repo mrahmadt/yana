@@ -47,7 +47,7 @@ import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, Disclosure, MenuButton, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { formatDate } from '../i18n/format';
-import { NeverAskNote } from './approvals-page';
+import { ModeNote } from './approvals-page';
 import { useAssistants } from './data';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
@@ -1185,7 +1185,7 @@ function Who({ item, assistants, spaceName }: { item: VaultItem; assistants: Ass
           : t(item.always.some((one) => one.use !== 'change') ? 'vault.access.askExcept' : 'vault.access.askText')}
       </p>
       {(item.ask || item.kind === 'apiKey' || item.kind === 'card') && (
-        <NeverAskNote mode={me.user.approvalMode} card={item.kind === 'card'} />
+        <ModeNote mode={me.user.approvalMode} card={item.kind === 'card'} />
       )}
     </>
   );

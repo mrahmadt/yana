@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { errorText } from '../api';
-import { NeverAskNote } from '../app/approvals-page';
+import { ModeNote } from '../app/approvals-page';
 import { useAssistants } from '../app/data';
 import type { ShellContext } from '../app/shell';
 import { Disclosure, RowMenu } from '../components/overlay';
@@ -281,7 +281,7 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
         <p className="supporting">
           {t('plugins.server.rules', { count: SERVER_TOOLS_PER_REPLY, max: SERVER_TOOLS_FOUND_MAX })}
         </p>
-        <NeverAskNote mode={me.user.approvalMode} />
+        <ModeNote mode={me.user.approvalMode} />
         <ToolList
           tools={plugin.tools ?? []}
           accounts={server.accounts}

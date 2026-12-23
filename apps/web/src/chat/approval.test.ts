@@ -248,6 +248,12 @@ describe('the approval card', () => {
     expect(again).toContain('It asks again because this reply has read outside material');
   });
 
+  it('says when Auto’s safety check left it to the person', () => {
+    const html = card({ call: { ...waiting, approval: { ...approval, unsure: true } } });
+    expect(html).toContain('The safety check wasn’t sure');
+    expect(card()).not.toContain('safety check');
+  });
+
   it('says what Always allow covers on a card for a vault item', () => {
     const always = card({ call: { ...waiting, approval: { ...approval, always: true, vaultUse: 'change' } } });
     expect(always).toMatch(/>Always allow<\/button>/);
