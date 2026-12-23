@@ -1,6 +1,7 @@
 import {
   type AssistantDetail,
   type ChatEvent,
+  type DescribingView,
   FILE_DESCRIPTION_MAX,
   FILE_FOLDER_MAX,
   type FileView,
@@ -64,6 +65,14 @@ export function FilesPage() {
     queryKey: ['files', assistantId],
     queryFn: () => api<FileView[]>('GET', `${base}/files`),
   });
+  // In a group, one of its assistants describes new files: the page says which. An assistant's own settings say it for
+  // its files.
+  const describer = useQuery({
+    queryKey: ['describing', assistantId],
+    queryFn: () => api<DescribingView>('GET', `${base}/describing`),
+    enabled: !!groupId,
+  });
+  const by = groupId && describer.data?.on ? describer.data.assistant : undefined;
   // A description written meanwhile: the list is read again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: listens for as long as the page is open.
   useEffect(
@@ -228,6 +237,15 @@ export function FilesPage() {
               />
             ))}
           </ul>
+        )}
+        {by && (
+          <p className="supporting">
+            <Trans
+              i18nKey="files.groupDescribing"
+              values={{ name: by.name }}
+              components={{ settings: <Link to={`/settings/assistant/${by.id}/profile`} /> }}
+            />
+          </p>
         )}
       </div>
       <DescribeDialog
@@ -447,7 +465,7 @@ export function DescriptionEditor({
   const used = [...text.trim()].length;
   return (
     <form
-      className="file-description-editor stack-8"
+      className="stack-8"
       aria-label={t('files.editDescriptionOf', { name })}
       noValidate
       onSubmit={(event) => {
@@ -781,6 +799,3 @@ export function RenameForm({
 // Whether an event of the stream says that an assistant's files changed, as when it wrote a description.
 export const filesChanged = (event: ChatEvent, assistantId: string) =>
   event.type === 'notices' && event.assistantId === assistantId && event.files === true;
-
-// Whether the assistant describes new files, and the names of the models it sends to: one for text, one for pictures
-// and scans (null when none can).

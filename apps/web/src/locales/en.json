@@ -2068,9 +2068,10 @@
       "fileUsed": "{{size}} · last used {{used}}",
       "fileAdded": "{{size}} · added {{date}}"
     },
-    "describe": "Details and description",
+    "describe": "Details",
     "describeTitle": "File details",
-    "deleteNamed": "Delete {{name}}"
+    "deleteNamed": "Delete {{name}}",
+    "groupDescribing": "{{name}} describes new files here with its AI model. Change this in <settings>{{name}}’s settings</settings>."
   },
   "usage": {
     "period": "Usage period",
