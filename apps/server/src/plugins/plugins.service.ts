@@ -509,9 +509,9 @@ export class PluginsService {
         } catch {
           return [];
         }
-      if (!row.headers) return [];
+      if (!row.headers) return secretsIn({}, row.program?.args);
       try {
-        if (row.program) return secretsIn(this.box.openJson<Headers>(row.headers));
+        if (row.program) return secretsIn(this.box.openJson<Headers>(row.headers), row.program.args);
         return Object.values(this.box.openJson<Headers>(row.headers)).flatMap((value) => [
           value,
           ...(value.split(/\s+/).slice(1) as string[]),

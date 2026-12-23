@@ -299,8 +299,8 @@ export async function readTools(client: Client, named: string) {
       if (tools.length >= SERVER_TOOLS_MAX) break;
       const description = plain(tool.description ?? tool.title ?? '', DESCRIPTION_MAX);
       const schema = (tool.inputSchema ?? {}) as Record<string, unknown>;
-      const named = TOOL_NAME.test(tool.name);
-      const name = named ? tool.name : plain(tool.name, 64);
+      const usable = TOOL_NAME.test(tool.name);
+      const name = usable ? tool.name : plain(tool.name, 64);
       const { view, callers } = viewOfTool(tool._meta);
       tools.push({
         name,
@@ -308,7 +308,7 @@ export async function readTools(client: Client, named: string) {
         schema,
         readOnly: tool.annotations?.readOnlyHint === true,
         hash: toolHash({ name, description, schema }),
-        leftOut: named ? schemaProblem(schema) : 'Its name uses characters that Yana does not take.',
+        leftOut: usable ? schemaProblem(schema) : 'Its name uses characters that Yana does not take.',
         view,
         callers,
       });

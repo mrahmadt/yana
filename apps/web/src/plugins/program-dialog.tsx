@@ -1,4 +1,4 @@
-import type { PluginView, ProgramPreview, ProgramRead } from '@app/contracts';
+import type { PluginProgram, PluginView, ProgramPreview, ProgramRead } from '@app/contracts';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { errorText } from '../api';
@@ -27,6 +27,7 @@ export function ProgramDialog({
   const able = assistants.data?.filter((assistant) => assistant.computerOn);
   const [text, setText] = useState('');
   const [read, setRead] = useState<ProgramRead | null>(null);
+  const [readText, setReadText] = useState('');
   const [variables, setVariables] = useState<Variable[]>([]);
   const [chosen, setChosen] = useState('');
   const [preview, setPreview] = useState<ProgramPreview | null>(null);
@@ -45,7 +46,9 @@ export function ProgramDialog({
       if (!read) {
         const found = await actions.readProgram(text);
         setRead(found);
-        setVariables(found.variables);
+        // Back and Read again with the same text keeps what was typed.
+        if (text !== readText) setVariables(found.variables);
+        setReadText(text);
         setChecked(false);
         return;
       }
@@ -91,7 +94,12 @@ export function ProgramDialog({
           </Field>
         ) : (
           <>
-            <ProgramFacts read={read} />
+            <div className="stack-8">
+              <dl className="plugin-facts">
+                <ProgramFacts program={read.program} page={read.page} />
+              </dl>
+              {read.program.args.length > 0 && <p className="supporting">{t('plugins.program.argsText')}</p>}
+            </div>
             {able?.length === 0 ? (
               <Notice tone="warning">
                 <p>{t('plugins.program.noComputer')}</p>
@@ -178,35 +186,41 @@ export function ProgramDialog({
   );
 }
 
-// The package, its exact version, what it is run with, and its page.
-function ProgramFacts({ read: { program, page } }: { read: ProgramRead }) {
+// The package, its exact version, and what it is run with: the rows of a list of facts.
+export function ProgramFacts({ program, page }: { program: PluginProgram; page: string }) {
   const { t } = useTranslation();
   return (
-    <dl className="plugin-facts">
+    <>
       <dt>{t('plugins.program.package')}</dt>
       <dd>
-        <ProgramLink name={program.package} page={page} />
+        <OutLink href={page}>
+          <Trans
+            i18nKey="plugins.about.sourceLink"
+            values={{ address: program.package }}
+            components={{ address: <bdi /> }}
+          />
+        </OutLink>
       </dd>
       <dt>{t('plugins.program.version')}</dt>
       <dd>
         <code>{program.version}</code>
       </dd>
+      {program.bin && (
+        <>
+          <dt>{t('plugins.program.bin')}</dt>
+          <dd>
+            <code dir="ltr">{program.bin}</code>
+          </dd>
+        </>
+      )}
       {program.args.length > 0 && (
         <>
           <dt>{t('plugins.program.args')}</dt>
           <dd>
-            <code dir="ltr">{program.args.join(' ')}</code>
+            <code dir="ltr">{program.args.map((each) => (/^\S+$/.test(each) ? each : `"${each}"`)).join(' ')}</code>
           </dd>
         </>
       )}
-    </dl>
-  );
-}
-
-export function ProgramLink({ name, page }: { name: string; page: string }) {
-  return (
-    <OutLink href={page}>
-      <Trans i18nKey="plugins.about.sourceLink" values={{ address: name }} components={{ address: <bdi /> }} />
-    </OutLink>
+    </>
   );
 }

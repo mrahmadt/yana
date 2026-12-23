@@ -18,7 +18,7 @@ import { PackageServers } from './package-servers';
 import { PackageUpdate } from './package-update';
 import { PluginIcon, TierBadge, ToolList } from './parts';
 import { RemoveDialog } from './plugins-page';
-import { ProgramLink } from './program-dialog';
+import { ProgramFacts } from './program-dialog';
 import { SkillDialog } from './skill-dialog';
 
 // One plugin: one of the catalog, to add it, or one of the person's own, which they change and give to assistants.
@@ -296,24 +296,7 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
         <h2>{t('plugins.about.title')}</h2>
         <dl className="plugin-facts">
           {server.program ? (
-            <>
-              <dt>{t('plugins.program.package')}</dt>
-              <dd>
-                <ProgramLink name={server.program.package} page={server.address} />
-              </dd>
-              <dt>{t('plugins.program.version')}</dt>
-              <dd>
-                <code>{server.program.version}</code>
-              </dd>
-              {server.program.args.length > 0 && (
-                <>
-                  <dt>{t('plugins.program.args')}</dt>
-                  <dd>
-                    <code dir="ltr">{server.program.args.join(' ')}</code>
-                  </dd>
-                </>
-              )}
-            </>
+            <ProgramFacts program={server.program} page={server.address} />
           ) : (
             <>
               <dt>{t('plugins.server.address')}</dt>
@@ -330,8 +313,8 @@ function ServerAbout({ plugin }: { plugin: PluginView }) {
   );
 }
 
-// Reads the server again (or looks for another version of a program) and lists what changed since its tools were saved; Accept saves them as the check showed
-// them, and new and changed tools ask first again.
+// Reads the server again (or looks for another version of a program) and lists what changed since its tools were saved.
+// Accept saves them as the check showed them, and new and changed tools ask first again.
 function CheckAgain({ plugin }: { plugin: PluginView }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
@@ -362,6 +345,7 @@ function CheckAgain({ plugin }: { plugin: PluginView }) {
       <p className="supporting">
         {program ? t('plugins.program.checkText', { version: program.version }) : t('plugins.server.checkText')}
       </p>
+      {program && busy && <p>{t('plugins.program.checking')}</p>}
       {check?.version && <p>{t('plugins.program.newVersion', { version: check.version })}</p>}
       {check && !changed && <p>{t(program ? 'plugins.program.noChanges' : 'plugins.server.noChanges')}</p>}
       {check && check.changes.length > 0 && (

@@ -172,10 +172,9 @@ export function serverRunTools(options: {
     if (!open) {
       const held: Held | undefined =
         options.held && (async (params, asking) => (await running.get(key)?.(params, asking)) ?? { action: 'cancel' });
-      open =
-        server.program && options.program
-          ? options.program(server, name, { signal, ...(held && { held }) })
-          : connect(server.address, server.access, options.allowLoopback, signal, held);
+      if (!server.program) open = connect(server.address, server.access, options.allowLoopback, signal, held);
+      else if (options.program) open = options.program(server, name, { signal, ...(held && { held }) });
+      else throw new Error('Programs cannot run here');
       connections.set(key, open);
       open.catch(() => connections.delete(key));
     }
