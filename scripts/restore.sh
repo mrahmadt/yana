@@ -39,7 +39,7 @@ finish() {
   stopped)
     say ""
     say "The restore did not finish. Nothing was changed; starting Yana as it was…"
-    step clean >/dev/null 2>&1
+    step discard >/dev/null 2>&1
     docker compose up -d server >/dev/null 2>&1 || say "Yana did not start. Start it with:  ./install.sh"
     ;;
   swapping)
@@ -53,10 +53,11 @@ trap finish EXIT
 trap 'exit 130' INT TERM HUP
 
 docker compose up -d --wait postgres >/dev/null 2>&1 || fail "The database did not start. See:  docker compose logs postgres"
+# Only for a backup that holds files of computers; whether it answers is checked with the key.
+if grep -qE '^COMPOSE_PROFILES=.*computers' .env; then docker compose up -d computers >/dev/null 2>&1 || true; fi
 say "Yana restore"
 say ""
 step describe
-say "Not in it: the files on assistants' computers. The computers on this machine stay as they are."
 say ""
 
 while :; do
@@ -87,6 +88,8 @@ say "This replaces everything on this Yana server with the backup:"
 say "- Chats, files, people, passwords and settings go back to that time. Newer ones are lost."
 say "- All routines are paused, because some may already have done their work. Each person turns them on again in"
 say "  Routines."
+say "- Yana is off until it is done: minutes, or hours when there are many files on computers. It needs free space for"
+say "  a copy of everything that is here now, and for what the backup holds."
 say "- If this backup is from another machine, turn that Yana off. Otherwise both answer."
 say ""
 read -r -p "Type restore to go on: " answer || true
@@ -95,6 +98,7 @@ say ""
 
 if [ "$unfinished" = yes ]; then stage=swapping; else stage=stopped; fi
 docker compose stop server >/dev/null 2>&1
+step stop-computers
 
 if [ "$unfinished" = no ]; then
   printf 'Saving how Yana is now… '

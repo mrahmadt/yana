@@ -175,7 +175,11 @@ function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => vo
       <Notice>
         <div className="row spread">
           <div>
-            <p className="label">{t(`settings.backups.running.${running.part}`)}</p>
+            <p className="label">
+              {running.folder
+                ? t(`settings.backups.running.${running.folder.kind}`, running.folder)
+                : t(`settings.backups.running.${running.part}`)}
+            </p>
             <p className="supporting">
               {running.by
                 ? t('settings.backups.running.startedBy', { time: backupTime(running.startedAt), name: running.by })
@@ -214,6 +218,20 @@ function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => vo
         <p className="supporting">{t('settings.backups.noneText')}</p>
       </Notice>
     );
+  if (last.skipped.length > 0)
+    return (
+      <Notice tone="warning">
+        <p className="label">{t('settings.backups.skipped.title', { time: backupTime(last.createdAt) })}</p>
+        <p>{t('settings.backups.skipped.text')}</p>
+        <ul>
+          {last.skipped.map(({ kind, name }, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: two may have the same name
+            <li key={index}>{t(`settings.backups.skipped.${kind}`, { name })}</li>
+          ))}
+        </ul>
+        <p className="supporting">{t('settings.backups.skipped.after')}</p>
+      </Notice>
+    );
   return (
     <Notice tone="success">
       <p className="label">{t('settings.backups.last', { time: backupTime(last.createdAt) })}</p>
@@ -222,24 +240,35 @@ function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => vo
   );
 }
 
-function KeepForm({ keep, onSaved }: { keep: number; onSaved: () => Promise<unknown> }) {
+function KeepForm({
+  keep,
+  computers,
+  onSaved,
+}: {
+  keep: number;
+  computers: boolean | null;
+  onSaved: () => Promise<unknown>;
+}) {
   const { t } = useTranslation();
   const [text, setText] = useState<string | null>(null);
+  const [include, setInclude] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const done = useSaved();
   const value = text === null ? keep : Number(text);
   const bad = !Number.isInteger(value) || value < 1 || value > BACKUPS_KEEP_MAX;
-  const dirty = text !== null && text !== String(keep);
+  const included = include ?? computers ?? true;
+  const dirty = (text !== null && text !== String(keep)) || (computers !== null && included !== computers);
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (bad || !dirty) return;
     setBusy(true);
     setError(null);
     try {
-      await api('PUT', API, { keep: value });
+      await api('PUT', API, { keep: value, computers: included });
       await onSaved();
       setText(null);
+      setInclude(null);
       done.show();
     } catch (cause) {
       setError(errorText(cause));
@@ -264,6 +293,15 @@ function KeepForm({ keep, onSaved }: { keep: number; onSaved: () => Promise<unkn
           />
         )}
       </Field>
+      {computers !== null && (
+        <div>
+          <label className="check">
+            <input type="checkbox" checked={included} onChange={(event) => setInclude(event.target.checked)} />
+            {t('settings.backups.computers')}
+          </label>
+          <p className="supporting">{t('settings.backups.computersHint')}</p>
+        </div>
+      )}
       <SaveBar dirty={dirty} saved={done.saved} busy={busy} error={error} disabled={!dirty || bad} />
     </form>
   );
@@ -397,7 +435,7 @@ export function BackupsPage() {
         <p className="supporting">{t('settings.backups.notYet')}</p>
       </div>
 
-      <KeepForm keep={view.keep} onSaved={() => query.refetch()} />
+      <KeepForm keep={view.keep} computers={view.computers} onSaved={() => query.refetch()} />
 
       <section className="stack-8">
         <h2>{t('settings.backups.where')}</h2>
@@ -442,9 +480,15 @@ export function BackupsPage() {
                   <span className="vault-row-text">
                     <span className="label">{time}</span>
                     <span className="supporting">
-                      {backup.by
-                        ? t('settings.backups.madeBy', { name: backup.by, size: formatBytes(backup.bytes) })
-                        : formatBytes(backup.bytes)}
+                      {[
+                        backup.by && t('settings.backups.madeBy', { name: backup.by }),
+                        backup.computers === null
+                          ? view.computers !== null && t('settings.backups.holdsServer')
+                          : t('settings.backups.holds', { count: backup.computers }),
+                        formatBytes(backup.bytes),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </span>
                   </span>
                   <RowMenu

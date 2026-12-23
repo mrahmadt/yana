@@ -24,6 +24,12 @@ export type Docker = {
   // Starts a command in a running container and gives its stdin and stdout as one stream of bytes (stderr dropped);
   // the command ends when the stream is destroyed.
   tunnel(container: string, cmd: string[], options?: { user?: string; env?: string[] }): Promise<Duplex>;
+  // The same, with how the command ended: its exit code and the end of its stderr, once the stream has closed.
+  command(
+    container: string,
+    cmd: string[],
+    options?: { user?: string; env?: string[] },
+  ): Promise<{ stream: Duplex; ended: () => Promise<{ code: number; problem: string }> }>;
   // Runs a command with `input` on its stdin and returns its stdout (stderr dropped); fails after `timeoutMs`.
   pipe(
     container: string,
@@ -87,7 +93,7 @@ export function docker(socketPath: string, timeoutMs = 60_000): Docker {
     return { code: ExitCode ?? -1, output: demux(answer.body) };
   };
 
-  const tunnel: Docker['tunnel'] = async (container, cmd, options = {}) => {
+  const command: Docker['command'] = async (container, cmd, options = {}) => {
     const created = await call<{ Id: string }>('POST', `/containers/${container}/exec`, {
       Cmd: cmd,
       User: options.user ?? 'yana',
@@ -118,8 +124,9 @@ export function docker(socketPath: string, timeoutMs = 60_000): Docker {
       req.on('error', reject);
       req.end(body);
     });
-    // Docker's frames in: stdout passes, stderr is dropped. Bytes out go to the command's stdin as they are.
+    // Docker's frames in: stdout passes, of stderr only the end is kept. Bytes out go to the command's stdin as they are.
     let pending: Buffer = Buffer.alloc(0);
+    let problem = '';
     const stream = new Duplex({
       read() {
         socket.resume();
@@ -142,13 +149,22 @@ export function docker(socketPath: string, timeoutMs = 60_000): Docker {
         const size = pending.readUInt32BE(4);
         if (pending.length < 8 + size) break;
         if (pending[0] === 1 && !stream.push(pending.subarray(8, 8 + size))) socket.pause();
+        if (pending[0] === 2) problem = (problem + pending.subarray(8, 8 + size).toString()).slice(-500);
         pending = pending.subarray(8 + size);
       }
     });
+    const closed = new Promise<void>((resolve) => socket.on('close', () => resolve()));
     socket.on('close', () => stream.push(null));
     socket.on('error', (error) => stream.destroy(error));
-    return stream;
+    const ended = async () => {
+      await closed;
+      const { ExitCode } = await call<{ ExitCode: number | null }>('GET', `/exec/${created.Id}/json`);
+      return { code: ExitCode ?? -1, problem: problem.trim() };
+    };
+    return { stream, ended };
   };
+
+  const tunnel: Docker['tunnel'] = async (container, cmd, options) => (await command(container, cmd, options)).stream;
 
   const pipe: Docker['pipe'] = async (container, cmd, input, options = {}) => {
     const stream = await tunnel(container, cmd, { user: options.user ?? 'yana' });
@@ -171,7 +187,7 @@ export function docker(socketPath: string, timeoutMs = 60_000): Docker {
     });
   };
 
-  return { call, exec, tunnel, pipe };
+  return { call, exec, tunnel, command, pipe };
 }
 
 // Docker's stream frames: one byte for the stream, three zero bytes, four bytes of length, then the bytes.

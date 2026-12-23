@@ -12,6 +12,7 @@ import {
 } from './computers';
 import { docker } from './docker';
 import { installationOf, isId } from './names';
+import { isKind, type Volumes, volumes } from './volumes';
 
 // The computer service: the only part of Yana that holds Docker's socket. The main server calls it on Yana's
 // internal network with COMPUTERS_SECRET. It takes ids and sizes, never Docker options.
@@ -21,6 +22,7 @@ const STATUS = {
   busy: 409,
   'not-ours': 409,
   asleep: 409,
+  gone: 404,
   lost: 502,
   image: 503,
   network: 503,
@@ -33,7 +35,7 @@ const MAX_BODY = 700_000;
 
 type Answer = { status: number; body?: unknown };
 
-export function handler(service: Computers, secret: string) {
+export function handler(service: Computers, secret: string, folders?: Volumes) {
   const expected = Buffer.from(`Bearer ${secret}`);
   const allowed = (header: string | undefined) => {
     const given = Buffer.from(header ?? '');
@@ -44,6 +46,13 @@ export function handler(service: Computers, secret: string) {
     const parts = path.split('/').filter(Boolean);
     if (method === 'GET' && path === '/status') return { status: 200, body: await service.status() };
     if (method === 'GET' && path === '/computers') return { status: 200, body: await service.list() };
+    if (folders && method === 'GET' && path === '/volumes') return { status: 200, body: await folders.list() };
+    if (folders && method === 'POST' && parts[0] === 'volumes' && isKind(parts[1]) && isId(parts[2])) {
+      if (parts[3] === 'swap') await folders.swap(parts[1], parts[2]);
+      else if (parts[3] === 'discard') await folders.discard(parts[1], parts[2]);
+      else return { status: 404 };
+      return { status: 204 };
+    }
     const [kind, id, action] = parts;
     if (!isId(id)) return { status: 404 };
     if (kind === 'computers') {
@@ -169,6 +178,15 @@ export function handler(service: Computers, secret: string) {
       if (!response.writableFinished) dropped.abort();
     });
     try {
+      // The two calls that carry a whole volume: their bodies are streams, never held here.
+      const [root, kind, id, action] = (request.url ?? '').split('/').filter(Boolean);
+      if (folders && root === 'volumes' && isKind(kind) && isId(id)) {
+        if (request.method === 'GET' && action === 'content') return await folders.content(kind, id, response);
+        if (request.method === 'PUT' && action === 'loaded') {
+          await folders.load(kind, id, request);
+          return send({ status: 204 });
+        }
+      }
       let text = '';
       for await (const part of request) {
         text += part;
@@ -179,6 +197,11 @@ export function handler(service: Computers, secret: string) {
         await route(request.method ?? 'GET', new URL(request.url ?? '/', 'http://x').pathname, body, dropped.signal),
       );
     } catch (error) {
+      // A stream that broke off: the connection too, so that what was sent does not look complete.
+      if (response.headersSent) {
+        console.error(`${request.method} ${request.url}: ${error instanceof Error ? error.message : error}`);
+        return void response.destroy();
+      }
       if (error instanceof ComputerError)
         return send({ status: STATUS[error.code], body: { error: error.code, message: error.message } });
       if (error instanceof SyntaxError)
@@ -309,10 +332,17 @@ function main() {
   }
   const socket = process.env.DOCKER_SOCKET_PATH ?? '/var/run/docker.sock';
   const port = Number(process.env.PORT ?? 4000);
-  const service = computers(docker(socket), installationOf(secret, process.env.YANA_PROJECT || 'yana'), undefined, {
+  const installation = installationOf(secret, process.env.YANA_PROJECT || 'yana');
+  const folders = volumes(docker(socket), installation);
+  void folders
+    .tidy()
+    .catch((error) => console.error(`Left helpers: ${error instanceof Error ? error.message : error}`));
+  const service = computers(docker(socket), installation, undefined, {
     restricted: process.env.COMPUTERS_NETWORK === 'restricted',
   });
-  const server = http.createServer(handler(service, secret));
+  const server = http.createServer(handler(service, secret, folders));
+  // The files of a computer may take hours to come in.
+  server.requestTimeout = 0;
   server.on('upgrade', streamUpgrade(service, secret));
   server.listen(port, '0.0.0.0', () => console.log(`Computers on port ${port}`));
 }

@@ -1862,6 +1862,8 @@ export default interface Resources {
       "backTo": "Back to {{name}}",
       "backups": {
         "again": "Try again",
+        "computers": "Include assistants’ computers",
+        "computersHint": "The files on each computer and in each space’s shared folder. Programs installed with sudo are not included.",
         "delete": {
           "action": "Delete backup",
           "text": "The backup is deleted for good: {{time}}. You can no longer restore from it.",
@@ -1881,6 +1883,9 @@ export default interface Resources {
           "notReadyText": "On the server machine, open the Yana folder, run ./install.sh and keep the current settings.",
           "title": "Backup folder"
         },
+        "holdsServer": "Server only",
+        "holds_one": "Server and {{count}} computer",
+        "holds_other": "Server and {{count}} computers",
         "intro": "Copies of this server, for a failure or a move to a new machine.",
         "keep": "Backups to keep",
         "keepBad": "Enter a whole number from 1 to {{max}}.",
@@ -1906,15 +1911,15 @@ export default interface Resources {
         "list": "Backups",
         "listEmpty": "Your backups show here.",
         "loading": "Loading backups…",
-        "madeBy": "Made by {{name}} · {{size}}",
+        "madeBy": "Made by {{name}}",
         "more": "More actions for the backup: {{time}}",
         "none": "No backup yet",
         "noneGood": "There is no good backup yet.",
         "noneText": "Choose Back up now to make the first one.",
-        "notYet": "Not here yet: the files on assistants’ computers and automatic backups.",
+        "notYet": "Not here yet: automatic backups, and restoring one computer alone.",
         "now": "Back up now",
         "off": "Backups are off",
-        "offText": "A backup holds the chats, files, settings and saved keys. Each backup is locked with a recovery key, which you save when you turn backups on.",
+        "offText": "A backup holds the chats, files, settings, saved keys and the files on assistants’ computers. Each backup is locked with a recovery key, which you save when you turn backups on.",
         "others_one": "{{count}} other backup is in this folder. It is incomplete or belongs to another recovery key, so Yana does not list or delete it.",
         "others_other": "{{count}} other backups are in this folder. They are incomplete or belong to another recovery key, so Yana does not list or delete them.",
         "restore": {
@@ -1933,11 +1938,21 @@ export default interface Resources {
         },
         "running": {
           "button": "Backing up…",
-          "database": "Backing up chats and settings (1 of 2)",
-          "files": "Backing up files (2 of 2)",
+          "computers": "Backing up computers",
+          "database": "Backing up chats and settings",
+          "files": "Backing up files",
+          "home": "Backing up {{name}}’s computer ({{number}} of {{of}})",
+          "shared": "Backing up the shared folder of {{name}} ({{number}} of {{of}})",
           "started": "Started: {{time}}. You can leave this page.",
           "startedBy": "Started by {{name}}: {{time}}. You can leave this page.",
           "stop": "Stop"
+        },
+        "skipped": {
+          "after": "Everything else is safe in this backup. The last good copy of these stays in an older backup, if there is one. Choose Back up now to try again.",
+          "home": "{{name}}’s computer",
+          "shared": "The shared folder of {{name}}",
+          "text": "These could not be copied:",
+          "title": "The last backup is not complete ({{time}})"
         },
         "today": "Today, {{time}}",
         "turnOn": "Turn on backups",
