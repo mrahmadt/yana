@@ -6935,6 +6935,10 @@ a.file-card:hover {
   outline-color: var(--on-stage);
 }
 
+.screen-message > svg {
+  flex: none;
+}
+
 .screen-message a {
   color: inherit;
 }
