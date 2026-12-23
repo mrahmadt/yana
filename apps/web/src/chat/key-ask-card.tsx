@@ -173,7 +173,7 @@ export function KeyAskCard({
             </div>
           </>
         )}
-        <AskEnd error={error} notes={[t('chat.approval.messageCounts')]}>
+        <AskEnd error={error} notes={[t('chat.codeAsk.messageCounts')]}>
           <Button type="submit" variant="primary" busy={busy === 'save'} disabled={busy !== null}>
             {choice === 'new' ? t('chat.keyAsk.save') : t('chat.keyAsk.use')}
           </Button>

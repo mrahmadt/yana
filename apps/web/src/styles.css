@@ -6033,7 +6033,7 @@ a.file-card:hover {
 
 .ask-facts > div {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  grid-template-columns: minmax(5.5rem, 1fr) minmax(0, 3fr);
   gap: var(--space-12);
   padding-block: var(--space-8);
 }
@@ -6054,8 +6054,8 @@ a.file-card:hover {
   display: grid;
   gap: var(--space-4);
   color: var(--color-ink-muted);
-  font-size: var(--text-metadata-size);
-  line-height: var(--text-metadata-line-height);
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
 }
 
 .ask-legend {
@@ -6909,7 +6909,8 @@ a.file-card:hover {
   --on-stage: var(--color-ink);
 }
 
-/* Never so tall that the buttons under it leave the window. */
+/* Never so tall that the buttons under it leave the window, except in a low one, where it is as wide as it can be and
+   the window scrolls. */
 .screen-view {
   inline-size: 100%;
   max-block-size: calc(100dvh - 14rem);
@@ -6928,6 +6929,10 @@ a.file-card:hover {
   padding: var(--space-16);
   overflow: auto;
   text-align: center;
+}
+
+.screen-stage :focus-visible {
+  outline-color: var(--on-stage);
 }
 
 .screen-message a {
@@ -6984,6 +6989,24 @@ a.file-card:hover {
 
   .screen-actions > .button {
     flex: 1;
+  }
+}
+
+@media (max-height: 45rem) {
+  .screen-view {
+    max-block-size: none;
+  }
+
+  .screen-bar {
+    position: sticky;
+    inset-block-end: calc(-1 * var(--space-24));
+    margin-block-end: calc(-1 * var(--space-24));
+    padding-block: var(--space-12) var(--space-24);
+    background: var(--color-panel);
+  }
+
+  .screen-clipboard {
+    margin-block-start: var(--space-24);
   }
 }
 

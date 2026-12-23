@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import type { FormEvent, ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 
 // Every card in the chat that asks the person has this shape: a question with who asks, the facts, the buttons, and
 // one quiet place under them for what else is good to know.
@@ -102,6 +103,7 @@ export function AskFacts({ facts }: { facts: { name: ReactNode; value: ReactNode
 // What a plugin's tool would get comes as JSON: each of its values is a fact, with nothing left out. Anything else is
 // text as it is.
 export function AskDetail({ detail }: { detail: string }) {
+  const { t } = useTranslation();
   const values = objectOf(detail);
   if (!values)
     return (
@@ -112,16 +114,19 @@ export function AskDetail({ detail }: { detail: string }) {
   const entries = Object.entries(values);
   if (!entries.length) return null;
   return (
-    <AskFacts
-      facts={entries.map(([name, value]) => ({
-        name: <bdi>{name}</bdi>,
-        value: (
-          <span className="reminder-text" dir="auto">
-            {typeof value === 'string' && value ? value : JSON.stringify(value)}
-          </span>
-        ),
-      }))}
-    />
+    <div className="stack-8">
+      <p className="label">{t('chat.approval.sends')}</p>
+      <AskFacts
+        facts={entries.map(([name, value]) => ({
+          name: <bdi className="vault-mono">{name}</bdi>,
+          value: (
+            <span className="reminder-text" dir="auto">
+              {typeof value === 'string' && value ? value : JSON.stringify(value)}
+            </span>
+          ),
+        }))}
+      />
+    </div>
   );
 }
 
