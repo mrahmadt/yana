@@ -15,7 +15,16 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 // A Yana server on a disposable PostgreSQL. `url` is where it listens, for requests that must stream.
 // `options`: settings that a test changes, as the practice action or a short wait for approval.
 export async function startYana(options: Partial<Config> = {}) {
-  const container = await new PostgreSqlContainer('pgvector/pgvector:0.8.7-pg18-trixie').start();
+  const container = await new PostgreSqlContainer('pgvector/pgvector:0.8.7-pg18-trixie')
+    // The usual check has 1 second. On a busy machine Docker cuts it off, and PostgreSQL, which takes what is left of it
+    // for a crash of its own, then ends every connection.
+    .withHealthCheck({
+      test: ['CMD', 'pg_isready', '--host', 'localhost', '--username', 'test', '--dbname', 'test'],
+      interval: 250,
+      timeout: 60_000,
+      retries: 1000,
+    })
+    .start();
   const db = createDb(container.getConnectionUri());
   await migrateDb(db.db);
   const config: Config = {
