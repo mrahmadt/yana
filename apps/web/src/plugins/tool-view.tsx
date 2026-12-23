@@ -128,6 +128,7 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
       clearTimeout(timer);
       // A moment later: many pages start to listen only after they said that they are ready, and one that has to load
       // its code first would miss what is sent at once.
+      clearTimeout(sending);
       sending = setTimeout(() => {
         void bridge
           .sendToolInput({ arguments: data.input })

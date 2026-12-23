@@ -461,6 +461,9 @@ export class PluginsController {
     const server = await this.plugins.ownServer(userOf(request), id);
     if (!server) throw new NotFoundException(GONE);
     if (!server.program && !header) throw new BadRequestException('Give the header and the key.');
+    const view = await this.plugins.one(userOf(request), id);
+    if (view?.server?.accounts.find((account) => account.id === accountId)?.signIn)
+      accountAnswer({ error: 'signedIn' });
     if (server.program) await this.savedProgramTools(userOf(request), id, server.program, env);
     else
       await this.readServer(userOf(request), server.address, { header }).catch((error) => {

@@ -2818,7 +2818,7 @@
       "changeKeyText": "The new key takes the place of the saved one, after Yana has tried it on the server. The account’s label and rules stay.",
       "changeSettingsText": "Type every value again: the saved ones are never shown, and these take their place. Yana starts the program with them first. The account’s label and rules stay.",
       "keyHeader": "Key header",
-      "keyHeaderHint": "The header that carries the key, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
+      "keyHeaderHint": "The header that carries the key, such as Authorization or X-API-Key. Type the key as the service says to send it. With Authorization, that is often the word Bearer, a space and the key.",
       "newKey": "New key",
       "signedIn": "Signed in",
       "needsSignIn": "Needs you to sign in again",

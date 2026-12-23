@@ -662,6 +662,20 @@ export class PluginsService {
         .where(and(eq(pluginAccounts.id, accountId), isNull(pluginAccounts.signIn)))
         .returning({ id: pluginAccounts.id });
       if (changed.length === 0) return { error: 'signedIn' as const };
+      // The last problem was about the old key: of this account, or of the only one.
+      const [named] = await tx.select({ name: plugins.name }).from(plugins).where(eq(plugins.id, pluginId));
+      const label = accounts.find((account) => account.id === accountId)?.label;
+      await tx
+        .update(pluginServers)
+        .set({ lastError: null, lastErrorAt: null })
+        .where(
+          and(
+            eq(pluginServers.pluginId, pluginId),
+            accounts.length > 1
+              ? sql`starts_with(${pluginServers.lastError}, ${`${named?.name} (${label})`})`
+              : undefined,
+          ),
+        );
       await tx.update(plugins).set({ updatedAt: new Date() }).where(eq(plugins.id, pluginId));
       return { plugin: (await this.one(userId, pluginId, tx)) as PluginView };
     });
