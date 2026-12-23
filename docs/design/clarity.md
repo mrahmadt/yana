@@ -159,7 +159,7 @@ Icons come from one family, Lucide, on every platform.
 | --- | --- |
 | Button | Named action; rest, hover, pressed, focus, busy and disabled states; variants as in Clear controls. |
 | Icon button | Same states and targets as Button, a specific accessible name and a tooltip on the web that never holds the only explanation. |
-| Text toggle | `TextToggle` in `apps/web/src/components/overlay.tsx`. A show/hide control in words, with no box, for secondary detail inside a chat reply ("8 results ▾" after a search) for the rest of a plugin tool's long description, and for help under the card of a page outside the app. `ink-muted` at `label` weight, the size of the text around it, ▾/▴, underlined under the pointer, with its expanded state exposed. Elsewhere use a shaped button or Disclosure. |
+| Text toggle | `TextToggle` in `apps/web/src/components/overlay.tsx`. A show/hide control in words, with no box, for secondary detail inside a chat reply ("8 results ▾" after a search), for the rest of a plugin tool's long description, and for help under the card of a page outside the app. `ink-muted` at `label` weight, the size of the text around it, ▾/▴, underlined under the pointer, with its expanded state exposed. Elsewhere use a shaped button or Disclosure. |
 | Link | Real links for navigation, buttons for actions. Visible focus and an underline. |
 | Text field | Visible label, input, optional useful hint and a field error linked to it. Correct input type, autofill and keyboard. |
 | Password and code | Allow password managers and paste. The password on sign-in and on setup's account step uses `PasswordInput` in `apps/web/src/components/ui.tsx`, with its Show password button. One-time codes support autofill and the number keyboard. |
@@ -177,11 +177,8 @@ Icons come from one family, Lucide, on every platform.
 | Side menu | `apps/web/src/app/sidebar.tsx`. Chats first: each row has its picture, name and time, with the newest message, or what the assistant is doing, under them. + beside a heading makes a new one. The other places are one row of small tiles, and Settings is beside the person's name. |
 | Assistant tabs | `apps/web/src/app/assistant-page.tsx`. An assistant's page has one head (picture, name, what it is doing) with tabs under it: Chat, Files, Open work, Routines, Memory, with the number of each. How it is set up is in Settings, behind the gear. |
 | Vault tabs | `VaultTabs` in `apps/web/src/app/vault-page.tsx`. The same tabs as an assistant's page, under the page header: Items and Payments, with the number of each, on a phone too. |
-<<<<<<< HEAD
 | Page outside the app | `AuthFrame` in `apps/web/src/components/auth-frame.tsx`. Sign-in and every short page before or outside the app: the logo over one card in the middle, with a centered title and one line under it. On a phone the page itself is the card. Help that few people need, such as for a lost password, opens under the card with a Text toggle. |
-=======
 | Find box | `.find-box` around an input. A search that runs when asked, such as for an address: the magnifier at the start and a quiet Find button inside the box at its end, the one quiet button that stands alone. Enter does the same. |
->>>>>>> feat/redesign-settings
 | Explained choice | `PickList` in `apps/web/src/components/pick-list.tsx`. One of a few options that each need a line of explanation, chosen where they are explained: rows that fill one card, with an icon tile at the start and the radio at the end. The chosen row has the `selection` fill. |
 | Lines that open | `.row-card` with `.row-card-row` buttons. A saved thing shown as lines, such as a routine: the line's name is small, its value stands out, and the whole line is pressed to change that one thing. What most people change comes in the first card. |
 | More options | `MoreOptions` in `apps/web/src/components/more-options.tsx`. In a form, only the fields that most people need are open; the others wait behind one row that names them. It is open from the start when one of them has a value, and opens when one has a problem. |
