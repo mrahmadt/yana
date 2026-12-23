@@ -5807,7 +5807,7 @@ a.file-card:hover {
   font-variant-numeric: tabular-nums;
 }
 
-.usage-total {
+.usage-top {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -5966,7 +5966,7 @@ a.file-card:hover {
 .approval-card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
+  gap: var(--space-16);
   padding: var(--space-16);
   border: 1px solid var(--color-control-border);
   border-radius: var(--radius-dialog);
@@ -5976,13 +5976,8 @@ a.file-card:hover {
 
 .approval-head {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-8);
-}
-
-.approval-icon {
-  flex: none;
-  margin-block-start: var(--space-4);
+  align-items: center;
+  gap: var(--space-12);
 }
 
 .approval-text {
@@ -6003,29 +5998,96 @@ a.file-card:hover {
   gap: var(--space-8);
 }
 
-/* What a press would pay, as the page shows it: the total leads. */
-.pay-facts {
+.ask-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--control-height);
+  block-size: var(--control-height);
+  border-radius: var(--radius-control);
+  background: var(--color-information-soft);
+  color: var(--color-information);
+}
+
+.ask-icon[data-tone="pay"] {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.ask-form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: var(--space-16);
+}
+
+/* What the card is about: a name and its value on each line. */
+.ask-facts {
   margin: 0;
+  padding-inline: var(--space-12);
+  border-radius: var(--radius-card);
+  background: var(--color-subtle);
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
   overflow-wrap: anywhere;
 }
 
-.pay-facts dt {
+.ask-facts > div {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 1fr) minmax(0, 3fr);
+  gap: var(--space-12);
+  padding-block: var(--space-8);
+}
+
+.ask-facts > div + div {
+  border-block-start: 1px solid var(--color-separator);
+}
+
+.ask-facts dt {
+  color: var(--color-ink-muted);
+}
+
+.ask-facts dd {
+  margin: 0;
+}
+
+.ask-notes {
+  display: grid;
+  gap: var(--space-4);
   color: var(--color-ink-muted);
   font-size: var(--text-supporting-size);
   line-height: var(--text-supporting-line-height);
 }
 
-.pay-facts dd {
-  margin: 0;
+.ask-legend {
+  margin-block-end: var(--space-8);
 }
 
-.pay-facts .pay-total {
-  font-size: var(--text-section-title-size);
-  font-weight: var(--text-section-title-weight);
-  line-height: var(--text-section-title-line-height);
+.ask-kept {
+  display: grid;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ask-kept > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-12);
+  padding: var(--space-12);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-card);
+}
+
+.ask-kept > li > .grow {
+  flex-basis: 14rem;
+}
+
+.ask-routine {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
 }
 
 /* The answer on its way keeps its look and words, with a spinner (Clarity: a busy control keeps its variant). */
@@ -6817,16 +6879,6 @@ a.file-card:hover {
   inline-size: min(75rem, calc(100vw - 2 * var(--gutter-compact)));
 }
 
-/* The header wraps on a phone: the title on its own line, the buttons under it. */
-.screen-dialog .dialog-header {
-  flex-wrap: wrap;
-}
-
-.dialog.screen-dialog .dialog-header h2 {
-  flex-basis: 14rem;
-  overflow-wrap: normal;
-}
-
 .screen-title {
   display: inline-flex;
   flex-wrap: wrap;
@@ -6834,12 +6886,74 @@ a.file-card:hover {
   gap: var(--space-8);
 }
 
+/* Dark in both looks, as a screen that is off. */
+.screen-stage {
+  --stage: var(--color-ink);
+  --on-stage: var(--color-panel);
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--stage);
+  color: var(--on-stage);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .screen-stage {
+    --stage: var(--color-canvas);
+    --on-stage: var(--color-ink);
+  }
+}
+
+:root[data-theme="dark"] .screen-stage {
+  --stage: var(--color-canvas);
+  --on-stage: var(--color-ink);
+}
+
+/* Never so tall that the buttons under it leave the window, except in a low one, where it is as wide as it can be and
+   the window scrolls. */
 .screen-view {
   inline-size: 100%;
+  max-block-size: calc(100dvh - 14rem);
   aspect-ratio: 1280 / 800;
   overflow: hidden;
-  border: 1px solid var(--color-separator);
-  border-radius: var(--radius-control);
+}
+
+.screen-message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-12);
+  padding: var(--space-16);
+  overflow: auto;
+  text-align: center;
+}
+
+.screen-stage :focus-visible {
+  outline-color: var(--on-stage);
+}
+
+.screen-message > svg {
+  flex: none;
+}
+
+.screen-message a {
+  color: inherit;
+}
+
+.screen-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+}
+
+.screen-actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-8);
 }
 
 .screen-clipboard {
@@ -6852,10 +6966,6 @@ a.file-card:hover {
 }
 
 @media (max-width: 47.99rem) {
-  .dialog.screen-dialog .dialog-header h2 {
-    flex-basis: 100%;
-  }
-
   .screen-dialog {
     inline-size: 100vw;
     max-inline-size: 100vw;
@@ -6863,6 +6973,56 @@ a.file-card:hover {
     block-size: 100dvh;
     border-radius: 0;
     padding: var(--space-12);
+  }
+
+  .screen-dialog > .stack {
+    min-block-size: 100%;
+  }
+
+  .screen-stage {
+    display: grid;
+    flex: 1;
+    align-items: center;
+    min-block-size: 14rem;
+  }
+
+  .screen-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .screen-actions > .button {
+    flex: 1;
+  }
+}
+
+@media (max-height: 45rem) {
+  .screen-view {
+    max-block-size: none;
+  }
+
+  /* A message has no use for the room, and its button must be in view. */
+  .screen-stage:has(> .screen-message) > .screen-view {
+    max-block-size: max(12rem, calc(100dvh - 14rem));
+  }
+
+  .screen-bar {
+    --edge: var(--space-24);
+    position: sticky;
+    inset-block-end: calc(-1 * var(--edge));
+    margin-block-end: calc(-1 * var(--edge));
+    padding-block: var(--space-12) var(--edge);
+    background: var(--color-panel);
+  }
+
+  .screen-clipboard {
+    margin-block-start: var(--space-24);
+  }
+}
+
+@media (max-height: 45rem) and (max-width: 47.99rem) {
+  .screen-bar {
+    --edge: var(--space-12);
   }
 }
 

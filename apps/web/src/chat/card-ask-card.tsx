@@ -5,6 +5,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
 import { Button } from '../components/ui';
 import { answerAndReload, answerApproval } from './approval-card';
+import { AskEnd, AskFacts, AskShell, asQuestion } from './ask-shell';
 
 // The card before a payment card of the vault is filled in on a site: every time. When its security code is not saved,
 // the person types it here; it is typed into the site once and not kept.
@@ -55,65 +56,55 @@ export function CardAskCard({
 
   return (
     <li className="tool-line approval">
-      <section className="approval-card" aria-labelledby={`${ids}-title`}>
-        <form className="stack-8" onSubmit={submit} noValidate>
-          <div className="approval-head">
-            <CreditCard size={18} className="approval-icon" aria-hidden="true" />
-            <div className="approval-text">
-              <p className="approval-title" id={`${ids}-title`}>
-                <Trans
-                  i18nKey="chat.approval.title"
-                  values={{ name, action: call.approval.action }}
-                  components={{ name: <bdi /> }}
-                />
-              </p>
-              {call.approval.detail && <p className="supporting">{call.approval.detail}</p>}
-              <p className="supporting" dir="auto">
-                {t('chat.cardAsk.says', { name, reason })}
-              </p>
-              <p className="supporting">{t('chat.cardAsk.after', { name })}</p>
-            </div>
-          </div>
-          {cvc && (
-            <div className="field">
-              <label className="label" htmlFor={`${ids}-code`}>
-                {t('chat.cardAsk.cvc')}
-              </label>
-              <input
-                id={`${ids}-code`}
-                className="input vault-mono"
-                dir="ltr"
-                autoComplete="off"
-                inputMode="numeric"
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck={false}
-                maxLength={8}
-                value={code}
-                aria-describedby={`${ids}-hint`}
-                onChange={(event) => setCode(event.target.value)}
-              />
-              <p id={`${ids}-hint`} className="supporting">
-                {t('chat.cardAsk.hint', { host })}
-              </p>
-            </div>
-          )}
-          {error && (
-            <p className="field-error" role="alert">
-              {error}
+      <AskShell
+        id={`${ids}-title`}
+        icon={CreditCard}
+        tone="pay"
+        title={
+          <Trans
+            i18nKey="chat.approval.title"
+            values={{ action: asQuestion(call.approval.action) }}
+            components={{ action: <bdi /> }}
+          />
+        }
+        from={<Trans i18nKey="chat.approval.from" values={{ name }} components={{ name: <bdi /> }} />}
+        onSubmit={submit}
+      >
+        <AskFacts facts={[{ name: t('chat.cardAsk.reason', { name }), value: <span dir="auto">“{reason}”</span> }]} />
+        {call.approval.detail && <p>{call.approval.detail}</p>}
+        {cvc && (
+          <div className="field">
+            <label className="label" htmlFor={`${ids}-code`}>
+              {t('chat.cardAsk.cvc')}
+            </label>
+            <input
+              id={`${ids}-code`}
+              className="input vault-mono"
+              dir="ltr"
+              autoComplete="off"
+              inputMode="numeric"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              maxLength={8}
+              value={code}
+              aria-describedby={`${ids}-hint`}
+              onChange={(event) => setCode(event.target.value)}
+            />
+            <p id={`${ids}-hint`} className="supporting">
+              {t('chat.cardAsk.hint', { host })}
             </p>
-          )}
-          <p className="supporting">{t('chat.codeAsk.messageCounts')}</p>
-          <div className="approval-actions">
-            <Button type="submit" variant="primary" busy={busy === 'allow'} disabled={busy !== null}>
-              {t('chat.approval.allow')}
-            </Button>
-            <Button busy={busy === 'deny'} disabled={busy !== null} onClick={() => void notNow()}>
-              {t('chat.codeAsk.notNow')}
-            </Button>
           </div>
-        </form>
-      </section>
+        )}
+        <AskEnd error={error} notes={[t('chat.cardAsk.after', { name }), t('chat.codeAsk.messageCounts')]}>
+          <Button type="submit" variant="primary" busy={busy === 'allow'} disabled={busy !== null}>
+            {t('chat.approval.allow')}
+          </Button>
+          <Button busy={busy === 'deny'} disabled={busy !== null} onClick={() => void notNow()}>
+            {t('chat.codeAsk.notNow')}
+          </Button>
+        </AskEnd>
+      </AskShell>
     </li>
   );
 }
