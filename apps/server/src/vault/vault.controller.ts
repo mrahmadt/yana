@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
+  type SshTest,
+  SshTrustSchema,
   siteAddress,
   VAULT_HISTORY,
   VAULT_LIMIT,
@@ -36,8 +38,9 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import { ChatService } from '../chat/chat.service';
+import type { Config } from '../config';
 import type { Db } from '../db';
 import {
   approvals,
@@ -54,14 +57,15 @@ import {
 import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import type { SecretBox } from '../secret-box';
-import { DB, SECRET_BOX } from '../tokens';
+import { CONFIG, DB, SECRET_BOX } from '../tokens';
 import { addItem, columns, contactOf, sameLogin, usableBy, variableFree, variableTaken } from './add';
 import { recordEvent } from './events';
-import { type Prepared, pick, prepare, type Row, view } from './kinds';
+import { type Prepared, pick, prepare, type Row, type SshDetails, view } from './kinds';
 import { openValue, sealValue } from './seal';
+import { openSsh } from './ssh';
 import { VaultUnlocks } from './unlock.controller';
 
-const KINDS = ['apiKey', 'login', 'card', 'contact', 'variable', 'note'] as const;
+const KINDS = ['apiKey', 'ssh', 'login', 'card', 'contact', 'variable', 'note'] as const;
 
 @Controller('api/spaces/:spaceId/vault')
 @UseGuards(SignedInGuard)
@@ -71,6 +75,7 @@ export class VaultController {
     @Inject(SECRET_BOX) private readonly box: SecretBox,
     @Inject(VaultUnlocks) private readonly unlocks: VaultUnlocks,
     @Inject(ChatService) private readonly chat: ChatService,
+    @Inject(CONFIG) private readonly config: Config,
   ) {}
 
   // The person's own space, or 404: nobody else, the admin included, learns that a vault exists.
@@ -248,7 +253,12 @@ export class VaultController {
     const userId = await this.owner(request, spaceId);
     const row = await this.db.transaction(async (tx) => {
       const [old] = await tx
-        .select({ kind: vaultItems.kind, details: vaultItems.details, sealed: vaultItems.sealed })
+        .select({
+          kind: vaultItems.kind,
+          address: vaultItems.address,
+          details: vaultItems.details,
+          sealed: vaultItems.sealed,
+        })
         .from(vaultItems)
         .where(this.mine(userId, spaceId, id))
         .for('update');
@@ -448,7 +458,9 @@ export class VaultController {
           .delete(vaultItemAllows)
           .where(and(eq(vaultItemAllows.itemId, id), inArray(vaultItemAllows.assistantId, except)));
       if (!input.ask)
-        await tx.delete(vaultItemAllows).where(and(eq(vaultItemAllows.itemId, id), ne(vaultItemAllows.use, 'change')));
+        await tx
+          .delete(vaultItemAllows)
+          .where(and(eq(vaultItemAllows.itemId, id), notInArray(vaultItemAllows.use, ['change', 'run'])));
       await recordEvent(tx, id, 'access');
       return item;
     });
@@ -478,6 +490,49 @@ export class VaultController {
       )
       .returning({ use: vaultItemAllows.use });
     if (gone.length) await recordEvent(this.db, id, 'access');
+    return this.viewed(row);
+  }
+
+  // Connects to the server of an SSH key and signs in, without running anything.
+  @Post(':id/test')
+  @HttpCode(200)
+  async test(
+    @Req() request: AuthedRequest,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<SshTest> {
+    const userId = await this.owner(request, spaceId);
+    const [row] = await this.db
+      .select({ address: vaultItems.address, details: vaultItems.details, sealed: vaultItems.sealed })
+      .from(vaultItems)
+      .where(and(this.mine(userId, spaceId, id), eq(vaultItems.kind, 'ssh')));
+    if (!row) throw new NotFoundException('This item is no longer in the vault');
+    const opened = await openSsh(
+      { ...(row.details as SshDetails), host: row.address ?? '' },
+      JSON.parse(openValue(this.box, id, row.sealed)),
+      this.config.WEB_ALLOW_LOOPBACK === true,
+    );
+    if (opened.client) opened.close();
+    return opened.test;
+  }
+
+  // The person confirms that this is the identity of their server. From then on Yana signs in to no other.
+  @Put(':id/fingerprint')
+  async trust(
+    @Req() request: AuthedRequest,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: unknown,
+  ): Promise<VaultItem> {
+    const userId = await this.owner(request, spaceId);
+    const trusted = parseBody(SshTrustSchema, body);
+    const [row] = await this.db
+      .update(vaultItems)
+      .set({ details: sql`${vaultItems.details} || ${JSON.stringify(trusted)}::jsonb`, updatedAt: new Date() })
+      .where(and(this.mine(userId, spaceId, id), eq(vaultItems.kind, 'ssh')))
+      .returning(columns);
+    if (!row) throw new NotFoundException('This item is no longer in the vault');
+    await recordEvent(this.db, id, 'trusted');
     return this.viewed(row);
   }
 

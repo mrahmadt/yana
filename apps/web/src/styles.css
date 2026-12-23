@@ -6431,6 +6431,7 @@ a.file-card:hover {
 }
 
 .vault-icon[data-kind="apiKey"],
+.vault-icon[data-kind="ssh"],
 .vault-icon[data-kind="variable"] {
   background: var(--color-success-soft);
   color: var(--color-success);
@@ -6813,6 +6814,41 @@ a.file-card:hover {
 .vault-who > .stack-4 {
   flex: 1;
   min-inline-size: 0;
+}
+
+.ssh-ready {
+  display: flex;
+  gap: var(--space-12);
+}
+
+.ssh-ready > svg {
+  flex: none;
+  color: var(--color-success);
+}
+
+.ssh-ready > div {
+  min-inline-size: 0;
+}
+
+/* Fingerprints and commands are one long word. */
+.ssh-print {
+  overflow-wrap: anywhere;
+}
+
+.ask-command {
+  margin: 0;
+  padding: var(--space-12);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ssh-command {
+  margin: 0;
+  padding-inline: var(--space-12);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-card);
 }
 
 /* On a phone the title keeps its line with the buttons: the kind is said in the words under it. */

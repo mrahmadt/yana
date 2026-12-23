@@ -278,6 +278,12 @@ describe('the approval card', () => {
     expect(always).toContain('make any change with this key without asking, deleting included');
     const again = card({ call: { ...waiting, approval: { ...approval, again: true, vaultUse: 'change' } } });
     expect(again).toContain('You allowed changes with this key.');
+    // A command is shown as it is, also one that looks like JSON.
+    const run = card({
+      call: { ...waiting, approval: { ...approval, always: true, vaultUse: 'run', detail: '{"a":1}' } },
+    });
+    expect(run).toContain('dir="ltr">{&quot;a&quot;:1}</pre>');
+    expect(run).toContain('run any command on this server without asking');
   });
 
   it('shows an Always allowed call as allowed, not refused', () => {

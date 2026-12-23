@@ -12,6 +12,7 @@ import type { ComputersService } from '../computers/computers.service';
 import type { JobRow } from '../computers/jobs';
 import type { PayBook } from '../vault/payments';
 import { CARD_WORDS, type LoginFill, type LoginFills, vaultStep } from '../vault/tools';
+import { clean, cutOutput } from './cut-output';
 import type { RunTool, ToolOutcome } from './tools';
 
 const HOME = '/home/yana';
@@ -65,17 +66,6 @@ const short = (command: string) => {
   const line = command.trim().replace(/\s+/g, ' ');
   return clean(line.length > 80 ? `${line.slice(0, 79)}…` : line);
 };
-
-// Text that can be saved and sent as JSON: no NUL, and no half of a character left by a cut.
-const clean = (text: string) => text.replaceAll('\0', '').toWellFormed();
-
-// A long output keeps its start and, longer, its end, where errors usually are.
-export function cutOutput(text: string, max: number): string {
-  if (text.length <= max) return text;
-  const head = Math.floor(max * 0.4);
-  const tail = max - head;
-  return clean(`${text.slice(0, head)}\n[… ${text.length - head - tail} characters left out …]\n${text.slice(-tail)}`);
-}
 
 const MAX_COMMAND_BYTES = 100_000;
 const MAX_WRITE_BYTES = 100_000;

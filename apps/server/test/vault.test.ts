@@ -1,7 +1,10 @@
+import { networkInterfaces } from 'node:os';
+import ssh2 from 'ssh2';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SecretBox } from '../src/secret-box';
 import { createSetupLink } from '../src/setup/links';
 import { openValue } from '../src/vault/seal';
+import { makeKey, openSsh } from '../src/vault/ssh';
 import { totpCode } from '../src/vault/totp';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -735,5 +738,125 @@ describe('vault: API keys', () => {
     const [first, second] = await Promise.all([owner.post(home.path, notion), owner.post(home.path, notion)]);
     expect([first.status, second.status].sort()).toEqual([201, 409]);
     expect((await owner.get(home.path)).json.items).toHaveLength(1000);
+  });
+});
+
+describe('vault: SSH keys', () => {
+  // A server that accepts one public key for omar, with an identity that can change.
+  const sshServer = async () => {
+    const identity = () => ssh2.utils.generateKeyPairSync('ed25519').private;
+    let accepted = '';
+    const signedIn: string[] = [];
+    const listen = async (key: string, port = 0) => {
+      const server = new ssh2.Server({ hostKeys: [key] }, (client) => {
+        client
+          .on('authentication', (ctx) => {
+            const ours =
+              ctx.method === 'publickey' &&
+              ctx.username === 'omar' &&
+              accepted.includes(ctx.key.data.toString('base64'));
+            if (!ours) return ctx.reject(['publickey']);
+            if (ctx.signature) signedIn.push(ctx.username);
+            ctx.accept();
+          })
+          .on('error', () => {});
+      });
+      await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
+      return server;
+    };
+    let server = await listen(identity());
+    const { port } = server.address() as { port: number };
+    return {
+      port,
+      signedIn,
+      accept: (key: string) => {
+        accepted = key;
+      },
+      replace: async () => {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        server = await listen(identity(), port);
+      },
+      close: () => server.close(),
+    };
+  };
+
+  it('makes a key, tests it, and signs in only to the identity the person confirmed', async () => {
+    const home = await space('Servers');
+    const server = await sshServer();
+    const body = { kind: 'ssh', title: 'Web', address: '127.0.0.1', port: server.port, username: 'omar', make: true };
+    const added = await owner.post(home.path, body);
+    expect(added.status).toBe(201);
+    expect(added.json).toMatchObject({ kind: 'ssh', port: server.port, passphrase: false, fingerprint: null });
+    expect(added.json.publicKey).toMatch(/^ssh-ed25519 \S+ yana$/);
+    expect(JSON.stringify(added.json)).not.toContain('PRIVATE KEY');
+    const item = `${home.path}/${added.json.id}`;
+    const test = async () => (await owner.post(`${item}/test`)).json;
+
+    expect(await test()).toMatchObject({ result: 'refused' });
+    server.accept(added.json.publicKey);
+    const found = await test();
+    expect(found).toMatchObject({ result: 'new', type: 'ssh-ed25519' });
+    expect((await owner.put(`${item}/fingerprint`, { fingerprint: 'mine' })).status).toBe(400);
+    expect((await other.post(`${item}/test`)).status).toBe(404);
+    expect((await other.put(`${item}/fingerprint`, { fingerprint: found.fingerprint })).status).toBe(404);
+    const trusted = await owner.put(`${item}/fingerprint`, { fingerprint: found.fingerprint });
+    expect(trusted.json.fingerprint).toBe(found.fingerprint);
+    expect((await test()).result).toBe('ok');
+
+    const before = server.signedIn.length;
+    await server.replace();
+    expect(await test()).toMatchObject({ result: 'changed' });
+    expect(server.signedIn.length).toBe(before);
+
+    // An edit keeps the key and the identity; another port is another server.
+    const { make: _, ...kept } = body;
+    const edited = await owner.patch(item, { ...kept, title: 'Web server' });
+    expect(edited.json).toMatchObject({ publicKey: added.json.publicKey, fingerprint: found.fingerprint });
+    expect((await owner.patch(item, { ...kept, port: 2222 })).json.fingerprint).toBeNull();
+    server.close();
+  });
+
+  it('takes a key with a passphrase, says what is wrong with others, and shows it only after Confirm it’s you', async () => {
+    const home = await space('Own keys');
+    const pair = ssh2.utils.generateKeyPairSync('ed25519', {
+      passphrase: 'open sesame',
+      cipher: 'aes256-ctr',
+      rounds: 4,
+    });
+    const body = { kind: 'ssh', title: 'Box', address: 'box.example.com', username: 'omar' };
+    const said = async (more: object) => (await owner.post(home.path, { ...body, ...more })).json.message;
+    expect(await said({})).toContain('Paste the private key');
+    expect(await said({ key: 'hello' })).toContain('not a private SSH key');
+    expect(await said({ key: pair.public })).toContain('public key');
+    expect(await said({ key: pair.private })).toContain('has a passphrase');
+    expect(await said({ key: pair.private, passphrase: 'no' })).toContain('not the passphrase');
+    expect(await said({ key: pair.private, passphrase: 'open sesame', address: 'omar@box' })).toContain('Enter only');
+    const added = await owner.post(home.path, {
+      ...body,
+      key: pair.private.replace(/\n/g, '\r\n'),
+      passphrase: 'open sesame',
+    });
+    expect(added.json).toMatchObject({ passphrase: true, port: 22 });
+    expect(pair.public).toContain(added.json.publicKey.split(' ')[1]);
+    const value = `${home.path}/${added.json.id}/value`;
+    await owner.request('DELETE', '/api/vault/unlock');
+    expect((await owner.post(value, { for: 'show' })).status).toBe(403);
+    await owner.post('/api/vault/unlock', { password: 'correct horse 1' });
+    expect((await owner.post(value, { for: 'show' })).json.value.trim()).toBe(pair.private.trim());
+    expect((await owner.post(value, { for: 'copy', field: 'passphrase' })).json.value).toBe('open sesame');
+  });
+
+  it('never reaches Yana’s own machine or internal network', async () => {
+    const { key } = makeKey();
+    const own = Object.values(networkInterfaces())
+      .flatMap((list) => list ?? [])
+      .find((each) => !each.internal && each.family === 'IPv4')?.address;
+    for (const host of ['127.0.0.1', 'localhost', '::1', '::ffff:127.0.0.1', '169.254.169.254', '0.0.0.0', own ?? ''])
+      expect((await openSsh({ host, port: 22, username: 'x', fingerprint: null }, { key }, false)).test).toEqual({
+        result: 'notAllowed',
+      });
+    expect(
+      (await openSsh({ host: 'no.such.invalid', port: 22, username: 'x', fingerprint: null }, { key }, false)).test,
+    ).toEqual({ result: 'notFound' });
   });
 });

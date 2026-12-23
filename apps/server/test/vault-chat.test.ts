@@ -1,9 +1,11 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ChatMessage } from '@app/contracts';
+import ssh2 from 'ssh2';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createSetupLink } from '../src/setup/links';
 import { VaultReminders } from '../src/vault/reminders';
+import { openSsh, runSsh } from '../src/vault/ssh';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
 // The assistant reads with a saved API key: the server sends the request with the key, and the model never sees it.
@@ -893,5 +895,217 @@ describe('vault: the assistant reads with a key', () => {
     await owner.post(`/api/chats/${chat}/messages`, { text: 'Hi' });
     await vi.waitFor(() => expect(ai.requests.at(-1)?.messages.at(-1)?.content).toContain('Hi'), { timeout: 15_000 });
     expect(JSON.stringify(ai.requests.at(-1))).not.toContain('Wi-Fi');
+  });
+});
+
+// A server that takes every key and answers commands as told; `wait` runs until it is ended.
+async function startSsh() {
+  const state = { commands: [] as string[], signals: [] as string[] };
+  const server = new ssh2.Server({ hostKeys: [ssh2.utils.generateKeyPairSync('ed25519').private] }, (client) => {
+    client
+      .on('authentication', (ctx) => (ctx.method === 'publickey' ? ctx.accept() : ctx.reject(['publickey'])))
+      .on('error', () => {})
+      .on('session', (accept) => {
+        accept().on('exec', (accepted, _reject, { command }) => {
+          state.commands.push(command);
+          const stream = accepted();
+          if (command === 'wait') return void stream.write('started\n');
+          if (command === 'drop') return void client.end();
+          stream.write(command === 'big' ? `first${'x'.repeat(600_000)}last` : `out of ${command}\n`);
+          stream.stderr.write(command === 'leak' ? leak.value : 'a warning\n');
+          stream.exit(command === 'fail' ? 3 : 0);
+          stream.end();
+        });
+      });
+  });
+  const leak = { value: '' };
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return Object.assign(state, { port: (server.address() as AddressInfo).port, leak, close: () => server.close() });
+}
+
+describe('vault: running commands with an SSH key', () => {
+  let ssh: Awaited<ReturnType<typeof startSsh>>;
+  beforeAll(async () => {
+    ssh = await startSsh();
+  });
+  afterAll(() => ssh?.close());
+  const machine = async (title: string, ready = true) => {
+    const body = { kind: 'ssh', title, address: '127.0.0.1', port: ssh.port, username: 'omar', make: true };
+    const id = (await owner.post(vault, body)).json.id as string;
+    if (ready) {
+      const { fingerprint } = (await owner.post(`${vault}/${id}/test`)).json;
+      expect((await owner.put(`${vault}/${id}/fingerprint`, { fingerprint })).status).toBe(200);
+    }
+    return id;
+  };
+  const run = (server: string, command: string) => ({ calls: [{ name: 'server_run', args: { server, command } }] });
+  const answer = (id: string, decision: string) => owner.post(`/api/approvals/${id}`, { decision });
+
+  it('runs a command only after Allow on a card that shows it whole, and never shows the key', async () => {
+    const id = await machine('Web');
+    const chat = await newChat('Runner');
+    const command = `df -h && echo ${'long '.repeat(200)}end`;
+    ai.script.push({ calls: [{ name: 'vault_list', args: {} }] }, run(id, command), { text: 'Fine.' });
+    const reply = await chat.send('Is the disk of my web server full?');
+    const card = await chat.card(reply);
+    expect(ssh.commands).not.toContain(command);
+    expect(card).toMatchObject({ always: true, vaultUse: 'run', detail: command });
+    expect(card.action).toBe(`run a command on Web (omar@127.0.0.1 port ${ssh.port})`);
+    expect((await answer(card.id, 'allow')).status).toBe(204);
+    const done = await chat.ended(reply);
+    expect(ssh.commands.filter((one) => one === command)).toHaveLength(1);
+    expect(done.tools.at(-1)).toMatchObject({ status: 'done', summary: 'Ran a command on Web' });
+    expect(toolText()).toContain('a warning');
+    expect(toolText()).toContain('"exitCode":0');
+    expect(JSON.stringify(ai.requests)).not.toContain('PRIVATE KEY');
+    const history = (await owner.get(`${vault}/${id}/history`)).json;
+    expect(history[0].field).toMatch(/^Runner: df -h/);
+
+    ai.script.push(run(id, 'rm -rf /srv'), { text: 'Not done.' });
+    const second = await chat.send('Clean up.');
+    expect((await answer((await chat.card(second)).id, 'deny')).status).toBe(204);
+    await chat.ended(second);
+    expect(ssh.commands).not.toContain('rm -rf /srv');
+  });
+
+  it('gives the exit code, cuts a long output in its middle, and takes the key out of it', async () => {
+    const id = await machine('Odd');
+    await owner.post('/api/vault/unlock', { password: 'correct horse 1' });
+    ssh.leak.value = (await owner.post(`${vault}/${id}/value`, { for: 'show' })).json.value;
+    const secret = ssh.leak.value.split('\n')[2] as string;
+    expect(secret.length).toBeGreaterThan(40);
+    const chat = await newChat('Odd runner');
+    expect((await owner.put('/api/me/approvals', { mode: 'never' })).status).toBe(204);
+    try {
+      ai.script.push(run(id, 'fail'), run(id, 'big'), run(id, 'leak'), { text: 'Seen.' });
+      const reply = await chat.ask('Run all three.');
+      expect(reply.tools.map((one) => one.summary)).toEqual([
+        'A command on Odd ended with code 3',
+        'Ran a command on Odd',
+        'Ran a command on Odd',
+      ]);
+      expect(toolText()).toContain('characters left out');
+      expect(toolText()).toContain('last');
+      expect(toolText()).toContain('[hidden]');
+      expect(toolText()).not.toContain(secret);
+      // Invisible characters are refused, not run.
+      ai.script.push(run(id, 'ls \u202e fr- mr'), { text: 'No.' });
+      await chat.ask('Again.');
+      expect(toolText()).toContain('invisible characters');
+      expect(ssh.commands.some((one) => one.includes('\u202e'))).toBe(false);
+    } finally {
+      await owner.put('/api/me/approvals', { mode: 'ask' });
+    }
+  });
+
+  it('offers no key kept from the assistant, runs nothing before the server is confirmed, or after a change', async () => {
+    const chat = await newChat('Kept');
+    const id = await machine('New box', false);
+    ai.script.push(run(id, 'uptime'), { text: 'Not ready.' });
+    await chat.ask('How is my new box?');
+    expect(toolText()).toContain('test the connection');
+
+    const ready = await machine('Moving');
+    ai.script.push(run(ready, 'moved'), { text: 'Changed.' });
+    const reply = await chat.send('Check it.');
+    const card = await chat.card(reply);
+    await owner.patch(`${vault}/${ready}`, { title: 'Moving', address: '127.0.0.1', port: ssh.port, username: 'root' });
+    await answer(card.id, 'allow');
+    await chat.ended(reply);
+    expect(toolText()).toContain('settings changed');
+    expect(ssh.commands).not.toContain('moved');
+
+    const items = (await owner.get(vault)).json.items as { id: string; kind: string }[];
+    for (const one of items.filter((each) => each.kind === 'ssh'))
+      await owner.put(`${vault}/${one.id}/access`, { except: [chat.assistantId], ask: false });
+    ai.script.push({ text: 'None.' });
+    await chat.ask('Which servers?');
+    expect(ai.requests.at(-1)?.tools?.map((one) => one.function.name)).not.toContain('server_run');
+  });
+
+  it('stops asking after Always allow, but asks again after an output; Auto checks the whole command', async () => {
+    const id = await machine('Trusted');
+    const chat = await newChat('Truster');
+    ai.script.push(run(id, 'first'), { text: 'One.' });
+    const one = await chat.send('First.');
+    await answer((await chat.card(one)).id, 'always');
+    await chat.ended(one);
+    ai.script.push(run(id, 'second'), run(id, 'third'), { text: 'Three.' });
+    const two = await chat.send('Second and third.');
+    const again = await chat.card(two);
+    expect(ssh.commands).toContain('second');
+    expect(again).toMatchObject({ again: true, detail: 'third' });
+    await answer(again.id, 'allow');
+    await chat.ended(two);
+    // Saving who may use it keeps Always allow, and taking it back works.
+    await owner.put(`${vault}/${id}/access`, { except: [], ask: false });
+    expect((await owner.get(`${vault}/${id}`)).json.always).toEqual([{ assistantId: chat.assistantId, use: 'run' }]);
+    expect((await owner.request('DELETE', `${vault}/${id}/always/${chat.assistantId}/run`)).json.always).toEqual([]);
+
+    const defaults = (await owner.get('/api/ai/defaults')).json.defaults;
+    await owner.put('/api/ai/defaults', { ...defaults, judgeModel: defaults.assistantModel });
+    await owner.put('/api/me/approvals', { mode: 'auto' });
+    try {
+      ai.verdict = 'yes';
+      ai.script.push(run(id, 'uptime -p'), { text: 'Up.' });
+      await chat.ask('How long is my server up?');
+      expect(ssh.commands).toContain('uptime -p');
+      expect(ai.checks.at(-1)).toContain('uptime -p');
+    } finally {
+      ai.verdict = 'no';
+      await owner.put('/api/me/approvals', { mode: 'ask' });
+      await owner.put('/api/ai/defaults', defaults);
+    }
+  });
+
+  it('ends a command at its time limit or when stopped, and says when the connection broke', async () => {
+    const { key } = { key: ssh2.utils.generateKeyPairSync('ed25519').private };
+    const to = { host: '127.0.0.1', port: ssh.port, username: 'omar', fingerprint: null };
+    const go = async (command: string, signal = new AbortController().signal, limit = 5_000) => {
+      const opened = await openSsh(to, { key }, true);
+      if (!opened.client) throw new Error(opened.test.result);
+      return runSsh(opened.client, command, signal, limit).finally(opened.close);
+    };
+    expect(await go('wait', undefined, 300)).toEqual({ output: 'started\n', code: null, end: 'time' });
+    const stopping = new AbortController();
+    setTimeout(() => stopping.abort(), 200);
+    expect(await go('wait', stopping.signal)).toMatchObject({ code: null, end: 'stopped' });
+    expect(await go('drop')).toMatchObject({ code: null, end: 'lost' });
+  });
+});
+
+describe('vault: commands in a routine', () => {
+  it('asks with a card in the chat, and runs after Allow', async () => {
+    const ssh = await startSsh();
+    const body = { kind: 'ssh', title: 'Nightly', address: '127.0.0.1', port: ssh.port, username: 'omar', make: true };
+    const id = (await owner.post(vault, body)).json.id as string;
+    const { fingerprint } = (await owner.post(`${vault}/${id}/test`)).json;
+    await owner.put(`${vault}/${id}/fingerprint`, { fingerprint });
+    const chat = await newChat('Night watch');
+    const path = `/api/assistants/${chat.assistantId}/routines`;
+    const made = await owner.post(path, { kind: 'work', name: 'Disk', message: 'Check the disk of Nightly.' });
+    ai.script.push({ calls: [{ name: 'server_run', args: { server: id, command: 'df' } }] }, { text: 'Half full.' });
+    expect((await owner.post(`${path}/${made.json.id}/runs`)).status).toBe(201);
+    const waiting = await vi.waitFor(
+      async () => {
+        const { messages } = (await owner.get(`/api/assistants/${chat.assistantId}/chat`)).json;
+        const card = (messages as ChatMessage[])
+          .flatMap((one) => one.tools ?? [])
+          .find((one) => one.status === 'waiting');
+        if (!card?.approval) throw new Error('No card yet');
+        return card.approval;
+      },
+      { timeout: 15_000 },
+    );
+    expect(waiting).toMatchObject({ vaultUse: 'run', detail: 'df' });
+    expect(ssh.commands).toEqual([]);
+    await owner.post(`/api/approvals/${waiting.id}`, { decision: 'allow' });
+    await vi.waitFor(() => expect(ssh.commands).toEqual(['df']), { timeout: 15_000 });
+    await vi.waitFor(
+      async () =>
+        expect((await owner.get(`${path}/${made.json.id}/runs`)).json[0]).toMatchObject({ status: 'complete' }),
+      { timeout: 15_000 },
+    );
+    ssh.close();
   });
 });
