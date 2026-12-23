@@ -11,6 +11,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
 import { NO_FILL } from '../app/vault-parts';
 import { Button, Field } from '../components/ui';
+import { AskEnd, AskShell } from './ask-shell';
 
 type Typed = Record<string, string | boolean | string[]>;
 
@@ -96,143 +97,133 @@ export function QuestionCard({
 
   return (
     <li className="tool-line approval">
-      <section className="approval-card" aria-labelledby={`${ids}-title`}>
-        <form className="stack" onSubmit={submit} noValidate autoComplete="off">
-          <div className="approval-head">
-            <MessageCircleQuestion size={18} className="approval-icon" aria-hidden="true" />
-            <div className="approval-text">
-              <p className="approval-title" id={`${ids}-title`}>
-                <Trans
-                  i18nKey="chat.question.title"
-                  values={{ server: question.server }}
-                  components={{ server: <bdi /> }}
-                />
-              </p>
-              {question.message && <p dir="auto">{question.message}</p>}
-              <p className="supporting">{t(question.url ? 'chat.question.pageText' : 'chat.question.formText')}</p>
-              <p className="supporting">{t('chat.question.noPasswords')}</p>
-              <p className="supporting">
-                {t(question.held ? 'chat.question.waitsShort' : 'chat.question.messageCounts')}
-              </p>
-            </div>
-          </div>
-          {question.url && (
-            <p>
-              <a className="button" href={question.url} target="_blank" rel="noopener noreferrer">
-                <ExternalLink size={16} aria-hidden="true" />
-                {t('chat.question.open', { host: URL.parse(question.url)?.host ?? question.url })}
-              </a>
-            </p>
-          )}
-          {fields.map((field) => {
-            const value = typed[field.name];
-            const label = field.required ? field.label : t('chat.question.optional', { label: field.label });
-            const problem = problemOf(field);
-            if (field.kind === 'yesno')
-              return (
-                <div key={field.name} className="field">
-                  <label className="check">
+      <AskShell
+        id={`${ids}-title`}
+        icon={MessageCircleQuestion}
+        title={
+          <Trans i18nKey="chat.question.title" values={{ server: question.server }} components={{ server: <bdi /> }} />
+        }
+        from={t('chat.question.noPasswords')}
+        onSubmit={submit}
+      >
+        {question.message && <p dir="auto">{question.message}</p>}
+        {question.url && (
+          <p>
+            <a className="button" href={question.url} target="_blank" rel="noopener noreferrer">
+              <ExternalLink size={16} aria-hidden="true" />
+              {t('chat.question.open', { host: URL.parse(question.url)?.host ?? question.url })}
+            </a>
+          </p>
+        )}
+        {fields.map((field) => {
+          const value = typed[field.name];
+          const label = field.required ? field.label : t('chat.question.optional', { label: field.label });
+          const problem = problemOf(field);
+          if (field.kind === 'yesno')
+            return (
+              <div key={field.name} className="field">
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={value === true}
+                    disabled={busy !== null}
+                    onChange={(event) => set(field.name, event.target.checked)}
+                  />
+                  <bdi>{field.label}</bdi>
+                </label>
+                {field.hint && <p className="supporting">{field.hint}</p>}
+              </div>
+            );
+          if (field.kind === 'choices')
+            return (
+              <fieldset key={field.name} className="plain-fieldset stack-8" disabled={busy !== null}>
+                <legend className="label">{label}</legend>
+                {field.options?.map((option) => (
+                  <label key={option.value} className="check">
                     <input
                       type="checkbox"
-                      checked={value === true}
-                      disabled={busy !== null}
-                      onChange={(event) => set(field.name, event.target.checked)}
+                      checked={Array.isArray(value) && value.includes(option.value)}
+                      onChange={(event) =>
+                        set(
+                          field.name,
+                          (field.options ?? [])
+                            .map((each) => each.value)
+                            .filter((each) =>
+                              each === option.value
+                                ? event.target.checked
+                                : Array.isArray(value) && value.includes(each),
+                            ),
+                        )
+                      }
                     />
-                    <bdi>{field.label}</bdi>
+                    <bdi>{option.label}</bdi>
                   </label>
-                  {field.hint && <p className="supporting">{field.hint}</p>}
-                </div>
-              );
-            if (field.kind === 'choices')
-              return (
-                <fieldset key={field.name} className="plain-fieldset stack-8" disabled={busy !== null}>
-                  <legend className="label">{label}</legend>
-                  {field.options?.map((option) => (
-                    <label key={option.value} className="check">
-                      <input
-                        type="checkbox"
-                        checked={Array.isArray(value) && value.includes(option.value)}
-                        onChange={(event) =>
-                          set(
-                            field.name,
-                            (field.options ?? [])
-                              .map((each) => each.value)
-                              .filter((each) =>
-                                each === option.value
-                                  ? event.target.checked
-                                  : Array.isArray(value) && value.includes(each),
-                              ),
-                          )
-                        }
-                      />
-                      <bdi>{option.label}</bdi>
-                    </label>
-                  ))}
-                  {field.hint && <p className="supporting">{field.hint}</p>}
-                  {problem && <p className="field-error">{problem}</p>}
-                </fieldset>
-              );
-            return (
-              <Field key={field.name} label={label} hint={field.hint} error={problem}>
-                {(props) =>
-                  field.kind === 'choice' ? (
-                    <select
-                      {...props}
-                      className="select"
-                      disabled={busy !== null}
-                      value={String(value ?? '')}
-                      onChange={(event) => set(field.name, event.target.value)}
-                    >
-                      <option value="">{t('chat.question.choose')}</option>
-                      {field.options?.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      {...props}
-                      {...NO_FILL}
-                      className="input"
-                      dir="auto"
-                      type={field.kind === 'number' ? 'number' : field.format ? INPUT_TYPES[field.format] : 'text'}
-                      step={field.kind === 'number' && !field.integer ? 'any' : undefined}
-                      maxLength={5_000}
-                      disabled={busy !== null}
-                      value={String(value ?? '')}
-                      onChange={(event) => set(field.name, event.target.value)}
-                    />
-                  )
-                }
-              </Field>
+                ))}
+                {field.hint && <p className="supporting">{field.hint}</p>}
+                {problem && <p className="field-error">{problem}</p>}
+              </fieldset>
             );
-          })}
-          {error && (
-            <p className="field-error" role="alert">
-              {error}
-            </p>
+          return (
+            <Field key={field.name} label={label} hint={field.hint} error={problem}>
+              {(props) =>
+                field.kind === 'choice' ? (
+                  <select
+                    {...props}
+                    className="select"
+                    disabled={busy !== null}
+                    value={String(value ?? '')}
+                    onChange={(event) => set(field.name, event.target.value)}
+                  >
+                    <option value="">{t('chat.question.choose')}</option>
+                    {field.options?.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    {...props}
+                    {...NO_FILL}
+                    className="input"
+                    dir="auto"
+                    type={field.kind === 'number' ? 'number' : field.format ? INPUT_TYPES[field.format] : 'text'}
+                    step={field.kind === 'number' && !field.integer ? 'any' : undefined}
+                    maxLength={5_000}
+                    disabled={busy !== null}
+                    value={String(value ?? '')}
+                    onChange={(event) => set(field.name, event.target.value)}
+                  />
+                )
+              }
+            </Field>
+          );
+        })}
+        <AskEnd
+          error={error}
+          notes={[
+            t(question.url ? 'chat.question.pageText' : 'chat.question.formText'),
+            t(question.held ? 'chat.question.waitsShort' : 'chat.question.messageCounts'),
+          ]}
+        >
+          <Button variant="primary" type="submit" busy={busy === 'accept'} disabled={busy !== null}>
+            {t(question.url ? 'chat.question.done' : 'chat.question.send')}
+          </Button>
+          <Button busy={busy === 'decline'} disabled={busy !== null} onClick={() => void answer('decline')}>
+            {t('chat.question.decline')}
+          </Button>
+          {question.fields && (
+            <Button
+              variant="quiet"
+              busy={busy === 'cancel'}
+              disabled={busy !== null}
+              onClick={() => void answer('cancel')}
+            >
+              {t('common.cancel')}
+            </Button>
           )}
-          <div className="approval-actions">
-            <Button variant="primary" type="submit" busy={busy === 'accept'} disabled={busy !== null}>
-              {t(question.url ? 'chat.question.done' : 'chat.question.send')}
-            </Button>
-            <Button busy={busy === 'decline'} disabled={busy !== null} onClick={() => void answer('decline')}>
-              {t('chat.question.decline')}
-            </Button>
-            {question.fields && (
-              <Button
-                variant="quiet"
-                busy={busy === 'cancel'}
-                disabled={busy !== null}
-                onClick={() => void answer('cancel')}
-              >
-                {t('common.cancel')}
-              </Button>
-            )}
-          </div>
-        </form>
-      </section>
+        </AskEnd>
+      </AskShell>
     </li>
   );
 }

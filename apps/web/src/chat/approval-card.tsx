@@ -4,6 +4,7 @@ import { createContext, useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
 import { Button } from '../components/ui';
+import { AskDetail, AskEnd, AskShell, asQuestion } from './ask-shell';
 
 // What a card needs from the chat it is in: the assistant's name, and reading the chat again.
 export const Approvals = createContext<{
@@ -69,40 +70,33 @@ export function ApprovalCard({
   };
   return (
     <li className="tool-line approval">
-      <section className="approval-card" aria-labelledby={titleId}>
-        <div className="approval-head">
-          <Hand size={18} className="approval-icon" aria-hidden="true" />
-          <div className="approval-text">
-            <p className="approval-title" id={titleId}>
-              <Trans
-                i18nKey="chat.approval.title"
-                values={{ name, action: call.approval.action }}
-                components={{ name: <bdi /> }}
-              />
-            </p>
-            {call.approval.detail && <p className="supporting">{call.approval.detail}</p>}
-            {call.approval.unsure && <p className="supporting">{t('chat.approval.unsure')}</p>}
-            {call.approval.again && (
-              <p className="supporting">
-                {t(call.approval.vaultUse ? 'chat.approval.vaultAgain' : 'chat.approval.again')}
-              </p>
-            )}
-            {call.approval.always && (
-              <p className="supporting">
-                {call.approval.vaultUse
-                  ? t(`chat.approval.vault.${call.approval.vaultUse}`, { name })
-                  : t('chat.approval.alwaysText')}
-              </p>
-            )}
-            <p className="supporting">{t('chat.approval.messageCounts')}</p>
-          </div>
-        </div>
-        {error && (
-          <p className="field-error" role="alert">
-            {error}
-          </p>
+      <AskShell
+        id={titleId}
+        icon={Hand}
+        title={
+          <Trans
+            i18nKey="chat.approval.title"
+            values={{ action: asQuestion(call.approval.action) }}
+            components={{ action: <bdi /> }}
+          />
+        }
+        from={<Trans i18nKey="chat.approval.from" values={{ name }} components={{ name: <bdi /> }} />}
+      >
+        {call.approval.detail && <AskDetail detail={call.approval.detail} />}
+        {call.approval.unsure && <p className="supporting">{t('chat.approval.unsure')}</p>}
+        {call.approval.again && (
+          <p className="supporting">{t(call.approval.vaultUse ? 'chat.approval.vaultAgain' : 'chat.approval.again')}</p>
         )}
-        <div className="approval-actions">
+        <AskEnd
+          error={error}
+          notes={[
+            call.approval.always &&
+              (call.approval.vaultUse
+                ? t(`chat.approval.vault.${call.approval.vaultUse}`, { name })
+                : t('chat.approval.alwaysText')),
+            t('chat.approval.messageCounts'),
+          ]}
+        >
           <Button
             variant="primary"
             busy={busy === 'allow'}
@@ -119,8 +113,8 @@ export function ApprovalCard({
           <Button busy={busy === 'deny'} disabled={busy !== null} onClick={() => void answer('deny')}>
             {t('chat.approval.deny')}
           </Button>
-        </div>
-      </section>
+        </AskEnd>
+      </AskShell>
     </li>
   );
 }

@@ -4,6 +4,7 @@ import { createContext, useContext, useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Button } from '../components/ui';
 import { answerAndReload } from './approval-card';
+import { AskEnd, AskShell } from './ask-shell';
 
 // Opens the assistant's screen panel from the chat; with `needsYou`, in control, with I'm done as its main button, which
 // answers the card: with Allow, or `decision`.
@@ -41,20 +42,12 @@ export function NeedsYouCard({
   };
   return (
     <li className="tool-line approval">
-      <section className="approval-card" aria-labelledby={titleId}>
-        <div className="approval-head">
-          <Monitor size={18} className="approval-icon" aria-hidden="true" />
-          <div className="approval-text">
-            <p className="approval-title" id={titleId}>
-              <Trans i18nKey="chat.needsYou.title" values={{ name }} components={{ name: <bdi /> }} />
-            </p>
-            {reason && (
-              <p className="supporting" dir="auto">
-                {reason}
-              </p>
-            )}
-          </div>
-        </div>
+      <AskShell
+        id={titleId}
+        icon={Monitor}
+        title={<Trans i18nKey="chat.needsYou.title" values={{ name }} components={{ name: <bdi /> }} />}
+        from={reason}
+      >
         {shot && (
           <a href={`/api/screen-pictures/${shot}`} target="_blank" rel="noreferrer" className="screen-shot">
             <img
@@ -65,13 +58,7 @@ export function NeedsYouCard({
             />
           </a>
         )}
-        <p className="supporting">{t('chat.needsYou.messageCounts')}</p>
-        {error && (
-          <p className="field-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="approval-actions">
+        <AskEnd error={error} notes={[t('chat.needsYou.messageCounts')]}>
           {openScreen && (
             <Button
               variant="primary"
@@ -88,8 +75,8 @@ export function NeedsYouCard({
           <Button busy={busy === 'deny'} disabled={busy !== null} onClick={() => void answer('deny')}>
             {t('chat.needsYou.skip')}
           </Button>
-        </div>
-      </section>
+        </AskEnd>
+      </AskShell>
     </li>
   );
 }
