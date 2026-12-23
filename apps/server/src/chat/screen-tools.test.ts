@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ScreenAction, ScreenAnswer } from '../computers/client';
 import type { ComputersService, WorkState } from '../computers/computers.service';
 import { computerGuide, computerTools } from './computer-tools';
+import { NO_LIMITS } from './no-limits.test-helper';
 
 // The screen tools and Needs you against a computers service in memory: what they send, and what the model and the
 // page get.
@@ -26,6 +27,7 @@ function setup(answers: { answer: ScreenAnswer; handedBack?: boolean }[], screen
     },
   } as unknown as ComputersService;
   const tools = computerTools({
+    payments: NO_LIMITS,
     computers,
     assistantId: 'a',
     workflowId: 'w',

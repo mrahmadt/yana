@@ -2952,6 +2952,53 @@ export default interface Resources {
         "theText": "the text",
         "titleHint": "A name you’ll know it by, such as “Home Wi-Fi”."
       },
+      "payments": {
+        "by": "{{name}} · {{at}}",
+        "change": "Change",
+        "deleted": "A deleted assistant",
+        "each": "Up to {{amount}} for one purchase.",
+        "eachTitle": "Up to {{amount}} for one purchase",
+        "empty": "No payments yet. Each press that pays is listed here.",
+        "form": {
+          "amountMissing": "Enter at least one amount.",
+          "choose": "Choose a currency",
+          "currency": "Currency",
+          "currencyMissing": "Choose a currency.",
+          "each": "Limit for one purchase",
+          "empty": "Leave it empty for no such limit.",
+          "notAmount": "Enter an amount, such as 500.",
+          "period": "For each",
+          "periods": {
+            "day": "Day",
+            "month": "Month",
+            "week": "Week, from Sunday"
+          },
+          "remove": "Remove the limit",
+          "rule": "While a limit is set, a payment in another currency, or with a total that Yana can’t read, is refused too.",
+          "title": "Spending limit",
+          "total": "Limit for all payments"
+        },
+        "intro": "Your assistants ask you in the chat before each press that pays.",
+        "loadFailed": "Couldn’t load the payments. Check your connection and try again.",
+        "more": "More actions for the payment on {{site}}",
+        "none": "No spending limit",
+        "noneHint": "Set one to refuse a payment over an amount before it reaches you.",
+        "recent": "Recent payments",
+        "remove": "Remove",
+        "removeBody": "Do this when it did not go through. It leaves this list and no longer counts for your limit. It does not cancel or refund anything.",
+        "removeTitle": "Remove this payment?",
+        "resets": "Starts again on {{date}}.",
+        "set": "Set a limit",
+        "showAll": "Show all {{count}}",
+        "showLess": "Show fewer",
+        "title": "Payments",
+        "unknown": "Total not read",
+        "used": {
+          "day": "{{used}} of {{total}} used today",
+          "month": "{{used}} of {{total}} used this month",
+          "week": "{{used}} of {{total}} used this week"
+        }
+      },
       "problems": {
         "addressHasExtras": "Use the address without a user name, a password, ? or #.",
         "addressMissing": "Enter the address of the service.",

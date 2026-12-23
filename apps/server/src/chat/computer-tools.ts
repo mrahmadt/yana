@@ -10,6 +10,7 @@ import {
 } from '../computers/client';
 import type { ComputersService } from '../computers/computers.service';
 import type { JobRow } from '../computers/jobs';
+import type { PayBook } from '../vault/payments';
 import { CARD_WORDS, type LoginFill, type LoginFills, vaultStep } from '../vault/tools';
 import type { RunTool, ToolOutcome } from './tools';
 
@@ -181,6 +182,8 @@ export function computerTools(options: {
   hide: (text: string) => string;
   // The vault's logins, for fill_login steps; absent where the vault's tools are not offered.
   logins?: LoginFills;
+  // The space's limits on payments, and its list of them.
+  payments: PayBook;
   // The vault's variables for a command, read as it starts; their values are hidden in the reply from then on.
   env?: () => Promise<Record<string, string>>;
   // Commands that go on in the background; absent, a command is ended at its time limit.
@@ -1039,6 +1042,14 @@ export function computerTools(options: {
               const filledCard = steps.some((step, index) => index <= completed && fills.get(step)?.card);
               const card = filledCard && { cardOn: hostOf(answer.url) };
               const paying = sent[completed];
+              const refusal = answer.payment && (await options.payments.refusal(answer.payment));
+              if (answer.payment && refusal)
+                return {
+                  output: { completed, notDone: refusal.error, ...pageOutput(answer) },
+                  status: 'failed',
+                  summary: `Didn’t pay on ${hostOf(answer.payment.url || answer.url)}: ${clean(refusal.line)}`,
+                  ...card,
+                };
               if (answer.payment && paying)
                 return {
                   output: {
@@ -1157,11 +1168,28 @@ export function computerTools(options: {
         const { payment, step } = now;
         const host = clean(siteOf(payment.url || page || ''));
         const amount = payment.total ? `${clean(payment.total.shown)} ` : '';
+        if (context.signal.aborted)
+          return {
+            output: { error: 'The reply was stopped, so this did not run.' },
+            status: 'failed',
+            summary: `Didn’t pay on ${host}: stopped`,
+          };
+        // Counted before the press, so that two at once cannot both fit under a limit; put back when it was not done.
+        const key = `${options.workflowId}:${context.callId ?? randomUUID()}`;
+        const refusal = await options.payments.take(key, host, payment);
+        if (refusal)
+          return {
+            output: { error: refusal.error },
+            status: 'failed',
+            summary: `Didn’t pay on ${host}: ${clean(refusal.line)}`,
+          };
         return browserOne(
           { tool: 'act', steps: [{ ...step, pay: payment } as BrowserStep] },
           context,
           { pending: `Paying on ${host}…`, failed: `Couldn’t press ${quote(payment.button)} on ${host}` },
-          (answer, handedBack) => {
+          async (answer, handedBack) => {
+            const pressed = answer.ok || (answer.question && answer.completed);
+            if (handedBack || answer.payment || (!pressed && !answer.uncertain)) await options.payments.putBack(key);
             if (handedBack)
               return {
                 output: {
@@ -1182,7 +1210,7 @@ export function computerTools(options: {
                 summary: `Didn’t pay on ${host}: the page changed after you allowed it`,
                 payment: { payment: answer.payment, step },
               };
-            if (answer.ok || (answer.question && answer.completed))
+            if (pressed)
               return {
                 output: {
                   note: 'The button was pressed. Read the page to see whether the payment went through, and never press it again unless the page says that it failed.',
@@ -1200,6 +1228,12 @@ export function computerTools(options: {
               status: 'failed',
               summary: `Couldn’t press ${quote(payment.button)} on ${host}${answer.uncertain ? ': it may have been done' : ''}`,
             };
+          },
+          {
+            sending: async () => {},
+            failed: async (maybe) => {
+              if (!maybe) await options.payments.putBack(key);
+            },
           },
         );
       }),
