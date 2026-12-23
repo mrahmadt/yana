@@ -1799,7 +1799,7 @@ export default interface Resources {
           "failed": "Something went wrong. Choose Back up now to try again. If it happens again, see the server’s log.",
           "folder": "Yana could not write in the backup folder. Choose Back up now to try again.",
           "interrupted": "Yana stopped or restarted during the backup. Choose Back up now to try again.",
-          "space": "The backup folder is full. Free some space on that disk or keep fewer backups, then choose Back up now.",
+          "space": "The backup folder is full. Free some space on that disk or delete a backup, then choose Back up now.",
           "title": "The backup did not finish ({{time}})"
         },
         "folder": {
@@ -1842,7 +1842,7 @@ export default interface Resources {
         "notYet": "Not here yet: the files on assistants’ computers, automatic backups and the restore command.",
         "now": "Back up now",
         "off": "Backups are off",
-        "offText": "A backup holds the chats, files, settings and saved keys. Each backup is locked with a recovery key that only you hold.",
+        "offText": "A backup holds the chats, files, settings and saved keys. Each backup is locked with a recovery key, which you save when you turn backups on.",
         "others_one": "{{count}} other backup is in this folder. It is incomplete or belongs to another recovery key, so Yana does not list or delete it.",
         "others_other": "{{count}} other backups are in this folder. They are incomplete or belong to another recovery key, so Yana does not list or delete them.",
         "running": {
@@ -2975,7 +2975,7 @@ export default interface Resources {
       "more": "More actions for {{title}}",
       "noMatches": "No items match",
       "noMatchesHint": "Try another word.",
-      "notYet": "Not here yet: the files on assistants’ computers, automatic backups and the restore command.",
+      "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number.",
       "note": {
         "addTitle": "Add a secure note",
         "detail": "Only you can see it",

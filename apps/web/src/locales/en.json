@@ -1759,7 +1759,7 @@
       "again": "Try again",
       "intro": "Copies of this server, for a failure or a move to a new machine.",
       "off": "Backups are off",
-      "offText": "A backup holds the chats, files, settings and saved keys. Each backup is locked with a recovery key that only you hold.",
+      "offText": "A backup holds the chats, files, settings and saved keys. Each backup is locked with a recovery key, which you save when you turn backups on.",
       "notYet": "Not here yet: the files on assistants’ computers, automatic backups and the restore command.",
       "turnOn": "Turn on backups",
       "now": "Back up now",
@@ -1781,7 +1781,7 @@
       },
       "failure": {
         "title": "The backup did not finish ({{time}})",
-        "space": "The backup folder is full. Free some space on that disk or keep fewer backups, then choose Back up now.",
+        "space": "The backup folder is full. Free some space on that disk or delete a backup, then choose Back up now.",
         "folder": "Yana could not write in the backup folder. Choose Back up now to try again.",
         "interrupted": "Yana stopped or restarted during the backup. Choose Back up now to try again.",
         "failed": "Something went wrong. Choose Back up now to try again. If it happens again, see the server’s log."
@@ -2212,7 +2212,7 @@
   "vault": {
     "title": "Vault",
     "intro": "Keys, logins, cards and details that {{name}}’s assistants can use for you without seeing them. Only you can see this vault.",
-    "notYet": "Not here yet: the files on assistants’ computers, automatic backups and the restore command.",
+    "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number.",
     "add": "Add",
     "loading": "Loading the vault…",
     "loadFailed": "Couldn’t load the vault. Check your connection and try again.",
