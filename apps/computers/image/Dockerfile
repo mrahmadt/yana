@@ -8,12 +8,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       curl wget git gh jq ripgrep fd-find tree file zip unzip xz-utils rsync less nano htop tmux openssh-client iputils-ping \
       sqlite3 procps \
       python3 python3-pip python3-venv python3-docx python3-openpyxl python3-pypdf \
-      nodejs npm \
       pandoc poppler-utils imagemagick \
       tigervnc-standalone-server tigervnc-tools openbox xterm pcmanfm mousepad xdotool scrot xclip dbus-x11 \
       fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
     && rm -rf /var/lib/apt/lists/*
+# Node: Debian's is too old for many programs of plugins.
+RUN if [ "$(dpkg --print-architecture)" = "arm64" ]; then arch=arm64 sum=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31; \
+    else arch=x64 sum=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17; fi \
+    && curl -fsSL "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-$arch.tar.xz" -o /tmp/node.tar.xz \
+    && echo "$sum  /tmp/node.tar.xz" | sha256sum -c - \
+    && tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 --no-same-owner \
+       --exclude='*/CHANGELOG.md' --exclude='*/README.md' --exclude='*/LICENSE' \
+    && rm /tmp/node.tar.xz
 # Chrome where Google builds it (amd64); Chromium elsewhere. Both answer to `yana-browser`.
 RUN if [ "$TARGETARCH" = "amd64" ] || [ "$(dpkg --print-architecture)" = "amd64" ]; then \
       curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb \
@@ -38,7 +45,7 @@ COPY file.py /usr/local/bin/yana-file
 COPY screen.py /usr/local/bin/yana-screen
 COPY browser-start.sh /usr/local/bin/yana-browser-start
 COPY page.py /usr/local/bin/yana-page
-COPY pipe.js /usr/local/lib/yana/pipe.js
+COPY pipe.js program.js /usr/local/lib/yana/
 RUN chmod 755 /usr/local/bin/yana-start /usr/local/bin/yana-run /usr/local/bin/yana-run-stop /usr/local/bin/yana-job \
   /usr/local/bin/yana-file \
   /usr/local/bin/yana-screen /usr/local/bin/yana-browser-start /usr/local/bin/yana-page

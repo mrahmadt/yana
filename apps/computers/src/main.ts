@@ -1,7 +1,15 @@
 import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import type { BrowserStep } from './browser';
-import { ComputerError, type Computers, computers, type FileRequest, type RunSpec, type Spec } from './computers';
+import {
+  ComputerError,
+  type Computers,
+  computers,
+  type FileRequest,
+  type ProgramSpec,
+  type RunSpec,
+  type Spec,
+} from './computers';
 import { docker } from './docker';
 import { installationOf, isId } from './names';
 
@@ -226,9 +234,35 @@ function parseFile(body: unknown): FileRequest | null {
   return value as FileRequest;
 }
 
-// GET /computers/<id>/screen with `Upgrade: yana-screen`: the connection becomes a byte stream to the computer's VNC
-// server, for the main server's screen view.
-export function screenUpgrade(service: Computers, secret: string) {
+// A program's request, in one header (base64 of JSON), since the connection itself becomes its stream.
+const PACKAGE = {
+  npx: /^(@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*@\d[A-Za-z0-9.+-]*$/i,
+  uvx: /^[a-z0-9][a-z0-9._-]*(\[[a-z0-9,._-]+\])?@\d[A-Za-z0-9.+!-]*$/i,
+};
+export function parseProgram(header: unknown): ProgramSpec | null {
+  let value: Partial<ProgramSpec> | null;
+  try {
+    value = JSON.parse(Buffer.from(String(header ?? ''), 'base64').toString());
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== 'object') return null;
+  const { runner, package: name, bin, args, env, timeZone } = value;
+  if (runner !== 'npx' && runner !== 'uvx') return null;
+  if (typeof name !== 'string' || name.length > 200 || !PACKAGE[runner].test(name)) return null;
+  if (bin !== undefined && (typeof bin !== 'string' || !/^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/.test(bin))) return null;
+  if (!Array.isArray(args) || args.some((each) => typeof each !== 'string' || each.includes('\0'))) return null;
+  if (!env || typeof env !== 'object' || Array.isArray(env)) return null;
+  for (const [key, one] of Object.entries(env))
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || typeof one !== 'string' || one.includes('\0')) return null;
+  if (typeof timeZone !== 'string' || !ZONE.test(timeZone)) return null;
+  return { runner, package: name, ...(bin && { bin }), args, env, timeZone };
+}
+
+// GET /computers/<id>/screen with `Upgrade: yana-screen`, or /computers/<id>/program with `Upgrade: yana-program`: the
+// connection becomes a byte stream to the computer's VNC server, for the main server's screen view, or to a plugin's
+// program.
+export function streamUpgrade(service: Computers, secret: string) {
   const expected = Buffer.from(`Bearer ${secret}`);
   return async (req: http.IncomingMessage, socket: import('node:net').Socket, head: Buffer) => {
     socket.on('error', () => socket.destroy());
@@ -238,17 +272,20 @@ export function screenUpgrade(service: Computers, secret: string) {
     const given = Buffer.from(req.headers.authorization ?? '');
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) return refuse(401, 'Unauthorized');
     const [kind, id, action] = (req.url ?? '').split('/').filter(Boolean);
-    if (kind !== 'computers' || !isId(id) || action !== 'screen' || req.headers.upgrade !== 'yana-screen')
+    if (kind !== 'computers' || !isId(id) || !(action === 'screen' || action === 'program'))
       return refuse(404, 'Not Found');
+    if (req.headers.upgrade !== `yana-${action}`) return refuse(404, 'Not Found');
+    const spec = action === 'program' ? parseProgram(req.headers['x-yana-program']) : null;
+    if (action === 'program' && !spec) return refuse(400, 'Bad Request');
     let stream: Awaited<ReturnType<Computers['screen']>>;
     try {
-      stream = await service.screen(id);
+      stream = spec ? await service.program(id, spec) : await service.screen(id);
     } catch (error) {
       return refuse(error instanceof ComputerError && error.code === 'asleep' ? 409 : 503, 'Unavailable');
     }
-    // The main server left while the screen opened.
+    // The main server left while it opened.
     if (socket.destroyed) return stream.destroy();
-    socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: yana-screen\r\n\r\n');
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: yana-${action}\r\n\r\n`);
     if (head.length) stream.write(head);
     socket.pipe(stream).pipe(socket);
     const close = () => {
@@ -272,7 +309,7 @@ function main() {
   const port = Number(process.env.PORT ?? 4000);
   const service = computers(docker(socket), installationOf(secret, process.env.YANA_PROJECT || 'yana'));
   const server = http.createServer(handler(service, secret));
-  server.on('upgrade', screenUpgrade(service, secret));
+  server.on('upgrade', streamUpgrade(service, secret));
   server.listen(port, '0.0.0.0', () => console.log(`Computers on port ${port}`));
 }
 
