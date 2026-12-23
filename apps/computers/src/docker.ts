@@ -153,6 +153,8 @@ export function docker(socketPath: string, timeoutMs = 60_000): Docker {
         pending = pending.subarray(8 + size);
       }
     });
+    // One that breaks when nobody listens any more must not end the service.
+    stream.on('error', () => {});
     const closed = new Promise<void>((resolve) => socket.on('close', () => resolve()));
     socket.on('close', () => stream.push(null));
     socket.on('error', (error) => stream.destroy(error));

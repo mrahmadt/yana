@@ -220,6 +220,8 @@ export function computerClient(url: string, secret: string) {
           ),
         );
       });
+      // A copy that stands still would keep the backup running for ever.
+      if (method === 'GET') req.setTimeout(600_000, () => req.destroy(new Error('nothing came for 10 minutes')));
       if (!from) return req.end();
       // The source's own problem says more than the broken request.
       from.on('error', (error) => {
