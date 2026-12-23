@@ -34,7 +34,7 @@ export default interface Resources {
       "anyway": {
         "blocked": "Plugin tools you blocked stay blocked. A plugin’s own view in the chat still asks.",
         "person": "A card still appears when an assistant needs something only you can give, such as a code, a password or help on its computer.",
-        "routines": "Routines can’t make changes with vault keys, or use vault items that ask each time.",
+        "routines": "A routine waits for your answer until its next time, 24 hours at most, and then goes on without the action. Routines never pay.",
         "title": "With any choice"
       },
       "check": "Checked by {{model}}, with one small AI call for each action.",
@@ -43,11 +43,12 @@ export default interface Resources {
         "no": "Keep asking me",
         "paying": "In a space with a spending limit, they can also pay with your saved cards, up to that limit.",
         "risk": "A web page, an email or a file can try to trick an assistant. With Never ask, no card stops it.",
+        "routines": "This counts for routines too, also when you are away and when another service starts them.",
         "title": "Turn on Never ask?",
         "what": "Your assistants will use plugins, sign in, make changes and delete things without asking you first.",
         "yes": "Turn on Never ask"
       },
-      "intro": "Choose when your assistants ask you before they act. It counts for all your assistants, in every space.",
+      "intro": "Choose when your assistants ask you before they act. It counts for all your assistants and their routines, in every space.",
       "loadFailed": "Couldn’t load your approvals. Check your connection and try again.",
       "modes": {
         "ask": {
@@ -56,7 +57,7 @@ export default interface Resources {
         },
         "auto": {
           "name": "Auto",
-          "text": "A safety check compares each action with what you wrote. If you clearly asked for it, it runs; if not, a card asks you. Payments and backup codes always ask."
+          "text": "A safety check compares each action with what you wrote, in the chat or in the routine. If you clearly asked for it, it runs; if not, a card asks you. Payments and backup codes always ask."
         },
         "never": {
           "name": "Never ask",
@@ -234,6 +235,7 @@ export default interface Resources {
         "sends": "What it would send",
         "title": "<action>{{action}}</action>?",
         "unsure": "The safety check wasn’t sure that you asked for this, so you decide.",
+        "until": "The routine waits until {{at}}, then goes on without this. You can write in the chat meanwhile.",
         "vault": {
           "change": "Always allow lets {{name}} make any change with this key without asking, deleting included, except after it has read outside material in a reply. You can change this on the item’s page in the vault.",
           "contact": "Always allow lets {{name}} read this contact without asking. You can change this on the item’s page in the vault.",
@@ -1314,6 +1316,7 @@ export default interface Resources {
     },
     "routines": {
       "add": "Add routine",
+      "asks": "Routine",
       "autoPaused": "Paused after three failed runs. Resume when you’re ready.",
       "calls_one": "{{amount}} AI call",
       "calls_other": "{{amount}} AI calls",
@@ -1547,6 +1550,7 @@ export default interface Resources {
       "retried": "Tried again after a problem with the AI service.",
       "retryAt": "Waiting for the AI service. Trying again at {{at}}.",
       "row": {
+        "asks": "Waiting for your answer in the chat",
         "autoPaused": "Paused after 3 failed runs",
         "failed": "Failed {{at}}",
         "manualOnly": "Only when you start it",
@@ -1575,6 +1579,7 @@ export default interface Resources {
         "late": "Due {{at}}; started late",
         "minutes": "{{amount}} min",
         "nextTry": "Next try at {{at}}.",
+        "nowAsks": "Waiting for you",
         "nowRunning": "Running",
         "nowWaiting": "Waiting for the AI service",
         "quiet": "Nothing to report",

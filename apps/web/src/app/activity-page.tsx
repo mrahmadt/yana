@@ -8,7 +8,7 @@ import {
   type SpaceView,
 } from '@app/contracts';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Hourglass, Play, Search, X } from 'lucide-react';
+import { Hand, Hourglass, Play, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useOutletContext } from 'react-router';
@@ -252,11 +252,11 @@ function ActivityLine({
   const { t } = useTranslation();
   const outcome = outcomeOf(run, run.kind !== 'work');
   const waiting = !outcome && !!run.retryAt;
-  const Icon = outcome ? OUTCOME_ICON[outcome] : waiting ? Hourglass : Play;
-  const tone = outcome ? OUTCOME_TONE[outcome] : waiting ? 'warning' : '';
+  const Icon = outcome ? OUTCOME_ICON[outcome] : run.asks ? Hand : waiting ? Hourglass : Play;
+  const tone = outcome ? OUTCOME_TONE[outcome] : run.asks || waiting ? 'warning' : '';
   const result = outcome
     ? t(`routines.runs.${outcome as Outcome}`)
-    : t(waiting ? 'runActivity.waiting' : 'runActivity.running');
+    : t(run.asks ? 'routines.runs.nowAsks' : waiting ? 'runActivity.waiting' : 'runActivity.running');
   return (
     <Link
       className="activity-row"

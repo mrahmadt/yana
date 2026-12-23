@@ -14,8 +14,9 @@ const DAY = 86_400_000;
 const dayAfter = (date: string, days: number) =>
   new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
 
-// A task waiting for the AI service needs attention too: it may need the admin.
-export const urgent = (row: Routine) => needsAttention(row) || (row.kind === 'work' && !!row.running && !!row.retryAt);
+// A task that waits needs attention too: for the person's answer, or for the AI service, which may need the admin.
+export const urgent = (row: Routine) =>
+  needsAttention(row) || (row.kind === 'work' && !!row.running && (!!row.retryAt || !!row.asks));
 
 // `today`: the local date in the assistant's space, "2026-12-23".
 export function agenda(routines: Routine[], today: string): AgendaGroup[] {

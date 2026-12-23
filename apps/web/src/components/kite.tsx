@@ -97,13 +97,13 @@ export function AssistantMark({
   assistant,
   size,
 }: {
-  assistant: Pick<AssistantView, 'id' | 'kite' | 'photo' | 'newest'>;
+  assistant: Pick<AssistantView, 'id' | 'kite' | 'photo' | 'newest' | 'routineAsks'>;
   size: 'small' | 'large';
 }) {
   const still = useLessMotion();
   const justDone = useDone(assistant.id);
   // Needs you wins over Working.
-  const activity = stateOf(assistant.newest);
+  const activity = stateOf(assistant.newest, assistant.routineAsks);
   const state: MotionState = activity === 'ready' && justDone ? 'done' : activity;
   // Ready sways once when the kite appears, and is still when it comes back after another state.
   const moved = useRef(false);

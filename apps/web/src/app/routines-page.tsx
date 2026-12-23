@@ -22,6 +22,7 @@ import {
   ChevronLeft,
   CircleX,
   Globe2,
+  Hand,
   History,
   Hourglass,
   KeyRound,
@@ -187,11 +188,23 @@ function RunHistory({
   return (
     <div className="stack">
       {current ? (
-        <div className={current.retryAt ? 'routine-now waiting' : 'routine-now'} role="status">
+        <div className={current.retryAt || current.asks ? 'routine-now waiting' : 'routine-now'} role="status">
           <div className="routine-now-head">
             <span className="routine-now-title">
-              {current.retryAt ? <Hourglass size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
-              {t(current.retryAt ? 'routines.runs.nowWaiting' : 'routines.runs.nowRunning')}
+              {current.asks ? (
+                <Hand size={16} aria-hidden="true" />
+              ) : current.retryAt ? (
+                <Hourglass size={16} aria-hidden="true" />
+              ) : (
+                <Play size={16} aria-hidden="true" />
+              )}
+              {t(
+                current.asks
+                  ? 'routines.runs.nowAsks'
+                  : current.retryAt
+                    ? 'routines.runs.nowWaiting'
+                    : 'routines.runs.nowRunning',
+              )}
             </span>
             {stop}
           </div>
@@ -200,6 +213,7 @@ function RunHistory({
               at: dayTime(t, current.startedAt ?? current.firedAt, current.timeZone),
             })}{' '}
             {current.retryAt && t('routines.runs.nextTry', { at: at(current, current.retryAt) })}
+            {current.asks && <Link to={chat}>{t('routines.openChat')}</Link>}
           </span>
           {current.failure && current.failure !== 'offline' && (
             <span className="supporting">{t(`routines.failure.${current.failure}`)}</span>
@@ -408,6 +422,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
   type Status = { tone: string; Icon: typeof CircleX; text: string };
   const statusOf = (r: Routine): Status | null => {
     if (r.kind !== 'work') return null;
+    if (r.running && r.asks) return { tone: 'warning', Icon: Hand, text: t('routines.row.asks') };
     if (r.running && r.retryAt)
       return {
         tone: 'warning',
@@ -630,7 +645,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
                   const lines = (
                     <span className="routine-lines">
                       {schedule && <span>{schedule}</span>}
-                      {running && !r.retryAt ? (
+                      {running && !r.retryAt && !r.asks ? (
                         <Waiting label={t('routines.row.running')} kite={assistant.data.kite} />
                       ) : (
                         status && (
