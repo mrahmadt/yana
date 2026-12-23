@@ -717,6 +717,11 @@ a {
   padding: 0;
 }
 
+/* A legend is outside the stack, so it brings its own gap. */
+.plain-fieldset.stack-8 > legend {
+  margin-block-end: var(--space-8);
+}
+
 /* Dialogs, menus and disclosures */
 
 .dialog {
@@ -1169,27 +1174,86 @@ a {
   border-radius: var(--radius-card);
 }
 
-.identity-rows {
-  border-block: 1px solid var(--color-separator);
-}
-
-.identity-row {
+/* Choosing how an assistant looks and sounds. */
+.look-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-12);
-  padding-block: var(--space-12);
+  gap: var(--space-4);
+  margin-inline-start: calc(-1 * var(--space-4));
 }
 
-.identity-row + .identity-row {
-  border-block-start: 1px solid var(--color-separator);
+/* The ring of the chosen one is around it, with room for it on every one. */
+.look-option {
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  border: 0;
+  border-radius: calc(var(--radius-card) + var(--space-4));
+  background: none;
+  color: var(--color-ink);
+  cursor: pointer;
 }
 
-.pick-option {
-  display: flex;
-  gap: var(--space-8);
+.look-option:hover {
+  background: var(--color-selection);
+}
+
+.look-option[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--color-ink);
+}
+
+.look-more > * {
+  box-sizing: content-box;
+  inline-size: var(--space-24);
+  block-size: var(--space-24);
   padding: var(--space-12);
+  border-radius: var(--radius-card);
+  background: var(--color-tonal);
+}
+
+.look-more > img {
+  inline-size: var(--space-48);
+  block-size: var(--space-48);
+  padding: 0;
+  object-fit: cover;
+}
+
+.look-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+.chip:has(input:checked) {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-panel);
+}
+
+.chip:has(input:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-gap);
+}
+
+@media (pointer: coarse) {
+  .chip:has(input) {
+    min-block-size: var(--control-touch-target);
+  }
+}
+
+/* The starts to pick from, and the levels of effort: a small icon, a name and one line. */
+.start-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-12);
+}
+
+.start-card,
+.level-card {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  padding: var(--space-16);
   border: 1px solid var(--color-control-border);
   border-radius: var(--radius-card);
   background: var(--color-panel);
@@ -1197,6 +1261,328 @@ a {
   font: inherit;
   text-align: start;
   cursor: pointer;
+}
+
+.card-icon {
+  display: grid;
+  place-items: center;
+  inline-size: calc(var(--space-32) + var(--space-4));
+  block-size: calc(var(--space-32) + var(--space-4));
+  margin-block-end: var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-information-soft);
+  color: var(--color-information);
+}
+
+@media (hover: hover) {
+  .start-card:hover,
+  .level-card:hover:not(:has(input:disabled)),
+  .face-card:hover:not(:has(input:disabled)) {
+    background: var(--color-subtle);
+  }
+}
+
+.start-card[aria-pressed="true"],
+.level-card:has(input:checked),
+.face-card:has(input:checked) {
+  border-color: var(--color-ink);
+  box-shadow: inset 0 0 0 1px var(--color-ink);
+}
+
+.start-card[aria-pressed="true"] .card-icon,
+.level-card:has(input:checked) .card-icon {
+  background: var(--color-action);
+  color: var(--color-on-action);
+}
+
+.level-card:has(input:focus-visible),
+.face-card:has(input:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-gap);
+}
+
+.level-card:has(input:disabled),
+.face-card:has(input:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* A new assistant: what it does, and beside it the assistant itself where there is room. */
+.meet {
+  container: meet / inline-size;
+}
+
+.page.meet-page {
+  max-inline-size: calc(var(--width-form) + var(--width-auth));
+}
+
+.meet-columns {
+  display: grid;
+  gap: var(--space-24);
+}
+
+.meet-columns > * {
+  min-inline-size: 0;
+}
+
+.meet-preview {
+  padding: var(--space-24) var(--space-16);
+  border-radius: var(--radius-card);
+  background: var(--color-subtle);
+}
+
+.meet-preview > .assistant-mark.large {
+  inline-size: calc(2 * var(--space-48));
+  block-size: calc(2 * var(--space-48));
+  margin-inline: auto;
+}
+
+@container meet (min-width: 32rem) {
+  .start-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container meet (min-width: 50rem) {
+  .meet-columns {
+    grid-template-columns: minmax(0, 1fr) calc(var(--width-auth) - var(--space-48));
+    align-items: start;
+  }
+
+  .meet-preview {
+    position: sticky;
+    inset-block-start: var(--space-24);
+  }
+}
+
+@container meet (max-width: 31.99rem) {
+  .start-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-8);
+    padding: var(--space-8);
+  }
+
+  .card-icon {
+    margin: 0;
+  }
+
+  .start-card > .supporting {
+    display: none;
+  }
+}
+
+/* An assistant's Profile: its picture beside its name. */
+.profile-start {
+  display: flex;
+  align-items: center;
+  gap: var(--space-24);
+}
+
+.profile-start > .assistant-mark.large {
+  inline-size: calc(2 * var(--space-48));
+  block-size: calc(2 * var(--space-48));
+}
+
+.profile-start > .field {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+/* The assistants of a group, chosen by their faces. */
+.face-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(calc(3 * var(--space-48)), 1fr));
+  gap: var(--space-12);
+}
+
+.face-card {
+  position: relative;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: var(--space-4);
+  padding: var(--space-24) var(--space-16) var(--space-16);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+  text-align: center;
+  cursor: pointer;
+}
+
+.face-card > .assistant-mark.large {
+  inline-size: calc(var(--space-48) + var(--space-8));
+  block-size: calc(var(--space-48) + var(--space-8));
+  margin-block-end: var(--space-4);
+}
+
+.face-card-name {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  font-weight: var(--text-label-weight);
+}
+
+.face-card-about {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.face-card-check {
+  position: absolute;
+  inset-block-start: var(--space-12);
+  inset-inline-end: var(--space-12);
+  display: grid;
+  place-items: center;
+  inline-size: var(--space-24);
+  block-size: var(--space-24);
+  border: 1px solid var(--color-control-border);
+  border-radius: 50%;
+}
+
+.face-card:has(input:checked) .face-card-check {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-panel);
+}
+
+@media (max-width: 47.99rem) {
+  .face-cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-8);
+  }
+
+  .face-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    justify-items: start;
+    gap: 0 var(--space-12);
+    padding: var(--space-12);
+    padding-inline-end: var(--space-48);
+    text-align: start;
+  }
+
+  .face-card > .assistant-mark.large {
+    grid-row: 1 / 3;
+    align-self: center;
+    inline-size: var(--space-48);
+    block-size: var(--space-48);
+    margin: 0;
+  }
+
+  .face-card > .face-card-name:last-child {
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+
+  .face-card-about {
+    -webkit-line-clamp: 2;
+  }
+
+  .face-card-check {
+    inset-block-start: calc(50% - var(--space-12));
+  }
+}
+
+/* The new group as it will be, with Create. */
+.group-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12) var(--space-16);
+  padding: var(--space-16);
+  border-radius: var(--radius-card);
+  background: var(--color-subtle);
+}
+
+.group-preview-words {
+  display: grid;
+  flex: 1 1 calc(4 * var(--space-48));
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 47.99rem) {
+  .group-preview > .row {
+    flex: 1 1 100%;
+  }
+
+  .group-preview > .row > [type="submit"] {
+    flex: 1;
+  }
+}
+
+/* An assistant's Model and effort. */
+.level-cards {
+  display: grid;
+  gap: var(--space-12);
+}
+
+.level-card-default {
+  color: var(--color-ink-muted);
+  font-size: var(--text-metadata-size);
+  line-height: var(--text-metadata-line-height);
+}
+
+@media (min-width: 48rem) {
+  .level-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 47.99rem) {
+  .level-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-12);
+  }
+
+  .level-card > .card-icon {
+    grid-row: 1 / 4;
+    margin: 0;
+  }
+
+  .level-card > :not(.card-icon, input) {
+    grid-column: 2;
+  }
+}
+
+/* Settings in rows: the words, and the control at the row's end where there is room. */
+.setting-rows {
+  display: grid;
+  padding-block: 0;
+}
+
+.setting-rows > .field {
+  padding-block: var(--space-16);
+}
+
+.setting-rows > .field + .field {
+  border-block-start: 1px solid var(--color-separator);
+}
+
+@media (min-width: 48rem) {
+  .setting-rows > .field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-content: center;
+    gap: 0 var(--space-24);
+  }
+
+  .setting-rows > .field > .label {
+    align-self: end;
+  }
+
+  .setting-rows > .field > .select {
+    grid-row: 1 / 3;
+    grid-column: 2;
+    align-self: center;
+  }
+
+  .setting-rows > .field > .label:has(+ .select:last-child) {
+    grid-row: 1 / 3;
+    align-self: center;
+  }
 }
 
 /* A voice to choose, with Play (and Pause while it plays) beside the list. */
@@ -1209,21 +1595,6 @@ a {
 .voice-select .select {
   flex: 1;
   min-inline-size: 0;
-}
-
-.pick-option:hover {
-  background: var(--color-subtle);
-}
-
-.pick-option[aria-current="true"] {
-  border-color: var(--color-ink);
-  background: var(--color-selection);
-}
-
-.pick-check {
-  flex: none;
-  inline-size: var(--space-16);
-  margin-block-start: var(--space-4);
 }
 
 .kite-grid {
@@ -2246,15 +2617,6 @@ a {
 
 .composer-reply .message-quote {
   flex: 1;
-}
-
-.choice-card > .assistant-mark {
-  align-self: center;
-}
-
-/* The list's name sits at the list's edge, as a field's label does. */
-.choice-cards > legend {
-  padding: 0;
 }
 
 /* Under a reply: copy, bookmark, read aloud and the time. The icons are quiet until used. */
@@ -4725,11 +5087,6 @@ a.file-row-name:hover {
   font-weight: var(--text-label-weight);
 }
 
-.choice-card.disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
 /* Segmented choice: a radio group drawn as segments that share the row and wrap when they do not fit. */
 .segmented {
   display: flex;
@@ -4842,12 +5199,6 @@ a.file-row-name:hover {
   .model-pair {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
-  }
-}
-
-@container model-settings (min-width: 36rem) {
-  .chat-search-cards {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

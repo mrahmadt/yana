@@ -18,19 +18,19 @@ export default interface Resources {
       "chatSearch": {
         "fallback": "Using keyword search until the admin sets up an embedding model in This server › Memory.",
         "keyword": {
-          "text": "Finds words and phrases in messages the assistant can no longer see.",
-          "title": "Keyword search (default)"
+          "text": "{{name}} finds words and phrases from older messages in this chat.",
+          "title": "By keyword"
         },
+        "label": "Search in earlier chat",
         "off": {
-          "text": "The assistant can’t search earlier messages in this chat.",
+          "text": "{{name}} can’t look up older messages in this chat.",
           "title": "Off"
         },
         "semantic": {
-          "text": "Finds related ideas as well as keywords. Sends older messages and search terms to the embedding model, which may cost extra.",
-          "title": "Semantic search"
+          "text": "{{name}} also finds related ideas. Older messages and search terms go to the embedding model, which can cost extra.",
+          "title": "By meaning"
         },
-        "title": "Chat search",
-        "unavailable": "Semantic search needs an embedding model. The admin can set one up in This server › Memory."
+        "unavailable": "Search by meaning needs an embedding model. The admin can set one up in This server › Memory."
       },
       "computer": {
         "alwaysOn": "Always on",
@@ -91,25 +91,28 @@ export default interface Resources {
       },
       "loading": "Loading settings…",
       "model": {
+        "assistantEffort": "Reasoning effort of the AI model",
         "assistantHint": "Writes {{name}}’s chat replies and runs tasks for you.",
-        "assistantTitle": "Assistant model",
+        "assistantModel": "AI model",
+        "backgroundEffort": "Reasoning effort of the background model",
         "backgroundHint": "For background work such as chat summaries.",
-        "backgroundTitle": "Background model",
+        "backgroundModel": "Background model",
         "default": "Default",
         "defaultNamed": "Default — {{name}}",
-        "effortLevel": "Effort level",
-        "effortTitle": "Effort",
         "failed": "Couldn’t load the models.",
+        "follows": "{{name}} follows the server’s default.",
         "followsDefault": "Follows the default model.",
         "highest": "This server allows up to {{level}}.",
-        "label": "Model",
+        "intro": "More thinking gives better answers, but takes longer and can cost more.",
+        "levelTitle": "How much {{name}} thinks",
         "loading": "Loading models…",
-        "noConnections": "No AI connection is set up yet. The admin adds one in This server › AI and voice."
+        "more": "More settings",
+        "noConnections": "No AI connection is set up yet. The admin adds one in This server › AI and voice.",
+        "own": "Chosen for {{name}} only.",
+        "serverDefault": "Server default",
+        "useDefault": "Use the server’s default"
       },
       "profile": {
-        "changeKite": "Change kite",
-        "changePersonality": "Change personality",
-        "chooseKite": "Choose a kite",
         "confirmBody": "Its chat, memory, routines, files, instructions and About are deleted, and its computer with everything in its home folder. Saved replies stay in the space. This cannot be undone.",
         "confirmDelete": "Delete assistant",
         "confirmTitle": "Delete {{name}}?",
@@ -122,15 +125,11 @@ export default interface Resources {
         "filesTitle": "Files",
         "isMain": "{{name}} is the main assistant of {{space}}. It hands work to the other assistants there.",
         "isMainHere": "{{name}} is the main assistant of this space. It hands work to the other assistants there.",
-        "kite": "Kite",
-        "kiteWithPhoto": "{{kite}} · shown when there is no photo",
         "mainTitle": "Main assistant",
         "makeMain": "Make main assistant",
         "name": "Name",
-        "none": "None",
         "notMain": "The main assistant of {{space}} hands work to the other assistants there.",
         "notMainHere": "The main assistant of this space hands work to the other assistants there.",
-        "personality": "Personality",
         "photoOf": "Photo of {{name}}",
         "standardVoice": "Standard voice",
         "voice": "Voice"
@@ -625,18 +624,22 @@ export default interface Resources {
       "loading": "Loading groups…",
       "message": "Message the group {{name}}",
       "new": {
-        "assistants": "Assistants",
+        "assistants": "Who is in it?",
         "assistantsHint": "Choose {{min}} to {{max}}.",
+        "chooseMore": "Choose at least {{min}} assistants.",
         "create": "Create group",
         "intro": "A group is one chat with several of your assistants. Each answers as itself.",
         "name": "Name",
         "namePlaceholder": "Istanbul trip",
+        "needsName": "Give the group a name.",
         "newAssistant": "Make another assistant",
         "purpose": "What is it for? (optional)",
         "purposeHint": "A few lines that every assistant in the group reads.",
         "purposePlaceholder": "Plan our week in Istanbul in March. Keep the whole trip under 8,000 SAR.",
         "title": "New group",
-        "tooFew": "A group needs at least two assistants, and this space has one."
+        "tooFew": "A group needs at least two assistants, and this space has one.",
+        "unnamed": "Your group",
+        "you": "You"
       },
       "noCommands": "A group’s chat has no commands yet.",
       "placeholder": "Message the group. Type @ to name who answers.",
@@ -652,7 +655,6 @@ export default interface Resources {
       "wholeQuestion": "Whole question"
     },
     "kite": {
-      "automatic": "Automatic kite",
       "colours": {
         "cloud": "Cloud",
         "meadow": "Meadow",
@@ -696,6 +698,39 @@ export default interface Resources {
         "text": "A daily check for a new version of Yana, and Install.",
         "title": "Updates"
       }
+    },
+    "look": {
+      "addPhoto": "Add a photo",
+      "changePhoto": "Change photo",
+      "chooseKite": "Choose a kite",
+      "moreKites": "More kites",
+      "none": "None",
+      "noneText": "No set personality. It still keeps a warm, honest tone.",
+      "personalities": {
+        "calm": {
+          "example": "“Two bills are due this week: internet on Tuesday and electricity on Friday.”",
+          "name": "Calm"
+        },
+        "direct": {
+          "example": "“Pay internet by Tuesday and electricity by Friday.”",
+          "name": "Direct"
+        },
+        "playful": {
+          "example": "“Two bills in the lineup: internet on Tuesday, electricity on Friday. Want to tackle the first one?”",
+          "name": "Playful"
+        },
+        "thoughtful": {
+          "example": "“Let’s start with the internet bill on Tuesday. After that, the next one is electricity on Friday.”",
+          "name": "Thoughtful"
+        },
+        "warm": {
+          "example": "“Two bills to keep track of this week: internet on Tuesday and electricity on Friday. You’ve got this.”",
+          "name": "Warm"
+        }
+      },
+      "personality": "Personality",
+      "photoHint": "Choosing a kite takes the photo away.",
+      "title": "Look"
     },
     "memory": {
       "addFact": "Add to memory",
@@ -774,10 +809,9 @@ export default interface Resources {
     },
     "pages": {
       "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
-      "createAssistant": "Create assistant",
       "gettingReady": "Getting ready…",
       "newAssistant": "New assistant",
-      "newAssistantIntro": "A new assistant in {{space}}. Your main assistant can hand it work that fits what it does.",
+      "newAssistantIntro": "Pick a start, then make it yours. You can change everything later.",
       "openingAssistant": "Opening your assistant…",
       "openingChat": "Opening the chat…",
       "optionsFor": "Options for {{name}}",
@@ -1818,7 +1852,6 @@ export default interface Resources {
         },
         "assistant": {
           "computer": "Computer",
-          "instructions": "Instructions",
           "memory": "Memory",
           "model": "Model and effort",
           "openWork": "Open work",
@@ -2076,14 +2109,10 @@ export default interface Resources {
       "assistant": {
         "about": "About",
         "aboutHint": "Your other assistants read this to choose who helps.",
-        "aboutLater": "Written by the AI when you leave the answer above.",
+        "aboutLater": "The AI writes this for you.",
         "aboutPreview": "How your other assistants will see {{name}}",
-        "addPhoto": "Add a photo",
-        "changeKite": "Change kite",
-        "changePersonality": "Change personality",
-        "changePhoto": "Change photo",
-        "chooseKite": "Choose kite",
         "create": "Create assistant",
+        "createNamed": "Create {{name}}",
         "edit": "Edit",
         "help": {
           "addIt": "Yes, add it",
@@ -2111,73 +2140,48 @@ export default interface Resources {
           "undo": "Undo",
           "write": "Help me write this"
         },
-        "identity": "Personality and look",
         "instructions": "What should this assistant help you with?",
-        "instructionsHint": "For example, planning your week and writing emails. You can change these instructions later.",
+        "instructionsHint": "You can change this later.",
         "intro": "Your first assistant is the main assistant of your space, Personal. It helps with anything, and later it hands work to other assistants you add there.",
-        "kite": "Kite",
-        "kiteLater": "A kite will be chosen when you create your assistant.",
-        "kiteTitle": "Choose a kite",
         "loading": "Loading your assistant…",
         "name": "Name",
         "nameHint": "Suggested for the personality. Type your own if you like.",
+        "nameMissing": "Give your assistant a name.",
         "noAi": "Writing help needs an AI connection. You can still create your assistant now and connect an AI later.",
-        "noPersonality": "No set personality. It still keeps a warm, honest tone.",
-        "noPhoto": "None: the kite shows",
-        "none": "None",
-        "optional": "Optional",
-        "personalities": {
-          "calm": {
-            "about": "Calm and precise",
-            "example": "“Two bills are due this week: internet on Tuesday and electricity on Friday.”"
-          },
-          "direct": {
-            "about": "Straight to the point",
-            "example": "“Pay internet by Tuesday and electricity by Friday.”"
-          },
-          "playful": {
-            "about": "Playful and curious",
-            "example": "“Two bills in the lineup: internet on Tuesday, electricity on Friday. Want to tackle the first one?”"
-          },
-          "thoughtful": {
-            "about": "Thoughtful and patient",
-            "example": "“Let’s start with the internet bill on Tuesday. After that, the next one is electricity on Friday.”"
-          },
-          "warm": {
-            "about": "Warm and encouraging",
-            "example": "“Two bills to keep track of this week: internet on Tuesday and electricity on Friday. You’ve got this.”"
-          }
-        },
-        "personality": "Personality",
-        "personalityIntro": "How would it tell you about this week’s bills?",
-        "personalityTitle": "Choose a personality",
-        "photo": "Photo",
-        "photoShown": "Shown instead of the kite",
         "photoTitle": "Assistant photo",
+        "preview": "Your new assistant",
+        "putBack": "Your own text was replaced.",
+        "putBackAction": "Put it back",
         "saveAndContinue": "Save and continue",
-        "startFrom": "Or start from one of these",
+        "startFrom": "Pick a start, or write your own below",
         "starters": {
           "bills": {
+            "about": "Due dates and payments",
             "label": "Keep on top of bills",
             "text": "Help me keep on top of bills and spending, and remind me before payments are due."
           },
           "family": {
+            "about": "School, shopping, who is where",
             "label": "Run family life",
             "text": "Help me run family life: school dates, appointments, shopping lists and who needs to be where."
           },
           "inbox": {
+            "about": "Sort, draft and follow up",
             "label": "Handle my inbox",
             "text": "Help me keep my email under control: sort what matters, draft replies for me to check and remind me about anything I still need to answer."
           },
           "study": {
+            "about": "Explain, quiz and keep on track",
             "label": "Help me study",
             "text": "Help me study: explain things simply, quiz me on what I am learning and keep me on track for my exams."
           },
           "trips": {
+            "about": "Compare options, keep the details",
             "label": "Plan trips",
             "text": "Help me plan trips: find options, compare prices and keep all the details in one place."
           },
           "week": {
+            "about": "Dates, reminders and priorities",
             "label": "Plan my week",
             "text": "Help me plan my week: keep track of what is coming up, suggest when to do things and remind me before they are due."
           }
