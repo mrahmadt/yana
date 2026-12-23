@@ -7397,9 +7397,20 @@ a.file-card:hover {
   gap: var(--space-12);
 }
 
-/* On a small phone the button goes under the words before they get too narrow. */
 .account-list > li > .grow {
-  flex-basis: 7rem;
+  min-inline-size: 0;
+}
+
+/* On a phone the button goes under the words, which keep the width; the menu stays beside them. */
+@media (max-width: 47.99rem) {
+  .account-list > li > .grow {
+    flex-basis: 7rem;
+  }
+
+  .account-list > li > .button {
+    order: 1;
+    margin-inline-start: calc(var(--space-32) + var(--space-12));
+  }
 }
 
 .account-tile {
