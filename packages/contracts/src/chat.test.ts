@@ -268,6 +268,20 @@ describe('assistant activity and unread', () => {
     expect(needsYouOf({ status: 'streaming', tools: [{ ...waiting, status: 'running' }] })).toBe(false);
   });
 
+  it('shows Needs you while a routine asks, and only moves its card on', () => {
+    expect(stateOf(mark(2, 1, 'complete'), true)).toBe('needs-you');
+    const card = (status: ToolCall['status']) =>
+      reply({
+        status: 'complete',
+        routine: { kind: 'asks', routineId: 'r', runId: 'u', name: null, timeZone: 'UTC' },
+        tools: [{ id: 'c', name: 'vault_request', offset: 0, summary: '', status, approval: { id: 'a', action: '' } }],
+      });
+    const statusOf = (messages: ChatMessage[]) => messages[0]?.tools[0]?.status;
+    expect(statusOf(mergeMessages([card('waiting')], [card('running')]))).toBe('running');
+    expect(statusOf(mergeMessages([card('running')], [card('waiting')]))).toBe('running');
+    expect(statusOf(mergeMessages([card('running')], [card('done')]))).toBe('done');
+  });
+
   it('never lets an older reply, an older try or a repeated event go back', () => {
     const done = mark(4, 1, 'complete');
     expect(laterReply(done, mark(2, 1, 'streaming'))).toBe(done);

@@ -267,6 +267,7 @@
     "openChat": "Open chat",
     "result": "Routine result",
     "namedResult": "Routine · {{name}}",
+    "asks": "Routine",
     "status": {
       "running": "Running…",
       "stopped": "Stopped",
@@ -504,6 +505,7 @@
       "webhook": "When a service calls it",
       "failed": "Failed {{at}}",
       "running": "Running now",
+      "asks": "Waiting for your answer in the chat",
       "waiting": "Waiting for the AI service · next try {{at}}",
       "autoPaused": "Paused after 3 failed runs"
     },
@@ -548,6 +550,7 @@
       "seconds": "{{amount}} s",
       "minutes": "{{amount}} min",
       "nowWaiting": "Waiting for the AI service",
+      "nowAsks": "Waiting for you",
       "nowRunning": "Running",
       "startedAt": "Started {{at}}.",
       "startedByYouAt": "Started by you {{at}}.",
@@ -623,7 +626,7 @@
   },
   "approvals": {
     "title": "Approvals",
-    "intro": "Choose when your assistants ask you before they act. It counts for all your assistants, in every space.",
+    "intro": "Choose when your assistants ask you before they act. It counts for all your assistants and their routines, in every space.",
     "loadFailed": "Couldn’t load your approvals. Check your connection and try again.",
     "tryAgain": "Try again",
     "when": "Before an assistant acts",
@@ -634,7 +637,7 @@
       },
       "auto": {
         "name": "Auto",
-        "text": "A safety check compares each action with what you wrote. If you clearly asked for it, it runs; if not, a card asks you. Payments and backup codes always ask."
+        "text": "A safety check compares each action with what you wrote, in the chat or in the routine. If you clearly asked for it, it runs; if not, a card asks you. Payments and backup codes always ask."
       },
       "never": {
         "name": "Never ask",
@@ -648,7 +651,7 @@
       "title": "With any choice",
       "person": "A card still appears when an assistant needs something only you can give, such as a code, a password or help on its computer.",
       "blocked": "Plugin tools you blocked stay blocked. A plugin’s own view in the chat still asks.",
-      "routines": "Routines can’t make changes with vault keys, or use vault items that ask each time."
+      "routines": "A routine waits for your answer until its next time, 24 hours at most, and then goes on without the action. Routines never pay."
     },
     "confirm": {
       "title": "Turn on Never ask?",
@@ -656,7 +659,8 @@
       "risk": "A web page, an email or a file can try to trick an assistant. With Never ask, no card stops it.",
       "paying": "In a space with a spending limit, they can also pay with your saved cards, up to that limit.",
       "yes": "Turn on Never ask",
-      "no": "Keep asking me"
+      "no": "Keep asking me",
+      "routines": "This counts for routines too, also when you are away and when another service starts them."
     },
     "always": {
       "title": "Always allowed",
@@ -1349,6 +1353,7 @@
       "always": "Always allow",
       "deny": "Deny",
       "messageCounts": "Sending a message counts as Deny.",
+      "until": "The routine waits until {{at}}, then goes on without this. You can write in the chat meanwhile.",
       "alwaysText": "Always allow lets the assistant use this tool without asking, whatever it sends, except after it has read outside material in a reply. You can change this in Plugins.",
       "again": "You allowed this tool. It asks again because this reply has read outside material, such as a web page or another tool’s answer, which could try to steer the assistant.",
       "unsure": "The safety check wasn’t sure that you asked for this, so you decide.",
