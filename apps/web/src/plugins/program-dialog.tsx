@@ -1,5 +1,5 @@
 import type { PluginProgram, PluginView, ProgramPreview, ProgramRead } from '@app/contracts';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { useAssistants } from '../app/data';
@@ -12,12 +12,15 @@ import { envOf, ProgramVariables, type Variable } from './program-variables';
 
 // Adds a program that runs on an assistant's computer: first the command or settings that its page gives, which Yana reads
 // without running anything; then its variables and the assistant, whose computer runs it to read its tools; then Add.
+// `named`: the program that a package names, with its settings text, which is read at once.
 export function ProgramDialog({
   spaceId,
+  named,
   onClose,
   onAdded,
 }: {
   spaceId: string;
+  named?: { name: string; text: string };
   onClose: () => void;
   onAdded: (plugin: PluginView) => void | Promise<void>;
 }) {
@@ -25,7 +28,7 @@ export function ProgramDialog({
   const actions = usePluginActions();
   const assistants = useAssistants(spaceId);
   const able = assistants.data?.filter((assistant) => assistant.computerOn);
-  const [text, setText] = useState('');
+  const [text, setText] = useState(named?.text ?? '');
   const [read, setRead] = useState<ProgramRead | null>(null);
   const [readText, setReadText] = useState('');
   const [variables, setVariables] = useState<Variable[]>([]);
@@ -62,8 +65,16 @@ export function ProgramDialog({
     }
   };
 
+  const begun = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the dialog opens.
+  useEffect(() => {
+    if (!named || begun.current) return;
+    begun.current = true;
+    void submit();
+  }, []);
+
   return (
-    <Dialog open busy={busy} title={t('plugins.program.title')} onClose={onClose}>
+    <Dialog open busy={busy} title={named?.name ?? t('plugins.program.title')} onClose={onClose}>
       <form
         className="stack"
         onSubmit={(event) => {

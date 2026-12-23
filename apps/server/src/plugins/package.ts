@@ -1,5 +1,13 @@
-import { type GitHubAddressInput, GitHubAddressSchema, type GitHubListed, type PackageServer } from '@app/contracts';
+import {
+  type GitHubAddressInput,
+  GitHubAddressSchema,
+  type GitHubListed,
+  type PackageServer,
+  PluginProgramSchema,
+  ProgramReadSchema,
+} from '@app/contracts';
 import { plain, serverAddress } from './mcp';
+import { programOf } from './program-text';
 
 // A plugin package's own files, in the layouts of the apps that define them: its manifest, with the name it goes by,
 // and the list of its MCP servers. The first one a package has is read.
@@ -35,13 +43,16 @@ export function packageName(manifest: Raw | null): string {
 }
 
 // A server as Yana can use it: its address, and the header it takes a key in when the package leaves the key to the
-// person (`Bearer ${TOKEN}`). Otherwise why Yana cannot: it runs on a computer, its address is left for the person to
-// fill in, or it is not a public https address over the protocol Yana speaks. A client ID in a package is not taken:
+// person (`Bearer ${TOKEN}`); or the program it is. Otherwise why Yana cannot: it is a program of another kind (in the
+// package itself, or in Docker), its address is left for the person to fill in, or it is not a public https address over the protocol Yana speaks. A client ID in a package is not taken:
 // it comes back to another app's address.
 function serverOf(name: string, raw: unknown): PackageServer {
   const server = record(raw) ?? {};
   const shown = nameOf(name);
-  if (server.type === 'stdio' || typeof server.command === 'string') return { name: shown, problem: 'local' };
+  if (server.type === 'stdio' || typeof server.command === 'string') {
+    const program = programIn(server);
+    return { name: shown, ...(program ? { program } : { problem: 'local' }) };
+  }
   const text = typeof server.url === 'string' ? server.url.trim() : '';
   if (!text || text.includes('${')) return { name: shown, problem: 'incomplete' };
   const address = server.type === 'sse' || text.length > 500 ? null : serverAddress(text);
@@ -49,6 +60,16 @@ function serverOf(name: string, raw: unknown): PackageServer {
   const keyed = Object.entries(record(server.headers) ?? {}).filter(([, value]) => String(value).includes('${'));
   const header = keyed.length === 1 ? keyed[0]?.[0] : undefined;
   return { name: shown, address: address.href, ...(header && /^[A-Za-z0-9-]{1,100}$/.test(header) && { header }) };
+}
+
+// The npm or PyPI program of a server, with the text that ProgramsService reads when the person connects it.
+function programIn({ command, args, env }: Raw): PackageServer['program'] {
+  const text = JSON.stringify({ command, args, env });
+  const found = programOf(text);
+  if ('error' in found || !ProgramReadSchema.safeParse({ text }).success) return;
+  const program = PluginProgramSchema.omit({ version: true }).safeParse(found).data;
+  // As the database takes it.
+  return program?.args.every((each) => each.isWellFormed() && !each.includes('\0')) ? { ...program, text } : undefined;
 }
 
 // The servers of a package, each address once.

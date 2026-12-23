@@ -998,8 +998,9 @@ export default interface Resources {
         "problem": {
           "address": "Can’t be used: it needs a public https address and a connection type that Yana supports.",
           "incomplete": "Can’t be used from here: the package gives no full address. Add it with Server by address.",
-          "local": "Can’t be used: it runs on a computer."
+          "local": "Can’t be connected from here: Yana runs programs from npm or PyPI, and this one is of another kind or needs a value of yours in its command."
         },
+        "program": "<name>{{package}}</name> · runs on the assistant’s computer",
         "skills": "Skills",
         "stay": "These servers stay connected: <names>{{names}}</names>. Remove each on its own page.",
         "text": "Connect the ones you want to use. Each server is connected once, and every plugin that names it can use it.",

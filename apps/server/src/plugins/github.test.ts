@@ -125,7 +125,10 @@ describe('reading skills from GitHub', () => {
         fusion: { type: 'http', url: `http://127.0.0.1:\${PORT:-27182}/mcp` },
         plain: { type: 'http', url: 'http://mcp.example/mcp' },
         old: { type: 'sse', url: 'https://old.example/sse' },
-        files: { command: 'npx', args: ['files'] },
+        files: { command: 'npx', args: ['-y', 'files@latest'], env: { FILES_KEY: `\${FILES_KEY}` } },
+        own: { command: 'node', args: [`\${CLAUDE_PLUGIN_ROOT}/server.js`] },
+        folder: { command: 'npx', args: ['files', `\${FOLDER}`] },
+        odder: { command: 'npx', args: ['files', 'a\u0000'] },
         'odd\u0000\ud83d': { url: 'https://odd.example/mcp', headers: { 'X\u0000': `\${KEY}` } },
       },
     };
@@ -147,7 +150,18 @@ describe('reading skills from GitHub', () => {
       { name: 'fusion', problem: 'incomplete' },
       { name: 'plain', problem: 'address' },
       { name: 'old', problem: 'address' },
-      { name: 'files', problem: 'local' },
+      {
+        name: 'files',
+        program: {
+          runner: 'npx',
+          package: 'files',
+          args: [],
+          text: `{"command":"npx","args":["-y","files@latest"],"env":{"FILES_KEY":"\${FILES_KEY}"}}`,
+        },
+      },
+      { name: 'own', problem: 'local' },
+      { name: 'folder', problem: 'local' },
+      { name: 'odder', problem: 'local' },
       { name: 'odd \ufffd', address: 'https://odd.example/mcp' },
     ]);
   });
