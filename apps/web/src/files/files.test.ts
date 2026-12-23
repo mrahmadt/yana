@@ -4,7 +4,7 @@ import type { ReactElement } from 'react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { DescriptionEditor, FileRow } from '../app/files-page';
+import { DescribeForm, DescriptionEditor, FileTile } from '../app/files-page';
 import { startI18n } from '../i18n';
 import { AttachChip, FileBody, FileCard } from './files';
 
@@ -59,7 +59,7 @@ describe('AttachChip', () => {
   });
 });
 
-describe('FileRow', () => {
+describe('FileTile', () => {
   const file: FileView = {
     id: 'f1',
     name: ARABIC,
@@ -72,12 +72,12 @@ describe('FileRow', () => {
   };
   const row = (over: Partial<FileView> = {}) =>
     withQueries(
-      createElement(FileRow, {
+      createElement(FileTile, {
         file: { ...file, ...over },
         onView: nothing,
         onUse: nothing,
         onDelete: nothing,
-        onSave: saved,
+        onDescribe: nothing,
         onMove: nothing,
         onRename: nothing,
       }),
@@ -85,42 +85,44 @@ describe('FileRow', () => {
 
   it('shows the name as the main target, the size and the date, and no kind', () => {
     const html = row();
-    expect(html).toContain(`<button type="button" class="file-row-name"><bdi>${ARABIC}</bdi></button>`);
+    expect(html).toContain(
+      `<button type="button" class="file-tile-name" title="${ARABIC}"><bdi>${ARABIC}</bdi></button>`,
+    );
     expect(html).toMatch(/>3\.2 KB · [^<]*2026/);
     expect(html).not.toContain('CSV ·');
   });
 
-  it('names each action with the file, and has a ⋯ menu for narrow screens', () => {
+  it('has one ⋯ menu for what can be done with it, named with the file', () => {
     const html = row();
-    for (const label of [`Use ${ARABIC} in chat`, `View ${ARABIC}`, `Download ${ARABIC}`, `Delete ${ARABIC}`])
-      expect(html).toContain(`aria-label="${label}"`);
-    expect(html).toContain('href="/api/files/f1/content"');
     expect(html).toContain(`aria-label="More actions for ${ARABIC}"`);
+    expect(html.match(/<button/g)).toHaveLength(2);
   });
 
   it('shows the same in English', () => {
     const english = row({ name: 'car-policy.txt', kind: 'text', size: 12_000 });
     expect(english).toMatch(/>12 KB · [^<]*2026/);
     expect(english).not.toContain('Text ·');
-    expect(english).toContain('aria-label="Delete car-policy.txt"');
-    expect(english).toContain('aria-label="Edit description of car-policy.txt"');
+    expect(english).toContain('<span class="file-tile-ending">txt</span>');
   });
 
-  it('offers to add a description when there is none, and no last used before a use', () => {
-    const html = row();
-    expect(html).toContain('Add a description');
-    expect(html).not.toContain('last used');
-    expect(html).not.toContain('file-description');
+  it('has no description when there is none', () => {
+    expect(row()).not.toContain('file-tile-description');
   });
 
-  it('shows the description in its own direction, and when the file was last used', () => {
+  it('shows the description in its own direction, and in its details when the file was last used', () => {
     const description = 'خطة الشهر: الإفطار مع العائلة كل جمعة، والتبرع في العشر الأواخر.';
     const html = row({ description, lastUsedAt: '2026-12-18T08:00:00Z' });
-    expect(html).toContain(
-      `<p class="file-description"><span class="file-description-text" dir="auto">${description}</span></p>`,
+    expect(html).toContain(`<p class="file-tile-description" dir="auto">${description}</p>`);
+    expect(html).not.toContain('last used');
+    const details = renderToStaticMarkup(
+      createElement(DescribeForm, {
+        file: { ...file, description, lastUsedAt: '2026-12-18T08:00:00Z' },
+        onClose: nothing,
+        onSave: saved,
+      }),
     );
-    expect(html).toMatch(/>3\.2 KB · [^<]*2026 · last used [^<]*2026/);
-    expect(html).not.toContain('Add a description');
+    expect(details).toMatch(/>3\.2 KB · [^<]*2026 · last used [^<]*2026/);
+    expect(details).toContain(`${description}</textarea>`);
   });
 });
 
