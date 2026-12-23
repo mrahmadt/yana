@@ -50,8 +50,8 @@ export function PackageServerText({ server, connected }: { server: PackageServer
   );
 }
 
-// The servers a package names, each to connect or already connected. A new connection goes to the assistants that use
-// the package.
+// The servers a package names, each to connect or already connected. A new connection to a server goes to the assistants
+// that use the package; a program, which runs with its keys on an assistant's computer, only to the one that was chosen.
 export function PackageServers({ plugin, base, spaceId }: { plugin: PluginView; base: string; spaceId: string }) {
   const { t } = useTranslation();
   const plugins = usePlugins().data ?? [];
@@ -59,7 +59,8 @@ export function PackageServers({ plugin, base, spaceId }: { plugin: PluginView; 
   const actions = usePluginActions();
   const onAdded = async (added: PluginView) => {
     // One that is refused shows on the server's line, with the button to try again.
-    await Promise.allSettled(plugin.assistants.map((id) => actions.assign(added.id, id, true)));
+    if (!added.server?.program)
+      await Promise.allSettled(plugin.assistants.map((id) => actions.assign(added.id, id, true)));
     setConnecting(null);
   };
   return (

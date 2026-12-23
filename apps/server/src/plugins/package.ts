@@ -44,8 +44,8 @@ export function packageName(manifest: Raw | null): string {
 
 // A server as Yana can use it: its address, and the header it takes a key in when the package leaves the key to the
 // person (`Bearer ${TOKEN}`); or the program it is. Otherwise why Yana cannot: it is a program of another kind (in the
-// package itself, or in Docker), its address is left for the person to fill in, or it is not a public https address over the protocol Yana speaks. A client ID in a package is not taken:
-// it comes back to another app's address.
+// package itself, or in Docker), its address is left for the person to fill in, or it is not a public https address
+// over the protocol Yana speaks. A client ID in a package is not taken: it comes back to another app's address.
 function serverOf(name: string, raw: unknown): PackageServer {
   const server = record(raw) ?? {};
   const shown = nameOf(name);
@@ -64,6 +64,8 @@ function serverOf(name: string, raw: unknown): PackageServer {
 
 // The npm or PyPI program of a server, with the text that ProgramsService reads when the person connects it.
 function programIn({ command, args, env }: Raw): PackageServer['program'] {
+  // Not one that another command starts (`docker run … npx …`).
+  if (!/(^|[\\/])(npx|uvx|cmd)(\.cmd|\.exe)?$/i.test(String(command))) return;
   const text = JSON.stringify({ command, args, env });
   const found = programOf(text);
   if ('error' in found || !ProgramReadSchema.safeParse({ text }).success) return;

@@ -74,7 +74,12 @@ export function ProgramDialog({
   }, []);
 
   return (
-    <Dialog open busy={busy} title={named?.name ?? t('plugins.program.title')} onClose={onClose}>
+    <Dialog
+      open
+      busy={busy}
+      title={named ? t('plugins.package.connectLabel', { name: named.name }) : t('plugins.program.title')}
+      onClose={onClose}
+    >
       <form
         className="stack"
         onSubmit={(event) => {

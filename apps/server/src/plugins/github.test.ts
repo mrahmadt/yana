@@ -126,6 +126,7 @@ describe('reading skills from GitHub', () => {
         plain: { type: 'http', url: 'http://mcp.example/mcp' },
         old: { type: 'sse', url: 'https://old.example/sse' },
         files: { command: 'npx', args: ['-y', 'files@latest'], env: { FILES_KEY: `\${FILES_KEY}` } },
+        inside: { command: 'docker', args: ['run', '-i', 'image', 'npx', 'files'] },
         own: { command: 'node', args: [`\${CLAUDE_PLUGIN_ROOT}/server.js`] },
         folder: { command: 'npx', args: ['files', `\${FOLDER}`] },
         odder: { command: 'npx', args: ['files', 'a\u0000'] },
@@ -159,6 +160,7 @@ describe('reading skills from GitHub', () => {
           text: `{"command":"npx","args":["-y","files@latest"],"env":{"FILES_KEY":"\${FILES_KEY}"}}`,
         },
       },
+      { name: 'inside', problem: 'local' },
       { name: 'own', problem: 'local' },
       { name: 'folder', problem: 'local' },
       { name: 'odder', problem: 'local' },
@@ -192,6 +194,11 @@ describe('reading skills from GitHub', () => {
     const at = gitHubAddress('https://github.com/acme/tools') as never;
     const local = fakeGitHub([{ path: '.mcp.json' }], { '.mcp.json': '{"a":{"command":"npx"}}' });
     await expect(readGitHub(at, null, local.http)).rejects.toThrow('cannot use the servers of this package');
+    // One program and no skill is a package.
+    const program = fakeGitHub([{ path: '.mcp.json' }], { '.mcp.json': '{"a":{"command":"npx","args":["notes"]}}' });
+    expect((await readGitHub(at, null, program.http)).servers).toMatchObject([
+      { name: 'a', program: { package: 'notes' } },
+    ]);
     const broken = fakeGitHub([{ path: '.mcp.json' }, { path: 'a/SKILL.md' }], {
       '.mcp.json': '{',
       'a/SKILL.md': skill('a'),
