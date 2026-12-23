@@ -36,9 +36,11 @@ services:
       COMPUTERS_SECRET: ${COMPUTERS_SECRET:-}
       COMPUTERS_NETWORK: ${COMPUTERS_NETWORK:-open}
       COMPUTERS_NETWORK_REASON: ${COMPUTERS_NETWORK_REASON:-}
+      BACKUP_DIR: ${BACKUP_DIR:-./backups}
       PORT: 3000
     volumes:
       - files:/data/files
+      - ${BACKUP_DIR:-./backups}:/data/backups
     ports:
       - "${YANA_PORT:-3000}:3000"
 

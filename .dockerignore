@@ -8,6 +8,7 @@
 .env.*
 !.env.example
 .git
+/backups
 docs
 brand/brand-book.pdf
 brand/social

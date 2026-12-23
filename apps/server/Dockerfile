@@ -12,8 +12,15 @@ ENV NODE_ENV=production WEB_DIR=/app/web
 WORKDIR /app
 COPY --from=build /deploy ./
 RUN printf '#!/bin/sh\nexec node /app/dist/cli.js "$@"\n' > /usr/local/bin/yana && chmod +x /usr/local/bin/yana
-# The files volume: a new volume takes this folder's owner, so the server can write to it.
-RUN mkdir -p /data/files && chown 1000:1000 /data/files
+# Backups are written with pg_dump, which must not be older than the database in compose.yaml: from PostgreSQL's own
+# packages, checked with their key.
+COPY apps/server/postgresql.asc /usr/share/keyrings/postgresql.asc
+RUN chmod 644 /usr/share/keyrings/postgresql.asc && . /etc/os-release \
+  && echo "deb [signed-by=/usr/share/keyrings/postgresql.asc] http://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg main" > /etc/apt/sources.list.d/postgresql.list \
+  && apt-get update && apt-get install -y --no-install-recommends postgresql-client-18 && rm -rf /var/lib/apt/lists/*
+# The files volume: a new volume takes this folder's owner, so the server can write to it. Backups go to a folder of
+# the machine, whose owner ./install.sh sets.
+RUN mkdir -p /data/files /data/backups && chown 1000:1000 /data/files /data/backups
 USER 1000:1000
 EXPOSE 3000
 CMD ["node", "dist/main.js"]

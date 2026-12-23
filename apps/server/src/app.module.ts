@@ -8,6 +8,8 @@ import { AskWork } from './asks/ask';
 import { BackgroundAsks } from './asks/background';
 import { AssistantsController } from './assistants/assistants.controller';
 import { createAuth } from './auth';
+import { BackupsController } from './backups/backups.controller';
+import { BackupsService } from './backups/backups.service';
 import { ChatController } from './chat/chat.controller';
 import { ChatService } from './chat/chat.service';
 import { ChatSearch } from './chat/chat-search';
@@ -74,6 +76,7 @@ export class AppModule {
         SetupController,
         AiController,
         ServerSettingsController,
+        BackupsController,
         RemoteAccessController,
         AssistantsController,
         AppController,
@@ -121,6 +124,7 @@ export class AppModule {
         AiService,
         ModelCatalogService,
         ServerSettingsService,
+        BackupsService,
         UsageService,
         RemoteAccessService,
         ChatEvents,
