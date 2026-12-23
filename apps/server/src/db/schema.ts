@@ -1147,7 +1147,7 @@ export const vaultItems = pgTable(
     spaceId: uuid('space_id')
       .notNull()
       .references(() => spaces.id, { onDelete: 'cascade' }),
-    kind: text('kind', { enum: ['login', 'apiKey', 'card', 'contact', 'variable', 'note'] }).notNull(),
+    kind: text('kind', { enum: ['login', 'apiKey', 'ssh', 'card', 'contact', 'variable', 'note'] }).notNull(),
     title: text('title').notNull(),
     note: text('note').notNull().default(''),
     address: text('address'),
@@ -1234,6 +1234,7 @@ export const vaultEvents = pgTable(
         'copiedFrom',
         'copiedTo',
         'used',
+        'trusted',
       ],
     }).notNull(),
     // The label of a login's hidden field that was shown or copied; for a copy, the other space's name; for a use, the
