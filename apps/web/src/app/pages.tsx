@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useOutletContext } from 'react-router';
 import { api } from '../api';
 import { Loading } from '../components/loading';
+import { PageHead } from '../components/page-head';
 import { MeetForm } from '../setup/step-assistant';
 import { useAssistants } from './data';
 import type { ShellContext } from './shell';
@@ -31,18 +32,17 @@ export function NewAssistantPage() {
     queryKey: ['ai', 'defaults'],
     queryFn: () => api<AiDefaultsView>('GET', '/api/ai/defaults'),
   });
+  const assistants = useAssistants(space?.id);
   const created = useRef<AssistantView | null>(null);
   if (!space) return <FirstSpace />;
-  if (defaults.isPending) return <Loading label={t('pages.gettingReady')} page />;
+  if (defaults.isPending || assistants.isPending) return <Loading label={t('pages.gettingReady')} page />;
   return (
-    <div className="page stack-24">
-      <h1>{t('pages.newAssistant')}</h1>
+    <div className="page meet-page stack-24">
+      <PageHead title={t('pages.newAssistant')} intro={t('pages.newAssistantIntro')} />
       <MeetForm
         saved={null}
         aiReady={Boolean(defaults.data?.defaults)}
-        intro={t('pages.newAssistantIntro', { space: space.name })}
-        submitLabel={t('pages.createAssistant')}
-        suggestName={false}
+        others={assistants.data ?? []}
         save={async (body) => {
           created.current = await api<AssistantView>('POST', `/api/spaces/${space.id}/assistants`, body);
           await queryClient.invalidateQueries({ queryKey: ['assistants', space.id] });

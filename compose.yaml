@@ -34,6 +34,8 @@ services:
       APPROVAL_PRACTICE: ${APPROVAL_PRACTICE:-off}
       COMPUTERS_URL: http://computers:4000
       COMPUTERS_SECRET: ${COMPUTERS_SECRET:-}
+      COMPUTERS_NETWORK: ${COMPUTERS_NETWORK:-open}
+      COMPUTERS_NETWORK_REASON: ${COMPUTERS_NETWORK_REASON:-}
       PORT: 3000
     volumes:
       - files:/data/files
@@ -50,6 +52,7 @@ services:
     depends_on: { computer-image: { condition: service_completed_successfully } }
     environment:
       COMPUTERS_SECRET: ${COMPUTERS_SECRET:-}
+      COMPUTERS_NETWORK: ${COMPUTERS_NETWORK:-open}
       # Part of this installation's mark on its computers, so that two installations on one Docker stay apart.
       YANA_PROJECT: ${COMPOSE_PROJECT_NAME}
       PORT: 4000

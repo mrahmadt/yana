@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { computers } from './computers';
 import { docker } from './docker';
 import { streamUpgrade } from './main';
 import { computerName, homeVolume, installationOf, networkName, sharedVolume } from './names';
+import { proveRestricted } from './restricted';
 import type { CardDetail } from './secret';
 
 // Against the real Docker of this machine, with the yana-computer:local image built. Run with
@@ -51,6 +52,21 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     const memory = await api.exec(computerName(a), ['cat', '/sys/fs/cgroup/memory.max']);
     expect(memory.output.trim()).toBe(String(1.5 * 1024 ** 3));
   });
+
+  // On a server with rootful Docker: COMPUTERS_NETWORK_TEST=restricted with the rules of scripts/restrict-computers.sh,
+  // reached without them.
+  const expected = process.env.COMPUTERS_NETWORK_TEST;
+  it.runIf(expected)(
+    'proves whether the server keeps computers off its network, and leaves nothing behind',
+    async () => {
+      const started = Date.now();
+      expect(await proveRestricted(api, installation)).toBe(expected);
+      console.log(`proof in ${Date.now() - started} ms`);
+      const filters = encodeURIComponent(JSON.stringify({ name: ['yana-proof-'] }));
+      expect(await api.call('GET', `/containers/json?all=1&filters=${filters}`)).toEqual([]);
+      expect(await api.call('GET', `/networks?filters=${filters}`)).toEqual([]);
+    },
+  );
 
   it('keeps two computers apart and shares the space folder', async () => {
     await service.ensure(b, spec);
@@ -279,6 +295,10 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
 
   it('gives the screen passwords and a byte stream to the screen, through the screen route', async () => {
     await service.ensure(a, spec);
+    // Chrome is not started with the computer: the person's view of the screen starts it.
+    const chromes = async () =>
+      Number((await api.exec(computerName(a), ['pgrep', '-c', '-x', 'chrome|chromium'])).output.trim());
+    expect(await chromes()).toBe(0);
     const passwords = await service.screenPasswords(a);
     expect(passwords.control).toMatch(/^[A-Za-z0-9]{8}$/);
     expect(passwords.watch).not.toBe(passwords.control);
@@ -310,6 +330,7 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       });
       // The VNC server's first words.
       expect(greeting.slice(0, 12)).toBe('RFB 003.008\n');
+      await vi.waitFor(async () => expect(await chromes()).toBeGreaterThan(0), { timeout: 15_000, interval: 300 });
     } finally {
       server.close();
     }
@@ -419,6 +440,18 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       ok: false,
       message: 'Unknown action: shout',
     });
+    // A program the assistant opened before it first looked stays in front: Chrome is not started over it.
+    await service.ensure(b, spec);
+    await service.run(b, {
+      runId: randomUUID(),
+      command: '(setsid xterm >/dev/null 2>&1 &); sleep 2',
+      cwd: '/home/yana',
+      timeoutSeconds: 30,
+      timeZone: 'UTC',
+    });
+    const own = await service.screenAct(b, { actions: [] });
+    expect(own).toMatchObject({ ok: true, title: expect.stringContaining('yana@') });
+    expect((await api.exec(computerName(b), ['pgrep', '-c', '-x', 'chrome|chromium'])).output.trim()).toBe('0');
   });
 
   it('opens, reads and acts on a page in the computer’s Chrome, and starts Chrome again when it was closed', async () => {

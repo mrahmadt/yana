@@ -12,6 +12,8 @@ import { CARD_DETAILS, type CardDetail, type SecretFill, type SecretResult } fro
 // was restarted.
 export type Front = {
   started: boolean;
+  // That start was the first since the computer woke: Chrome is not started with the computer.
+  first?: boolean;
   restarted?: boolean;
   answering: boolean;
   front: { id: string; url: string; title: string } | null;
@@ -74,7 +76,7 @@ export type BrowserAnswer = {
   completed?: number;
   uncertain?: boolean;
   targets?: (StepTarget | null)[];
-  // Chrome was not running and was started again.
+  // Chrome was not running and was started again (not said for its first start since the computer woke).
   started?: true;
   // Chrome did not answer and was restarted, its tabs opened again.
   restarted?: true;
@@ -597,14 +599,17 @@ export function pageBrowser(page: Page) {
   }
 
   // What a call says besides its page: a browser started or restarted, alerts closed, tabs opened.
-  const said: { started?: true; restarted?: true; notes: string[] } = { notes: [] };
+  // `started`: Chrome was started in this call, so its tabs may still be opening; `again`: and it had run before
+  // since the computer woke, which the assistant is told.
+  const said: { started?: true; again?: true; restarted?: true; notes: string[] } = { notes: [] };
   const extra = () => ({
-    ...(said.started && { started: true as const }),
+    ...(said.again && { started: true as const }),
     ...(said.restarted && { restarted: true as const }),
     ...(said.notes.length > 0 && { notes: [...said.notes] }),
   });
   const noteFront = (front: Front) => {
     if (front.started) said.started = true;
+    if (front.started && !front.first) said.again = true;
     if (front.restarted) said.restarted = true;
   };
 

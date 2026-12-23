@@ -3,8 +3,9 @@
 
 yana-page front     Starts Chrome when it is not running (and waits for it, 10 seconds at most), and restarts a Chrome
                     that runs but does not answer; then prints one JSON object: `started` (whether it was started),
-                    `restarted` (whether a Chrome that did not answer was restarted) and `front`, the tab in front
-                    (`id`, `url`, `title`), or null when no tab is open.
+                    `first` (that start was the first since the computer woke: Chrome is not started with the
+                    computer), `restarted` (whether a Chrome that did not answer was restarted) and `front`, the tab
+                    in front (`id`, `url`, `title`), or null when no tab is open.
 yana-page restart   Ends Chrome and agent-browser and starts Chrome again on the same profile; prints as front does.
 yana-page files     Prints the files in ~/Downloads, and the files named on standard input (a JSON list of paths), as
                     {"downloads": [{name, size, mtime}], "paths": [{path, size} or {path, missing: true}]}.
@@ -14,6 +15,7 @@ yana-page batch     Runs the agent-browser commands given as a JSON list on stan
 agent-browser gets its own settings and folder, never the assistant's, and attaches to the Chrome on the screen; it
 never starts a browser of its own."""
 
+import fcntl
 import json
 import os
 import subprocess
@@ -23,6 +25,9 @@ import urllib.request
 
 PORT = 9222
 STATE = f"/tmp/yana-page-{os.getuid()}"
+# Written at Chrome's first start since the computer woke (the start script removes it), and held while Chrome is
+# started, so that two calls at the same moment start one Chrome.
+STARTED = "/tmp/.yana-browser-started"
 
 
 def tabs():
@@ -65,15 +70,34 @@ def end():
 
 
 def front(restart=False):
-    started = restarted = False
+    started = first = restarted = False
+    with open(f"{STARTED}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        started, first, restarted = ensure(restart)
+    shown = None
+    try:
+        # Chrome lists its tabs by when they were last in front.
+        page = next((tab for tab in tabs() if tab.get("type") == "page"), None)
+        if page:
+            shown = {"id": page.get("id", ""), "url": page.get("url", ""), "title": page.get("title", "")}
+    except OSError:
+        pass
+    print(json.dumps({"started": started, "first": first, "restarted": restarted, "answering": answering(),
+                      "front": shown}))
+
+
+def ensure(restart):
+    """Chrome runs and answers after it: whether it was started, whether for the first time, whether restarted."""
+    started = first = restarted = False
     if restart:
         end()
         start(15)
         restarted = True
     elif not answering():
-        # A Chrome that is still starting (the computer just woke) is waited for, not started twice; one that runs
-        # and still does not answer is restarted.
+        # A Chrome that is still starting is waited for, not started twice; one that runs and still does not answer
+        # is restarted.
         if not running():
+            first = not os.path.exists(STARTED)
             start(10)
             started = True
         else:
@@ -84,15 +108,9 @@ def front(restart=False):
                 end()
                 start(15)
                 restarted = True
-    shown = None
-    try:
-        # Chrome lists its tabs by when they were last in front.
-        page = next((tab for tab in tabs() if tab.get("type") == "page"), None)
-        if page:
-            shown = {"id": page.get("id", ""), "url": page.get("url", ""), "title": page.get("title", "")}
-    except OSError:
-        pass
-    print(json.dumps({"started": started, "restarted": restarted, "answering": answering(), "front": shown}))
+    if started or restarted:
+        open(STARTED, "w").close()
+    return started, first, restarted
 
 
 def files():
