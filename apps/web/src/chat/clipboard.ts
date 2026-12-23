@@ -19,7 +19,9 @@ export async function copyText(text: string): Promise<boolean> {
   area.style.position = 'fixed';
   area.style.top = '0';
   area.style.opacity = '0';
-  document.body.append(area);
+  // An open dialog keeps the focus inside it, so the text goes there.
+  const dialogs = document.querySelectorAll('dialog[open]');
+  (dialogs[dialogs.length - 1] ?? document.body).append(area);
   try {
     area.focus();
     area.select();

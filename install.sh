@@ -53,6 +53,14 @@ if [ "$write_env" = yes ]; then
   address="$(ask "Address people open in a browser" "http://$(local_address):$port")"
   [[ "$address" =~ ^https?:// ]] || fail "The address must start with http:// or https://"
 
+  backups="$(ask "Folder for backups on this machine" "./backups")"
+  # Docker takes a name without a slash for a volume.
+  case "$backups" in
+  /* | ./* | ../*) ;;
+  "~/"*) backups="$HOME/${backups#"~/"}" ;;
+  *) backups="./$backups" ;;
+  esac
+
   umask 077
   cat >.env <<EOF
 # Written by ./install.sh. Keep this file private: it holds the secrets of this server.
@@ -60,6 +68,7 @@ SERVER_NAME="$name"
 PUBLIC_URL=$address
 EXTRA_ORIGINS=
 YANA_PORT=$port
+BACKUP_DIR="$backups"
 POSTGRES_PASSWORD=$(random hex 24)
 AUTH_SECRET=$(random base64 48)
 SECRETS_KEY=$(random base64 32)
@@ -142,6 +151,13 @@ if grep -qE '^COMPOSE_PROFILES=.*computers' .env && ! docker compose build compu
   export COMPOSE_PROFILES=
 fi
 docker compose up -d --build
+
+# The server runs as user 1000 in its container. Docker makes a new backup folder for root, and without root it maps
+# users, so the owner is set from inside.
+if ! docker compose exec -T server test -w /data/backups 2>/dev/null &&
+  ! docker compose exec -T --user 0 server chown 1000:1000 /data/backups 2>/dev/null; then
+  say "Yana cannot write in the backup folder. Everything else works; see Settings, Backups."
+fi
 
 say "Waiting for Yana to start…"
 for _ in $(seq 1 120); do

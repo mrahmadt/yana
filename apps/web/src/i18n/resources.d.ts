@@ -679,10 +679,6 @@ export default interface Resources {
         "text": "Choose when assistants ask before they act: Ask, Auto (a safety check decides) or Never ask.",
         "title": "Approvals"
       },
-      "backups": {
-        "text": "The recovery key, the automatic schedule, Back up now and Restore missing computers.",
-        "title": "Backups"
-      },
       "computers": {
         "text": "Your personal computer, your spaces' computers and assistants' own computers, with their size and files.",
         "title": "Computers"
@@ -1792,6 +1788,76 @@ export default interface Resources {
       "assistantsIn": "Assistants in {{name}}",
       "back": "Back",
       "backTo": "Back to {{name}}",
+      "backups": {
+        "again": "Try again",
+        "delete": {
+          "action": "Delete backup",
+          "text": "The backup is deleted for good: {{time}}. You can no longer restore from it.",
+          "title": "Delete this backup?"
+        },
+        "failure": {
+          "failed": "Something went wrong. Choose Back up now to try again. If it happens again, see the server’s log.",
+          "folder": "Yana could not write in the backup folder. Choose Back up now to try again.",
+          "interrupted": "Yana stopped or restarted during the backup. Choose Back up now to try again.",
+          "space": "The backup folder is full. Free some space on that disk or keep fewer backups, then choose Back up now.",
+          "title": "The backup did not finish ({{time}})"
+        },
+        "folder": {
+          "change": "The folder is on the server machine. To use another one, such as a network drive, set BACKUP_DIR in the .env file of the Yana folder and run ./install.sh.",
+          "free": "{{size}} free.",
+          "notReady": "Yana cannot write in the backup folder",
+          "notReadyText": "On the server machine, open the Yana folder, run ./install.sh and keep the current settings.",
+          "title": "Backup folder"
+        },
+        "intro": "Copies of this server that you can restore after a failure, or on a new machine.",
+        "keep": "Backups to keep",
+        "keepBad": "Enter a whole number from 1 to {{max}}.",
+        "keepHint": "After each new backup, Yana deletes the oldest ones beyond this number.",
+        "key": {
+          "copied": "Copied.",
+          "copy": "Copy",
+          "copyFailed": "The key could not be copied. Select it and copy it yourself.",
+          "download": "Download as a file",
+          "fileText": "The recovery key of your Yana server’s backups. Keep it outside the server.",
+          "loading": "Making the key…",
+          "password": "Your password",
+          "saveText": "You need this key to restore Yana on a new server. Without it, nobody can open a backup, not even you. Keep it outside this server, for example in a password manager.",
+          "saveTitle": "Save your recovery key",
+          "saved": "I saved the recovery key",
+          "show": "Show key",
+          "text": "You need this key to restore Yana on a new server. Keep a copy outside this server.",
+          "title": "Recovery key"
+        },
+        "last": "Last backup: {{time}}",
+        "lastGood": "Your last good backup: {{time}}.",
+        "lastText": "It finished without problems. Size: {{size}}.",
+        "list": "Backups",
+        "listEmpty": "Your backups show here.",
+        "loading": "Loading backups…",
+        "madeBy": "Made by {{name}} · {{size}}",
+        "more": "More actions for the backup: {{time}}",
+        "noComputers": "The files on assistants’ computers are not in a backup yet.",
+        "none": "No backup yet",
+        "noneGood": "There is no good backup yet.",
+        "noneText": "Choose Back up now to make the first one.",
+        "now": "Back up now",
+        "off": "Backups are off",
+        "offText": "A backup holds the chats, files, settings and saved keys. Each backup is locked with a recovery key that only you hold.",
+        "others_one": "{{count}} other backup is in this folder. It is incomplete or belongs to another recovery key, so Yana does not list or delete it.",
+        "others_other": "{{count}} other backups are in this folder. They are incomplete or belong to another recovery key, so Yana does not list or delete them.",
+        "running": {
+          "button": "Backing up…",
+          "database": "Backing up chats and settings (1 of 2)",
+          "files": "Backing up files (2 of 2)",
+          "started": "Started: {{time}}. You can leave this page.",
+          "startedBy": "Started by {{name}}: {{time}}. You can leave this page.",
+          "stop": "Stop"
+        },
+        "today": "Today, {{time}}",
+        "turnOn": "Turn on backups",
+        "where": "Where backups are kept",
+        "yesterday": "Yesterday, {{time}}"
+      },
       "captions": {
         "account": "Applies in every space",
         "assistant": "Applies to this assistant",
