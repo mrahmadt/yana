@@ -328,9 +328,10 @@ describe('computers', () => {
     expect(now.backups).toHaveLength(2);
     expect(now.backups[0]).toMatchObject({ computers: 0, skipped: [{ kind: 'home', name: 'Nora' }, { name: 'Omar' }] });
     expect(now.backups[1]?.id).toBe(good);
+    expect(now.attention).toBe(true);
     expect(readdirSync(join(dir, now.backups[0]?.id ?? '')).some((name) => name.startsWith('home-'))).toBe(false);
     fake.wrong.clear();
-    expect((await backUp()).backups).toHaveLength(1);
+    expect(await backUp()).toMatchObject({ attention: false, backups: [{ skipped: [] }] });
   });
 
   it('do not stop the backup of the server when their service is away', async () => {
@@ -415,7 +416,7 @@ describe('automatic backups', () => {
 
   it('do not lose their time when only another setting is saved', async () => {
     at('2030-03-13T00:00:10Z');
-    await set(daily);
+    expect((await admin.put(API, { keep: 21, computers: false, schedule: daily })).status).toBe(204);
     expect((await check()).backups[0]?.id).toBe('2030-03-13-0300');
   });
 

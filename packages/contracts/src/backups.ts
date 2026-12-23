@@ -31,6 +31,8 @@ export const BackupScheduleSchema = z.object({
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
 });
 export type BackupSchedule = z.output<typeof BackupScheduleSchema>;
+// When backups are turned on.
+export const FIRST_BACKUP_SCHEDULE: BackupSchedule = { every: 'day', weekday: 0, day: 1, time: '03:00' };
 
 export type BackupsView = {
   on: boolean;

@@ -2141,7 +2141,7 @@ a {
   background: var(--color-information);
 }
 
-.nav-row .end .nav-alert {
+.nav-alert {
   color: var(--color-danger);
 }
 

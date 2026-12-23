@@ -76,6 +76,7 @@ export function useBackupsAttention(admin: boolean): boolean {
       queryFn: () => api<BackupsAttention>('GET', '/api/settings/backups/attention'),
       enabled: admin,
       refetchInterval: 600_000,
+      refetchOnWindowFocus: true,
     }).data?.attention ?? false
   );
 }
