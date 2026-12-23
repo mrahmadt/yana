@@ -70,19 +70,26 @@ export function volumes(docker: Docker, installation: string) {
     for (const { Id } of left) await removeContainer(Id);
   }
 
-  // One helper at a time for a volume: a copy that its caller left may still be ending when the next one comes.
-  const last = new Map<string, Promise<unknown>>();
+  // One helper at a time for a volume, and the newest call wins: it ends a copy that still runs. That copy's caller may
+  // have gone without a sign, as when its container was removed, and it would wait for the rest for ever.
+  const last = new Map<string, { stop: AbortController; ended: Promise<unknown> }>();
   function withHelper<T>(
     kind: VolumeKind,
     id: string,
     readOnly: boolean,
-    work: (container: string) => Promise<T>,
+    work: (container: string, signal: AbortSignal) => Promise<T>,
   ): Promise<T> {
-    const next = (last.get(id) ?? Promise.resolve()).then(() => helper(kind, id, readOnly, work));
-    const ended = next.catch(() => undefined);
-    last.set(id, ended);
-    void ended.then(() => {
-      if (last.get(id) === ended) last.delete(id);
+    const before = last.get(id);
+    before?.stop.abort();
+    const stop = new AbortController();
+    const next = (before?.ended ?? Promise.resolve()).then(() => {
+      stop.signal.throwIfAborted();
+      return helper(kind, id, readOnly, (container) => work(container, stop.signal));
+    });
+    const mine = { stop, ended: next.catch(() => undefined) };
+    last.set(id, mine);
+    void mine.ended.then(() => {
+      if (last.get(id) === mine) last.delete(id);
     });
     return next;
   }
@@ -143,14 +150,14 @@ export function volumes(docker: Docker, installation: string) {
   // Sends the volume's files. Ends the answer only when all of them are in it.
   async function content(kind: VolumeKind, id: string, to: http.ServerResponse): Promise<void> {
     if (!(await found(kind, id))) throw new ComputerError('gone', 'It has no files');
-    await withHelper(kind, id, true, async (container) => {
+    await withHelper(kind, id, true, async (container, signal) => {
       const { stream, ended } = await docker.command(
         container,
         [...TAR, '/v', `--exclude=./${LOADED}`, '-czf', '-', '.'],
         { user: 'root' },
       );
       to.writeHead(200, { 'content-type': 'application/gzip' });
-      await pipeline(stream, to, { end: false });
+      await pipeline(stream, to, { end: false, signal });
       const { code, problem } = await ended();
       // 1: a file changed while it was read.
       if (code !== 0 && code !== 1) throw new Error(`tar ended with ${code}: ${problem}`);
@@ -176,7 +183,7 @@ export function volumes(docker: Docker, installation: string) {
         Labels: { [LABEL.installation]: installation, [kind === 'home' ? LABEL.assistant : LABEL.space]: id },
       });
     await needAsleep(kind, id);
-    await withHelper(kind, id, false, async (container) => {
+    await withHelper(kind, id, false, async (container, signal) => {
       await run(container, `rm -rf /v/${LOADED}; mkdir /v/${LOADED}`);
       try {
         const { stream, ended } = await docker.command(container, [...TAR, `/v/${LOADED}`, '-xpzf', '-'], {
@@ -184,7 +191,7 @@ export function volumes(docker: Docker, installation: string) {
         });
         stream.resume();
         // When tar ends early, its own message says more than the broken stream.
-        const broken = await pipeline(from, stream).then(
+        const broken = await pipeline(from, stream, { signal }).then(
           () => null,
           (error: Error) => error,
         );
