@@ -3,6 +3,7 @@ import {
   type BackupSchedule,
   type BackupsView,
   type BackupView,
+  FIRST_BACKUP_SCHEDULE,
   type RecoveryKey,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -205,11 +206,9 @@ function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => vo
   const lastGood = last
     ? t('settings.backups.lastGood', { time: backupTime(last.createdAt) })
     : t('settings.backups.noneGood');
-  const next = (
-    <p className="supporting">
-      {view.nextAt ? t('settings.backups.next', { time: backupTime(view.nextAt) }) : t('settings.backups.nextOff')}
-    </p>
-  );
+  const next = view.nextAt
+    ? t('settings.backups.next', { time: backupTime(view.nextAt) })
+    : !view.schedule && t('settings.backups.nextOff');
   if (!folder.ready)
     return (
       <Notice tone="error">
@@ -224,7 +223,7 @@ function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => vo
         <p className="label">{t('settings.backups.failure.title', { time: backupTime(failure.at) })}</p>
         <p>{t(`settings.backups.failure.${failure.reason}`)}</p>
         <p className="supporting">{lastGood}</p>
-        {next}
+        <p className="supporting">{next}</p>
       </Notice>
     );
   if (!last)
@@ -232,7 +231,7 @@ function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => vo
       <Notice>
         <p className="label">{t('settings.backups.none')}</p>
         <p className="supporting">{t('settings.backups.noneText')}</p>
-        {next}
+        <p className="supporting">{next}</p>
       </Notice>
     );
   if (last.skipped.length > 0)
@@ -247,14 +246,14 @@ function State({ view, onStop, stopping }: { view: BackupsView; onStop: () => vo
           ))}
         </ul>
         <p className="supporting">{t('settings.backups.skipped.after')}</p>
-        {next}
+        <p className="supporting">{next}</p>
       </Notice>
     );
   return (
     <Notice tone="success">
       <p className="label">{t('settings.backups.last', { time: backupTime(last.createdAt) })}</p>
       <p className="supporting">{t('settings.backups.lastText', { size: formatBytes(last.bytes) })}</p>
-      {next}
+      <p className="supporting">{next}</p>
     </Notice>
   );
 }
@@ -346,9 +345,12 @@ function SettingsForm({ view, onSaved }: { view: BackupsView; onSaved: () => Pro
   const { keep, computers } = view;
   const [plan, setPlan] = useState<{ every: (typeof HOW_OFTEN)[number]; value: BackupSchedule } | null>(null);
   const every = plan?.every ?? view.schedule?.every ?? 'off';
-  const planned = plan?.value ?? view.schedule ?? { every: 'day', weekday: 0, day: 1, time: '03:00' };
-  const schedule = every === 'off' ? null : { ...planned, every };
-  const planBad = schedule !== null && (!schedule.time || schedule.day < 1 || schedule.day > 28);
+  const planned = plan?.value ?? view.schedule ?? FIRST_BACKUP_SCHEDULE;
+  const dayBad = planned.day < 1 || planned.day > 28;
+  // A day that is wrong matters only while its field shows.
+  const day = dayBad && every !== 'month' ? FIRST_BACKUP_SCHEDULE.day : planned.day;
+  const schedule = every === 'off' ? null : { ...planned, every, day };
+  const planBad = schedule !== null && (!schedule.time || (every === 'month' && dayBad));
   const old = view.schedule;
   const replanned =
     schedule?.every !== old?.every ||

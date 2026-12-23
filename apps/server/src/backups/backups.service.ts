@@ -9,6 +9,7 @@ import type {
   BackupView,
   LocalMinute,
 } from '@app/contracts';
+import { FIRST_BACKUP_SCHEDULE } from '@app/contracts';
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
@@ -41,7 +42,6 @@ const WATCH_MS = 5_000;
 const CHECK_MS = 30_000;
 // One that stands still would keep every later automatic backup from starting.
 const LONGEST_MS = 12 * 3_600_000;
-const FIRST_SCHEDULE: BackupSchedule = { every: 'day', weekday: 0, day: 1, time: '03:00' };
 
 // Settings as stored in `server_settings.backups`.
 type Stored = {
@@ -199,7 +199,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
       schedule,
       nextAt: schedule && next && dueInstant(next.date, next.time, timeZone).toISOString(),
       timeZone,
-      attention: await this.attention(),
+      attention: await this.attention(stored),
       folder,
       others,
       running: running && { startedAt: running.startedAt, by: running.by, part: running.part, folder: running.folder },
@@ -261,8 +261,8 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
     return { own, others: names.length - own.length };
   }
 
-  async attention(): Promise<boolean> {
-    const { on, failure, incomplete } = await this.stored();
+  async attention(stored?: Stored): Promise<boolean> {
+    const { on, failure, incomplete } = stored ?? (await this.stored());
     return on && (failure !== null || incomplete);
   }
 
@@ -290,7 +290,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
   async turnOn(): Promise<void> {
     await this.key();
     if ((await this.stored()).on) return;
-    await this.save({ on: true, ...(await this.planned(FIRST_SCHEDULE)) });
+    await this.save({ on: true, ...(await this.planned(FIRST_BACKUP_SCHEDULE)) });
   }
 
   async key(): Promise<string> {
