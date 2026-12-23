@@ -44,6 +44,9 @@ const ConfigSchema = z.object({
   // keeps the rule: only an address that the person wrote in the chat or that a search returned is opened.
   // Where the assistants' files are kept: the files volume in the container.
   FILES_DIR: z.string().min(1).default('/data/files'),
+  // Where backups are kept: the backup folder in the container. BACKUP_DIR is its path on the machine, for the page.
+  BACKUP_DATA_DIR: z.string().min(1).default('/data/backups'),
+  BACKUP_DIR: z.string().min(1).default('./backups'),
   WEB_ADDRESS_RULE: z
     .string()
     .trim()
@@ -69,12 +72,14 @@ const ConfigSchema = z.object({
 
 // `WEB_ALLOW_LOOPBACK`: the tests' fake web on this machine may be read; `APPROVAL_WAIT_MS`: how long a request for
 // approval waits (7 days unless a test says less); `ASK_WAIT_MS`: how long one ask of another assistant may take (5
-// minutes unless a test says less). Never set from the environment.
+// minutes unless a test says less); `PG_DUMP`: the whole command that writes the database, where a test has none of its
+// own. Never set from the environment.
 export type Config = z.output<typeof ConfigSchema> & {
   WEB_ALLOW_LOOPBACK?: boolean;
   APPROVAL_WAIT_MS?: number;
   ASK_WAIT_MS?: number;
   BACKGROUND_ASK_MS?: number;
+  PG_DUMP?: string[];
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
