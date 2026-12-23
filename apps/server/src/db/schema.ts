@@ -276,8 +276,8 @@ export const computers = pgTable('computers', {
   // The computer service's code for it (image, docker, not-ready, not-ours), for a translated text later.
   problemCode: text('problem_code'),
   // What the assistant's next computer call says once: its computer was rebuilt or updated, so programs installed with
-  // sudo are gone.
-  notice: text('notice', { enum: ['rebuilt', 'updated'] }),
+  // sudo are gone; or its files were restored from a backup.
+  notice: text('notice', { enum: ['rebuilt', 'updated', 'restored'] }),
   lastUsedAt: timestamp('last_used_at').defaultNow().notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });

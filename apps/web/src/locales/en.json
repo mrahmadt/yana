@@ -1474,8 +1474,11 @@
       "turnOn": "Turn on computer",
       "on": "{{name}}’s computer is on. Ask again, and it can use it."
     },
-    "computerRebuilt": "The computer was rebuilt: programs installed with sudo are gone.",
-    "computerUpdated": "The computer was updated: programs installed with sudo are gone.",
+    "computerNote": {
+      "rebuilt": "The computer was rebuilt: programs installed with sudo are gone.",
+      "updated": "The computer was updated: programs installed with sudo are gone.",
+      "restored": "Files on the computer were restored from a backup."
+    },
     "screenToggle": "Screen",
     "screenPicture": "The assistant’s screen",
     "needsYou": {

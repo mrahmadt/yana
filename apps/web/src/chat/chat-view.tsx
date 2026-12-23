@@ -2256,7 +2256,7 @@ function CallLine({
       {call.computerNote && (
         <span className="tool-line-head">
           <RotateCcw size={16} aria-hidden="true" />
-          <span>{t(call.computerNote === 'rebuilt' ? 'chat.computerRebuilt' : 'chat.computerUpdated')}</span>
+          <span>{t(`chat.computerNote.${call.computerNote}`)}</span>
         </span>
       )}
       <span className="tool-line-head">

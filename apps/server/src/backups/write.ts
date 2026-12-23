@@ -107,6 +107,8 @@ export async function writeBackup(
     onPart?: (part: BackupPart, folder?: BackupFolder & { number: number; of: number }) => void;
     // The computers too. `some`: one that cannot be copied is left out and named in the list. `all`: it fails.
     computers?: 'some' | 'all';
+    // Nothing but this computer's or shared folder's files.
+    only?: VolumeRef;
     prefix?: string;
   },
 ): Promise<Manifest> {
@@ -130,45 +132,50 @@ export async function writeBackup(
     // The database first: a file added meanwhile is then one without a row, which Yana clears away. The other way
     // round, a file would be missing.
     options.onPart?.('database');
-    await add(DATABASE_PART, (path) =>
-      sealCommand(
-        path,
-        config.PG_DUMP ?? ['pg_dump', '--format=custom', '--no-owner', '--no-privileges', `--dbname=${url}`],
-        { key, signal, env: { PGPASSWORD: password } },
-      ),
-    );
+    if (!options.only)
+      await add(DATABASE_PART, (path) =>
+        sealCommand(
+          path,
+          config.PG_DUMP ?? ['pg_dump', '--format=custom', '--no-owner', '--no-privileges', `--dbname=${url}`],
+          { key, signal, env: { PGPASSWORD: password } },
+        ),
+      );
     options.onPart?.('files');
     // tar ends with 1 when a file changed while it was read, which is no problem.
-    await add(FILES_PART, (path) =>
-      sealCommand(path, ['tar', '-czf', '-', `--exclude=./${RESTORE_FOLDER}*`, '-C', config.FILES_DIR, '.'], {
-        key,
-        signal,
-        accept: [0, 1],
-      }),
-    );
+    if (!options.only)
+      await add(FILES_PART, (path) =>
+        sealCommand(path, ['tar', '-czf', '-', `--exclude=./${RESTORE_FOLDER}*`, '-C', config.FILES_DIR, '.'], {
+          key,
+          signal,
+          accept: [0, 1],
+        }),
+      );
     const secrets = {
       SECRETS_KEY: config.SECRETS_KEY,
       AUTH_SECRET: config.AUTH_SECRET,
       POSTGRES_PASSWORD: password,
     };
-    await add(SECRETS_PART, (path) =>
-      sealTo(path, Readable.from([Buffer.from(JSON.stringify(secrets))], { objectMode: false }), key, signal),
-    );
+    if (!options.only)
+      await add(SECRETS_PART, (path) =>
+        sealTo(path, Readable.from([Buffer.from(JSON.stringify(secrets))], { objectMode: false }), key, signal),
+      );
 
     const volumes: VolumeRef[] = [];
     const skipped: VolumeRef[] = [];
-    const client = options.computers ? computersOf(config) : null;
+    const client = options.computers || options.only ? computersOf(config) : null;
     if (client) {
       // Only what the computer service could not give is left out; a problem of the backup folder fails the backup.
       const leaveOut = (error: unknown) => {
         signal.throwIfAborted();
-        if (options.computers === 'all' || !(error instanceof ComputerServiceError)) throw error;
+        if (options.computers !== 'some' || !(error instanceof ComputerServiceError)) throw error;
         logger.warn(`Left out of the backup: ${error.message}`);
       };
-      const listed = await client.volumes().catch((error) => {
-        leaveOut(error);
-        return null;
-      });
+      const listed = options.only
+        ? [options.only]
+        : await client.volumes().catch((error) => {
+            leaveOut(error);
+            return null;
+          });
       const folders = await foldersOf(db, listed);
       if (!listed) skipped.push(...folders.map(({ kind, id }) => ({ kind, id })));
       else
