@@ -133,7 +133,8 @@ async function feed(source: Readable, [program = '', ...args]: string[], env: Re
   if (read && read.code !== 'EPIPE') {
     child.kill();
     await ended.catch(() => undefined);
-    throw read;
+    // Without a code it comes from the decryption, not from the disk.
+    throw read.code ? read : new RestoreProblem('This backup is damaged. Use another one.');
   }
   await ended;
 }

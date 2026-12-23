@@ -228,7 +228,6 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
   }
 
   private async make(running: Running, key: string): Promise<void> {
-    const _dir = this.config.BACKUP_DATA_DIR;
     const { signal } = running.stop;
     const keyId = keyIdOf(key);
     const folder = await this.folder();
