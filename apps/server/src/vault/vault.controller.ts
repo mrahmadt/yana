@@ -65,7 +65,7 @@ import { openValue, sealValue } from './seal';
 import { openSsh } from './ssh';
 import { VaultUnlocks } from './unlock.controller';
 
-const KINDS = ['apiKey', 'ssh', 'login', 'card', 'contact', 'variable', 'note'] as const;
+const KINDS = ['apiKey', 'ssh', 'login', 'card', 'document', 'contact', 'variable', 'note'] as const;
 
 @Controller('api/spaces/:spaceId/vault')
 @UseGuards(SignedInGuard)
@@ -268,8 +268,9 @@ export class VaultController {
       const expires = this.expiry(prepared, body);
       await contactOf(tx, spaceId, prepared);
       await variableFree(tx, spaceId, prepared, id);
-      // Logins and cards seal several values together, so the saved ones are opened to keep what is not replaced.
-      const value = prepared.value(kind === 'login' || kind === 'card' ? openValue(this.box, id, old.sealed) : null);
+      // Logins, cards and documents seal several values together, so the saved ones are opened to keep what is not replaced.
+      const several = kind === 'login' || kind === 'card' || kind === 'document';
+      const value = prepared.value(several ? openValue(this.box, id, old.sealed) : null);
       const [changed] = await tx
         .update(vaultItems)
         .set({

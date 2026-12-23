@@ -393,6 +393,9 @@ export default interface Resources {
       "couldNotRead": "Couldn’t read aloud",
       "dateAndTime": "{{date}}, {{time}}",
       "deviceSampleFailed": "This device could not read the sample.",
+      "docAsk": {
+        "after": "{{name}} doesn’t see these details. {{host}} gets them as soon as they are typed."
+      },
       "exitCode": "Exit code {{code}}",
       "failed": "This reply failed.",
       "fewerSources": "Show fewer",
@@ -2976,6 +2979,43 @@ export default interface Resources {
       "copyFailed": "Couldn’t copy. Use Show, then select and copy it yourself.",
       "copyValue": "Copy {{what}}",
       "details": "Details",
+      "document": {
+        "addTitle": "Add an identity document",
+        "authority": "Issuing authority",
+        "birth": "Date of birth",
+        "expires": "Expiry date",
+        "family": "Family name",
+        "given": "Given names",
+        "issued": "Issue date",
+        "keep": "Keep it",
+        "kept": "Saved",
+        "more": "Issue date, authority, note",
+        "nameHint": "As printed on the document. If it has no family name, put the whole name under Given names.",
+        "noEnd": "Not set",
+        "number": "Document number",
+        "promise": "Your assistants can fill it in on websites. They see its type, country and expiry date, not the details you type here.",
+        "remind": "Yana reminds you a month before.",
+        "remindPassport": "Yana reminds you 6 months before. Many countries ask for that long.",
+        "removed": "Removed when you save",
+        "replace": "Replace",
+        "the": {
+          "authority": "the issuing authority",
+          "birth": "the date of birth",
+          "family": "the family name",
+          "given": "the given names",
+          "issued": "the issue date",
+          "number": "the document number"
+        },
+        "titleHint": "Such as “Passport, Omar”. Your assistants see this name.",
+        "type": "Document",
+        "types": {
+          "driving": "Driving licence",
+          "id": "ID card",
+          "other": "Other document",
+          "passport": "Passport",
+          "residence": "Residence permit"
+        }
+      },
       "edit": "Edit",
       "emptyText": "Save what your assistants will need to work for you.",
       "emptyTitle": "Nothing in the vault yet",
@@ -3043,6 +3083,7 @@ export default interface Resources {
         "changed": "Changed by you",
         "copiedFrom": "Copied here from {{space}}",
         "copiedTo": "Copied to {{space}}",
+        "documentReplaced": "Document number replaced by you",
         "failed": "Couldn’t load the history.",
         "field": {
           "copied": "{{field}} copied by you",
@@ -3124,6 +3165,11 @@ export default interface Resources {
           "hint": "A name and address, for forms and deliveries",
           "many": "Contacts",
           "one": "Contact"
+        },
+        "document": {
+          "hint": "A passport or ID card, for filling in forms",
+          "many": "Documents",
+          "one": "Identity document"
         },
         "login": {
           "hint": "A user name and password for a website",
@@ -3279,6 +3325,8 @@ export default interface Resources {
         "basicUserMissing": "Enter the user name.",
         "contactNotFound": "Choose a contact from this vault.",
         "cvcNotValid": "The security code has 3 or 4 digits.",
+        "dateNotPast": "Enter a day in the past.",
+        "documentNumberMissing": "Enter the number of the document.",
         "emailNotValid": "This isn’t an email address.",
         "expiryNotValid": "Enter the expiry date as MM/YY, such as 08/28.",
         "fieldsNotValid": "Check the extra fields: each needs a label, used once, and a value.",
@@ -3319,11 +3367,13 @@ export default interface Resources {
         "private": "Only you can see this vault. Nobody else on this server can, the admin included.",
         "sealed": "Values are sealed on your Yana server. Each one opens only in its own item.",
         "title": "What the vault protects",
-        "uses": "Your assistants can use services with your API keys, run commands on your servers with your SSH keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number."
+        "uses": "Your assistants can use services with your API keys, run commands on your servers with your SSH keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards and identity documents when you allow it, without seeing a password, a card number or a document number."
       },
       "reminder": {
         "body": "It stops working on {{date}}. Renew it, then save the new one in your vault.",
+        "document": "It expires on {{date}}. Renew it, then save the new one in your vault.",
         "open": "Open in the vault",
+        "passport": "It expires on {{date}}. Many countries only accept a passport that is valid for 6 more months, so renew it before you travel, then save the new one in your vault.",
         "title": "<title>{{title}}</title> expires soon"
       },
       "remove": "Remove",

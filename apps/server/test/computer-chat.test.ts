@@ -101,7 +101,8 @@ async function startFakeComputers() {
     // The programs of plugins that were started; `programFails`: the next ones end with this.
     programs: [] as { package: string; args: string[]; env: Record<string, string>; open: boolean }[],
     programFails: '',
-    // What the next browser call that types a value of the vault answers, over the usual answer.
+    // What the next browser call that types a value of the vault answers, over the usual answer; with `payment` or
+    // `page`, any call with steps.
     nextFill: undefined as Record<string, unknown> | undefined,
   };
   const server = createServer(async (request, response) => {
@@ -180,8 +181,8 @@ async function startFakeComputers() {
       // Steps that fill from the vault: all done, on a sign-in page, each field named.
       const steps: { kind: string; hidden?: boolean }[] = body.steps ?? [];
       const over = state.nextFill;
-      // A press that pays is stopped.
-      if (over?.payment && steps.length > 0) {
+      // A press that pays is stopped; or the steps lead to a page.
+      if ((over?.payment || over?.page) && steps.length > 0) {
         state.nextFill = undefined;
         return send(200, { url: 'https://shop.example/pay', title: 'Pay', page: 'Total 84.00 SAR', ...over });
       }
@@ -1245,6 +1246,149 @@ describe('filling in a payment card', () => {
     const asked = ai.requests.map((request) => request.messages.filter((one) => one.role === 'tool'));
     expect(JSON.stringify(asked)).not.toContain('6042');
     expect((await yana.db.pool.query('select 1 from approvals where answer is not null')).rowCount).toBe(0);
+  });
+});
+
+describe('filling in an identity document', () => {
+  const vaultOf = () => `/api/spaces/${spaceId}/vault`;
+  const NUMBER = 'K7741952';
+  const open = { name: 'browser_open', args: { url: 'https://visa.example/apply' } };
+  const box = (part: string, ref: string, extra: Record<string, unknown> = {}) => ({
+    kind: 'fill_document',
+    ref,
+    document: 'Passport',
+    part,
+    ...extra,
+  });
+  const all = [
+    box('number', 'e1', { reason: 'Your visa application.' }),
+    box('full_name', 'e2'),
+    box('birth_date', 'e3', { format: 'DD' }),
+    box('birth_date', 'e4', { format: 'YYYY' }),
+  ];
+  const act = (steps: Record<string, unknown>[]) => ({ calls: [{ name: 'browser_act', args: { steps } }] });
+  const told = () => ai.requests.at(-1)?.messages.findLast((message) => message.role === 'tool')?.content ?? '';
+  const card = (chat: Awaited<ReturnType<typeof newChat>>, reply: string) =>
+    vi.waitFor(
+      async () => {
+        const call = (await chat.replyOf(reply))?.tools.find((one) => one.status === 'waiting' && one.approval);
+        if (!call?.approval) throw new Error('No card yet');
+        return call.approval;
+      },
+      { timeout: 15_000, interval: 50 },
+    );
+  const review = `Check your form. Name: HADDAD, OMAR AHMED. Born 17 March 1990 (17/03/1990). Passport ${NUMBER}. Omaran Street.`;
+  const page = (url: string) => ({ ok: true, url, title: 'Review', page: review, completed: 4, targets: [] });
+  let id: string;
+
+  it('asks, types each part after Allow, and shows the assistant none of it on that site, also in a later reply', async () => {
+    const made = await owner.post(vaultOf(), {
+      kind: 'document',
+      title: 'Passport',
+      type: 'passport',
+      country: 'SA',
+      number: NUMBER,
+      given: 'Omar Ahmed',
+      family: 'Haddad',
+      birth: '1990-03-17',
+      expires: '2039-05-20',
+    });
+    id = made.json.id;
+    const chat = await newChat('Hala');
+    ai.script.push({ calls: [{ name: 'vault_list', args: {} }] });
+    await chat.ended(await chat.send('Which documents do I have?'));
+    expect(JSON.parse(told()).documents).toEqual([
+      {
+        id,
+        title: 'Passport',
+        type: 'passport',
+        country: 'SA',
+        expires: '2039-05-20',
+        parts: ['number', 'full_name', 'given_names', 'family_name', 'birth_date'],
+      },
+    ]);
+
+    ai.script.push({ calls: [open] }, act(all));
+    fake.nextFill = page('https://visa.example/review');
+    const reply = await chat.send('Fill in the visa form with my passport.');
+    const shown = await card(chat, reply);
+    expect(shown).toMatchObject({
+      action: 'fill in Passport on visa.example',
+      detail: 'It will type: number, full name, date of birth.',
+      docAsk: { host: 'visa.example', reason: 'Your visa application.' },
+    });
+    expect(shown.always).toBeUndefined();
+    expect((await owner.post(`/api/approvals/${shown.id}`, { decision: 'allow' })).status).toBe(204);
+    const done = await chat.ended(reply);
+    fake.nextFill = undefined;
+    const kept = { kind: 'secret', sites: ['https://visa.example'], hidden: true };
+    expect(fake.browsers.at(-1)?.steps).toEqual([
+      { ...kept, ref: 'e1', value: NUMBER, document: {} },
+      { ...kept, ref: 'e2', value: 'Omar Ahmed Haddad', document: {} },
+      { ...kept, ref: 'e3', value: '1990-03-17', document: { date: 'DD' } },
+      { ...kept, ref: 'e4', value: '1990-03-17', document: { date: 'YYYY' } },
+    ]);
+    expect(done.tools[1]?.summary).toBe('Filled the number, full name and date of birth from Passport');
+    expect(told()).toContain('Name: [hidden]. Born [hidden] ([hidden]). Passport [hidden]. Omaran Street.');
+    const rows = await yana.db.pool.query(
+      `select m::text as row from messages m union all select a::text from approvals a
+       union all select output from dbos.operation_outputs where output is not null`,
+    );
+    for (const text of [JSON.stringify(rows.rows), JSON.stringify(ai.requests)])
+      for (const value of [NUMBER, '1990-03-17', 'Omar Ahmed']) expect(text).not.toContain(value);
+    const history = (await owner.get(`${vaultOf()}/${id}/history`)).json as { what: string; field: string }[];
+    expect(history.filter((one) => one.what === 'used').map((one) => one.field)).toEqual([
+      'Hala: filled in on visa.example',
+    ]);
+
+    // A later reply on the same site hides them too; another site shows a name as it is, and never the number.
+    for (const [url, name] of [
+      ['https://pay.visa.example/done', 'Name: [hidden]'],
+      ['https://news.example/', 'Name: HADDAD, OMAR AHMED'],
+    ] as const) {
+      ai.script.push(act([{ kind: 'click', ref: 'e9' }]));
+      fake.nextFill = page(url);
+      await chat.ended(await chat.send('Go on.'));
+      expect(told()).toContain(name);
+      expect(told()).not.toContain(NUMBER);
+    }
+    fake.nextFill = undefined;
+  });
+
+  it('refuses without a card what it cannot ask for', async () => {
+    const chat = await newChat('Rami');
+    for (const [steps, said] of [
+      [[...all, { kind: 'click', ref: 'e9' }], 'only its fill_document steps'],
+      [all.slice(1), 'needs a reason'],
+      [[{ ...all[0], document: 'Licence' }], 'There is no such document'],
+      [[{ ...all[0], part: 'authority' }], 'Passport has no issuing authority saved'],
+      [[{ ...all[2], reason: 'x', format: undefined }], 'needs format'],
+    ] as const) {
+      const sent = fake.browsers.length;
+      ai.script.push({ calls: [open] }, act([...steps]));
+      const reply = await chat.ended(await chat.send('Fill it in.'));
+      expect(reply.tools[1]?.status).toBe('failed');
+      expect(told()).toContain(said);
+      expect(fake.browsers.length).toBe(sent + 1);
+    }
+  });
+
+  it('runs without a card under Never ask, and not for an assistant it is kept from', async () => {
+    const chat = await newChat('Lina');
+    try {
+      expect((await owner.put('/api/me/approvals', { mode: 'never' })).status).toBe(204);
+      ai.script.push({ calls: [open] }, act(all));
+      const free = await chat.ended(await chat.send('Fill in the form.'));
+      expect(free.tools[1]).toMatchObject({ status: 'done' });
+      expect(free.tools[1]?.approval).toBeUndefined();
+    } finally {
+      await owner.put('/api/me/approvals', { mode: 'ask' });
+    }
+    // Not usable by the assistant: as if it were not there.
+    await owner.put(`${vaultOf()}/${id}/access`, { except: [chat.assistantId], ask: false });
+    ai.script.push({ calls: [open] }, act(all));
+    await chat.ended(await chat.send('Again.'));
+    expect(told()).toContain('There is no such document');
   });
 });
 

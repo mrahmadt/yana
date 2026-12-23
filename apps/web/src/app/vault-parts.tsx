@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  IdCard,
   KeyRound,
   Lock,
   LockOpen,
@@ -39,6 +40,7 @@ export const KIND_ICON = {
   apiKey: KeyRound,
   ssh: Server,
   card: CreditCard,
+  document: IdCard,
   contact: Contact,
   variable: SquareTerminal,
   note: StickyNote,
@@ -212,6 +214,7 @@ export function SecretDetail({
   path,
   field,
   text = false,
+  words = (value) => value,
 }: {
   label: string;
   // The value's name inside a sentence: "the key", "the password".
@@ -224,6 +227,8 @@ export function SecretDetail({
   field?: string;
   // Words, such as a note's, rather than a code: shown in the text font.
   text?: boolean;
+  // How the value is shown and copied, such as a day in words.
+  words?: (value: string) => string;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -251,10 +256,10 @@ export function SecretDetail({
         ...(field && { field }),
       });
       void queryClient.invalidateQueries({ queryKey: ['vault-history', item.id] });
-      if (purpose === 'show') setShown(value);
+      if (purpose === 'show') setShown(words(value));
       else
         setSaid(
-          (await copyText(value))
+          (await copyText(words(value)))
             ? { tone: 'success', text: t('vault.copied', { label }) }
             : { tone: 'error', text: t('vault.copyFailed') },
         );
