@@ -1,4 +1,4 @@
-import type { VaultItem, VaultUnlock, VaultValue } from '@app/contracts';
+import type { VaultItem, VaultProblems, VaultUnlock, VaultValue } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ChevronDown,
@@ -60,22 +60,31 @@ export function useName(item: { title: string } | null, suggested: string) {
 }
 export const siteName = (address: string) => URL.parse(address)?.hostname.replace(/^www\./, '') ?? '';
 
+const NONE: VaultProblems = {};
+
 // The fields that most items do without. Open from the start when one of them has a value, and when one has a problem.
 export function MoreOptions({
   what,
   startOpen,
-  problem = false,
+  problems = NONE,
+  fields = [],
   children,
 }: {
   what: string;
   startOpen: boolean;
-  problem?: boolean;
+  // The problems that the last Save found, and which fields are in here: each Save that finds one of them opens it.
+  problems?: VaultProblems;
+  fields?: (keyof VaultProblems)[];
   children: ReactNode;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(startOpen);
+  const [seen, setSeen] = useState<VaultProblems>();
   const id = useId();
-  if (problem && !open) setOpen(true);
+  if (seen !== problems) {
+    setSeen(problems);
+    if (fields.some((field) => problems[field])) setOpen(true);
+  }
   return (
     <div className="vault-more">
       <button
@@ -109,10 +118,11 @@ export function VaultPromise({ open = false, children }: { open?: boolean; child
   );
 }
 
-// Shows the problems at once, so that the first field with one can take the focus even under More options.
-export function showProblems(show: () => void, id: string) {
+// Shows the problems at once, so that the first field with one, as they stand in the form, can take the focus even
+// under More options.
+export function showProblems(form: EventTarget, show: () => void) {
   flushSync(show);
-  document.getElementById(id)?.focus();
+  (form as HTMLElement).querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
 }
 
 // A value in the open; `copy` adds a Copy button, which needs no Confirm it's you.

@@ -184,8 +184,10 @@ export function LoginForm({
       clear: draft.clear,
     };
     const found = loginProblems(LoginInputSchema.parse(body), saved);
+    // The name comes from the website: one problem, not two.
+    if (found.address) delete found.title;
     setFailed(null);
-    if (Object.keys(found).length) return showProblems(() => setProblems(found), id(Object.keys(found)[0] ?? ''));
+    if (Object.keys(found).length) return showProblems(event.currentTarget, () => setProblems(found));
     setProblems(found);
     setBusy(true);
     try {
@@ -303,7 +305,8 @@ export function LoginForm({
           startOpen={Boolean(
             item && (item.more.length || item.fields.length || item.totp || item.backup || item.note || item.expires),
           )}
-          problem={Boolean(problems.more || problems.fields || problems.totp || problems.backup)}
+          problems={problems}
+          fields={['more', 'fields', 'totp', 'backup']}
         >
           <fieldset className="plain-fieldset stack-8">
             <legend className="label">{t('vault.login.alsoOn')}</legend>

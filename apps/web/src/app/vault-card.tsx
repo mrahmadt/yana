@@ -19,7 +19,16 @@ import { api, errorText } from '../api';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { ExpiresField } from './vault-copy';
-import { Detail, KindTile, MoreOptions, NO_FILL, SecretDetail, useName, VaultPromise } from './vault-parts';
+import {
+  Detail,
+  KindTile,
+  MoreOptions,
+  NO_FILL,
+  SecretDetail,
+  showProblems,
+  useName,
+  VaultPromise,
+} from './vault-parts';
 
 // Cards and contacts. A card's number and security code are sealed; a contact is not secret, as a shop's form asks for
 // it in the open.
@@ -320,9 +329,9 @@ export function CardForm({
       clear: clearCvc ? ['cvc'] : [],
     };
     const found = cardProblems(CardInputSchema.parse(body), item !== null);
-    form.setProblems(found);
     form.setFailed(null);
-    if (Object.keys(found).length) return document.getElementById(id(Object.keys(found)[0] ?? ''))?.focus();
+    if (Object.keys(found).length) return showProblems(event.currentTarget, () => form.setProblems(found));
+    form.setProblems(found);
     form.setBusy(true);
     try {
       await save(body, 'card');
@@ -472,9 +481,11 @@ export function ContactForm({
     event.preventDefault();
     const body: ContactInput = { ...draft, title: name.saved };
     const found = contactProblems(ContactInputSchema.parse(body));
-    form.setProblems(found);
+    // The name comes from the full name: one problem, not two.
+    if (found.name) delete found.title;
     form.setFailed(null);
-    if (Object.keys(found).length) return document.getElementById(id(Object.keys(found)[0] ?? ''))?.focus();
+    if (Object.keys(found).length) return showProblems(event.currentTarget, () => form.setProblems(found));
+    form.setProblems(found);
     form.setBusy(true);
     try {
       await save({ ...body, expires: expires || null }, 'contact');

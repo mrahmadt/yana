@@ -857,10 +857,12 @@ function KeyForm({
       commandVar: draft.toCommands ? draft.commandVar.trim() : null,
     };
     const found = apiKeyProblems(ApiKeyInputSchema.parse(body), item !== null);
+    // The name comes from the address: one problem, not two.
+    if (found.address) delete found.title;
     if (!found.commandVar && body.commandVar && variableTaken(items, body.commandVar, item?.id))
       found.commandVar = 'variableTaken';
     setFailed(null);
-    if (Object.keys(found).length) return showProblems(() => setProblems(found), `${ids}-${Object.keys(found)[0]}`);
+    if (Object.keys(found).length) return showProblems(event.currentTarget, () => setProblems(found));
     setProblems(found);
     setBusy(true);
     try {
@@ -968,7 +970,8 @@ function KeyForm({
           startOpen={Boolean(
             item && (item.sentAs !== 'bearer' || item.headers.length || item.commandVar || item.note || item.expires),
           )}
-          problem={Boolean(problems.headerName || problems.basicUser || problems.headers || problems.commandVar)}
+          problems={problems}
+          fields={['headerName', 'basicUser', 'headers', 'commandVar']}
         >
           <fieldset className="plain-fieldset stack-8">
             <legend className="label">{t('vault.form.sentAs')}</legend>
@@ -1181,13 +1184,14 @@ function Who({ item, assistants, onChange }: { item: VaultItem; assistants: Assi
   const names = useNames();
   const { kept, allowed } = split(item, assistants);
   const nobody = kept.length > 0 && !allowed.length;
-  const how = item.ask || item.kind === 'card' ? 'ask' : item.kind === 'apiKey' ? 'key' : 'free';
+  const asks = item.ask || item.kind === 'card' ? 'ask' : item.kind === 'apiKey' ? 'key' : 'free';
+  // Never ask overrules the item, but not a card without a spending limit.
+  const how = me.user.approvalMode === 'never' && item.kind !== 'card' ? 'free' : asks;
+  const trusted = item.always.some((one) => how === 'ask' || (how === 'key' && one.use === 'change'));
   const more = [
-    ...(nobody ? [] : [t('vault.access.later')]),
+    t('vault.access.later'),
     ...(how === 'key' ? [t('vault.access.freeKey')] : []),
-    ...(how !== 'free' && item.always.some((one) => (how === 'key') === (one.use === 'change'))
-      ? [t('vault.access.askExcept')]
-      : []),
+    ...(trusted ? [t('vault.access.askExcept')] : []),
   ];
   return (
     <>
@@ -1201,7 +1205,7 @@ function Who({ item, assistants, onChange }: { item: VaultItem; assistants: Assi
                 ? t(`vault.access.except.${how}`, { names: names(kept) })
                 : t(`vault.access.all.${how}`)}
           </p>
-          {more.map((line) => (
+          {(nobody ? [] : more).map((line) => (
             <p key={line} className="supporting">
               {line}
             </p>
@@ -1211,7 +1215,7 @@ function Who({ item, assistants, onChange }: { item: VaultItem; assistants: Assi
           {t('vault.access.change')}
         </Button>
       </div>
-      {!nobody && how !== 'free' && <NeverAskNote mode={me.user.approvalMode} card={item.kind === 'card'} />}
+      {!nobody && asks !== 'free' && <NeverAskNote mode={me.user.approvalMode} card={item.kind === 'card'} />}
     </>
   );
 }

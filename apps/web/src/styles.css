@@ -6576,6 +6576,16 @@ a.file-card:hover {
   grid-area: 1 / 2;
 }
 
+@media (max-width: 47.99rem) {
+  .card.pay-limit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pay-limit > .button {
+    grid-area: auto;
+  }
+}
+
 .pay-used {
   font-size: var(--text-page-title-size);
   font-weight: var(--text-page-title-weight);
@@ -6684,6 +6694,24 @@ a.file-card:hover {
 
   .vault-page .page-start h1 {
     flex-basis: 0;
+  }
+
+  .vault-page .page-start .supporting {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* The button goes under the words, which then keep the card's width. */
+  .card.vault-who {
+    flex-wrap: wrap;
+  }
+
+  .vault-who > .stack-4 {
+    flex-basis: 50%;
+  }
+
+  .vault-who > .button {
+    inline-size: 100%;
   }
 
   .vault-edit-word {
