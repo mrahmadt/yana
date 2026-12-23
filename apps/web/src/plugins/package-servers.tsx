@@ -1,4 +1,4 @@
-import type { PackageServer, PluginView } from '@app/contracts';
+import type { PackageServer, PluginProgram, PluginView } from '@app/contracts';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -6,15 +6,25 @@ import { errorText } from '../api';
 import { useAssistants } from '../app/data';
 import { Button } from '../components/ui';
 import { usePluginActions, usePlugins } from './data';
+import { ProgramDialog } from './program-dialog';
 import { ServerDialog } from './server-dialog';
 
 const hostOf = (address: string) => URL.parse(address)?.host ?? address;
 
-// The person's own server at the address that a package names: every package that names it shares this connection.
-export const connectedTo = (server: PackageServer, plugins: PluginView[]) =>
-  server.address ? plugins.find((plugin) => plugin.server?.address === server.address) : undefined;
+const runs = ({ runner, package: name, bin, args }: Omit<PluginProgram, 'version'>) =>
+  JSON.stringify([runner, name, bin ?? null, args]);
 
-// A server's name and host, whether it is connected, or why Yana cannot use it.
+// The person's own server at the address that a package names, or their own program that runs as it says (at any
+// version): every package that names it shares this connection.
+export const connectedTo = ({ address, program }: PackageServer, plugins: PluginView[]) =>
+  plugins.find(({ server }) =>
+    program ? server?.program && runs(server.program) === runs(program) : address && server?.address === address,
+  );
+
+// Key of a server in a list.
+export const serverKey = ({ name, address, program }: PackageServer) => `${name} ${address ?? program?.text ?? ''}`;
+
+// A server's name and host, or its program, whether it is connected, or why Yana cannot use it.
 export function PackageServerText({ server, connected }: { server: PackageServer; connected?: boolean }) {
   const { t } = useTranslation();
   return (
@@ -25,6 +35,12 @@ export function PackageServerText({ server, connected }: { server: PackageServer
       <span className="supporting">
         {server.address ? (
           <bdi>{hostOf(server.address)}</bdi>
+        ) : server.program ? (
+          <Trans
+            i18nKey="plugins.package.program"
+            values={{ package: server.program.package }}
+            components={{ name: <bdi /> }}
+          />
         ) : (
           t(`plugins.package.problem.${server.problem ?? 'address'}`)
         )}
@@ -34,13 +50,19 @@ export function PackageServerText({ server, connected }: { server: PackageServer
   );
 }
 
-// The servers a package names, each to connect or already connected. A new connection goes to the assistants that use
-// the package.
+// The servers a package names, each to connect or already connected. A new connection to a server goes to the assistants
+// that use the package; a program, which runs with its keys on an assistant's computer, only to the one that was chosen.
 export function PackageServers({ plugin, base, spaceId }: { plugin: PluginView; base: string; spaceId: string }) {
   const { t } = useTranslation();
   const plugins = usePlugins().data ?? [];
   const [connecting, setConnecting] = useState<PackageServer | null>(null);
   const actions = usePluginActions();
+  const onAdded = async (added: PluginView) => {
+    // One that is refused shows on the server's line, with the button to try again.
+    if (!added.server?.program)
+      await Promise.allSettled(plugin.assistants.map((id) => actions.assign(added.id, id, true)));
+    setConnecting(null);
+  };
   return (
     <section className="stack">
       <div className="stack-8">
@@ -51,7 +73,7 @@ export function PackageServers({ plugin, base, spaceId }: { plugin: PluginView; 
         {plugin.servers?.map((server) => {
           const connected = connectedTo(server, plugins);
           return (
-            <li key={`${server.name} ${server.address ?? ''}`}>
+            <li key={serverKey(server)}>
               <span className="stack-4 grow">
                 <PackageServerText server={server} connected={connected !== undefined} />
                 {connected && <GiveToo plugin={plugin} server={connected} spaceId={spaceId} />}
@@ -65,7 +87,7 @@ export function PackageServers({ plugin, base, spaceId }: { plugin: PluginView; 
                   {t('plugins.package.open')}
                 </Link>
               ) : (
-                server.address && (
+                (server.address || server.program) && (
                   <Button
                     onClick={() => setConnecting(server)}
                     aria-label={t('plugins.package.connectLabel', { name: server.name })}
@@ -79,17 +101,33 @@ export function PackageServers({ plugin, base, spaceId }: { plugin: PluginView; 
         })}
       </ul>
       {connecting && (
-        <ServerDialog
-          named={connecting}
-          onClose={() => setConnecting(null)}
-          onAdded={async (added) => {
-            // One that is refused shows on the server's line, with the button to try again.
-            await Promise.allSettled(plugin.assistants.map((id) => actions.assign(added.id, id, true)));
-            setConnecting(null);
-          }}
-        />
+        <ConnectDialog server={connecting} spaceId={spaceId} onClose={() => setConnecting(null)} onAdded={onAdded} />
       )}
     </section>
+  );
+}
+
+// Connects a server that a package names: by its address, or as a program.
+export function ConnectDialog({
+  server,
+  spaceId,
+  onClose,
+  onAdded,
+}: {
+  server: PackageServer;
+  spaceId: string;
+  onClose: () => void;
+  onAdded: (plugin: PluginView) => void | Promise<void>;
+}) {
+  return server.program ? (
+    <ProgramDialog
+      spaceId={spaceId}
+      named={{ name: server.name, text: server.program.text }}
+      onClose={onClose}
+      onAdded={onAdded}
+    />
+  ) : (
+    <ServerDialog named={server} onClose={onClose} onAdded={onAdded} />
   );
 }
 
