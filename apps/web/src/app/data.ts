@@ -1,9 +1,9 @@
-import type { GroupView, Me } from '@app/contracts';
+import type { Me } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { i18n } from '../i18n';
-import { readAssistants } from './activity';
+import { readAssistants, readGroups } from './activity';
 
 // The server checks the session on /me too. Keep the first read local to this mount until
 // the session identifies its owner. A sign-in may have changed while either request was in flight.
@@ -62,7 +62,7 @@ export function useAssistants(spaceId: string | undefined) {
 export function useGroups(spaceId: string | undefined) {
   return useQuery({
     queryKey: ['groups', spaceId],
-    queryFn: () => api<GroupView[]>('GET', `/api/spaces/${spaceId}/groups`),
+    queryFn: () => readGroups(spaceId),
     enabled: Boolean(spaceId),
   });
 }
