@@ -36,7 +36,7 @@ export function ApprovalsPage() {
         </Notice>
       ) : (
         <>
-          <Mode mode={query.data.mode} />
+          <Mode mode={query.data.mode} check={query.data.check} />
           <Always always={query.data.always} mode={query.data.mode} />
         </>
       )}
@@ -44,7 +44,7 @@ export function ApprovalsPage() {
   );
 }
 
-function Mode({ mode }: { mode: ApprovalMode }) {
+function Mode({ mode, check }: { mode: ApprovalMode; check: string | null }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const name = useId();
@@ -71,13 +71,19 @@ function Mode({ mode }: { mode: ApprovalMode }) {
     <section className="stack">
       {failed && <Notice tone="error">{failed}</Notice>}
       {saved.notice}
+      {mode === 'auto' && !check && (
+        <Notice tone="warning">
+          <p>{t('approvals.checkGone')}</p>
+        </Notice>
+      )}
       <fieldset className="plain-fieldset stack-8" disabled={busy !== null}>
         <legend>
           <h2>{t('approvals.when')}</h2>
         </legend>
         {APPROVAL_MODES.map((one) => (
-          <label key={one} className="choice">
+          <label key={one} className={`choice${one === 'auto' && !check ? ' disabled' : ''}`}>
             <input
+              disabled={one === 'auto' && !check}
               type="radio"
               name={name}
               checked={(busy ?? mode) === one}
@@ -86,6 +92,11 @@ function Mode({ mode }: { mode: ApprovalMode }) {
             <span className="tight">
               <span className="label">{t(`approvals.modes.${one}.name`)}</span>
               <span className="supporting">{t(`approvals.modes.${one}.text`)}</span>
+              {one === 'auto' && (
+                <span className="supporting">
+                  {check ? t('approvals.check', { model: check }) : t('approvals.noCheck')}
+                </span>
+              )}
             </span>
           </label>
         ))}
@@ -198,13 +209,14 @@ function Always({ always, mode }: { always: AlwaysAllowed[]; mode: ApprovalMode 
   );
 }
 
-// Beside a setting that says when assistants ask, while Never ask is on: it does not count now.
-export function NeverAskNote({ mode, card = false }: { mode: ApprovalMode; card?: boolean }) {
+// Beside a setting that says when assistants ask, while Auto or Never ask is on: it does not count now. A payment card
+// always asks in Auto.
+export function ModeNote({ mode, card = false }: { mode: ApprovalMode; card?: boolean }) {
   const { t } = useTranslation();
-  if (mode !== 'never') return null;
+  if (mode === 'ask' || (mode === 'auto' && card)) return null;
   return (
     <p className="supporting">
-      {t(card ? 'approvals.noteCard' : 'approvals.note')}{' '}
+      {t(mode === 'auto' ? 'approvals.noteAuto' : card ? 'approvals.noteCard' : 'approvals.note')}{' '}
       <Link to="/settings/account/approvals">{t('approvals.noteLink')}</Link>
     </p>
   );

@@ -330,6 +330,14 @@ export class AiService {
     return null;
   }
 
+  // The model that checks actions for Auto: the admin's choice while a connection offers it, else, with none chosen, the
+  // recommended one. Null: there is none, and Auto asks as Ask does.
+  async judge(): Promise<ModelRef | null> {
+    const { judgeModel } = (await this.settings.get()).aiDefaults as Partial<AiDefaults>;
+    if (!judgeModel) return this.recommendedJudge();
+    return (await this.offersModel(judgeModel)) ? judgeModel : null;
+  }
+
   async saveDefaults(input: AiDefaults): Promise<void> {
     await this.requireModel(input.assistantModel, 'models');
     if (input.backgroundModel) await this.requireModel(input.backgroundModel, 'models');
