@@ -18,6 +18,8 @@ import { PutInBox } from './put-in-box';
 const HEIGHT_MAX = 480;
 // How long a loaded page may take to start talking.
 const START_MS = 15_000;
+// How long after a page says that it is ready it is given what the call was given and gave.
+const READY_MS = 150;
 
 // Yana's colours under the names that views read.
 const STYLES: Partial<McpUiStyles> = {
@@ -118,15 +120,20 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
       { hostContext: surroundings() },
     );
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let sending: ReturnType<typeof setTimeout> | undefined;
     let started = false;
     let ended = false;
     bridge.oninitialized = () => {
       started = true;
       clearTimeout(timer);
-      void bridge
-        .sendToolInput({ arguments: data.input })
-        .then(() => bridge.sendToolResult(data.result as Parameters<AppBridge['sendToolResult']>[0]))
-        .catch(() => {});
+      // A moment later: many pages start to listen only after they said that they are ready, and one that has to load
+      // its code first would miss what is sent at once.
+      sending = setTimeout(() => {
+        void bridge
+          .sendToolInput({ arguments: data.input })
+          .then(() => bridge.sendToolResult(data.result as Parameters<AppBridge['sendToolResult']>[0]))
+          .catch(() => {});
+      }, READY_MS);
     };
     bridge.onsizechange = ({ height }) => {
       if (height) element.style.blockSize = `${Math.min(Math.ceil(height), HEIGHT_MAX)}px`;
@@ -210,6 +217,7 @@ function ViewFrame({ id, data, onFail }: { id: string; data: PluginViewData; onF
       ended = true;
       leave();
       clearTimeout(timer);
+      clearTimeout(sending);
       element.removeEventListener('load', loaded);
       themes.disconnect();
       dark.removeEventListener('change', changed);

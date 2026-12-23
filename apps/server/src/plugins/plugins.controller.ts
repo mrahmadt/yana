@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   AccountAddSchema,
+  AccountKeySchema,
   AccountRenameSchema,
   GitHubAddressSchema,
   GitHubAddSchema,
@@ -109,6 +110,8 @@ function accountAnswer(result: AccountResult): PluginView {
       throw new ConflictException('Each account of a server needs its own label.');
     case 'last':
       throw new ConflictException('A server keeps at least one account. Remove the server instead.');
+    case 'signedIn':
+      throw new ConflictException('This account signs in and has no key. Sign in again instead.');
   }
 }
 
@@ -444,6 +447,29 @@ export class PluginsController {
     const renewed = accountAnswer(await this.plugins.signInAgain(userOf(request), id, accountId, read.signIn));
     await this.signIns.signedIn(userOf(request), signIn, true);
     return renewed;
+  }
+
+  // Another key for an account, tried on the server (a program: started with it) before it takes the place of the old one.
+  @Put(':id/accounts/:accountId/key')
+  async changeKey(
+    @Req() request: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() body: unknown,
+  ): Promise<PluginView> {
+    const { header, env = {} } = parseBody(AccountKeySchema, body);
+    const server = await this.plugins.ownServer(userOf(request), id);
+    if (!server) throw new NotFoundException(GONE);
+    if (!server.program && !header) throw new BadRequestException('Give the header and the key.');
+    if (server.program) await this.savedProgramTools(userOf(request), id, server.program, env);
+    else
+      await this.readServer(userOf(request), server.address, { header }).catch((error) => {
+        throw asRequestError(error);
+      });
+    const headers = server.program ? env : header ? { [header.name]: header.value } : {};
+    return accountAnswer(
+      await this.plugins.changeKey(userOf(request), id, accountId, Object.keys(headers).length > 0 ? headers : null),
+    );
   }
 
   @Put(':id/accounts/:accountId')

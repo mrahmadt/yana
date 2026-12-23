@@ -947,6 +947,22 @@ describe('accounts of a server', () => {
     const [work, home] = accounts as { id: string }[];
     expect((await admin.put(`${base}/${home?.id}`, { label: 'WORK' })).status).toBe(409);
     expect((await admin.put(`${base}/${home?.id}`, { label: 'Family' })).json.server.accounts[1].label).toBe('Family');
+    // Another key takes the place of an account's: tried first, and the label and rules stay.
+    const tool = added.json.tools[0] as { id: string };
+    await admin.put(`/api/plugins/${plugin.id}/tools/${tool.id}`, { rule: 'allow', accountId: home?.id });
+    const key = `${base}/${home?.id}/key`;
+    expect((await admin.put(key, { header: header('nope') })).json.message).toMatch(/refused the key/);
+    expect((await admin.put(key, {})).status).toBe(400);
+    expect((await sara.put(key, { header: header('home-key-222') })).status).toBe(404);
+    const rekeyed = await admin.put(key, { header: header('work-key-111') });
+    expect(rekeyed.status).toBe(200);
+    expect(rekeyed.json.server.accounts[1]).toMatchObject({
+      label: 'Family',
+      hasKey: true,
+      keyHeader: 'x-api-key',
+    });
+    expect(rekeyed.json.tools[0].rules[home?.id ?? '']).toBe('allow');
+    expect(JSON.stringify(rekeyed.json)).not.toContain('work-key-111');
     expect((await admin.request('DELETE', `${base}/${home?.id}`)).status).toBe(200);
     expect((await admin.request('DELETE', `${base}/${work?.id}`)).status).toBe(409);
   });
