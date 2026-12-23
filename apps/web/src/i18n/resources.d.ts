@@ -687,10 +687,6 @@ export default interface Resources {
         "text": "Choose when assistants ask before they act: Ask, Auto (a safety check decides) or Never ask.",
         "title": "Approvals"
       },
-      "computers": {
-        "text": "Your personal computer, your spaces' computers and assistants' own computers, with their size and files.",
-        "title": "Computers"
-      },
       "notifications": {
         "text": "What reaches your phone and when.",
         "title": "Notifications"
@@ -1983,7 +1979,6 @@ export default interface Resources {
         "account": {
           "aboutYou": "About you",
           "approvals": "Approvals",
-          "computers": "Computers",
           "notifications": "Notifications",
           "places": "Places",
           "profile": "Profile",
