@@ -1,24 +1,27 @@
 import { ACCOUNT_LABEL_MAX, type PluginView } from '@app/contracts';
-import { LogIn, Pencil, Plus, Trash2 } from 'lucide-react';
+import { KeyRound, LogIn, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorText } from '../api';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
+import { isOf, useCatalog } from './catalog';
 import { usePluginActions } from './data';
 import { envOf, ProgramVariables, type Variable } from './program-variables';
+import { keyFor } from './server-dialog';
 import { SignInAgain, SignInPanel } from './sign-in';
 
 type Account = NonNullable<PluginView['server']>['accounts'][number];
 
 // A server's accounts: each with its label and whether a key is saved or it is signed in; another can be added with its
-// own key or sign-in, each renamed or removed (a server keeps one), and a signed-in one signed in again.
+// own key or sign-in, each renamed or removed (a server keeps one), its key changed, and a signed-in one signed in again.
 export function Accounts({ plugin }: { plugin: PluginView }) {
   const { t } = useTranslation();
   const accounts = plugin.server?.accounts ?? [];
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState<Account | null>(null);
   const [removing, setRemoving] = useState<Account | null>(null);
+  const [rekeying, setRekeying] = useState<Account | null>(null);
   const [again, setAgain] = useState<Account | null>(null);
   return (
     <section className="stack">
@@ -56,6 +59,17 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
                   icon: <Pencil size={16} aria-hidden="true" />,
                   onSelect: () => setRenaming(account),
                 },
+                ...(!account.signIn
+                  ? [
+                      {
+                        label: t(
+                          plugin.server?.program ? 'plugins.accounts.changeSettings' : 'plugins.accounts.changeKey',
+                        ),
+                        icon: <KeyRound size={16} aria-hidden="true" />,
+                        onSelect: () => setRekeying(account),
+                      },
+                    ]
+                  : []),
                 ...(account.signIn && !account.needsSignIn
                   ? [
                       {
@@ -88,6 +102,7 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
       </div>
       {adding && <AccountDialog plugin={plugin} onClose={() => setAdding(false)} />}
       {renaming && <AccountDialog plugin={plugin} account={renaming} onClose={() => setRenaming(null)} />}
+      {rekeying && <KeyDialog plugin={plugin} account={rekeying} onClose={() => setRekeying(null)} />}
       {again && <SignInAgain plugin={plugin} accountId={again.id} onClose={() => setAgain(null)} />}
       {removing && <RemoveAccount plugin={plugin} account={removing} onClose={() => setRemoving(null)} />}
     </section>
@@ -256,6 +271,124 @@ function AccountDialog({ plugin, account, onClose }: { plugin: PluginView; accou
   );
 }
 
+// Gives an account another key in place of the one it has: the server is asked with it first. A program's account: all
+// its keys and settings, typed again, as the saved ones are never shown.
+function KeyDialog({ plugin, account, onClose }: { plugin: PluginView; account: Account; onClose: () => void }) {
+  const { t } = useTranslation();
+  const actions = usePluginActions();
+  const program = plugin.server?.program !== undefined;
+  // How the catalog says that this server takes a key.
+  const entry = useCatalog().data?.plugins?.find((each) => isOf(plugin, each));
+  const how = entry && 'server' in entry && entry.signIn.kind === 'key' ? entry.signIn : undefined;
+  const [typedName, setTypedName] = useState<string | null>(null);
+  const headerName = typedName ?? how?.header ?? account.keyHeader ?? '';
+  const [headerValue, setHeaderValue] = useState('');
+  const [variables, setVariables] = useState<Variable[]>(() =>
+    (account.variables ?? []).map((name) => ({ name, value: '' })),
+  );
+  const [checked, setChecked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const missing = (value: string) => (checked && !value.trim() ? t('plugins.skill.required') : null);
+  const submit = async () => {
+    setChecked(true);
+    if (!program && (!headerName.trim() || !headerValue.trim())) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      await actions.changeKey(
+        plugin.id,
+        account.id,
+        program
+          ? { env: envOf(variables) }
+          : { header: { name: headerName.trim(), value: keyFor(how, headerValue.trim()) } },
+      );
+      onClose();
+    } catch (error) {
+      setFailed(errorText(error));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      busy={busy}
+      title={t(program ? 'plugins.accounts.changeSettingsTitle' : 'plugins.accounts.changeKeyTitle', {
+        name: account.label || t('plugins.accounts.unlabelled'),
+      })}
+      onClose={onClose}
+    >
+      <form
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <p className="supporting">
+          {t(program ? 'plugins.accounts.changeSettingsText' : 'plugins.accounts.changeKeyText')}
+        </p>
+        {program ? (
+          <ProgramVariables variables={variables} busy={busy} onChange={setVariables} />
+        ) : (
+          <>
+            {!how && (
+              <Field
+                label={t('plugins.accounts.keyHeader')}
+                hint={t('plugins.accounts.keyHeaderHint')}
+                error={missing(headerName)}
+              >
+                {(props) => (
+                  <input
+                    {...props}
+                    className="input"
+                    dir="ltr"
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    maxLength={100}
+                    disabled={busy}
+                    value={headerName}
+                    onChange={(event) => setTypedName(event.target.value)}
+                  />
+                )}
+              </Field>
+            )}
+            <Field label={t('plugins.accounts.newKey')} error={missing(headerValue)}>
+              {(props) => (
+                <input
+                  {...props}
+                  className="input"
+                  dir="ltr"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={4000}
+                  disabled={busy}
+                  value={headerValue}
+                  onChange={(event) => setHeaderValue(event.target.value)}
+                />
+              )}
+            </Field>
+          </>
+        )}
+        {failed && (
+          <Notice tone="error">
+            <p dir="auto">{failed}</p>
+          </Notice>
+        )}
+        <div className="row spread">
+          <Button variant="quiet" onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="primary" type="submit" busy={busy}>
+            {t('common.save')}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 function RemoveAccount({ plugin, account, onClose }: { plugin: PluginView; account: Account; onClose: () => void }) {
   const { t } = useTranslation();
   const actions = usePluginActions();
@@ -269,6 +402,7 @@ function RemoveAccount({ plugin, account, onClose }: { plugin: PluginView; accou
       body={
         <>
           <p>{t('plugins.accounts.removeText')}</p>
+          {account.signIn && <p>{t('plugins.accounts.removeSignIn')}</p>}
           {failed && (
             <Notice tone="error">
               <p>{failed}</p>

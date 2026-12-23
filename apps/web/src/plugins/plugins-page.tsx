@@ -400,6 +400,7 @@ export function RemoveDialog({
       body={
         <>
           <p>{t('plugins.remove.text')}</p>
+          {plugin.server?.accounts.some((account) => account.signIn) && <p>{t('plugins.accounts.removeSignIn')}</p>}
           {stay.length > 0 && (
             <p>
               <Trans
