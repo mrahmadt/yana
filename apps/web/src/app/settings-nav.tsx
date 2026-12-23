@@ -8,14 +8,12 @@ import {
   Bell,
   Blocks,
   Brain,
-  CalendarClock,
   ChartColumn,
   Check,
   ChevronDown,
   ChevronRight,
   ChevronsUpDown,
   CircleUser,
-  ClipboardList,
   Cpu,
   DatabaseBackup,
   Gauge,
@@ -55,9 +53,6 @@ export const ASSISTANT_PAGES: Page[] = [
   { path: 'model', label: 'settings.pages.assistant.model', icon: Cpu },
   { path: 'computer', label: 'settings.pages.assistant.computer', icon: Monitor },
   { path: 'plugins', label: 'settings.pages.assistant.plugins', icon: Blocks },
-  { path: 'memory', label: 'settings.pages.assistant.memory', icon: Brain },
-  { path: 'open-work', label: 'settings.pages.assistant.openWork', icon: ClipboardList },
-  { path: 'routines', label: 'settings.pages.assistant.routines', icon: CalendarClock },
 ];
 export const ACCOUNT_PAGES: Page[] = [
   { path: 'profile', label: 'settings.pages.account.profile', icon: CircleUser },
@@ -196,7 +191,6 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
   // The page open in a group, so that switching keeps it.
   const pageIn = (group: 'assistant' | 'space', fallback: string) =>
     new RegExp(`^/settings/${group}/[^/]+/([^/]+)`).exec(pathname)?.[1] ?? fallback;
-  const assistantPages = ASSISTANT_PAGES.filter((page) => page.path !== 'memory' || me.memoryMode !== 'off');
   // One group is open: the one of the page that is open, until the person opens another or closes it.
   const current = (/^\/settings\/([^/]+)/.exec(pathname)?.[1] ?? 'assistant') as SettingsGroup;
   const [chosen, setChosen] = useState<{ on: string; group: SettingsGroup | null } | null>(null);
@@ -220,7 +214,7 @@ export function SettingsNav({ me, space, assistantId }: { me: Me; space: SpaceVi
             mark={<AssistantMark key={assistant.id} assistant={assistant} size="small" />}
             name={assistant.name}
           >
-            <Pages base={`/settings/assistant/${assistant.id}`} pages={assistantPages} label={assistant.name} />
+            <Pages base={`/settings/assistant/${assistant.id}`} pages={ASSISTANT_PAGES} label={assistant.name} />
             {space && assistants && assistants.length > 1 && (
               <Another text={t('settings.anotherAssistant')}>
                 {(close) => (

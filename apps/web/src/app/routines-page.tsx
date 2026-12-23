@@ -46,6 +46,7 @@ import { Link, useLocation, useOutletContext, useParams, useSearchParams } from 
 import { ApiError, api, errorText } from '../api';
 import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
+import { PageHead } from '../components/page-head';
 import { Button, Field, Notice, Switch } from '../components/ui';
 import { formatDate, formatNumber } from '../i18n/format';
 import { ModelFields } from '../setup/step-ai';
@@ -55,7 +56,6 @@ import { HookDetails } from './routine-hook';
 import { IDEAS, ideaStart, type RoutineStart } from './routine-ideas';
 import { dayTime, duration, OUTCOME_ICON, OUTCOME_TONE, type Outcome, outcomeOf, RunUsage } from './routine-runs';
 import { useAssistantDetail } from './settings-nav';
-import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
 
 export function RoutinesPage() {
@@ -531,26 +531,25 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
     </span>
   );
   return (
-    <SettingsPage
-      group="assistant"
-      groupName={assistant.data.name}
-      title={t('settings.pages.assistant.routines')}
-      action={
-        <Button
-          ref={addRef}
-          variant="primary"
-          disabled={full || busy}
-          onClick={() => {
-            setError(null);
-            setIdea(null);
-            setEditing('new');
-          }}
-        >
-          <Plus size={16} aria-hidden="true" />
-          {t('routines.add')}
-        </Button>
-      }
-    >
+    <div className="page stack-24">
+      <PageHead
+        title={t('settings.pages.assistant.routines')}
+        action={
+          <Button
+            ref={addRef}
+            variant="primary"
+            disabled={full || busy}
+            onClick={() => {
+              setError(null);
+              setIdea(null);
+              setEditing('new');
+            }}
+          >
+            <Plus size={16} aria-hidden="true" />
+            {t('routines.add')}
+          </Button>
+        }
+      />
       <div className="stack">
         <div className="routines-bar">
           <Zone timeZone={timeZone} />
@@ -902,7 +901,7 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
         onClose={close}
         onConfirm={() => deleting && void change('DELETE', deleting.id)}
       />
-    </SettingsPage>
+    </div>
   );
 }
 

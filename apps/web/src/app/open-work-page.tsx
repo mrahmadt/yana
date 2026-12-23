@@ -7,11 +7,11 @@ import { useParams } from 'react-router';
 import { ApiError, api } from '../api';
 import { Loading } from '../components/loading';
 import { Disclosure, RowMenu } from '../components/overlay';
+import { PageHead } from '../components/page-head';
 import { Button, Notice } from '../components/ui';
 import { i18n } from '../i18n';
 import { formatDate } from '../i18n/format';
 import { When } from './routines-page';
-import { SettingsPage } from './settings-pages';
 
 export type OpenWorkChange =
   | { kind: 'status'; item: OpenWorkItem; status: 'open' | 'done' }
@@ -273,10 +273,11 @@ export function OpenWorkList({
   );
 
   return (
-    <SettingsPage group="assistant" groupName={name} title={t('settings.pages.assistant.openWork')}>
-      <p className="supporting">
-        <Trans i18nKey="openWork.intro" values={{ name }} components={{ name: <bdi /> }} />
-      </p>
+    <div className="page stack-24">
+      <PageHead
+        title={t('settings.pages.assistant.openWork')}
+        intro={<Trans i18nKey="openWork.intro" values={{ name }} components={{ name: <bdi /> }} />}
+      />
       {readFailed && (
         <Notice tone="error">
           {t('openWork.readFailed')}
@@ -332,6 +333,6 @@ export function OpenWorkList({
           <p className="supporting">{t('openWork.doneLeave')}</p>
         </div>
       )}
-    </SettingsPage>
+    </div>
   );
 }
