@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { OpenFile } from '../files/files';
 import { startI18n } from '../i18n';
 import { emptyChat, reduceChat } from './chat-state';
-import { Reply, sharedFiles, ToolLine } from './chat-view';
+import { offersComputer, Reply, sharedFiles, ToolLine } from './chat-view';
 import { fileRemoved, onFileRemoved } from './removed-files';
 
 beforeAll(() => startI18n(['en']));
@@ -167,5 +167,14 @@ describe('a file deleted on this page', () => {
     stop();
     fileRemoved('f2');
     expect(heard).toEqual(['f1']);
+  });
+});
+
+describe('the offer to turn the computer on', () => {
+  it('is made by a reply that has ended and whose work needed the computer', () => {
+    const asked = call({ name: 'computer_offer', file: undefined, computerOffer: true });
+    expect(offersComputer(reply([asked]))).toBe(true);
+    expect(offersComputer(reply([asked], { status: 'streaming' }))).toBe(false);
+    expect(offersComputer(reply([call({})]))).toBe(false);
   });
 });

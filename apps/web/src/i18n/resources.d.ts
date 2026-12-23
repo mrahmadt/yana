@@ -301,6 +301,11 @@ export default interface Resources {
         "yesterday": "Yesterday",
         "you": "You"
       },
+      "computerOffer": {
+        "off": "{{name}} needs its computer for this, and it is turned off.",
+        "on": "{{name}}’s computer is on. Ask again, and it can use it.",
+        "turnOn": "Turn on computer"
+      },
       "computerRebuilt": "The computer was rebuilt: programs installed with sudo are gone.",
       "computerUpdated": "The computer was updated: programs installed with sudo are gone.",
       "copied": "Copied",
