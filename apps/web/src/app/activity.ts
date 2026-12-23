@@ -2,6 +2,8 @@ import {
   type AssistantState,
   type AssistantView,
   type ChatEvent,
+  type ChatMessage,
+  type GroupView,
   laterRead,
   laterReply,
   needsYouOf,
@@ -10,7 +12,7 @@ import {
 } from '@app/contracts';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { chatSnapshot, snapshotRevision } from '../api';
+import { api, chatSnapshot, snapshotRevision } from '../api';
 import { type AccessPause, listenToChats } from '../chat/events';
 import { playDone } from '../components/kite';
 import { type News, newsOf, tellNews } from '../desktop/news';
@@ -40,6 +42,10 @@ const known = new Map<string, Activity>();
 const LAST_TEXT = 300;
 // The name and space of every assistant a list showed, for notifications once that list has left the cache.
 const named = new Map<string, { name: string; spaceId: string }>();
+// The same for groups.
+const namedGroups = new Map<string, { name: string; spaceId: string }>();
+// The replies being written in groups, by their ids: several members can write at once.
+const groupReplies = new Map<string, { groupId: string; assistantId: string | null; mark: ReplyMark }>();
 
 function mergeActivity(current: Activity, next: Partial<Activity>): Activity {
   const deletedThrough = Math.max(current.deletedThrough ?? 0, next.deletedThrough ?? 0);
@@ -85,6 +91,12 @@ export function readAssistants(spaceId: string | undefined) {
   return chatSnapshot<AssistantView[]>(`/api/spaces/${spaceId}/assistants`, (list) => withEvents(list, before));
 }
 
+export async function readGroups(spaceId: string | undefined) {
+  const groups = await api<GroupView[]>('GET', `/api/spaces/${spaceId}/groups`);
+  for (const group of groups) namedGroups.set(group.id, { name: group.name, spaceId: group.spaceId });
+  return groups;
+}
+
 function learn(assistantId: string, change: Partial<Activity>) {
   const seen = known.get(assistantId) ?? { chatId: null, newest: null, read: { seq: 0, attempt: 0 } };
   known.set(assistantId, mergeActivity(seen, change));
@@ -113,6 +125,7 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
   if (event.type === 'groups' || event.type === 'group-message') {
     if (event.type === 'groups' || event.message.status !== 'streaming')
       void queryClient.invalidateQueries({ queryKey: ['groups'] });
+    if (event.type === 'group-message') heardInGroup(queryClient, event.groupId, event.message);
     return;
   }
   if (event.type === 'computer') {
@@ -142,6 +155,10 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
   } else if (event.type === 'message' && event.message.routine?.kind === 'ask') {
     // Another assistant's answer to the main assistant: kept in its chat, never news.
   } else if (event.type === 'message' && event.message.routine) {
+    const { routine, seq } = event.message;
+    // The assistant replied to job after job by itself, and goes on only when the person writes.
+    if (routine.kind === 'job' && routine.waits && seq > (known.get(event.assistantId)?.routineSeq ?? 0))
+      tellAbout(queryClient, event.assistantId, 'waiting');
     learn(event.assistantId, { chatId: event.chatId, routineSeq: event.message.seq });
     void queryClient.invalidateQueries({ queryKey: ['routines'] });
     void queryClient.invalidateQueries({ queryKey: ['routine-history'] });
@@ -153,13 +170,7 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     // Try again can replace a saved answer under the same message ID.
     if (message.attempt > 1 && message.status === 'streaming' && !message.text)
       void queryClient.invalidateQueries({ queryKey: ['saved-replies'] });
-    const mark: ReplyMark = {
-      id: message.id,
-      seq: message.seq,
-      attempt: message.attempt,
-      status: message.status,
-      ...(needsYouOf(message) && { needsYou: true }),
-    };
+    const mark = markOf(message);
     const was = known.get(event.assistantId)?.newest ?? listed(queryClient, event.assistantId)?.newest ?? null;
     learn(event.assistantId, { chatId: event.chatId, newest: mark });
     const now = known.get(event.assistantId)?.newest;
@@ -169,6 +180,17 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     const news = newsOf(was, now ?? null);
     if (news) tellAbout(queryClient, event.assistantId, news, message.text);
   } else if (event.type === 'tool') {
+    const inGroup = groupReplies.get(event.messageId);
+    if (inGroup) {
+      const { mark } = inGroup;
+      if (mark.attempt !== event.attempt || (event.call.status !== 'waiting' && !event.call.approval)) return;
+      const { needsYou: _was, ...rest } = mark;
+      followGroupReply(queryClient, {
+        ...inGroup,
+        mark: event.call.status === 'waiting' ? { ...rest, needsYou: true } : rest,
+      });
+      return;
+    }
     // A call of the newest reply starts or stops waiting for the person's approval: Needs you follows it.
     const assistantId = assistantOfChat(queryClient, event.chatId);
     const newest = assistantId ? (known.get(assistantId)?.newest ?? listed(queryClient, assistantId)?.newest) : null;
@@ -183,6 +205,46 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     return;
   } else if (event.type !== 'message') return;
   update(queryClient, event.assistantId);
+}
+
+const markOf = (message: ChatMessage): ReplyMark => ({
+  id: message.id,
+  seq: message.seq,
+  attempt: message.attempt,
+  status: message.status,
+  ...(needsYouOf(message) && { needsYou: true }),
+});
+
+// A message of a group's chat: a member's reply is followed until it ends, for Yana Desktop's notifications.
+function heardInGroup(queryClient: QueryClient, groupId: string, message: ChatMessage) {
+  if (message.role !== 'assistant' || message.routine) return;
+  followGroupReply(
+    queryClient,
+    { groupId, assistantId: message.assistantId ?? null, mark: markOf(message) },
+    message.text,
+  );
+}
+
+function followGroupReply(
+  queryClient: QueryClient,
+  reply: { groupId: string; assistantId: string | null; mark: ReplyMark },
+  text?: string,
+) {
+  const { groupId, assistantId, mark } = reply;
+  const news = newsOf(groupReplies.get(mark.id)?.mark ?? null, mark);
+  if (mark.status === 'streaming') groupReplies.set(mark.id, reply);
+  else groupReplies.delete(mark.id);
+  if (!news) return;
+  const group = namedGroups.get(groupId);
+  const writer = assistantId ? (listed(queryClient, assistantId) ?? named.get(assistantId)) : undefined;
+  tellNews({
+    assistantId,
+    spaceId: group?.spaceId ?? writer?.spaceId ?? null,
+    name: writer?.name ?? null,
+    group: { id: groupId, name: group?.name ?? null },
+    news,
+    text,
+  });
 }
 
 // A system notification in Yana Desktop, with the assistant's name and where its chat is.
