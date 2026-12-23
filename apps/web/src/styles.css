@@ -2619,11 +2619,6 @@ a {
   flex: 1;
 }
 
-/* The list's name sits at the list's edge, as a field's label does. */
-.choice-cards > legend {
-  padding: 0;
-}
-
 /* Under a reply: copy, bookmark, read aloud and the time. The icons are quiet until used. */
 .reply-actions {
   display: flex;
@@ -5090,11 +5085,6 @@ a.file-row-name:hover {
 
 .choice-card-title {
   font-weight: var(--text-label-weight);
-}
-
-.choice-card.disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
 }
 
 /* Segmented choice: a radio group drawn as segments that share the row and wrap when they do not fit. */

@@ -454,6 +454,7 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
                       type="radio"
                       className="visually-hidden"
                       name="effort-level"
+                      id={`level-${item}`}
                       checked={level === item}
                       disabled={index > highest}
                       onChange={() => setDraft({ ...draft, effortLevel: item })}
@@ -480,7 +481,13 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
                 ` ${t('assistantSettings.model.highest', { level: levelName(defaults.highestLevel) })}`}
             </span>
             {draft.effortLevel && (
-              <Button variant="quiet" onClick={() => setDraft({ ...draft, effortLevel: null })}>
+              <Button
+                onClick={() => {
+                  setDraft({ ...draft, effortLevel: null });
+                  // The button goes away; the choice it changed keeps the focus.
+                  document.querySelector<HTMLInputElement>(`#level-${defaults.effortLevel}`)?.focus();
+                }}
+              >
                 {t('assistantSettings.model.useDefault')}
               </Button>
             )}

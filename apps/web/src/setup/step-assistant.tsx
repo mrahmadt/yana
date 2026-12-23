@@ -103,37 +103,42 @@ export function MeetForm({
   // What the person typed as the About, or null while it follows the AI's.
   const [typedAbout, setTypedAbout] = useState<string | null>(saved?.about || null);
   const [aiAbout, setAiAbout] = useState<{ for: string; about: string } | null>(null);
-  // The text whose About the AI is writing.
-  const writing = useRef<string | null>(null);
-  const [aboutBusy, setAboutBusy] = useState(false);
+  // The About being written, and the text it is for.
+  const writing = useRef<{ for: string; about: Promise<string | null> } | null>(null);
+  const [aboutBusy, setAboutBusy] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const name = typedName ?? (!others && personality ? SUGGESTED_NAMES[personality] : '');
-  const about = typedAbout ?? aiAbout?.about ?? null;
+  // An About written for another text is not this assistant's.
+  const about = typedAbout ?? (aiAbout?.for === instructions.trim() ? aiAbout.about : null);
 
-  // The AI writes the About for the answer once the person leaves the field or picks a start.
-  const writeAbout = async (text = instructions) => {
+  // The AI writes the About for the answer once the person leaves the field or picks a start, and at Create if it is
+  // still missing. Null: it could not.
+  const writeAbout = (text = instructions): Promise<string | null> => {
     const goal = text.trim();
-    if (!aiReady || typedAbout !== null || !goal || aiAbout?.for === goal || writing.current === goal) return;
-    writing.current = goal;
-    setAboutBusy(true);
-    try {
-      const draft = await api<AssistantDraft>('POST', '/api/assistants/draft', {
-        mode: 'about',
-        goal,
-        name: name || undefined,
-        personality,
-      });
-      if (writing.current === goal) setAiAbout({ for: goal, about: draft.about });
-    } catch {
-      // The About is written again at Create.
-    } finally {
-      if (writing.current === goal) {
+    if (!aiReady || typedAbout !== null || !goal) return Promise.resolve(null);
+    if (aiAbout?.for === goal) return Promise.resolve(aiAbout.about);
+    if (writing.current?.for === goal) return writing.current.about;
+    const request = api<AssistantDraft>('POST', '/api/assistants/draft', {
+      mode: 'about',
+      goal,
+      name: name || undefined,
+      personality,
+    })
+      .then((draft) => {
+        if (writing.current?.for === goal) setAiAbout({ for: goal, about: draft.about });
+        return draft.about;
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (writing.current?.for !== goal) return;
         writing.current = null;
-        setAboutBusy(false);
-      }
-    }
+        setAboutBusy(null);
+      });
+    writing.current = { for: goal, about: request };
+    setAboutBusy(goal);
+    return request;
   };
 
   const starterText = (id: (typeof STARTERS)[number]['id']) => t(`setup.assistant.starters.${id}.text`);
@@ -167,7 +172,7 @@ export function MeetForm({
         personality,
         ...look,
         instructions: instructions.trim(),
-        about: (about ?? '').trim(),
+        about: (about ?? (await writeAbout()) ?? '').trim(),
       });
       onNext();
     } catch (cause) {
@@ -218,7 +223,7 @@ export function MeetForm({
                   maxLength={20000}
                   value={instructions}
                   onChange={(event) => write(event.target.value)}
-                  onBlur={() => writeAbout()}
+                  onBlur={() => void writeAbout()}
                 />
               )}
             </Field>
@@ -226,9 +231,10 @@ export function MeetForm({
               <div className="row" role="status">
                 <span className="supporting">{t('setup.assistant.putBack')}</span>
                 <Button
-                  variant="quiet"
+                  variant="tonal"
                   onClick={() => {
                     write(replaced);
+                    setStarts(starts + 1);
                     void writeAbout(replaced);
                   }}
                 >
@@ -259,7 +265,7 @@ export function MeetForm({
                     {t('setup.assistant.edit')}
                   </Button>
                 </div>
-                {aboutBusy ? (
+                {aboutBusy === instructions.trim() ? (
                   <Waiting label={t('setup.assistant.writing')} />
                 ) : (
                   <p>{about ?? (aiReady ? t('setup.assistant.aboutLater') : '')}</p>
