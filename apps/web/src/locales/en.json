@@ -2442,6 +2442,7 @@
       "allExcept": "All except {{names}}. Assistants you add later may use it too.",
       "none": "No assistant. It stays in the vault for you.",
       "freeText": "They use it without asking you.",
+      "freeKey": "They read with it without asking you. Before a change they ask, except where you chose Always allow.",
       "askText": "They ask you on a card in the chat before each use.",
       "askExcept": "They ask you on a card in the chat before each use, except where you chose Always allow.",
       "assistantsIn": "Assistants in {{space}}",

@@ -2719,6 +2719,7 @@ export default interface Resources {
         "exceptOption": "All except the ones I choose",
         "free": "Use it freely",
         "freeHint": "They don’t ask you first.",
+        "freeKey": "They read with it without asking you. Before a change they ask, except where you chose Always allow.",
         "freeText": "They use it without asking you.",
         "keepFrom": "Keep it from",
         "may": "May use it",
