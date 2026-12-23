@@ -198,17 +198,27 @@ export function Disclosure({
 // `expanded` it only shows more, and goes away once it has.
 export function TextToggle({
   label,
+  name,
   expanded,
   controls,
   onClick,
 }: {
   label: string;
+  // The label for a screen reader, where several stand in one list: "Show more about search".
+  name?: string;
   expanded?: boolean;
   controls?: string;
   onClick: () => void;
 }) {
   return (
-    <button type="button" className="text-toggle" aria-expanded={expanded} aria-controls={controls} onClick={onClick}>
+    <button
+      type="button"
+      className="text-toggle"
+      aria-label={name}
+      aria-expanded={expanded}
+      aria-controls={controls}
+      onClick={onClick}
+    >
       {label}
       {expanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
     </button>
