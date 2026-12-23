@@ -5,6 +5,7 @@ import {
   CHAT_SEARCH_MODES,
   type ComputerSize,
   type ComputerView,
+  defaultKite,
   EFFORT_LEVELS,
   type ModelChoices,
   type ModelRef,
@@ -13,22 +14,22 @@ import {
   type VoiceList,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, Search, Waypoints } from 'lucide-react';
+import { Microscope, Scale, Zap } from 'lucide-react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useOutletContext, useParams } from 'react-router';
 import { api, errorText } from '../api';
 import { asChoice, asVoice, findDeviceVoice, speakSample, useDeviceVoices } from '../chat/device-voice';
-import { AssistantMark, Kite, KitePicker, kiteName } from '../components/kite';
+import { LookChoice, PersonalityChoice } from '../components/assistant-look';
+import { AssistantMark } from '../components/kite';
 import { Loading } from '../components/loading';
-import { ConfirmDialog, Dialog } from '../components/overlay';
-import { PhotoPicker } from '../components/photo-picker';
+import { ConfirmDialog, Disclosure } from '../components/overlay';
 import { same } from '../components/same';
 import { SaveBar } from '../components/save-bar';
-import { Button, Field, Notice, SegmentedChoice, Switch } from '../components/ui';
+import { Button, Field, Notice, Switch } from '../components/ui';
 import { type HearVoice, playSound, VoiceSelect } from '../components/voice-select';
-import { ModelFields } from '../setup/step-ai';
-import { PERSONALITY, PersonalityDialog, WritingHelp } from '../setup/step-assistant';
+import { EffortField, ModelSelect } from '../setup/step-ai';
+import { WritingHelp } from '../setup/step-assistant';
 import { useAssistantDetail } from './settings-nav';
 import { levelName, levelText, SettingsPage, useSaved } from './settings-pages';
 import type { ShellContext } from './shell';
@@ -78,15 +79,25 @@ function changed<T extends object>(before: T, next: T): Partial<T> {
   ) as Partial<T>;
 }
 
-function Page({ assistant, title, children }: { assistant: AssistantDetail; title: string; children: ReactNode }) {
+function Page({
+  assistant,
+  title,
+  intro,
+  children,
+}: {
+  assistant: AssistantDetail;
+  title: string;
+  intro?: string;
+  children: ReactNode;
+}) {
   return (
-    <SettingsPage group="assistant" groupName={assistant.name} title={title}>
+    <SettingsPage group="assistant" groupName={assistant.name} title={title} intro={intro}>
       {children}
     </SettingsPage>
   );
 }
 
-// Profile: photo, name, personality and kite; whether it is the main assistant; deleting it.
+// Profile: its look, name, personality and voice, what it does and how; whether it is the main assistant; deleting it.
 export const AssistantProfilePage = withAssistant(function Profile({ assistant }) {
   const { t } = useTranslation();
   const { me } = useOutletContext<ShellContext>();
@@ -98,9 +109,10 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
     kite: assistant.kite,
     photo: assistant.photo,
     voice: assistant.voice,
+    instructions: assistant.instructions,
+    about: assistant.about,
   };
   const [draft, setDraft] = useState(before);
-  const [picker, setPicker] = useState<'personality' | 'kite' | null>(null);
   const voices = useVoiceChoices(me.readAloud);
   // A voice of another connection than the one that reads now is not used: Default is.
   const voice = draft.voice?.provider === voices.provider ? draft.voice : null;
@@ -114,7 +126,12 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const next = { ...draft, name: draft.name.trim() };
+    const next = {
+      ...draft,
+      name: draft.name.trim(),
+      instructions: draft.instructions.trim(),
+      about: draft.about.trim(),
+    };
     setDraft(next);
     void save(changed(before, next));
   };
@@ -134,52 +151,28 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
   return (
     <Page assistant={assistant} title={t('settings.pages.assistant.profile')}>
       <form className="stack-24" onSubmit={submit} noValidate>
-        <PhotoPicker
-          photo={draft.photo}
-          onChange={(photo) => setDraft({ ...draft, photo })}
-          title={t('assistantSettings.profile.photoOf', { name: assistant.name })}
-          mark={<AssistantMark assistant={{ ...assistant, ...draft }} size="large" />}
-        />
-        <Field label={t('assistantSettings.profile.name')}>
-          {(props) => (
-            <input
-              {...props}
-              className="input"
-              maxLength={80}
-              value={draft.name}
-              onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-            />
-          )}
-        </Field>
-        <div className="identity-rows">
-          <div className="identity-row">
-            <div className="stack-8">
-              <span className="label">{t('assistantSettings.profile.personality')}</span>
-              <span className="supporting" id="personality-summary">
-                {draft.personality ? PERSONALITY[draft.personality].about() : t('assistantSettings.profile.none')}
-              </span>
-            </div>
-            <Button aria-describedby="personality-summary" onClick={() => setPicker('personality')}>
-              {t('assistantSettings.profile.changePersonality')}
-            </Button>
-          </div>
-          <div className="identity-row">
-            <div className="row">
-              <Kite kite={draft.kite} size="small" />
-              <div className="stack-8">
-                <span className="label">{t('assistantSettings.profile.kite')}</span>
-                <span className="supporting" id="kite-summary">
-                  {draft.photo
-                    ? t('assistantSettings.profile.kiteWithPhoto', { kite: kiteName(draft.kite) })
-                    : kiteName(draft.kite)}
-                </span>
-              </div>
-            </div>
-            <Button aria-describedby="kite-summary" onClick={() => setPicker('kite')}>
-              {t('assistantSettings.profile.changeKite')}
-            </Button>
-          </div>
+        <div className="profile-start">
+          <AssistantMark assistant={{ ...assistant, kite: draft.kite, photo: draft.photo }} size="large" />
+          <Field label={t('assistantSettings.profile.name')}>
+            {(props) => (
+              <input
+                {...props}
+                className="input"
+                maxLength={80}
+                value={draft.name}
+                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+              />
+            )}
+          </Field>
         </div>
+        <LookChoice
+          kite={draft.kite}
+          photo={draft.photo}
+          automatic={defaultKite(assistant.id)}
+          photoTitle={t('assistantSettings.profile.photoOf', { name: assistant.name })}
+          onChange={(look) => setDraft({ ...draft, ...look })}
+        />
+        <PersonalityChoice value={draft.personality} onChange={(personality) => setDraft({ ...draft, personality })} />
         {me.readAloud.mode !== 'off' && (
           <VoiceSelect
             label={t('assistantSettings.profile.voice')}
@@ -200,6 +193,11 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
             }
           />
         )}
+        <InstructionsFields
+          assistant={assistant}
+          draft={draft}
+          change={(part) => setDraft((current) => ({ ...current, ...part }))}
+        />
         <SaveBar {...bar} dirty={dirty} disabled={!dirty || !draft.name.trim()} />
       </form>
 
@@ -245,29 +243,6 @@ export const AssistantProfilePage = withAssistant(function Profile({ assistant }
         </section>
       )}
 
-      <PersonalityDialog
-        open={picker === 'personality'}
-        value={draft.personality}
-        onClose={() => setPicker(null)}
-        onPick={(personality: Personality | null) => {
-          setDraft({ ...draft, personality });
-          setPicker(null);
-        }}
-      />
-      <Dialog
-        open={picker === 'kite'}
-        title={t('assistantSettings.profile.chooseKite')}
-        onClose={() => setPicker(null)}
-      >
-        <KitePicker
-          value={draft.kite}
-          onPick={(kite) => {
-            // No choice keeps the kite it has.
-            setDraft({ ...draft, kite: kite ?? assistant.kite });
-            setPicker(null);
-          }}
-        />
-      </Dialog>
       <ConfirmDialog
         open={deleting}
         title={t('assistantSettings.profile.confirmTitle', { name: assistant.name })}
@@ -326,16 +301,19 @@ function useModelChoices() {
 }
 
 // Instructions and About, each with the AI's help.
-export const AssistantInstructionsPage = withAssistant(function Instructions({ assistant }) {
+function InstructionsFields({
+  assistant,
+  draft,
+  change,
+}: {
+  assistant: AssistantDetail;
+  draft: { name: string; personality: Personality | null; instructions: string; about: string };
+  change: (part: { instructions?: string; about?: string }) => void;
+}) {
   const { t } = useTranslation();
   const choices = useModelChoices();
-  const before = { instructions: assistant.instructions, about: assistant.about };
-  const [draft, setDraft] = useState(before);
   const [aboutBusy, setAboutBusy] = useState(false);
   const [aboutError, setAboutError] = useState<string | null>(null);
-  const { save, ...bar } = useSave(assistant);
-  const changes = changed(before, draft);
-  const dirty = Object.keys(changes).length > 0;
   const aiReady = Boolean(assistant.model ?? choices.data?.defaults.model);
 
   const rewriteAbout = async () => {
@@ -345,10 +323,10 @@ export const AssistantInstructionsPage = withAssistant(function Instructions({ a
       const written = await api<AssistantDraft>('POST', '/api/assistants/draft', {
         mode: 'about',
         goal: draft.instructions.trim(),
-        name: assistant.name,
-        personality: assistant.personality,
+        name: draft.name.trim() || undefined,
+        personality: draft.personality,
       });
-      setDraft((current) => ({ ...current, about: written.about }));
+      change({ about: written.about });
     } catch (cause) {
       setAboutError(errorText(cause) || t('assistantSettings.instructions.aboutFailed'));
     } finally {
@@ -357,84 +335,72 @@ export const AssistantInstructionsPage = withAssistant(function Instructions({ a
   };
 
   return (
-    <Page assistant={assistant} title={t('settings.pages.assistant.instructions')}>
-      <form
-        className="stack-24"
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          const next = { instructions: draft.instructions.trim(), about: draft.about.trim() };
-          setDraft(next);
-          void save(changed(before, next));
-        }}
-      >
-        <div className="stack">
-          <Field
-            label={t('assistantSettings.instructions.label', { name: assistant.name })}
-            hint={t('assistantSettings.instructions.hint', { name: assistant.name })}
-          >
-            {(props) => (
-              <textarea
-                {...props}
-                className="textarea"
-                rows={8}
-                maxLength={20000}
-                value={draft.instructions}
-                onChange={(event) => setDraft({ ...draft, instructions: event.target.value })}
-              />
-            )}
-          </Field>
-          {aiReady && draft.instructions.trim() && (
-            <WritingHelp
-              improving
-              text={draft.instructions}
-              name={assistant.name}
-              personality={assistant.personality}
-              onText={(instructions) => setDraft((current) => ({ ...current, instructions }))}
-              // The About changes only with its own button.
-              onAbout={() => {}}
+    <>
+      <div className="stack">
+        <Field
+          label={t('assistantSettings.instructions.label', { name: assistant.name })}
+          hint={t('assistantSettings.instructions.hint', { name: assistant.name })}
+        >
+          {(props) => (
+            <textarea
+              {...props}
+              className="textarea"
+              rows={8}
+              maxLength={20000}
+              value={draft.instructions}
+              onChange={(event) => change({ instructions: event.target.value })}
             />
           )}
-        </div>
-        <div className="stack">
-          <Field
-            label={t('assistantSettings.instructions.aboutLabel', { name: assistant.name })}
-            hint={t('assistantSettings.instructions.aboutHint')}
-          >
-            {(props) => (
-              <textarea
-                {...props}
-                className="textarea"
-                rows={3}
-                maxLength={1000}
-                value={draft.about}
-                onChange={(event) => setDraft({ ...draft, about: event.target.value })}
-              />
-            )}
-          </Field>
-          {aiReady && (
-            <div>
-              <Button variant="tonal" busy={aboutBusy} disabled={!draft.instructions.trim()} onClick={rewriteAbout}>
-                {t('assistantSettings.instructions.rewriteAbout')}
-              </Button>
-            </div>
-          )}
-          {aboutError && <Notice tone="error">{aboutError}</Notice>}
-        </div>
-        {!aiReady && choices.isSuccess && (
-          <Notice>
-            <p>{t('assistantSettings.instructions.noAi')}</p>
-          </Notice>
+        </Field>
+        {aiReady && draft.instructions.trim() && (
+          <WritingHelp
+            improving
+            text={draft.instructions}
+            name={draft.name}
+            personality={draft.personality}
+            onText={(instructions) => change({ instructions })}
+            // The About changes only with its own button.
+            onAbout={() => {}}
+          />
         )}
-        <SaveBar {...bar} dirty={dirty} />
-      </form>
-    </Page>
+      </div>
+      <div className="stack">
+        <Field
+          label={t('assistantSettings.instructions.aboutLabel', { name: assistant.name })}
+          hint={t('assistantSettings.instructions.aboutHint')}
+        >
+          {(props) => (
+            <textarea
+              {...props}
+              className="textarea"
+              rows={3}
+              maxLength={1000}
+              value={draft.about}
+              onChange={(event) => change({ about: event.target.value })}
+            />
+          )}
+        </Field>
+        {aiReady && (
+          <div>
+            <Button variant="tonal" busy={aboutBusy} disabled={!draft.instructions.trim()} onClick={rewriteAbout}>
+              {t('assistantSettings.instructions.rewriteAbout')}
+            </Button>
+          </div>
+        )}
+        {aboutError && <Notice tone="error">{aboutError}</Notice>}
+      </div>
+      {!aiReady && choices.isSuccess && (
+        <Notice>
+          <p>{t('assistantSettings.instructions.noAi')}</p>
+        </Notice>
+      )}
+    </>
   );
-});
+}
 
-const CHAT_SEARCH_ICONS = { off: Ban, keyword: Search, semantic: Waypoints } as const;
+const LEVEL_ICONS = { quick: Zap, balanced: Scale, thorough: Microscope } as const;
 
-// The models that write its replies and do its background work, and how much work it may do.
+// How much work it may do, first; then the model that writes its replies; the rest under More settings.
 export const AssistantModelPage = withAssistant(function ModelPage({ assistant }) {
   const { t } = useTranslation();
   const choices = useModelChoices();
@@ -462,7 +428,7 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
   const level = draft.effortLevel ?? defaults.effortLevel;
 
   return (
-    <Page assistant={assistant} title={t('settings.pages.assistant.model')}>
+    <Page assistant={assistant} title={t('settings.pages.assistant.model')} intro={t('assistantSettings.model.intro')}>
       <form
         className="stack-24"
         noValidate
@@ -476,109 +442,141 @@ export const AssistantModelPage = withAssistant(function ModelPage({ assistant }
             <p>{t('assistantSettings.model.noConnections')}</p>
           </Notice>
         )}
-        <div className="stack-24 model-settings">
-          <section className="card stack">
-            <h2>{t('assistantSettings.model.assistantTitle')}</h2>
-            <ModelFields
-              pair
-              label={t('assistantSettings.model.label')}
-              hint={t('assistantSettings.model.assistantHint', { name: assistant.name })}
-              empty={
-                defaultModel
-                  ? t('assistantSettings.model.defaultNamed', { name: defaultModel })
-                  : t('assistantSettings.model.default')
-              }
-              emptyEffort={t('assistantSettings.model.followsDefault')}
-              connections={connections}
-              value={draft.model}
-              onChange={(model) => setDraft({ ...draft, model })}
-            />
-          </section>
-          <section className="card stack">
-            <h2>{t('assistantSettings.model.backgroundTitle')}</h2>
-            <ModelFields
-              pair
-              label={t('assistantSettings.model.label')}
-              hint={t('assistantSettings.model.backgroundHint')}
-              empty={
-                defaultBackground
-                  ? t('assistantSettings.model.defaultNamed', { name: defaultBackground })
-                  : t('assistantSettings.model.default')
-              }
-              emptyEffort={t('assistantSettings.model.followsDefault')}
-              connections={connections}
-              value={draft.backgroundModel}
-              onChange={(backgroundModel) => setDraft({ ...draft, backgroundModel })}
-            />
-          </section>
-          <section className="card stack">
-            <h2>{t('assistantSettings.model.effortTitle')}</h2>
-            <SegmentedChoice
-              label={t('assistantSettings.model.effortLevel')}
-              hint={
-                highest < EFFORT_LEVELS.length - 1 ? (
-                  <>
-                    {levelText(level)}{' '}
-                    {t('assistantSettings.model.highest', { level: levelName(defaults.highestLevel) })}
-                  </>
-                ) : (
-                  levelText(level)
-                )
-              }
-              options={[
-                {
-                  value: '',
-                  label: t('assistantSettings.model.defaultNamed', { name: levelName(defaults.effortLevel) }),
-                },
-                ...EFFORT_LEVELS.map((item, index) => ({
-                  value: item,
-                  label: levelName(item),
-                  disabled: index > highest,
-                })),
-              ]}
-              value={draft.effortLevel ?? ''}
-              onChange={(value) => setDraft({ ...draft, effortLevel: value || null })}
-            />
-          </section>
-          <section className="card stack">
-            <h2 id="chat-search-title">{t('assistantSettings.chatSearch.title')}</h2>
-            <fieldset
-              className="choice-cards chat-search-cards"
-              aria-labelledby="chat-search-title"
-              aria-describedby={choices.data.semanticChatSearch ? undefined : 'chat-search-unavailable'}
-            >
-              {CHAT_SEARCH_MODES.map((mode) => {
-                const disabled = mode === 'semantic' && !choices.data.semanticChatSearch;
-                const Icon = CHAT_SEARCH_ICONS[mode];
+        <div className="stack-8">
+          <fieldset className="plain-fieldset stack-8" aria-describedby="level-note">
+            <legend className="label">{t('assistantSettings.model.levelTitle', { name: assistant.name })}</legend>
+            <div className="level-cards">
+              {EFFORT_LEVELS.map((item, index) => {
+                const Icon = LEVEL_ICONS[item];
                 return (
-                  <label key={mode} className={disabled ? 'choice-card disabled' : 'choice-card'}>
+                  <label key={item} className="level-card">
                     <input
                       type="radio"
-                      name="chat-search"
-                      checked={draft.chatSearch === mode}
-                      disabled={disabled}
-                      onChange={() => setDraft({ ...draft, chatSearch: mode })}
+                      className="visually-hidden"
+                      name="effort-level"
+                      checked={level === item}
+                      disabled={index > highest}
+                      onChange={() => setDraft({ ...draft, effortLevel: item })}
                     />
-                    <span className="choice-card-text">
-                      <Icon size={20} aria-hidden="true" />
-                      <span className="choice-card-title">{t(`assistantSettings.chatSearch.${mode}.title`)}</span>
-                      {!disabled && (
-                        <span className="supporting">{t(`assistantSettings.chatSearch.${mode}.text`)}</span>
-                      )}
+                    <span className="card-icon">
+                      <Icon size={18} aria-hidden="true" />
                     </span>
+                    <span className="label">{levelName(item)}</span>
+                    <span className="supporting">{levelText(item)}</span>
+                    {item === defaults.effortLevel && (
+                      <span className="level-card-default">{t('assistantSettings.model.serverDefault')}</span>
+                    )}
                   </label>
                 );
               })}
-            </fieldset>
-            {!choices.data.semanticChatSearch && (
-              <p className="supporting" id="chat-search-unavailable">
-                {draft.chatSearch === 'semantic'
-                  ? t('assistantSettings.chatSearch.fallback')
-                  : t('assistantSettings.chatSearch.unavailable')}
-              </p>
+            </div>
+          </fieldset>
+          <div className="row" id="level-note">
+            <span className="supporting">
+              {draft.effortLevel
+                ? t('assistantSettings.model.own', { name: assistant.name })
+                : t('assistantSettings.model.follows', { name: assistant.name })}
+              {highest < EFFORT_LEVELS.length - 1 &&
+                ` ${t('assistantSettings.model.highest', { level: levelName(defaults.highestLevel) })}`}
+            </span>
+            {draft.effortLevel && (
+              <Button variant="quiet" onClick={() => setDraft({ ...draft, effortLevel: null })}>
+                {t('assistantSettings.model.useDefault')}
+              </Button>
             )}
-          </section>
+          </div>
         </div>
+        <section className="card setting-rows">
+          <Field
+            label={t('assistantSettings.model.assistantModel')}
+            hint={t('assistantSettings.model.assistantHint', { name: assistant.name })}
+          >
+            {(props) => (
+              <ModelSelect
+                {...props}
+                connections={connections}
+                value={draft.model}
+                empty={
+                  defaultModel
+                    ? t('assistantSettings.model.defaultNamed', { name: defaultModel })
+                    : t('assistantSettings.model.default')
+                }
+                onChange={(model) => setDraft({ ...draft, model })}
+              />
+            )}
+          </Field>
+          <Field
+            label={t('assistantSettings.chatSearch.label')}
+            hint={
+              <>
+                {t(`assistantSettings.chatSearch.${draft.chatSearch}.text`, { name: assistant.name })}
+                {!choices.data.semanticChatSearch &&
+                  ` ${
+                    draft.chatSearch === 'semantic'
+                      ? t('assistantSettings.chatSearch.fallback')
+                      : t('assistantSettings.chatSearch.unavailable')
+                  }`}
+              </>
+            }
+          >
+            {(props) => (
+              <select
+                {...props}
+                className="select"
+                value={draft.chatSearch}
+                onChange={(event) =>
+                  setDraft({ ...draft, chatSearch: event.target.value as (typeof CHAT_SEARCH_MODES)[number] })
+                }
+              >
+                {CHAT_SEARCH_MODES.map((mode) => (
+                  <option key={mode} value={mode} disabled={mode === 'semantic' && !choices.data.semanticChatSearch}>
+                    {t(`assistantSettings.chatSearch.${mode}.title`)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        </section>
+        <Disclosure
+          label={t('assistantSettings.model.more')}
+          // Open where something in it is not as the server has it.
+          startOpen={Boolean(assistant.model?.effort || assistant.backgroundModel)}
+        >
+          <section className="card setting-rows">
+            <EffortField
+              label={t('assistantSettings.model.assistantEffort')}
+              connections={connections}
+              value={draft.model}
+              onChange={(model) => setDraft({ ...draft, model })}
+              empty={t('assistantSettings.model.followsDefault')}
+            />
+            <Field
+              label={t('assistantSettings.model.backgroundModel')}
+              hint={t('assistantSettings.model.backgroundHint')}
+            >
+              {(props) => (
+                <ModelSelect
+                  {...props}
+                  connections={connections}
+                  value={draft.backgroundModel}
+                  empty={
+                    defaultBackground
+                      ? t('assistantSettings.model.defaultNamed', { name: defaultBackground })
+                      : t('assistantSettings.model.default')
+                  }
+                  onChange={(backgroundModel) => setDraft({ ...draft, backgroundModel })}
+                />
+              )}
+            </Field>
+            <EffortField
+              label={t('assistantSettings.model.backgroundEffort')}
+              connections={connections}
+              value={draft.backgroundModel}
+              onChange={(backgroundModel) => setDraft({ ...draft, backgroundModel })}
+              empty={t('assistantSettings.model.followsDefault')}
+            />
+          </section>
+        </Disclosure>
         <SaveBar {...bar} dirty={dirty} />
       </form>
     </Page>

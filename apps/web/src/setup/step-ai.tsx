@@ -159,7 +159,7 @@ export function ModelFields({
 }
 
 // The reasoning effort of a chosen model. `empty`: what it follows while no model is chosen.
-function EffortField({
+export function EffortField({
   label,
   connections,
   value,
