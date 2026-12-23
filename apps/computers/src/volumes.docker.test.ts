@@ -117,6 +117,14 @@ describe.runIf(on)('the files of computers on the real Docker', { timeout: 600_0
     await expect(status('PUT', `${home}/loaded`, broken)).rejects.toThrow('gone');
     await expect.poll(helpers, { timeout: 20_000 }).toEqual([]);
     expect(await status('POST', `${home}/swap`)).toBe(204);
+    // A caller that is silent for ever: the next call ends its copy instead of waiting for it.
+    const silent = new Readable({ read() {} });
+    silent.push(whole.subarray(0, 1000));
+    const waiting = status('PUT', `${home}/loaded`, silent).catch(() => 'cut');
+    await expect.poll(helpers, { timeout: 20_000 }).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    expect(await status('POST', `${home}/discard`)).toBe(204);
+    expect(await waiting).not.toBe(204);
     expect(await status('PUT', `${home}/loaded`, Readable.from([whole]))).toBe(204);
     expect(await status('POST', `${home}/discard`)).toBe(204);
     expect(await status('GET', `/volumes/home/${randomUUID()}/content`)).toBe(404);

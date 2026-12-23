@@ -181,6 +181,8 @@ export function handler(service: Computers, secret: string, folders?: Volumes) {
       // The two calls that carry a whole volume: their bodies are streams, never held here.
       const [root, kind, id, action] = (request.url ?? '').split('/').filter(Boolean);
       if (folders && root === 'volumes' && isKind(kind) && isId(id)) {
+        // Finds out when the caller is gone without a sign.
+        request.socket.setKeepAlive(true, 10_000);
         if (request.method === 'GET' && action === 'content') return await folders.content(kind, id, response);
         if (request.method === 'PUT' && action === 'loaded') {
           await folders.load(kind, id, request);
