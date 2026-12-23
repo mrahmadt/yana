@@ -66,13 +66,14 @@ const exists = async (client: pg.Client, database: string) =>
   (await client.query('select 1 from pg_database where datname = $1', [database])).rowCount === 1;
 
 export async function describe(folder: string): Promise<Manifest> {
-  try {
-    return await readManifest(folder);
-  } catch (error) {
+  const manifest = await readManifest(folder).catch((error) => {
     throw new RestoreProblem(
       `This is not a complete backup: ${error instanceof Error ? error.message.split('\n')[0] : error}`,
     );
-  }
+  });
+  if (!manifest.parts.some((part) => part.name === DATABASE_PART))
+    throw new RestoreProblem('This holds one computer only. Restore it in Yana: Settings, This server, Backups.');
+  return manifest;
 }
 
 // Whether this backup and key can be restored here. Changes nothing. Gives the backup's secrets for `.env`.
@@ -198,7 +199,9 @@ export async function load(config: Config, folder: string, key: string): Promise
     );
     const paused = await onDatabase(config, loaded, async (client) => {
       // The next automatic backup is planned anew, and an old failure says nothing about this Yana.
-      await client.query("update server_settings set backups = backups - 'next' - 'failure' - 'incomplete'");
+      await client.query(
+        "update server_settings set backups = backups - 'next' - 'failure' - 'incomplete' - 'restored'",
+      );
       return client.query(`update assistants a set routines_paused = true
         where exists (select 1 from routines r where r.assistant_id = a.id and r.enabled and not r.done)`);
     });

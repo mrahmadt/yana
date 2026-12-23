@@ -15,6 +15,8 @@ export const isKind = (value: unknown): value is VolumeKind => value === 'home' 
 
 // Files that wait in a volume for the swap.
 const LOADED = '.yana-restore-new';
+// The same once the present files are gone: they are being moved into place.
+const MOVING = '.yana-restore-moving';
 const TAR = ['tar', '--acls', '--numeric-owner', '-C'];
 
 const missing = (error: unknown) => error instanceof DockerError && error.status === 404;
@@ -153,7 +155,7 @@ export function volumes(docker: Docker, installation: string) {
     await withHelper(kind, id, true, async (container, signal) => {
       const { stream, ended } = await docker.command(
         container,
-        [...TAR, '/v', `--exclude=./${LOADED}`, '-czf', '-', '.'],
+        [...TAR, '/v', `--exclude=./${LOADED}`, `--exclude=./${MOVING}`, '-czf', '-', '.'],
         { user: 'root' },
       );
       to.writeHead(200, { 'content-type': 'application/gzip' });
@@ -206,17 +208,22 @@ export function volumes(docker: Docker, installation: string) {
     });
   }
 
-  // Puts the loaded files in the place of the present ones, which are deleted. After a break in the middle, load again.
+  // Puts the loaded files in the place of the present ones, which are deleted. After a break in the middle, a second call
+  // goes on where the first ended.
   async function swap(kind: VolumeKind, id: string): Promise<void> {
     if (!(await found(kind, id))) return;
     await needAsleep(kind, id);
     await withHelper(kind, id, false, (container) =>
       run(
         container,
-        `cd /v; [ -d ${LOADED} ] || exit 0
-        find . -mindepth 1 -maxdepth 1 ! -name ${LOADED} -exec rm -rf {} +
-        find ${LOADED} -mindepth 1 -maxdepth 1 -exec mv -t . {} +
-        chown --reference=${LOADED} . ; chmod --reference=${LOADED} . ; rmdir ${LOADED}`,
+        `cd /v
+        if [ -d ${LOADED} ]; then
+          find . -mindepth 1 -maxdepth 1 ! -name ${LOADED} -exec rm -rf {} +
+          mv ${LOADED} ${MOVING}
+        fi
+        [ -d ${MOVING} ] || exit 0
+        find ${MOVING} -mindepth 1 -maxdepth 1 -exec mv -t . {} +
+        chown --reference=${MOVING} . ; chmod --reference=${MOVING} . ; rmdir ${MOVING}`,
       ),
     );
   }
