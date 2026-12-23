@@ -32,10 +32,14 @@ const keyLine = (key: string) =>
     .join('+');
 
 // What the model reads about its computer; `screen`: it has the screen tools.
-export const computerGuide = (screen: boolean, vault = false) =>
+export const computerGuide = (screen: boolean, vault = false, restricted = false) =>
   (screen
     ? COMPUTER_GUIDE.replace(NO_SCREEN, vault ? SCREEN_GUIDE.replace(' a code sent to their phone,', '') : SCREEN_GUIDE)
-    : COMPUTER_GUIDE) + (vault ? `\n${VARIABLES_GUIDE}` : '');
+    : COMPUTER_GUIDE) +
+  (restricted ? `\n${RESTRICTED_GUIDE}` : '') +
+  (vault ? `\n${VARIABLES_GUIDE}` : '');
+const RESTRICTED_GUIDE =
+  '- Your computer reaches the internet only. The home or office network of this server, such as its router, printers, file servers and smart home devices, is blocked by the server’s admin: when a task needs one of these, say so and do not look for a way around it.';
 // Said where the vault's tools are offered: there the commands get its variables.
 const VARIABLES_GUIDE =
   '- Commands have the vault’s command variables in their environment, as $NAME; vault_list names them. A value shows as [hidden] in results: use it, do not print it. sudo drops them: pass them with sudo -E.\n- To sign in to a site, find its login with vault_list and fill its fields with fill_login steps of browser_act: Yana types the saved user name and password, which you never see. When a site has no saved login, ask for it with vault_ask_login; for a new account the person asked for, make its login with vault_create first. Never ask the person for a password in the chat, never make one up, and never type one with fill or type. If a fill is refused because the page is on another site, do not sign in there another way: tell the person.\n- When a site asks for a one-time code, type it with a fill_code step of browser_act; you never see it. from: authenticator for a login that has one in vault_list. from: person for a code sent by text or email, or shown in an app of the person: they type it on a card. from: backup only when neither works. Never ask for a code in the chat.\n- To pay with a saved card, fill its boxes with fill_card steps of browser_act, all in one call: the person allows it in the chat every time. Fill a card only for a purchase the person asked for, and check the page’s total before you press the button that pays.';

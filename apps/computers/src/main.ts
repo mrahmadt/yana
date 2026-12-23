@@ -23,6 +23,7 @@ const STATUS = {
   asleep: 409,
   lost: 502,
   image: 503,
+  network: 503,
   docker: 503,
   'not-ready': 504,
 } as const;
@@ -307,7 +308,9 @@ function main() {
   }
   const socket = process.env.DOCKER_SOCKET_PATH ?? '/var/run/docker.sock';
   const port = Number(process.env.PORT ?? 4000);
-  const service = computers(docker(socket), installationOf(secret, process.env.YANA_PROJECT || 'yana'));
+  const service = computers(docker(socket), installationOf(secret, process.env.YANA_PROJECT || 'yana'), undefined, {
+    restricted: process.env.COMPUTERS_NETWORK === 'restricted',
+  });
   const server = http.createServer(handler(service, secret));
   server.on('upgrade', streamUpgrade(service, secret));
   server.listen(port, '0.0.0.0', () => console.log(`Computers on port ${port}`));
