@@ -44,12 +44,20 @@ export type JobOp = 'state' | 'read' | 'stop' | 'remove';
 
 export type ScreenAction = { action: string } & Record<string, unknown>;
 export type CardDetail = 'number' | 'expiry' | 'month' | 'year' | 'cvc' | 'name' | 'postal_code';
+// A press that pays, as the computer service read it from the page (its pay.ts): the total in thousandths, with an ISO
+// currency when Yana knows its sign.
+export type Payment = {
+  url: string;
+  button: string;
+  total: { shown: string; thousandths: number; currency: string | null } | null;
+};
 // The browser tools' requests and answers (the computer service's browser.ts).
 export type BrowserStep =
-  | { kind: 'click'; ref: string }
+  // `pay`: the payment that the person allowed this press to make.
+  | { kind: 'click'; ref: string; pay?: Payment }
   | { kind: 'fill'; ref: string; text: string }
   | { kind: 'type'; ref: string; text: string }
-  | { kind: 'press'; key: string }
+  | { kind: 'press'; key: string; pay?: Payment }
   | { kind: 'upload'; ref: string; paths: string[] }
   | { kind: 'answer'; choice: 'ok' | 'cancel'; text?: string }
   // A value of the vault, typed by the computer service into the field; never written by the model.
@@ -82,6 +90,8 @@ export type BrowserAnswer = {
   restarted?: true;
   notes?: string[];
   downloads?: { name: string; path: string; size: number; done: boolean }[];
+  // The step after the completed ones pays: it was not done.
+  payment?: Payment;
   question?: { type: string; message: string };
   saved?: { name: string; path: string; size: number };
   tabs?: BrowserTab[];

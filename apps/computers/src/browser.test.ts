@@ -594,6 +594,71 @@ describe('browser_act', () => {
   });
 });
 
+describe('a press that pays', () => {
+  const facts = (name: string, text = 'Total: $9.00') => ({
+    url: 'https://example.com/pay',
+    name,
+    sends: true,
+    cardForm: false,
+    text,
+  });
+  const TREE = '- textbox "Name" [ref=e1]\n- button "Pay" [ref=e2]\n- button "Help" [ref=e3]';
+
+  it('is not done and says what it would pay; the steps before it are done', async () => {
+    const { browser, page, actions } = fake({ tree: TREE, values: { e1: 'Ali' } });
+    page.press = async () => facts('Pay');
+    const answer = await browser.act([
+      { kind: 'fill', ref: 'e1', text: 'Ali' },
+      { kind: 'click', ref: 'e2' },
+    ]);
+    expect(answer).toMatchObject({
+      ok: false,
+      completed: 1,
+      uncertain: false,
+      payment: { button: 'Pay', total: { thousandths: 9000, currency: 'USD' } },
+    });
+    expect(actions()).not.toContain('click @e2');
+  });
+
+  it('is done when the person allowed exactly this one', async () => {
+    const { browser, page, actions } = fake({ tree: TREE });
+    page.press = async () => facts('Pay');
+    const first = await browser.act([{ kind: 'click', ref: 'e2' }]);
+    if (!first.payment) throw new Error('no payment');
+    page.press = async () => facts('Pay', 'Total: $90.00');
+    const changed = await browser.act([{ kind: 'click', ref: 'e2', pay: first.payment }]);
+    expect(changed).toMatchObject({ ok: false, payment: { total: { thousandths: 90_000 } } });
+    expect(actions()).not.toContain('click @e2');
+    page.press = async () => facts('Pay');
+    expect(await browser.act([{ kind: 'click', ref: 'e2', pay: first.payment }])).toMatchObject({ ok: true });
+    expect(actions()).toContain('click @e2');
+  });
+
+  it('Enter in a form that pays is stopped too; other clicks and keys go on', async () => {
+    const { browser, page, actions } = fake({ tree: TREE });
+    page.press = async (_tab, by) => (by === 'enter' ? facts('Pay') : facts('Help'));
+    expect((await browser.act([{ kind: 'press', key: 'Enter' }])).payment).toBeDefined();
+    expect(
+      await browser.act([
+        { kind: 'press', key: 'Tab' },
+        { kind: 'click', ref: 'e3' },
+      ]),
+    ).toMatchObject({ ok: true });
+    expect(actions()).toContain('click @e3');
+    expect(actions()).not.toContain('press Enter');
+  });
+
+  it('a control that cannot be read, or takes no focus, is judged by its words', async () => {
+    const { browser, page } = fake({ tree: TREE });
+    page.press = async () => {
+      throw new Error('gone');
+    };
+    expect((await browser.act([{ kind: 'click', ref: 'e2' }])).payment).toMatchObject({ button: 'Pay', total: null });
+    page.press = async () => facts('Some other box');
+    expect((await browser.act([{ kind: 'click', ref: 'e2' }])).payment).toMatchObject({ button: 'Pay' });
+  });
+});
+
 describe('page questions', () => {
   const confirm = { type: 'confirm', message: 'Delete this item?' };
 

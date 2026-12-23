@@ -55,6 +55,11 @@ export type UsageAssistantRow = UsageTotals & {
   photo: string | null;
 };
 
+// Use over time: a bar for each day, or for each month when all time is longer than two months; `date` is the local day,
+// or the first of the month. Days without calls are there too. Today has no bars.
+export type UsageBar = { date: string; usd: string | null; tokens: number };
+export type UsageSeries = { step: 'day' | 'month'; bars: UsageBar[] };
+
 type UsageReport = {
   period: UsagePeriod;
   timeZone: string;
@@ -65,6 +70,7 @@ type UsageReport = {
   api: UsageTotals;
   plans: UsageTotals;
   models: UsageModelRow[];
+  series: UsageSeries;
   // Some prices were set after the call, with the prices of the time Yana first could.
   earlierEstimates: boolean;
 };
