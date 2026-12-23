@@ -7,6 +7,9 @@ yana-page front     Starts Chrome when it is not running (and waits for it, 10 s
                     computer), `restarted` (whether a Chrome that did not answer was restarted) and `front`, the tab
                     in front (`id`, `url`, `title`), or null when no tab is open.
 yana-page restart   Ends Chrome and agent-browser and starts Chrome again on the same profile; prints as front does.
+yana-page close     Closes a Chrome that nothing has used for a while, as its own Quit does (it saves its profile, and
+                    opens its tabs again at its next start), and ends agent-browser. Not while a download is under
+                    way. Prints {"closed": bool, "downloading": bool}.
 yana-page files     Prints the files in ~/Downloads, and the files named on standard input (a JSON list of paths), as
                     {"downloads": [{name, size, mtime}], "paths": [{path, size} or {path, missing: true}]}.
 yana-page batch     Runs the agent-browser commands given as a JSON list on standard input, attached to that Chrome,
@@ -16,8 +19,10 @@ agent-browser gets its own settings and folder, never the assistant's, and attac
 never starts a browser of its own."""
 
 import fcntl
+import glob
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -67,6 +72,29 @@ def end():
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline and running():
         time.sleep(0.2)
+
+
+def close():
+    closed = downloading = False
+    with open(f"{STARTED}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        uid = str(os.getuid())
+        if running():
+            downloading = bool(glob.glob(os.path.join(os.path.expanduser("~"), "Downloads", "*.crdownload")))
+            if not downloading:
+                # Only the browser's main process gets the signal: it then closes its own children after saving.
+                main = subprocess.run(["pgrep", "-u", uid, "-o", "-x", "chrome|chromium"], capture_output=True,
+                                      text=True).stdout.split()
+                if main:
+                    os.kill(int(main[0]), signal.SIGTERM)
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline and running():
+                    time.sleep(0.2)
+                closed = not running()
+                if closed:
+                    subprocess.run(["pkill", "-KILL", "-u", uid, "-f",
+                                    "^/usr/local/lib/node_modules/agent-browser/bin/"], capture_output=True)
+    print(json.dumps({"closed": closed, "downloading": downloading}))
 
 
 def front(restart=False):
@@ -172,9 +200,11 @@ if __name__ == "__main__":
         front()
     elif sys.argv[1:2] == ["restart"]:
         front(restart=True)
+    elif sys.argv[1:2] == ["close"]:
+        close()
     elif sys.argv[1:2] == ["files"]:
         files()
     elif sys.argv[1:2] == ["batch"]:
         batch("--bail" in sys.argv[2:])
     else:
-        sys.exit("usage: yana-page front | restart | files | batch [--bail]")
+        sys.exit("usage: yana-page front | restart | close | files | batch [--bail]")

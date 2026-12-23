@@ -138,6 +138,7 @@ export function handler(service: Computers, secret: string) {
           body: { error: 'bad-request', message: 'Send tool: open, read, act or tabs, and its fields' },
         };
       }
+      if (method === 'POST' && action === 'browser-close') return { status: 200, body: await service.closeBrowser(id) };
       if (method === 'GET' && action === 'screen-passwords')
         return { status: 200, body: await service.screenPasswords(id) };
       if (method === 'POST' && action === 'stop') {
