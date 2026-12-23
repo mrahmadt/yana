@@ -1,4 +1,4 @@
-import type { Me } from '@app/contracts';
+import type { BackupsAttention, Me } from '@app/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
@@ -65,6 +65,19 @@ export function useGroups(spaceId: string | undefined) {
     queryFn: () => readGroups(spaceId),
     enabled: Boolean(spaceId),
   });
+}
+
+// Whether the last backup failed or is not complete, for the mark that admins see in the menus.
+export const BACKUPS_ATTENTION = ['backups-attention'];
+export function useBackupsAttention(admin: boolean): boolean {
+  return (
+    useQuery({
+      queryKey: BACKUPS_ATTENTION,
+      queryFn: () => api<BackupsAttention>('GET', '/api/settings/backups/attention'),
+      enabled: admin,
+      refetchInterval: 600_000,
+    }).data?.attention ?? false
+  );
 }
 
 const LAST_SPACE = 'yana.lastSpace';

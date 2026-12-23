@@ -126,7 +126,7 @@ export async function saveFirst(config: Config, key: string, folder: string): Pr
   const computers = clientFor(config, await describe(folder)) ? 'all' : undefined;
   const { db, pool } = createDb(config.DATABASE_URL);
   try {
-    const id = await writeBackup(db, config, key, {
+    const { id } = await writeBackup(db, config, key, {
       by: null,
       startedAt: new Date().toISOString(),
       signal: new AbortController().signal,
@@ -196,10 +196,12 @@ export async function load(config: Config, folder: string, key: string): Promise
       ],
       { PGPASSWORD: password },
     );
-    const paused = await onDatabase(config, loaded, (client) =>
-      client.query(`update assistants a set routines_paused = true
-        where exists (select 1 from routines r where r.assistant_id = a.id and r.enabled and not r.done)`),
-    );
+    const paused = await onDatabase(config, loaded, async (client) => {
+      // The next automatic backup is planned anew, and an old failure says nothing about this Yana.
+      await client.query("update server_settings set backups = backups - 'next' - 'failure' - 'incomplete'");
+      return client.query(`update assistants a set routines_paused = true
+        where exists (select 1 from routines r where r.assistant_id = a.id and r.enabled and not r.done)`);
+    });
     const files = join(config.FILES_DIR, NEW_FILES);
     await mkdir(files);
     await feed(await openFrom(join(folder, FILES_PART), key), ['tar', '-xzf', '-', '-C', files]);
