@@ -229,8 +229,10 @@ export default interface Resources {
         "always": "Always allow",
         "alwaysText": "Always allow lets the assistant use this tool without asking, whatever it sends, except after it has read outside material in a reply. You can change this in Plugins.",
         "deny": "Deny",
+        "from": "<name>{{name}}</name> asks",
         "messageCounts": "Sending a message counts as Deny.",
-        "title": "<name>{{name}}</name> wants to {{action}}",
+        "sends": "What it would send",
+        "title": "<action>{{action}}</action>?",
         "unsure": "The safety check wasn’t sure that you asked for this, so you decide.",
         "vault": {
           "change": "Always allow lets {{name}} make any change with this key without asking, deleting included, except after it has read outside material in a reply. You can change this on the item’s page in the vault.",
@@ -256,7 +258,8 @@ export default interface Resources {
         "after": "This does not pay yet: {{name}} asks you again before the press that pays.",
         "cvc": "Security code",
         "hint": "It is not saved with this card. It is typed into {{host}} once and not kept.",
-        "says": "{{name}} says: “{{reason}}”"
+        "reason": "{{name}} says",
+        "why": "Why"
       },
       "chatWith": "Chat with {{name}}",
       "code": "Code",
@@ -269,7 +272,7 @@ export default interface Resources {
         "missing": "Type the code.",
         "notNow": "Not now",
         "onScreen": "Type the code on {{host}}.",
-        "title": "<name>{{name}}</name> needs the code for <host>{{host}}</host>"
+        "title": "What is the code for <host>{{host}}</host>?"
       },
       "commandDetails": "Details",
       "commandNotRun": "It did not run",
@@ -431,11 +434,11 @@ export default interface Resources {
       "keepGoing": "Keep going",
       "keyAsk": {
         "addNew": "Add a new key",
-        "goesTo": "Sent only to <host>{{host}}</host> · {{sent}}",
         "keyHint": "It goes straight into your vault. {{name}} never sees it, and it is not kept in the chat.",
         "notNow": "Not now",
         "save": "Save to the vault",
-        "title": "<name>{{name}}</name> asks for a key for <service>{{service}}</service>",
+        "sentTo": "Sent only to",
+        "title": "Give a key for <service>{{service}}</service>?",
         "use": "Use this key",
         "useSaved": "Use {{title}}, saved in your vault",
         "which": "Which key?"
@@ -445,7 +448,7 @@ export default interface Resources {
         "hint": "It goes straight into your vault. {{name}} uses it to sign in and never sees it.",
         "kept": "Your vault has {{title}} for this site, but {{name}} may not use it.",
         "open": "Change it in the vault",
-        "title": "<name>{{name}}</name> needs your login for <host>{{host}}</host>",
+        "title": "Give your login for <host>{{host}}</host>?",
         "use": "Use {{title}}"
       },
       "mention": {
@@ -468,11 +471,13 @@ export default interface Resources {
       "opening": "Opening {{name}}…",
       "payAsk": {
         "allow": "Allow this payment",
-        "button": "Button",
+        "button": "Presses",
+        "from": "<name>{{name}}</name> asks · <host>{{host}}</host>",
         "noTotal": "Yana could not read a total on this page. Check it on the computer’s screen before you allow this.",
+        "pay": "Pay {{total}}",
         "read": "Yana read the total and the button from the page. It cannot check that they are true.",
-        "title": "<name>{{name}}</name> wants to pay on <host>{{host}}</host>",
-        "total": "Total on the page"
+        "title": "Pay <total>{{total}}</total>?",
+        "titleNoTotal": "Pay on <host>{{host}}</host>?"
       },
       "question": {
         "choose": "Choose…",
@@ -1520,9 +1525,14 @@ export default interface Resources {
         "every": "Send a message after every run.",
         "expires": "Sending another message dismisses this proposal.",
         "hint": "{{name}} will use AI for each run. Usage charges may apply.",
-        "ifResumed": "Next times if resumed",
         "manual": "Run manually only",
+        "messages": "Messages",
+        "model": "Model",
+        "next": "Next: {{when}}",
+        "nextIfResumed": "Next if resumed: {{when}}",
+        "paused": "Paused",
         "saved": "Routine saved",
+        "task": "Task",
         "webhook": "Runs when its address receives a request. Set up its key or secret on the Routines page."
       },
       "queuedAt": "Requested by you on {{at}}",
