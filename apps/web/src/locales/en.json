@@ -2305,6 +2305,53 @@
       "erased": "Removing an item erases its value at once.",
       "limits": "It is not a perfect wall: whoever controls the server machine can read its database, and a service can misuse a key you give it."
     },
+    "payments": {
+      "title": "Payments",
+      "intro": "Your assistants ask you in the chat before each press that pays.",
+      "loadFailed": "Couldn’t load the payments. Check your connection and try again.",
+      "none": "No spending limit",
+      "noneHint": "Set one to refuse a payment over an amount before it reaches you.",
+      "set": "Set a limit",
+      "change": "Change",
+      "used": {
+        "day": "{{used}} of {{total}} used today",
+        "week": "{{used}} of {{total}} used this week",
+        "month": "{{used}} of {{total}} used this month"
+      },
+      "resets": "Starts again on {{date}}.",
+      "each": "Up to {{amount}} for one purchase.",
+      "eachTitle": "Up to {{amount}} for one purchase",
+      "recent": "Recent payments",
+      "empty": "No payments yet. Each press that pays is listed here.",
+      "unknown": "Total not read",
+      "deleted": "A deleted assistant",
+      "by": "{{name}} · {{at}}",
+      "showAll": "Show all {{count}}",
+      "showLess": "Show fewer",
+      "more": "More actions for the payment on {{site}}",
+      "remove": "Remove",
+      "removeTitle": "Remove this payment?",
+      "removeBody": "Do this when it did not go through. It leaves this list and no longer counts for your limit. It does not cancel or refund anything.",
+      "form": {
+        "title": "Spending limit",
+        "currency": "Currency",
+        "choose": "Choose a currency",
+        "total": "Limit for all payments",
+        "period": "For each",
+        "periods": {
+          "day": "Day",
+          "week": "Week, from Sunday",
+          "month": "Month"
+        },
+        "each": "Limit for one purchase",
+        "empty": "Leave it empty for no such limit.",
+        "rule": "While a limit is set, a payment in another currency, or with a total that Yana can’t read, is refused too.",
+        "remove": "Remove the limit",
+        "currencyMissing": "Choose a currency.",
+        "amountMissing": "Enter at least one amount.",
+        "notAmount": "Enter an amount, such as 500."
+      }
+    },
     "form": {
       "addTitle": "Add an API key",
       "editTitle": "Edit {{title}}",
