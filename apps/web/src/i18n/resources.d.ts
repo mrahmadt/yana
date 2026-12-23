@@ -696,10 +696,6 @@ export default interface Resources {
         "text": "Choose when assistants ask before they act: Ask, Auto (a safety check decides) or Never ask.",
         "title": "Approvals"
       },
-      "notifications": {
-        "text": "What reaches your phone and when.",
-        "title": "Notifications"
-      },
       "updates": {
         "text": "A daily check for a new version of Yana, and Install.",
         "title": "Updates"
@@ -1984,6 +1980,17 @@ export default interface Resources {
         "server": "This server"
       },
       "laterStep": "This comes in a later step.",
+      "notifications": {
+        "couldntFinish": "Couldn’t finish",
+        "couldntFinishText": "An assistant could not finish a reply.",
+        "intro": "Yana Desktop notifies you while it runs and you are looking at something else. Choose what it notifies you about, on every computer where you use it.",
+        "needsYou": "Needs you",
+        "needsYouText": "An assistant waits for your answer or your approval.",
+        "replied": "Replies",
+        "repliedText": "An assistant finished a reply.",
+        "waiting": "Waiting for you",
+        "waitingText": "A background job ended, and the assistant goes on when you write."
+      },
       "pages": {
         "account": {
           "aboutYou": "About you",
