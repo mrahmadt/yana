@@ -86,6 +86,46 @@ export function SkillDialog({
           void submit();
         }}
       >
+        <div className="card skill-file">
+          <Field
+            label={t(plugin ? 'plugins.skill.file' : 'plugins.skill.startFile')}
+            hint={t('plugins.skill.fileHint')}
+            error={fileProblem}
+          >
+            {(props) => (
+              <input
+                {...props}
+                type="file"
+                accept=".md,.txt,text/markdown,text/plain"
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  const read = readSkillFile(await file.text());
+                  // A file longer than a skill may be changes nothing: half a skill would be saved without a word.
+                  if (
+                    read.instructions.length > SKILL_INSTRUCTIONS_MAX ||
+                    (read.description?.length ?? 0) > SKILL_DESCRIPTION_MAX
+                  ) {
+                    setFileProblem(t('plugins.skill.fileTooLong', { count: SKILL_INSTRUCTIONS_MAX }));
+                    return;
+                  }
+                  setFileProblem(null);
+                  setInstructions(read.instructions);
+                  if (read.description) setDescription(read.description);
+                  const fileName = file.name.replace(/\.[^.]+$/, '');
+                  if (!name.trim())
+                    setName(
+                      (read.name ?? (fileName.toUpperCase() === 'SKILL' ? '' : fileName)).slice(0, PLUGIN_NAME_MAX),
+                    );
+                  if (read.name) {
+                    setOwnSkillName(true);
+                    setSkillName(read.name.slice(0, SKILL_NAME_MAX));
+                  }
+                }}
+              />
+            )}
+          </Field>
+        </div>
         <Field label={t('plugins.skill.name')} error={missing(name)}>
           {(props) => (
             <input
@@ -137,40 +177,6 @@ export function SkillDialog({
               maxLength={SKILL_INSTRUCTIONS_MAX}
               value={instructions}
               onChange={(event) => setInstructions(event.target.value)}
-            />
-          )}
-        </Field>
-        <Field label={t('plugins.skill.file')} hint={t('plugins.skill.fileHint')} error={fileProblem}>
-          {(props) => (
-            <input
-              {...props}
-              type="file"
-              accept=".md,.txt,text/markdown,text/plain"
-              onChange={async (event) => {
-                const file = event.target.files?.[0];
-                if (!file) return;
-                const read = readSkillFile(await file.text());
-                // A file longer than a skill may be changes nothing: half a skill would be saved without a word.
-                if (
-                  read.instructions.length > SKILL_INSTRUCTIONS_MAX ||
-                  (read.description?.length ?? 0) > SKILL_DESCRIPTION_MAX
-                ) {
-                  setFileProblem(t('plugins.skill.fileTooLong', { count: SKILL_INSTRUCTIONS_MAX }));
-                  return;
-                }
-                setFileProblem(null);
-                setInstructions(read.instructions);
-                if (read.description) setDescription(read.description);
-                const fileName = file.name.replace(/\.[^.]+$/, '');
-                if (!name.trim())
-                  setName(
-                    (read.name ?? (fileName.toUpperCase() === 'SKILL' ? '' : fileName)).slice(0, PLUGIN_NAME_MAX),
-                  );
-                if (read.name) {
-                  setOwnSkillName(true);
-                  setSkillName(read.name.slice(0, SKILL_NAME_MAX));
-                }
-              }}
             />
           )}
         </Field>

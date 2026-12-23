@@ -1,8 +1,6 @@
-import type { VaultItem, VaultProblems, VaultUnlock, VaultValue } from '@app/contracts';
+import type { VaultItem, VaultUnlock, VaultValue } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ChevronDown,
-  ChevronUp,
   Contact,
   Copy,
   CreditCard,
@@ -59,53 +57,6 @@ export function useName(item: { title: string } | null, suggested: string) {
   return { shown: typed ?? suggested, saved: typed?.trim() || suggested, set: setTyped };
 }
 export const siteName = (address: string) => URL.parse(address)?.hostname.replace(/^www\./, '') ?? '';
-
-const NONE: VaultProblems = {};
-
-// The fields that most items do without. Open from the start when one of them has a value, and when one has a problem.
-export function MoreOptions({
-  what,
-  startOpen,
-  problems = NONE,
-  fields = [],
-  children,
-}: {
-  what: string;
-  startOpen: boolean;
-  // The problems that the last Save found, and which fields are in here: each Save that finds one of them opens it.
-  problems?: VaultProblems;
-  fields?: (keyof VaultProblems)[];
-  children: ReactNode;
-}) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(startOpen);
-  const [seen, setSeen] = useState<VaultProblems>();
-  const id = useId();
-  if (seen !== problems) {
-    setSeen(problems);
-    if (fields.some((field) => problems[field])) setOpen(true);
-  }
-  return (
-    <div className="vault-more">
-      <button
-        type="button"
-        className="vault-more-toggle"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-      >
-        <span className="tight">
-          <span className="label">{t('vault.form.more')}</span>
-          <span className="supporting">{what}</span>
-        </span>
-        {open ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
-      </button>
-      <div id={id} hidden={!open} className="stack vault-more-fields">
-        {children}
-      </div>
-    </div>
-  );
-}
 
 // What the assistants can do with the item and what they never see.
 export function VaultPromise({ open = false, children }: { open?: boolean; children: ReactNode }) {
