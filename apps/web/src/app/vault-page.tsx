@@ -46,7 +46,7 @@ import { ConfirmDialog, Dialog, Disclosure, MenuButton, RowMenu } from '../compo
 import { PageHead } from '../components/page-head';
 import { Button, Notice } from '../components/ui';
 import { formatDate, formatNumber } from '../i18n/format';
-import { NeverAskNote } from './approvals-page';
+import { ModeNote } from './approvals-page';
 import { useAssistants } from './data';
 import { SettingsPage } from './settings-pages';
 import type { ShellContext } from './shell';
@@ -1185,8 +1185,13 @@ function Who({ item, assistants, onChange }: { item: VaultItem; assistants: Assi
   const { kept, allowed } = split(item, assistants);
   const nobody = kept.length > 0 && !allowed.length;
   const asks = item.ask || item.kind === 'card' ? 'ask' : item.kind === 'apiKey' ? 'key' : 'free';
-  // Never ask overrules the item, but not a card without a spending limit.
-  const how = me.user.approvalMode === 'never' && item.kind !== 'card' ? 'free' : asks;
+  // Never ask and Auto overrule the item, but not a card: it asks unless Never ask has a spending limit.
+  const how =
+    asks === 'free' || item.kind === 'card' || me.user.approvalMode === 'ask'
+      ? asks
+      : me.user.approvalMode === 'auto'
+        ? 'auto'
+        : 'free';
   const trusted = item.always.some((one) => how === 'ask' || (how === 'key' && one.use === 'change'));
   const more = [
     t('vault.access.later'),
@@ -1215,7 +1220,7 @@ function Who({ item, assistants, onChange }: { item: VaultItem; assistants: Assi
           {t('vault.access.change')}
         </Button>
       </div>
-      {!nobody && asks !== 'free' && <NeverAskNote mode={me.user.approvalMode} card={item.kind === 'card'} />}
+      {!nobody && asks !== 'free' && <ModeNote mode={me.user.approvalMode} card={item.kind === 'card'} />}
     </>
   );
 }

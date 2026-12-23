@@ -83,6 +83,7 @@ export function ApprovalCard({
         from={<Trans i18nKey="chat.approval.from" values={{ name }} components={{ name: <bdi /> }} />}
       >
         {call.approval.detail && <AskDetail detail={call.approval.detail} />}
+        {call.approval.unsure && <p className="supporting">{t('chat.approval.unsure')}</p>}
         {call.approval.again && (
           <p className="supporting">{t(call.approval.vaultUse ? 'chat.approval.vaultAgain' : 'chat.approval.again')}</p>
         )}

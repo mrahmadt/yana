@@ -632,13 +632,20 @@
         "name": "Ask",
         "text": "A card in the chat asks you first, except for what you always allowed."
       },
+      "auto": {
+        "name": "Auto",
+        "text": "A safety check compares each action with what you wrote. If you clearly asked for it, it runs; if not, a card asks you. Payments and backup codes always ask."
+      },
       "never": {
         "name": "Never ask",
         "text": "Assistants act without asking. They pay only within a space’s spending limit; without one, they ask."
       }
     },
+    "check": "Checked by {{model}}, with one small AI call for each action.",
+    "noCheck": "Not available: this server has no model for the safety check. The admin can choose one under This server, AI.",
+    "checkGone": "The model for the safety check is no longer available, so your assistants ask you every time.",
     "anyway": {
-      "title": "With either choice",
+      "title": "With any choice",
       "person": "A card still appears when an assistant needs something only you can give, such as a code, a password or help on its computer.",
       "blocked": "Plugin tools you blocked stay blocked. A plugin’s own view in the chat still asks.",
       "routines": "Routines can’t make changes with vault keys, or use vault items that ask each time."
@@ -668,6 +675,7 @@
       "askAgainFor": "Ask again: {{title}}, {{detail}}"
     },
     "note": "Never ask is on, so your assistants don’t ask now.",
+    "noteAuto": "Auto is on, so a safety check decides when your assistants ask.",
     "noteLink": "Approvals",
     "noteCard": "Never ask is on: with a spending limit in this space, your assistants fill it in without asking."
   },
@@ -1343,6 +1351,7 @@
       "messageCounts": "Sending a message counts as Deny.",
       "alwaysText": "Always allow lets the assistant use this tool without asking, whatever it sends, except after it has read outside material in a reply. You can change this in Plugins.",
       "again": "You allowed this tool. It asks again because this reply has read outside material, such as a web page or another tool’s answer, which could try to steer the assistant.",
+      "unsure": "The safety check wasn’t sure that you asked for this, so you decide.",
       "vaultAgain": "You allowed changes with this key. It asks again because this reply has read outside material, such as a web page or a service’s answer, which could try to steer the assistant.",
       "vault": {
         "login": "Always allow lets {{name}} sign in with this login without asking. You can change this on the item’s page in the vault.",
@@ -2276,7 +2285,8 @@
       "about-you": "Help writing About you",
       "describe": "File descriptions",
       "ask": "Asks from the main assistant",
-      "select": "Choosing who answers in a group"
+      "select": "Choosing who answers in a group",
+      "judge": "Safety checks"
     },
     "route": {
       "chatgpt": "ChatGPT · OpenAI API rates",
@@ -2534,12 +2544,14 @@
       "all": {
         "free": "All assistants, without asking you",
         "ask": "All assistants, asking you each time",
-        "key": "All assistants, asking you before a change"
+        "key": "All assistants, asking you before a change",
+        "auto": "All assistants, after a safety check"
       },
       "except": {
         "free": "All except {{names}}, without asking you",
         "ask": "All except {{names}}, asking you each time",
-        "key": "All except {{names}}, asking you before a change"
+        "key": "All except {{names}}, asking you before a change",
+        "auto": "All except {{names}}, after a safety check"
       },
       "changeWho": "Change who may use it"
     },
