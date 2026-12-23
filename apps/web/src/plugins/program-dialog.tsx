@@ -86,7 +86,10 @@ export function ProgramDialog({
           t('plugins.program.title')
         )
       }
-      intro={preview && read && <bdi dir="ltr">{`${read.program.package} ${read.program.version}`}</bdi>}
+      intro={
+        preview &&
+        read && <bdi dir="ltr">{[read.program.package, read.program.version, ...read.program.args].join(' ')}</bdi>
+      }
       icon={preview && <PluginIcon plugin={{ id: preview.name, name: preview.name }} />}
       onClose={onClose}
     >
