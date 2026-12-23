@@ -454,13 +454,15 @@ export default interface Resources {
       "news": {
         "couldntFinish": "{{name}} couldn’t finish",
         "couldntFinishInGroup": "{{name}} couldn’t finish in {{group}}",
+        "couldntFinishInSomeGroup": "{{name}} couldn’t finish in a group",
         "couldntFinishText": "Open the chat to see what happened.",
         "needsYou": "{{name}} needs you",
         "needsYouInGroup": "{{name}} needs you in {{group}}",
+        "needsYouInSomeGroup": "{{name}} needs you in a group",
         "needsYouText": "Open the chat to answer.",
         "replied": "{{name}} replied",
         "repliedInGroup": "{{name}} replied in {{group}}",
-        "someGroup": "a group",
+        "repliedInSomeGroup": "{{name}} replied in a group",
         "someone": "Your assistant",
         "waiting": "{{name}} is waiting for you",
         "waitingText": "A background job ended. Write to continue."

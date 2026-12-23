@@ -60,34 +60,19 @@ export type Teller = {
   text?: string;
 };
 
-function words({ name, group, news, text }: Teller): { title: string; body: string } {
+function title({ name, group, news }: Teller): string {
   const who = name ?? i18n.t('desktop.news.someone');
-  const where = group && (group.name ?? i18n.t('desktop.news.someGroup'));
-  switch (news) {
-    case 'replied':
-      return {
-        title: where
-          ? i18n.t('desktop.news.repliedInGroup', { name: who, group: where })
-          : i18n.t('desktop.news.replied', { name: who }),
-        body: preview(text ?? ''),
-      };
-    case 'needs-you':
-      return {
-        title: where
-          ? i18n.t('desktop.news.needsYouInGroup', { name: who, group: where })
-          : i18n.t('desktop.news.needsYou', { name: who }),
-        body: i18n.t('desktop.news.needsYouText'),
-      };
-    case 'couldnt-finish':
-      return {
-        title: where
-          ? i18n.t('desktop.news.couldntFinishInGroup', { name: who, group: where })
-          : i18n.t('desktop.news.couldntFinish', { name: who }),
-        body: i18n.t('desktop.news.couldntFinishText'),
-      };
-    case 'waiting':
-      return { title: i18n.t('desktop.news.waiting', { name: who }), body: i18n.t('desktop.news.waitingText') };
-  }
+  if (news === 'waiting') return i18n.t('desktop.news.waiting', { name: who });
+  const key = ({ replied: 'replied', 'needs-you': 'needsYou', 'couldnt-finish': 'couldntFinish' } as const)[news];
+  if (!group) return i18n.t(`desktop.news.${key}`, { name: who });
+  if (group.name === null) return i18n.t(`desktop.news.${key}InSomeGroup`, { name: who });
+  return i18n.t(`desktop.news.${key}InGroup`, { name: who, group: group.name });
+}
+
+function body({ news, text }: Teller): string {
+  if (news === 'replied') return preview(text ?? '');
+  if (news === 'needs-you') return i18n.t('desktop.news.needsYouText');
+  return i18n.t(news === 'waiting' ? 'desktop.news.waitingText' : 'desktop.news.couldntFinishText');
 }
 
 // Shows the notification when Yana Desktop is around and the person is elsewhere. Yana Desktop shows it itself: a
@@ -100,7 +85,7 @@ export function tellNews(teller: Teller): void {
   // One notification per chat: a newer one replaces the older.
   const tag = group ? `yana-group-${group.id}` : `yana-${assistantId}`;
   shell
-    .notify({ ...words(teller), tag, silent: news === 'replied' })
+    .notify({ title: title(teller), body: body(teller), tag, silent: news === 'replied' })
     .then((clicked) => {
       if (!clicked || !spaceId) return;
       window.history.pushState(null, '', `/s/${spaceId}/${group ? `g/${group.id}` : `a/${assistantId}`}`);
