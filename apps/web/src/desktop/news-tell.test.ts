@@ -44,6 +44,14 @@ describe('tellNews', () => {
     expect(pushState).not.toHaveBeenCalled();
   });
 
+  it('tells nothing of a kind that the person turned off', async () => {
+    const { notes } = stage(false, false);
+    tellNews({ assistantId: 'a1', spaceId: 's1', name: 'Nora', news: 'replied', text: 'Done.' }, ['replied']);
+    tellNews({ assistantId: 'a1', spaceId: 's1', name: 'Nora', news: 'needs-you' }, ['replied']);
+    await flush();
+    expect(notes).toMatchObject([{ title: 'Nora needs you' }]);
+  });
+
   it('names the group, keeps one notification for each, and opens its chat', async () => {
     const { notes, pushState } = stage(false, true);
     const group = { id: 'g1', name: 'Trip planning' };
