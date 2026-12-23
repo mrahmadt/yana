@@ -910,29 +910,32 @@ export default interface Resources {
       "delete": "Delete place",
       "dialog": {
         "addTitle": "Add a place",
+        "checkMap": "Check it on Google Maps ↗",
         "editTitle": "Edit place",
         "find": "Find",
+        "found": "The place",
         "here": "Use my current location",
         "hereDenied": "This browser is not allowed to share your location. Allow it in the browser’s settings, or enter an address.",
         "hereFailed": "Your location could not be found. Try again, or enter an address.",
+        "hereNow": "Where you are now",
+        "locating": "Finding where you are…",
         "matches": "Choose the right one",
-        "moveTo": "Move to an address or link",
-        "name": "Name",
-        "nameHint": "A short name you will use in chat, such as Home or Work.",
+        "moveTo": "Search for another address",
+        "name": "What do you call it?",
+        "nameExample": "Home, Work or Gym",
         "noMatch": "No match. Try a fuller address, a Google Maps link or coordinates.",
-        "point": "Point: {{point}} · <map>Check it on Google Maps ↗</map>",
-        "radius": "Radius in meters",
         "radiusBad": "Enter whole meters from {{min}} to {{max}}.",
-        "radiusHint": "How far around the point counts as being there. At least {{min}} m.",
         "save": "Add place",
-        "where": "Address or link",
-        "whereHint": "An address, a Google Maps link to a pin, or coordinates such as 24.7136, 46.6753."
+        "where": "Where is it?",
+        "whereHint": "An address, a Google Maps link to a pin, or coordinates.",
+        "within": "Counts as there within <field/> meters"
       },
       "edit": "Edit",
       "empty": "No places yet. Add one here, or ask an assistant: “Save my office as Work.”",
       "intro": "Places you name, such as Home, Work or Gym. All your assistants can use them, in every space. Nobody else sees them.",
       "loading": "Loading places…",
       "moreActions": "More actions for {{name}}",
+      "noAddress": "A point on the map",
       "openMap": "Open in Google Maps",
       "radius": "{{meters}} m around it",
       "server": {
@@ -1653,7 +1656,9 @@ export default interface Resources {
         "manual": "Only when I start it",
         "manualHint": "Use Run now in your list of routines.",
         "messagesTitle": "When should it message you?",
-        "modelTitle": "Model and data",
+        "modelTitle": "Which model does it use?",
+        "nameTitle": "What do you call it?",
+        "openWorkTitle": "Can it read open work?",
         "reminder": "Reminder",
         "reminderChoice": "Remind me",
         "reminderChoiceHint": "Post your exact words in the chat at a time you choose. No AI is used.",
@@ -1673,21 +1678,19 @@ export default interface Resources {
       },
       "summary": {
         "callers": "Set up: {{names}}",
-        "change": "Change {{line}}",
-        "changeShort": "Change",
         "check": "Check and save",
-        "details": "Details",
+        "does": "What it does",
         "everyRun": "After every run",
         "leavesAddress": "Saving stops its address. Its key and secrets are removed, so callers can no longer start it.",
-        "messages": "Messages",
+        "messages": "Messages you",
         "modelEffort": "{{name}} · {{effort}} effort",
         "name": "Name",
         "noCallers": "No caller is set up yet. Use Connect a service.",
         "noName": "None",
-        "openWork": "Open work",
-        "openWorkOff": "Not read",
-        "openWorkOn": "Read on each run",
-        "type": "Type",
+        "openWork": "Reads open work",
+        "openWorkOff": "No",
+        "openWorkOn": "Yes",
+        "says": "What it says",
         "untilMatch": "Only when there’s something to report, and stop after the first scheduled match",
         "webhookNew": "After saving, use Connect a service to set up who may call it.",
         "when": "When",
@@ -2034,10 +2037,9 @@ export default interface Resources {
       },
       "currentAssistant": "Current assistant",
       "effort": {
-        "advanced": "Advanced: adjust the numbers of each level",
+        "advanced": "Exact numbers for each level",
         "advancedText": "Changes apply to new replies only. The stuck guard always stays on: it ends a reply that keeps repeating the same action or failing.",
-        "defaultLevel": "Default level",
-        "defaultLevelHint": "Assistants use this level unless their own settings choose another.",
+        "defaultLevel": "Normal effort",
         "edited": "Edited",
         "fields": {
           "callsPerTurn": "Tool calls per turn",
@@ -2047,9 +2049,9 @@ export default interface Resources {
           "stuckRepeats": "Stop after the same action repeats",
           "turns": "Turns per reply"
         },
-        "highestLevel": "Highest level assistants may use",
-        "highestLevelHint": "An assistant set above this level uses this level instead.",
-        "intro": "Effort sets how much work an assistant may do for one reply before it stops and offers Keep going. Yana's defaults suit most people, so you don't need to change anything here.",
+        "highestLevel": "Never go above",
+        "highestLevelHint": "An assistant set higher uses this level instead.",
+        "intro": "How much work an assistant may do for one reply before it stops and offers Keep going. An assistant can have its own level in its settings. The defaults suit most people.",
         "levels": {
           "balanced": {
             "name": "Balanced",
@@ -2066,7 +2068,7 @@ export default interface Resources {
         },
         "loading": "Loading assistant effort…",
         "reset": "Reset to Yana defaults",
-        "tooHigh": "Choose a default level that is not above the highest level.",
+        "tooHigh": "The normal effort is above this level. Choose a lower one, or a higher limit.",
         "wholeNumber": "Enter a whole number from {{min}} to {{max}}.",
         "yanaDefault": "Yana default: {{value}}"
       },
@@ -2225,6 +2227,15 @@ export default interface Resources {
     "setup": {
       "ai": {
         "add": {
+          "about": {
+            "anthropic": "Claude models",
+            "chatgpt": "Sign in with ChatGPT",
+            "github-copilot": "Sign in with GitHub",
+            "google": "Gemini models",
+            "openai": "GPT models",
+            "openai-compatible": "Ollama, LM Studio and others",
+            "openrouter": "Many models, one key"
+          },
           "apiKey": "API key",
           "apiKeyOptional": "API key (if the server needs one)",
           "back": "Back",
@@ -2233,15 +2244,15 @@ export default interface Resources {
           "connectTo": "Connect {{name}}",
           "getKey": "Get a key from {{name}} ↗",
           "groups": {
-            "apiKey": "API key",
-            "server": "Your own model server",
-            "subscription": "Use a plan you pay for"
+            "apiKey": "I have an API key <more>· pay for what you use</more>",
+            "subscription": "I pay for a plan <more>· sign in, no key</more>"
           },
+          "intro": "Use one you already have.",
           "keyKept": "The key is stored encrypted on this server.",
-          "more": "More providers",
+          "more": "My own server, and more providers",
           "serverAddress": "Server address",
           "serverAddressHint": "An OpenAI-compatible address, such as http://192.168.1.20:11434/v1.",
-          "subscriptionHint": "Sign in with your plan. No API key needed."
+          "title": "Connect an AI"
         },
         "addConnection": "Add a connection",
         "chatgpt": {

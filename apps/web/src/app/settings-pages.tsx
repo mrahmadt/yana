@@ -16,7 +16,7 @@ import {
   YANA_EFFORT,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, House, Server, UserRound } from 'lucide-react';
+import { Bot, House, Scale, Server, Telescope, UserRound, Zap } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useMemo, useReducer, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useOutletContext, useParams } from 'react-router';
@@ -26,6 +26,7 @@ import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
 import { PhotoPicker } from '../components/photo-picker';
+import { PickList } from '../components/pick-list';
 import { same } from '../components/same';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice } from '../components/ui';
@@ -1174,6 +1175,9 @@ export function LaterPage({
 export const levelName = (level: EffortLevel) => i18n.t(`settings.effort.levels.${level}.name`);
 export const levelText = (level: EffortLevel) => i18n.t(`settings.effort.levels.${level}.text`);
 
+const LEVEL_ICON = { quick: Zap, balanced: Scale, thorough: Telescope };
+const LEVEL_TONE = { quick: undefined, balanced: 'information', thorough: 'warning' } as const;
+
 export function EffortPage() {
   const { t } = useTranslation();
   const saved = useQuery({
@@ -1228,30 +1232,6 @@ export function EffortPage() {
     }
   };
 
-  const levelSelect = (
-    label: string,
-    hint: string,
-    key: 'defaultLevel' | 'highestLevel',
-    fieldError?: string | null,
-  ) => (
-    <Field label={label} hint={hint} error={fieldError}>
-      {(props) => (
-        <select
-          {...props}
-          className="select"
-          value={value[key]}
-          onChange={(event) => setDraft({ ...value, [key]: event.target.value as EffortLevel })}
-        >
-          {EFFORT_LEVELS.map((level) => (
-            <option key={level} value={level}>
-              {levelName(level)}
-            </option>
-          ))}
-        </select>
-      )}
-    </Field>
-  );
-
   return (
     <SettingsPage
       group="server"
@@ -1259,26 +1239,52 @@ export function EffortPage() {
       title={t('settings.pages.server.effort')}
       intro={t('settings.effort.intro')}
     >
-      <ul className="list">
-        {EFFORT_LEVELS.map((level) => (
-          <li key={level}>
-            <div className="stack-8">
-              <span className="label">{levelName(level)}</span>
-              <span className="supporting">{levelText(level)}</span>
-            </div>
-          </li>
-        ))}
-      </ul>
       <form className="stack-24" onSubmit={save} noValidate>
-        <div className="grid-2">
-          {levelSelect(
-            t('settings.effort.defaultLevel'),
-            t('settings.effort.defaultLevelHint'),
-            'defaultLevel',
-            tooHigh ? t('settings.effort.tooHigh') : null,
+        <PickList
+          label={t('settings.effort.defaultLevel')}
+          picks={EFFORT_LEVELS.map((level) => {
+            const Icon = LEVEL_ICON[level];
+            return {
+              value: level,
+              icon: <Icon size={18} aria-hidden="true" />,
+              tone: LEVEL_TONE[level],
+              title: levelName(level),
+              text: levelText(level),
+            };
+          })}
+          value={value.defaultLevel}
+          onPick={(level) => setDraft({ ...value, defaultLevel: level })}
+        />
+        <fieldset className="plain-fieldset card effort-limit" aria-describedby="effort-limit-hint">
+          <legend className="visually-hidden">{t('settings.effort.highestLevel')}</legend>
+          <div className="tight grow">
+            <span className="label" aria-hidden="true">
+              {t('settings.effort.highestLevel')}
+            </span>
+            <span id="effort-limit-hint" className="supporting">
+              {t('settings.effort.highestLevelHint')}
+            </span>
+          </div>
+          <div className="segmented">
+            {EFFORT_LEVELS.map((level) => (
+              <label key={level} className="segment">
+                <input
+                  type="radio"
+                  className="visually-hidden"
+                  name="highest-level"
+                  checked={value.highestLevel === level}
+                  onChange={() => setDraft({ ...value, highestLevel: level })}
+                />
+                {levelName(level)}
+              </label>
+            ))}
+          </div>
+          {tooHigh && (
+            <p className="field-error" role="alert">
+              {t('settings.effort.tooHigh')}
+            </p>
           )}
-          {levelSelect(t('settings.effort.highestLevel'), t('settings.effort.highestLevelHint'), 'highestLevel')}
-        </div>
+        </fieldset>
         <Disclosure label={t('settings.effort.advanced')}>
           <p className="supporting">{t('settings.effort.advancedText')}</p>
           {EFFORT_LEVELS.map((level) => {
