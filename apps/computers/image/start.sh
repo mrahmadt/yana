@@ -1,8 +1,10 @@
 #!/bin/bash
-# The computer's first process under tini, as root: prepares the folders, starts the desktop and the browser as
-# yana, and writes /tmp/.yana-ready when the desktop is up. On stop it closes the browser first, so that the browser
-# saves its profile (sign-ins) before the desktop goes.
-rm -f /tmp/.yana-ready
+# The computer's first process under tini, as root: prepares the folders, starts the desktop as yana, and writes
+# /tmp/.yana-ready when the desktop is up. The browser is not started here: yana-page starts it when it is first
+# needed (a browser tool, a screen tool, or the person's view of the screen), so that a computer that only runs
+# commands does not hold a browser in memory. On stop it closes the browser first, so that the browser saves its
+# profile (sign-ins) before the desktop goes.
+rm -f /tmp/.yana-ready /tmp/.yana-browser-started /tmp/.yana-browser-started.lock
 # What commands left when the computer was stopped under them.
 rm -rf /tmp/.yana-runs
 chown 1000:1000 /home/yana
@@ -41,6 +43,5 @@ sudo -u yana Xvnc :1 -geometry 1280x800 -depth 24 -rfbport 5900 -localhost -rfba
 for _ in $(seq 1 50); do [ -e /tmp/.X11-unix/X1 ] && break; sleep 0.1; done
 sudo -u yana -E openbox &
 : > /tmp/browser.log && chown yana:yana /tmp/browser.log
-sudo -u yana yana-browser-start &
 [ -e /tmp/.X11-unix/X1 ] && touch /tmp/.yana-ready
 while true; do sleep 3600 & wait $!; done

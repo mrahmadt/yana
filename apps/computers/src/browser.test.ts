@@ -31,6 +31,7 @@ type Fake = {
   front?: { id: string; url: string; title: string } | null;
   answering?: boolean;
   started?: boolean;
+  first?: boolean;
   activeTab?: string;
   enabled?: Record<string, boolean>;
   attrs?: Record<string, Record<string, string>>;
@@ -149,6 +150,7 @@ function fake(options: Fake) {
   };
   const front = () => ({
     started: options.started ?? false,
+    ...(options.first && { first: true }),
     restarted: options.restarted ?? false,
     answering: options.answering ?? true,
     front:
@@ -378,11 +380,14 @@ describe('browser_open', () => {
     ).toEqual({ ok: false, error: NOT_LOADED });
   });
 
-  it('says when the browser was started again', async () => {
+  it('says when the browser was started again, and not at its first start since the computer woke', async () => {
     expect(await fake({ tree: FORM, started: true }).browser.open('https://example.com/')).toMatchObject({
       ok: true,
       started: true,
     });
+    const first = await fake({ tree: FORM, started: true, first: true }).browser.open('https://example.com/');
+    expect(first).toMatchObject({ ok: true });
+    expect(first).not.toHaveProperty('started');
   });
 });
 
