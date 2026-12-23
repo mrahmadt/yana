@@ -164,6 +164,9 @@ export function heard(queryClient: QueryClient, event: ChatEvent) {
     void queryClient.invalidateQueries({ queryKey: ['routine-history'] });
   } else if (event.type === 'message' && event.message.role === 'assistant') {
     const { message } = event;
+    // It may have written a file, or added to open work or routines.
+    if (message.status !== 'streaming')
+      void queryClient.invalidateQueries({ queryKey: ['assistant-counts', event.assistantId] });
     // Try again can replace a saved answer under the same message ID.
     if (message.attempt > 1 && message.status === 'streaming' && !message.text)
       void queryClient.invalidateQueries({ queryKey: ['saved-replies'] });
