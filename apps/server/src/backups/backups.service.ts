@@ -128,8 +128,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
   private tidied: Promise<void> = Promise.resolve();
   private timer?: NodeJS.Timeout;
   private checking: Promise<void> | null = null;
-  // How long the change of places is tried: the computer service may be starting too.
-  private swapTriesMs = 120_000;
+  private patienceMs = 120_000;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -559,37 +558,32 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
       await client?.discardVolume(ref).catch(() => undefined);
       if (saved) await this.erase(saved).catch(() => undefined);
       // A computer that an earlier restore broke is still broken.
-      const now = last?.state === 'broken' ? last : { ...state, state: 'failed' as const, reason: reasonOf(cause) };
+      const now =
+        last?.state === 'broken' && last.id === id
+          ? last
+          : { ...state, state: 'failed' as const, reason: reasonOf(cause) };
       await this.save({ restored: stopped && now !== last ? null : now }).catch(() => undefined);
       await release?.(false);
       return;
     }
     unwatch();
-    const block = release;
+    const held = release;
     const kept = saved !== undefined || (last?.state === 'broken' && last.id === id && last.saved);
-    await this.swap({ ...state, saved: kept }, () => block);
+    await this.swap({ ...state, saved: kept }, held);
   }
 
   // The last part of a restore, which is not stopped: a second try goes on where the first ended.
-  private async swap(
-    state: Omit<NonNullable<Stored['restored']>, 'state'>,
-    block: () => Block | Promise<Block>,
-  ): Promise<void> {
+  private async swap(state: Omit<NonNullable<Stored['restored']>, 'state'>, held?: Block): Promise<void> {
     const { kind, id } = state;
-    let release: Block | undefined;
+    let release = held;
     let done = false;
     try {
       await this.save({ restored: { ...state, state: 'swapping' } });
-      const until = Date.now() + this.swapTriesMs;
-      while (!done)
-        try {
-          release ??= await block();
-          await computersOf(this.config)?.swapVolume({ kind, id });
-          done = true;
-        } catch (error) {
-          if (Date.now() > until) throw error;
-          await new Promise((resolve) => setTimeout(resolve, 2_000));
-        }
+      await this.patiently(async () => {
+        release ??= await this.computers.block(id);
+        await computersOf(this.config)?.swapVolume({ kind, id });
+      });
+      done = true;
       await this.save({ restored: { ...state, state: 'done' } });
       if (state.saved) await this.pruneBefore(id);
     } catch (error) {
@@ -601,6 +595,19 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
       if (!(await this.known()).has(id))
         await this.computers.recordRemovals(this.db, kind === 'home' ? { assistantIds: [id] } : { spaceIds: [id] });
     }
+  }
+
+  // Tries again for two minutes: the computer service may be starting too.
+  private async patiently(work: () => Promise<unknown>): Promise<void> {
+    const until = Date.now() + this.patienceMs;
+    for (;;)
+      try {
+        await work();
+        return;
+      } catch (error) {
+        if (Date.now() > until) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+      }
   }
 
   // For each computer only the newest state before a restore is kept. Not earlier: a restore reads the older one.
@@ -617,13 +624,11 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
     const { kind, id } = restored;
     const { state, ...rest } = restored;
     const running = this.begin(null, { kind, id });
-    if (running.restore) running.restore.part = 'swap';
+    if (state === 'swapping' && running.restore) running.restore.part = 'swap';
     const finish = async () => {
-      if (state === 'swapping') await this.swap(rest, () => this.computers.block(id));
+      if (state === 'swapping') await this.swap(rest);
       else {
-        await computersOf(this.config)
-          ?.discardVolume({ kind, id })
-          .catch(() => undefined);
+        await this.patiently(async () => computersOf(this.config)?.discardVolume({ kind, id })).catch(() => undefined);
         await this.save({ restored: { ...rest, state: 'failed', reason: 'interrupted' } });
       }
     };

@@ -2026,7 +2026,7 @@ export default interface Resources {
           "saved": "How it was before is in the list below as “Before restore”.",
           "saves": "Yana first saves the files as they are now, so you can go back.",
           "shared": "Shared folder of {{name}} ({{owner}})",
-          "sudo": "Programs installed with sudo are not part of a backup.",
+          "sudo": "Programs installed with sudo stay as they are.",
           "text": "Put an assistant’s computer or a space’s shared folder back as it was in a backup. The rest of Yana stays as it is.",
           "title": "One computer",
           "unchanged": "Its files are as they were.",

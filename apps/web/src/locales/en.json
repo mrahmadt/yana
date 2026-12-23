@@ -2024,7 +2024,7 @@
         "saves": "Yana first saves the files as they are now, so you can go back.",
         "worksHome": "{{name}} cannot use the computer until this is done, and work that runs on it now is ended.",
         "worksShared": "The assistants of this space cannot use their computers until this is done, and work that runs on them now is ended.",
-        "sudo": "Programs installed with sudo are not part of a backup.",
+        "sudo": "Programs installed with sudo stay as they are.",
         "confirm": "Restore",
         "running": {
           "stop": "Stopping the computer",
