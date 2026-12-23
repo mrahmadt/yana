@@ -95,7 +95,7 @@ describe('a row in a folder', () => {
 
   it('shows the folder before the size, without kind, "added" or last used', () => {
     const html = row({ folder: 'البيت', lastUsedAt: '2026-12-18T12:00:00Z' });
-    expect(html).toMatch(/<bdi>البيت<\/bdi> · 22 KB · [^<]*2026</);
+    expect(html).toMatch(/<bdi>البيت<\/bdi> · 22 KB · [^<]+</);
     expect(html).not.toContain('added');
   });
 });

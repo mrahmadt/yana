@@ -385,7 +385,8 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
               timeZone: 'UTC',
               month: 'short',
               day: 'numeric',
-              ...(when.date.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }),
+              // The year only where the day and month alone could be this year's.
+              ...(Date.parse(when.date) - Date.parse(today) > 300 * 86_400_000 && { year: 'numeric' }),
             })}
       </time>
     );

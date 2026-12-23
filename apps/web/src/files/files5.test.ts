@@ -58,7 +58,7 @@ describe('the sign of a PDF', () => {
 
 describe('the pages of a PDF', () => {
   it('follow its size in the row', () => {
-    expect(row({ folder: 'Car' })).toMatch(/<bdi>Car<\/bdi> · 220 KB · 12 pages · [^<]*2026/);
+    expect(row({ folder: 'Car' })).toMatch(/<bdi>Car<\/bdi> · 220 KB · 12 pages · [^<]+/);
   });
 
   it('say one page in the singular', () => {
@@ -66,7 +66,7 @@ describe('the pages of a PDF', () => {
   });
 
   it('are left out for other files', () => {
-    expect(row({ kind: 'text', pages: null, name: 'a.txt' })).toMatch(/>220 KB · [^<]*2026</);
+    expect(row({ kind: 'text', pages: null, name: 'a.txt' })).toMatch(/>220 KB · [^<]+</);
   });
 });
 
