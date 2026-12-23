@@ -4,6 +4,7 @@ import { createContext, useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
 import { Button } from '../components/ui';
+import { formatDate } from '../i18n/format';
 import { AskDetail, AskEnd, AskShell, asQuestion } from './ask-shell';
 
 // What a card needs from the chat it is in: the assistant's name, and reading the chat again.
@@ -94,7 +95,11 @@ export function ApprovalCard({
               (call.approval.vaultUse
                 ? t(`chat.approval.vault.${call.approval.vaultUse}`, { name })
                 : t('chat.approval.alwaysText')),
-            t('chat.approval.messageCounts'),
+            call.approval.until
+              ? t('chat.approval.until', {
+                  at: formatDate(call.approval.until, { dateStyle: 'medium', timeStyle: 'short' }),
+                })
+              : t('chat.approval.messageCounts'),
           ]}
         >
           <Button

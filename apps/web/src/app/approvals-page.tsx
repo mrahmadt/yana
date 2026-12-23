@@ -117,6 +117,7 @@ function Mode({ mode, check }: { mode: ApprovalMode; check: string | null }) {
             <p>{t('approvals.confirm.what')}</p>
             <p>{t('approvals.confirm.risk')}</p>
             <p>{t('approvals.confirm.paying')}</p>
+            <p>{t('approvals.confirm.routines')}</p>
           </>
         }
         confirmLabel={t('approvals.confirm.yes')}

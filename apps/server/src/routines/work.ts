@@ -3,10 +3,10 @@ import type { ChatMessage, ModelRef, Personality, RoutineFailure } from '@app/co
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { AiService } from '../ai/ai.service';
-import { durableReply, savedOnce } from '../chat/durable';
+import { durableReply, patched, savedOnce } from '../chat/durable';
 import { dayOf, instructionsFor, recallBlock, stampOf } from '../chat/instructions';
 import { outputShare, rawMessage, rawTokens, roomOf, UNCALIBRATED } from '../chat/size';
-import { addSource, modelTools, toolFailed, toolsTextOf } from '../chat/tools';
+import { addSource, modelTools, type ToolOutcome, toolFailed, toolsTextOf } from '../chat/tools';
 import { AllowedAddresses, addressesIn } from '../chat/web-addresses';
 import { webTools } from '../chat/web-tools';
 import type { Config } from '../config';
@@ -22,6 +22,7 @@ import { kindOf } from '../quiet-errors';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { CONFIG, DB } from '../tokens';
 import { VaultTools } from '../vault/tools';
+import { notAllowed, RoutineAsks } from './asks';
 import { githubEvent, githubShort } from './signatures';
 
 type Task = typeof routines.$inferSelect;
@@ -69,9 +70,18 @@ export class RoutineWork {
     @Inject(CONFIG) private readonly config: Config,
     @Inject(OpenWorkService) private readonly openWork: OpenWorkService,
     @Inject(VaultTools) private readonly vault: VaultTools,
+    @Inject(RoutineAsks) private readonly asks: RoutineAsks,
   ) {}
 
-  private async input(task: Task, runId: string, now: Date, zone: string, signal: AbortSignal, dueAt?: Date) {
+  private async input(
+    task: Task,
+    runId: string,
+    now: Date,
+    zone: string,
+    signal: AbortSignal,
+    dueAt: Date | undefined,
+    asks: boolean,
+  ) {
     if (looksLikeSecret(`${task.name ?? ''} ${task.message}`)) throw new WorkFailure('sensitive');
     const [owner] = await this.db
       .select({
@@ -134,6 +144,7 @@ export class RoutineWork {
         zone,
         web,
         work: true,
+        asks,
         vault: web && vault,
         ...(openWork && { openWork: { canChange: false, items: openWork } }),
         addressRule: this.config.WEB_ADDRESS_RULE !== 'off',
@@ -220,6 +231,8 @@ export class RoutineWork {
       systemWithoutTools: system(false),
       advanced: memory?.kind === 'advanced',
       vault,
+      vaultAllows: vault ? await this.vault.allows(assistant.id) : [],
+      outside: deliveries.length > 0,
       spaceId: assistant.spaceId,
       assistantName: assistant.name,
       content,
@@ -251,12 +264,14 @@ export class RoutineWork {
     dueAt?: Date,
     workflowId = runId,
   ) {
+    // A run that began before routines could ask goes on as it began.
+    const asks = await patched('routine-asks');
     // Only the choice goes in the checkpoint. Secrets and provider objects are loaded on this server.
     const settings = await this.settings.searchSettings();
     let own: Record<string, unknown> | null = null;
     const input = await savedOnce('task', async () => {
       try {
-        const prepared = await this.input(task, runId, now, zone, signal, dueAt);
+        const prepared = await this.input(task, runId, now, zone, signal, dueAt, asks);
         if (settings?.useModelSearch)
           own = await this.ai.ownSearchFor(prepared.ref, prepared.effort.callsPerTurn).catch(() => null);
         return { ...prepared, engine: !!settings, nativeSearch: own !== null };
@@ -296,6 +311,8 @@ export class RoutineWork {
           spaceId: input.spaceId,
           assistantId: task.assistantId,
           assistantName: `${input.assistantName} (routine)`,
+          asks,
+          allows: input.vaultAllows,
           maxChars: () => Math.max(100, Math.floor(pageRoom / 4)),
           used: (text) => {
             pageRoom = Math.max(0, pageRoom - rawTokens(text) * 4);
@@ -318,8 +335,12 @@ export class RoutineWork {
     pageRoom = Math.max(400, Math.floor(left / 2 / UNCALIBRATED) * 4);
     let failedCheck = false;
     let started = false;
+    const gate = this.asks.gate({ task, runId, workflowId, zone, outside: input.outside });
+    const outcomes = new Map<string, ToolOutcome & { name: string }>();
     const tools = modelTools(offered, {
       signal,
+      outcomes,
+      ...(asks && { approve: gate.approve }),
       hide,
       callsPerTurn: effort.callsPerTurn,
       started: () => {
@@ -328,7 +349,7 @@ export class RoutineWork {
       // Called when giving a result back to the model, including a replayed search.
       read: (outcome) => {
         started = true;
-        if (outcome.status === 'failed') failedCheck = true;
+        if (outcome.status === 'failed' && !notAllowed(outcome)) failedCheck = true;
         if (outcome.status === 'done') for (const link of outcome.links ?? []) cite(link);
       },
     });
@@ -370,8 +391,10 @@ export class RoutineWork {
         else if (part.type === 'tool-call') {
           pending.add(part.id);
           if (!part.own) called = true;
-        } else if (part.type === 'tool-result') pending.delete(part.id);
-        else if (part.type === 'usage') {
+        } else if (part.type === 'tool-result') {
+          pending.delete(part.id);
+          await gate.ended(part.id, outcomes.get(part.id));
+        } else if (part.type === 'usage') {
           finished = !part.incomplete;
           text = called ? '' : turn;
           turn = '';

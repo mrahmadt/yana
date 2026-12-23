@@ -1,10 +1,12 @@
+import type { AiService, UsageMeta } from '../ai/ai.service';
+
 // The safety check of Auto: a model that is asked, before an assistant acts, whether the person's own words ask for it.
 // It sees those words and the exact action, never a page, an email or what the assistant wrote. Only a plain yes goes
 // on without a card: anything else, a failure and the time limit included, asks the person.
 
-export const CHECK_MS = 15_000;
+const CHECK_MS = 15_000;
 // A model that thinks first counts its thinking here.
-export const CHECK_OUTPUT_TOKENS = 4096;
+const CHECK_OUTPUT_TOKENS = 4096;
 // The person's newest messages that the check reads, and the most of them.
 export const CHECK_MESSAGES = 6;
 const WORDS_MAX = 4_000;
@@ -51,4 +53,18 @@ export async function within<T>(ms: number, work: Promise<T>): Promise<T> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Whether the check lets an action run, by the person's own words, oldest first. Throws when it could not be made, which
+// counts as a no.
+export async function allowsAction(ai: AiService, words: string[], action: string, meta: UsageMeta): Promise<boolean> {
+  const ref = await ai.judge();
+  const request = ref && checkRequest(words, action);
+  if (!request) return false;
+  const effort = (await ai.lowestEffort(ref)) ?? null;
+  const answer = await within(
+    CHECK_MS,
+    ai.generate({ ...ref, effort }, { ...request, maxOutputTokens: CHECK_OUTPUT_TOKENS, timeoutMs: CHECK_MS }, meta),
+  );
+  return saidYes(answer);
 }

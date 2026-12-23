@@ -27,6 +27,9 @@ async function startFakeAi() {
     // A request that took a `hold` answer, which never comes (as a model that is slow when the server stops), until
     // `drop` breaks it off, as the server's end would.
     held: false,
+    // What Auto's safety check answers, and what it was shown.
+    verdict: 'no',
+    checks: [] as string[],
     drop: () => {},
   };
   const send = (response: ServerResponse, delta: Record<string, unknown>, finish: string | null = null) =>
@@ -52,7 +55,10 @@ async function startFakeAi() {
     request.on('end', () => {
       const parsed = JSON.parse(body);
       response.setHeader('content-type', 'text/event-stream');
-      const reply = String(parsed.messages?.[0]?.content ?? '').includes(INSTRUCTIONS);
+      const system = String(parsed.messages?.[0]?.content ?? '');
+      const reply = system.includes(INSTRUCTIONS);
+      const check = system.startsWith('You decide whether an assistant may do an action');
+      if (check) state.checks.push(parsed.messages[1].content);
       if (reply) state.requests.push(parsed);
       const next = reply ? state.script.shift() : undefined;
       if (next && 'hold' in next) {
@@ -72,7 +78,10 @@ async function startFakeAi() {
         });
         send(response, {}, 'tool_calls');
       } else {
-        send(response, { role: 'assistant', content: next && 'text' in next ? next.text : reply ? 'Done.' : 'ok' });
+        send(response, {
+          role: 'assistant',
+          content: next && 'text' in next ? next.text : reply ? 'Done.' : check ? state.verdict : 'ok',
+        });
         send(response, {}, 'stop');
       }
       response.end('data: [DONE]\n\n');
@@ -649,48 +658,206 @@ describe('vault: the assistant reads with a key', () => {
     expect(seen.match(/\[hidden\]/g)?.length).toBe(5);
   });
 
-  it('reads with a key in a routine’s run, and refuses a change and a key that asks each time', async () => {
-    const id = await key({ title: 'Reports API' });
-    const asks = await key({ title: 'Bank' });
-    await owner.put(`${vault}/${asks}/access`, { except: [], ask: true });
+  // A routine of a new assistant, with its card and its runs.
+  async function newRoutine(message: string, extra: Record<string, unknown> = {}) {
     const chat = await newChat('Worker');
     const path = `/api/assistants/${chat.assistantId}/routines`;
-    const created = await owner.post(path, { kind: 'work', name: 'Pages', message: 'List my pages.' });
+    const created = await owner.post(path, { kind: 'work', name: 'Pages', message, ...extra });
     expect(created.status).toBe(201);
-    ai.script.push(
-      {
-        calls: [
-          { name: 'vault_request', args: { key: id, url: `${api.url}/api/pages` } },
-          { name: 'vault_request', args: { key: id, url: `${api.url}/api/pages`, method: 'POST', body: { a: 1 } } },
-          { name: 'vault_request', args: { key: asks, url: `${api.url}/api/balance` } },
-        ],
+    const runs = `${path}/${created.json.id}/runs`;
+    const messages = async () =>
+      (await owner.get(`/api/assistants/${chat.assistantId}/chat`)).json.messages as ChatMessage[];
+    const cards = async () => (await messages()).filter((one) => one.routine?.kind === 'asks');
+    return {
+      ...chat,
+      path,
+      id: created.json.id as string,
+      runs,
+      cards,
+      report: async () => (await messages()).findLast((one) => one.routine?.kind === 'work')?.text,
+      async start(): Promise<string> {
+        const run = await owner.post(runs);
+        expect(run.status).toBe(201);
+        return run.json.id;
       },
-      { text: 'Two pages: Shopping and Trips.' },
-    );
+      waiting: () =>
+        vi.waitFor(
+          async () => {
+            const call = (await cards()).flatMap((one) => one.tools).find((one) => one.status === 'waiting');
+            if (!call?.approval) throw new Error('No card yet');
+            return call.approval;
+          },
+          { timeout: 15_000, interval: 50 },
+        ),
+      ended: (status = 'complete') =>
+        vi.waitFor(async () => expect((await owner.get(runs)).json[0]).toMatchObject({ status }), {
+          timeout: 20_000,
+          interval: 100,
+        }),
+    };
+  }
+  const post = (id: string, a = 1) => ({
+    calls: [{ name: 'vault_request', args: { key: id, url: `${api.url}/api/pages`, method: 'POST', body: { a } } }],
+  });
+  const decide = (id: string, decision: string) => owner.post(`/api/approvals/${id}`, { decision });
+  const asksNow = async (assistantId: string) =>
+    (await owner.get(`/api/spaces/${spaceId}/assistants`)).json.find((one: { id: string }) => one.id === assistantId)
+      .routineAsks;
+
+  it('reads in a routine’s run at once, and asks with a card in the chat before a change', async () => {
+    const id = await key({ title: 'Reports API' });
+    const routine = await newRoutine('Read my pages and add one.');
+    ai.script.push({ calls: [{ name: 'vault_request', args: { key: id, url: `${api.url}/api/pages` } }] }, post(id), {
+      text: 'Added a page.',
+    });
     const before = api.requests.length;
     const requestsBefore = ai.requests.length;
-    expect((await owner.post(`${path}/${created.json.id}/runs`)).status).toBe(201);
-    await vi.waitFor(
-      async () =>
-        expect((await owner.get(`${path}/${created.json.id}/runs`)).json).toMatchObject([{ status: 'complete' }]),
-      { timeout: 15_000, interval: 100 },
-    );
-    // Only the read went out.
+    await routine.start();
+    const card = await routine.waiting();
+    // Only the read went out while it waits.
     expect(api.requests.slice(before).map((one) => `${one.method} ${one.url}`)).toEqual(['GET /api/pages']);
+    expect(card).toMatchObject({ always: true, vaultUse: 'change', detail: expect.stringContaining('{"a":1}') });
+    expect((await routine.cards())[0]?.routine).toMatchObject({ name: 'Pages', routineId: routine.id });
+    expect(await asksNow(routine.assistantId)).toBe(true);
+    expect((await owner.get(routine.runs)).json[0]).toMatchObject({ status: 'running', asks: true });
+    // Another person cannot answer it, and a message in the chat is not a Deny.
+    expect((await yana.browser().post(`/api/approvals/${card.id}`, { decision: 'allow' })).status).toBe(401);
+    await routine.ask('How are you?');
+    expect((await routine.waiting()).id).toBe(card.id);
+    ai.script.push({ text: 'Added a page.' });
+    expect((await decide(card.id, 'allow')).status).toBe(204);
+    await routine.ended();
+    expect(api.requests.slice(before).map((one) => `${one.method} ${one.url}`)).toEqual([
+      'GET /api/pages',
+      'POST /api/pages',
+    ]);
+    expect(await routine.report()).toContain('Added a page.');
+    expect((await routine.cards())[0]?.tools).toMatchObject([{ status: 'done', approval: { decision: 'allowed' } }]);
+    expect(await asksNow(routine.assistantId)).toBeUndefined();
+    expect((await decide(card.id, 'deny')).status).toBe(409);
     const asked = ai.requests.slice(requestsBefore);
     const offered = asked[0]?.tools?.map((one) => one.function.name) ?? [];
     expect(offered).toContain('vault_request');
     expect(offered).not.toContain('vault_ask_key');
-    expect(String(asked[0]?.messages[0]?.content)).toContain('In this run you can only read');
-    const results = toolText();
-    expect(results).toContain('Shopping');
-    expect(results).toContain('A routine only reads');
-    expect(results).toContain('no one is here to answer');
     expect(JSON.stringify(ai.requests)).not.toContain(KEY);
-    expect((await owner.get(`${vault}/${id}/history`)).json[0]).toMatchObject({
-      what: 'used',
-      field: `Worker (routine): GET 127.0.0.1:${new URL(api.url).port}/api/pages`,
-    });
+    expect((await owner.get(`${vault}/${id}/history`)).json[0]).toMatchObject({ what: 'used' });
+    ai.script.length = 0;
+  });
+
+  it('goes on to its report when a routine’s action is denied, and never asks for it again in that run', async () => {
+    const id = await key({ title: 'Denied API' });
+    const routine = await newRoutine('Add a page when one is missing.', { onlyWhenNeeded: true });
+    ai.script.push(post(id), post(id, 2), { text: 'NO_REPORT' });
+    const before = api.requests.length;
+    await routine.start();
+    expect((await decide((await routine.waiting()).id, 'deny')).status).toBe(204);
+    // A Deny is not a check that failed.
+    await routine.ended('quiet');
+    expect(api.requests.length).toBe(before);
+    expect(toolText()).toContain('The person chose Deny.');
+    expect(toolText()).toContain('not allowed earlier in this run');
+    expect(await routine.cards()).toHaveLength(1);
+  });
+
+  it('asks for a key that asks each time, and Always allow counts in the next run', async () => {
+    const id = await key({ title: 'Bank' });
+    await owner.put(`${vault}/${id}/access`, { except: [], ask: true });
+    const routine = await newRoutine('Read my balance.');
+    const read = { calls: [{ name: 'vault_request', args: { key: id, url: `${api.url}/api/balance` } }] };
+    ai.script.push(read, { text: 'Fine.' });
+    await routine.start();
+    expect((await decide((await routine.waiting()).id, 'always')).status).toBe(204);
+    await routine.ended();
+    ai.script.push(read, { text: 'Fine again.' });
+    await routine.start();
+    await vi.waitFor(async () => expect(await routine.report()).toContain('Fine again.'), { timeout: 15_000 });
+    expect(await routine.cards()).toHaveLength(1);
+  });
+
+  it('closes a routine’s card when its run is stopped', async () => {
+    const id = await key({ title: 'Stopped API' });
+    const routine = await newRoutine('Add a page.');
+    ai.script.push(post(id));
+    const before = api.requests.length;
+    const run = await routine.start();
+    const card = await routine.waiting();
+    expect((await owner.patch(`${routine.path}/${routine.id}`, { enabled: false })).status).toBeGreaterThanOrEqual(400);
+    expect((await owner.post(`${routine.runs}/${run}/stop`)).status).toBeLessThan(300);
+    expect((await routine.cards())[0]?.tools).toMatchObject([{ status: 'failed', approval: { decision: 'stopped' } }]);
+    expect((await decide(card.id, 'allow')).status).toBe(409);
+    expect(api.requests.length).toBe(before);
+    expect(await asksNow(routine.assistantId)).toBeUndefined();
+  });
+
+  it('waits across a restart, and sends an allowed change once', async () => {
+    const id = await key({ title: 'Restart API' });
+    const routine = await newRoutine('Add a page.');
+    ai.script.push(post(id), { text: 'Added after the restart.' });
+    const before = api.requests.length;
+    await routine.start();
+    const card = await routine.waiting();
+    await yana.restart();
+    expect((await decide(card.id, 'allow')).status).toBe(204);
+    await routine.ended();
+    expect(api.requests.slice(before)).toHaveLength(1);
+    expect(await routine.cards()).toHaveLength(1);
+    expect((await routine.cards())[0]?.tools).toMatchObject([{ status: 'done' }]);
+  });
+
+  it('goes on without the action when no one answers in time', async () => {
+    const id = await key({ title: 'Late API' });
+    const routine = await newRoutine('Add a page.');
+    ai.script.push(post(id), { text: 'Not added: no answer.' });
+    const before = api.requests.length;
+    const { config } = yana;
+    const usual = config.APPROVAL_WAIT_MS;
+    config.APPROVAL_WAIT_MS = 1_500;
+    try {
+      await routine.start();
+      await routine.waiting();
+      await routine.ended();
+    } finally {
+      config.APPROVAL_WAIT_MS = usual;
+    }
+    expect(api.requests.length).toBe(before);
+    expect(toolText()).toContain('The person did not answer in time.');
+    expect(await routine.report()).toContain('Not added');
+    expect((await routine.cards())[0]?.tools).toMatchObject([{ status: 'failed', approval: { decision: 'expired' } }]);
+  });
+
+  it('follows the person’s approval mode in a routine', async () => {
+    const id = await key({ title: 'Mode API' });
+    const routine = await newRoutine('Add a page to my list.');
+    const defaults = (await owner.get('/api/ai/defaults')).json.defaults;
+    const mode = (next: string) => owner.put('/api/me/approvals', { mode: next });
+    try {
+      expect((await mode('never')).status).toBe(204);
+      ai.script.push(post(id), { text: 'Added unasked.' });
+      await routine.start();
+      await vi.waitFor(async () => expect(await routine.report()).toContain('Added unasked.'), { timeout: 15_000 });
+      expect(await routine.cards()).toHaveLength(0);
+
+      await owner.put('/api/ai/defaults', { ...defaults, judgeModel: defaults.assistantModel });
+      expect((await mode('auto')).status).toBe(204);
+      ai.verdict = 'yes';
+      ai.script.push(post(id), { text: 'Added after the check.' });
+      await routine.start();
+      await vi.waitFor(async () => expect(await routine.report()).toContain('after the check'), { timeout: 15_000 });
+      expect(await routine.cards()).toHaveLength(0);
+      expect(ai.checks.at(-1)).toContain('- Add a page to my list.');
+      expect(ai.checks.at(-1)).toContain('{"a":1}');
+
+      ai.verdict = 'no';
+      ai.script.push(post(id), { text: 'Denied.' });
+      await routine.start();
+      const card = await routine.waiting();
+      expect(card).toMatchObject({ unsure: true });
+      await decide(card.id, 'deny');
+      await vi.waitFor(async () => expect(await routine.report()).toContain('Denied.'), { timeout: 15_000 });
+    } finally {
+      await mode('ask');
+      await owner.put('/api/ai/defaults', defaults);
+    }
   });
 
   it('reminds in the main assistant’s chat 7 days before an item expires, once for each date', async () => {

@@ -36,6 +36,7 @@ import { type AuthedRequest, SignedInGuard } from '../guards';
 import { parseBody } from '../http';
 import { UsageService } from '../settings/usage.service';
 import { DB } from '../tokens';
+import { askingRuns } from './asks';
 import { RoutineHooks } from './hooks';
 import { mine, missing, RoutinesService } from './routines.service';
 import { ManualRuns } from './run';
@@ -184,7 +185,11 @@ export class RoutinesController {
       id,
       rows.map(({ run }) => run.id),
     );
-    return rows.map(({ run }) => runView(run, usage.get(run.id)));
+    const asking = await askingRuns(
+      this.db,
+      rows.map(({ run }) => run.id),
+    );
+    return rows.map(({ run }) => runView(run, usage.get(run.id), asking.has(run.id)));
   }
 
   @Post(':routineId/runs')

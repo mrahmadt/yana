@@ -337,6 +337,8 @@ export type AssistantView = {
   last?: LastMessage;
   // Its computer is in Problem.
   computerProblem?: true;
+  // A run of one of its routines waits for the person's answer on a card in its chat.
+  routineAsks?: true;
   // It has a computer of its own on this server (its owner can open its screen).
   computerOn?: true;
 };

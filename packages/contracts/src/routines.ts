@@ -106,6 +106,8 @@ export type AssistantWork = Pick<WorkDraft, 'kind' | 'message' | 'name'> & {
   onlyWhenNeeded: boolean;
   endAfterReport: boolean;
   running: string | null;
+  // Its run waits for the person's answer on a card in the chat.
+  asks?: true;
   retryAt: string | null;
   // While a run waits for the AI service: what went wrong on its last try.
   waitingFor: RoutineFailure | null;
@@ -291,6 +293,8 @@ export type RoutineRun = {
   // Requests to the routine's address that this run handled.
   events: number;
   status: 'running' | 'complete' | 'stopped' | 'failed' | 'quiet' | 'skipped';
+  // It waits for the person's answer on a card in the chat.
+  asks?: true;
   // Skipped because the phone's report of an arrival or departure came too late.
   late?: boolean;
   usage?: UsageTotals;

@@ -8,6 +8,7 @@ import type { Db } from '../db';
 import { aiUsage, assistants, routineRuns, routines } from '../db/schema';
 import { kindOf } from '../quiet-errors';
 import { DB } from '../tokens';
+import { RoutineAsks } from './asks';
 import { dueInstant } from './clock';
 import { deliver, trimHistory } from './delivery';
 import { LONGEST_WAIT, OUTAGE, recordFailure, waitAfter } from './failure';
@@ -39,6 +40,7 @@ export class ManualRuns implements OnModuleDestroy {
     @Inject(RoutineWork) private readonly work: RoutineWork,
     @Inject(ChatEvents) private readonly events: ChatEvents,
     @Inject(RoutineHooks) private readonly hooks: RoutineHooks,
+    @Inject(RoutineAsks) private readonly asks: RoutineAsks,
   ) {
     runner = this;
   }
@@ -104,6 +106,7 @@ export class ManualRuns implements OnModuleDestroy {
     await DBOS.cancelWorkflow(workflowId).catch((error) =>
       this.logger.warn(`Could not cancel routine: ${kindOf(error)}`),
     );
+    await this.asks.close(runId);
     await this.startNext(routineId);
   }
 
@@ -194,6 +197,7 @@ export class ManualRuns implements OnModuleDestroy {
           result.sources,
         );
       });
+      await this.asks.close(runId);
       if (event) this.events.publish(task.userId, event);
       if (task.webhook) await this.startNext(task.id);
     } catch (error) {
@@ -251,6 +255,7 @@ export class ManualRuns implements OnModuleDestroy {
         .set({ retryAt: new Date(next), failure: problem.reason })
         .where(current);
     });
+    if (delivery) await this.asks.close(id);
     if (delivery?.event && delivery.userId) this.events.publish(delivery.userId, delivery.event);
     if (delivery) await this.startNext(delivery.routineId);
   }
