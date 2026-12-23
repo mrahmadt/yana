@@ -411,10 +411,12 @@ function RowDetail({ item }: { item: VaultItem }) {
   if (item.kind === 'apiKey') return t('vault.keyDetail', { address: hostOf(item.address), hint: item.hint });
   if (item.kind === 'ssh') return serverOf(item);
   if (item.kind === 'card') return t('vault.card.detail', { hint: item.hint, expiry: item.expiry });
-  if (item.kind === 'document')
-    return [t(`vault.document.types.${item.type}`), countryName(item.country, i18n.language)]
-      .filter(Boolean)
-      .join(' · ');
+  if (item.kind === 'document') {
+    const type = t(`vault.document.types.${item.type}`);
+    const country = countryName(item.country, i18n.language);
+    // The name is often the type itself: said once.
+    return [type === item.title && country ? '' : type, country].filter(Boolean).join(' · ');
+  }
   if (item.kind === 'contact')
     return [item.name, item.city || countryName(item.country, i18n.language)].filter(Boolean).join(' · ');
   if (item.kind === 'variable') return t('vault.variable.detail');

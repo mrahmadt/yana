@@ -1329,6 +1329,7 @@ describe('filling in an identity document', () => {
       { ...kept, ref: 'e4', value: '1990-03-17', document: { date: 'YYYY' } },
     ]);
     expect(done.tools[1]?.summary).toBe('Filled the number, full name and date of birth from Passport');
+    expect(told()).toContain('The boxes have their values.');
     expect(told()).toContain('Name: [hidden]. Born [hidden] ([hidden]). Passport [hidden]. Omaran Street.');
     const rows = await yana.db.pool.query(
       `select m::text as row from messages m union all select a::text from approvals a

@@ -2851,7 +2851,7 @@
       "replace": "Replace",
       "keep": "Keep it",
       "more": "Issue date, authority, note",
-      "promise": "Your assistants can fill it in on websites. They see its type, country and expiry date, not the details you type here."
+      "promise": "Your assistants can fill it in on websites. They see its name in the vault, type, country, expiry date and note, but never the other details."
     },
     "contact": {
       "addTitle": "Add a contact",
