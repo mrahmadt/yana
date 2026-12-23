@@ -4,6 +4,7 @@ import type { ChatMessage } from '@app/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ComputersService } from '../src/computers/computers.service';
 import { ComputerJobs } from '../src/computers/jobs';
+import { outsideCall } from '../src/routines/tool';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -388,6 +389,10 @@ describe('computer_run', () => {
     expect(reply.tools).toMatchObject([
       { name: 'computer_offer', status: 'done', summary: 'Offered to turn on the computer', computerOffer: true },
     ]);
+    expect(ai.requests.at(-1)?.messages[0]?.content).toContain('when the work needs it, call computer_offer');
+    // The offer reads nothing from outside.
+    expect(outsideCall('computer_offer')).toBe(false);
+    expect(outsideCall('computer_run')).toBe(true);
     // With the computer on again, the offer is gone.
     expect((await owner.patch(`/api/assistants/${chat.assistantId}`, { computer: true })).status).toBe(200);
     await chat.ended(await chat.send('Hello again'));
