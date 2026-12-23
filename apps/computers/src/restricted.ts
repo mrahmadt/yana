@@ -49,7 +49,16 @@ export async function proveRestricted(docker: Docker, installation: string): Pro
       Labels,
     });
     const port = randomInt(20_000, 32_000);
-    const listen = (at: string, on: number) => ['python3', '-m', 'http.server', '--bind', at, String(on)];
+    const listen = (at: string, on: number) => [
+      'timeout',
+      '150',
+      'python3',
+      '-m',
+      'http.server',
+      '--bind',
+      at,
+      String(on),
+    ];
     await run(names.server, listen(gateway, port), { NetworkMode: 'host' });
     await run(
       names.published,

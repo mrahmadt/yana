@@ -1729,7 +1729,7 @@ export default interface Resources {
         "memory": "Memory (GB)",
         "memoryHint": "2 to {{max}}, in steps of 0.5",
         "network": {
-          "change": "To change this, run on the server, in Yana's folder:",
+          "change": "To change this, run on the server, in Yana’s folder:",
           "open": "Computers reach the internet, this server and its private network.",
           "reasons": {
             "chosen": "This was chosen on the server.",
