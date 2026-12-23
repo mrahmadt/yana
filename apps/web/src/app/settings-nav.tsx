@@ -59,7 +59,6 @@ export const ACCOUNT_PAGES: Page[] = [
   { path: 'places', label: 'settings.pages.account.places', icon: MapPin },
   { path: 'approvals', label: 'settings.pages.account.approvals', icon: BadgeCheck },
   { path: 'notifications', label: 'settings.pages.account.notifications', icon: Bell },
-  { path: 'computers', label: 'settings.pages.account.computers', icon: Monitor },
 ];
 export const SPACE_PAGES: Page[] = [
   { path: 'details', label: 'settings.pages.space.details', icon: Info },
