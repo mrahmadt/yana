@@ -394,6 +394,7 @@ describe('server tools', () => {
     expect(tool?.approval?.({ q: 'x', account: 'Work' }, quiet)).toBeNull();
     expect(tool?.approval?.({ q: 'x', account: 'Home' }, quiet)).toEqual({
       action: 'use t of P (Home)',
+      whole: 'Use the tool t of P (Home) with {"q":"x"}',
       detail: '{"q":"x"}',
       pluginToolId: 'id',
       pluginAccountId: 'h',
