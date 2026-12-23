@@ -74,23 +74,34 @@ def end():
         time.sleep(0.2)
 
 
+def recent(path):
+    try:
+        return time.time() - os.path.getmtime(path) < 120
+    except OSError:
+        return False
+
+
 def close():
     closed = downloading = False
     with open(f"{STARTED}.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         uid = str(os.getuid())
-        if running():
-            downloading = bool(glob.glob(os.path.join(os.path.expanduser("~"), "Downloads", "*.crdownload")))
+        # The computer's own Chrome, by its profile: not one that a program of the assistant's started.
+        own = ["-u", uid, "-f", "--", "--user-data-dir=/home/yana/.config/yana-browser"]
+        there = lambda: subprocess.run(["pgrep", "-r", "R,S,D,T,I", *own], capture_output=True).returncode == 0
+        if there():
+            # A download under way is written to all the time; a part left by one that was cut off is not.
+            parts = glob.glob(os.path.join(os.path.expanduser("~"), "Downloads", "*.crdownload"))
+            downloading = any(recent(part) for part in parts)
             if not downloading:
                 # Only the browser's main process gets the signal: it then closes its own children after saving.
-                main = subprocess.run(["pgrep", "-u", uid, "-o", "-x", "chrome|chromium"], capture_output=True,
-                                      text=True).stdout.split()
+                main = subprocess.run(["pgrep", "-o", *own], capture_output=True, text=True).stdout.split()
                 if main:
                     os.kill(int(main[0]), signal.SIGTERM)
                 deadline = time.monotonic() + 8
-                while time.monotonic() < deadline and running():
+                while time.monotonic() < deadline and there():
                     time.sleep(0.2)
-                closed = not running()
+                closed = not there()
                 if closed:
                     subprocess.run(["pkill", "-KILL", "-u", uid, "-f",
                                     "^/usr/local/lib/node_modules/agent-browser/bin/"], capture_output=True)
