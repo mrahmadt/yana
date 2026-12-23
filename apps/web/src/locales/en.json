@@ -1717,6 +1717,20 @@
       "sleep": "Sleep after this many minutes without use",
       "sleepHint": "Between 5 and 60. Sleeping computers keep their files and wake in a few seconds.",
       "sleepBad": "Enter a whole number from 5 to 60.",
+      "network": {
+        "title": "Network",
+        "restricted": "Computers reach the internet only. This server and its private network are blocked for them.",
+        "open": "Computers reach the internet, this server and its private network.",
+        "reasons": {
+          "chosen": "This was chosen on the server.",
+          "rootless": "They cannot be kept off it: Docker runs without root on this server.",
+          "desktop": "They cannot be kept off it with Docker Desktop.",
+          "nftables": "They cannot be kept off it: Docker uses nftables on this server.",
+          "system": "They cannot be kept off it: this server has no iptables or no systemd.",
+          "failed": "The block could not be set during the installation."
+        },
+        "change": "To change this, run on the server, in Yana's folder:"
+      },
       "machines": {
         "title": "Machines",
         "text": "Other servers that run computers for this one can be added once computers are built."

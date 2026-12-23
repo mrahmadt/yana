@@ -43,7 +43,7 @@ import {
 
 const MINUTE_MS = 60_000;
 // Failures that stay until someone acts; the others (no room, the service away) pass, and the next start tries again.
-const LASTING = new Set(['image', 'docker', 'not-ready', 'not-ours']);
+const LASTING = new Set(['image', 'docker', 'network', 'not-ready', 'not-ours']);
 
 // What the assistant's work on its computer is doing now, for its line in the chat: starting the computer, waiting
 // while the person has control of it, or running.
@@ -81,6 +81,9 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   // Assistants whose computer is working for them now, with how many commands: it is not put to sleep under them.
   private readonly busy = new Map<string, number>();
 
+  // Whether computers are kept off the server's private network.
+  readonly restricted: boolean;
+
   // Whether this server has computers at all.
   get on(): boolean {
     return this.client !== null;
@@ -93,6 +96,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     @Inject(ServerSettingsService) private readonly serverSettings: ServerSettingsService,
     @Inject(ChatEvents) private readonly events: ChatEvents,
   ) {
+    this.restricted = config.COMPUTERS_NETWORK === 'restricted';
     this.client = config.COMPUTERS_SECRET ? computerClient(config.COMPUTERS_URL, config.COMPUTERS_SECRET) : null;
   }
 

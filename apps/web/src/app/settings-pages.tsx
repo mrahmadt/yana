@@ -1488,6 +1488,27 @@ export function ComputerSettingsPage() {
         />
       </form>
 
+      {view.network && (
+        <section className="stack-8">
+          <h2>{t('settings.computers.network.title')}</h2>
+          <p>{t(`settings.computers.network.${view.network.mode}`)}</p>
+          {view.network.mode === 'open' && view.network.reason && (
+            <p className="supporting">{t(`settings.computers.network.reasons.${view.network.reason}`)}</p>
+          )}
+          {(view.network.mode === 'restricted' ||
+            !view.network.reason ||
+            view.network.reason === 'chosen' ||
+            view.network.reason === 'failed') && (
+            <>
+              <p className="supporting">{t('settings.computers.network.change')}</p>
+              <p className="vault-mono" dir="ltr">
+                {`sudo ./scripts/restrict-computers.sh ${view.network.mode === 'open' ? 'on' : 'off'}`}
+              </p>
+            </>
+          )}
+        </section>
+      )}
+
       <section className="stack-8">
         <h2>{t('settings.computers.machines.title')}</h2>
         <p className="supporting">{t('settings.computers.machines.text')}</p>

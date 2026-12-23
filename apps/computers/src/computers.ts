@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 import { type BrowserAnswer, type BrowserStep, pageBrowser, type SavedPdf } from './browser';
 import { type Docker, DockerError } from './docker';
 import { bridgeName, computerName, freeSubnet, homeVolume, IMAGE, LABEL, networkName, sharedVolume } from './names';
+import { type Proof, proveRestricted } from './restricted';
 import { fillFocused } from './secret';
 
 // A failure the main server shows to people: `code` says which.
 export class ComputerError extends Error {
   constructor(
-    readonly code: 'no-room' | 'image' | 'docker' | 'not-ready' | 'not-ours' | 'busy' | 'asleep' | 'lost',
+    readonly code: 'no-room' | 'image' | 'docker' | 'not-ready' | 'not-ours' | 'busy' | 'asleep' | 'lost' | 'network',
     message: string,
   ) {
     super(message);
@@ -83,6 +84,15 @@ type Inspect = {
 };
 type Summary = { Id: string; State: string; Labels: Record<string, string> };
 
+const PROOF_FAILED: Record<Exclude<Proof, 'restricted'>, string> = {
+  reached:
+    'Computers do not start: the rule that keeps them off this server’s private network does not work. On the server, in Yana’s folder, run: sudo ./scripts/restrict-computers.sh on',
+  'no-internet':
+    'Computers do not start: their network does not reach the internet, so the rule that keeps them off the private network could not be checked.',
+  'no-listener':
+    'Computers do not start: the rule that keeps them off this server’s private network could not be checked.',
+};
+
 const missing = (error: unknown) => error instanceof DockerError && error.status === 404;
 const ignoreMissing = (error: unknown) => {
   if (!missing(error)) throw error;
@@ -93,8 +103,20 @@ export function computers(
   installation: string,
   wait = (ms: number) => sleep(ms),
   // `httpSecrets`: for tests, a page on the computer itself (127.0.0.1) may take a vault value without HTTPS.
-  options: { httpSecrets?: boolean } = {},
+  // `restricted`: no computer starts until it is proven that the server's rules keep computers off its private network;
+  // `prove`: the proof, for tests.
+  options: { httpSecrets?: boolean; restricted?: boolean; prove?: () => Promise<Proof> } = {},
 ) {
+  const prove = options.prove ?? (() => proveRestricted(docker, installation));
+  // Only a success is remembered, until this service starts again.
+  let proven = !options.restricted;
+  async function needProof() {
+    if (proven) return;
+    const proof = await prove();
+    if (proof !== 'restricted') throw new ComputerError('network', PROOF_FAILED[proof]);
+    proven = true;
+  }
+
   const ours = (labels: Record<string, string> | null | undefined) => labels?.[LABEL.installation] === installation;
 
   async function inspect(assistantId: string): Promise<Inspect | null> {
@@ -235,6 +257,7 @@ export function computers(
       const [{ memoryGb: total }, used] = await Promise.all([machine(), memoryInUse(assistantId)]);
       if (used + spec.memoryGb > total - RESERVED_GB)
         throw new ComputerError('no-room', 'There is no room on the server for another computer now');
+      await needProof();
       const limits = {
         Memory: Math.round(spec.memoryGb * GIB),
         // The same as the memory: no swap on top of it.
