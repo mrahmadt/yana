@@ -1,4 +1,10 @@
-import { BackupSettingsSchema, type BackupsView, type RecoveryKey, VaultUnlockSchema } from '@app/contracts';
+import {
+  BackupSettingsSchema,
+  type BackupsAttention,
+  type BackupsView,
+  type RecoveryKey,
+  VaultUnlockSchema,
+} from '@app/contracts';
 import {
   Body,
   Controller,
@@ -29,6 +35,12 @@ export class BackupsController {
   @Get()
   view(): Promise<BackupsView> {
     return this.backups.view();
+  }
+
+  // For the mark in the menus.
+  @Get('attention')
+  async attention(): Promise<BackupsAttention> {
+    return { attention: await this.backups.attention() };
   }
 
   @Put()

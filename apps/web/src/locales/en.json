@@ -1887,8 +1887,8 @@
       "again": "Try again",
       "intro": "Copies of this server, for a failure or a move to a new machine.",
       "off": "Backups are off",
-      "offText": "A backup holds the chats, files, settings, saved keys and the files on assistants’ computers. Each backup is locked with a recovery key, which you save when you turn backups on.",
-      "notYet": "Not here yet: automatic backups, and restoring one computer alone.",
+      "offText": "A backup holds the chats, files, settings, saved keys and the files on assistants’ computers. Each backup is locked with a recovery key, which you save when you turn backups on. Yana then makes one every day at 03:00. You can change this.",
+      "notYet": "Not here yet: restoring one computer alone.",
       "turnOn": "Turn on backups",
       "now": "Back up now",
       "today": "Today, {{time}}",
@@ -1979,7 +1979,25 @@
         "shared": "The shared folder of {{name}}",
         "after": "Everything else is safe in this backup. The last good copy of these stays in an older backup, if there is one. Choose Back up now to try again."
       },
-      "madeBy": "Made by {{name}}"
+      "madeBy": "Made by {{name}}",
+      "tomorrow": "Tomorrow, {{time}}",
+      "next": "Next automatic backup: {{time}}.",
+      "nextOff": "Automatic backups are off.",
+      "automatic": "Automatic",
+      "attention": "Backups need attention",
+      "schedule": {
+        "title": "Automatic backups",
+        "off": "Off",
+        "day": "Daily",
+        "week": "Weekly",
+        "month": "Monthly",
+        "weekday": "Day",
+        "monthDay": "Day of the month",
+        "monthDayBad": "Enter a day from 1 to 28.",
+        "time": "Time",
+        "timeBad": "Enter a time.",
+        "zone": "In the server’s time zone, {{zone}}."
+      }
     }
   },
   "assistantSettings": {

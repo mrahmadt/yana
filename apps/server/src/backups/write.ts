@@ -94,7 +94,7 @@ async function flush(folder: string): Promise<void> {
   await handle?.close();
 }
 
-// Writes a backup into the backup folder and gives its name: its date and time in the server's time zone, as
+// Writes a backup into the backup folder and gives its list. Its name: its date and time in the server's time zone, as
 // 2026-12-23-0300, or -0300-2 when taken. `prefix`: before the name, for a copy that is not one of the list.
 export async function writeBackup(
   db: Db,
@@ -109,7 +109,7 @@ export async function writeBackup(
     computers?: 'some' | 'all';
     prefix?: string;
   },
-): Promise<string> {
+): Promise<Manifest> {
   const { signal, startedAt } = options;
   const dir = config.BACKUP_DATA_DIR;
   const keyId = keyIdOf(key);
@@ -209,7 +209,7 @@ export async function writeBackup(
     signal.throwIfAborted();
     await rename(partial, join(dir, id));
     await flush(dir);
-    return id;
+    return manifest;
   } catch (error) {
     await rm(partial, { recursive: true, force: true }).catch(() => undefined);
     throw error;
