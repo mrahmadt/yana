@@ -6,6 +6,7 @@ import {
   type GroupView,
   laterRead,
   laterReply,
+  type Me,
   needsYouOf,
   type ReadMark,
   type ReplyMark,
@@ -237,20 +238,33 @@ function followGroupReply(
   if (!news) return;
   const group = namedGroups.get(groupId);
   const writer = assistantId ? (listed(queryClient, assistantId) ?? named.get(assistantId)) : undefined;
-  tellNews({
-    assistantId,
-    spaceId: group?.spaceId ?? writer?.spaceId ?? null,
-    name: writer?.name ?? null,
-    group: { id: groupId, name: group?.name ?? null },
-    news,
-    text,
-  });
+  tellNews(
+    {
+      assistantId,
+      spaceId: group?.spaceId ?? writer?.spaceId ?? null,
+      name: writer?.name ?? null,
+      group: { id: groupId, name: group?.name ?? null },
+      news,
+      text,
+    },
+    notificationsOff(queryClient),
+  );
+}
+
+// The notifications the person turned off in Settings.
+function notificationsOff(queryClient: QueryClient): News[] {
+  for (const [, me] of queryClient.getQueriesData<Me | null>({ queryKey: ['me'] }))
+    if (me) return me.user.notificationsOff;
+  return [];
 }
 
 // A system notification in Yana Desktop, with the assistant's name and where its chat is.
 function tellAbout(queryClient: QueryClient, assistantId: string, news: News, text?: string) {
   const assistant = listed(queryClient, assistantId) ?? named.get(assistantId);
-  tellNews({ assistantId, spaceId: assistant?.spaceId ?? null, name: assistant?.name ?? null, news, text });
+  tellNews(
+    { assistantId, spaceId: assistant?.spaceId ?? null, name: assistant?.name ?? null, news, text },
+    notificationsOff(queryClient),
+  );
 }
 
 // The assistant of a chat, as the page knows it.
