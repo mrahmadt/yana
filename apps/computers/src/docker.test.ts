@@ -137,8 +137,9 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     });
     await jobs('stop', stopped.runId);
     await until(stopped.runId, 'stopped');
-    const left = await run('pgrep -c -f "sleep 40[1-2]" || true', 20);
-    expect(left.output.trim()).toBe('0');
+    // The job is stopped when its shell has ended; what sudo started goes a moment later.
+    const left = async () => (await run('pgrep -c -f "sleep 40[1-2]" || true', 20)).output.trim();
+    await expect.poll(left, { timeout: 5_000, interval: 300 }).toBe('0');
     // Stop after its end changes nothing.
     await jobs('stop', slow.runId);
     expect((await jobs('state', slow.runId)).jobs[0]?.state).toBe('done');
