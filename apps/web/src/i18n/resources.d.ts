@@ -909,7 +909,7 @@ export default interface Resources {
         "firstHint": "With two accounts, each needs a label, such as Work or Personal.",
         "firstLabel": "Label for your first account",
         "keyHeader": "Key header",
-        "keyHeaderHint": "The header that carries the key, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
+        "keyHeaderHint": "The header that carries the key, such as Authorization or X-API-Key. Type the key as the service says to send it. With Authorization, that is often the word Bearer, a space and the key.",
         "keyNone": "No key",
         "keySaved": "Key saved, never shown again",
         "label": "Label",

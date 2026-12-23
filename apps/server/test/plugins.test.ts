@@ -954,8 +954,14 @@ describe('accounts of a server', () => {
     expect((await admin.put(key, { header: header('nope') })).json.message).toMatch(/refused the key/);
     expect((await admin.put(key, {})).status).toBe(400);
     expect((await sara.put(key, { header: header('home-key-222') })).status).toBe(404);
+    // A problem noted for the other account stays; this account's goes with its old key.
+    const service = yana.app.get(PluginsService);
+    await service.noteServer(plugin.id, `${plugin.name} (Work) refused the key`);
+    expect((await admin.put(key, { header: header('home-key-222') })).json.server.lastError).toMatch(/Work/);
+    await service.noteServer(plugin.id, `${plugin.name} (Family) refused the key`);
     const rekeyed = await admin.put(key, { header: header('work-key-111') });
     expect(rekeyed.status).toBe(200);
+    expect(rekeyed.json.server.lastError).toBeNull();
     expect(rekeyed.json.server.accounts[1]).toMatchObject({
       label: 'Family',
       hasKey: true,
@@ -1212,6 +1218,11 @@ describe('servers with a sign-in', () => {
       expect.objectContaining({ label: '', hasKey: false, signIn: true, needsSignIn: false }),
     ]);
     expect(JSON.stringify(added.json)).not.toMatch(/access-|refresh-/);
+    // An account that signs in has no key to change.
+    const rekey = await admin.put(`/api/plugins/${added.json.id}/accounts/${added.json.server.accounts[0].id}/key`, {
+      header: { name: 'x-api-key', value: 'a-key' },
+    });
+    expect(rekey.status).toBe(409);
     // The sign-in is used up.
     expect((await admin.post('/api/plugins/servers', { address: open.url, signIn: id })).status).toBe(400);
   });
