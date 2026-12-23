@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ComputerServiceError, type RunResult } from '../computers/client';
 import type { ComputersService } from '../computers/computers.service';
 import { computerTools, cutOutput } from './computer-tools';
+import { NO_LIMITS } from './no-limits.test-helper';
 import type { ToolOutcome } from './tools';
 
 // The tool against a computers service in memory: what it sends, and what the model and the page get.
@@ -24,6 +25,7 @@ function setup(results: (RunResult | Error)[], options: { sent?: boolean; asleep
     },
   } as Pick<ComputersService, 'firstSend' | 'run' | 'takeNotice'> as ComputersService;
   const tool = computerTools({
+    payments: NO_LIMITS,
     computers,
     assistantId: 'a',
     workflowId: 'w',

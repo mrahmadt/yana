@@ -136,6 +136,7 @@ import { outsideCall, routineTool } from '../routines/tool';
 import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
+import { VaultPaymentsService } from '../vault/payments';
 import { asksCode, hidden, takesCode, VaultTools } from '../vault/tools';
 import {
   cutAtLeast,
@@ -679,6 +680,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     @Inject(DescribeService) private readonly describer: DescribeService,
     @Inject(RoutinesService) private readonly routines: RoutinesService,
     @Inject(VaultTools) private readonly vault: VaultTools,
+    @Inject(VaultPaymentsService) private readonly payments: VaultPaymentsService,
     @Inject(AskWork) private readonly asks: AskWork,
     @Inject(PlacesService) private readonly places: PlacesService,
     @Inject(BackgroundAsks) private readonly background: BackgroundAsks,
@@ -4143,6 +4145,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           }),
           computers: this.computers,
           assistantId: assistant.id,
+          payments: this.payments.book(space.id, assistant.id),
           jobs: {
             started: (job) =>
               this.jobs.started({ ...job, userId: person.id, assistantId: assistant.id, replyId: run.id }),

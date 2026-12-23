@@ -59,6 +59,7 @@ import { AppController } from './spaces/app.controller';
 import { PeopleController } from './spaces/people.controller';
 import { SavedRepliesController } from './spaces/saved-replies.controller';
 import { AUTH, CONFIG, DB, SECRET_BOX } from './tokens';
+import { VaultPaymentsController, VaultPaymentsService } from './vault/payments';
 import { VaultReminders } from './vault/reminders';
 import { VaultTools } from './vault/tools';
 import { VaultUnlockController, VaultUnlocks } from './vault/unlock.controller';
@@ -81,6 +82,7 @@ export class AppModule {
         SavedRepliesController,
         VaultController,
         VaultUnlockController,
+        VaultPaymentsController,
         RoutinesController,
         RoutineActivityController,
         SnoozeController,
@@ -103,6 +105,7 @@ export class AppModule {
         { provide: SECRET_BOX, useValue: new SecretBox(config.SECRETS_KEY) },
         VaultUnlocks,
         VaultTools,
+        VaultPaymentsService,
         VaultReminders,
         {
           provide: AUTH,
