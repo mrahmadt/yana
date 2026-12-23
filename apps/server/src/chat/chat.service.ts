@@ -103,6 +103,7 @@ import {
   serverSettings,
   spaces,
   user,
+  vaultPayLimits,
 } from '../db/schema';
 import { DescribeService } from '../files/describe';
 import { type FileOwner, FilesService, type Reader, shownName } from '../files/files.service';
@@ -615,6 +616,8 @@ const decisionOf = (row: { state: string; how: string | null; always?: boolean }
         : row?.how === 'stop' || row?.how === 'deleted'
           ? 'stopped'
           : 'expired';
+// What a card asks: a tool's own approval, or a server's question.
+type AskedCall = NonNullable<ReturnType<NonNullable<RunTool['approval']>>> & { question?: ServerQuestion };
 const ALREADY_ANSWERED = 'This request was already answered.';
 const NO_LONGER_WAITING = 'This reply is no longer waiting.';
 
@@ -3168,6 +3171,12 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     if (run.deniedTools.has(ask.as ?? name)) return denied('earlier');
     const seq = run.approvalSeq++;
     const opened = await savedOnce(`approval:${seq}`, () => this.openApproval(run, seq, call.id, name, ask));
+    // The person chose Never ask: it runs, and only its row says that nobody was asked.
+    if (opened === 'unasked') {
+      ask.unasked?.();
+      runs();
+      return { allowed: true };
+    }
     // A message of the person waits: it counts as Deny, without a card. A reply that has ended asks no one.
     if (opened === 'message') return denied('message');
     if (opened === 'ended') {
@@ -3239,7 +3248,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       await this.checkpoint(run);
       return { allowed: true };
     }
-    const how = after?.how ?? 'expired';
+    const how = !after?.how || after.how === 'never' ? 'expired' : after.how;
     // Stop, the deletion and the deadline end the reply after this step: no other call of it runs.
     if (how !== 'person' && how !== 'message') run.stopNow = true;
     const result = denied(how);
@@ -3293,7 +3302,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       const opened = await savedOnce(`approval:${at}`, () =>
         this.openApproval(run, at, callId, name, { action: `ask you a question for ${question.server}`, question }),
       );
-      if (opened === 'ended') {
+      // A question is never let through unasked.
+      if (opened === 'ended' || opened === 'unasked') {
         run.stopNow = true;
         return stopped;
       }
@@ -3390,24 +3400,37 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     return row?.answer ? this.plugins.openAnswer(row.answer) : { action: 'cancel' };
   }
 
+  // Whether the person's Never ask lets a call run without its card. A card for what only the person can give (a code, a
+  // key, a login, an answer, a step on the computer) is always shown; paying, only within the space's spending limit.
+  private async runsUnasked(db: Pick<Db, 'select'>, chatId: string, ask: AskedCall): Promise<boolean> {
+    if (ask.question || ask.keyAsk || ask.loginAsk || ask.codeAsk || ask.needsYou || ask.cardAsk?.cvc) return false;
+    const [person] = await db
+      .select({
+        mode: user.approvalMode,
+        limit: sql<boolean>`exists (
+          select 1 from ${vaultPayLimits} l join ${assistants} a on a.space_id = l.space_id where a.id = ${chats.assistantId}
+        )`,
+      })
+      .from(chats)
+      .innerJoin(user, eq(user.id, chats.userId))
+      .where(eq(chats.id, chatId));
+    if (person?.mode !== 'never') return false;
+    if (ask.payAsk) return person.limit && ask.payAsk.total !== null;
+    return ask.cardAsk ? person.limit : true;
+  }
+
   // The request's row, once for the reply's workflow (a recovered reply finds its own), under the chat's lock as Send
   // and the reply's end: 'ended' when the reply is no longer being written (it asks no one), 'message' when a message
-  // of the person waits for it, which counts as Deny.
+  // of the person waits for it, which counts as Deny. 'unasked' when the person's mode lets it run without a card, as
+  // it is now: it is part of the saved step, so a recovered reply does the same again.
   private async openApproval(
     run: Run,
     seq: number,
     callId: string,
     tool: string,
-    ask: {
-      action: string;
-      detail?: string;
-      pluginToolId?: string;
-      pluginAccountId?: string;
-      vault?: { itemId: string; use: VaultUse };
-      question?: ServerQuestion;
-    },
+    ask: AskedCall,
     waitMs = this.config.APPROVAL_WAIT_MS ?? APPROVAL_WAIT_MS,
-  ): Promise<{ id: string; expiresAt: number } | 'message' | 'ended'> {
+  ): Promise<{ id: string; expiresAt: number } | 'message' | 'ended' | 'unasked'> {
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`select id from chats where id = ${run.chatId} for update`);
       const [live] = await tx
@@ -3415,11 +3438,14 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         .from(messages)
         .where(and(this.mine(run), eq(messages.workflowId, run.workflowId)));
       if (!live) return 'ended';
-      const [waiting] = await tx
-        .select({ id: messages.id })
-        .from(messages)
-        .where(and(eq(messages.chatId, run.chatId), eq(messages.delivery, 'waiting'), gt(messages.seq, run.seq)))
-        .limit(1);
+      const unasked = await this.runsUnasked(tx, run.chatId, ask);
+      const [waiting] = unasked
+        ? []
+        : await tx
+            .select({ id: messages.id })
+            .from(messages)
+            .where(and(eq(messages.chatId, run.chatId), eq(messages.delivery, 'waiting'), gt(messages.seq, run.seq)))
+            .limit(1);
       if (waiting) return 'message';
       await tx
         .insert(approvals)
@@ -3438,8 +3464,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           vaultUse: ask.vault?.use ?? null,
           question: ask.question ?? null,
           expiresAt: new Date(Date.now() + waitMs),
+          ...(unasked && { state: 'allowed' as const, how: 'never' as const, decidedAt: new Date() }),
         })
         .onConflictDoNothing();
+      if (unasked) return 'unasked';
       const [row] = await tx
         .select({ id: approvals.id, expiresAt: approvals.expiresAt })
         .from(approvals)

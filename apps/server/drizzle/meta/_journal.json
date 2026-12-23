@@ -561,6 +561,13 @@
       "when": 1798026788148,
       "tag": "0079_vault_always",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1798033143990,
+      "tag": "0080_approval_mode",
+      "breakpoints": true
     }
   ]
 }

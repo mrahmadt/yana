@@ -180,6 +180,11 @@ async function startFakeComputers() {
       // Steps that fill from the vault: all done, on a sign-in page, each field named.
       const steps: { kind: string; hidden?: boolean }[] = body.steps ?? [];
       const over = state.nextFill;
+      // A press that pays is stopped.
+      if (over?.payment && steps.length > 0) {
+        state.nextFill = undefined;
+        return send(200, { url: 'https://shop.example/pay', title: 'Pay', page: 'Total 84.00 SAR', ...over });
+      }
       if (steps.some((step) => step.kind === 'secret')) {
         state.nextFill = undefined;
         return send(200, {
@@ -1157,6 +1162,57 @@ describe('filling in a payment card', () => {
       expect(reply.tools[1]?.status).toBe('failed');
       expect(told()).toContain(said);
       expect(fake.browsers.length).toBe(sent + 1);
+    }
+  });
+
+  it('under Never ask pays only within a spending limit, and asks without one', async () => {
+    const chat = await newChat('Nabil');
+    const limit = `/api/spaces/${spaceId}/payments/limit`;
+    const buy = {
+      ok: false,
+      completed: 0,
+      uncertain: false,
+      error: 'This press pays',
+      payment: {
+        button: 'Pay now',
+        url: 'https://shop.example/pay',
+        total: { shown: '84.00 SAR', currency: 'SAR', thousandths: 84_000 },
+      },
+    };
+    const press = act([{ kind: 'click', ref: 'e9' }]);
+    const pay = { calls: [{ name: 'browser_pay', args: { reason: 'Two tickets.' } }] };
+    expect((await owner.put('/api/me/approvals', { mode: 'never' })).status).toBe(204);
+    try {
+      // No limit: both cards.
+      ai.script.push({ calls: [open] }, act(all));
+      const first = await chat.send('Buy two tickets.');
+      await owner.post(`/api/approvals/${(await card(chat, first)).id}`, { decision: 'deny' });
+      await chat.ended(first);
+
+      // With one: filled in and paid without a card, and counted.
+      const set = await owner.put(limit, { currency: 'SAR', total: 100_000, period: 'day', each: null });
+      expect(set.status).toBe(200);
+      ai.script.push({ calls: [open] }, act(all));
+      const filled = await chat.ended(await chat.send('Buy two tickets now.'));
+      expect(filled.tools[1]).toMatchObject({ status: 'done' });
+      expect(filled.tools[1]?.approval).toBeUndefined();
+      ai.script.push({ calls: [open] }, press, pay);
+      fake.nextFill = buy;
+      const paid = await chat.ended(await chat.send('Pay.'));
+      expect(paid.tools[2]?.summary).toContain('within your spending limit');
+      expect(paid.tools[2]?.approval).toBeUndefined();
+      expect((await owner.get(`/api/spaces/${spaceId}/payments`)).json.limit.used).toBe(84_000);
+
+      // Over what is left: refused, without a card.
+      ai.script.push({ calls: [open] }, press, pay);
+      fake.nextFill = buy;
+      const over = await chat.ended(await chat.send('Pay again.'));
+      expect(over.tools.map((call) => call.approval)).toEqual([undefined, undefined, undefined]);
+      expect((await owner.get(`/api/spaces/${spaceId}/payments`)).json.payments).toHaveLength(1);
+    } finally {
+      fake.nextFill = undefined;
+      await owner.request('DELETE', limit);
+      await owner.put('/api/me/approvals', { mode: 'ask' });
     }
   });
 
