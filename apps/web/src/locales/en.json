@@ -2545,13 +2545,15 @@
         "free": "All assistants, without asking you",
         "ask": "All assistants, asking you each time",
         "key": "All assistants, asking you before a change",
-        "auto": "All assistants, after a safety check"
+        "auto": "All assistants, after a safety check",
+        "autoKey": "All assistants, with a safety check before a change"
       },
       "except": {
         "free": "All except {{names}}, without asking you",
         "ask": "All except {{names}}, asking you each time",
         "key": "All except {{names}}, asking you before a change",
-        "auto": "All except {{names}}, after a safety check"
+        "auto": "All except {{names}}, after a safety check",
+        "autoKey": "All except {{names}}, with a safety check before a change"
       },
       "changeWho": "Change who may use it"
     },

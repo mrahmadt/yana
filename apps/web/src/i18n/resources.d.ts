@@ -2795,6 +2795,7 @@ export default interface Resources {
         "all": {
           "ask": "All assistants, asking you each time",
           "auto": "All assistants, after a safety check",
+          "autoKey": "All assistants, with a safety check before a change",
           "free": "All assistants, without asking you",
           "key": "All assistants, asking you before a change"
         },
@@ -2809,6 +2810,7 @@ export default interface Resources {
         "except": {
           "ask": "All except {{names}}, asking you each time",
           "auto": "All except {{names}}, after a safety check",
+          "autoKey": "All except {{names}}, with a safety check before a change",
           "free": "All except {{names}}, without asking you",
           "key": "All except {{names}}, asking you before a change"
         },

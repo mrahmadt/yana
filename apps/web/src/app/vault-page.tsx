@@ -1190,12 +1190,16 @@ function Who({ item, assistants, onChange }: { item: VaultItem; assistants: Assi
     asks === 'free' || item.kind === 'card' || me.user.approvalMode === 'ask'
       ? asks
       : me.user.approvalMode === 'auto'
-        ? 'auto'
+        ? asks === 'key'
+          ? 'autoKey'
+          : 'auto'
         : 'free';
-  const trusted = item.always.some((one) => how === 'ask' || (how === 'key' && one.use === 'change'));
+  const trusted = item.always.some(
+    (one) => how === 'ask' || ((how === 'key' || how === 'autoKey') && one.use === 'change'),
+  );
   const more = [
     t('vault.access.later'),
-    ...(how === 'key' ? [t('vault.access.freeKey')] : []),
+    ...(how === 'key' || how === 'autoKey' ? [t('vault.access.freeKey')] : []),
     ...(trusted ? [t('vault.access.askExcept')] : []),
   ];
   return (
