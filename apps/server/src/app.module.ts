@@ -58,6 +58,7 @@ import { UsageService } from './settings/usage.service';
 import { SetupController } from './setup/setup.controller';
 import { SetupService } from './setup/setup.service';
 import { AppController } from './spaces/app.controller';
+import { ApprovalsController } from './spaces/approvals.controller';
 import { PeopleController } from './spaces/people.controller';
 import { SavedRepliesController } from './spaces/saved-replies.controller';
 import { AUTH, CONFIG, DB, SECRET_BOX } from './tokens';
@@ -81,6 +82,7 @@ export class AppModule {
         RemoteAccessController,
         AssistantsController,
         AppController,
+        ApprovalsController,
         PeopleController,
         SavedRepliesController,
         VaultController,
