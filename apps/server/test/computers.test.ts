@@ -18,6 +18,7 @@ function startFakeComputers() {
     noImage: false,
     failRemove: false,
     newImage: false,
+    downloading: false,
     lastSpec: null as unknown,
   };
   const server: Server = createServer((request, response) => {
@@ -55,6 +56,8 @@ function startFakeComputers() {
           return send(200, { result: !found ? 'made' : state.newImage ? 'replaced' : 'started' });
         }
         if (action === 'file') return send(200, { ok: true, path: '/home/yana', entries: [], more: false });
+        if (action === 'browser-close')
+          return send(200, { closed: !state.downloading, downloading: Boolean(state.downloading) });
         if (action === 'stop') {
           if (found) found.running = false;
           return send(204);
@@ -321,6 +324,47 @@ describe('computers', () => {
     await owner.post(`/api/assistants/${main}/computer/stop`);
     await tick();
     expect(fake.computers.get(main)?.running).toBe(true);
+    await owner.patch(`/api/assistants/${main}`, { alwaysOn: false });
+  });
+
+  it('closes a Chrome that nothing has used for the idle time, on a computer that stays awake', async () => {
+    const { main } = await space('Chrome');
+    await owner.patch(`/api/assistants/${main}`, { alwaysOn: true });
+    await owner.post(`/api/assistants/${main}/computer/start`);
+    const used = Reflect.get(yana.app.get(ComputersService), 'browserUsed') as Map<string, number>;
+    const closes = () => fake.calls.filter((call) => call === `POST /computers/${main}/browser-close`).length;
+    const idle = (minutes: number) =>
+      yana.db.pool.query(
+        `update computers set last_used_at = now() - make_interval(mins => $2) where assistant_id = $1`,
+        [main, minutes],
+      );
+    // Never used through Yana: nothing to close.
+    await idle(30);
+    await tick();
+    expect(closes()).toBe(0);
+    // Used a moment ago: it stays. So does one whose computer was used in the last two minutes.
+    used.set(main, Date.now() - 60_000);
+    await tick();
+    used.set(main, Date.now() - 11 * 60_000);
+    await idle(1);
+    await tick();
+    expect(closes()).toBe(0);
+    // Not used for the idle time: closed once, and the computer stays awake.
+    await idle(30);
+    await tick();
+    await tick();
+    expect(closes()).toBe(1);
+    expect(fake.computers.get(main)?.running).toBe(true);
+    // A download is waited for: asked again at the next check.
+    fake.state.downloading = true;
+    used.set(main, Date.now() - 11 * 60_000);
+    await tick();
+    await tick();
+    expect(closes()).toBe(3);
+    fake.state.downloading = false;
+    await tick();
+    await tick();
+    expect(closes()).toBe(4);
     await owner.patch(`/api/assistants/${main}`, { alwaysOn: false });
   });
 

@@ -80,6 +80,10 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
   private readonly noRoom = new Set<string>();
   // Assistants whose computer is working for them now, with how many commands: it is not put to sleep under them.
   private readonly busy = new Map<string, number>();
+  // When each computer's Chrome was last used through Yana (a browser tool, a screen tool, the person's screen view):
+  // a Chrome not used for the idle time is closed on a computer that stays awake. In memory only: after a restart of
+  // Yana a Chrome stays until it is used again or its computer sleeps.
+  private readonly browserUsed = new Map<string, number>();
 
   // Whether computers are kept off the server's private network.
   readonly restricted: boolean;
@@ -441,6 +445,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         signal,
       );
     } finally {
+      this.browserUsed.set(assistantId, Date.now());
       end();
     }
   }
@@ -452,6 +457,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
     return () => {
       if (!held) return;
       held = false;
+      this.browserUsed.set(assistantId, Date.now());
       this.free(assistantId);
       void this.touch(assistantId).catch(() => {});
     };
@@ -562,6 +568,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
 
   async stop(assistantId: string): Promise<void> {
     const client = this.need();
+    this.browserUsed.delete(assistantId);
     this.ended(assistantId);
     const [was] = await this.db
       .select({ state: computers.state, userId: assistants.userId })
@@ -672,6 +679,7 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
         .from(computerJobs)
         .where(and(eq(computerJobs.status, 'running'), inArray(computerJobs.assistantId, ids))),
     ]);
+    const cards = new Set(needed.map((row) => row.id));
     const needsYou = new Set([...needed, ...jobs].map((row) => row.id));
     const assistantsById = new Map(known.map((row) => [row.id, row]));
     const removing = new Set(waiting.map((row) => row.id));
@@ -686,12 +694,31 @@ export class ComputersService implements OnApplicationBootstrap, BeforeApplicati
           if (!removing.has(each.assistantId)) await client.remove(each.assistantId, true);
           continue;
         }
-        if (!each.running || (assistant.enabled && (this.busy.has(each.assistantId) || needsYou.has(each.assistantId))))
-          continue;
-        const row = rowsById.get(each.assistantId);
-        const idle = (row?.lastUsedAt.getTime() ?? 0) < idleBefore;
-        if (!assistant.enabled || (idle && !assistant.alwaysOn && row?.state !== 'starting'))
-          await this.stop(each.assistantId);
+        if (!each.running) continue;
+        if (!(assistant.enabled && (this.busy.has(each.assistantId) || needsYou.has(each.assistantId)))) {
+          const row = rowsById.get(each.assistantId);
+          const idle = (row?.lastUsedAt.getTime() ?? 0) < idleBefore;
+          if (!assistant.enabled || (idle && !assistant.alwaysOn && row?.state !== 'starting')) {
+            await this.stop(each.assistantId);
+            continue;
+          }
+        }
+        // It stays awake (Always on, a job, recent commands): a Chrome that nothing has used for the idle time is
+        // closed. Not while a call or the person's view is on the computer, a card waits for the person on it, or it
+        // was used in the last two minutes (a reply that ran a long command may go back to its page).
+        const used = this.browserUsed.get(each.assistantId);
+        if (
+          used !== undefined &&
+          used < idleBefore &&
+          !this.busy.has(each.assistantId) &&
+          !cards.has(each.assistantId) &&
+          (rowsById.get(each.assistantId)?.lastUsedAt.getTime() ?? 0) < Date.now() - 2 * MINUTE_MS
+        ) {
+          // Asked once: a failure is not tried again every minute. A download is waited for.
+          this.browserUsed.delete(each.assistantId);
+          const { downloading } = await client.closeBrowser(each.assistantId);
+          if (downloading) this.browserUsed.set(each.assistantId, used);
+        }
       } catch (error) {
         this.logger.warn(`Computer of ${each.assistantId}: ${(error as Error).message}`);
       }
