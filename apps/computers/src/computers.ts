@@ -448,6 +448,22 @@ export function computers(
     } catch {}
   }
 
+  // Closes a Chrome that nothing has used for a while (yana-page close): it saves its profile and opens its tabs again
+  // at its next start. Not while it downloads. An image without the command closes nothing.
+  async function closeBrowser(assistantId: string): Promise<{ closed: boolean; downloading: boolean }> {
+    if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    const answer = await docker.exec(computerName(assistantId), ['yana-page', 'close'], {
+      user: 'yana',
+      timeoutMs: 30_000,
+    });
+    try {
+      const said = JSON.parse(answer.output) as { closed?: unknown; downloading?: unknown };
+      return { closed: said.closed === true, downloading: said.downloading === true };
+    } catch {
+      return { closed: false, downloading: false };
+    }
+  }
+
   // The assistant's mouse and keyboard (yana-screen in the image), as yana: its actions done in order, then a picture of
   // the screen. The program's answer: `ok` with `picture` (PNG, base64), `width`, `height` and `title`, or `ok: false`.
   async function screenAct(assistantId: string, request: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -588,6 +604,7 @@ export function computers(
     screenAct,
     screenPasswords,
     browser,
+    closeBrowser,
   };
 }
 
