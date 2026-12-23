@@ -1,7 +1,7 @@
-import type { ServerUsage, SpaceUsage } from '@app/contracts';
+import { type ServerUsage, type SpaceUsage, usageTokens } from '@app/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { localMidnight } from '../src/settings/usage.service';
+import { datesBetween, localMidnight } from '../src/settings/usage.service';
 import { createSetupLink } from '../src/setup/links';
 import { PUBLIC_URL, startYana, type Yana } from './harness';
 
@@ -213,6 +213,13 @@ describe('usage', () => {
     const month: SpaceUsage = (await sara.get(`/api/spaces/${saraSpace}/usage`)).json;
     expect(month.period).toBe('30d');
     expect(month.total.calls).toBe(4);
+    // A bar for each day of the 30, whose sum is the total; none for one day.
+    expect(today.series.bars).toEqual([]);
+    expect(month.series.step).toBe('day');
+    expect(month.series.bars).toHaveLength(30);
+    expect(month.series.bars.at(-1)).toMatchObject({ usd: '0.012', tokens: 1400 });
+    for (const report of [all, month])
+      expect(report.series.bars.reduce((sum, bar) => sum + bar.tokens, 0)).toBe(usageTokens(report.total));
     for (const report of [all, today, month]) {
       const sum = (rows: { calls: number }[]) => rows.reduce((total, row) => total + row.calls, 0);
       expect(sum(report.assistants)).toBe(report.total.calls);
@@ -237,6 +244,16 @@ describe('usage', () => {
     for (const hidden of [saraSpace, nora, leo, 'Nora', 'Work']) expect(text).not.toContain(hidden);
     const empty: ServerUsage = (await admin.get('/api/settings/usage?period=today')).json;
     expect(empty.from).not.toBeNull();
+  });
+
+  it('names every day or month between two dates', () => {
+    expect(datesBetween('2026-12-30', '2027-01-02', 'day')).toEqual([
+      '2026-12-30',
+      '2026-12-31',
+      '2027-01-01',
+      '2027-01-02',
+    ]);
+    expect(datesBetween('2026-10-31', '2026-12-01', 'month')).toEqual(['2026-10-01', '2026-11-01', '2026-12-01']);
   });
 
   it('starts a day at its first midnight, also when the clock goes back over midnight', async () => {

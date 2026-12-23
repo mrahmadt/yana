@@ -5,7 +5,7 @@ import { errorText } from '../api';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { usePluginActions } from './data';
-import { PackageServerText } from './package-servers';
+import { PackageServerText, serverKey } from './package-servers';
 
 // How many plugins of a repository's list are drawn; the search finds the rest.
 const SHOWN = 30;
@@ -317,7 +317,7 @@ function Preview({
           <h4 className="label">{t('plugins.serverCount', { count: preview.servers.length })}</h4>
           <ul className="list">
             {preview.servers.map((server) => (
-              <li key={`${server.name} ${server.address ?? ''}`}>
+              <li key={serverKey(server)}>
                 <span className="stack-4 grow">
                   <PackageServerText server={server} />
                 </span>

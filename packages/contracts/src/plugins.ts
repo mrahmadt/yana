@@ -69,16 +69,6 @@ export type PluginToolView = {
   rules?: Record<string, ToolRule>;
 };
 
-// A server that a package from GitHub names: its address, and the header it takes a key in, when the package says so; or
-// why Yana cannot use it. It is no connection: the person connects it as a server by address, and every package that
-// names the address shares that one.
-export type PackageServer = {
-  name: string;
-  address?: string;
-  header?: string;
-  problem?: 'local' | 'incomplete' | 'address';
-};
-
 // A plugin's program: a package of npm (`npx`) or PyPI (`uvx`) at one version, which runs on an assistant's computer; the
 // command of it to run, when that is not its main one; and its arguments.
 export const PluginProgramSchema = z.object({
@@ -101,6 +91,17 @@ export const PluginProgramSchema = z.object({
     .refine((args) => JSON.stringify(args).length <= 2_500, { message: 'The arguments are too long together' }),
 });
 export type PluginProgram = z.output<typeof PluginProgramSchema>;
+// A server that a package from GitHub names: its address, and the header it takes a key in, when the package says so; or
+// the program it is, with the settings text that names it; or why Yana cannot use it. It is no connection: the person
+// connects it as a server by address or a program, and every package that names the same one shares that one.
+export type PackageServer = {
+  name: string;
+  address?: string;
+  header?: string;
+  program?: Omit<PluginProgram, 'version'> & { text: string };
+  problem?: 'local' | 'incomplete' | 'address';
+};
+
 // What its page tells to run or to put in a settings file, as pasted.
 export const ProgramReadSchema = z.object({ text: z.string().trim().min(1).max(10_000) });
 // The program that a text names, at the version it says or else the newest; its page; and its variables, with the values

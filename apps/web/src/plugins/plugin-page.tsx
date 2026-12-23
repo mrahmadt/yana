@@ -1,12 +1,13 @@
 import { type PluginView, SERVER_TOOLS_FOUND_MAX, SERVER_TOOLS_PER_REPLY, type ServerCheck } from '@app/contracts';
-import { ArrowLeft, Pencil } from 'lucide-react';
+import { ArrowLeft, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
 import { errorText } from '../api';
 import { useAssistants } from '../app/data';
 import type { ShellContext } from '../app/shell';
-import { Disclosure } from '../components/overlay';
+import { Disclosure, RowMenu } from '../components/overlay';
+import { PageHead } from '../components/page-head';
 import { Button, Notice, Switch } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { OutLink } from '../i18n/links';
@@ -31,11 +32,9 @@ export function PluginPage() {
   if (!space) return null;
   const base = `/s/${space.id}/plugins`;
   const back = (
-    <div>
-      <Link className="icon-button" to={base} aria-label={t('plugins.back')} title={t('plugins.back')}>
-        <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
-      </Link>
-    </div>
+    <Link className="icon-button" to={base} aria-label={t('plugins.back')} title={t('plugins.back')}>
+      <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
+    </Link>
   );
   if (plugins.isPending) return null;
   const own = plugins.data?.find((item) => item.id === pluginId);
@@ -46,7 +45,7 @@ export function PluginPage() {
   if (!own)
     return (
       <div className="page stack">
-        {back}
+        <div>{back}</div>
         <Notice tone="error">
           <p>{plugins.isError ? errorText(plugins.error) : t('plugins.notFound')}</p>
         </Notice>
@@ -77,35 +76,43 @@ function OwnPage({
   const editable = plugin.kind === 'own' && plugin.skills.length === 1;
   return (
     <div className="page stack-24">
-      {back}
-      <div className="plugin-head">
-        <PluginIcon plugin={plugin} />
-        <div className="stack-8">
-          <h1>
-            <bdi>{plugin.name}</bdi>
-          </h1>
+      <PageHead
+        back={
+          <>
+            {back}
+            <PluginIcon plugin={plugin} />
+          </>
+        }
+        title={<bdi>{plugin.name}</bdi>}
+        intro={<TierBadge tier={entry?.tier ?? (plugin.server?.program ? 'program' : plugin.kind)} />}
+        action={
           <div className="row">
-            <TierBadge tier={entry?.tier ?? (plugin.server?.program ? 'program' : plugin.kind)} />
+            {editable && (
+              <Button onClick={() => setEditing(true)}>
+                <Pencil size={16} aria-hidden="true" />
+                {t('plugins.skill.edit')}
+              </Button>
+            )}
+            <RowMenu
+              label={t('plugins.more', { name: plugin.name })}
+              items={[
+                {
+                  label: t('plugins.remove.action'),
+                  icon: <Trash2 size={16} aria-hidden="true" />,
+                  danger: true,
+                  onSelect: () => setRemoving(true),
+                },
+              ]}
+            />
           </div>
-        </div>
-      </div>
+        }
+      />
       {plugin.blocked && (
         <Notice tone="error">
           <p>{t('plugins.blocked.text')}</p>
           <p dir="auto">{plugin.blocked}</p>
         </Notice>
       )}
-      <div className="row">
-        {editable && (
-          <Button onClick={() => setEditing(true)}>
-            <Pencil size={16} aria-hidden="true" />
-            {t('plugins.skill.edit')}
-          </Button>
-        )}
-        <Button variant="danger-outline" onClick={() => setRemoving(true)}>
-          {t('plugins.remove.action')}
-        </Button>
-      </div>
       {plugin.kind === 'github' && !plugin.blocked && <PackageUpdate key={plugin.id} plugin={plugin} />}
       <Assistants plugin={plugin} spaceId={spaceId} spaceName={spaceName} />
       {plugin.servers && <PackageServers plugin={plugin} base={base} spaceId={spaceId} />}

@@ -41,9 +41,10 @@ import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
-import { AssistantMark } from '../components/kite';
+import { FilterChips } from '../components/filter-chips';
+import { AssistantMark, AssistantStack } from '../components/kite';
 import { Loading } from '../components/loading';
-import { ConfirmDialog, Dialog, MenuButton, RowMenu } from '../components/overlay';
+import { ConfirmDialog, Dialog, Disclosure, MenuButton, RowMenu } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { formatDate } from '../i18n/format';
 import { useAssistants } from './data';
@@ -190,13 +191,9 @@ function VaultPage({ spaceId, spaceName, itemId }: { spaceId: string; spaceName:
     <>
       {page(
         <>
-          {full ? (
+          {full && (
             <Notice tone="warning">
               <p>{t('vault.full', { count: limit })}</p>
-            </Notice>
-          ) : (
-            <Notice>
-              <p>{t('vault.notYet')}</p>
             </Notice>
           )}
           {flash && <FlashNotice flash={flash} />}
@@ -311,19 +308,16 @@ function Empty({ onAdd, onImport }: { onAdd: (kind: AddableKind) => void; onImpo
 function Protects() {
   const { t } = useTranslation();
   return (
-    <details className="vault-protects">
-      <summary className="button tonal disclosure">
-        {t('vault.protects.title')}
-        <ChevronDown size={16} aria-hidden="true" />
-      </summary>
+    <Disclosure label={t('vault.protects.title')}>
       <ul className="stack-8 vault-protects-list">
+        <li>{t('vault.protects.uses')}</li>
         <li>{t('vault.protects.sealed')}</li>
         <li>{t('vault.protects.names')}</li>
         <li>{t('vault.protects.private')}</li>
         <li>{t('vault.protects.erased')}</li>
         <li>{t('vault.protects.limits')}</li>
       </ul>
-    </details>
+    </Disclosure>
   );
 }
 
@@ -358,7 +352,7 @@ function RowDetail({ item }: { item: VaultItem }) {
   if (item.kind === 'contact')
     return [item.name, item.city || countryName(item.country, i18n.language)].filter(Boolean).join(' · ');
   if (item.kind === 'variable') return t('vault.variable.detail');
-  if (item.kind === 'note') return t('vault.note.detail');
+  if (item.kind === 'note') return t('vault.kinds.note.one');
   return item.username
     ? t('vault.loginDetail', { user: item.username, address: hostOf(item.address) })
     : hostOf(item.address);
@@ -385,101 +379,112 @@ function List({
   const [copying, setCopying] = useState<VaultItem | null>(null);
   const navigate = useNavigate();
   const input = useRef<HTMLInputElement>(null);
-  const shown = items.filter((item) => matches(item, search)).sort((a, b) => a.title.localeCompare(b.title));
+  const [kind, setKind] = useState<AddableKind | 'all'>('all');
+  const kinds = KINDS.filter((each) => items.some((item) => item.kind === each));
+  // The last item of a kind was removed: its chip is gone.
+  const chosen = kind === 'all' || kinds.includes(kind) ? kind : 'all';
+  const shown = items
+    .filter((item) => (chosen === 'all' || item.kind === chosen) && matches(item, search))
+    .sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.title.localeCompare(b.title));
   return (
     <>
-      <Field label={t('vault.search')}>
-        {(props) => (
-          <div className="saved-search">
-            <Search className="saved-search-icon" size={18} aria-hidden="true" />
-            <input
-              {...props}
-              {...NO_FILL}
-              ref={input}
-              type="search"
-              className="input"
-              placeholder={t('vault.searchHint')}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-            {search && (
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t('vault.clearSearch')}
-                title={t('vault.clearSearch')}
-                onClick={() => {
-                  setSearch('');
-                  input.current?.focus();
-                }}
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            )}
-          </div>
+      <div className="stack-8">
+        <div className="saved-search">
+          <Search className="saved-search-icon" size={18} aria-hidden="true" />
+          <input
+            {...NO_FILL}
+            ref={input}
+            type="search"
+            className="input"
+            aria-label={t('vault.search')}
+            placeholder={t('vault.searchHint')}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          {search && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t('vault.clearSearch')}
+              title={t('vault.clearSearch')}
+              onClick={() => {
+                setSearch('');
+                input.current?.focus();
+              }}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        {kinds.length > 1 && (
+          <FilterChips
+            label={t('vault.kind')}
+            chips={[
+              { id: 'all' as const, label: t('vault.all'), count: items.length },
+              ...kinds.map((id) => ({
+                id,
+                label: t(`vault.kinds.${id}.many`),
+                count: items.filter((item) => item.kind === id).length,
+              })),
+            ]}
+            chosen={chosen}
+            onChoose={setKind}
+          />
         )}
-      </Field>
+      </div>
       {shown.length === 0 ? (
         <div className="vault-empty stack-8" role="status">
           <h2>{t('vault.noMatches')}</h2>
           <p className="supporting">{t('vault.noMatchesHint')}</p>
         </div>
       ) : (
-        KINDS.map((kind) => {
-          const group = shown.filter((item) => item.kind === kind);
-          if (!group.length) return null;
-          const Icon = KIND_ICON[kind];
-          return (
-            <section key={kind} className="stack-8">
-              <h2 className="vault-group">
-                {t(`vault.kinds.${kind}.many`)} <span className="supporting">{group.length}</span>
-              </h2>
-              <ul className="list vault-list">
-                {group.map((item) => (
-                  <li key={item.id}>
-                    <Link className="vault-row" to={`${base}/${item.id}`}>
-                      <span className="vault-icon">
-                        <Icon size={18} aria-hidden="true" />
-                      </span>
-                      <span className="vault-row-text">
-                        <span className="label">
-                          <bdi>{item.title}</bdi>
-                        </span>
-                        <span className="supporting">
-                          <bdi>
-                            <RowDetail item={item} />
-                          </bdi>
-                        </span>
-                        <Marks item={item} assistants={assistants} />
-                      </span>
-                    </Link>
-                    <RowMenu
-                      label={t('vault.more', { title: item.title })}
-                      items={[
-                        {
-                          label: t('vault.edit'),
-                          icon: <Pencil size={16} aria-hidden="true" />,
-                          onSelect: () => onEdit(item),
-                        },
-                        {
-                          label: t('vault.copy.action'),
-                          icon: <CopyPlus size={16} aria-hidden="true" />,
-                          onSelect: () => setCopying(item),
-                        },
-                        {
-                          label: t('vault.remove'),
-                          icon: <Trash2 size={16} aria-hidden="true" />,
-                          danger: true,
-                          onSelect: () => setRemoving(item),
-                        },
-                      ]}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })
+        <ul className="card list vault-list">
+          {shown.map((item) => {
+            const Icon = KIND_ICON[item.kind];
+            return (
+              <li key={item.id}>
+                <Link className="vault-row" to={`${base}/${item.id}`}>
+                  <span className="vault-icon" data-kind={item.kind}>
+                    <Icon size={18} aria-hidden="true" />
+                  </span>
+                  <span className="vault-row-text">
+                    <span className="label">
+                      <bdi>{item.title}</bdi>
+                    </span>
+                    <span className="supporting">
+                      <bdi>
+                        <RowDetail item={item} />
+                      </bdi>
+                    </span>
+                    <Marks item={item} assistants={assistants} />
+                  </span>
+                  <MayUse item={item} assistants={assistants} />
+                </Link>
+                <RowMenu
+                  label={t('vault.more', { title: item.title })}
+                  items={[
+                    {
+                      label: t('vault.edit'),
+                      icon: <Pencil size={16} aria-hidden="true" />,
+                      onSelect: () => onEdit(item),
+                    },
+                    {
+                      label: t('vault.copy.action'),
+                      icon: <CopyPlus size={16} aria-hidden="true" />,
+                      onSelect: () => setCopying(item),
+                    },
+                    {
+                      label: t('vault.remove'),
+                      icon: <Trash2 size={16} aria-hidden="true" />,
+                      danger: true,
+                      onSelect: () => setRemoving(item),
+                    },
+                  ]}
+                />
+              </li>
+            );
+          })}
+        </ul>
       )}
       <Remove item={removing} path={path} spaceId={spaceId} onClose={() => setRemoving(null)} />
       {copying && (
@@ -1096,16 +1101,30 @@ function split(item: VaultItem, assistants: AssistantView[]) {
   return { kept, allowed };
 }
 
-// Who may use the item and whether they ask, in words, when it is not the default.
+// At the end of a row: the assistants that may use the item, or that none can.
+function MayUse({ item, assistants }: { item: VaultItem; assistants: AssistantView[] }) {
+  const { t } = useTranslation();
+  const { allowed } = split(item, assistants);
+  if (item.kind !== 'note' && assistants.length === 0) return null;
+  if (item.kind !== 'note' && allowed.length > 0) return <AssistantStack assistants={allowed} />;
+  return (
+    <span className="supporting vault-only">
+      <EyeOff size={14} aria-hidden="true" />
+      {t(item.kind === 'note' ? 'vault.marks.onlyYou' : 'vault.marks.none')}
+    </span>
+  );
+}
+
+// Who may use the item (`all`, on its page; a row in the list shows them) and whether they ask, in words, when it is not the default.
 function Marks({ item, assistants, all = false }: { item: VaultItem; assistants: AssistantView[]; all?: boolean }) {
   const { t } = useTranslation();
   const names = useNames();
   const { kept, allowed } = split(item, assistants);
   const expiry = useExpiryMark(item, all);
   const marks: Mark[] = expiry ? [expiry] : [];
-  if (kept.length && !allowed.length)
+  if (all && kept.length && !allowed.length)
     marks.push({ key: 'none', icon: <UserX size={14} aria-hidden="true" />, words: t('vault.marks.none') });
-  else if (kept.length)
+  else if (all && kept.length)
     marks.push({
       key: 'who',
       icon: <Users size={14} aria-hidden="true" />,

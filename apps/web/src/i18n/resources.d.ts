@@ -920,6 +920,8 @@ export default interface Resources {
         "title": "Accounts",
         "unlabelled": "Your account"
       },
+      "add": "Add plugin",
+      "addNamed": "Add {{name}}",
       "assistants": {
         "text": "Choose which assistants of {{space}} use this plugin.",
         "title": "Assistants"
@@ -934,8 +936,10 @@ export default interface Resources {
         "category": "Category",
         "found_one": "{{count}} plugin found",
         "found_other": "{{count}} plugins found",
+        "intro": "Ready to connect. Open one to see what it does.",
         "none": "No plugin matches. Try other words or another category.",
-        "search": "Search plugins"
+        "search": "Search plugins",
+        "title": "Browse plugins"
       },
       "by": "By <name>{{publisher}}</name>",
       "catalog": {
@@ -979,6 +983,7 @@ export default interface Resources {
         "title": "What it includes",
         "unused": "Parts that Yana does not use: {{parts}}."
       },
+      "intro": "Extra skills and services for your assistants.",
       "list": {
         "back": "Back to the list",
         "elsewhere": "Can’t be added: Yana can’t read it from GitHub.",
@@ -1012,8 +1017,9 @@ export default interface Resources {
         "problem": {
           "address": "Can’t be used: it needs a public https address and a connection type that Yana supports.",
           "incomplete": "Can’t be used from here: the package gives no full address. Add it with Server by address.",
-          "local": "Can’t be used: it runs on a computer."
+          "local": "Can’t be connected from here. If its page gives an npx or uvx command, add it with Program."
         },
+        "program": "<name>{{package}}</name> · runs on the assistant’s computer",
         "skills": "Skills",
         "stay": "These servers stay connected: <names>{{names}}</names>. Remove each on its own page.",
         "text": "Connect the ones you want to use. Each server is connected once, and every plugin that names it can use it.",
@@ -1059,6 +1065,10 @@ export default interface Resources {
         "variables": "Keys and settings",
         "variablesText": "The program’s page says which ones it needs. Leave the others empty.",
         "version": "Version"
+      },
+      "ready": {
+        "all": "Browse all",
+        "title": "Ready to add"
       },
       "remove": {
         "action": "Remove",
@@ -1169,11 +1179,6 @@ export default interface Resources {
       },
       "skillCount_one": "{{count}} skill",
       "skillCount_other": "{{count}} skills",
-      "tabs": {
-        "browse": "Browse",
-        "yours": "Yours · {{count}}",
-        "yoursPlain": "Yours"
-      },
       "tier": {
         "community": "Community",
         "github": "Not reviewed",
@@ -1236,9 +1241,8 @@ export default interface Resources {
         "title": "{{tool}} of {{name}}"
       },
       "yours": {
-        "none": "You have no plugin yet. Write a skill, add one from GitHub, add a server by its address, or add a program.",
-        "unused": "Not used by an assistant of this space",
-        "usedBy": "Used by <names>{{names}}</names>"
+        "none": "You have no plugin yet.",
+        "unused": "Not used here"
       }
     },
     "routines": {
@@ -1664,7 +1668,7 @@ export default interface Resources {
       "zone": "Times in {{zone}}"
     },
     "runActivity": {
-      "clearSearch": "Clear search",
+      "closeSearch": "Close search",
       "days": {
         "1": "Last 24 hours",
         "30": "Last 30 days",
@@ -1672,29 +1676,33 @@ export default interface Resources {
       },
       "empty": "No runs in this period",
       "emptyHint": "When your routines run, each run shows here with its result.",
-      "limit": "Runs of your routines in this space. Each routine keeps its last 20 runs.",
-      "line": "{{result}} · {{when}} · {{assistant}}",
+      "intro": "What your routines did, newest first.",
+      "limit": "Each routine keeps its last 20 runs.",
       "loadFailed": "Couldn’t load activity.",
       "loading": "Loading activity…",
       "more": "Show more",
       "nextTry": "Next try {{at}}",
       "noMatches": "No runs match",
       "noMatchesHint": "Try another result, period or search.",
-      "open": "Open History of {{name}}",
       "period": "Period",
+      "problem": "<name>{{name}}</name> failed {{when}}.",
       "result": "Result",
       "running": "Running",
-      "search": "Search",
+      "search": "Search activity",
+      "searchHint": "A routine or an assistant",
+      "showProblems": "Show problems",
       "status": {
-        "active": "Running or waiting",
-        "all": "All results",
-        "failed": "Failed",
-        "other": "Skipped or stopped",
+        "active": "Running",
+        "all": "All",
+        "failed": "Problems",
+        "other": "Skipped",
         "quiet": "Nothing to report",
-        "reported": "Reported or sent"
+        "reported": "Reported"
       },
       "title": "Activity",
-      "waiting": "Waiting for the AI service"
+      "waiting": "Waiting for the AI service",
+      "workedSince": "It has worked since then.",
+      "yesterday": "Yesterday"
     },
     "saveBar": {
       "discard": "Discard changes",
@@ -2542,13 +2550,19 @@ export default interface Resources {
       "terabytes": "{{value}} TB"
     },
     "usage": {
-      "api": "API keys",
       "cacheRead": "Read from cache",
       "cacheWrite": "Written to cache",
       "calculation": "How usage is calculated",
+      "chart": {
+        "day": "Use for each day from {{from}} to today. The most was {{amount}} on {{day}}.",
+        "month": "Use for each month from {{from}} to now. The most was {{amount}} in {{day}}.",
+        "now": {
+          "day": "Today",
+          "month": "This month"
+        }
+      },
       "chatgptRule": "ChatGPT uses the matching model’s OpenAI API price. GitHub Copilot uses its own catalog price. These amounts let you compare plans with API keys.",
       "cost": "Estimated cost",
-      "costHeading": "Est. cost",
       "countUnavailable": "Not reported",
       "dates": "{{range}} · {{zone}}",
       "deleted": "Deleted assistants",
@@ -2557,6 +2571,8 @@ export default interface Resources {
       "exceptions": "Your bill may differ. Estimates exclude subscription fees, discounts and separate tool charges.",
       "group": "Group usage by",
       "input": "Input",
+      "intro": "What {{name}}’s assistants used.",
+      "introServer": "What everyone on this server used.",
       "kinds": {
         "about-you": "Help writing About you",
         "ask": "Asks from the main assistant",
@@ -2577,27 +2593,23 @@ export default interface Resources {
       "output": "Output",
       "partial": "Partial",
       "partialCost": "Partial estimate",
+      "perDay": "About {{amount}} a day",
       "period": "Usage period",
       "periods": {
         "30d": "Last 30 days",
         "all": "All time",
         "today": "Today"
       },
-      "plans": "Plans",
+      "planRates": "Plan estimates use token prices, not subscription fees.",
       "priceRule": "Yana prices each call separately, including rates for cached tokens and long inputs. It adds the estimates before rounding, so the displayed rows can differ from the total by a cent.",
       "priceTitle": "Token prices",
-      "rates": "Estimates are in USD. Plan estimates use token prices, not subscription fees.",
+      "rates": "Estimates are in USD.",
       "route": {
         "chatgpt": "ChatGPT · OpenAI API rates",
         "gone": "Deleted connection",
         "own": "Your own model server"
       },
-      "subject": {
-        "activity": "Activity",
-        "assistants": "Assistant",
-        "models": "Model",
-        "people": "Person"
-      },
+      "split": "{{api}} with API keys, {{plans}} with plans.",
       "tokenHeading": "Tokens",
       "tokenRule": "Input is what the model reads. Output includes reasoning. Cache reads and writes are already part of input, so they count only once.",
       "tokens": "Total tokens",
@@ -2635,6 +2647,7 @@ export default interface Resources {
         "when": "When they use it"
       },
       "add": "Add",
+      "all": "All",
       "back": "Back to the vault",
       "card": {
         "addTitle": "Add a card",
@@ -2821,8 +2834,9 @@ export default interface Resources {
         "unreadable": "Couldn’t read this file. Choose the CSV file again.",
         "who": "Every assistant in {{space}} may use them. Change that on each item."
       },
-      "intro": "Keys, logins, cards and details that {{name}}’s assistants can use for you without seeing them. Only you can see this vault.",
+      "intro": "Locked away for {{name}}. Assistants can use an item without seeing its secret.",
       "keyDetail": "{{address}} · ••••{{hint}}",
+      "kind": "Show",
       "kinds": {
         "apiKey": {
           "hint": "A key that lets an assistant use a service, such as Notion or GitHub",
@@ -2909,17 +2923,16 @@ export default interface Resources {
         "ask": "Asks each time",
         "none": "No assistant",
         "notFor": "Not for {{names}}",
-        "only": "Only {{name}}"
+        "only": "Only {{name}}",
+        "onlyYou": "Only you"
       },
       "masked": "••••••••{{hint}}",
       "missing": "This item is no longer in the vault.",
       "more": "More actions for {{title}}",
       "noMatches": "No items match",
-      "noMatchesHint": "Try another word.",
-      "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number.",
+      "noMatchesHint": "Try another word, or choose All.",
       "note": {
         "addTitle": "Add a secure note",
-        "detail": "Only you can see it",
         "forYou": "Only you can see a secure note. No assistant sees it or uses it.",
         "masked": "Hidden until you show it",
         "text": "Text",
@@ -2967,9 +2980,10 @@ export default interface Resources {
         "erased": "Removing an item erases its value at once.",
         "limits": "It is not a perfect wall: whoever controls the server machine can read its database, and a service can misuse a key you give it.",
         "names": "Assistants see titles and notes, never values. A key is sent only to its own https address.",
-        "private": "Nobody else on this server, the admin included, can see your vault.",
+        "private": "Only you can see this vault. Nobody else on this server can, the admin included.",
         "sealed": "Values are sealed on your Yana server. Each one opens only in its own item.",
-        "title": "What the vault protects"
+        "title": "What the vault protects",
+        "uses": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number."
       },
       "reminder": {
         "body": "It stops working on {{date}}. Renew it, then save the new one in your vault.",
