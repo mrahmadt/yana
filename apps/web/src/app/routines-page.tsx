@@ -614,10 +614,10 @@ function Routines({ userId, admin, assistantId }: { userId: string; admin: boole
         ) : (
           groups.map((group) => (
             <section key={group.id} className="stack-8" aria-labelledby={`routines-${group.id}`}>
-              <h2 className="routines-group" id={`routines-${group.id}`}>
+              <h2 className="agenda-day" id={`routines-${group.id}`}>
                 {groupTitle(group)} {groupDay(group) && <span className="supporting">{groupDay(group)}</span>}
               </h2>
-              <ul className="routines-list">
+              <ul className="agenda-list">
                 {group.rows.map((r) => {
                   const when = scheduleOf(r);
                   const webhook = r.kind === 'work' && r.webhook;
