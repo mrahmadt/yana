@@ -624,8 +624,9 @@ export const needsYouOf = (message: Pick<ChatMessage, 'status' | 'tools'>) =>
   message.status === 'streaming' && message.tools.some((call) => call.status === 'waiting');
 
 // An answer to a request for approval (`POST /api/approvals/:id`).
-// `always`: only on a card that offers it, which also sets the tool's rule to Allow.
-export const ApprovalAnswerSchema = z.object({ decision: z.enum(['allow', 'always', 'deny']) });
+// `always`: only on a card that offers it, which also sets the tool's rule to Allow. `computer`: only on a card that asks
+// for a code: the person typed it on the assistant's computer instead.
+export const ApprovalAnswerSchema = z.object({ decision: z.enum(['allow', 'always', 'deny', 'computer']) });
 
 // A one-time code as a site takes it: without spaces, and with the digits of an Arabic or Persian keyboard as 0 to 9.
 export const plainCode = (text: string) =>

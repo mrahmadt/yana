@@ -14,7 +14,7 @@ export const Approvals = createContext<{
 } | null>(null);
 
 // Answers a request for approval: 204, or the server's line ("This request was already answered.").
-type Decision = 'allow' | 'always' | 'deny';
+type Decision = 'allow' | 'always' | 'deny' | 'computer';
 
 export const answerApproval = (id: string, decision: Decision, request: typeof api = api) =>
   request('POST', `/api/approvals/${id}`, { decision });

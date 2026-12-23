@@ -83,6 +83,8 @@ describe('the approval card', () => {
     expect(html).toContain('autoComplete="one-time-code"');
     expect(html).toContain('>Not now</button>');
     expect(html).not.toContain('Allow once');
+    // Without a computer to open, only the box is offered.
+    expect(html).not.toContain('I’ll do it on the computer');
   });
 
   it('asks before a payment card is filled in, with a box for a security code that is not saved', () => {

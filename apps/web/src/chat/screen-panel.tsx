@@ -8,6 +8,7 @@ import { api, errorText } from '../api';
 import { Dialog } from '../components/overlay';
 import { Button, Notice } from '../components/ui';
 import { answerAndReload } from './approval-card';
+import type { ScreenFor } from './needs-you-card';
 
 type Mode = 'watch' | 'control';
 type Status = 'connecting' | 'connected' | 'lost' | 'failed';
@@ -24,7 +25,7 @@ export function ScreenPanel({
   assistant: { id: string; name: string };
   open: boolean;
   // Opened from a Needs you card: in control, with I'm done (hand back and answer) as the main button.
-  needsYou?: { id: string; reason: string };
+  needsYou?: ScreenFor;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -111,7 +112,7 @@ export function ScreenPanel({
     setFinishing(true);
     setFinishProblem(null);
     disconnect();
-    const refused = await answerAndReload(needsYou.id, 'allow', () => {});
+    const refused = await answerAndReload(needsYou.id, needsYou.decision ?? 'allow', () => {});
     setFinishing(false);
     if (refused) setFinishProblem(refused);
     else onClose();

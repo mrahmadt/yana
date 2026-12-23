@@ -196,11 +196,13 @@ export default interface Resources {
       "code": "Code",
       "codeAsk": {
         "code": "Code",
+        "computer": "I’ll do it on the computer",
         "continue": "Continue",
         "hint": "It is typed into {{host}} once and not kept. {{name}} never sees it.",
         "messageCounts": "Sending a message counts as Not now.",
         "missing": "Type the code.",
         "notNow": "Not now",
+        "onScreen": "Type the code on {{host}}.",
         "title": "<name>{{name}}</name> needs the code for <host>{{host}}</host>"
       },
       "commandDetails": "Details",

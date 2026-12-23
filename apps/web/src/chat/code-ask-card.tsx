@@ -1,13 +1,14 @@
 import { plainCode, type ToolCall } from '@app/contracts';
-import { KeyRound } from 'lucide-react';
-import { type FormEvent, useId, useState } from 'react';
+import { KeyRound, Monitor } from 'lucide-react';
+import { type FormEvent, useContext, useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { ApiError, api, errorText } from '../api';
 import { Button } from '../components/ui';
 import { answerAndReload } from './approval-card';
+import { OpenScreen } from './needs-you-card';
 
 // A card on which the assistant asks the person for a one-time code that a site sent them. The code is typed into the
-// site from the server; the chat and the assistant never get it.
+// site from the server; the chat and the assistant never get it. Or the person types it on the assistant's computer.
 export function CodeAskCard({
   call,
   name,
@@ -20,6 +21,7 @@ export function CodeAskCard({
   const { t } = useTranslation();
   const ids = useId();
   const { host } = call.approval.codeAsk;
+  const openScreen = useContext(OpenScreen);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState<'send' | 'deny' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +104,21 @@ export function CodeAskCard({
             <Button type="submit" variant="primary" busy={busy === 'send'} disabled={busy !== null}>
               {t('chat.codeAsk.continue')}
             </Button>
+            {openScreen && (
+              <Button
+                disabled={busy !== null}
+                onClick={() =>
+                  openScreen({
+                    id: call.approval.id,
+                    reason: t('chat.codeAsk.onScreen', { host }),
+                    decision: 'computer',
+                  })
+                }
+              >
+                <Monitor size={18} aria-hidden="true" />
+                {t('chat.codeAsk.computer')}
+              </Button>
+            )}
             <Button busy={busy === 'deny'} disabled={busy !== null} onClick={() => void notNow()}>
               {t('chat.codeAsk.notNow')}
             </Button>
