@@ -4,7 +4,7 @@
 # needed (a browser tool, a screen tool, or the person's view of the screen), so that a computer that only runs
 # commands does not hold a browser in memory. On stop it closes the browser first, so that the browser saves its
 # profile (sign-ins) before the desktop goes.
-rm -f /tmp/.yana-ready /tmp/.yana-browser-started
+rm -f /tmp/.yana-ready /tmp/.yana-browser-started /tmp/.yana-browser-started.lock
 # What commands left when the computer was stopped under them.
 rm -rf /tmp/.yana-runs
 chown 1000:1000 /home/yana
