@@ -434,10 +434,25 @@ export function computers(
     }
   }
 
+  // Chrome is not started with the computer: whoever looks at a screen with no window in front finds Chrome there,
+  // started now (and given a moment to draw). With a window in front (a program the assistant opened, or Chrome
+  // itself) nothing is started, so that Chrome does not cover it. A failure is left to the call that follows.
+  async function browserUp(assistantId: string): Promise<void> {
+    try {
+      const answer = await docker.exec(
+        computerName(assistantId),
+        ['sh', '-c', 'xdotool getactivewindow getwindowname >/dev/null 2>&1 || exec yana-page front'],
+        { user: 'yana', env: ['DISPLAY=:1'], timeoutMs: 30_000 },
+      );
+      if (JSON.parse(answer.output).started) await wait(1500);
+    } catch {}
+  }
+
   // The assistant's mouse and keyboard (yana-screen in the image), as yana: its actions done in order, then a picture of
   // the screen. The program's answer: `ok` with `picture` (PNG, base64), `width`, `height` and `title`, or `ok: false`.
   async function screenAct(assistantId: string, request: Record<string, unknown>): Promise<Record<string, unknown>> {
     if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    await browserUp(assistantId);
     const answer = await docker.exec(computerName(assistantId), ['yana-screen', JSON.stringify(request)], {
       user: 'yana',
       env: userEnv('UTC'),
@@ -523,6 +538,8 @@ export function computers(
   // The person's view of the screen: a byte stream to the computer's VNC server.
   async function screen(assistantId: string) {
     if (!(await inspect(assistantId))?.State.Running) throw new ComputerError('asleep', 'The computer is not running');
+    // Not waited for: the view opens at once, and Chrome shows a moment later.
+    void browserUp(assistantId);
     return docker.tunnel(computerName(assistantId), ['node', '/usr/local/lib/yana/pipe.js', '5900']);
   }
 
