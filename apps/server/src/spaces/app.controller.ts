@@ -222,6 +222,7 @@ export class AppController {
         timeZone: row.timeZone,
         photo: row.photo,
         twoFactorEnabled: row.twoFactorEnabled === true,
+        approvalMode: row.approvalMode,
       },
       serverName: settings.name,
       serverTimeZone: settings.timeZone,

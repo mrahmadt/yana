@@ -1,0 +1,1 @@
+ALTER TABLE "user" ADD COLUMN "approval_mode" text DEFAULT 'ask' NOT NULL;

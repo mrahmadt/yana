@@ -82,6 +82,8 @@ export type RunTool = {
     again?: true;
     // A use of a vault item that "Always allow" can cover, with `again` as above; in `call.always` as `allowKey` gives it.
     vault?: { itemId: string; use: VaultUse };
+    // Told when the call runs without a card because the person chose Never ask.
+    unasked?: () => void;
     // The tool the card is about when another tool calls it (`server_tool_use`): "Always allow" and an earlier Deny
     // count for it, not for the tool that called it.
     as?: string;
