@@ -28,7 +28,7 @@ describe('lookupOutcome', () => {
   });
 });
 
-it('lists saved places with their address or point, radius and a menu each', () => {
+it('lists saved places with their address, never map numbers, radius and a menu each', () => {
   const client = new QueryClient();
   const places: Place[] = [
     { id: 'a', name: 'Home', lat: 24.7136, lng: 46.6753, radiusM: 150, address: null, mapsUrl: 'https://x' },
@@ -36,7 +36,7 @@ it('lists saved places with their address or point, radius and a menu each', () 
   ];
   client.setQueryData(['places'], places);
   const text = renderToStaticMarkup(h(QueryClientProvider, { client }, h(PlacesPage)));
-  expect(text).toContain('24.71360, 46.67530 · 150 m around it');
+  expect(text).toContain('A point on the map · 150 m around it');
   expect(text).toContain('Olaya St · 300 m around it');
   expect(text).toContain('aria-label="More actions for Work"');
   client.setQueryData(['places'], []);

@@ -14,10 +14,11 @@ import type {
   Voice,
 } from '@app/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, ChevronRight } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { api, errorText } from '../api';
+import { SpaceMark } from '../app/sidebar';
 import { asVoice, speakSample, useDeviceVoices } from '../chat/device-voice';
 import { Loading, Waiting } from '../components/loading';
 import { ConfirmDialog, Dialog, Disclosure, RowMenu } from '../components/overlay';
@@ -648,7 +649,11 @@ function WindowField({
 }
 
 // The API key providers shown first; the others are under More providers.
-const COMMON = ['openai', 'anthropic', 'google', 'openrouter'];
+const COMMON_IDS = ['openai', 'anthropic', 'google', 'openrouter'] as const;
+const COMMON: readonly string[] = COMMON_IDS;
+// The providers with a line that says what they are.
+const KNOWN = ['chatgpt', 'github-copilot', ...COMMON_IDS, 'openai-compatible'] as const;
+const isKnown = (id: string): id is (typeof KNOWN)[number] => (KNOWN as readonly string[]).includes(id);
 
 function AddConnectionDialog({
   open,
@@ -697,19 +702,32 @@ function AddConnectionDialog({
     }
   };
 
+  const missing = provider?.kind === 'api_key' ? !apiKey.trim() : !baseUrl.trim();
+  // The buttons of the first view are gone once one is pressed: the focus goes to the first field.
+  const fields = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (provider) fields.current?.querySelector('input')?.focus();
+  }, [provider]);
+
   const tiles = (shown: (item: Provider) => boolean) => (
-    <div className="tiles">
+    <div className="provider-tiles">
       {providers.data?.filter(shown).map((item) => (
-        <Button
+        <button
           key={item.id}
-          className="tile"
+          type="button"
+          className="provider-tile"
           onClick={() => {
             setProvider(item);
             setFromMore(item.kind !== 'subscription' && !COMMON.includes(item.id));
           }}
         >
-          {item.label}
-        </Button>
+          <SpaceMark space={{ id: item.id, name: item.label, photo: null }} />
+          <span className="tight grow">
+            <span className="label">{item.label}</span>
+            {isKnown(item.id) && <span className="supporting">{t(`setup.ai.add.about.${item.id}`)}</span>}
+          </span>
+          <ChevronRight className="flip-rtl" size={16} aria-hidden="true" />
+        </button>
       ))}
     </div>
   );
@@ -717,90 +735,109 @@ function AddConnectionDialog({
   return (
     <Dialog
       open={open}
-      title={provider ? t('setup.ai.add.connectTo', { name: provider.label }) : t('setup.ai.addConnection')}
+      title={provider ? t('setup.ai.add.connectTo', { name: provider.label }) : t('setup.ai.add.title')}
+      intro={!provider && t('setup.ai.add.intro')}
+      icon={provider && <SpaceMark space={{ id: provider.id, name: provider.label, photo: null }} />}
       onClose={onClose}
     >
       {!provider ? (
         <div className="stack-24">
           <div className="stack-8">
-            <h3 className="label">{t('setup.ai.add.groups.subscription')}</h3>
-            <p className="supporting">{t('setup.ai.add.subscriptionHint')}</p>
+            <h3 className="provider-group">
+              <Trans
+                i18nKey="setup.ai.add.groups.subscription"
+                components={{ more: <span className="supporting" /> }}
+              />
+            </h3>
             {tiles((item) => item.kind === 'subscription')}
           </div>
           <div className="stack-8">
-            <h3 className="label">{t('setup.ai.add.groups.apiKey')}</h3>
+            <h3 className="provider-group">
+              <Trans i18nKey="setup.ai.add.groups.apiKey" components={{ more: <span className="supporting" /> }} />
+            </h3>
             {tiles((item) => COMMON.includes(item.id))}
           </div>
           <Disclosure label={t('setup.ai.add.more')} startOpen={fromMore}>
+            {tiles((item) => item.kind === 'server')}
             {tiles((item) => item.kind === 'api_key' && !COMMON.includes(item.id))}
-            <div className="stack-8">
-              <h3 className="label">{t('setup.ai.add.groups.server')}</h3>
-              {tiles((item) => item.kind === 'server')}
-            </div>
           </Disclosure>
         </div>
       ) : (
-        <div className="stack">
-          {provider.kind === 'server' && (
-            <Field label={t('setup.ai.add.serverAddress')} hint={t('setup.ai.add.serverAddressHint')}>
-              {(props) => (
-                <input
-                  {...props}
-                  className="input"
-                  type="url"
-                  value={baseUrl}
-                  onChange={(event) => setBaseUrl(event.target.value)}
-                />
-              )}
-            </Field>
-          )}
-          {provider.kind !== 'subscription' && (
-            <Field
-              label={provider.kind === 'server' ? t('setup.ai.add.apiKeyOptional') : t('setup.ai.add.apiKey')}
-              hint={
-                <>
-                  {provider.keyUrl && (
-                    <>
-                      <OutLink href={provider.keyUrl}>{t('setup.ai.add.getKey', { name: provider.label })}</OutLink>
-                      <br />
-                    </>
-                  )}
-                  {t('setup.ai.add.keyKept')}
-                </>
-              }
-            >
-              {(props) => (
-                <input
-                  {...props}
-                  className="input"
-                  type="password"
-                  autoComplete="off"
-                  value={apiKey}
-                  onChange={(event) => setApiKey(event.target.value)}
-                />
-              )}
-            </Field>
-          )}
+        <form
+          className="stack"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!missing && !busy) void connect();
+          }}
+        >
+          <div ref={fields} className="stack">
+            {provider.kind === 'server' && (
+              <Field label={t('setup.ai.add.serverAddress')} hint={t('setup.ai.add.serverAddressHint')}>
+                {(props) => (
+                  <input
+                    {...props}
+                    className="input"
+                    type="url"
+                    value={baseUrl}
+                    onChange={(event) => setBaseUrl(event.target.value)}
+                  />
+                )}
+              </Field>
+            )}
+            {provider.kind !== 'subscription' && (
+              <Field
+                label={provider.kind === 'server' ? t('setup.ai.add.apiKeyOptional') : t('setup.ai.add.apiKey')}
+                hint={
+                  <>
+                    {provider.keyUrl && (
+                      <>
+                        <OutLink href={provider.keyUrl}>{t('setup.ai.add.getKey', { name: provider.label })}</OutLink>
+                        <br />
+                      </>
+                    )}
+                    {t('setup.ai.add.keyKept')}
+                  </>
+                }
+              >
+                {(props) => (
+                  <input
+                    {...props}
+                    className="input"
+                    type="password"
+                    autoComplete="off"
+                    value={apiKey}
+                    onChange={(event) => setApiKey(event.target.value)}
+                  />
+                )}
+              </Field>
+            )}
+          </div>
           {provider.id === 'chatgpt' && <ChatGptSignIn onAdded={onAdded} />}
           {provider.id === 'github-copilot' && <CopilotSignIn onAdded={onAdded} />}
           {busy && <p className="supporting">{t('setup.ai.add.checking')}</p>}
           {error && <Notice tone="error">{error}</Notice>}
           <div className="setup-footer">
-            <Button onClick={() => setProvider(null)}>{t('setup.ai.add.back')}</Button>
+            <Button
+              onClick={() => {
+                // A key typed for one provider is never sent to another.
+                setProvider(null);
+                setApiKey('');
+                setBaseUrl('');
+                setError(null);
+              }}
+            >
+              {t('setup.ai.add.back')}
+            </Button>
             {provider.kind !== 'subscription' && (
               <div className="end">
-                <Button
-                  variant="primary"
-                  onClick={connect}
-                  busy={busy}
-                  disabled={provider.kind === 'api_key' ? !apiKey.trim() : !baseUrl.trim()}
-                >
+                <Button variant="primary" type="submit" busy={busy} disabled={missing}>
                   {t('setup.ai.add.connect')}
                 </Button>
               </div>
             )}
           </div>
-        </div>
+        </form>
       )}
     </Dialog>
   );

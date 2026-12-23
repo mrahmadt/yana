@@ -553,13 +553,69 @@ a {
 
 /* Page frames */
 
+/* One card in the middle of the window, under the logo. On a phone the page itself is the card. */
+.auth-page {
+  display: grid;
+  align-content: start;
+  min-block-size: 100dvh;
+  /* From a set place at the top, so that nothing moves when the help under the card opens. */
+  padding: max(var(--space-48), 16dvh) var(--gutter-narrow) var(--space-48);
+}
+
 .auth-frame {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: var(--space-24);
-  max-inline-size: calc(var(--width-auth) + 2 * var(--gutter-narrow));
+  inline-size: min(100%, var(--width-auth));
   margin-inline: auto;
-  padding: var(--space-48) var(--gutter-narrow);
+}
+
+.auth-frame > .logo {
+  justify-self: center;
+}
+
+.auth-card {
+  min-inline-size: 0;
+}
+
+.auth-card pre {
+  white-space: pre-wrap;
+}
+
+.auth-head {
+  display: grid;
+  gap: var(--space-4);
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.auth-help {
+  justify-items: center;
+  align-items: center;
+  text-align: center;
+}
+
+.auth-help > .text-toggle {
+  align-self: center;
+}
+
+@media (max-width: 29.99rem) {
+  .auth-page {
+    padding-block-start: var(--space-48);
+  }
+}
+
+@media (min-width: 30rem) {
+  .auth-page {
+    background: var(--color-subtle);
+  }
+
+  .auth-card {
+    padding: var(--space-24);
+    border: 1px solid var(--color-separator);
+    border-radius: var(--radius-dialog);
+    background: var(--color-panel);
+  }
 }
 
 .logo {
@@ -621,31 +677,123 @@ a {
 
 .setup-rail ol {
   display: none;
+}
+
+.setup-rail :is(ol, ul) {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.setup-rail li {
+.setup-part {
   display: flex;
   align-items: center;
   gap: var(--space-8);
   padding-block: var(--space-8);
   color: var(--color-ink-muted);
+  font-weight: var(--text-label-weight);
 }
 
-.setup-rail li[aria-current="step"] {
+.setup-rail .open > .setup-part {
+  color: var(--color-ink);
+}
+
+/* The steps of the part that is open, under its name. */
+.setup-rail ul {
+  padding-inline-start: var(--space-24);
+}
+
+.setup-rail ul > li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding-block: var(--space-4);
+  color: var(--color-ink-muted);
+}
+
+.setup-rail ul > li[aria-current="step"] {
   color: var(--color-ink);
   font-weight: var(--text-label-weight);
 }
 
 .setup-rail .rail-icon {
   flex: none;
-  inline-size: var(--space-16);
 }
 
-.setup-rail .done {
+.setup-rail .done,
+.row-line > .done {
+  flex: none;
   color: var(--color-success);
+}
+
+.setup-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.setup-head > h1 {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The first page, before the parts: in the middle, on its own. */
+.setup-welcome {
+  max-inline-size: calc(var(--width-form) + 2 * var(--gutter-narrow));
+  margin-inline: auto;
+  padding: var(--space-48) var(--gutter-narrow);
+}
+
+@media (min-width: 48rem) {
+  .setup-welcome {
+    display: grid;
+    align-content: center;
+    min-block-size: 100dvh;
+  }
+}
+
+.setup-code {
+  padding: 0 var(--space-16) var(--space-16);
+}
+
+/* A row in a card that is not pressed itself. */
+.row-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+}
+
+.row-line > .button {
+  gap: var(--space-4);
+}
+
+/* On a small phone the button goes under the words. */
+@media (max-width: 22.99rem) {
+  .row-line:not(.short):has(> .button) {
+    flex-wrap: wrap;
+  }
+
+  .row-line:not(.short):has(> .button) > .grow {
+    flex-basis: calc(100% - var(--space-48));
+  }
+
+  .row-line:not(.short) > .button {
+    margin-inline-start: calc(var(--space-32) + var(--space-12));
+  }
+}
+
+.row-line.short {
+  padding-block: var(--space-4);
+}
+
+.row-line > .grow {
+  min-inline-size: 0;
+}
+
+.row-line > .supporting,
+.row-line > .button {
+  flex: none;
 }
 
 .setup-main {
@@ -671,7 +819,8 @@ a {
 
 @media (min-width: 48rem) {
   .setup {
-    grid-template-columns: max-content minmax(0, 1fr);
+    /* One width for every step, so that the page does not move sideways between them. */
+    grid-template-columns: 13rem minmax(0, 1fr);
     gap: var(--space-48);
     padding-block-start: var(--space-48);
   }
@@ -688,7 +837,6 @@ a {
 @media (min-width: 80rem) {
   .setup,
   .page,
-  .auth-frame,
   .app-header {
     padding-inline: var(--gutter-wide);
   }
@@ -748,7 +896,7 @@ a {
   gap: var(--space-8);
 }
 
-.dialog-header h2 {
+.dialog-words {
   flex: 1;
   min-inline-size: 0;
 }
@@ -925,6 +1073,7 @@ a {
 
 .disclosure {
   justify-content: space-between;
+  text-align: start;
   inline-size: 100%;
 }
 
@@ -5281,36 +5430,16 @@ a.file-card:hover {
   }
 }
 
-.routine-summary {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.routine-summary > li.routine-summary-line {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-12);
-  padding-block: var(--space-12);
-  border-block-end: 1px solid var(--color-separator);
-}
-
-.routine-summary > li.routine-summary-line:last-child {
-  border-block-end: none;
-}
-
-.routine-summary-item {
-  display: grid;
-  flex: 1;
-  gap: var(--space-4);
-  min-inline-size: 0;
-}
-
+/* The words of each line stand out; its name is small above them. */
 .routine-summary-value {
   display: grid;
-  gap: var(--space-8);
+  gap: var(--space-4);
+  font-weight: var(--text-label-weight);
   overflow-wrap: anywhere;
+}
+
+.routine-summary-value .supporting {
+  font-weight: var(--text-supporting-weight);
 }
 
 .routine-summary-text {
@@ -6471,12 +6600,12 @@ a.file-card:hover {
 }
 
 /* The fields that most items do without, behind one row that opens. */
-.vault-more {
+.more-options {
   border: 1px solid var(--color-separator);
   border-radius: var(--radius-card);
 }
 
-.vault-more-toggle {
+.more-options-toggle {
   display: flex;
   inline-size: 100%;
   align-items: center;
@@ -6492,22 +6621,22 @@ a.file-card:hover {
   cursor: pointer;
 }
 
-.vault-more-toggle > svg {
+.more-options-toggle > svg {
   flex: none;
 }
 
 @media (hover: hover) {
-  .vault-more-toggle:hover {
+  .more-options-toggle:hover {
     background: var(--color-subtle);
   }
 }
 
-.vault-more-toggle:focus-visible {
+.more-options-toggle:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-focus);
   outline-offset: var(--focus-ring-gap);
 }
 
-.vault-more-fields {
+.more-options-fields {
   padding: var(--space-8) var(--space-16) var(--space-16);
 }
 
@@ -6935,18 +7064,6 @@ a.file-card:hover {
 }
 
 /* A server tool's rules on each of several accounts, under it: the account's label above its choice. */
-.plugin-rules {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8) var(--space-16);
-  padding-block-start: var(--space-4);
-}
-
-.plugin-rule-account {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}
 
 /* The view of a server's tool in the chat: the server's page in a frame, under the plugin's name. */
 .plugin-view {
@@ -6976,10 +7093,6 @@ a.file-card:hover {
 }
 
 /* A server tool's rule, beside it in its row. */
-.plugin-rule {
-  inline-size: auto;
-  flex: none;
-}
 
 .plugin-instructions {
   white-space: pre-wrap;
@@ -7348,4 +7461,402 @@ a.file-card:hover {
 
 .memory-group .list > li {
   flex-wrap: nowrap;
+}
+
+/* A plugin's page and the windows that add one: faces that use it, its accounts, and what its tools may do. */
+
+.use-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.use-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-block-size: var(--control-touch-target);
+  padding: var(--space-4) var(--space-16) var(--space-4) var(--space-8);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--control-touch-target);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-label-size);
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.use-chip[aria-pressed="true"] {
+  border-color: var(--color-ink);
+  background: var(--color-selection);
+  font-weight: var(--text-label-weight);
+}
+
+.use-chip[aria-busy="true"] {
+  opacity: 0.55;
+}
+
+.use-chip > svg {
+  flex: none;
+}
+
+@media (hover: hover) {
+  .use-chip[aria-pressed="false"]:hover {
+    background: var(--color-subtle);
+  }
+}
+
+.use-chip:focus-visible,
+.account-add > button:focus-visible,
+.tool-group:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-gap);
+}
+
+.card.account-list,
+.card.package-list,
+.card.tool-summary {
+  padding: 0 var(--space-16);
+}
+
+.list.account-list > li {
+  gap: var(--space-12);
+}
+
+.account-list > li > .grow {
+  min-inline-size: 0;
+}
+
+/* On a phone the button goes under the words, which keep the width; the menu stays beside them. */
+@media (max-width: 47.99rem) {
+  .account-list > li > .grow {
+    flex-basis: calc(100% - 2 * var(--space-48) - var(--space-24));
+  }
+
+  .account-list > li > .button {
+    order: 1;
+    margin-inline-start: calc(var(--space-32) + var(--space-12));
+  }
+}
+
+.icon-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--space-32);
+  block-size: var(--space-32);
+  border-radius: var(--radius-control);
+  background: var(--color-subtle);
+}
+
+.icon-tile[data-tone="warning"] {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.supporting.account-warning {
+  color: var(--color-warning);
+}
+
+.list.account-list > .account-add {
+  padding: 0;
+}
+
+.account-add > button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-12);
+  min-block-size: var(--control-touch-target);
+  padding: 0 var(--space-8);
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-label-size);
+  font-weight: var(--text-label-weight);
+  text-align: start;
+  cursor: pointer;
+}
+
+.tool-rules-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.card.tool-rules {
+  overflow: hidden;
+  padding: 0;
+}
+
+.tool-rules-group {
+  padding: var(--space-8) var(--space-16);
+  background: var(--color-subtle);
+}
+
+.tool-rules .list > li {
+  flex-wrap: nowrap;
+  gap: var(--space-16);
+  padding-inline: var(--space-16);
+}
+
+.tool-rule {
+  flex: none;
+}
+
+.tool-words {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.tool-words.cut {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* On a phone the choice goes under the tool and takes the width. */
+@media (max-width: 47.99rem) {
+  .tool-rules .list > li {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-8);
+  }
+}
+
+.list.tool-summary > li {
+  display: block;
+  padding-block: 0;
+}
+
+.tool-group {
+  display: flex;
+  inline-size: 100%;
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding: var(--space-12) 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.tool-group > svg {
+  flex: none;
+}
+
+.tool-group[data-group="reads"] > svg:first-child {
+  color: var(--color-success);
+}
+
+.tool-group[data-group="changes"] > svg:first-child {
+  color: var(--color-warning);
+}
+
+.tool-summary > li > .list {
+  border-block-start: 1px solid var(--color-separator);
+}
+
+.add-step:focus {
+  outline: none;
+}
+
+.icon-tile[data-tone="information"] {
+  background: var(--color-information-soft);
+  color: var(--color-information);
+}
+
+/* Rows that fill a card from edge to edge: each one is pressed whole, to choose it or to open it. */
+
+.card.row-card {
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row-card-row {
+  display: flex;
+  inline-size: 100%;
+  align-items: center;
+  gap: var(--space-12);
+  min-block-size: var(--control-touch-target);
+  padding: var(--space-12) var(--space-16);
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.row-card > :not(:last-child) {
+  border-block-end: 1px solid var(--color-separator);
+}
+
+.row-card-row > svg {
+  flex: none;
+  color: var(--color-ink-muted);
+}
+
+.row-card-row > .grow {
+  min-inline-size: 0;
+}
+
+.row-card-row > input {
+  flex: none;
+  inline-size: var(--space-16);
+  block-size: var(--space-16);
+  margin: 0;
+  accent-color: var(--color-ink);
+}
+
+.row-card-row:has(> input:checked) {
+  background: var(--color-selection);
+}
+
+@media (hover: hover) {
+  .row-card-row:not(:has(> input:checked), :disabled):hover,
+  .provider-tile:hover {
+    background: var(--color-subtle);
+  }
+}
+
+.row-card-row:is(:focus-visible, :has(> input:focus-visible)) {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.row-card-row > input:focus-visible {
+  outline: none;
+}
+
+.row-card-row:disabled,
+fieldset:disabled .row-card-row {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.routine-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.card.effort-limit {
+  border: 1px solid var(--color-separator);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+}
+
+.effort-limit > .grow {
+  flex-basis: 16rem;
+}
+
+.effort-limit > .field-error {
+  flex-basis: 100%;
+}
+
+/* Connecting an AI: large buttons, two in a row where they fit. */
+
+.provider-group {
+  font-size: var(--text-label-size);
+  line-height: var(--text-label-line-height);
+}
+
+.provider-group .supporting {
+  font-weight: var(--text-supporting-weight);
+}
+
+.provider-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-8);
+}
+
+.provider-tile {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-block-size: var(--control-touch-target);
+  padding: var(--space-12);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-card);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.provider-tile > svg {
+  flex: none;
+  color: var(--color-ink-muted);
+}
+
+.provider-tile:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-gap);
+}
+
+.find-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.find-box-icon {
+  position: absolute;
+  inset-inline-start: var(--space-12);
+  color: var(--color-ink-muted);
+  pointer-events: none;
+}
+
+.find-box > .input {
+  min-inline-size: 0;
+  padding-inline: calc(var(--space-12) + var(--space-24)) calc(var(--space-48) + var(--space-24));
+}
+
+.find-box > .button {
+  position: absolute;
+  inset-inline-end: 0;
+}
+
+/* Inside the box, an unusable button has no edges of its own. */
+.find-box > .button:disabled {
+  border-color: transparent;
+  background: transparent;
+}
+
+.place-within > .input {
+  display: inline-block;
+  inline-size: calc(var(--space-48) + var(--space-16));
+  margin-inline: var(--space-4);
+  padding-inline: var(--space-8);
+  text-align: center;
+}
+
+.icon-tile[data-tone="success"] {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.setup-photo {
+  inline-size: var(--space-48);
+  block-size: var(--space-48);
+  border-radius: var(--radius-card);
+  object-fit: cover;
 }

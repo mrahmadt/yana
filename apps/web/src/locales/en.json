@@ -9,7 +9,9 @@
     "notFound": "Not found",
     "failed": "Something went wrong. Try again.",
     "showPassword": "Show password",
-    "hidePassword": "Hide password"
+    "hidePassword": "Hide password",
+    "moreOptions": "More options",
+    "failedTitle": "Something went wrong"
   },
   "saveBar": {
     "unsaved": "Unsaved changes",
@@ -20,7 +22,8 @@
   },
   "app": {
     "starting": "Loading",
-    "reload": "Reload"
+    "reload": "Reload",
+    "crashText": "Reload the page to try again."
   },
   "api": {
     "unreachable": "Yana could not be reached. Check your connection and try again."
@@ -39,11 +42,11 @@
   },
   "signIn": {
     "loading": "Getting sign-in ready…",
-    "title": "Sign in",
+    "title": "Welcome back",
     "email": "Email address",
     "password": "Password",
     "submit": "Sign in",
-    "forgot": "Forgot your password? Ask the admin of this server to reset it.",
+    "forgot": "Ask the admin of this server to reset it.",
     "forgotAdmin": "Are you the admin? In Yana’s folder on the server, run <code>docker compose exec server yana <word>reset-password</word></code> followed by your email address.",
     "codeTitle": "Enter your code",
     "recoveryTitle": "Use a recovery code",
@@ -53,7 +56,9 @@
     "recoveryLabel": "Recovery code",
     "verify": "Verify",
     "useRecovery": "Use a recovery code instead",
-    "useApp": "Use the authenticator app instead"
+    "useApp": "Use the authenticator app instead",
+    "to": "Sign in to {{server}}",
+    "forgotTitle": "Forgot your password?"
   },
   "kite": {
     "intro": "The kite changes how the assistant looks. It does not change its personality.",
@@ -451,35 +456,35 @@
       "webhook": "When a service calls it",
       "webhookHint": "GitHub, a script or another app. The routine gets its own address.",
       "messagesTitle": "When should it message you?",
-      "modelTitle": "Model and data",
+      "modelTitle": "Which model does it use?",
       "reminder": "Reminder",
       "work": "Assistant task",
       "back": "Back",
       "continue": "Continue",
       "done": "Done",
-      "saveTask": "Save task"
+      "saveTask": "Save task",
+      "nameTitle": "What do you call it?",
+      "openWorkTitle": "Can it read open work?"
     },
     "summary": {
       "check": "Check and save",
-      "details": "Details",
-      "type": "Type",
       "name": "Name",
       "noName": "None",
       "when": "When",
-      "messages": "Messages",
-      "openWork": "Open work",
+      "messages": "Messages you",
+      "openWork": "Reads open work",
       "everyRun": "After every run",
       "whenNeeded": "Only when there’s something to report",
       "untilMatch": "Only when there’s something to report, and stop after the first scheduled match",
       "modelEffort": "{{name}} · {{effort}} effort",
-      "openWorkOn": "Read on each run",
-      "openWorkOff": "Not read",
+      "openWorkOn": "Yes",
+      "openWorkOff": "No",
       "webhookNew": "After saving, use Connect a service to set up who may call it.",
       "callers": "Set up: {{names}}",
       "noCallers": "No caller is set up yet. Use Connect a service.",
       "leavesAddress": "Saving stops its address. Its key and secrets are removed, so callers can no longer start it.",
-      "changeShort": "Change",
-      "change": "Change {{line}}"
+      "does": "What it does",
+      "says": "What it says"
     },
     "connect": {
       "question": "Who will call this routine’s address?",
@@ -692,9 +697,17 @@
   "setup": {
     "basics": {
       "welcome": {
-        "intro": "Yana gives you assistants that do real work for you. Set up this server so you and the people you add can use them. It takes a few minutes, and you can leave optional steps for later.",
-        "github": "Explore the project on GitHub ↗",
-        "start": "Set up this server"
+        "intro": "Assistants that do real work for you, on your own server. Three short parts and you can start chatting.",
+        "part": "{{number}}. {{name}}",
+        "parts": {
+          "server": "A quick check, your account and a name",
+          "ai": "Connect the AI you already use, then memory and web search",
+          "assistant": "Reach it from your phone, then choose what it helps with"
+        },
+        "needed": "Needed",
+        "canWait": "Can wait",
+        "github": "The project on GitHub ↗",
+        "start": "Start"
       },
       "checks": {
         "intro": "Required checks must pass before you continue. The others matter for assistant computers, which you can set up later.",
@@ -818,12 +831,10 @@
       "add": {
         "connectTo": "Connect {{name}}",
         "groups": {
-          "subscription": "Use a plan you pay for",
-          "apiKey": "API key",
-          "server": "Your own model server"
+          "subscription": "I pay for a plan <more>· sign in, no key</more>",
+          "apiKey": "I have an API key <more>· pay for what you use</more>"
         },
-        "subscriptionHint": "Sign in with your plan. No API key needed.",
-        "more": "More providers",
+        "more": "My own server, and more providers",
         "getKey": "Get a key from {{name}} ↗",
         "keyKept": "The key is stored encrypted on this server.",
         "serverAddress": "Server address",
@@ -832,7 +843,18 @@
         "apiKeyOptional": "API key (if the server needs one)",
         "checking": "Checking the connection and reading its models…",
         "back": "Back",
-        "connect": "Connect"
+        "connect": "Connect",
+        "title": "Connect an AI",
+        "intro": "Use one you already have.",
+        "about": {
+          "chatgpt": "Sign in with ChatGPT",
+          "github-copilot": "Sign in with GitHub",
+          "openai": "GPT models",
+          "anthropic": "Claude models",
+          "google": "Gemini models",
+          "openrouter": "Many models, one key",
+          "openai-compatible": "Ollama, LM Studio and others"
+        }
       },
       "chatgpt": {
         "intro": "Uses your ChatGPT plan. Sign in at OpenAI in a new tab. When it finishes, that tab shows a page that does not load: copy its whole address and paste it here.",
@@ -950,27 +972,29 @@
     },
     "page": {
       "steps": {
-        "welcome": "Welcome",
         "checks": "System check",
         "account": "Your account",
-        "server": "Your server",
+        "server": "Name your server",
         "ai": "Connect your AI",
         "memory": "Assistant memory",
         "search": "Web search",
         "remote": "Access from anywhere",
-        "assistant": "Meet your assistant",
-        "review": "Review and finish"
+        "assistant": "Meet your assistant"
       },
       "onlyAdmin": "Only the admin can set up this server. You’re signed in as {{email}}.",
       "loading": "Loading setup…",
       "progress": "Setup progress",
-      "stepOf": "Step {{step}} of {{total}}: {{name}}",
       "done": "Done",
       "welcome": "Welcome to {{name}}",
-      "protect": "Protect your account"
+      "protect": "Protect your account",
+      "partOf": "Part {{part}} of {{total}}: {{name}}",
+      "parts": {
+        "server": "Your server",
+        "ai": "Your AI",
+        "assistant": "Your assistant"
+      }
     },
     "review": {
-      "intro": "Check what is set up. Anything left for later can be set up in Settings.",
       "rows": {
         "server": "Your server",
         "ai": "AI connection and models",
@@ -979,18 +1003,31 @@
         "remote": "Access from anywhere",
         "assistant": "Your first assistant"
       },
-      "outcome": {
-        "done": "Ready",
-        "later": "Left for later",
-        "pending": "Not set up"
-      },
       "review": "Review",
       "setUp": "Set up",
-      "mobileTitle": "Get the mobile app",
-      "mobileText": "Use Yana on your iPhone or Android phone. Scan the code with your phone’s camera to open the download page.",
+      "mobileTitle": "Yana on your phone",
+      "mobileText": "Scan a code to get the app for iPhone or Android",
       "qrTitle": "Mobile app download page",
       "openDownload": "Open the download page ↗",
-      "finish": "Finish setup"
+      "ready": "{{name}} is ready",
+      "serverReady": "{{name}} is set up",
+      "start": "{{server}} is set up. You can start now.",
+      "needsAi": "Your assistants need an AI before they can answer. Connect one below, or later in Settings.",
+      "needsAssistant": "Create your first assistant below, or later in Yana.",
+      "chat": "Start chatting",
+      "open": "Open Yana",
+      "left": "You can also do this now, or later in Settings",
+      "done": "Done",
+      "about": {
+        "server": "Its name and time zone",
+        "ai": "Assistants need one to answer",
+        "memory": "How assistants remember what matters",
+        "search": "Assistants can look things up on the web",
+        "remote": "Use Yana outside your home",
+        "assistant": "Choose what it helps with"
+      },
+      "showCode": "Show code",
+      "hideCode": "Hide code"
     },
     "footer": {
       "back": "Back",
@@ -1643,13 +1680,12 @@
         }
       },
       "loading": "Loading assistant effort…",
-      "intro": "Effort sets how much work an assistant may do for one reply before it stops and offers Keep going. Yana's defaults suit most people, so you don't need to change anything here.",
-      "defaultLevel": "Default level",
-      "defaultLevelHint": "Assistants use this level unless their own settings choose another.",
-      "tooHigh": "Choose a default level that is not above the highest level.",
-      "highestLevel": "Highest level assistants may use",
-      "highestLevelHint": "An assistant set above this level uses this level instead.",
-      "advanced": "Advanced: adjust the numbers of each level",
+      "intro": "How much work an assistant may do for one reply before it stops and offers Keep going. An assistant can have its own level in its settings. The defaults suit most people.",
+      "defaultLevel": "Normal effort",
+      "tooHigh": "The normal effort is above this level. Choose a lower one, or a higher limit.",
+      "highestLevel": "Never go above",
+      "highestLevelHint": "An assistant set higher uses this level instead.",
+      "advanced": "Exact numbers for each level",
       "advancedText": "Changes apply to new replies only. The stuck guard always stays on: it ends a reply that keeps repeating the same action or failing.",
       "edited": "Edited",
       "reset": "Reset to Yana defaults",
@@ -2498,7 +2534,6 @@
       "value": "Value",
       "note": "When to use it (optional)",
       "noteHint": "Your assistants read this to choose the right one.",
-      "more": "More options",
       "moreWhat": "How the key is sent, fixed headers, commands, note, end date",
       "titleFrom": "Filled in from the address",
       "promise": "Your assistants can use the key. They never see it.",
@@ -2850,22 +2885,24 @@
     "dialog": {
       "addTitle": "Add a place",
       "editTitle": "Edit place",
-      "name": "Name",
-      "nameHint": "A short name you will use in chat, such as Home or Work.",
-      "where": "Address or link",
-      "moveTo": "Move to an address or link",
-      "whereHint": "An address, a Google Maps link to a pin, or coordinates such as 24.7136, 46.6753.",
+      "name": "What do you call it?",
+      "where": "Where is it?",
+      "moveTo": "Another address or link",
+      "whereHint": "An address, a Google Maps link to a pin, or coordinates.",
       "find": "Find",
       "here": "Use my current location",
       "hereDenied": "This browser is not allowed to share your location. Allow it in the browser’s settings, or enter an address.",
       "hereFailed": "Your location could not be found. Try again, or enter an address.",
       "noMatch": "No match. Try a fuller address, a Google Maps link or coordinates.",
       "matches": "Choose the right one",
-      "point": "Point: {{point}} · <map>Check it on Google Maps ↗</map>",
-      "radius": "Radius in meters",
-      "radiusHint": "How far around the point counts as being there. At least {{min}} m.",
       "radiusBad": "Enter whole meters from {{min}} to {{max}}.",
-      "save": "Add place"
+      "save": "Add place",
+      "nameExample": "Home, Work or Gym",
+      "hereNow": "Where you are now",
+      "locating": "Finding where you are…",
+      "found": "The place",
+      "checkMap": "Check it on Google Maps ↗",
+      "within": "Counts as there within <field/> meters"
     },
     "server": {
       "intro": "How typed addresses are turned into places for everyone on this server.",
@@ -2876,7 +2913,8 @@
       "keyHint": "A key with the Geocoding API turned on. Google bills its use to your Google Cloud account.",
       "keySavedHint": "A key is saved. Enter a new one to replace it.",
       "remove": "Remove key"
-    }
+    },
+    "noAddress": "A point on the map"
   },
   "plugins": {
     "title": "Plugins",
@@ -2926,7 +2964,7 @@
       "text": "It is deleted, and every assistant stops using it. This cannot be undone."
     },
     "assistants": {
-      "title": "Assistants",
+      "title": "Who uses it",
       "text": "Choose which assistants of {{space}} use this plugin."
     },
     "includes": {
@@ -2964,10 +3002,11 @@
       "when": "When to use it",
       "whenHint": "One line. The assistant reads it to decide when this skill applies.",
       "instructions": "Instructions",
-      "file": "Or take it from a file",
+      "file": "Take it from a file",
       "fileHint": "A SKILL.md, Markdown or text file. It replaces what is in the fields.",
       "fileTooLong": "This file is longer than a skill may be ({{count}} characters of instructions). Shorten it first.",
-      "required": "Fill this in."
+      "required": "Fill this in.",
+      "startFile": "Start from a file"
     },
     "ofAssistant": {
       "intro": "The plugins {{name}} uses.",
@@ -3015,26 +3054,20 @@
       "title": "Server by address",
       "address": "Address",
       "addressHint": "The address of a remote MCP server, starting with https://. Its tools are read before you add it.",
-      "headerName": "Key header (optional)",
-      "headerHint": "Only if the server asks for a key: the header that carries it, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
+      "headerName": "Key header",
+      "headerHint": "The header that carries the key, as Authorization or X-API-Key. Type the key as the service shows it, for Authorization often Bearer and the key.",
       "headerValue": "Key",
       "more": "The server has more tools than Yana reads; the first {{count}} are listed.",
       "notReviewed": "Yana has not reviewed this server. Its tools ask you first each time, until you allow them.",
       "noTools": "This server has no tools.",
       "onlyViews": "Only the plugin’s own views use it.",
-      "readOnly": "Says it only reads.",
       "leftOut": "Not offered to assistants:",
-      "tools": "Tools",
-      "toolLabel": "Tool to view",
-      "chooseTool_one": "Choose from {{count}} tool",
-      "chooseTool_other": "Choose from {{count}} tools",
-      "toolRule": "{{name}} · {{rule}}",
-      "toolLeftOut": "{{name}} · Not offered",
+      "tools": "What it may do",
       "lastError": "Last problem, {{when}}:",
-      "rules": "Choose what each tool does: Ask first, Allow or Block. With several accounts, choose for each account. An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all, among the first {{max}}.",
+      "rules": "An allowed tool still asks after the assistant has read outside material in a reply, unless it says it only reads. When an assistant has more than {{count}} server tools, it looks up the ones it needs instead of seeing them all, among the first {{max}}.",
       "ruleLabel": "What {{name}} does",
       "rule": {
-        "ask": "Ask first",
+        "ask": "Ask",
         "allow": "Allow",
         "block": "Block"
       },
@@ -3048,13 +3081,14 @@
         "gone": "Gone"
       },
       "accept": "Accept the changes",
-      "ruleOnLabel": "What {{name}} does on {{account}}"
+      "needsKey": "It needs a key",
+      "needsKeyWhat": "Only if the server asks for one"
     },
     "accounts": {
       "title": "Accounts",
       "text": "Each account has its own key or sign-in. With two or more, the assistant names the account to use by its label, and every assistant with this server can use all of them.",
       "unlabelled": "Your account",
-      "keySaved": "Key saved, never shown again",
+      "keySaved": "Key saved",
       "keyNone": "No key",
       "more": "More for {{name}}",
       "rename": "Rename",
@@ -3226,7 +3260,7 @@
       "variableName": "Name",
       "variableValue": "Value",
       "addVariable": "Add a key or setting",
-      "keyWarning": "The assistant controls its computer, so it could read these values and act without asking you, even if a tool is set to Ask first or Block. Use a key with few rights that you can cancel.",
+      "keyWarning": "The assistant controls its computer, so it could read these values and act without asking you, even if a tool is set to Ask or Block. Use a key with few rights that you can cancel.",
       "runs": "Yana has not reviewed this program. Try it downloads it and runs it on the assistant’s computer to read its tools.",
       "try": "Try it",
       "back": "Back",
@@ -3245,6 +3279,20 @@
     "ready": {
       "title": "Ready to add",
       "all": "Browse all"
+    },
+    "tools": {
+      "reads": "Say they only read",
+      "changes": "Can change things",
+      "out": "Not offered to assistants",
+      "more": "Show more",
+      "less": "Show less",
+      "moreOf": "Show more about {{name}}",
+      "lessOf": "Show less about {{name}}",
+      "search": "Search {{count}} tools",
+      "none": "No tools match. Try another word.",
+      "account": "Account",
+      "add": "Add {{name}}",
+      "addTitle": "Add <name>{{name}}</name>?"
     }
   },
   "screen": {

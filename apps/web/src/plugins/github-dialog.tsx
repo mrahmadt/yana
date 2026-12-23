@@ -6,6 +6,7 @@ import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { usePluginActions } from './data';
 import { PackageServerText, serverKey } from './package-servers';
+import { AddStep, AddTitle, PluginIcon } from './parts';
 
 // How many plugins of a repository's list are drawn; the search finds the rest.
 const SHOWN = 30;
@@ -83,7 +84,32 @@ export function GitHubDialog({
   }, []);
 
   return (
-    <Dialog open busy={busy} title={start?.name ?? t('plugins.github.title')} onClose={onClose}>
+    <Dialog
+      open
+      busy={busy}
+      title={
+        preview ? (
+          only ? (
+            t('plugins.package.connectLabel', { name: preview.name })
+          ) : (
+            <AddTitle name={preview.name} />
+          )
+        ) : (
+          (start?.name ?? t('plugins.github.title'))
+        )
+      }
+      intro={
+        preview && (
+          <Trans
+            i18nKey="plugins.github.at"
+            values={{ publisher: preview.publisher, commit: preview.commit.slice(0, 7) }}
+            components={{ name: <bdi />, commit: <code /> }}
+          />
+        )
+      }
+      icon={preview && <PluginIcon plugin={{ id: preview.name, name: preview.name }} />}
+      onClose={onClose}
+    >
       <form
         className="stack"
         onSubmit={(event) => {
@@ -91,37 +117,37 @@ export function GitHubDialog({
           void submit();
         }}
       >
-        <Field
-          label={t('plugins.github.address')}
-          hint={start ? undefined : t('plugins.github.addressHint')}
-          error={checked && !address.trim() ? t('plugins.skill.required') : null}
-        >
-          {(props) => (
-            <input
-              {...props}
-              className="input"
-              dir="ltr"
-              inputMode="url"
-              spellCheck={false}
-              autoCapitalize="none"
-              maxLength={500}
-              disabled={busy}
-              readOnly={start !== undefined}
-              value={address}
-              onChange={(event) => {
-                setAddress(event.target.value);
-                setPreview(null);
-                setList(null);
-                setPicked(null);
-                setSearch('');
-                setFailed(null);
-              }}
-            />
-          )}
-        </Field>
-        {preview && (
-          <Preview preview={preview} only={only !== undefined} picked={picked !== null} listed={start !== undefined} />
+        {!preview && (
+          <Field
+            label={t('plugins.github.address')}
+            hint={start ? undefined : t('plugins.github.addressHint')}
+            error={checked && !address.trim() ? t('plugins.skill.required') : null}
+          >
+            {(props) => (
+              <input
+                {...props}
+                className="input"
+                dir="ltr"
+                inputMode="url"
+                spellCheck={false}
+                autoCapitalize="none"
+                maxLength={500}
+                disabled={busy}
+                readOnly={start !== undefined}
+                value={address}
+                onChange={(event) => {
+                  setAddress(event.target.value);
+                  setPreview(null);
+                  setList(null);
+                  setPicked(null);
+                  setSearch('');
+                  setFailed(null);
+                }}
+              />
+            )}
+          </Field>
         )}
+        {preview && <Preview preview={preview} only={only !== undefined} listed={start !== undefined} />}
         {failed && !(list && !preview) && (
           <Notice tone="error">
             <p>{failed}</p>
@@ -141,29 +167,33 @@ export function GitHubDialog({
             }}
           />
         )}
-        <div className="row spread">
-          <Button variant="quiet" onClick={onClose} disabled={busy}>
-            {t('common.cancel')}
-          </Button>
-          <div className="row">
-            {list && preview && (
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  setPreview(null);
-                  setPicked(null);
-                  setFailed(null);
-                }}
-              >
-                {t('plugins.list.back')}
-              </Button>
-            )}
-            {(!list || preview) && (
-              <Button variant="primary" type="submit" busy={busy}>
-                {t(only ? 'plugins.package.connect' : preview ? 'plugins.github.add' : 'plugins.github.read')}
-              </Button>
-            )}
-          </div>
+        <div className="row spread vault-foot">
+          {preview && !start ? (
+            <Button
+              variant="quiet"
+              disabled={busy}
+              onClick={() => {
+                setPreview(null);
+                setPicked(null);
+                setFailed(null);
+              }}
+            >
+              {t(list ? 'plugins.list.back' : 'plugins.program.back')}
+            </Button>
+          ) : (
+            <Button variant="quiet" onClick={onClose} disabled={busy}>
+              {t('common.cancel')}
+            </Button>
+          )}
+          {(!list || preview) && (
+            <Button variant="primary" type="submit" busy={busy}>
+              {only
+                ? t('plugins.package.connect')
+                : preview
+                  ? t('plugins.tools.add', { name: preview.name })
+                  : t('plugins.github.read')}
+            </Button>
+          )}
         </div>
       </form>
     </Dialog>
@@ -265,39 +295,15 @@ function PluginList({
   );
 }
 
-// `picked`: it was opened from a list, whose button is gone, so the focus goes to its name.
-function Preview({
-  preview,
-  only,
-  picked,
-  listed,
-}: {
-  preview: GitHubPreview;
-  only: boolean;
-  picked: boolean;
-  listed: boolean;
-}) {
+// What the package brings: its skills and the servers it names.
+function Preview({ preview, only, listed }: { preview: GitHubPreview; only: boolean; listed: boolean }) {
   const { t } = useTranslation();
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (picked) heading.current?.focus();
-  }, [picked]);
   return (
-    <section className="stack-8" aria-live="polite">
-      <h3 ref={heading} tabIndex={-1}>
-        <bdi>{preview.name}</bdi>
-      </h3>
-      <p className="supporting">
-        <Trans
-          i18nKey="plugins.github.at"
-          values={{ publisher: preview.publisher, commit: preview.commit.slice(0, 7) }}
-          components={{ name: <bdi />, commit: <code /> }}
-        />
-      </p>
+    <AddStep>
       {preview.servers.length > 0 && preview.skills.length > 0 && (
-        <h4 className="label">{t('plugins.skillCount', { count: preview.skills.length })}</h4>
+        <h3 className="label">{t('plugins.skillCount', { count: preview.skills.length })}</h3>
       )}
-      <ul className="list" hidden={preview.skills.length === 0}>
+      <ul className="card list package-list" hidden={preview.skills.length === 0}>
         {preview.skills.map((skill) => (
           <li key={skill.name}>
             <span className="stack-4 grow">
@@ -314,8 +320,8 @@ function Preview({
       </ul>
       {preview.servers.length > 0 && (
         <>
-          <h4 className="label">{t('plugins.serverCount', { count: preview.servers.length })}</h4>
-          <ul className="list">
+          <h3 className="label">{t('plugins.serverCount', { count: preview.servers.length })}</h3>
+          <ul className="card list package-list">
             {preview.servers.map((server) => (
               <li key={serverKey(server)}>
                 <span className="stack-4 grow">
@@ -352,6 +358,6 @@ function Preview({
           <p>{t(listed ? 'plugins.catalog.read' : 'plugins.github.notReviewed')}</p>
         </Notice>
       )}
-    </section>
+    </AddStep>
   );
 }
