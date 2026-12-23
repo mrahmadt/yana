@@ -6003,6 +6003,31 @@ a.file-card:hover {
   gap: var(--space-8);
 }
 
+/* What a press would pay, as the page shows it: the total leads. */
+.pay-facts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pay-facts dt {
+  color: var(--color-ink-muted);
+  font-size: var(--text-supporting-size);
+  line-height: var(--text-supporting-line-height);
+}
+
+.pay-facts dd {
+  margin: 0;
+}
+
+.pay-facts .pay-total {
+  font-size: var(--text-section-title-size);
+  font-weight: var(--text-section-title-weight);
+  line-height: var(--text-section-title-line-height);
+}
+
 /* The answer on its way keeps its look and words, with a spinner (Clarity: a busy control keeps its variant). */
 .approval-card .button.primary[aria-busy="true"]:disabled {
   --fill: var(--button-primary-rest-fill);

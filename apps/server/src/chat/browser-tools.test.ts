@@ -334,6 +334,73 @@ describe('browser tools', () => {
     expect(read.output).toMatchObject({ browser: expect.stringContaining('restarted') });
   });
 
+  describe('a press that pays', () => {
+    const payment = {
+      url: 'https://www.example.com/pay',
+      button: 'Pay',
+      total: { shown: '$9.00', thousandths: 9000, currency: 'USD' },
+    };
+    const stopped = page({ ok: false, error: 'This press pays', completed: 0, uncertain: false, payment });
+    const steps = [{ kind: 'click', ref: 'e1' }];
+    // As the chat does: the card first, then the run, then what it gave.
+    const setupPay = (answers: Parameters<typeof setup>[0]) => {
+      const all = setup(answers);
+      const act = async (name: string, input: unknown) => {
+        const outcome = await all.call(name, input);
+        all.tools[name]?.completed?.(outcome);
+        return outcome;
+      };
+      return { ...all, act, ask: () => all.tools.browser_pay?.approval?.({ reason: 'A mug' }) ?? null };
+    };
+
+    it('is stopped, asks with what the page shows, and one allow is one press', async () => {
+      const { act, ask, sent } = setupPay([{ answer: stopped }, { answer: page({ completed: 1 }) }]);
+      const outcome = await act('browser_act', { steps: [{ ...steps[0], pay: payment }] });
+      // The model cannot allow a press itself.
+      expect(sent[0]).toEqual({ tool: 'act', steps });
+      expect(outcome).toMatchObject({ status: 'done', summary: 'Stopped before “Pay”, which pays' });
+      expect(ask()).toEqual({
+        action: 'pay $9.00 on example.com',
+        payAsk: { host: 'example.com', button: 'Pay', total: '$9.00', reason: 'A mug' },
+        as: 'browser_pay:example.com',
+      });
+      const [paid, again] = await Promise.all([
+        act('browser_pay', { reason: 'A mug' }),
+        act('browser_pay', { reason: 'A mug' }),
+      ]);
+      expect(paid.summary).toBe('Pressed “Pay” on example.com · $9.00 allowed by you');
+      expect(again.status).toBe('failed');
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toEqual({ tool: 'act', steps: [{ ...steps[0], pay: payment }] });
+      expect(ask()).toBeNull();
+    });
+
+    it('called together with the press that finds it, nothing is pressed: no card was shown', async () => {
+      const { act, ask, sent } = setupPay([{ answer: stopped }, { answer: page({ completed: 1 }) }]);
+      expect(ask()).toBeNull();
+      const [, paid] = await Promise.all([act('browser_act', { steps }), act('browser_pay', { reason: 'A mug' })]);
+      expect(paid.status).toBe('failed');
+      expect(sent).toHaveLength(1);
+    });
+
+    it('a page that changed after the allow is not pressed, and is asked anew with its new total', async () => {
+      const dearer = { ...payment, total: { shown: '$90.00', thousandths: 90_000, currency: 'USD' } };
+      const { act, ask } = setupPay([{ answer: stopped }, { answer: { ...stopped, payment: dearer } }]);
+      await act('browser_act', { steps });
+      ask();
+      const paid = await act('browser_pay', { reason: 'A mug' });
+      expect(paid.summary).toBe('Didn’t pay on example.com: the page changed after you allowed it');
+      expect(ask()?.payAsk?.total).toBe('$90.00');
+    });
+
+    it('another act or page forgets the waiting press', async () => {
+      const { act, ask } = setupPay([{ answer: stopped }, { answer: page({ completed: 1 }) }]);
+      await act('browser_act', { steps });
+      await act('browser_act', { steps });
+      expect(ask()).toBeNull();
+    });
+  });
+
   it('browser_tabs lists, switches and closes tabs', async () => {
     const tabs = [
       { id: 'AAAA1111', title: 'Inbox', url: 'https://mail.example/', front: true },
