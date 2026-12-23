@@ -106,6 +106,7 @@ import {
 } from '../files/files';
 import { CannotSee, FileNotices, showsCannotSee } from '../files/notices';
 import { formatDate } from '../i18n/format';
+import { PutInBox } from '../plugins/put-in-box';
 import { AboutYouCard } from './about-you-card';
 import { ApprovalCard, Approvals } from './approval-card';
 import { CardAskCard } from './card-ask-card';
@@ -607,6 +608,9 @@ export function ChatView({
         : null,
     [chat.chatId, writingId, writingAttempt],
   );
+  const putInBox = useCallback((text: string) => {
+    setDraft((old) => (old.trim() ? `${old.trimEnd()}\n${text}` : text));
+  }, []);
   // Reply to another assistant's answer: its name goes at the start of the message, in place of another.
   const replyTo = useMemo(
     () =>
@@ -774,147 +778,153 @@ export function ChatView({
                 <ChatAssistant.Provider value={assistant?.id ?? null}>
                   <ReplyTo.Provider value={replyTo}>
                     <AnswerNow.Provider value={answerNow}>
-                      <PictureAddresses.Provider value={pictures}>
-                        <ol ref={followList} className="chat-messages">
-                          {chat.messages.flatMap((message) => [
-                            <li
-                              key={message.id}
-                              data-id={message.id}
-                              className={`message ${message.role}${message.seq === found?.seq ? ' found' : ''}`}
-                            >
-                              {message.role === 'user' ? (
-                                <>
-                                  {message.quote && (
-                                    <Quote
-                                      label={t('groups.quoteOf', { name: writerName(message.quote.assistantId) })}
-                                      text={message.quote.text}
-                                    />
-                                  )}
-                                  {message.files && <MessageFiles files={message.files} onOpen={setPreviewing} />}
-                                  {message.text !== '' && (
-                                    <div className="bubble">
-                                      <p dir={dirOf(message.text)}>{message.text}</p>
-                                    </div>
-                                  )}
-                                  {message.delivery && !group && (
-                                    <p className="message-note">
-                                      {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
-                                    </p>
-                                  )}
-                                  {message.delivery === 'waiting' && group && writing && (
-                                    <p className="message-note">
-                                      {t('groups.waiting', { name: writerName(writing.assistantId) })}
-                                    </p>
-                                  )}
-                                  {message.chosen && chosenNote(message.chosen)}
-                                </>
-                              ) : (
-                                <>
-                                  {group && (
-                                    <p className="reply-writer">
-                                      {group.members
-                                        .filter((member) => member.id === message.assistantId)
-                                        .map((member) => (
-                                          <AssistantMark
-                                            key={member.id}
-                                            assistant={{
-                                              ...member,
-                                              newest: message.status === 'streaming' ? message : null,
-                                            }}
-                                            size="small"
-                                          />
-                                        ))}
-                                      <bdi>{writerName(message.assistantId)}</bdi>
-                                    </p>
-                                  )}
-                                  {/* In a group, a reply's lines link to the pages of the member that wrote it. */}
-                                  <ChatAssistant.Provider
-                                    value={
-                                      group
-                                        ? (group.members.find((member) => member.id === message.assistantId)?.id ??
-                                          null)
-                                        : (assistant?.id ?? null)
-                                    }
-                                  >
-                                    <Reply
-                                      message={message}
-                                      name={group ? writerName(message.assistantId) : ownerName}
-                                      current={message === newest && !onItsWay}
-                                      onRetry={
-                                        (group ? retryable(message) : message === newest) && !chat.busy
-                                          ? () => void chat.retry(message)
-                                          : undefined
+                      <PutInBox.Provider value={putInBox}>
+                        <PictureAddresses.Provider value={pictures}>
+                          <ol ref={followList} className="chat-messages">
+                            {chat.messages.flatMap((message) => [
+                              <li
+                                key={message.id}
+                                data-id={message.id}
+                                className={`message ${message.role}${message.seq === found?.seq ? ' found' : ''}`}
+                              >
+                                {message.role === 'user' ? (
+                                  <>
+                                    {message.quote && (
+                                      <Quote
+                                        label={t('groups.quoteOf', { name: writerName(message.quote.assistantId) })}
+                                        text={message.quote.text}
+                                      />
+                                    )}
+                                    {message.files && <MessageFiles files={message.files} onOpen={setPreviewing} />}
+                                    {message.text !== '' && (
+                                      <div className="bubble">
+                                        <p dir={dirOf(message.text)}>{message.text}</p>
+                                      </div>
+                                    )}
+                                    {message.delivery && !group && (
+                                      <p className="message-note">
+                                        {message.delivery === 'joined' ? t('chat.joined') : t('chat.waiting')}
+                                      </p>
+                                    )}
+                                    {message.delivery === 'waiting' && group && writing && (
+                                      <p className="message-note">
+                                        {t('groups.waiting', { name: writerName(writing.assistantId) })}
+                                      </p>
+                                    )}
+                                    {message.chosen && chosenNote(message.chosen)}
+                                  </>
+                                ) : (
+                                  <>
+                                    {group && (
+                                      <p className="reply-writer">
+                                        {group.members
+                                          .filter((member) => member.id === message.assistantId)
+                                          .map((member) => (
+                                            <AssistantMark
+                                              key={member.id}
+                                              assistant={{
+                                                ...member,
+                                                newest: message.status === 'streaming' ? message : null,
+                                              }}
+                                              size="small"
+                                            />
+                                          ))}
+                                        <bdi>{writerName(message.assistantId)}</bdi>
+                                      </p>
+                                    )}
+                                    {/* In a group, a reply's lines link to the pages of the member that wrote it. */}
+                                    <ChatAssistant.Provider
+                                      value={
+                                        group
+                                          ? (group.members.find((member) => member.id === message.assistantId)?.id ??
+                                            null)
+                                          : (assistant?.id ?? null)
                                       }
-                                      onKeepGoing={
-                                        message === newest && message.continuable
-                                          ? () => void chat.keepGoing(message)
-                                          : undefined
-                                      }
-                                      busy={chat.busy}
-                                      onSnooze={(choice) => chat.snooze(message, choice)}
-                                    />
-                                  </ChatAssistant.Provider>
-                                  {message.id === lastReply && <p className="message-note">{t('groups.lastReply')}</p>}
-                                  {message.status !== 'streaming' &&
-                                    message.tools.some((call) => call.name === 'ask_assistant') &&
-                                    chat.chatId && <AskCost chatId={chat.chatId} message={message} />}
-                                  {/* A background ask's end: its answer is folded in its line, which has its own links. */}
-                                  {message.routine?.kind !== 'answered' && message.routine?.kind !== 'job' && (
-                                    <ReplyActions
-                                      message={message}
-                                      scope={group ? null : { userId: me.user.id, spaceId }}
-                                      savedId={saved ? (saved.get(message.id) ?? null) : undefined}
-                                      timeZone={me.user.timeZone ?? undefined}
-                                      readAloud={!group && me.readAloud.mode !== 'off' ? readAloud : null}
-                                      announce={setAnnounce}
-                                      reply={
-                                        group && {
-                                          label: replyToLabel(message.assistantId),
-                                          start: () => {
-                                            setReplyingTo(message);
-                                            box.current?.focus();
-                                          },
+                                    >
+                                      <Reply
+                                        message={message}
+                                        name={group ? writerName(message.assistantId) : ownerName}
+                                        current={message === newest && !onItsWay}
+                                        onRetry={
+                                          (group ? retryable(message) : message === newest) && !chat.busy
+                                            ? () => void chat.retry(message)
+                                            : undefined
                                         }
-                                      }
-                                    />
-                                  )}
-                                </>
-                              )}
-                            </li>,
-                            ...(chat.summary?.throughSeq === message.seq
-                              ? [
-                                  <li key="summary" className="chat-divider">
-                                    {group ? t('groups.summarized') : t('chat.summarized', { name: ownerName })}
-                                  </li>,
-                                ]
-                              : []),
-                          ])}
-                          {onItsWay && (
-                            <li className="message user">
-                              {onItsWay.quote && (
-                                <Quote
-                                  label={t('groups.quoteOf', { name: writerName(onItsWay.quote.assistantId) })}
-                                  text={onItsWay.quote.text}
-                                />
-                              )}
-                              <MessageFiles files={onItsWay.files} />
-                              {onItsWay.text !== '' && (
-                                <div className="bubble">
-                                  <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
-                                </div>
-                              )}
-                              {choosing && <p className="message-note">{t('groups.choosing')}</p>}
-                            </li>
-                          )}
-                        </ol>
-                      </PictureAddresses.Provider>
+                                        onKeepGoing={
+                                          message === newest && message.continuable
+                                            ? () => void chat.keepGoing(message)
+                                            : undefined
+                                        }
+                                        busy={chat.busy}
+                                        onSnooze={(choice) => chat.snooze(message, choice)}
+                                      />
+                                    </ChatAssistant.Provider>
+                                    {message.id === lastReply && (
+                                      <p className="message-note">{t('groups.lastReply')}</p>
+                                    )}
+                                    {message.status !== 'streaming' &&
+                                      message.tools.some((call) => call.name === 'ask_assistant') &&
+                                      chat.chatId && <AskCost chatId={chat.chatId} message={message} />}
+                                    {/* A background ask's end: its answer is folded in its line, which has its own links. */}
+                                    {message.routine?.kind !== 'answered' && message.routine?.kind !== 'job' && (
+                                      <ReplyActions
+                                        message={message}
+                                        scope={group ? null : { userId: me.user.id, spaceId }}
+                                        savedId={saved ? (saved.get(message.id) ?? null) : undefined}
+                                        timeZone={me.user.timeZone ?? undefined}
+                                        readAloud={!group && me.readAloud.mode !== 'off' ? readAloud : null}
+                                        announce={setAnnounce}
+                                        reply={
+                                          group && {
+                                            label: replyToLabel(message.assistantId),
+                                            start: () => {
+                                              setReplyingTo(message);
+                                              box.current?.focus();
+                                            },
+                                          }
+                                        }
+                                      />
+                                    )}
+                                  </>
+                                )}
+                              </li>,
+                              ...(chat.summary?.throughSeq === message.seq
+                                ? [
+                                    <li key="summary" className="chat-divider">
+                                      {group ? t('groups.summarized') : t('chat.summarized', { name: ownerName })}
+                                    </li>,
+                                  ]
+                                : []),
+                            ])}
+                            {onItsWay && (
+                              <li className="message user">
+                                {onItsWay.quote && (
+                                  <Quote
+                                    label={t('groups.quoteOf', { name: writerName(onItsWay.quote.assistantId) })}
+                                    text={onItsWay.quote.text}
+                                  />
+                                )}
+                                <MessageFiles files={onItsWay.files} />
+                                {onItsWay.text !== '' && (
+                                  <div className="bubble">
+                                    <p dir={dirOf(onItsWay.text)}>{onItsWay.text}</p>
+                                  </div>
+                                )}
+                                {choosing && <p className="message-note">{t('groups.choosing')}</p>}
+                              </li>
+                            )}
+                          </ol>
+                        </PictureAddresses.Provider>
+                      </PutInBox.Provider>
                     </AnswerNow.Provider>
                   </ReplyTo.Provider>
                 </ChatAssistant.Provider>
               </Approvals.Provider>
             </OpenFile.Provider>
           )}
-          {chat.phase === 'ready' && assistant && <FileNotices assistant={assistant} onFileDeleted={chat.reload} />}
+          {chat.phase === 'ready' && owner && (
+            <FileNotices assistant={owner} group={Boolean(group)} onFileDeleted={chat.reload} />
+          )}
         </section>
         {behind && (
           <button
@@ -1338,6 +1348,7 @@ export function Reply({
               computer: { command: job.command, exitCode: job.exitCode, output: job.output, ended: job.ended },
             }}
           />
+          {job.waits && <li className="tool-line-query supporting">{t('chat.job.waits', { name })}</li>}
         </ul>
       )}
       {message.routine?.kind === 'work' && (

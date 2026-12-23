@@ -6127,6 +6127,12 @@ a.file-row-name:hover {
 .plugin-view-link {
   overflow-wrap: anywhere;
 }
+/* What a view's tool would be given, whole: a long one scrolls. */
+.plugin-view-detail {
+  max-block-size: 10rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
 
 /* A server tool's rule, beside it in its row. */
 .plugin-rule {

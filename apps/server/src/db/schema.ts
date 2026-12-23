@@ -971,9 +971,9 @@ export const fileNotices = pgTable(
     userId: text('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
-    assistantId: uuid('assistant_id')
-      .notNull()
-      .references(() => assistants.id, { onDelete: 'cascade' }),
+    // Whose files it is about: an assistant's, or a group's.
+    assistantId: uuid('assistant_id').references(() => assistants.id, { onDelete: 'cascade' }),
+    groupId: uuid('group_id').references(() => groups.id, { onDelete: 'cascade' }),
     kind: text('kind', { enum: ['storage', 'unused'] }).notNull(),
     fileIds: jsonb('file_ids').notNull().default(sql`'[]'::jsonb`),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -981,6 +981,8 @@ export const fileNotices = pgTable(
   },
   (table) => [
     uniqueIndex('file_notices_open_idx').on(table.assistantId, table.kind).where(sql`${table.closedAt} is null`),
+    uniqueIndex('file_notices_group_open_idx').on(table.groupId, table.kind).where(sql`${table.closedAt} is null`),
+    check('file_notices_one_owner', sql`(${table.assistantId} is null) <> (${table.groupId} is null)`),
   ],
 );
 
@@ -1304,6 +1306,10 @@ export const pluginTools = pgTable(
     leftOut: text('left_out'),
     // The address of its view on the server (`ui://…`), or null.
     view: text('view'),
+    // Who may call it, as the server says: an assistant, its views, or both.
+    callers: text('callers', { enum: ['both', 'assistant', 'views'] })
+      .notNull()
+      .default('both'),
   },
   (table) => [uniqueIndex('plugin_tools_plugin_name_idx').on(table.pluginId, table.name)],
 );
@@ -1337,6 +1343,8 @@ export const pluginViews = pgTable(
       .notNull()
       .references(() => pluginViewPages.id, { onDelete: 'cascade' }),
     tool: text('tool').notNull(),
+    // The account of the call, for the tools that the view calls. Without it, the view only shows.
+    accountId: uuid('account_id').references(() => pluginAccounts.id, { onDelete: 'set null' }),
     input: jsonb('input').$type<Record<string, unknown>>().notNull(),
     result: jsonb('result').$type<Record<string, unknown>>().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

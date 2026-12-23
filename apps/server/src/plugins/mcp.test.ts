@@ -146,6 +146,7 @@ describe('server tools', () => {
       hash,
       leftOut: null,
       view: null,
+      callers: 'both' as const,
     });
     const saved = [
       { name: 'a', description: 'a', hash: '1' },
