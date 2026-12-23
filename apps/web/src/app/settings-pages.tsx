@@ -1337,6 +1337,12 @@ export function EffortPage() {
   );
 }
 
+// What the admin runs on the server to change what computers reach, by what they reach now.
+const NETWORK_COMMAND = {
+  open: 'sudo ./scripts/restrict-computers.sh on',
+  restricted: 'sudo ./scripts/restrict-computers.sh off',
+};
+
 export function ComputerSettingsPage() {
   const { t } = useTranslation();
   const saved = useQuery({
@@ -1502,7 +1508,7 @@ export function ComputerSettingsPage() {
             <>
               <p className="supporting">{t('settings.computers.network.change')}</p>
               <p className="vault-mono" dir="ltr">
-                {`sudo ./scripts/restrict-computers.sh ${view.network.mode === 'open' ? 'on' : 'off'}`}
+                {NETWORK_COMMAND[view.network.mode]}
               </p>
             </>
           )}
