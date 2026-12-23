@@ -6386,38 +6386,46 @@ a.file-card:hover {
   padding-inline-start: var(--space-24);
 }
 
-.vault-fields {
+.card.vault-fields {
   display: flex;
   flex-direction: column;
   margin: 0;
+  padding-block: 0;
 }
 
+/* A label over its value, with the value's buttons beside both. */
 .vault-field {
   display: grid;
-  gap: var(--space-4);
-  padding-block: var(--space-8);
-  border-block-end: 1px solid var(--color-separator);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-8);
+  padding-block: var(--space-12);
 }
 
-@media (min-width: 40rem) {
-  .vault-field {
-    grid-template-columns: calc(4 * var(--space-48)) minmax(0, 1fr);
-    align-items: center;
-    gap: var(--space-16);
-  }
+.vault-field + .vault-field {
+  border-block-start: 1px solid var(--color-separator);
 }
 
 .vault-field dt {
   color: var(--color-ink-muted);
+  font-weight: var(--text-supporting-weight);
 }
 
 .vault-field dd {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-block-size: var(--control-height);
-  min-inline-size: 0;
   margin: 0;
+}
+
+.vault-field > dd:not(.vault-said) {
+  display: contents;
+}
+
+.vault-field .vault-value,
+.vault-field .vault-code-left {
+  grid-column: 1;
+}
+
+.vault-field .vault-actions {
+  grid-area: 1 / 2 / span 2;
 }
 
 .vault-value {
@@ -6445,16 +6453,95 @@ a.file-card:hover {
 }
 
 .vault-secret-input {
-  display: flex;
+  display: grid;
   align-items: center;
-  gap: var(--space-4);
+}
+
+/* The eye stands inside the box, after the value. */
+.vault-secret-input > * {
+  grid-area: 1 / 1;
+}
+
+.vault-secret-input > .input {
+  padding-inline-end: calc(var(--control-touch-target) + var(--space-4));
+}
+
+.vault-secret-input > .icon-button {
+  justify-self: end;
+}
+
+/* The fields that most items do without, behind one row that opens. */
+.vault-more {
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-card);
+}
+
+.vault-more-toggle {
+  display: flex;
+  inline-size: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.vault-more-toggle > svg {
+  flex: none;
+}
+
+@media (hover: hover) {
+  .vault-more-toggle:hover {
+    background: var(--color-subtle);
+  }
+}
+
+.vault-more-toggle:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-gap);
+}
+
+.vault-more-fields {
+  padding: var(--space-8) var(--space-16) var(--space-16);
+}
+
+.vault-promise {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.vault-promise > svg {
+  flex: none;
+  block-size: 1lh;
+}
+
+.page-tabs.vault-tabs {
+  justify-content: flex-start;
+  padding-inline: 0;
+  border-block-end: 1px solid var(--color-separator);
+}
+
+.vault-tabs > .page-tab > svg {
+  display: inline;
+}
+
+.vault-tabs > .page-tab > .page-tab-count {
+  display: inline;
 }
 
 .dialog .vault-foot {
   position: sticky;
   inset-block-end: calc(-1 * var(--space-24));
   margin-block-end: calc(-1 * var(--space-24));
-  padding-block: var(--space-12) var(--space-24);
+  /* A little wider than the fields, whose edges would show beside it. */
+  margin-inline: calc(-1 * var(--space-4));
+  padding: var(--space-12) var(--space-4) var(--space-24);
   border-block-start: 1px solid var(--color-separator);
   background: var(--color-panel);
 }
@@ -6472,18 +6559,44 @@ a.file-card:hover {
   }
 }
 
-/* The spending limit and its button; the button goes under it on a phone. */
+/* The spending limit: what is spent, large, with its button; then how much of it is used. */
 .card.pay-limit {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-16);
+  gap: var(--space-12) var(--space-16);
 }
 
-.pay-limit > :first-child {
-  flex: 1 1 calc(5 * var(--space-48));
-  min-inline-size: 0;
+.pay-limit > .pay-meter,
+.pay-limit > .pay-rule {
+  grid-column: 1 / -1;
+}
+
+.pay-limit > .button {
+  grid-area: 1 / 2;
+}
+
+.pay-used {
+  font-size: var(--text-page-title-size);
+  font-weight: var(--text-page-title-weight);
+  line-height: var(--text-page-title-line-height);
+  font-variant-numeric: tabular-nums;
+}
+
+.pay-total {
+  white-space: nowrap;
+  color: var(--color-ink-muted);
+}
+
+.pay-nobody {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--space-32);
+  block-size: var(--space-32);
+  border-radius: var(--radius-control);
+  background: var(--color-subtle);
+  color: var(--color-ink-muted);
 }
 
 .note-meter.pay-meter {
@@ -6547,28 +6660,39 @@ a.file-card:hover {
   align-items: center;
 }
 
-.vault-who {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.vault-who-item {
+.card.vault-who {
   display: flex;
   align-items: center;
-  gap: var(--space-8);
-  padding-block: var(--space-4);
-  padding-inline: var(--space-4) var(--space-12);
-  border: 1px solid var(--color-separator);
-  border-radius: var(--control-height);
+  gap: var(--space-12);
 }
 
-.vault-who-item.off {
-  border-style: dashed;
-  background: var(--color-subtle);
+.vault-who > svg {
+  flex: none;
+  color: var(--color-ink-muted);
+}
+
+.vault-who > .stack-4 {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+/* On a phone the title keeps its line with the buttons: the kind is said in the words under it. */
+@media (max-width: 47.99rem) {
+  .vault-page .page-start > .vault-icon {
+    display: none;
+  }
+
+  .vault-page .page-start h1 {
+    flex-basis: 0;
+  }
+
+  .vault-edit-word {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .vault-except .check {
@@ -6585,21 +6709,23 @@ a.file-card:hover {
   flex: 1;
 }
 
-.vault-always {
-  margin-block-start: var(--space-8);
-}
-
 .vault-always-text {
   flex: 1;
   min-inline-size: 0;
 }
 
-.list.vault-history > li {
-  align-items: baseline;
+.card.vault-history {
+  padding: 0 var(--space-16);
+}
+
+.vault-history-icon {
+  flex: none;
+  color: var(--color-ink-muted);
 }
 
 .vault-field > .vault-said {
   grid-column: 1 / -1;
+  margin-block-start: var(--space-8);
 }
 
 .vault-pair.one {

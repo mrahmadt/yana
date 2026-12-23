@@ -19,7 +19,7 @@ import { api, errorText } from '../api';
 import { Dialog } from '../components/overlay';
 import { Button, Field, Notice } from '../components/ui';
 import { ExpiresField } from './vault-copy';
-import { Detail, NO_FILL, SecretDetail } from './vault-parts';
+import { Detail, KindTile, MoreOptions, NO_FILL, SecretDetail, useName, VaultPromise } from './vault-parts';
 
 // Cards and contacts. A card's number and security code are sealed; a contact is not secret, as a shop's form asks for
 // it in the open.
@@ -338,19 +338,12 @@ export function CardForm({
     <Dialog
       open
       busy={form.busy}
+      icon={<KindTile kind="card" />}
       title={item ? t('vault.form.editTitle', { title: item.title }) : t('vault.card.addTitle')}
       onClose={onClose}
     >
       <form className="stack vault-form" onSubmit={submit} noValidate autoComplete="off">
         {form.failed && <Notice tone="error">{form.failed}</Notice>}
-        <TextField
-          id={id('title')}
-          label={t('vault.form.title')}
-          hint={t('vault.card.titleHint')}
-          problem={problem('title')}
-          value={draft.title}
-          onChange={(title) => set({ title })}
-        />
         <TextField
           id={id('number')}
           label={item ? t('vault.card.numberKeep') : t('vault.card.number')}
@@ -409,24 +402,35 @@ export function CardForm({
           </label>
         )}
         <TextField id={id('name')} label={t('vault.card.name')} value={draft.name} onChange={(name) => set({ name })} />
-        <Field label={t('vault.card.contact')} hint={contacts.length ? undefined : t('vault.card.contactNone')}>
-          {(props) => (
-            <select
-              {...props}
-              className="select"
-              value={draft.contactId}
-              onChange={(event) => set({ contactId: event.target.value })}
-            >
-              <option value="">{t('vault.card.noContact')}</option>
-              {contacts.map((one) => (
-                <option key={one.id} value={one.id}>
-                  {one.title} · {one.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-        <Note value={draft.note} onChange={(note) => set({ note })} />
+        <TextField
+          id={id('title')}
+          label={t('vault.form.title')}
+          hint={t('vault.card.titleHint')}
+          problem={problem('title')}
+          value={draft.title}
+          onChange={(title) => set({ title })}
+        />
+        <MoreOptions what={t('vault.card.more')} startOpen={Boolean(item?.contactId || item?.note)}>
+          <Field label={t('vault.card.contact')} hint={contacts.length ? undefined : t('vault.card.contactNone')}>
+            {(props) => (
+              <select
+                {...props}
+                className="select"
+                value={draft.contactId}
+                onChange={(event) => set({ contactId: event.target.value })}
+              >
+                <option value="">{t('vault.card.noContact')}</option>
+                {contacts.map((one) => (
+                  <option key={one.id} value={one.id}>
+                    {one.title} · {one.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Note value={draft.note} onChange={(note) => set({ note })} />
+        </MoreOptions>
+        <VaultPromise>{t('vault.card.promise')}</VaultPromise>
         <Foot busy={form.busy} onClose={onClose} />
       </form>
     </Dialog>
@@ -448,7 +452,6 @@ export function ContactForm({
   const countries = useCountries();
   const [expires, setExpires] = useState(item?.expires ?? '');
   const form = useForm({
-    title: item?.title ?? '',
     note: item?.note ?? '',
     name: item?.name ?? '',
     email: item?.email ?? '',
@@ -462,11 +465,12 @@ export function ContactForm({
   });
   const save = useSave(path, spaceId, item);
   const { draft, set, problems, id } = form;
+  const name = useName(item, draft.name.trim());
   const problem = (field: keyof VaultProblems) => (problems[field] ? t(`vault.problems.${problems[field]}`) : null);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const body: ContactInput = { ...draft };
+    const body: ContactInput = { ...draft, title: name.saved };
     const found = contactProblems(ContactInputSchema.parse(body));
     form.setProblems(found);
     form.setFailed(null);
@@ -490,7 +494,7 @@ export function ContactForm({
     <TextField
       id={id(field)}
       label={label}
-      problem={field === 'title' || field === 'name' || field === 'email' || field === 'phone' ? problem(field) : null}
+      problem={field === 'name' || field === 'email' || field === 'phone' ? problem(field) : null}
       value={draft[field]}
       onChange={(value) => set({ [field]: value })}
       input={input}
@@ -506,50 +510,60 @@ export function ContactForm({
     <Dialog
       open
       busy={form.busy}
+      icon={<KindTile kind="contact" />}
       title={item ? t('vault.form.editTitle', { title: item.title }) : t('vault.contact.addTitle')}
       onClose={onClose}
     >
       <form className="stack vault-form" onSubmit={submit} noValidate autoComplete="off">
         {form.failed && <Notice tone="error">{form.failed}</Notice>}
-        <TextField
-          id={id('title')}
-          label={t('vault.form.title')}
-          hint={t('vault.contact.titleHint')}
-          problem={problem('title')}
-          value={draft.title}
-          onChange={(title) => set({ title })}
-        />
         {text('name', t('vault.contact.name'))}
         <div className="vault-two">
           {text('email', optional(t('vault.contact.email')), { type: 'email', dir: 'ltr', inputMode: 'email' })}
           {text('phone', optional(t('vault.contact.phone')), { type: 'tel', dir: 'ltr', inputMode: 'tel' })}
         </div>
-        <Field label={t('vault.contact.country')}>
-          {(props) => (
-            <select
-              {...props}
-              className="select"
-              value={draft.country}
-              onChange={(event) => set({ country: event.target.value })}
-            >
-              <option value="">{t('vault.contact.noCountry')}</option>
-              {countries.map((one) => (
-                <option key={one.code} value={one.code}>
-                  {one.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
         {text('street', t('vault.contact.street'))}
-        {text('street2', optional(t('vault.contact.street2')))}
         <div className="vault-two">
           {text('city', t('vault.contact.city'))}
-          {text('postal', t('vault.contact.postal'), { dir: 'ltr' })}
+          {text('region', optional(t('vault.contact.region')))}
         </div>
-        {text('region', optional(t('vault.contact.region')))}
-        <Note value={draft.note} onChange={(note) => set({ note })} />
-        <ExpiresField value={expires} onChange={setExpires} />
+        <div className="vault-two">
+          {text('postal', t('vault.contact.postal'), { dir: 'ltr' })}
+          <Field label={t('vault.contact.country')}>
+            {(props) => (
+              <select
+                {...props}
+                className="select"
+                value={draft.country}
+                onChange={(event) => set({ country: event.target.value })}
+              >
+                <option value="">{t('vault.contact.noCountry')}</option>
+                {countries.map((one) => (
+                  <option key={one.code} value={one.code}>
+                    {one.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        </div>
+        <TextField
+          id={id('title')}
+          label={t('vault.form.title')}
+          hint={t('vault.contact.titleHint')}
+          problem={problem('title')}
+          value={name.shown}
+          onChange={name.set}
+          input={{ placeholder: name.saved || t('vault.contact.titleFrom') }}
+        />
+        <MoreOptions
+          what={t('vault.contact.more')}
+          startOpen={Boolean(item && (item.street2 || item.note || item.expires))}
+        >
+          {text('street2', t('vault.contact.street2'))}
+          <Note value={draft.note} onChange={(note) => set({ note })} />
+          <ExpiresField value={expires} onChange={setExpires} />
+        </MoreOptions>
+        <VaultPromise open>{t('vault.contact.promise')}</VaultPromise>
         <Foot busy={form.busy} onClose={onClose} />
       </form>
     </Dialog>
