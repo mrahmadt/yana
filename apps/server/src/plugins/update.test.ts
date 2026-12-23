@@ -51,3 +51,13 @@ it('says what a newer version changes, and nothing of what stays', () => {
     ['left', 'gone'],
   ]);
 });
+
+it('shows a program that a newer version runs in another way', () => {
+  const server = (text: string) => ({
+    name: 'notes',
+    program: { runner: 'npx' as const, package: 'notes', args: [], text },
+  });
+  const of = (text: string) => ({ skills: [], servers: [server(text)] });
+  expect(packageChanges(of('a'), of('a')).servers).toEqual([]);
+  expect(packageChanges(of('a'), of('b')).servers).toEqual([{ server: server('b'), change: 'changed' }]);
+});

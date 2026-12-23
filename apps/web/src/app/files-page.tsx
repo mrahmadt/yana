@@ -15,6 +15,7 @@ import { api, errorText } from '../api';
 import { runLimited } from '../chat/drafts';
 import { listenToChats } from '../chat/events';
 import { fileRemoved } from '../chat/removed-files';
+import { FilterChips } from '../components/filter-chips';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, Dialog, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
@@ -30,7 +31,7 @@ import {
   uploadFile,
   viewAddress,
 } from '../files/files';
-import { formatBytes, formatDate, formatNumber } from '../i18n/format';
+import { formatBytes, formatDate } from '../i18n/format';
 import { useGroups } from './data';
 
 // The folders of a list of files, by name, with how many files each holds.
@@ -549,32 +550,20 @@ export function FolderChips({
   onChoose: (folder: string | null) => void;
 }) {
   const { t } = useTranslation();
-  const chip = (folder: string | null, label: string, count: number) => {
-    const on = chosen === folder;
-    return (
-      <button
-        key={folder ?? ''}
-        type="button"
-        className={`folder-chip ${on ? 'on' : ''}`}
-        aria-pressed={on}
-        title={label}
-        onClick={() => onChoose(folder)}
-      >
-        {folder !== null && <Folder size={16} className="folder-chip-icon" aria-hidden="true" />}
-        <bdi className="folder-chip-name">{label}</bdi>
-        <span className="folder-chip-count" aria-hidden="true">
-          {formatNumber(count)}
-        </span>
-        <span className="visually-hidden">{t('files.folderCount', { count })}</span>
-      </button>
-    );
-  };
+  const chip = (folder: string | null, label: string, count: number) => ({
+    id: folder,
+    label,
+    count,
+    countWords: t('files.folderCount', { count }),
+    icon: folder !== null && <Folder size={16} className="filter-chip-icon" aria-hidden="true" />,
+  });
   return (
-    <fieldset className="folder-chips plain-fieldset">
-      <legend className="visually-hidden">{t('files.folders')}</legend>
-      {chip(null, t('files.allFiles'), total)}
-      {folders.map((folder) => chip(folder.name, folder.name, folder.count))}
-    </fieldset>
+    <FilterChips
+      label={t('files.folders')}
+      chips={[chip(null, t('files.allFiles'), total), ...folders.map((item) => chip(item.name, item.name, item.count))]}
+      chosen={chosen}
+      onChoose={onChoose}
+    />
   );
 }
 

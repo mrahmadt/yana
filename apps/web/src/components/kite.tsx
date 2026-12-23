@@ -6,6 +6,7 @@ import outlineUrl from '../../../../brand/motion/working-outline.svg?url';
 import outlineStillUrl from '../../../../brand/motion/working-outline-still.svg?url';
 import { MOTION, type MotionState, motionSvg, OUTLINE, TILE_CORNER } from '../../../../brand/src/motion.mjs';
 import { i18n } from '../i18n';
+import { formatNumber } from '../i18n/format';
 import type en from '../locales/en.json';
 import { Button } from './ui';
 
@@ -128,6 +129,35 @@ export function AssistantMark({
           style={{ inset: outlineSpread, width: `${OUTLINE.box}%`, height: `${OUTLINE.box}%` }}
         />
       )}
+    </span>
+  );
+}
+
+// Several assistants in little room, as who uses a thing: up to three marks over one another, then how many more.
+export function AssistantStack({
+  assistants,
+}: {
+  assistants: Pick<AssistantView, 'id' | 'name' | 'kite' | 'photo'>[];
+}) {
+  const names = assistants.map((one) => one.name).join(i18n.t('sidebar.listSeparator'));
+  const more = assistants.length - 3;
+  return (
+    <span className="assistant-stack" title={names}>
+      {assistants
+        .slice(0, 3)
+        .map((one) =>
+          one.photo ? (
+            <img key={one.id} src={one.photo} alt="" />
+          ) : (
+            <Kite key={one.id} kite={one.kite} id={one.id} size="small" />
+          ),
+        )}
+      {more > 0 && (
+        <span className="supporting" aria-hidden="true">
+          +{formatNumber(more)}
+        </span>
+      )}
+      <span className="visually-hidden">{names}</span>
     </span>
   );
 }

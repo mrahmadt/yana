@@ -1909,12 +1909,12 @@
     "title": "Activity",
     "result": "Result",
     "status": {
-      "all": "All results",
-      "failed": "Failed",
-      "active": "Running or waiting",
-      "reported": "Reported or sent",
+      "all": "All",
+      "failed": "Problems",
+      "active": "Running",
+      "reported": "Reported",
       "quiet": "Nothing to report",
-      "other": "Skipped or stopped"
+      "other": "Skipped"
     },
     "period": "Period",
     "days": {
@@ -1922,9 +1922,8 @@
       "7": "Last 7 days",
       "30": "Last 30 days"
     },
-    "search": "Search",
-    "clearSearch": "Clear search",
-    "limit": "Runs of your routines in this space. Each routine keeps its last 20 runs.",
+    "search": "Search activity",
+    "limit": "Each routine keeps its last 20 runs.",
     "empty": "No runs in this period",
     "emptyHint": "When your routines run, each run shows here with its result.",
     "noMatches": "No runs match",
@@ -1933,10 +1932,15 @@
     "loadFailed": "Couldn’t load activity.",
     "running": "Running",
     "waiting": "Waiting for the AI service",
-    "line": "{{result}} · {{when}} · {{assistant}}",
-    "open": "Open History of {{name}}",
     "loading": "Loading activity…",
-    "nextTry": "Next try {{at}}"
+    "nextTry": "Next try {{at}}",
+    "intro": "What your routines did, newest first.",
+    "searchHint": "A routine or an assistant",
+    "closeSearch": "Close search",
+    "problem": "<name>{{name}}</name> failed {{when}}.",
+    "workedSince": "It has worked since then.",
+    "showProblems": "Show problems",
+    "yesterday": "Yesterday"
   },
   "shell": {
     "loadFailed": "Yana could not load your account.",
@@ -2096,11 +2100,9 @@
     "output": "Output",
     "cost": "Estimated cost",
     "partialCost": "Partial estimate",
-    "api": "API keys",
-    "plans": "Plans",
     "noPrice": "No price",
     "lessThan": "Less than {{amount}}",
-    "rates": "Estimates are in USD. Plan estimates use token prices, not subscription fees.",
+    "rates": "Estimates are in USD.",
     "unpriced_one": "{{amount}} call has no price. Its tokens still count.",
     "unpriced_other": "{{amount}} calls have no price. Their tokens still count.",
     "group": "Group usage by",
@@ -2110,14 +2112,7 @@
       "people": "People",
       "assistants": "Assistants"
     },
-    "subject": {
-      "models": "Model",
-      "activity": "Activity",
-      "people": "Person",
-      "assistants": "Assistant"
-    },
     "tokenHeading": "Tokens",
-    "costHeading": "Est. cost",
     "partial": "Partial",
     "missingCount": "—",
     "countUnavailable": "Not reported",
@@ -2149,12 +2144,24 @@
     "priceRule": "Yana prices each call separately, including rates for cached tokens and long inputs. It adds the estimates before rounding, so the displayed rows can differ from the total by a cent.",
     "chatgptRule": "ChatGPT uses the matching model’s OpenAI API price. GitHub Copilot uses its own catalog price. These amounts let you compare plans with API keys.",
     "exceptions": "Your bill may differ. Estimates exclude subscription fees, discounts and separate tool charges.",
-    "earlier": "For calls made before Yana saved prices, the estimate uses the first available prices after the update. Later price changes don’t affect it."
+    "earlier": "For calls made before Yana saved prices, the estimate uses the first available prices after the update. Later price changes don’t affect it.",
+    "intro": "What {{name}}’s assistants used.",
+    "introServer": "What everyone on this server used.",
+    "perDay": "About {{amount}} a day",
+    "split": "{{api}} with API keys, {{plans}} with plans.",
+    "planRates": "Plan estimates use token prices, not subscription fees.",
+    "chart": {
+      "day": "Use for each day from {{from}} to today. The most was {{amount}} on {{day}}.",
+      "month": "Use for each month from {{from}} to now. The most was {{amount}} in {{day}}.",
+      "now": {
+        "day": "Today",
+        "month": "This month"
+      }
+    }
   },
   "vault": {
     "title": "Vault",
-    "intro": "Keys, logins, cards and details that {{name}}’s assistants can use for you without seeing them. Only you can see this vault.",
-    "notYet": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number.",
+    "intro": "Locked away for {{name}}. Assistants can use an item without seeing its secret.",
     "add": "Add",
     "loading": "Loading the vault…",
     "loadFailed": "Couldn’t load the vault. Check your connection and try again.",
@@ -2198,7 +2205,7 @@
     "searchHint": "Title, address, user name or note",
     "clearSearch": "Clear the search",
     "noMatches": "No items match",
-    "noMatchesHint": "Try another word.",
+    "noMatchesHint": "Try another word, or choose All.",
     "keyDetail": "{{address}} · ••••{{hint}}",
     "more": "More actions for {{title}}",
     "edit": "Edit",
@@ -2225,9 +2232,10 @@
     "removeBody": "Your assistants can no longer use it, and its value is erased now. This can’t be undone.",
     "protects": {
       "title": "What the vault protects",
+      "uses": "Your assistants can use services with your API keys, give your command variables to their commands, read your contacts, sign in to sites with your logins and their codes, and fill in your cards when you allow it, without seeing a password or a card number.",
       "sealed": "Values are sealed on your Yana server. Each one opens only in its own item.",
       "names": "Assistants see titles and notes, never values. A key is sent only to its own https address.",
-      "private": "Nobody else on this server, the admin included, can see your vault.",
+      "private": "Only you can see this vault. Nobody else on this server can, the admin included.",
       "erased": "Removing an item erases its value at once.",
       "limits": "It is not a perfect wall: whoever controls the server machine can read its database, and a service can misuse a key you give it."
     },
@@ -2305,7 +2313,8 @@
       "none": "No assistant",
       "only": "Only {{name}}",
       "notFor": "Not for {{names}}",
-      "ask": "Asks each time"
+      "ask": "Asks each time",
+      "onlyYou": "Only you"
     },
     "access": {
       "title": "Who may use it",
@@ -2534,7 +2543,6 @@
       "textKeep": "New text (optional)",
       "textKeepHint": "Leave it empty to keep the saved text. Show it on the note’s page to see it.",
       "masked": "Hidden until you show it",
-      "detail": "Only you can see it",
       "forYou": "Only you can see a secure note. No assistant sees it or uses it."
     },
     "removeNoteBody": "The note is erased now. This can’t be undone.",
@@ -2563,7 +2571,9 @@
       "title": "<title>{{title}}</title> expires soon",
       "body": "It stops working on {{date}}. Renew it, then save the new one in your vault.",
       "open": "Open in the vault"
-    }
+    },
+    "all": "All",
+    "kind": "Show"
   },
   "places": {
     "intro": "Places you name, such as Home, Work or Gym. All your assistants can use them, in every space. Nobody else sees them.",
@@ -2620,11 +2630,6 @@
     "serverCount_other": "{{count}} servers",
     "toolCount_one": "{{count}} tool",
     "toolCount_other": "{{count}} tools",
-    "tabs": {
-      "yours": "Yours · {{count}}",
-      "yoursPlain": "Yours",
-      "browse": "Browse"
-    },
     "tier": {
       "verified": "Verified",
       "community": "Community",
@@ -2647,12 +2652,13 @@
       "all": "All categories",
       "found_one": "{{count}} plugin found",
       "found_other": "{{count}} plugins found",
-      "none": "No plugin matches. Try other words or another category."
+      "none": "No plugin matches. Try other words or another category.",
+      "title": "Browse plugins",
+      "intro": "Ready to connect. Open one to see what it does."
     },
     "yours": {
-      "none": "You have no plugin yet. Write a skill, add one from GitHub, add a server by its address, or add a program.",
-      "usedBy": "Used by <names>{{names}}</names>",
-      "unused": "Not used by an assistant of this space"
+      "none": "You have no plugin yet.",
+      "unused": "Not used here"
     },
     "remove": {
       "action": "Remove",
@@ -2848,12 +2854,13 @@
       "open": "Open",
       "openLabel": "Open {{name}}",
       "later": "Nothing is connected when you add this. You connect each server on the plugin’s page.",
+      "program": "<name>{{package}}</name> · runs on the assistant’s computer",
       "without": "Not used yet by <names>{{names}}</names>.",
       "give_one": "Give it to this assistant",
       "give_other": "Give it to these assistants",
       "stay": "These servers stay connected: <names>{{names}}</names>. Remove each on its own page.",
       "problem": {
-        "local": "Can’t be used: it runs on a computer.",
+        "local": "Can’t be connected from here. If its page gives an npx or uvx command, add it with Program.",
         "incomplete": "Can’t be used from here: the package gives no full address. Add it with Server by address.",
         "address": "Can’t be used: it needs a public https address and a connection type that Yana supports."
       }
@@ -2961,6 +2968,13 @@
       "checking": "This can take a minute or two when the program has to start.",
       "newVersion": "Version {{version}} is available. Tools that are new or changed in it ask you first again.",
       "noChanges": "No changes. You have the newest version."
+    },
+    "intro": "Extra skills and services for your assistants.",
+    "add": "Add plugin",
+    "addNamed": "Add {{name}}",
+    "ready": {
+      "title": "Ready to add",
+      "all": "Browse all"
     }
   },
   "screen": {

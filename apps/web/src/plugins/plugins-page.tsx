@@ -1,19 +1,20 @@
-import type { PackageServer, PluginView } from '@app/contracts';
-import { GitBranch, Plus, Server, Terminal, Trash2 } from 'lucide-react';
+import type { CatalogPlugin, PackageServer, PluginView } from '@app/contracts';
+import { ArrowLeft, Blocks, ChevronDown, GitBranch, Plus, Server, Terminal, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import { errorText } from '../api';
 import { useAssistants } from '../app/data';
 import type { ShellContext } from '../app/shell';
-import { ConfirmDialog, RowMenu } from '../components/overlay';
+import { AssistantStack } from '../components/kite';
+import { ConfirmDialog, MenuButton, RowMenu } from '../components/overlay';
 import { PageHead } from '../components/page-head';
-import { Tabs } from '../components/tabs';
 import { Button, Notice } from '../components/ui';
 import { isOf, matches, updateReady, useCatalog } from './catalog';
+import { AddEntryDialog } from './catalog-page';
 import { usePluginActions, usePlugins } from './data';
 import { GitHubDialog } from './github-dialog';
-import { connectedTo } from './package-servers';
+import { ConnectDialog, connectedTo } from './package-servers';
 import { PluginIcon, TierBadge, useHolds } from './parts';
 import { ProgramDialog } from './program-dialog';
 import { ServerDialog } from './server-dialog';
@@ -23,7 +24,7 @@ import { SkillDialog } from './skill-dialog';
 export function PluginsPage() {
   const { t } = useTranslation();
   const { space } = useOutletContext<ShellContext>();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const [writing, setWriting] = useState(false);
   const [fromGitHub, setFromGitHub] = useState(false);
   const [byAddress, setByAddress] = useState(false);
@@ -32,55 +33,87 @@ export function PluginsPage() {
   const [named, setNamed] = useState<PackageServer | null>(null);
   const navigate = useNavigate();
   const plugins = usePlugins();
-  const noCatalog = useCatalog().data?.off === true;
+  const catalog = useCatalog().data;
+  const browsing = params.get('tab') === 'browse' && !catalog?.off;
+  // A plugin of the catalog that is being added.
+  const [adding, setAdding] = useState<CatalogPlugin | null>(null);
   if (!space) return null;
   const base = `/s/${space.id}/plugins`;
-  const yours = <Yours base={base} spaceId={space.id} onWrite={() => setWriting(true)} />;
-  const tab = params.get('tab') === 'browse' ? 'browse' : 'yours';
+  const ways = [
+    { Icon: Plus, label: t('plugins.skill.title'), open: () => setWriting(true) },
+    { Icon: GitBranch, label: t('plugins.github.title'), open: () => setFromGitHub(true) },
+    { Icon: Server, label: t('plugins.server.title'), open: () => setByAddress(true) },
+    { Icon: Terminal, label: t('plugins.program.title'), open: () => setProgram(true) },
+  ];
   return (
     <div className="plugins-page stack-24">
       <PageHead
-        title={t('plugins.title')}
+        back={
+          browsing && (
+            <Link className="icon-button" to={base} aria-label={t('plugins.back')} title={t('plugins.back')}>
+              <ArrowLeft size={18} className="flip-rtl" aria-hidden="true" />
+            </Link>
+          )
+        }
+        title={t(browsing ? 'plugins.browse.title' : 'plugins.title')}
+        intro={t(browsing ? 'plugins.browse.intro' : 'plugins.intro')}
         action={
-          <div className="row">
-            <Button onClick={() => setByAddress(true)}>
-              <Server size={16} aria-hidden="true" />
-              {t('plugins.server.title')}
-            </Button>
-            <Button onClick={() => setProgram(true)}>
-              <Terminal size={16} aria-hidden="true" />
-              {t('plugins.program.title')}
-            </Button>
-            <Button onClick={() => setFromGitHub(true)}>
-              <GitBranch size={16} aria-hidden="true" />
-              {t('plugins.github.title')}
-            </Button>
-            <Button onClick={() => setWriting(true)}>
-              <Plus size={16} aria-hidden="true" />
-              {t('plugins.skill.title')}
-            </Button>
-          </div>
+          !browsing && (
+            <MenuButton
+              label={t('plugins.add')}
+              className="button primary"
+              placement="down"
+              trigger={
+                <>
+                  <Plus size={16} aria-hidden="true" />
+                  {t('plugins.add')}
+                  <ChevronDown size={16} aria-hidden="true" />
+                </>
+              }
+            >
+              {(close) => (
+                <>
+                  {catalog && !catalog.off && (
+                    <Link role="menuitem" className="menu-item" to={`${base}?tab=browse`} onClick={close}>
+                      <Blocks size={16} aria-hidden="true" />
+                      {t('plugins.browse.title')}
+                    </Link>
+                  )}
+                  {ways.map(({ Icon, label, open }) => (
+                    <button
+                      key={label}
+                      type="button"
+                      role="menuitem"
+                      className="menu-item"
+                      onClick={() => {
+                        close();
+                        open();
+                      }}
+                    >
+                      <Icon size={16} aria-hidden="true" />
+                      {label}
+                    </button>
+                  ))}
+                </>
+              )}
+            </MenuButton>
+          )
         }
       />
-      {noCatalog ? (
-        yours
+      {browsing ? (
+        <Browse base={base} onAdd={setAdding} />
       ) : (
-        <Tabs
-          label={t('plugins.title')}
-          tabs={[
-            {
-              id: 'yours',
-              label: plugins.data
-                ? t('plugins.tabs.yours', { count: plugins.data.length })
-                : t('plugins.tabs.yoursPlain'),
-            },
-            { id: 'browse', label: t('plugins.tabs.browse') },
-          ]}
-          selected={tab}
-          onSelect={(id) => setParams(id === 'browse' ? { tab: id } : {}, { replace: true })}
-        >
-          {tab === 'browse' ? <Browse base={base} /> : yours}
-        </Tabs>
+        <>
+          <Yours base={base} spaceId={space.id} />
+          <Ready base={base} onAdd={setAdding} />
+        </>
+      )}
+      {adding && (
+        <AddEntryDialog
+          entry={adding}
+          onClose={() => setAdding(null)}
+          onAdded={(plugin) => navigate(`${base}/${plugin.id}`)}
+        />
       )}
       {writing && (
         <SkillDialog onClose={() => setWriting(false)} onSaved={(plugin) => navigate(`${base}/${plugin.id}`)} />
@@ -109,8 +142,9 @@ export function PluginsPage() {
         />
       )}
       {named && (
-        <ServerDialog
-          named={named}
+        <ConnectDialog
+          server={named}
+          spaceId={space.id}
           onClose={() => setNamed(null)}
           onAdded={(plugin) => navigate(`${base}/${plugin.id}`)}
         />
@@ -119,11 +153,92 @@ export function PluginsPage() {
   );
 }
 
-function Browse({ base }: { base: string }) {
+// How many plugins of the catalog the first page shows.
+const READY = 4;
+
+// A few plugins of the catalog that the person does not have yet, and the way to all of them.
+function Ready({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) => void }) {
+  const { t } = useTranslation();
+  const all = useCatalog().data?.plugins;
+  const own = usePlugins().data;
+  if (!all || !own) return null;
+  const ready = all.filter((entry) => !own.some((each) => isOf(each, entry)));
+  // The ones their own makers publish come first.
+  const shown = [
+    ...ready.filter((each) => each.tier === 'verified'),
+    ...ready.filter((each) => each.tier !== 'verified'),
+  ];
+  if (shown.length === 0) return null;
+  return (
+    <section className="stack-8">
+      <div className="row spread">
+        <h2>{t('plugins.ready.title')}</h2>
+        <Link to={`${base}?tab=browse`}>{t('plugins.ready.all')}</Link>
+      </div>
+      <ul className="list-plain plugin-grid">
+        {shown.slice(0, READY).map((entry) => (
+          <CatalogTile key={entry.id} entry={entry} base={base} brief onAdd={onAdd} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+// One plugin of the catalog: the tile opens its page, and Add starts adding it. `brief` leaves out what it needs.
+function CatalogTile({
+  entry,
+  base,
+  brief = false,
+  onAdd,
+}: {
+  entry: CatalogPlugin;
+  base: string;
+  brief?: boolean;
+  onAdd: (entry: CatalogPlugin) => void;
+}) {
+  const { t } = useTranslation();
+  const holds = useHolds();
+  const added = usePlugins().data?.some((each) => isOf(each, entry));
+  return (
+    <li className="card plugin-card">
+      <span className="plugin-card-head">
+        <PluginIcon plugin={entry} />
+        <span className="plugin-card-text">
+          <Link className="label plugin-card-name" to={`${base}/${entry.id}`}>
+            {entry.name}
+          </Link>
+          <span className="supporting">{entry.summary}</span>
+        </span>
+        {added ? (
+          <span className="supporting">{t('plugins.catalog.added')}</span>
+        ) : (
+          <Button
+            variant="tonal"
+            className="plugin-card-add"
+            aria-label={t('plugins.addNamed', { name: entry.name })}
+            onClick={() => onAdd(entry)}
+          >
+            {t('common.add')}
+          </Button>
+        )}
+      </span>
+      {(!brief || entry.tier !== 'verified') && (
+        <span className="row plugin-card-foot">
+          <TierBadge tier={entry.tier} />
+          {!brief && (
+            <span className="supporting">
+              {'server' in entry ? t(`plugins.catalog.needs.${entry.signIn.kind}`) : holds.of(entry.holds)}
+            </span>
+          )}
+        </span>
+      )}
+    </li>
+  );
+}
+
+function Browse({ base, onAdd }: { base: string; onAdd: (entry: CatalogPlugin) => void }) {
   const { t } = useTranslation();
   const catalog = useCatalog();
-  const own = usePlugins().data ?? [];
-  const holds = useHolds();
   const [words, setWords] = useState('');
   const [category, setCategory] = useState('');
   const id = useId();
@@ -187,27 +302,7 @@ function Browse({ base }: { base: string }) {
       ) : (
         <ul className="list-plain plugin-grid">
           {found.map((plugin) => (
-            <li key={plugin.id}>
-              <Link className="card plugin-card" to={`${base}/${plugin.id}`}>
-                <span className="plugin-card-head">
-                  <PluginIcon plugin={plugin} />
-                  <span className="plugin-card-text">
-                    <span className="label">{plugin.name}</span>
-                    <span className="supporting">{plugin.summary}</span>
-                  </span>
-                </span>
-                <span className="row plugin-card-foot">
-                  <TierBadge tier={plugin.tier} />
-                  <span className="supporting">
-                    {own.some((each) => isOf(each, plugin))
-                      ? t('plugins.catalog.added')
-                      : 'server' in plugin
-                        ? t(`plugins.catalog.needs.${plugin.signIn.kind}`)
-                        : holds.of(plugin.holds)}
-                  </span>
-                </span>
-              </Link>
-            </li>
+            <CatalogTile key={plugin.id} entry={plugin} base={base} onAdd={onAdd} />
           ))}
         </ul>
       )}
@@ -215,7 +310,7 @@ function Browse({ base }: { base: string }) {
   );
 }
 
-function Yours({ base, spaceId, onWrite }: { base: string; spaceId: string; onWrite: () => void }) {
+function Yours({ base, spaceId }: { base: string; spaceId: string }) {
   const { t } = useTranslation();
   const holds = useHolds();
   const plugins = usePlugins();
@@ -229,22 +324,16 @@ function Yours({ base, spaceId, onWrite }: { base: string; spaceId: string; onWr
         <p>{errorText(plugins.error)}</p>
       </Notice>
     );
-  if (plugins.data.length === 0)
-    return (
-      <div className="stack-8">
-        <p className="supporting">{t('plugins.yours.none')}</p>
-        <div>
-          <Button onClick={onWrite}>{t('plugins.skill.title')}</Button>
-        </div>
-      </div>
-    );
+  if (plugins.data.length === 0) return <p className="supporting">{t('plugins.yours.none')}</p>;
   return (
     <>
-      <ul className="list plugin-list">
+      <ul className="card list plugin-list">
         {plugins.data.map((plugin) => {
-          const names = (assistants.data ?? [])
-            .filter((assistant) => plugin.assistants.includes(assistant.id))
-            .map((assistant) => assistant.name);
+          const users = (assistants.data ?? []).filter((assistant) => plugin.assistants.includes(assistant.id));
+          const does = catalog?.find((entry) => isOf(plugin, entry))?.summary ?? plugin.skills[0]?.description;
+          const state = plugin.blocked
+            ? t('plugins.blocked.short')
+            : updateReady(plugin, catalog) && t('plugins.update.ready');
           return (
             <li key={plugin.id}>
               <Link className="plugin-row" to={`${base}/${plugin.id}`}>
@@ -253,24 +342,16 @@ function Yours({ base, spaceId, onWrite }: { base: string; spaceId: string; onWr
                   <span className="label">
                     <bdi>{plugin.name}</bdi>
                   </span>
-                  <span className="supporting">
-                    {holds.plugin(plugin)}
-                    {assistants.data && ' · '}
-                    {assistants.data &&
-                      (names.length > 0 ? (
-                        <Trans
-                          i18nKey="plugins.yours.usedBy"
-                          values={{ names: names.join(t('sidebar.listSeparator')) }}
-                          components={{ names: <bdi /> }}
-                        />
-                      ) : (
-                        t('plugins.yours.unused')
-                      ))}
-                    {plugin.blocked
-                      ? ` · ${t('plugins.blocked.short')}`
-                      : updateReady(plugin, catalog) && ` · ${t('plugins.update.ready')}`}
+                  <span className="supporting plugin-does" dir="auto">
+                    {does ?? holds.plugin(plugin)}
                   </span>
+                  {state && <span className={`pill ${plugin.blocked ? 'danger' : ''}`}>{state}</span>}
                 </span>
+                {users.length > 0 ? (
+                  <AssistantStack assistants={users} />
+                ) : (
+                  assistants.data && <span className="supporting plugin-unused">{t('plugins.yours.unused')}</span>
+                )}
               </Link>
               <RowMenu
                 label={t('plugins.more', { name: plugin.name })}
