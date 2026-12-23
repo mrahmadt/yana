@@ -146,7 +146,7 @@ it('leaves everything as it was when a part is damaged', async () => {
   const bytes = readFileSync(path);
   bytes[bytes.length - 1] = (bytes.at(-1) ?? 0) ^ 1;
   writeFileSync(path, bytes);
-  await expect(load(yana.config, damaged, key)).rejects.toThrow();
+  await expect(load(yana.config, damaged, key)).rejects.toThrow('This backup is damaged');
 
   const wrong = copy();
   rmSync(join(wrong, 'database.age'));
