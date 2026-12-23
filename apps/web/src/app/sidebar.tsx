@@ -32,7 +32,7 @@ import { preview } from '../desktop/news';
 import { i18n } from '../i18n';
 import { chooseTheme, savedTheme, type Theme } from '../theme';
 import { activityState, activityWords } from './activity';
-import { spaceTone, useAssistants, useGroups } from './data';
+import { spaceTone, useAssistants, useBackupsAttention, useGroups } from './data';
 import { NewSpaceDialog } from './new-space';
 import { useSavedMarks } from './saved-replies';
 
@@ -258,6 +258,10 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
   const base = `/s/${space.id}`;
   const many = (assistants.data?.length ?? 0) > 1;
   const separator = t('sidebar.listSeparator');
+  const attention = useBackupsAttention(me.user.role === 'admin');
+  const settingsLabel = [t('settings.title'), attention && t('settings.backups.attention')]
+    .filter(Boolean)
+    .join(separator);
   const places = [
     ...(saved.data?.length ? [{ to: `${base}/saved-replies`, label: t('sidebar.saved'), Icon: Bookmark }] : []),
     { to: `${base}/activity`, label: t('runActivity.title'), Icon: ActivityIcon },
@@ -357,10 +361,11 @@ export function Sidebar({ me, space }: { me: Me; space: SpaceView }) {
         <NavLink
           to={`/settings/space/${space.id}/details`}
           className="icon-button"
-          aria-label={t('settings.title')}
-          title={t('settings.title')}
+          aria-label={settingsLabel}
+          title={settingsLabel}
         >
           <Settings size={18} aria-hidden="true" />
+          {attention && <CircleAlert size={16} className="nav-alert" aria-hidden="true" />}
         </NavLink>
       </div>
     </>

@@ -78,6 +78,7 @@ afterAll(async () => {
 describe('turning on', () => {
   it('is for the admin only', async () => {
     expect((await person.get(API)).status).toBe(403);
+    expect((await person.get(`${API}/attention`)).status).toBe(403);
     expect((await person.put(API, { keep: 3, computers: true })).status).toBe(403);
     for (const path of ['key', 'on', 'key/show', 'run', 'stop'])
       expect((await person.post(`${API}/${path}`, { password: 'correct horse 2' })).status).toBe(403);
@@ -353,5 +354,110 @@ describe('computers', () => {
     expect(await view()).toMatchObject({ running: null, failure: null, backups: before });
     expect(partials()).toHaveLength(1);
     fake.wrong.clear();
+  });
+});
+
+describe('automatic backups', () => {
+  const daily = { every: 'day', weekday: 5, day: 1, time: '03:00' } as const;
+  const set = async (schedule: object | null) =>
+    expect((await admin.put(API, { keep: 20, computers: false, schedule })).status).toBe(204);
+  const at = (iso: string) => vi.setSystemTime(new Date(iso));
+  const check = async () => {
+    await yana.app.get(BackupsService).check();
+    return await settled();
+  };
+  const newest = async () => (await view()).backups[0]?.id;
+
+  // Only the date is set: waits go on as usual. Riyadh is 3 hours ahead of UTC, without clock changes.
+  beforeAll(async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-03-06T09:00:00Z') });
+    // The sign-in of today has ended by then.
+    await admin.post('/api/auth/sign-in/email', { email: 'sam@example.com', password: 'correct horse 1' });
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+  });
+
+  it('start every day at 03:00 when backups are turned on', async () => {
+    // The clock was set after that: the plan is of the present date.
+    const { schedule, nextAt } = await view();
+    expect(schedule).toEqual({ every: 'day', weekday: 0, day: 1, time: '03:00' });
+    expect(nextAt).not.toBeNull();
+  });
+
+  it('are planned on the server’s clock', async () => {
+    await set(daily);
+    expect(await view()).toMatchObject({ nextAt: '2030-03-07T00:00:00.000Z', timeZone: 'Asia/Riyadh' });
+    await set({ ...daily, every: 'week' });
+    expect((await view()).nextAt).toBe('2030-03-08T00:00:00.000Z');
+    await set({ ...daily, every: 'month' });
+    expect((await view()).nextAt).toBe('2030-04-01T00:00:00.000Z');
+    expect((await admin.put(API, { keep: 20, computers: false, schedule: { ...daily, day: 31 } })).status).toBe(400);
+    await set(null);
+    expect(await view()).toMatchObject({ schedule: null, nextAt: null });
+  });
+
+  it('run when they are due, and once for all the times that Yana was off', async () => {
+    await set(daily);
+    const before = await newest();
+    at('2030-03-06T23:59:00Z');
+    expect((await check()).backups[0]?.id).toBe(before);
+    at('2030-03-07T00:00:10Z');
+    const first = await check();
+    expect(first.backups[0]).toMatchObject({ id: '2030-03-07-0300', by: null });
+    expect(first.nextAt).toBe('2030-03-08T00:00:00.000Z');
+    expect((await check()).backups[0]?.id).toBe('2030-03-07-0300');
+    at('2030-03-12T10:00:00Z');
+    const { backups, nextAt } = await check();
+    expect(backups.slice(0, 2).map(({ id }) => id)).toEqual(['2030-03-12-1300', '2030-03-07-0300']);
+    expect(nextAt).toBe('2030-03-13T00:00:00.000Z');
+  });
+
+  it('do not lose their time when only another setting is saved', async () => {
+    at('2030-03-13T00:00:10Z');
+    await set(daily);
+    expect((await check()).backups[0]?.id).toBe('2030-03-13-0300');
+  });
+
+  it('that fail are planned again, and marked for admins until one works', async () => {
+    const mark = async () => (await admin.get(`${API}/attention`)).json;
+    expect(await mark()).toEqual({ attention: false });
+    dumpWith('exit 1');
+    at('2030-03-14T00:00:10Z');
+    expect(await check()).toMatchObject({
+      failure: { reason: 'failed' },
+      attention: true,
+      nextAt: '2030-03-15T00:00:00.000Z',
+    });
+    dumpAsUsual();
+    expect(await mark()).toEqual({ attention: true });
+    await backUp();
+    expect(await mark()).toEqual({ attention: false });
+  });
+
+  it('leave a backup that runs already alone', async () => {
+    dumpWith('sleep 1; exit 1');
+    expect((await admin.post(`${API}/run`)).status).toBe(204);
+    at('2030-03-15T00:00:10Z');
+    await yana.app.get(BackupsService).check();
+    expect((await view()).running?.by).toBe('Sam');
+    const { nextAt } = await settled();
+    dumpAsUsual();
+    expect(nextAt).toBe('2030-03-16T00:00:00.000Z');
+    await backUp();
+  });
+
+  it('are planned anew when a restore took the time away', async () => {
+    await yana.db.pool.query("update server_settings set backups = backups - 'next'");
+    const before = await newest();
+    const now = await check();
+    expect([now.nextAt, now.backups[0]?.id]).toEqual(['2030-03-16T00:00:00.000Z', before]);
+  });
+
+  it('do not run when they are off', async () => {
+    await set(null);
+    const before = await newest();
+    at('2030-03-17T00:00:00Z');
+    expect((await check()).backups[0]?.id).toBe(before);
   });
 });

@@ -1,6 +1,14 @@
 import { access, constants, readdir, rm, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { BackupFailure, BackupFolder, BackupSettings, BackupsView, BackupView } from '@app/contracts';
+import type {
+  BackupFailure,
+  BackupFolder,
+  BackupSchedule,
+  BackupSettings,
+  BackupsView,
+  BackupView,
+  LocalMinute,
+} from '@app/contracts';
 import {
   BadRequestException,
   type BeforeApplicationShutdown,
@@ -15,6 +23,8 @@ import { inArray, sql } from 'drizzle-orm';
 import type { Config } from '../config';
 import type { Db } from '../db';
 import { assistants, serverSettings, spaces } from '../db/schema';
+import { dueInstant, localMinute } from '../routines/clock';
+import { schedule as slots } from '../routines/schedule';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
 import { keyIdOf, newRecoveryKey } from './recovery-key';
@@ -28,9 +38,39 @@ const LEAST_FREE = 100 * 1024 ** 2;
 const LEAST_FREE_COMPUTERS = 1024 ** 3;
 const GROWTH = 1.2;
 const WATCH_MS = 5_000;
+const CHECK_MS = 30_000;
+// One that stands still would keep every later automatic backup from starting.
+const LONGEST_MS = 12 * 3_600_000;
+const FIRST_SCHEDULE: BackupSchedule = { every: 'day', weekday: 0, day: 1, time: '03:00' };
 
 // Settings as stored in `server_settings.backups`.
-type Stored = { on: boolean; keep: number; computers: boolean; failure: { at: string; reason: BackupFailure } | null };
+type Stored = {
+  on: boolean;
+  keep: number;
+  computers: boolean;
+  schedule: BackupSchedule | null;
+  // When the next automatic backup is due, on the server's clock. None: it is planned at the next check.
+  next: LocalMinute | null;
+  failure: { at: string; reason: BackupFailure } | null;
+  // The last backup left something out.
+  incomplete: boolean;
+};
+
+const nextOf = ({ every, weekday, day, time }: BackupSchedule, timeZone: string): LocalMinute => {
+  const now = new Date();
+  const [slot] = slots(
+    { date: localMinute(now, timeZone).slice(0, 10), time },
+    every === 'day'
+      ? { kind: 'daily' }
+      : every === 'week'
+        ? { kind: 'weekly', days: [weekday] }
+        : { kind: 'monthly', day },
+    timeZone,
+    now,
+  ).next;
+  if (!slot) throw new Error('The schedule has no next time');
+  return { date: slot.date, time: slot.time };
+};
 
 class Failure extends Error {
   constructor(
@@ -64,6 +104,8 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
   private readonly logger = new Logger('Backups');
   private running: Running | null = null;
   private tidied: Promise<void> = Promise.resolve();
+  private timer?: NodeJS.Timeout;
+  private checking: Promise<void> | null = null;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -75,11 +117,39 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
     this.tidied = this.tidy().catch((error) => {
       this.logger.warn(`The backup folder could not be read: ${error instanceof Error ? error.message : error}`);
     });
+    this.timer = setInterval(() => void this.check(), CHECK_MS);
+    this.timer.unref();
   }
 
   async beforeApplicationShutdown(): Promise<void> {
+    clearInterval(this.timer);
+    await this.checking;
     this.running?.stop.abort(new Failure('interrupted', 'Yana stopped'));
     await this.running?.done;
+  }
+
+  // Starts the automatic backup when it is due.
+  check(): Promise<void> {
+    this.checking ??= this.startDue()
+      .catch((error) => {
+        this.logger.warn(`The automatic backup did not start: ${error instanceof Error ? error.message : error}`);
+      })
+      .finally(() => {
+        this.checking = null;
+      });
+    return this.checking;
+  }
+
+  private async startDue(): Promise<void> {
+    const { on, schedule, next } = await this.stored();
+    if (!on || !schedule) return;
+    const { timeZone } = await this.settings.get();
+    const due = next !== null && dueInstant(next.date, next.time, timeZone).getTime() <= Date.now();
+    if (next && !due) return;
+    // First, so that a backup which ends Yana is not started again and again. Times missed while Yana was off are one.
+    await this.save({ next: nextOf(schedule, timeZone) });
+    // A backup that runs already counts.
+    if (due && !this.running) await this.start(null);
   }
 
   // Removes what a backup left when Yana was ended in the middle of it.
@@ -95,7 +165,16 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
 
   private async stored(): Promise<Stored> {
     const stored = (await this.settings.get()).backups as Partial<Stored> | null;
-    return { on: false, keep: DEFAULT_KEEP, computers: true, failure: null, ...stored };
+    return {
+      on: false,
+      keep: DEFAULT_KEEP,
+      computers: true,
+      schedule: null,
+      next: null,
+      failure: null,
+      incomplete: false,
+      ...stored,
+    };
   }
 
   // Changes only the given fields, so a backup that ends while the admin saves loses nothing.
@@ -109,12 +188,18 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
     // Read first: a backup that ends during the rest is then shown as running, and the page asks again.
     const running = this.running;
     const [stored, key, folder] = await Promise.all([this.stored(), this.settings.secret(KEY), this.folder()]);
+    const { timeZone } = await this.settings.get();
+    const { schedule, next } = stored;
     const { own, others } = await this.read(stored.on && key ? keyIdOf(key) : null);
     const names = await this.names(own.flatMap((each) => each.skipped.map(({ id }) => id)));
     return {
       on: stored.on,
       keep: stored.keep,
       computers: this.config.COMPUTERS_SECRET ? stored.computers : null,
+      schedule,
+      nextAt: schedule && next && dueInstant(next.date, next.time, timeZone).toISOString(),
+      timeZone,
+      attention: await this.attention(),
       folder,
       others,
       running: running && { startedAt: running.startedAt, by: running.by, part: running.part, folder: running.folder },
@@ -176,8 +261,24 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
     return { own, others: names.length - own.length };
   }
 
-  async saveSettings(input: BackupSettings): Promise<void> {
-    await this.save(input);
+  async attention(): Promise<boolean> {
+    const { on, failure, incomplete } = await this.stored();
+    return on && (failure !== null || incomplete);
+  }
+
+  async saveSettings({ schedule, ...input }: BackupSettings): Promise<void> {
+    const old = (await this.stored()).schedule;
+    const same =
+      schedule === undefined ||
+      (old?.every === schedule?.every &&
+        old?.weekday === schedule?.weekday &&
+        old?.day === schedule?.day &&
+        old?.time === schedule?.time);
+    await this.save(same ? input : { ...input, ...(await this.planned(schedule)) });
+  }
+
+  private async planned(schedule: BackupSchedule | null): Promise<Pick<Stored, 'schedule' | 'next'>> {
+    return { schedule, next: schedule && nextOf(schedule, (await this.settings.get()).timeZone) };
   }
 
   // The key that the admin saves before backups are turned on. It is made once: asking again gives the same one.
@@ -188,7 +289,8 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
 
   async turnOn(): Promise<void> {
     await this.key();
-    await this.save({ on: true });
+    if ((await this.stored()).on) return;
+    await this.save({ on: true, ...(await this.planned(FIRST_SCHEDULE)) });
   }
 
   async key(): Promise<string> {
@@ -240,8 +342,8 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
   private async run(running: Running, key: string): Promise<void> {
     const { signal } = running.stop;
     try {
-      await this.make(running, key);
-      await this.save({ failure: null });
+      const { skipped } = await this.make(running, key);
+      await this.save({ failure: null, incomplete: skipped.length > 0 });
     } catch (error) {
       const cause = signal.aborted ? signal.reason : error;
       // Stopped by the admin.
@@ -256,7 +358,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
     });
   }
 
-  private async make(running: Running, key: string): Promise<void> {
+  private async make(running: Running, key: string): Promise<Manifest> {
     const { signal } = running.stop;
     const keyId = keyIdOf(key);
     const folder = await this.folder();
@@ -274,8 +376,11 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
       if (freeBytes !== null && freeBytes < least)
         running.stop.abort(new Failure('space', `The backup folder has only ${freeBytes} bytes free`));
     }, WATCH_MS);
+    const limit = setTimeout(() => {
+      running.stop.abort(new Failure('failed', 'It did not end in 12 hours'));
+    }, LONGEST_MS);
     try {
-      await writeBackup(this.db, this.config, key, {
+      return await writeBackup(this.db, this.config, key, {
         by: running.by,
         startedAt: running.startedAt,
         signal,
@@ -287,6 +392,7 @@ export class BackupsService implements OnApplicationBootstrap, BeforeApplication
       });
     } finally {
       clearInterval(watch);
+      clearTimeout(limit);
     }
   }
 
