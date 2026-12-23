@@ -14,7 +14,7 @@ COPY --from=build /deploy ./
 RUN printf '#!/bin/sh\nexec node /app/dist/cli.js "$@"\n' > /usr/local/bin/yana && chmod +x /usr/local/bin/yana
 # Backups are written with pg_dump, which must not be older than the database in compose.yaml: from PostgreSQL's own
 # packages, checked with their key.
-ADD --checksum=sha256:0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 https://www.postgresql.org/media/keys/ACCC4CF8.asc /usr/share/keyrings/postgresql.asc
+COPY apps/server/postgresql.asc /usr/share/keyrings/postgresql.asc
 RUN chmod 644 /usr/share/keyrings/postgresql.asc && . /etc/os-release \
   && echo "deb [signed-by=/usr/share/keyrings/postgresql.asc] http://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg main" > /etc/apt/sources.list.d/postgresql.list \
   && apt-get update && apt-get install -y --no-install-recommends postgresql-client-18 && rm -rf /var/lib/apt/lists/*

@@ -36,7 +36,8 @@ function KeyBox({ value }: { value: string }) {
     link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
     link.download = 'yana-recovery-key.txt';
     link.click();
-    URL.revokeObjectURL(link.href);
+    // Later: a browser may still be reading it.
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
   };
   return (
     <div className="stack-8">

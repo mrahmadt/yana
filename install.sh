@@ -54,11 +54,9 @@ if [ "$write_env" = yes ]; then
   [[ "$address" =~ ^https?:// ]] || fail "The address must start with http:// or https://"
 
   backups="$(ask "Folder for backups on this machine" "./backups")"
-  # Docker takes a name without a slash for a volume.
   case "$backups" in
-  /* | ./* | ../*) ;;
-  "~/"*) backups="$HOME/${backups#"~/"}" ;;
-  *) backups="./$backups" ;;
+  /* | ./backups) ;;
+  *) fail "The backup folder must be a full path that starts with /, or ./backups." ;;
   esac
 
   umask 077
