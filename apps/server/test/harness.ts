@@ -39,6 +39,8 @@ export async function startYana(options: Partial<Config> = {}) {
     // No secret: computers are off, unless a test gives its own computer service.
     COMPUTERS_URL: 'http://computers.invalid',
     COMPUTERS_SECRET: '',
+    COMPUTERS_NETWORK: 'open',
+    COMPUTERS_NETWORK_REASON: null,
     ...options,
   };
   let app: NestFastifyApplication = await createApp(config, db.db);

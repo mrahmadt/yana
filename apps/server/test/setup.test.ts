@@ -518,8 +518,9 @@ describe('people and spaces', () => {
     const computers = (await admin.get('/api/settings/computers')).json;
     expect(computers).toMatchObject({ size: 'standard', sleepAfterMinutes: 10, custom: { cpus: 2, memoryGb: 4 } });
     expect(computers).not.toHaveProperty('browserProtection');
+    expect(computers.network).toBeNull();
     expect(computers.custom).not.toHaveProperty('diskGb');
-    const { machine: _machine, ...base } = computers;
+    const { machine: _machine, network: _network, ...base } = computers;
     expect((await admin.put('/api/settings/computers', { ...base, size: 'small', sleepAfterMinutes: 30 })).status).toBe(
       204,
     );

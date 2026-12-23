@@ -6,6 +6,7 @@ import { computers } from './computers';
 import { docker } from './docker';
 import { streamUpgrade } from './main';
 import { computerName, homeVolume, installationOf, networkName, sharedVolume } from './names';
+import { proveRestricted } from './restricted';
 import type { CardDetail } from './secret';
 
 // Against the real Docker of this machine, with the yana-computer:local image built. Run with
@@ -51,6 +52,21 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     const memory = await api.exec(computerName(a), ['cat', '/sys/fs/cgroup/memory.max']);
     expect(memory.output.trim()).toBe(String(1.5 * 1024 ** 3));
   });
+
+  // On a server with rootful Docker: COMPUTERS_NETWORK_TEST=restricted with the rules of scripts/restrict-computers.sh,
+  // reached without them.
+  const expected = process.env.COMPUTERS_NETWORK_TEST;
+  it.runIf(expected)(
+    'proves whether the server keeps computers off its network, and leaves nothing behind',
+    async () => {
+      const started = Date.now();
+      expect(await proveRestricted(api, installation)).toBe(expected);
+      console.log(`proof in ${Date.now() - started} ms`);
+      const filters = encodeURIComponent(JSON.stringify({ name: ['yana-proof-'] }));
+      expect(await api.call('GET', `/containers/json?all=1&filters=${filters}`)).toEqual([]);
+      expect(await api.call('GET', `/networks?filters=${filters}`)).toEqual([]);
+    },
+  );
 
   it('keeps two computers apart and shares the space folder', async () => {
     await service.ensure(b, spec);
