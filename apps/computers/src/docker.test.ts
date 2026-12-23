@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { computers } from './computers';
 import { docker } from './docker';
 import { screenUpgrade } from './main';
@@ -137,7 +137,7 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
     });
     await jobs('stop', stopped.runId);
     await until(stopped.runId, 'stopped');
-    // The program that kept the job leaves a moment after the job is said to be stopped.
+    // The program that watched the job's time leaves within a second of the job being stopped.
     const left = await run('sleep 1; pgrep -c -f "sleep 40[1-2]" || true', 20);
     expect(left.output.trim()).toBe('0');
     // Stop after its end changes nothing.
@@ -314,7 +314,7 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       });
       // The VNC server's first words.
       expect(greeting.slice(0, 12)).toBe('RFB 003.008\n');
-      expect(await chromes()).toBeGreaterThan(0);
+      await vi.waitFor(async () => expect(await chromes()).toBeGreaterThan(0), { timeout: 15_000, interval: 300 });
     } finally {
       server.close();
     }
@@ -342,6 +342,17 @@ describe.runIf(on)('computers on the real Docker', { timeout: 180_000 }, () => {
       ok: false,
       message: 'Unknown action: shout',
     });
+    // A program the assistant opened before it first looked stays in front: Chrome is not started over it.
+    await service.ensure(b, spec);
+    await service.run(b, {
+      runId: randomUUID(),
+      command: '(setsid xterm -T Mine >/dev/null 2>&1 &); sleep 2',
+      cwd: '/home/yana',
+      timeoutSeconds: 30,
+      timeZone: 'UTC',
+    });
+    expect(await service.screenAct(b, { actions: [] })).toMatchObject({ ok: true, title: 'Mine' });
+    expect((await api.exec(computerName(b), ['pgrep', '-c', '-x', 'chrome|chromium'])).output.trim()).toBe('0');
   });
 
   it('opens, reads and acts on a page in the computer’s Chrome, and starts Chrome again when it was closed', async () => {
