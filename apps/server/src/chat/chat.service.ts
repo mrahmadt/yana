@@ -25,6 +25,7 @@ import type {
   RoutineMessage,
   SummaryMark,
   ToolCall,
+  VaultUse,
 } from '@app/contracts';
 import {
   askedIn,
@@ -137,7 +138,7 @@ import { ServerSettingsService } from '../settings/server-settings.service';
 import { SettingsStore } from '../settings/settings-store';
 import { CONFIG, DB } from '../tokens';
 import { VaultPaymentsService } from '../vault/payments';
-import { asksCode, CODE_ON_COMPUTER, hidden, takesCode, VaultTools } from '../vault/tools';
+import { allowKey, asksCode, CODE_ON_COMPUTER, hidden, takesCode, VaultTools } from '../vault/tools';
 import {
   cutAtLeast,
   documentsSent,
@@ -315,6 +316,8 @@ type Run = {
     aboutYou?: boolean;
     // The vault's tools and rules: as About you, only with a window where they fit beside the rest.
     vault?: boolean;
+    // What the person always allows this assistant with the vault's items, as the reply began (`allowKey`).
+    vaultAllows?: string[];
     // The assistant's computer (computer_run): with Computer on, a server with computers, and the same window.
     computer?: boolean;
     // Why the reply has no computer (missing with one, and on a reply begun on a build without it). `off`: the person
@@ -3181,7 +3184,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       ...(ask.cardAsk && { cardAsk: ask.cardAsk }),
       ...(ask.payAsk && { payAsk: ask.payAsk }),
       ...(ask.needsYou && { needsYou: true as const }),
-      ...(ask.pluginToolId && !ask.again && { always: true as const }),
+      ...((ask.pluginToolId || ask.vault) && !ask.again && { always: true as const }),
+      ...(ask.vault && { vaultUse: ask.vault.use }),
       ...(ask.again && { again: true as const }),
     };
     // The card: waiting, or answered with how it was decided (also when a recovered reply draws it again).
@@ -3227,7 +3231,10 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
     show(after);
     if (after?.state === 'allowed') {
       if (after.always)
-        run.alwaysTools = new Set([...(run.alwaysTools ?? []), `${ask.as ?? name}:${ask.pluginAccountId ?? ''}`]);
+        run.alwaysTools = new Set([
+          ...(run.alwaysTools ?? []),
+          ask.vault ? allowKey(ask.vault.itemId, ask.vault.use) : `${ask.as ?? name}:${ask.pluginAccountId ?? ''}`,
+        ]);
       runs();
       await this.checkpoint(run);
       return { allowed: true };
@@ -3396,6 +3403,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       detail?: string;
       pluginToolId?: string;
       pluginAccountId?: string;
+      vault?: { itemId: string; use: VaultUse };
       question?: ServerQuestion;
     },
     waitMs = this.config.APPROVAL_WAIT_MS ?? APPROVAL_WAIT_MS,
@@ -3426,6 +3434,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           detail: ask.detail ?? null,
           pluginToolId: ask.pluginToolId ?? null,
           pluginAccountId: ask.pluginAccountId ?? null,
+          vaultItemId: ask.vault?.itemId ?? null,
+          vaultUse: ask.vault?.use ?? null,
           question: ask.question ?? null,
           expiresAt: new Date(Date.now() + waitMs),
         })
@@ -3495,7 +3505,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
 
   // The person's answer to a request of their own chat's reply that still waits for it, within its deadline.
   // `withKey`: a card that asks for a key is allowed only once the vault holds what the person gave. `always`: only on a
-  // plugin tool's card; it also sets the tool's rule to Allow, in the same transaction, for later replies.
+  // plugin tool's card, whose rule it also sets to Allow, or on one for a vault item, whose use it allows the chat's
+  // assistant: in the same transaction, for later replies.
   async answerApproval(
     userId: string,
     approvalId: string,
@@ -3510,6 +3521,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
         action: approvals.action,
         pluginToolId: approvals.pluginToolId,
         pluginAccountId: approvals.pluginAccountId,
+        vaultItemId: approvals.vaultItemId,
+        vaultUse: approvals.vaultUse,
+        assistantId: chats.assistantId,
         question: approvals.question,
       })
       .from(approvals)
@@ -3537,7 +3551,9 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       );
     const always = decision === 'always';
     const toolId = found.pluginToolId;
-    if (always && !toolId) throw new BadRequestException('This request can only be allowed once.');
+    const { vaultItemId, vaultUse, assistantId } = found;
+    if (always && !toolId && !(vaultItemId && vaultUse && assistantId))
+      throw new BadRequestException('This request can only be allowed once.');
     const answered = await this.transact(async (tx, client) => {
       const closed = await this.closeIn(
         client,
@@ -3560,6 +3576,8 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           where t.id = ${toolId} ${found.pluginAccountId ? sql`and a.id = ${found.pluginAccountId}` : sql``}
           order by a.created_at, a.id limit 1
           on conflict (tool_id, account_id) do update set rule = 'allow'`);
+      if (closed > 0 && always && vaultItemId && vaultUse && assistantId)
+        await this.vault.allow(tx, userId, { itemId: vaultItemId, assistantId, use: vaultUse });
       return closed;
     });
     if (answered > 0) return;
@@ -3922,6 +3940,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
       // As open work: only with a window of at least OPEN_WORK_MIN_WINDOW, where the guide and the tool fit.
       aboutYou: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
       vault: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
+      vaultAllows: group ? undefined : await this.vault.allows(assistant.id),
       computer,
       ...(noComputer && { noComputer }),
       places: !group && run.model.window >= OPEN_WORK_MIN_WINDOW,
@@ -4130,6 +4149,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
           },
           allowAddress: this.config.WEB_ALLOW_LOOPBACK ? (address) => address === '127.0.0.1' : undefined,
           replyId: run.id,
+          allows: run.choices.vaultAllows,
           computer: Boolean(run.choices.computer),
         }))),
       ...(run.choices.noComputer === 'off' && { computer_offer: computerOfferTool() }),
@@ -4143,6 +4163,7 @@ export class ChatService implements BeforeApplicationShutdown, OnApplicationBoot
               assistantName: assistant.name,
               hide: vaultHide,
               replyId: run.id,
+              allows: run.choices.vaultAllows,
             }),
           }),
           computers: this.computers,

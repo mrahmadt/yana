@@ -248,6 +248,14 @@ describe('the approval card', () => {
     expect(again).toContain('It asks again because this reply has read outside material');
   });
 
+  it('says what Always allow covers on a card for a vault item', () => {
+    const always = card({ call: { ...waiting, approval: { ...approval, always: true, vaultUse: 'change' } } });
+    expect(always).toMatch(/>Always allow<\/button>/);
+    expect(always).toContain('make any change with this key without asking, deleting included');
+    const again = card({ call: { ...waiting, approval: { ...approval, again: true, vaultUse: 'change' } } });
+    expect(again).toContain('You allowed changes with this key.');
+  });
+
   it('shows an Always allowed call as allowed, not refused', () => {
     const html = inChat(
       createElement(ToolLine, {

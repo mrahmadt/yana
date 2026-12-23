@@ -442,6 +442,7 @@ describe('computer_run', () => {
     // The offer reads nothing from outside.
     expect(outsideCall('computer_offer')).toBe(false);
     expect(outsideCall('computer_run')).toBe(true);
+    expect(outsideCall('browser_read')).toBe(true);
     // With the computer on again, the offer is gone.
     expect((await owner.patch(`/api/assistants/${chat.assistantId}`, { computer: true })).status).toBe(200);
     await chat.ended(await chat.send('Hello again'));
@@ -737,6 +738,36 @@ describe('signing in with a login of the vault', () => {
     await owner.post(`/api/approvals/${second.id}`, { decision: 'allow' });
     await chat.ended(changed);
     expect(fake.browsers.at(-1)?.steps).toMatchObject([{ value: 'omar-2' }, { value: PASSWORD }]);
+  });
+
+  it('signs in without a card after Always allow, also with other steps, until the login’s access changes', async () => {
+    const chat = await newChat('Dana');
+    await owner.put(`${vaultOf()}/${id}/access`, { except: [], ask: true });
+    const fills = signIn.slice(0, 2);
+    ai.script.push(
+      { calls: [{ name: 'browser_act', args: { steps: fills } }] },
+      { calls: [{ name: 'browser_act', args: { steps: signIn } }] },
+    );
+    const asked = await chat.send('Sign in.');
+    const shown = await card(chat, asked);
+    expect(shown).toMatchObject({ always: true, vaultUse: 'login' });
+    await owner.post(`/api/approvals/${shown.id}`, { decision: 'always' });
+    const first = await chat.ended(asked);
+    expect(first.tools.map((call) => call.status)).toEqual(['done', 'done']);
+    expect(first.tools[1]?.approval).toBeUndefined();
+
+    ai.script.push({ calls: [{ name: 'browser_act', args: { steps: signIn } }] });
+    const later = await chat.ended(await chat.send('Sign in again.'));
+    expect(later.tools[0]).toMatchObject({ status: 'done' });
+    expect(later.tools[0]?.approval).toBeUndefined();
+
+    // Used freely, then set to ask again: the assistant asks anew.
+    await owner.put(`${vaultOf()}/${id}/access`, { except: [], ask: false });
+    await owner.put(`${vaultOf()}/${id}/access`, { except: [], ask: true });
+    ai.script.push({ calls: [{ name: 'browser_act', args: { steps: fills } }] });
+    const anew = await chat.send('And now.');
+    await owner.post(`/api/approvals/${(await card(chat, anew)).id}`, { decision: 'deny' });
+    await chat.ended(anew);
   });
 
   it('types nothing from a login kept from the assistant or expired', async () => {

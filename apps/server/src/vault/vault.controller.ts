@@ -3,6 +3,7 @@ import {
   siteAddress,
   VAULT_HISTORY,
   VAULT_LIMIT,
+  VAULT_USES,
   VaultAccessSchema,
   VaultCopySchema,
   type VaultEvent,
@@ -46,6 +47,7 @@ import {
   spaces,
   vaultAsks,
   vaultEvents,
+  vaultItemAllows,
   vaultItemExclusions,
   vaultItems,
 } from '../db/schema';
@@ -95,8 +97,21 @@ export class VaultController {
     return kept;
   }
 
+  // What Always allow on a card covers, by item.
+  private async allowed(itemIds: string[]) {
+    const given = new Map<string, VaultItem['always']>();
+    if (!itemIds.length) return given;
+    const rows = await this.db
+      .select()
+      .from(vaultItemAllows)
+      .where(inArray(vaultItemAllows.itemId, itemIds))
+      .orderBy(asc(vaultItemAllows.assistantId), desc(vaultItemAllows.use));
+    for (const { itemId, ...row } of rows) given.set(itemId, [...(given.get(itemId) ?? []), row]);
+    return given;
+  }
+
   private async viewed(row: Row) {
-    return view(row, (await this.exclusions([row.id])).get(row.id));
+    return view(row, (await this.exclusions([row.id])).get(row.id), (await this.allowed([row.id])).get(row.id));
   }
 
   // The body's expiry, or the one the kind sets; undefined keeps the saved one.
@@ -116,8 +131,10 @@ export class VaultController {
       .from(vaultItems)
       .where(and(eq(vaultItems.spaceId, spaceId), eq(vaultItems.userId, userId)))
       .orderBy(asc(vaultItems.kind), asc(vaultItems.title));
-    const kept = await this.exclusions(rows.map((row) => row.id));
-    return { items: rows.map((row) => view(row, kept.get(row.id))), limit: VAULT_LIMIT };
+    const ids = rows.map((row) => row.id);
+    const kept = await this.exclusions(ids);
+    const given = await this.allowed(ids);
+    return { items: rows.map((row) => view(row, kept.get(row.id), given.get(row.id))), limit: VAULT_LIMIT };
   }
 
   @Get(':id')
@@ -425,9 +442,42 @@ export class VaultController {
       await tx.delete(vaultItemExclusions).where(eq(vaultItemExclusions.itemId, id));
       if (except.length)
         await tx.insert(vaultItemExclusions).values(except.map((assistantId) => ({ itemId: id, assistantId })));
+      // An assistant kept from the item, or an item that no longer asks, starts anew: later it asks again.
+      if (except.length)
+        await tx
+          .delete(vaultItemAllows)
+          .where(and(eq(vaultItemAllows.itemId, id), inArray(vaultItemAllows.assistantId, except)));
+      if (!input.ask)
+        await tx.delete(vaultItemAllows).where(and(eq(vaultItemAllows.itemId, id), ne(vaultItemAllows.use, 'change')));
       await recordEvent(tx, id, 'access');
       return item;
     });
+    return this.viewed(row);
+  }
+
+  // Takes back Always allow: the assistant asks for this use again, from its next reply.
+  @Delete(':id/always/:assistantId/:use')
+  async askAgain(
+    @Req() request: AuthedRequest,
+    @Param('spaceId', ParseUUIDPipe) spaceId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('assistantId', ParseUUIDPipe) assistantId: string,
+    @Param('use') asked: string,
+  ): Promise<VaultItem> {
+    const userId = await this.owner(request, spaceId);
+    const use = VAULT_USES.find((one) => one === asked);
+    const [row] = await this.db
+      .select(columns)
+      .from(vaultItems)
+      .where(this.mine(userId, spaceId, id));
+    if (!row || !use) throw new NotFoundException('This item is no longer in the vault');
+    const gone = await this.db
+      .delete(vaultItemAllows)
+      .where(
+        and(eq(vaultItemAllows.itemId, id), eq(vaultItemAllows.assistantId, assistantId), eq(vaultItemAllows.use, use)),
+      )
+      .returning({ use: vaultItemAllows.use });
+    if (gone.length) await recordEvent(this.db, id, 'access');
     return this.viewed(row);
   }
 
