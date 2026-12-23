@@ -142,7 +142,7 @@ export type PluginView = {
     // Its accounts, oldest first: the label the person typed (empty while it is the only one) and whether a key is
     // saved.
     // `signIn`: the person signed in to it rather than giving a key; `needsSignIn`: its sign-in expired.
-    // `variables`: the names of a program's variables that have a value.
+    // `variables`: the names of a program's variables that have a value. `keyHeader`: the name of the header its key goes in.
     accounts: {
       id: string;
       label: string;
@@ -150,6 +150,7 @@ export type PluginView = {
       signIn: boolean;
       needsSignIn: boolean;
       variables?: string[];
+      keyHeader?: string;
     }[];
     // A program on the assistant's computer rather than a server on the internet; `address` is then its page.
     program?: PluginProgram;
@@ -298,6 +299,9 @@ export const AccountAddSchema = z.object({
 });
 export type AccountAddInput = z.output<typeof AccountAddSchema>;
 export const AccountRenameSchema = z.object({ label: AccountLabelSchema });
+// Another key for an account, in place of the one it has; for a program, all its variables.
+export const AccountKeySchema = z.object({ header: KeyHeaderSchema.optional(), env: ProgramEnvSchema.optional() });
+export type AccountKeyInput = z.output<typeof AccountKeySchema>;
 
 // A sign-in to a server: its address, and the person's own app when they bring one (the client secret only for apps
 // that have one).

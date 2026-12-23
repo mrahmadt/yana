@@ -1362,6 +1362,11 @@ describe('a plugin that is a program', () => {
     });
     expect(second.json.server.accounts.map((each: { label: string }) => each.label)).toEqual(['Home', 'Work']);
     expect(fake.programs.at(-1)?.env).toEqual({ NOTES_KEY: 'key-second' });
+    // Its variables are changed as a whole, after the program started with them.
+    const work = second.json.server.accounts[1].id;
+    const changed = await owner.put(`/api/plugins/${plugin.id}/accounts/${work}/key`, { env: { NOTES_MODE: 'read' } });
+    expect(changed.json.server.accounts[1]).toMatchObject({ label: 'Work', variables: ['NOTES_MODE'] });
+    expect(fake.programs.at(-1)?.env).toEqual({ NOTES_MODE: 'read' });
 
     // Without its computer, the assistant is not offered the tools, and they cannot be read again.
     await computer(false);
