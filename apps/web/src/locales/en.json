@@ -616,11 +616,57 @@
     "taskType": "Task",
     "reminderType": "Reminder"
   },
-  "later": {
-    "approvals": {
-      "title": "Approvals",
-      "text": "Choose when assistants ask before they act: Ask, Auto (a safety check decides) or Never ask."
+  "approvals": {
+    "title": "Approvals",
+    "intro": "Choose when your assistants ask you before they act. It counts for all your assistants, in every space.",
+    "loadFailed": "Couldn’t load your approvals. Check your connection and try again.",
+    "tryAgain": "Try again",
+    "when": "Before an assistant acts",
+    "modes": {
+      "ask": {
+        "name": "Ask",
+        "text": "A card in the chat asks you first, except for what you always allowed."
+      },
+      "never": {
+        "name": "Never ask",
+        "text": "Assistants act without asking. They pay only within a space’s spending limit; without one, they ask."
+      }
     },
+    "anyway": {
+      "title": "With either choice",
+      "person": "A card still appears when an assistant needs something only you can give, such as a code, a password or help on its computer.",
+      "blocked": "Plugin tools you blocked stay blocked. A plugin’s own view in the chat still asks.",
+      "routines": "Routines can’t make changes with vault keys, or use vault items that ask each time."
+    },
+    "confirm": {
+      "title": "Turn on Never ask?",
+      "what": "Your assistants will use plugins, sign in, make changes and delete things without asking you first.",
+      "risk": "A web page, an email or a file can try to trick an assistant. With Never ask, no card stops it.",
+      "paying": "In a space with a spending limit, they can also pay with your saved cards, up to that limit.",
+      "yes": "Turn on Never ask",
+      "no": "Keep asking me"
+    },
+    "always": {
+      "title": "Always allowed",
+      "text": "What you chose Always allow for. Choose Ask again to get the card back.",
+      "waiting": "While Never ask is on, assistants don’t ask for anything else either. This list counts again when you go back to Ask.",
+      "none": "Nothing yet. Always allow on a card in the chat adds to this list.",
+      "tool": "Plugin tool · {{plugin}}",
+      "toolOn": "Plugin tool · {{plugin}} · {{account}}",
+      "item": "{{name}} {{use}} · {{space}}",
+      "uses": {
+        "login": "signs in",
+        "contact": "reads the contact",
+        "read": "reads with the key",
+        "change": "makes changes with the key"
+      },
+      "askAgainFor": "Ask again: {{title}}, {{detail}}"
+    },
+    "note": "Never ask is on, so your assistants don’t ask now.",
+    "noteLink": "Approvals",
+    "noteCard": "Never ask is on: with a spending limit in this space, your assistants fill it in without asking."
+  },
+  "later": {
     "notifications": {
       "title": "Notifications",
       "text": "What reaches your phone and when."
@@ -2326,6 +2372,7 @@
     "payments": {
       "title": "Payments",
       "intro": "Your assistants ask you in the chat before each press that pays.",
+      "introNever": "Never ask is on. With a spending limit, your assistants pay up to it without asking you. Without one, they ask first.",
       "loadFailed": "Couldn’t load the payments. Check your connection and try again.",
       "none": "No spending limit",
       "noneHint": "Set one to refuse a payment over an amount before it reaches you.",
