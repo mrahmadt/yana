@@ -29,7 +29,7 @@ export function Accounts({ plugin }: { plugin: PluginView }) {
       <ul className="card list account-list">
         {accounts.map((account) => (
           <li key={account.id}>
-            <span className={`account-tile${account.needsSignIn ? ' warning' : ''}`}>
+            <span className="icon-tile" data-tone={account.needsSignIn ? 'warning' : undefined}>
               {account.needsSignIn ? (
                 <CircleAlert size={18} aria-hidden="true" />
               ) : (
