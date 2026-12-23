@@ -3,6 +3,9 @@
 # Run it from the folder that `git clone` made:  ./install.sh
 set -euo pipefail
 
+# Puts the whole server back from a backup:  ./install.sh restore backups/<date>
+if [ "${1:-}" = restore ]; then exec "$(dirname "$0")/scripts/restore.sh" "${2:-}"; fi
+
 cd "$(dirname "$0")"
 
 say() { printf '%s\n' "$*"; }
@@ -38,6 +41,7 @@ command -v docker >/dev/null 2>&1 || fail "Docker is not installed. Install Dock
 docker info >/dev/null 2>&1 || fail "Docker is not running, or this user cannot use it. Start Docker and try again."
 docker compose version >/dev/null 2>&1 || fail "Docker Compose is missing. Install the Docker Compose plugin and try again."
 [ -f compose.yaml ] || fail "Run this script from the Yana folder."
+[ ! -f .env.restored ] || fail "A restore did not finish. Run it again:  ./install.sh restore <backup folder>"
 
 write_env=yes
 if [ -f .env ]; then
@@ -46,31 +50,44 @@ if [ -f .env ]; then
 fi
 
 if [ "$write_env" = yes ]; then
-  name="$(ask "Server name" "Yana")"
+  # The present answers are offered again.
+  kept() { sed -n "s/^$1=//p" .env 2>/dev/null | tail -1 | sed 's/^"\(.*\)"$/\1/' || true; }
+  name="$(kept SERVER_NAME)" port="$(kept YANA_PORT)" address="$(kept PUBLIC_URL)" backups="$(kept BACKUP_DIR)"
+  old_port="$port"
+  name="$(ask "Server name" "${name:-Yana}")"
   name="${name//\"/\'}"
-  port="$(ask "Port" "3000")"
+  port="$(ask "Port" "${port:-3000}")"
   [[ "$port" =~ ^[0-9]+$ ]] || fail "The port must be a number."
-  address="$(ask "Address people open in a browser" "http://$(local_address):$port")"
+  # An address with the old port follows the new one.
+  if [ -n "$old_port" ]; then address="${address/%:$old_port/:$port}"; fi
+  address="$(ask "Address people open in a browser" "${address:-http://$(local_address):$port}")"
   [[ "$address" =~ ^https?:// ]] || fail "The address must start with http:// or https://"
 
-  backups="$(ask "Folder for backups on this machine" "./backups")"
+  backups="$(ask "Folder for backups on this machine" "${backups:-./backups}")"
   case "$backups" in
   /* | ./backups) ;;
   *) fail "The backup folder must be a full path that starts with /, or ./backups." ;;
   esac
 
-  umask 077
-  cat >.env <<EOF
-# Written by ./install.sh. Keep this file private: it holds the secrets of this server.
-SERVER_NAME="$name"
-PUBLIC_URL=$address
+  # Every other setting stays, above all the secrets: with new ones Yana could not open its database.
+  if [ -f .env ]; then
+    rest="$(grep -vE '^(SERVER_NAME|PUBLIC_URL|YANA_PORT|BACKUP_DIR)=' .env)"
+  else
+    rest="# Written by ./install.sh. Keep this file private: it holds the secrets of this server.
 EXTRA_ORIGINS=
-YANA_PORT=$port
-BACKUP_DIR="$backups"
 POSTGRES_PASSWORD=$(random hex 24)
 AUTH_SECRET=$(random base64 48)
-SECRETS_KEY=$(random base64 32)
+SECRETS_KEY=$(random base64 32)"
+  fi
+  umask 077
+  cat >.env.new <<EOF
+$rest
+SERVER_NAME="$name"
+PUBLIC_URL=$address
+YANA_PORT=$port
+BACKUP_DIR="$backups"
 EOF
+  mv .env.new .env
   say "Saved the settings in .env."
 fi
 
