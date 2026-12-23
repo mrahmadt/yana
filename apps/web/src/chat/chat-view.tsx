@@ -26,9 +26,11 @@ import {
   ArrowDown,
   Ban,
   Bell,
+  BellRing,
   Bookmark,
   BookmarkCheck,
   BookOpen,
+  CalendarDays,
   Check,
   CircleAlert,
   Clock,
@@ -47,6 +49,7 @@ import {
   MessagesSquare,
   Monitor,
   MousePointerClick,
+  NotebookPen,
   PanelsTopLeft,
   Paperclip,
   Play,
@@ -81,6 +84,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText, warmUp } from '../api';
 import { sawReply } from '../app/activity';
+import { assistantTab } from '../app/data';
 import { RunUsage } from '../app/routine-runs';
 import { removeSavedReply, type SavedScope, saveReply } from '../app/saved-replies';
 import type { ShellContext } from '../app/shell';
@@ -187,12 +191,15 @@ export function ChatView({
   marks,
   chat,
   team,
+  place,
 }: {
   assistant?: AssistantView;
   group?: GroupChat;
   marks: SavedReplyMark[] | undefined;
   chat: ReturnType<typeof useChat>;
   team?: Mentionable[];
+  // Where the chat was left, kept while another tab is open; null is its end.
+  place?: { current: number | null };
 }) {
   const { t, i18n } = useTranslation();
   // Whose chat it is, for what is kept and named by it.
@@ -275,7 +282,8 @@ export function ChatView({
     [],
   );
   const scroller = useRef<HTMLElement>(null);
-  const atEnd = useRef(true);
+  // The person's place in the chat: its end, or where they were before another tab was open.
+  const atEnd = useRef((place?.current ?? null) === null);
   // Where the chat was scrolled to last, to tell the person moving up from the chat growing.
   const lastTop = useRef(0);
   const { me } = useOutletContext<ShellContext>();
@@ -396,7 +404,9 @@ export function ChatView({
         }
       }),
     );
-    if (assistant) void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
+    if (!assistant) return;
+    void queryClient.invalidateQueries({ queryKey: ['files', assistant.id] });
+    void queryClient.invalidateQueries({ queryKey: ['assistant-counts', assistant.id] });
   }
   const putOnMessage = (file: FileRef) => {
     setAttachProblem(
@@ -474,6 +484,16 @@ export function ChatView({
     const same = element.querySelector<HTMLElement>(`.chat-messages > li[data-id="${held.id}"]`);
     if (same) element.scrollTop += same.getBoundingClientRect().top - held.top;
   }, [oldest]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the tab is opened again.
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    const top = place?.current ?? null;
+    if (!element || top === null) return;
+    element.scrollTop = top;
+    lastTop.current = element.scrollTop;
+    setBehind(true);
+  }, []);
 
   // Follows the chat as it grows while the person reads its end, and leaves them where they are otherwise.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the chat grows.
@@ -686,8 +706,18 @@ export function ChatView({
   // A picture waits for a model that cannot see it: the person is told before sending, and may send it anyway.
   const cannotSee = showsCannotSee(chat.seesImages, attached);
 
+  // A chat with no messages yet: an assistant says hello, with ideas to start with.
+  const fresh = chat.phase === 'ready' && chat.messages.length === 0 && !onItsWay;
+  const start = (text: string) => {
+    setDraft(text);
+    const element = box.current;
+    element?.focus();
+    // Once the box shows the text, the person goes on where it ends.
+    requestAnimationFrame(() => element?.setSelectionRange(text.length, text.length));
+  };
+
   return (
-    <div className="chat">
+    <div className={`chat ${fresh && assistant ? 'fresh' : ''}`}>
       <div className="chat-body">
         <section
           ref={scroller}
@@ -705,24 +735,30 @@ export function ChatView({
             lastTop.current = element.scrollTop;
             atEnd.current = near || (atEnd.current && !up);
             setBehind(!atEnd.current);
+            if (place) place.current = atEnd.current ? null : element.scrollTop;
           }}
         >
           {chat.phase === 'loading' && (
             <Loading shape="chat" label={t('chat.opening', { name: ownerName })} kite={assistant?.kite} page />
           )}
           {chat.phase === 'failed' && <Notice tone="error">{chat.error}</Notice>}
-          {chat.phase === 'ready' && chat.messages.length === 0 && !onItsWay && (
+          {fresh && assistant && (
+            <div className="chat-hello">
+              <AssistantMark assistant={assistant} size="large" />
+              <div className="tight">
+                <h2>{t('chat.hello.title', { person: me.user.name.trim().split(/\s+/)[0] ?? '', name: ownerName })}</h2>
+                <p className="supporting">{assistant.about.trim() || t('chat.hello.start')}</p>
+              </div>
+            </div>
+          )}
+          {fresh && group && (
             <div className="chat-empty">
-              {assistant && <AssistantMark assistant={assistant} size="large" />}
-              {group && (
-                <span className="group-marks">
-                  {group.members.map((member) => (
-                    <AssistantMark key={member.id} assistant={{ ...member, newest: null }} size="small" />
-                  ))}
-                </span>
-              )}
+              <span className="group-marks">
+                {group.members.map((member) => (
+                  <AssistantMark key={member.id} assistant={{ ...member, newest: null }} size="small" />
+                ))}
+              </span>
               <h2>{ownerName}</h2>
-              {assistant?.about && <p className="supporting">{assistant.about}</p>}
               {members?.[0] && (
                 <p className="supporting">
                   {members.length > 1 ? t('groups.emptyHint') : t('groups.emptyHintOne', { name: members[0].label })}
@@ -901,6 +937,7 @@ export function ChatView({
               const element = scroller.current;
               if (!element) return;
               atEnd.current = true;
+              if (place) place.current = null;
               element.scrollTop = element.scrollHeight;
               setBehind(false);
             }}
@@ -1077,6 +1114,7 @@ export function ChatView({
           </Button>
         )}
       </form>
+      {fresh && assistant && <Starters away={draft !== '' || attached.length > 0} onChoose={start} />}
       {results.dialogs}
       <FilePreview
         file={previewing}
@@ -1116,6 +1154,7 @@ export function Reply({
   onSnooze?: (choice: SnoozeChoice | null) => Promise<unknown>;
 }) {
   const { t } = useTranslation();
+  const { spaceId } = useParams();
   const [snoozing, setSnoozing] = useState(false);
   const snooze = async (choice: SnoozeChoice | null) => {
     if (!onSnooze) return;
@@ -1171,7 +1210,7 @@ export function Reply({
           </strong>
           <p>{t(`routines.failure.${reason}`)}</p>
           {paused && <p>{t('routines.autoPaused')}</p>}
-          <Link to={`/settings/assistant/${assistantId}/routines#${routineId}`}>
+          <Link to={`${assistantTab(spaceId, assistantId, 'routines')}#${routineId}`}>
             {t('settings.pages.assistant.routines')}
           </Link>
         </div>
@@ -1511,17 +1550,46 @@ function MemberAsk({ name, ask }: { name: string; ask: NonNullable<ToolCall['ask
   );
 }
 
-// The pages the AI's own search cited, under the answer: the first few, then the rest on request.
-const SHOWN_SOURCES = 8;
+// The pages the AI's own search cited, under the answer: the first few sites as chips, and all the pages by their
+// titles on request.
+const SHOWN_SOURCES = 3;
 export function Sources({ sources }: { sources: { title: string; url: string }[] }) {
   const { t } = useTranslation();
   const [all, setAll] = useState(false);
-  const shown = all ? sources : sources.slice(0, SHOWN_SOURCES);
+  const id = useId();
+  const sites = sources.filter((source, at) => sources.findIndex((s) => siteOf(s.url) === siteOf(source.url)) === at);
+  const shown = sites.slice(0, SHOWN_SOURCES);
+  const more = sources.length - shown.length;
   return (
-    <div className="reply-sources">
-      <p className="label">{t('chat.sources')}</p>
-      <ol>
+    <section className="reply-sources" aria-label={t('chat.sources')}>
+      <div className="source-chips">
         {shown.map((source) => (
+          <a
+            key={source.url}
+            className="source-chip"
+            href={source.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={source.title || source.url}
+          >
+            <Globe size={14} aria-hidden="true" />
+            <bdi className="nav-name">{siteOf(source.url)}</bdi>
+          </a>
+        ))}
+        {more > 0 && (
+          <button
+            type="button"
+            className="source-chip"
+            aria-expanded={all}
+            aria-controls={id}
+            onClick={() => setAll(!all)}
+          >
+            {all ? t('chat.fewerSources') : t('chat.moreSources', { count: more })}
+          </button>
+        )}
+      </div>
+      <ol id={id} hidden={!all}>
+        {sources.map((source) => (
           <li key={source.url}>
             <WebLink title={source.title || siteOf(source.url)} url={source.url} />
             <span className="supporting">
@@ -1531,13 +1599,37 @@ export function Sources({ sources }: { sources: { title: string; url: string }[]
           </li>
         ))}
       </ol>
-      {!all && sources.length > SHOWN_SOURCES && (
-        <TextToggle
-          label={t('chat.showMore', { count: sources.length - SHOWN_SOURCES })}
-          onClick={() => setAll(true)}
-        />
-      )}
-    </div>
+    </section>
+  );
+}
+
+const STARTERS = [
+  { key: 'week', Icon: CalendarDays },
+  { key: 'reminder', Icon: BellRing },
+  { key: 'you', Icon: NotebookPen },
+  { key: 'lookUp', Icon: Globe },
+] as const;
+
+// Ideas for a first message: one puts its beginning in the message box, for the person to finish.
+// They step aside once the box holds something, so that one never replaces what the person wrote.
+function Starters({ away, onChoose }: { away: boolean; onChoose: (text: string) => void }) {
+  const { t } = useTranslation();
+  return (
+    <ul className={`starters ${away ? 'away' : ''}`} aria-label={t('chat.hello.ideas')}>
+      {STARTERS.map(({ key, Icon }) => (
+        <li key={key}>
+          <button type="button" className="starter" onClick={() => onChoose(t(`chat.hello.${key}.text`))}>
+            <span className="starter-icon">
+              <Icon size={18} aria-hidden="true" />
+            </span>
+            <span className="tight">
+              <span className="label">{t(`chat.hello.${key}.title`)}</span>
+              <span className="supporting starter-hint">{t(`chat.hello.${key}.hint`)}</span>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -1960,6 +2052,7 @@ export function ToolLine(props: Parameters<typeof CallLine>[0] & { shot?: string
 
 function ReminderAction({ action }: { action: NonNullable<ToolCall['reminder']> }) {
   const { t } = useTranslation();
+  const { spaceId } = useParams();
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [undone, setUndone] = useState(false);
@@ -1972,6 +2065,7 @@ function ReminderAction({ action }: { action: NonNullable<ToolCall['reminder']> 
       await api('POST', `/api/assistants/${action.assistantId}/routines/undo/${action.receiptId}`);
       setUndone(true);
       void client.invalidateQueries({ queryKey: ['routines'] });
+      void client.invalidateQueries({ queryKey: ['assistant-counts', action.assistantId] });
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -1980,7 +2074,7 @@ function ReminderAction({ action }: { action: NonNullable<ToolCall['reminder']> 
   }
   return (
     <span className="row">
-      <Link to={`/settings/assistant/${action.assistantId}/routines#${action.id}`}>
+      <Link to={`${assistantTab(spaceId, action.assistantId, 'routines')}#${action.id}`}>
         {t('settings.pages.assistant.routines')}
       </Link>
       {action.receiptId &&
@@ -2230,7 +2324,7 @@ function CallLine({
           {openWork && (
             <>
               {' · '}
-              <Link to={`/settings/assistant/${chatAssistant}/open-work`}>{t('openWork.link')}</Link>
+              <Link to={assistantTab(spaceId, chatAssistant, 'open-work')}>{t('openWork.link')}</Link>
             </>
           )}
           {more && (

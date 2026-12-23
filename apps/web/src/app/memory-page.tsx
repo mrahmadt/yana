@@ -7,10 +7,11 @@ import { Navigate, useOutletContext, useParams } from 'react-router';
 import { ApiError, api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { ConfirmDialog, RowMenu } from '../components/overlay';
+import { PageHead } from '../components/page-head';
 import { SaveBar } from '../components/save-bar';
 import { Button, Field, Notice, SegmentedChoice } from '../components/ui';
 import { formatDate } from '../i18n/format';
-import { SettingsPage, useSaved } from './settings-pages';
+import { useSaved } from './settings-pages';
 import type { ShellContext } from './shell';
 
 const FACT_MAX = 500;
@@ -37,7 +38,7 @@ export function MemoryPage() {
   });
 
   // With memory Off, the page is hidden.
-  if (me.memoryMode === 'off') return <Navigate to={`/settings/assistant/${assistantId}/profile`} replace />;
+  if (me.memoryMode === 'off') return <Navigate to=".." relative="path" replace />;
   if (assistant.isPending || memory.isPending) return <Loading shape="rows" label={t('memory.loading')} page />;
   if (!assistant.data || !memory.data)
     return <Notice tone="error">{(assistant.error ?? memory.error)?.message ?? t('common.notFound')}</Notice>;
@@ -45,10 +46,13 @@ export function MemoryPage() {
   const view = memory.data;
 
   return (
-    <SettingsPage group="assistant" groupName={name} title={t('memory.title')}>
+    <div className="page stack-24">
+      <PageHead
+        title={t('memory.title')}
+        intro={t(view.mode === 'basic' ? 'memory.basicIntro' : 'memory.advancedIntro', { name })}
+      />
       {view.mode === 'basic' && (
         <>
-          <p className="supporting">{t('memory.basicIntro', { name })}</p>
           <NotesEditor
             assistantId={assistantId}
             name={name}
@@ -63,11 +67,10 @@ export function MemoryPage() {
       )}
       {view.mode === 'advanced' && (
         <>
-          <p className="supporting">{t('memory.advancedIntro', { name })}</p>
           <FactsList assistantId={assistantId} name={name} facts={view.facts} />
         </>
       )}
-    </SettingsPage>
+    </div>
   );
 }
 

@@ -1181,6 +1181,34 @@
     "failed": "This reply failed.",
     "tryAgain": "Try again",
     "sources": "Sources",
+    "moreSources_one": "{{count}} more",
+    "moreSources_other": "{{count}} more",
+    "fewerSources": "Show fewer",
+    "hello": {
+      "title": "Hi {{person}}, I’m {{name}}.",
+      "start": "What shall we start with?",
+      "ideas": "Ideas to start with",
+      "week": {
+        "title": "Plan my week",
+        "hint": "What is coming up, and what needs doing first",
+        "text": "Help me plan my week. This is what is coming up: "
+      },
+      "reminder": {
+        "title": "Set a reminder",
+        "hint": "For example, bins out every Wednesday",
+        "text": "Remind me to "
+      },
+      "you": {
+        "title": "Tell me about you",
+        "hint": "Your family, your work, how you like answers",
+        "text": "Here is what you should know about me: "
+      },
+      "lookUp": {
+        "title": "Look something up",
+        "hint": "I search and show where it came from",
+        "text": "Look this up for me: "
+      }
+    },
     "showMore_one": "Show {{count}} more",
     "showMore_other": "Show {{count}} more",
     "copied": "Copied",
@@ -1913,20 +1941,24 @@
   "pages": {
     "openingAssistant": "Opening your assistant…",
     "openingChat": "Opening the chat…",
-    "main": "Main",
+    "yourMain": "Your main assistant",
+    "tabs": {
+      "chat": "Chat",
+      "files": "Files"
+    },
+    "tabsOf": "Pages of {{name}}",
+    "settingsOf": "{{name}}’s settings",
     "chatSubtitle": "<space>{{space}}</space> · {{detail}}",
     "optionsFor": "Options for {{name}}",
-    "settings": "Settings",
     "gettingReady": "Getting ready…",
     "newAssistant": "New assistant",
     "newAssistantIntro": "A new assistant in {{space}}. Your main assistant can hand it work that fits what it does.",
     "createAssistant": "Create assistant"
   },
   "files": {
-    "open": "Files",
     "title": "{{name}}’s files",
-    "backTo": "Back to {{name}}",
     "intro": "Files you attach in a chat with {{name}}, or upload here. Use one in the chat to ask {{name}} about it.",
+    "backTo": "Back to {{name}}",
     "groupIntro": "Files you attach in this group, files its assistants write here, and files you upload here. Every assistant in the group reads them; they are not in any assistant’s own Files.",
     "groupDeleteBody": "The file is deleted for good. Messages that used it will show “File removed”. What the assistants already wrote stays.",
     "writtenByAssistant": "Written by an assistant",

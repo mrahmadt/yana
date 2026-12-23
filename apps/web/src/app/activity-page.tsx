@@ -15,6 +15,7 @@ import { api, errorText } from '../api';
 import { Loading } from '../components/loading';
 import { PageHead } from '../components/page-head';
 import { Button, Field, Notice } from '../components/ui';
+import { assistantTab } from './data';
 import { dayTime, duration, OUTCOME_ICON, OUTCOME_TONE, type Outcome, outcomeOf, RunUsage } from './routine-runs';
 import { FirstSpace, type ShellContext } from './shell';
 
@@ -156,7 +157,7 @@ function Activity({ space }: { space: SpaceView }) {
             <ul className="list-plain saved-list" aria-busy={runs.isFetching}>
               {shown.map((run) => (
                 <li key={run.id}>
-                  <ActivityLine run={run} />
+                  <ActivityLine spaceId={space.id} run={run} />
                 </li>
               ))}
             </ul>
@@ -174,7 +175,7 @@ function Activity({ space }: { space: SpaceView }) {
   );
 }
 
-function ActivityLine({ run }: { run: ActivityRun }) {
+function ActivityLine({ run, spaceId }: { run: ActivityRun; spaceId: string }) {
   const { t } = useTranslation();
   const name = run.name || run.message;
   const outcome = outcomeOf(run, run.kind !== 'work');
@@ -190,7 +191,7 @@ function ActivityLine({ run }: { run: ActivityRun }) {
   return (
     <Link
       className="saved-row activity-row"
-      to={`/settings/assistant/${run.assistantId}/routines?history=${run.routineId}`}
+      to={`${assistantTab(spaceId, run.assistantId, 'routines')}?history=${run.routineId}`}
       aria-label={t('runActivity.open', { name })}
     >
       <span className={`routine-timeline-sign ${tone}`}>
