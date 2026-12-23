@@ -1346,7 +1346,9 @@
       "missing": "Type the code.",
       "messageCounts": "Sending a message counts as Not now.",
       "continue": "Continue",
-      "notNow": "Not now"
+      "notNow": "Not now",
+      "computer": "I’ll do it on the computer",
+      "onScreen": "Type the code on {{host}}, then choose I’m done."
     },
     "secret": {
       "title": "This looks like a password or a key",

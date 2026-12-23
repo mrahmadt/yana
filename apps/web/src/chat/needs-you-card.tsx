@@ -5,8 +5,10 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Button } from '../components/ui';
 import { answerAndReload } from './approval-card';
 
-// Opens the assistant's screen panel from the chat; with `needsYou`, in control, with I'm done as its main button.
-export const OpenScreen = createContext<((needsYou?: { id: string; reason: string }) => void) | null>(null);
+// Opens the assistant's screen panel from the chat; with `needsYou`, in control, with I'm done as its main button, which
+// answers the card: with Allow, or `decision`.
+export type ScreenFor = { id: string; reason: string; decision?: 'computer' };
+export const OpenScreen = createContext<((needsYou?: ScreenFor) => void) | null>(null);
 
 // The assistant asks the person to do a step on its computer: why, the newest picture of its screen in the reply, and
 // Take control, I'm done and Skip. A new message counts as Skip. Once answered, the call is an ordinary line again.
